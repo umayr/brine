@@ -143,7 +143,8 @@ func TestSnapshotImageGone(t *testing.T) {
 	}
 }
 
-// Expiry removes the expired one's tag, and a tidy those of no saved snapshot.
+// Expiry removes the expired one's tag, and a tidy those whose record says that
+// they expired or failed. One without a record stays.
 // What a request restores or a marked service needs keeps its own, and nothing
 // else is touched.
 func TestSnapshotImageTidy(t *testing.T) {
@@ -180,9 +181,9 @@ func TestSnapshotImageTidy(t *testing.T) {
 	a.tidySnapshots(ctx, engine)
 	a.tidySnapshotImages(ctx, engine)
 	// Kept: 1 restored, 4 and b the newest two, 6 unknown, 7 saving, 9 and a
-	// held by the mark.
+	// held by the mark, c without a record.
 	var want []string
-	for _, c := range []string{"1", "4", "6", "7", "9", "a", "b"} {
+	for _, c := range []string{"1", "4", "6", "7", "9", "a", "b", "c"} {
 		want = append(want, snapshotTag(id(c)))
 	}
 	want = append(want, others...)

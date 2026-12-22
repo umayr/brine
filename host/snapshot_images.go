@@ -34,9 +34,10 @@ func releaseImage(ctx context.Context, keeper orchestrator.ImageKeeper, ref stri
 	_ = keeper.RemoveImage(c, ref, false)
 }
 
-// tidySnapshotImages removes the tags of the stack's snapshots that are no
-// longer saved: expired, failed, or left by a process that ended between a tag
-// and its record. It runs under the stack's lock, so no save is in flight.
+// tidySnapshotImages removes the tags of the stack's snapshots whose record says
+// that they expired or failed. A tag without a record stays: after the state
+// folder is lost, its data may still be there and need the image. It runs under
+// the stack's lock, so no save is in flight.
 func (a *applyRun) tidySnapshotImages(ctx context.Context, keeper orchestrator.ImageKeeper) {
 	c, cancel := detached(ctx, changeDeadline)
 	tags, err := orchestrator.SnapshotImages(c, keeper, a.stack)
@@ -50,14 +51,14 @@ func (a *applyRun) tidySnapshotImages(ctx context.Context, keeper orchestrator.I
 		return
 	}
 	keep := held(a.req.Request, file.Restores)
+	var over []string
 	for _, record := range file.Records {
-		switch record.State {
-		case SnapshotSaved, SnapshotSaving, SnapshotUnknown:
-			keep = append(keep, record.ID)
+		if (record.State == SnapshotFailed || record.State == SnapshotExpired) && !slices.Contains(keep, record.ID) {
+			over = append(over, record.ID)
 		}
 	}
 	for _, tag := range tags {
-		if !slices.Contains(keep, tag.ID) {
+		if slices.Contains(over, tag.ID) {
 			releaseImage(ctx, keeper, tag.Ref)
 		}
 	}
