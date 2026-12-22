@@ -557,6 +557,9 @@ old containers are not put back.
   fails, the timeout passes or the run is cancelled. Dill refuses it for some
   projects (lifecycle jobs or a shared network, for example) as `unsupported`:
   Brine shows the reason and offers a separate review without rollback.
+- **Ready** means what Dill waits for. It waits on a health check written in the
+  recipe, not on one that only the image declares: such an update succeeds once
+  its container runs, and is not rolled back if it turns unhealthy later.
 - **The result** of a failed run whose containers are back reads "previous
   containers restored". It is not a success and does not advance the deployed
   revision. **Data is not restored**: what the new version wrote stays. When Dill
@@ -578,7 +581,8 @@ old containers are not put back.
 - Brine does not remove set-aside containers or force-remove their images.
 - **API.** `/up` and `/update/pull` take `"rollback": true`; without it there is
   no rollback. `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}`
-  or `{"choice":"current"}` and needs the same role as a deploy. Git auto-deploy
+  or `{"choice":"current"}` and needs the same role as a deploy. Like stop and
+  down, `/up` refuses a body it does not know. Git auto-deploy
   and triggers do not roll back.
 
 ### Automation for host stacks
