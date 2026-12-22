@@ -25,6 +25,7 @@ type removalStack struct {
 	stuck   bool
 	helper  *orchestrator.JobState
 	started int
+	markers map[string]map[string]string
 }
 
 func (e *removalStack) Identity(context.Context) (string, string, uint32, error) {
@@ -85,16 +86,26 @@ func (e *removalStack) EnsureStateMarker(context.Context, orchestrator.StateMark
 func (e *removalStack) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
 }
-func (e *removalStack) InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error) {
+func (e *removalStack) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
+	if labels := e.markers[name]; labels != nil {
+		return &orchestrator.VolumeInfo{Name: name, Labels: labels}, nil
+	}
 	return nil, nil
 }
 func (e *removalStack) ListSnapshotMarkers(context.Context, string) ([]orchestrator.VolumeInfo, error) {
 	return nil, nil
 }
-func (e *removalStack) CreateSnapshotMarker(context.Context, string, map[string]string) error {
+func (e *removalStack) CreateSnapshotMarker(_ context.Context, name string, labels map[string]string) error {
+	if e.markers == nil {
+		e.markers = map[string]map[string]string{}
+	}
+	e.markers[name] = labels
 	return nil
 }
-func (e *removalStack) RemoveSnapshotMarker(context.Context, string) error { return nil }
+func (e *removalStack) RemoveSnapshotMarker(_ context.Context, name string) error {
+	delete(e.markers, name)
+	return nil
+}
 func (e *removalStack) CreateJob(_ context.Context, spec orchestrator.JobSpec) (string, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -233,5 +244,133 @@ config { services { ["db"] { image = "app"
 	}
 	if got := states(); got["a"] != host.SnapshotRemoved || got["b"] != host.SnapshotRemoved || got["c"] != host.SnapshotSaved {
 		t.Fatal(got)
+	}
+}
+
+// removalRunner is a host's runner that knows what it was asked to run and to
+// cancel: a run cancelled before it was sent never starts.
+type removalRunner struct {
+	ran       []string // the snapshot IDs
+	sent      map[string]bool
+	cancelled map[string]bool
+}
+
+func (r *removalRunner) Allowed(context.Context, string, string, host.SnapshotOperation) (bool, error) {
+	return true, nil
+}
+func (r *removalRunner) Run(_ context.Context, run host.HostRun) (host.HostRunState, error) {
+	r.ran, r.sent[run.ID] = append(r.ran, run.SnapshotID), true
+	return host.HostSucceeded, nil
+}
+func (r *removalRunner) Lookup(_ context.Context, id string) (host.HostRunState, error) {
+	switch {
+	case r.sent[id]:
+		return host.HostSucceeded, nil
+	case r.cancelled[id]:
+		return host.HostNotStarted, nil
+	}
+	return "", errors.New("no record of it")
+}
+func (r *removalRunner) Cancel(_ context.Context, id string) error {
+	r.cancelled[id] = true
+	return nil
+}
+
+// A request killed at each step of a host command's removal, and the next one.
+func TestApplyAfterAKilledHostRemoval(t *testing.T) {
+	schema, err := os.ReadFile("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
+config { services { ["db"] { image = "app"
+  snapshot = new HostSnapshot { host = "zfs"; remove = true; keep { count = 1 } } } } }
+`})
+	pkl := pklOptions(t)
+	for _, test := range []struct {
+		point string
+		// left is the record the killed request leaves.
+		left host.SnapshotState
+		ran  int
+	}{
+		{point: "snapshot-marked", left: host.SnapshotExpired},
+		{point: "snapshot-removing", left: host.SnapshotRemoveUnknown},
+		{point: "snapshot-removed", left: host.SnapshotRemoveUnknown, ran: 1},
+		{point: "snapshot-recorded", left: host.SnapshotRemoved, ran: 1},
+	} {
+		t.Run(test.point, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			runner := &removalRunner{sent: map[string]bool{}, cancelled: map[string]bool{}}
+			options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
+			options.PklPath, options.PklCacheDir, options.Snapshots = pkl.PklPath, pkl.PklCacheDir, runner
+			h, err := host.Open(ctx, options)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer h.Close()
+			engine := &removalStack{}
+			h.SetEngine(engine)
+			info, err := h.Info(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request := host.Request{Action: host.Up, Stack: "app", RemoveSnapshots: true,
+				Recipe: &host.Recipe{Root: root, Entrypoint: "main.pkl"}, Timeout: time.Minute}
+			record := func(id string, hour int, state host.SnapshotState) host.SnapshotRecord {
+				return host.SnapshotRecord{ID: id, Service: "db", State: state, Kind: host.SnapshotUpdate, Host: "zfs",
+					Created: time.Date(2026, 1, 1, hour, 0, 0, 0, time.UTC), RequestID: strings.Repeat("9", 32), ImageID: "sha256:" + id}
+			}
+			if err := h.SeedSnapshots(ctx, request, info.EngineID, []host.SnapshotRecord{record("a", 1, host.SnapshotExpired),
+				record("b", 2, host.SnapshotExpired), record("c", 3, host.SnapshotSaved)}); err != nil {
+				t.Fatal(err)
+			}
+			states := func() map[string]host.SnapshotState {
+				t.Helper()
+				records, err := h.Snapshots(ctx, "app")
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := map[string]host.SnapshotState{}
+				for _, r := range records {
+					out[r.ID] = r.State
+				}
+				return out
+			}
+			run := func(requestID string) (host.Result, error) {
+				t.Helper()
+				p, err := h.Plan(ctx, request)
+				if err != nil {
+					t.Fatal(err, detailOf(err))
+				}
+				return h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat(requestID, 32), Request: request, Digest: p.Digest}, nil)
+			}
+
+			host.SetApplyHook(func(point string) {
+				if point == test.point {
+					panic(point)
+				}
+			})
+			defer host.SetApplyHook(nil)
+			// Apply recovers the panic and records the request as unknown.
+			if res, _ := run("1"); res.Outcome != host.OutcomeUnknown {
+				t.Fatal("not killed:", res)
+			}
+			host.SetApplyHook(nil)
+			if got := states(); got["a"] != test.left || len(engine.markers) != 1 || len(runner.ran) != test.ran {
+				t.Fatal(got, engine.markers, runner.ran)
+			}
+			// As any killed request, it blocks the stack until acknowledged.
+			if _, err := h.Acknowledge(ctx, strings.Repeat("1", 32)); err != nil {
+				t.Fatal(err)
+			}
+			res, err := run("2")
+			if err != nil || res.Outcome != host.OutcomeSucceeded {
+				t.Fatal(err, detailOf(err), res)
+			}
+			if got := states(); got["a"] != host.SnapshotRemoved || got["b"] != host.SnapshotRemoved || got["c"] != host.SnapshotSaved || len(engine.markers) != 0 {
+				t.Fatal(got, engine.markers, res.Resources)
+			}
+		})
 	}
 }

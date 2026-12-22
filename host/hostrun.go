@@ -22,4 +22,5 @@ const (
 
 	SnapshotOperationSave    = core.SnapshotOperationSave
 	SnapshotOperationRestore = core.SnapshotOperationRestore
+	SnapshotOperationRemove  = core.SnapshotOperationRemove
 )

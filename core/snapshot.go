@@ -298,6 +298,9 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 		}
 	}
 	// No container runs under the name, so no earlier removal does.
+	if err := StopHostRemoval(ctx, r.engine, r.runner, r.recorder, r.stack, name); err != nil {
+		return refuse("%v", err)
+	}
 	if notes, ok := r.recorder.(removalRecorder); ok {
 		if err := notes.RemovalStopped(name); err != nil {
 			return refuse("cannot record that an earlier removal stopped: %v", err)
