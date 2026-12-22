@@ -298,7 +298,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
 	// The pull observer receives the same error through Finished and is the
 	// sole source of the journaled outcome; an unobserved return stays unknown.
-	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git.Branch)
 	if observed.finished {
 		return observed.result
 	}

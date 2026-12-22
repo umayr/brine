@@ -43,8 +43,11 @@ var funcMap = template.FuncMap{
 	"imageName":         imageName,
 	"hostsNotAnswering": hostsNotAnswering,
 	"dillSchema":        func() string { return pkl.SchemaURI },
-	// gitDiverged is whether a stack's last pull was refused for its history.
-	"gitDiverged": func(syncError string) bool { return syncError == gitpkg.ErrDiverged.Error() },
+	// gitDiverged is whether a stack's last pull was refused for a reason that
+	// taking the remote's version settles.
+	"gitDiverged": func(syncError string) bool {
+		return syncError == gitpkg.ErrDiverged.Error() || syncError == gitpkg.ErrBranchChanged.Error()
+	},
 }
 
 // imageName is what an image is called in a list: its first tag, else its ID.

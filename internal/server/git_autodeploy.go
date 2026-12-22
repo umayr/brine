@@ -223,6 +223,8 @@ func gitAutoDeployReason(w *web.Handler, err error) string {
 		return "git_sign_in_failed"
 	case errors.Is(err, gitpkg.ErrDiverged):
 		return "git_history_rewritten"
+	case errors.Is(err, gitpkg.ErrBranchChanged):
+		return "git_branch_changed"
 	case errors.Is(err, gitpkg.ErrNoBranch):
 		return "git_branch_missing"
 	case errors.Is(err, web.ErrGitPull):

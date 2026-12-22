@@ -21,6 +21,21 @@ var (
 	ErrReviewStale = errors.New("the checkout or the remote changed since the review; review again. Nothing was changed")
 )
 
+// ErrBranchChanged means Git settings name another branch than the checkout's.
+var ErrBranchChanged = errors.New("the checkout is not on the branch set in Git settings")
+
+// CheckBranch refuses when the checkout follows another branch than branch,
+// which a pull would keep following. A checkout of a tag is on no branch, and
+// what cannot be read here is left for the pull to report.
+func (r *Runner) CheckBranch(ctx context.Context, repoDir, branch string) error {
+	out, err := r.output(ctx, repoDir, "--git-dir=.git", "rev-parse", "--abbrev-ref", "HEAD")
+	current := strings.TrimSpace(out)
+	if err != nil || branch == "" || current == "" || current == "HEAD" || current == branch {
+		return nil
+	}
+	return ErrBranchChanged
+}
+
 // replacedRefs is where the commits a checkout held before it took the remote's
 // version are kept.
 const replacedRefs = "refs/brine/replaced/"
