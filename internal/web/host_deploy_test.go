@@ -94,6 +94,9 @@ type deployHost struct {
 	// noResult ends Apply's stream without a result, as a host that is lost
 	// part way does: the record is not final.
 	noResult bool
+	// applyErr, when set, is Apply's error, as a connection lost with the
+	// request perhaps sent.
+	applyErr error
 	// hang, when set, never answers Plan, as a host whose engine froze;
 	// hangUpload never finishes an upload; hangDescribe accepts the connection
 	// and never answers Describe.
@@ -269,6 +272,9 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	d.applied = in
 	if d.onApply != nil {
 		d.onApply()
+	}
+	if d.applyErr != nil {
+		return nil, d.applyErr
 	}
 	outcome := d.outcome
 	if outcome == "" {
