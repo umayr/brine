@@ -1062,20 +1062,6 @@ func (d *DockerEngine) ListStackVolumes(ctx context.Context, stackName string) (
 	return names, nil
 }
 
-func (d *DockerEngine) RemoveVolume(ctx context.Context, name, stackName string, force bool) error {
-	live, err := d.cli.VolumeInspect(ctx, name)
-	if client.IsErrNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("inspect volume %s: %w", name, err)
-	}
-	if live.Labels["dill.managed"] != "true" || live.Labels["dill.stack"] != stackName || stackName == "" {
-		return fmt.Errorf("volume %q is not owned by stack %q; retained", name, stackName)
-	}
-	return fmt.Errorf("volume %q retained: safe deletion by immutable identity is unavailable; remove manually after verifying ownership", name)
-}
-
 // CLIEndpoint is the exact endpoint used by this adapter.
 func (d *DockerEngine) CLIEndpoint() string { return d.cli.DaemonHost() }
 

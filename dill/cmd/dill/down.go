@@ -164,6 +164,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	addConfigFlags(tfs, &opts)
 	addActionFlags(tfs, &opts)
 	force := tfs.Bool("force", false, "remove the recipe's image tags even if other tags name the image; a container that uses an image keeps it")
+	deleteVolumes := tfs.Bool("delete-volumes", false, "also delete the stack's volumes and their data, which cannot be undone")
 	if err := tfs.Parse(args); err != nil {
 		return usageError{err.Error()}
 	}
@@ -182,11 +183,11 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	}
 	defer engine.Close()
 
-	release, err := lockHostStack(ctx, opts, engine, cfg.Engine, sn)
+	held, err := lockHostState(ctx, opts, engine, cfg.Engine, sn)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer held.release()
 
 	vols, listErr := engine.ListStackVolumes(ctx, sn)
 	if listErr != nil {
@@ -239,9 +240,40 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			}
 		}
 	}
-	networkAction := "retain the network"
+	scope := orchestrator.OwnedScope{Stack: sn, Recipe: cfg, Leaving: map[string]bool{}, Data: *deleteVolumes}
+	for _, resource := range intent.Resources {
+		scope.Leaving[resource.ID] = true
+	}
+	if je, ok := any(engine).(orchestrator.JobEngine); ok {
+		for _, name := range jobs {
+			state, err := je.InspectJob(ctx, name)
+			if err != nil {
+				return fmt.Errorf("inspect job container %s: %w", name, err)
+			}
+			scope.Leaving[state.ID] = true
+		}
+	}
+	if *deleteVolumes {
+		if _, ok := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine); !ok {
+			return errors.New("this engine cannot check a volume before deleting it")
+		}
+		if scope.Snapshots, err = storedSnapshots(held, sn); err != nil {
+			return err
+		}
+	}
+	owned, ownedErr := orchestrator.ReviewOwned(ctx, engine, scope)
+	if ownedErr != nil {
+		// With data at stake nothing is changed on a partial review.
+		if *deleteVolumes {
+			return ownedErr
+		}
+		listErr = errors.Join(listErr, ownedErr)
+	}
 	if !opts.DryRun {
-		msg := fmt.Sprintf("This will remove containers and images and %s for stack %s\nContainers: %s", networkAction, sn, removalSummary(intent))
+		msg := fmt.Sprintf("This will remove containers and images of stack %s\nContainers: %s", sn, removalSummary(intent))
+		for _, line := range ownedSummary(owned) {
+			msg += "\n" + line
+		}
 		if len(jobs) > 0 {
 			msg += fmt.Sprintf("\nJob containers and their recorded outcomes: %s", strings.Join(jobs, ", "))
 		}
@@ -250,7 +282,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 				msg += fmt.Sprintf("\nImage: %s (id %s)", image, id)
 			}
 		}
-		if len(vols) > 0 {
+		if len(vols) > 0 && !*deleteVolumes {
 			msg += fmt.Sprintf("\n%d named volume(s) will be retained: %s", len(vols), strings.Join(vols, ", "))
 		}
 		ok, err := confirmDestructive(msg, opts)
@@ -266,30 +298,27 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	}
 
 	if opts.DryRun {
-		fmt.Fprintf(opts.output(), "would remove stack %s containers and images and %s\n", sn, networkAction)
+		fmt.Fprintf(opts.output(), "would remove stack %s containers and images\n", sn)
 		if len(jobs) > 0 {
 			fmt.Fprintf(opts.output(), "would remove job containers: %s\n", strings.Join(jobs, ", "))
 		}
-		if len(vols) > 0 {
+		for _, line := range ownedSummary(owned) {
+			fmt.Fprintf(opts.output(), "would %s\n", line)
+		}
+		if len(vols) > 0 && !*deleteVolumes {
 			fmt.Fprintf(opts.output(), "would retain volumes: %s\n", strings.Join(vols, ", "))
 		}
 		return listErr
 	}
 
-	errs := []error{listErr, dag.DownIntent(ctx, engine, intent, order, opts.downProgress(sn))}
+	downErr := dag.DownIntent(ctx, engine, intent, order, opts.downProgress(sn))
+	errs := []error{listErr, downErr}
 	errs = append(errs, imageErrors...)
 	// Before images: job containers still reference theirs.
 	_, jobErr := orchestrator.RemoveJobs(ctx, engine, sn, true)
 	errs = append(errs, jobErr)
 
-	for _, name := range vols {
-		if !opts.Quiet {
-			printProgress(name, "checking retained volume")
-		}
-		if err := engine.RemoveVolume(ctx, name, sn, *force); err != nil {
-			errs = append(errs, &orchestrator.ResourceError{Operation: "remove volume (resource may be retained)", Resource: name, Err: err})
-		}
-	}
+	errs = append(errs, removeOwned(ctx, opts, engine, scope, owned, downErr == nil && jobErr == nil, held))
 
 	// First the tags a host agent made of replaced images: the engine removes
 	// none by ID while it has another name.

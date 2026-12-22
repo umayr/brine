@@ -29,7 +29,7 @@ func checkJob(r Request) error {
 		return refuse("job needs a recipe")
 	case r.JobName == "":
 		return refuse("JobName is required")
-	case len(r.Services) > 0 || r.NoDeps || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
+	case len(r.Services) > 0 || r.NoDeps || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.DeleteVolumes || r.AllowBrokerRemoval || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
 		return refuse("a field does not apply to job")
 	case r.Timeout != 0:
 		// A job has the timeout of its own definition.

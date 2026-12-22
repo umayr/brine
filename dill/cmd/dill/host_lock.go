@@ -29,7 +29,24 @@ var openHostState = coordination.OpenExisting
 // stack's lock in that folder, and refuses when it cannot open the folder.
 // The caller defers the returned release.
 func lockHostStack(ctx context.Context, opts commandOptions, engine orchestrator.Engine, kind, stack string) (func(), error) {
-	none := func() {}
+	held, err := lockHostState(ctx, opts, engine, kind, stack)
+	if err != nil {
+		return nil, err
+	}
+	return held.release, nil
+}
+
+// hostStack is the lock of a stack in the host's state folder. state is nil when
+// the engine has no marker.
+type hostStack struct {
+	release  func()
+	state    *coordination.State
+	engineID string
+}
+
+// lockHostState is lockHostStack with the folder.
+func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator.Engine, kind, stack string) (hostStack, error) {
+	none := hostStack{release: func() {}}
 	if opts.DryRun {
 		return none, nil
 	}
@@ -39,7 +56,7 @@ func lockHostStack(ctx context.Context, opts commandOptions, engine orchestrator
 	}
 	markers, err := source.StateMarkers(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("look for a Dill state marker on the engine: %w", err)
+		return hostStack{}, fmt.Errorf("look for a Dill state marker on the engine: %w", err)
 	}
 	if len(markers) == 0 {
 		return none, nil
@@ -51,17 +68,17 @@ func lockHostStack(ctx context.Context, opts commandOptions, engine orchestrator
 			for i, m := range markers {
 				names[i] = fmt.Sprintf("%s (folder %s)", m.Name, m.Dir)
 			}
-			return nil, fmt.Errorf("refusing to change stack %s: this engine has state markers for several folders: %s. Remove the volumes no host agent uses any more with `%s volume rm`", stack, strings.Join(names, ", "), kind)
+			return hostStack{}, fmt.Errorf("refusing to change stack %s: this engine has state markers for several folders: %s. Remove the volumes no host agent uses any more with `%s volume rm`", stack, strings.Join(names, ", "), kind)
 		}
 	}
 	state, err := openMarked(ctx, marker, kind, stack)
 	if err != nil {
-		return nil, err
+		return hostStack{}, err
 	}
 	engineID, err := engineIdentity(ctx, engine, kind)
 	if err != nil {
 		state.Close()
-		return nil, err
+		return hostStack{}, err
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -75,12 +92,12 @@ func lockHostStack(ctx context.Context, opts commandOptions, engine orchestrator
 	if err != nil {
 		state.Close()
 		if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-			return nil, fmt.Errorf("gave up after %s: another deploy of stack %s on this engine still holds its lock in %s", timeout, stack, marker.Dir)
+			return hostStack{}, fmt.Errorf("gave up after %s: another deploy of stack %s on this engine still holds its lock in %s", timeout, stack, marker.Dir)
 		}
 		if ctx.Err() != nil {
-			return nil, ctx.Err()
+			return hostStack{}, ctx.Err()
 		}
-		return nil, fmt.Errorf("take the lock of stack %s in %s: %w", stack, marker.Dir, err)
+		return hostStack{}, fmt.Errorf("take the lock of stack %s in %s: %w", stack, marker.Dir, err)
 	}
 	switch id, err := state.Unresolved(ctx, engineID, stack); {
 	case err != nil:
@@ -88,7 +105,7 @@ func lockHostStack(ctx context.Context, opts commandOptions, engine orchestrator
 	case id != "":
 		fmt.Fprintf(hostLockOutput, "Warning: an earlier host deploy of stack %s (request %s) ended with an unknown outcome. Brine refuses new deploys of this stack until someone acknowledges it there; this command goes ahead.\n", stack, id)
 	}
-	return func() { lock.Release(); state.Close() }, nil
+	return hostStack{release: func() { lock.Release(); state.Close() }, state: state, engineID: engineID}, nil
 }
 
 // openMarked opens the folder a marker names, and checks that it is that very

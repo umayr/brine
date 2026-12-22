@@ -23,6 +23,11 @@ type fakeEngine struct {
 	uid                           int
 	volumes                       map[string]map[string]string // name: labels
 	containers                    []any                        // running, of no stack
+	// stopped are containers of no stack that have exited, and what each
+	// mounts: name to volume.
+	stopped  map[string]string
+	networks map[string]map[string]string // name: labels
+	deleted  []string
 }
 
 func (f *fakeEngine) set(change func()) {
@@ -61,6 +66,15 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.Contains(r.URL.Path, "/volumes"):
 		f.serveVolume(w, r, reply)
+	case strings.Contains(r.URL.Path, "/networks"):
+		f.serveNetwork(w, r, reply)
+	case strings.HasSuffix(r.URL.Path, "/images/json"):
+		reply([]any{})
+	case strings.Contains(r.URL.Path, "/images/"):
+		w.WriteHeader(http.StatusNotFound)
+		reply(map[string]any{"message": "no such image", "cause": "no such image", "response": 404})
+	case strings.HasSuffix(r.URL.Path, "/containers/json") && f.stopped != nil:
+		f.serveStopped(r, reply)
 	case strings.HasSuffix(r.URL.Path, "/containers/json"):
 		// A listing filtered to a stack finds none of them.
 		if f.containers == nil || r.URL.Query().Get("filters") != "" {
@@ -109,7 +123,7 @@ func (f *fakeEngine) serveVolume(w http.ResponseWriter, r *http.Request, reply f
 		f.volumes[body.Name] = body.Labels
 		w.WriteHeader(http.StatusCreated)
 		reply(volume(body.Name))
-	case name == "" && r.Method == http.MethodGet:
+	case (name == "" || name == "json") && r.Method == http.MethodGet:
 		list := []map[string]any{}
 		for name := range f.volumes {
 			list = append(list, volume(name))
@@ -123,9 +137,61 @@ func (f *fakeEngine) serveVolume(w http.ResponseWriter, r *http.Request, reply f
 		w.WriteHeader(http.StatusNotFound)
 		reply(map[string]any{"message": "no such volume", "cause": "no such volume", "response": 404})
 	case r.Method == http.MethodDelete:
+		f.deleted = append(f.deleted, name)
 		delete(f.volumes, name)
 		w.WriteHeader(http.StatusNoContent)
 	default:
 		reply(volume(name))
+	}
+}
+
+func (f *fakeEngine) serveStopped(r *http.Request, reply func(any)) {
+	filter := r.URL.Query().Get("filters")
+	list := []map[string]any{}
+	for name, volume := range f.stopped {
+		if filter != "" && !strings.Contains(filter, `"volume"`) || strings.Contains(filter, `"volume"`) && !strings.Contains(filter, `"`+volume+`"`) {
+			continue
+		}
+		c := map[string]any{"Id": name, "State": "exited", "Names": []string{name}}
+		if !strings.Contains(r.URL.Path, "/libpod/") {
+			c["Names"] = []string{"/" + name}
+			c["Mounts"] = []map[string]string{{"Type": "volume", "Name": volume}}
+		}
+		list = append(list, c)
+	}
+	reply(list)
+}
+
+func (f *fakeEngine) serveNetwork(w http.ResponseWriter, r *http.Request, reply func(any)) {
+	_, rest, _ := strings.Cut(r.URL.Path, "/networks")
+	name := strings.TrimSuffix(strings.TrimPrefix(rest, "/"), "/json")
+	libpod := strings.Contains(r.URL.Path, "/libpod/")
+	network := func(name string) map[string]any {
+		if libpod {
+			return map[string]any{"name": name, "id": "id-" + name, "driver": "bridge", "labels": f.networks[name]}
+		}
+		return map[string]any{"Name": name, "Id": "id-" + name, "Driver": "bridge", "Labels": f.networks[name]}
+	}
+	switch {
+	case (name == "" || name == "json") && r.Method == http.MethodGet:
+		list := []map[string]any{}
+		for name := range f.networks {
+			list = append(list, network(name))
+		}
+		reply(list)
+	case r.Method == http.MethodDelete:
+		name = strings.TrimPrefix(name, "id-")
+		f.deleted = append(f.deleted, "network "+name)
+		delete(f.networks, name)
+		if libpod {
+			reply([]map[string]any{{"Name": name}})
+		} else {
+			w.WriteHeader(http.StatusNoContent)
+		}
+	case f.networks[name] == nil:
+		w.WriteHeader(http.StatusNotFound)
+		reply(map[string]any{"message": "no such network", "cause": "no such network", "response": 404})
+	default:
+		reply(network(name))
 	}
 }

@@ -27,10 +27,14 @@ type removing struct {
 	// teardown drops.
 	tags     []orchestrator.KeptImage
 	volumes  []string // teardown keeps them
-	networks []string // the declared ones, which down and teardown keep
-	order    *dag.RemovalOrder
-	before   []string // beforeDown jobs, which down runs first
-	after    []string // afterDown jobs, which it runs last
+	networks []string // the declared ones, which down keeps
+	// owned are a teardown's networks and, when it deletes data, volumes,
+	// and scope what was asked of them.
+	owned  []orchestrator.Owned
+	scope  orchestrator.OwnedScope
+	order  *dag.RemovalOrder
+	before []string // beforeDown jobs, which down runs first
+	after  []string // afterDown jobs, which it runs last
 }
 
 // jobContainer is a container a job left, with the outcome it records.
@@ -60,6 +64,8 @@ func checkRemoval(r Request) error {
 		return refuse("AllowBrokerRemoval applies to stop, down and teardown only")
 	case r.ForceImageRemoval && r.Action != Teardown:
 		return refuse("ForceImageRemoval applies to teardown only")
+	case r.DeleteVolumes && r.Action != Teardown:
+		return refuse("DeleteVolumes applies to teardown only")
 	case r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
 		return refuse("a field does not apply to " + string(r.Action))
 	case r.Timeout != 0:
@@ -200,7 +206,8 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 			changes = append(changes, Change{Resource: Resource{Kind: Container, Name: job.Name}, Verb: v})
 		}
 	}
-	if (request.Action == Down || request.Action == Teardown) && whole {
+	_, checks := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine)
+	if request.Action == Down && whole || request.Action == Teardown && !checks {
 		// As dill down does, the network goes last. Both adapters keep a network
 		// they cannot remove by identity, and Apply reports that as kept.
 		changes = append(changes, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbRemove})
@@ -212,12 +219,41 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 	}
 	if request.Action == Teardown {
-		if out.volumes, err = engine.ListStackVolumes(ctx, stack); err != nil {
+		if request.DeleteVolumes && !checks {
+			return nil, &Error{Reason: ReasonUnsupported, Detail: "this engine cannot check a volume before deleting it"}
+		}
+		out.scope = orchestrator.OwnedScope{Stack: stack, Recipe: cfg, Leaving: map[string]bool{}, Data: request.DeleteVolumes}
+		for _, resource := range intent.Resources {
+			out.scope.Leaving[resource.ID] = true
+		}
+		for _, job := range out.jobs {
+			out.scope.Leaving[job.ID] = true
+		}
+		if request.DeleteVolumes {
+			file, err := h.readSnapshots(engineID, stack)
+			if err != nil {
+				return nil, err
+			}
+			out.scope.Snapshots = slices.ContainsFunc(file.Records, func(r SnapshotRecord) bool { return r.State != SnapshotRemoved })
+		}
+		if out.owned, err = orchestrator.ReviewOwned(ctx, engine, out.scope); err != nil {
 			return fail(err)
 		}
-		slices.Sort(out.volumes)
-		for _, volume := range out.volumes {
-			changes = append(changes, Change{Resource: Resource{Kind: Volume, Name: volume}, Verb: VerbKeep})
+		for _, o := range out.owned {
+			v := VerbRemove
+			if o.Keep != "" {
+				v = VerbKeep
+			}
+			changes = append(changes, Change{Resource: Resource{Kind: ResourceKind(o.Kind), Name: o.Name}, Verb: v, Detail: o.Keep})
+		}
+		if !request.DeleteVolumes {
+			if out.volumes, err = engine.ListStackVolumes(ctx, stack); err != nil {
+				return fail(err)
+			}
+			slices.Sort(out.volumes)
+			for _, volume := range out.volumes {
+				changes = append(changes, Change{Resource: Resource{Kind: Volume, Name: volume}, Verb: VerbKeep})
+			}
 		}
 		// Before the recipe's images: the engine removes none by ID while it
 		// has another name.
@@ -273,12 +309,13 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		Containers []reviewed
 		Jobs       []jobContainer
 		Volumes    []string
-		Networks   []string `json:",omitempty"`
+		Networks   []string             `json:",omitempty"`
+		Owned      []orchestrator.Owned `json:",omitempty"`
 		Images     []imageRef
 		Kept       []orchestrator.KeptImage `json:",omitempty"`
 		Before     []string
 		After      []string
-	}{request, stack, engineID, items, out.jobs, out.volumes, out.networks, out.images, out.tags, out.before, out.after})
+	}{request, stack, engineID, items, out.jobs, out.volumes, out.networks, out.owned, out.images, out.tags, out.before, out.after})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}

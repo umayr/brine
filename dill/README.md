@@ -59,7 +59,7 @@ dill [flags] [command]
 Commands:
   up        Start all services (default)
   down      Stop and remove dill-managed services; retain networks
-  teardown  Remove containers and images; retain volumes and networks
+  teardown  Remove containers, images and networks; --delete-volumes also deletes data
   stop      Stop services without removing containers
   start     Start previously stopped containers
   restart   Restart services
@@ -171,10 +171,9 @@ join named networks and `networkOwner` to share another service's namespace.
 (engines silently ignore them), `networks` or `networkOwner`. Offline validation
 does not inspect target capabilities or state.
 
-`down` and `teardown` retain existing stack networks and report an error:
-Docker and Podman cannot safely distinguish every network ID from a network name
-during concurrent replacement. Verify ownership and prevent concurrent changes before
-removing a retained network manually. See [lifecycle failures](docs/lifecycle-failures.md).
+`teardown` removes the stack's own networks when no container is attached, and
+never an external one. `down` retains existing stack networks and reports an error.
+See [lifecycle failures](docs/lifecycle-failures.md).
 
 `rm` and `teardown` prompt before destructive removal; pass
 `--yes`/`-y` for automation. `stop` and `down` do not prompt.
@@ -564,11 +563,12 @@ Dill never creates, labels, or removes an external volume. A managed declaration
 
 Named volumes are stack-scoped by default: a managed declaration `["pg-data"] {}`
 creates `<stack>_pg-data`. Two stacks declaring the same logical volume get two
-independent volumes. `dill teardown` retains stack-labelled named volumes and
-reports them as an error: engine APIs cannot safely make an ownership check
-atomic with name-based removal. Remove volumes manually after verifying ownership
-and ensuring that no other process can replace them. See
-[lifecycle failures](docs/lifecycle-failures.md).
+independent volumes. `dill teardown` keeps them, so a stack brought up again
+finds its data. `dill teardown --delete-volumes` deletes it, which cannot be
+undone: it lists each volume by name, asks first, and removes only those Dill
+made for this stack that no container has. External volumes, bind mounts,
+unlabelled volumes and volumes that may hold stored snapshots are kept, and each
+result says why. See [lifecycle failures](docs/lifecycle-failures.md).
 
 `dill volumes` lists the volumes owned by the stack. Legacy and Compose-created
 volumes are unlabelled and are left untouched by teardown. If the stack name matches
