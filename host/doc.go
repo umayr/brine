@@ -187,7 +187,9 @@
 //
 // If the command succeeded and the service was created before the request was
 // interrupted, the container may have written since: only AcceptData goes on,
-// and a Start is the way, since an Up would run the recipe's image.
+// and a Start is the way, since an Up would run the recipe's image. The same
+// holds when only the mark is left and the service has a container: without a
+// record of the restore, what the container wrote cannot be ruled out.
 //
 // The mark is the same volume a host command's save makes, so the dill command
 // sees it; the records hold it too, in case the volume is pruned. The dill

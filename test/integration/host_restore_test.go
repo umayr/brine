@@ -4,6 +4,7 @@ package integration
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -247,6 +248,96 @@ func TestHostApplyRestoreKilled(t *testing.T) {
 				t.Fatal(running, f.data(), f.marks(), f.helpers())
 			}
 		})
+	}
+}
+
+// forgetRestores takes the notes of restores out of the host's records, which
+// leaves the mark on the engine as all that says so.
+func (f snapshotFixture) forgetRestores() {
+	f.t.Helper()
+	files, err := filepath.Glob(filepath.Join(f.options.StateDir, "snapshots-*.json"))
+	if err != nil || len(files) != 1 {
+		f.t.Fatal(files, err)
+	}
+	data, err := os.ReadFile(files[0])
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var records map[string]json.RawMessage
+	if err := json.Unmarshal(data, &records); err != nil {
+		f.t.Fatal(err)
+	}
+	if records["restores"] == nil {
+		f.t.Fatal("no note to remove")
+	}
+	delete(records, "restores")
+	if data, err = json.Marshal(records); err == nil {
+		err = os.WriteFile(files[0], data, 0o600)
+	}
+	if err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+// With the note of a late kill gone, the mark and a container are enough to
+// refuse restoring over what the container may have written, stopped and set
+// aside under another name included.
+func TestHostApplyRestoreMarkOnly(t *testing.T) {
+	f := snapshotFixture{applyFixture: newApplyFixture(t)}
+	f.removeVolumes()
+	f.removeMarks()
+	first := updated(t, f)
+	r := f.restore(first, restoreData)
+	id := f.id()
+	child := f.startChild(id, r, f.plan(r), "DILL_APPLY_DIE_AT=restore-created")
+	done := make(chan struct{})
+	go func() { child.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Minute):
+		child.Process.Kill()
+		t.Fatal("not reached")
+	}
+	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	f.forgetRestores()
+	refused := func() {
+		t.Helper()
+		again := f.restore(first, restoreData)
+		p := f.plan(again)
+		if len(p.DataUnknown) != 1 || p.DataUnknown[0].Restored || !p.DataUnknown[0].ServiceCreated {
+			t.Fatal(p.DataUnknown)
+		}
+		if !slices.ContainsFunc(p.Checks, func(c host.Check) bool {
+			return c.Status == host.CheckFail && strings.Contains(c.Detail, "no record")
+		}) {
+			t.Fatal(p.Checks)
+		}
+		if _, err := f.apply(again, p); reasonOf(t, err) != host.ReasonDataUnknown {
+			t.Fatal(err, failureDetail(err))
+		}
+		if f.data() != "old" || f.marks() == "" {
+			t.Fatal(f.data(), f.marks())
+		}
+	}
+	refused()
+	runEngine(t, f.env, "stop", f.stack+"_db")
+	runEngine(t, f.env, "rename", f.stack+"_db", f.stack+"_aside")
+	t.Cleanup(func() { _, _ = runEngineRaw(t, f.env, "rm", "-f", f.stack+"_aside") })
+	refused()
+	runEngine(t, f.env, "rename", f.stack+"_aside", f.stack+"_db")
+
+	start := f.removal(host.Start, true)
+	start.AcceptData = []string{"db"}
+	f.succeed(start)
+	f.write("since")
+	if steps := f.plan(f.restore(first, restoreData)).Snapshots; len(steps) != 2 || steps[0].Action != host.SnapshotSave {
+		t.Fatal("no safety save:", steps)
+	}
+	f.succeed(f.restore(first, restoreData))
+	if f.data() != "old" || f.marks() != "" {
+		t.Fatal(f.data(), f.marks())
 	}
 }
 

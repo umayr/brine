@@ -19,8 +19,10 @@ type DataUnknown struct {
 	// SnapshotID and RequestID are of the restore that left it so, when known.
 	SnapshotID string `json:",omitempty"`
 	RequestID  string `json:",omitempty"`
-	// Restored means that restore's command succeeded, and ServiceCreated that
-	// the service was also created on the data, and may have written since.
+	// Restored means that restore's command succeeded. ServiceCreated means the
+	// service has a container that may have written since that restore, so it
+	// cannot be run again: it was created on the restored data, or this host has
+	// no record of the restore to say that it was not.
 	Restored       bool `json:",omitempty"`
 	ServiceCreated bool `json:",omitempty"`
 }
@@ -176,6 +178,18 @@ func unproven(l *leftover) string {
 		"Once you know it has ended, accept the data with AcceptData; a restore after that saves the current data first like any other"
 }
 
+// written is why a restore is not run again over a container that may have
+// written since the last one.
+func written(l *leftover) string {
+	if !l.recorded {
+		return "the data of " + l.service + " is marked unknown, and this host has no record of the restore that marked it, " +
+			"so the service's container may have written since. Accept the data with AcceptData; a restore after that saves the current data first"
+	}
+	return "the data of " + l.service + " is marked unknown, but its restore of " + l.snapshotID +
+		" succeeded and its container was created before the request was interrupted. The container may have written since. " +
+		"Accept the data with AcceptData; restoring again would discard those writes"
+}
+
 // unknownCheck is what a plan says of a service whose data is unknown. status
 // is "" for no check: a restore that may run.
 func unknownCheck(request Request, l *leftover) (status CheckStatus, text, remedy string) {
@@ -189,18 +203,18 @@ func unknownCheck(request Request, l *leftover) (status CheckStatus, text, remed
 		return CheckUnknown, "the restore of an acknowledged request is told to stop before the data of " + name + " is accepted", ""
 	case accepting:
 		return CheckUnknown, "the data of " + name + " is accepted as it is, after the restore of " + l.snapshotID, ""
+	case restoring && l.exists:
+		return CheckFail, written(l), "Start with AcceptData: " + name
 	// A container still running can be stopped, and so can a command the runner
 	// says is running. One it cannot answer for proves nothing.
 	case restoring && !l.stopped && l.container == "" && l.state != HostRunning:
 		return CheckFail, unproven(l), "Start or Up with AcceptData: " + name
 	case restoring && !l.stopped:
 		return CheckUnknown, "the earlier restore of " + name + " is told to stop first; this one is refused if it cannot be proven stopped", ""
-	case restoring && !(l.restored && l.exists):
+	case restoring:
 		return "", "", ""
-	case l.restored && l.exists:
-		return CheckFail, "the data of " + name + " is marked unknown, but its restore of " + l.snapshotID +
-			" succeeded and its container was created before the request was interrupted. The container may have written since. " +
-			"Accept the data with AcceptData; restoring again would discard those writes", "Start with AcceptData: " + name
+	case l.exists:
+		return CheckFail, written(l), "Start with AcceptData: " + name
 	case l.restored:
 		return CheckFail, "the data of " + name + " is marked unknown; its restore of " + l.snapshotID +
 			" succeeded and the service was not created, so nothing has written since", "Up with AcceptData and the snapshot's image, or restore again"

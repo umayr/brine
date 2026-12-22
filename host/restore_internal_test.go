@@ -165,6 +165,41 @@ func TestRestoredContainerByLabels(t *testing.T) {
 	}
 }
 
+// With the mark and no note, a service's container may have written since a
+// restore that succeeded: only accepting goes on. Without one, a retry may.
+func TestRestoreMarkOnly(t *testing.T) {
+	for name, test := range map[string]struct {
+		container string
+		c         clearing
+		passes    bool
+	}{
+		"retry, container":    {"app_db", clearing{restoring: map[string]bool{"db": true}}, false},
+		"accept, container":   {"app_db", clearing{accepting: map[string]bool{"db": true}}, true},
+		"retry, no container": {"", clearing{restoring: map[string]bool{"db": true}}, true},
+	} {
+		a, ctx, engine := restoring(t, &scripted{before: HostFailed}, "zfs")
+		if err := (&snapshotRecords{a: a}).Created("db"); err != nil { // the note is lost
+			t.Fatal(err)
+		}
+		engine.service = test.container
+		l, err := a.h.one(ctx, engine)
+		if err != nil || l == nil || !l.restore || l.recorded {
+			t.Fatal(name, l, err)
+		}
+		want := DataUnknown{Service: "db", RequestID: strings.Repeat("b", 32), ServiceCreated: test.container != ""}
+		if got := dataUnknown(map[string]*leftover{"db": l}); len(got) != 1 || got[0] != want {
+			t.Error(name, got)
+		}
+		status, _, _ := unknownCheck(Request{Restore: map[string]string{"db": "snap"}}, l)
+		if (status == CheckFail) != (test.container != "") {
+			t.Error(name, status)
+		}
+		if err := a.clearRestore(ctx, engine, l, test.c); (err == nil) != test.passes {
+			t.Error(name, err)
+		}
+	}
+}
+
 // A retry keeps the safety snapshot of the first attempt, which does not expire.
 func TestRestoreSafetyKept(t *testing.T) {
 	a, ctx := leftoverRun(t, &scripted{before: HostFailed})
@@ -205,9 +240,12 @@ func TestRestoreSafetyKept(t *testing.T) {
 // What a request is told of unknown data, by how far the restore got.
 func TestUnknownData(t *testing.T) {
 	base := leftover{service: "db", restore: true, stopped: true, snapshotID: "snap", runID: "run"}
+	base.recorded = true
 	done, created := base, base
 	done.restored = true
 	created.restored, created.exists = true, true
+	unrecorded := base
+	unrecorded.recorded, unrecorded.snapshotID, unrecorded.exists = false, "", true
 	running := base
 	running.stopped = false
 	acked := running
@@ -230,6 +268,9 @@ func TestUnknownData(t *testing.T) {
 		"acked unknown, restore":    {acked, restore, CheckFail, "cannot be proven to have stopped"},
 		"acked unknown, accept":     {acked, accept, CheckUnknown, "told to stop"},
 		"acked running, restore":    {answered, restore, CheckUnknown, "told to stop first"},
+		"mark only, restore":        {unrecorded, restore, CheckFail, "no record"},
+		"mark only, nothing asked":  {unrecorded, Request{}, CheckFail, "no record"},
+		"mark only, accept":         {unrecorded, accept, CheckUnknown, "is accepted"},
 		"restored, nothing created": {done, Request{}, CheckFail, "nothing has written since"},
 		"restored, restore again":   {done, restore, "", ""},
 		"restored and created":      {created, Request{}, CheckFail, "may have written since"},

@@ -22,6 +22,7 @@ type leftover struct {
 
 	// restore marks a service whose data is unknown, whatever still runs.
 	restore    bool
+	recorded   bool // this host has a note of the restore, not only the mark
 	restored   bool // its command succeeded
 	exists     bool // the service has a container
 	snapshotID string
@@ -37,7 +38,7 @@ func (l *leftover) blocks() bool { return l != nil && (l.restore || !l.stopped &
 
 func (l *leftover) refusal(stack string) error {
 	if l.restore {
-		if l.restored && l.exists {
+		if l.exists {
 			_, text, _ := unknownCheck(Request{}, l)
 			return fmt.Errorf("%w: %s", orchestrator.ErrDataUnknown, text)
 		}
@@ -123,7 +124,7 @@ func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, 
 	l.restore, l.marker = true, left.Marker != nil
 	if note != nil {
 		l.runID, l.requestID, l.command, l.snapshotID = note.RunID, note.RequestID, note.Host, note.SnapshotID
-		l.restored, l.safety = note.Restored, note.Safety
+		l.recorded, l.restored, l.safety = true, note.Restored, note.Safety
 	} else {
 		l.runID, l.requestID = left.Marker[orchestrator.SnapshotRunLabel], left.Marker[orchestrator.SnapshotRequestLabel]
 		l.command = left.Marker[orchestrator.SnapshotHostLabel]
@@ -145,7 +146,9 @@ func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, 
 			l.state, l.stopped = state, state.Stopped()
 		}
 	}
-	if l.restored {
+	// Without a note, whether the command succeeded is not known, and so a
+	// container may hold what it wrote since.
+	if l.restored || !l.recorded {
 		var err error
 		if l.exists, err = serviceExists(ctx, engine, stack, l.service); err != nil {
 			return fmt.Errorf("service %q: look for its container: %w", l.service, err)
@@ -154,7 +157,8 @@ func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, 
 	return nil
 }
 
-// serviceExists reports a container of the service, whatever its name is or was.
+// serviceExists reports a container of the service, whatever its name is or was,
+// running, stopped or set aside: the list is of all that carry its labels.
 func serviceExists(ctx context.Context, engine orchestrator.Engine, stack, service string) (bool, error) {
 	names, err := engine.ListStack(ctx, stack)
 	if err != nil {
@@ -238,7 +242,7 @@ func (a *applyRun) clearLeftovers(ctx context.Context, engine orchestrator.Engin
 // data again or accepts it, and only once nothing of the earlier run is left
 // running.
 func (a *applyRun) clearRestore(ctx context.Context, engine orchestrator.Engine, l *leftover, c clearing) error {
-	if !c.restoring[l.service] && !c.accepting[l.service] || c.restoring[l.service] && l.restored && l.exists {
+	if !c.restoring[l.service] && !c.accepting[l.service] || c.restoring[l.service] && l.exists {
 		return l.refusal(a.stack)
 	}
 	byWord := false
