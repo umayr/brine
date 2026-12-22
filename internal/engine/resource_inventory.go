@@ -21,6 +21,9 @@ type ResourceInventory struct {
 	Networks            []NetworkResource `json:"networks"`
 	Volumes             []VolumeResource  `json:"volumes"`
 	AttachmentsComplete bool              `json:"attachments_complete"`
+	// StacksReported says that each volume's Stack was read from its labels, so
+	// an empty one means the volume is not a stack's.
+	StacksReported bool `json:"-"`
 }
 
 type NetworkResource struct {
@@ -41,6 +44,8 @@ type VolumeResource struct {
 	Containers []string `json:"containers"`
 	// UnusedCandidate is an advisory engine claim, not permission to delete.
 	UnusedCandidate *bool `json:"unused_candidate"`
+	// Stack is the stack Dill made the volume for, by its labels.
+	Stack string `json:"-"`
 }
 
 func (r NetworkResource) UsageSignal() string { return usageSignal(r.UnusedCandidate) }
@@ -166,12 +171,16 @@ func (e *DockerEngine) ReadResourceInventory(ctx context.Context) ResourceInvent
 			}
 		}
 		out.Volumes = make([]VolumeResource, 0, len(volumes.Volumes))
+		out.StacksReported = true
 		for _, v := range volumes.Volumes {
 			if v == nil || v.Name == "" {
-				out.Volumes = nil
+				out.Volumes, out.StacksReported = nil, false
 				break
 			}
 			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name])}
+			if v.Labels["dill.managed"] == "true" {
+				r.Stack = v.Labels["dill.stack"]
+			}
 			if candidate := names[v.Name]; known && (!candidate || len(r.Containers) == 0) {
 				r.UnusedCandidate = &candidate
 			}

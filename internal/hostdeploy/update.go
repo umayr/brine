@@ -25,6 +25,8 @@ type UpdatePulls struct {
 	// ask for. When there is one, nothing is pulled beforehand, so that the
 	// wrong image is never fetched.
 	Platform []string
+	// Users names, for each of Images, the services and jobs it is pulled for.
+	Users map[string][]string
 }
 
 // ErrUnknownService means the plan and the project do not name the same
@@ -40,7 +42,10 @@ func PullsOf(plan *agentapi.DeployPlan, services map[string]ServiceImage) (Updat
 		}
 		// A job's image is listed only when the job itself would pull it.
 		pull := len(c.GetJobs()) > 0
-		var never []string
+		var never, users []string
+		for _, job := range c.GetJobs() {
+			users = append(users, "job "+job)
+		}
 		for _, name := range c.GetServices() {
 			service, ok := services[name]
 			switch {
@@ -52,11 +57,16 @@ func PullsOf(plan *agentapi.DeployPlan, services map[string]ServiceImage) (Updat
 			case service.Platform != "":
 				out.Platform = append(out.Platform, name)
 			}
+			users = append(users, name)
 			pull = true
 		}
 		out.Kept = append(out.Kept, never...)
 		if pull {
 			out.Images = append(out.Images, c.GetResource().GetName())
+			if out.Users == nil {
+				out.Users = map[string][]string{}
+			}
+			out.Users[c.GetResource().GetName()] = users
 		} else {
 			out.NotPulled = append(out.NotPulled, never...)
 		}

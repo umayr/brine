@@ -41,6 +41,9 @@ service HostService {
   rpc ListImages(ListImagesRequest) returns (ListImagesResponse);
   rpc PullImage(PullImageRequest) returns (stream PullImageResponse);
   rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
+  // CheckImageAccess asks the registry, through the engine and without a login,
+  // whether an image can be read. It downloads nothing. Needs deploy.
+  rpc CheckImageAccess(CheckImageAccessRequest) returns (CheckImageAccessResponse);
 
   // Console opens an interactive shell in one container. The first request is
   // open. The agent answers ready once the shell is attached, or ends the call
@@ -395,6 +398,9 @@ message Network {
 
 message Volumes {
   repeated Volume items = 1;
+  // stacks_reported says that each item's stack was read from the volume's
+  // labels. Without it, as from an older agent, the owners are unknown.
+  bool stacks_reported = 2;
 }
 
 message Volume {
@@ -404,6 +410,24 @@ message Volume {
   repeated string containers = 4;
   // unused_candidate is the engine's hint, not permission to delete.
   optional bool unused_candidate = 5;
+  // stack is the dill.stack label of a volume that also has dill.managed=true,
+  // else empty.
+  string stack = 6;
+}
+
+message CheckImageAccessRequest {
+  string reference = 1;
+}
+
+enum ImageAccess {
+  // The engine gave no clear answer.
+  IMAGE_ACCESS_UNSPECIFIED = 0;
+  IMAGE_ACCESS_OPEN = 1;
+  IMAGE_ACCESS_LOGIN_REQUIRED = 2;
+}
+
+message CheckImageAccessResponse {
+  ImageAccess access = 1;
 }
 
 message StreamHostMetricsRequest {

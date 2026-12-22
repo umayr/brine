@@ -463,6 +463,19 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   for a later stack of the same name. That new stack gets nothing from them: it
   asks for take-over as any stack Brine has not deployed, and a review saved
   for the deleted one cannot be applied.
+- **Leftover volumes.** Deleting or tearing down a stack keeps its named
+  volumes. When a stack Brine has not deployed to a paired host finds volumes
+  there that Dill's labels mark as this stack name's, the first deploy, update or
+  job asks for take-over and names them: the new stack uses them, with their
+  data, where its project names them. Remove or rename them on the host first to
+  start empty. Volumes the project declares as external do not ask. When the
+  volumes cannot be read, or the host's agent is too old to report their owners,
+  the review says so and asks too. A stack Brine has deployed and not deleted
+  since is not asked again, after a Teardown either. Webhooks, schedules, Git
+  auto-deploy and the API refuse instead. Volumes without Dill's labels, such as
+  ones Compose made, are not found this way. Stacks on this machine are Brine's
+  own and are never asked, so a stack made again under an old name there uses
+  the old volumes without a question.
 - **Start**, **Restart** and **Teardown** always send the project, as a deploy
   does, so they have no labels fallback: when the files cannot be read or the
   host cannot evaluate them, they are refused and nothing is sent. They are held
