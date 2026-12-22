@@ -58,6 +58,7 @@ func (a *applyStream) Recv() (*agentapi.ApplyResponse, error) {
 type fakeHost struct {
 	agentapi.HostServiceClient
 	engine     string
+	access     agentapi.Access
 	deploy     *agentapi.DeployInfo
 	containers []*agentapi.Container
 	plan       *agentapi.PlanResponse
@@ -90,7 +91,7 @@ func (f *fakeHost) ListResources(context.Context, *agentapi.ListResourcesRequest
 }
 
 func (f *fakeHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: f.engine}, Deploy: f.deploy}, nil
+	return &agentapi.DescribeResponse{Access: f.access, Engine: &agentapi.EngineInfo{Id: f.engine}, Deploy: f.deploy}, nil
 }
 func (f *fakeHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: f.containers}, nil
@@ -371,6 +372,38 @@ func TestApplyRefusals(t *testing.T) {
 	}
 	if got, _ := s.Store.Load("web", rec.RequestID); got.State != StateReviewed {
 		t.Fatalf("a refused apply changed the record: %+v", got)
+	}
+}
+
+// An agent that may deploy and has not said what it can is asked again; one that
+// may not, or speaks another version, is not.
+func TestNotReadyToDeploy(t *testing.T) {
+	ready := &agentapi.DeployInfo{Api: DeployAPI, Actions: []string{"up"}}
+	for _, c := range []struct {
+		name     string
+		access   agentapi.Access
+		engine   string
+		deploy   *agentapi.DeployInfo
+		notReady bool
+	}{
+		{"still starting", agentapi.Access_ACCESS_DEPLOY, "docker:one", nil, true},
+		{"engine did not answer", agentapi.Access_ACCESS_DEPLOY, "", ready, true},
+		{"read-only", agentapi.Access_ACCESS_READ_ONLY, "docker:one", nil, false},
+		{"another api", agentapi.Access_ACCESS_DEPLOY, "docker:one", &agentapi.DeployInfo{Api: "dill.host/2"}, false},
+	} {
+		f := newFake()
+		f.access, f.engine, f.deploy = c.access, c.engine, c.deploy
+		s, in := setup(t, f)
+		_, planned := s.Plan(context.Background(), in)
+		_, listed := s.Actions(context.Background(), in.Host)
+		for _, err := range []error{planned, listed} {
+			if !errors.Is(err, ErrNotDeployable) || errors.Is(err, ErrNotReady) != c.notReady {
+				t.Errorf("%s: %v", c.name, err)
+			}
+		}
+		if f.applies != 0 {
+			t.Errorf("%s: applied", c.name)
+		}
 	}
 }
 

@@ -7,6 +7,7 @@
 {{if .CheckpointNotice}}<p class="ui-notice ui-notice-warning" role="status">{{.CheckpointNotice}}</p>{{end}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) "Edit" ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{.Stack.Name}}</h1></div>
+{{if .NeededSecrets}}<p class="ui-notice ui-notice-info" role="status">This stack needs {{if eq (len .NeededSecrets) 1}}a secret{{else}}secrets{{end}} before you deploy it: {{range $i, $s := .NeededSecrets}}{{if $i}}, {{end}}<span class="ui-mono">{{$s}}</span>{{end}}. {{if .ManagedSecrets}}Bind each one under Secrets on the <a href="/stacks/{{.Stack.Name}}">stack page</a>'s Variables tab, or put the secret file on the host that runs the stack.{{else}}Put the secret file on the host that runs the stack.{{end}}</p>{{end}}
 <div class="nf-layout">
 
   <div class="nf-editor">
@@ -106,10 +107,10 @@
     {{end}}
   </div>
 
-  <aside class="nf-snippets" aria-label="Snippets">
+  <aside class="nf-snippets" aria-label="Building blocks">
     <div class="nf-snippets-head">
-      <h2 class="ui-section-title">Snippets</h2>
-      <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New snippet" aria-label="New snippet">{{icon "plus"}}</a>
+      <h2 class="ui-section-title">Building blocks</h2>
+      <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New building block" aria-label="New building block">{{icon "plus"}}</a>
     </div>
     <div class="nf-snippets-list">
       {{if .Snippets}}
@@ -129,7 +130,7 @@
       {{end}}
       {{else}}
       <div class="nf-snippet-empty">
-        <p class="set-note">No snippets yet.</p>
+        <p class="set-note">No building blocks yet.</p>
         <a href="/recipes/new">Create one</a>
       </div>
       {{end}}
@@ -259,7 +260,7 @@ async function insertSnippet(slug) {
   let body = snippetCache[slug];
   if (!body) {
     const res = await fetch('/api/recipes/' + slug);
-    if (!res.ok) { showToast('Failed to load snippet', 'error'); return; }
+    if (!res.ok) { showToast('Failed to load building block', 'error'); return; }
     const data = await res.json();
     body = data.body;
     snippetCache[slug] = body;

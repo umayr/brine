@@ -42,6 +42,10 @@ const (
 // Errors that the pages show in their own words.
 var (
 	ErrNotDeployable = errors.New("this host cannot deploy right now")
+	// ErrNotReady is ErrNotDeployable where asking again can be answered
+	// otherwise: the agent may deploy, and has not said yet what it can. It
+	// has just started, or its engine did not answer in time.
+	ErrNotReady = fmt.Errorf("%w: it is not ready yet", ErrNotDeployable)
 	// ErrHostBusy is an upload refused because the agent takes only two at once.
 	ErrHostBusy      = errors.New("the host is busy with other uploads; try again")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
@@ -411,7 +415,7 @@ func (s *Service) describe(ctx context.Context, host, action string) (agentapi.H
 	}
 	info := d.GetDeploy()
 	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
-		return nil, nil, ErrNotDeployable
+		return nil, nil, notDeployable(d)
 	}
 	if !offers(info, action) {
 		if IsDeploy(action) {
@@ -420,6 +424,14 @@ func (s *Service) describe(ctx context.Context, host, action string) (agentapi.H
 		return nil, nil, ErrActionUnavailable
 	}
 	return c, d, nil
+}
+
+// notDeployable is why an agent that did not offer deploying does not.
+func notDeployable(d *agentapi.DescribeResponse) error {
+	if d.GetAccess() == agentapi.Access_ACCESS_DEPLOY && (d.GetDeploy() == nil || d.GetEngine().GetId() == "") {
+		return ErrNotReady
+	}
+	return ErrNotDeployable
 }
 
 func offers(info *agentapi.DeployInfo, action string) bool {
@@ -450,7 +462,7 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 	}
 	info := d.GetDeploy()
 	if info == nil || info.GetApi() != DeployAPI || d.GetEngine().GetId() == "" {
-		return nil, ErrNotDeployable
+		return nil, notDeployable(d)
 	}
 	var out []string
 	for _, a := range offeredActions {

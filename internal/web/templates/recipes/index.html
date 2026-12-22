@@ -1,20 +1,26 @@
 {{template "layout.html" .}}
 
-{{define "title"}}Snippets — Brine{{end}}
+{{define "title"}}Recipes — Brine{{end}}
 {{define "header"}}{{end}}
 
 {{define "content"}}
 <div class="ui-head">
-  <h1 class="ui-head-title">Snippets</h1>{{if .ByCategory}}<span class="ui-head-count">{{.Count}}</span>{{end}}
+  <h1 class="ui-head-title">Recipes</h1>
   <span class="ui-head-spacer"></span>
-  <a href="/recipes/new" class="ui-button ui-button-primary" data-palette-action="New snippet">{{icon "plus"}}<span>New snippet</span></a>
+  <a href="/recipes/new" class="ui-button ui-button-primary" data-palette-action="New building block">{{icon "plus"}}<span>New building block</span></a>
 </div>
+
+<h2 class="ui-section-title">Ready-made stacks</h2>
+<p class="set-lead">Fill in a short form to create a new stack. Nothing is deployed.</p>
+{{template "ui/recipe-stacks" .Recipes}}
+
+<h2 class="ui-section-title">Building blocks{{if .ByCategory}} <span class="ui-head-count">{{.Count}}</span>{{end}}</h2>
 <p class="set-lead">Reusable Pkl fragments for the stack editor.</p>
 {{if .ByCategory}}
 <div class="ui-toolbar">
-  <label class="ui-filter">{{icon "search"}}<input type="search" data-filter data-filter-rows="#recipes-body" data-filter-empty="#recipes-none" aria-label="Filter snippets" placeholder="Filter snippets"></label>
+  <label class="ui-filter">{{icon "search"}}<input type="search" data-filter data-filter-rows="#recipes-body" data-filter-empty="#recipes-none" aria-label="Filter building blocks" placeholder="Filter building blocks"></label>
 </div>
-<table class="ui-table ui-table-cards" aria-label="Snippets">
+<table class="ui-table ui-table-cards" aria-label="Building blocks">
   <thead>
     <tr><th scope="col">Name</th><th scope="col">Category</th><th scope="col">Description</th><th scope="col">Updated</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
   </thead>
@@ -29,16 +35,16 @@
       <td class="ui-cell-right ui-cell-act">
         <a href="/recipes/{{.Slug}}/edit" aria-label="Edit {{.Name}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}<span>Edit</span></a>
         <button type="button" class="ui-button ui-button-ghost ui-button-xs lib-danger" aria-label="Delete {{.Name}}"
-          onclick="confirmAction('Delete snippet', 'Remove {{.Name}} from your library?', () => deleteRecipe('{{.Slug}}'))">{{icon "trash-2"}}<span>Delete</span></button>
+          onclick="confirmAction('Delete building block', 'Remove {{.Name}} from your library?', () => deleteRecipe('{{.Slug}}'))">{{icon "trash-2"}}<span>Delete</span></button>
       </td>
     </tr>
     {{end}}
     {{end}}
   </tbody>
 </table>
-<p id="recipes-none" class="ui-table-empty" role="status" hidden>No snippets match the filter.</p>
+<p id="recipes-none" class="ui-table-empty" role="status" hidden>No building blocks match the filter.</p>
 {{else}}
-{{template "ui/empty" (dict "Icon" "braces" "Title" "No snippets yet" "Text" "Create one to get started." "ActionLabel" "New snippet" "ActionHref" "/recipes/new")}}
+{{template "ui/empty" (dict "Icon" "braces" "Title" "No building blocks yet" "Text" "Create one to get started." "ActionLabel" "New building block" "ActionHref" "/recipes/new")}}
 {{end}}
 
 <script>
@@ -51,7 +57,7 @@ function deleteRecipe(slug) {
     .then(res => {
       if (res.ok) {
         document.getElementById('recipe-' + slug)?.remove();
-        showToast('Snippet deleted', 'success');
+        showToast('Building block deleted', 'success');
       } else {
         showToast('Delete failed', 'error');
       }

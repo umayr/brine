@@ -125,8 +125,10 @@ class Engine:
         with tempfile.TemporaryDirectory() as tmp:
             archive = os.path.join(tmp, "images.tar")
             self.run("save", "-o", archive, *refs)
+            # A second Docker engine is reached through exec, so it reads stdin.
+            argv = other.argv + (["load", "-i", archive] if other.kind == "podman" else ["load"])
             with open(archive, "rb") as f:
-                p = subprocess.run(other.argv + ["load"], stdin=f, capture_output=True, timeout=600)
+                p = subprocess.run(argv, stdin=f, capture_output=True, timeout=600)
             ensure(p.returncode == 0, "load images into the second engine", p.stderr[-500:])
 
 
@@ -263,7 +265,8 @@ class Brine:
         self.case, self.engine, self.image, self.agents = case, case.engine, image, agents
         self.name = case.prefix + "-brine"
         self.data = case.prefix + "-data"
-        self.network = case.prefix + "-net" if agents else None
+        # The Docker agent reaches Brine by name over this.
+        self.network = case.prefix + "-net" if agents and self.engine.kind == "docker" else None
         self.port = case.port
         self.base = f"http://127.0.0.1:{self.port}"
         self.password = secret("e2e-" + secrets.token_hex(16))
@@ -459,7 +462,14 @@ class Stack:
         ensure(status == 200, "saved the stack's recipe", (status, body))
 
     def op(self, action="up", body=None):
-        return operation(*self.brine.api("POST", f"/api/stacks/{self.name}/{action}", body))
+        def answered():
+            got = operation(*self.brine.api("POST", f"/api/stacks/{self.name}/{action}", body))
+            # Brine says so when the host's agent has not yet said that it can
+            # deploy, and that nothing started: ask again, as a person would.
+            # The released Brine that upgrade starts from says not_deployable.
+            # Neither may pass for the refusal a case expects.
+            return None if re.search(r"\(host_not_(ready|deployable)", got["raw"]) else got
+        return wait_for(answered, 90, f"the host of {self.name} to be ready to {action}")
 
     def ok(self, action="up", body=None):
         answer = self.op(action, body)
@@ -568,7 +578,7 @@ class Stack:
         for volume in ("data", "bak", "ctl"):
             remove(self.engine, "volume", "rm", f"{self.name}_{volume}")
         for network in self.engine.lines("network", "ls", "--format", "{{.Name}}"):
-            if network.startswith(self.name + "_"):
+            if network == self.name or network.startswith(self.name + "_"):  # Dill's is named as the stack
                 remove(self.engine, "network", "rm", network)
         # Images Dill keeps for going back and snapshots are tagged by this hash.
         marker = f"/{hashlib.sha256(self.name.encode()).hexdigest()[:16]}/"
@@ -577,34 +587,56 @@ class Stack:
                 remove(self.engine, "rmi", ref)
 
 
-# ---- a paired host: a second engine in a container, and its agent
+# ---- a paired host: a second engine and its agent
+#
+# On Docker the second engine runs in a container (Docker-in-Docker) and the
+# agent beside it, on Brine's engine. On Podman it is a second socket, rootless
+# beside rootful or the other way round, and the agent runs on that engine, on
+# the machine's own network, where it reaches Brine's published port.
 
 
 class Paired:
     def __init__(self, case, brine):
-        if case.engine.kind != "docker":
-            raise Skip("the paired agent needs a second engine through Docker-in-Docker; this suite runs it on Docker only")
+        podman = case.engine.kind == "podman"
+        if podman and not case.options.paired:
+            raise Skip("the paired agent needs a second Podman engine: give --paired-podman-socket")
         self.case, self.brine, self.outer = case, brine, case.engine
-        self.dind = case.prefix + "-dind"
         self.agent = case.prefix + "-agent"
-        self.volumes = {k: f"{case.prefix}-{k}" for k in ("dsock", "state")}
-        self.engine = self.outer.inside(self.dind)
+        self.state = case.prefix + "-state"
         self.host = None
+        if podman:
+            self.engine = self.runner = case.options.paired
+        else:
+            self.dind = case.prefix + "-dind"
+            self.dsock = case.prefix + "-dsock"
+            self.runner = self.outer
+            self.engine = self.outer.inside(self.dind)
+
+    def need(self, image):
+        """have image on the engine the agent runs on"""
+        if self.runner is self.outer or self.runner.image_id(image):
+            return
+        if image != BUSYBOX:  # pulled base images stay, what the run built goes
+            self.case.note("image", image, self.runner)
+        self.outer.copy_images(self.runner, [image])
 
     def start(self):
+        if self.runner is not self.outer:
+            self.need(BUSYBOX)
+            return
         self.outer.pull(DIND)
-        for volume in self.volumes.values():
-            self.case.note("volume", volume)
+        self.case.note("volume", self.dsock)
         self.case.note("container", self.dind)
         self.outer.run("run", "-d", "--privileged", "--name", self.dind, "--network", self.brine.network,
-                       "-e", "DOCKER_TLS_CERTDIR=", "-v", f"{self.volumes['dsock']}:/dsock", DIND,
+                       "-e", "DOCKER_TLS_CERTDIR=", "-v", f"{self.dsock}:/dsock", DIND,
                        "dockerd", "-H", "unix:///dsock/docker.sock")
         wait_for(lambda: self.engine.run("info", "--format", "{{.ID}}", check=False), 90, "the second engine")
         self.outer.copy_images(self.engine, [BUSYBOX])
 
     def pair(self, image):
-        status, body, _ = self.brine.post("/hosts/join", {"name": self.case.short, "access": "deploy", "engine": "docker",
-                                                         "brine_url": f"http://{self.brine.name}:{self.brine.port}"})
+        address = "127.0.0.1" if self.outer.kind == "podman" else self.brine.name
+        status, body, _ = self.brine.post("/hosts/join", {"name": self.case.short, "access": "deploy", "engine": self.outer.kind,
+                                                         "brine_url": f"http://{address}:{self.brine.port}"})
         found = re.search(r"BRINE_JOIN=(\S+)", json.loads(body)["command"]) if status == 200 else None
         ensure(found, "got a join command", status)
         self.run_agent(image, secret(found.group(1)))
@@ -615,21 +647,30 @@ class Paired:
         self.host = wait_for(connected, 90, "the paired host to connect")
 
     def run_agent(self, image, join=None):
-        self.case.note("container", self.agent)
-        args = ["run", "-d", "--name", self.agent, "--stop-timeout", "30", "--no-healthcheck",
-                "--network", f"container:{self.dind}", "-v", f"{self.volumes['dsock']}:/dsock",
-                "-v", f"{self.volumes['state']}:/var/lib/brine-agent"]
+        self.need(image)
+        self.case.note("volume", self.state, self.runner)
+        self.case.note("container", self.agent, self.runner)
+        args = ["run", "-d", "--name", self.agent, "--stop-timeout", "30", "-v", f"{self.state}:/var/lib/brine-agent"]
+        if self.runner is self.outer:
+            flags = ["--engine-socket", "/dsock/docker.sock"]
+            args += ["--no-healthcheck", "--network", f"container:{self.dind}", "-v", f"{self.dsock}:/dsock"]
+        else:
+            socket_path = self.runner.host_socket
+            flags = ["--engine", "podman", "--engine-socket", socket_path]
+            folder = os.path.dirname(socket_path)
+            args += ["--no-healthcheck", "--security-opt", "label=disable", "--network", "host", "-v", f"{folder}:{folder}"]
         if join:
             args += ["-e", "BRINE_JOIN"]
-        args += ["--entrypoint", "brine", image, "agent", "--state-dir", "/var/lib/brine-agent",
-                 "--engine-socket", "/dsock/docker.sock"]
-        self.outer.run(*args, env={"BRINE_JOIN": join} if join else None)
+        args += ["--entrypoint", "brine", image, "agent", "--state-dir", "/var/lib/brine-agent"] + flags
+        self.runner.run(*args, env={"BRINE_JOIN": join} if join else None)
 
     def connected(self, host=None):
-        return "Connected" in page_text(self.brine.get(f"/hosts/{host or self.host}"))
+        """Brine's page says Connected while it is still checking the host, too"""
+        page = page_text(self.brine.get(f"/hosts/{host or self.host}"))
+        return "Connected" in page and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
 
     def upgrade_agent(self, image):
-        self.outer.run("rm", "-f", "-v", self.agent)
+        self.runner.run("rm", "-f", "-v", self.agent)
         self.run_agent(image)
         wait_for(self.connected, 90, "the upgraded agent to connect")
 

@@ -4,7 +4,7 @@ const base = process.env.BRINE_FIXTURE_BASE_URL;
 const editPath = '/recipes/simple-web-service/edit';
 
 for (const [mode, routePath, endpoint, method, action] of [
-  ['create', '/recipes/new', '**/web/recipes', 'POST', 'Create snippet'],
+  ['create', '/recipes/new', '**/web/recipes', 'POST', 'Create building block'],
   ['edit', editPath, '**/web/recipes/simple-web-service', 'PUT', 'Save'],
 ]) {
   test(`${mode} keeps an unconfirmed save visible and drops duplicate submits`, async ({ page }) => {
@@ -30,12 +30,12 @@ for (const [mode, routePath, endpoint, method, action] of [
     const button = page.getByRole('button', { name: action, exact: true });
     const result = page.getByRole('status').and(page.locator('#recipe-result'));
     await button.click();
-    await expect(result).toHaveText('Saving snippet…');
+    await expect(result).toHaveText('Saving building block…');
     await expect(button).toBeDisabled();
     if (mode === 'edit') await expect(page.getByRole('button', { name: 'Delete', exact: true })).toBeDisabled();
     await page.locator('#recipe-form').evaluate(form => form.requestSubmit());
     release();
-    await expect(result).toContainText('Snippet save could not be confirmed');
+    await expect(result).toContainText('Building block save could not be confirmed');
     await expect(result).not.toContainText('Unexpected response text');
     await expect(name).toHaveValue('My snippet');
     await expect(button).toBeEnabled();

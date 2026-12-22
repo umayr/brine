@@ -55,6 +55,7 @@ func main() {
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (request ledger and deploy records unreadable)")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
+	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, in the fixture's own temporary data only")
 	flag.Parse()
 	if *syntheticRollback {
 		*withAuth = true
@@ -240,7 +241,8 @@ func main() {
 			releaseOnly := *syntheticRetired && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/edge-app/retired-target/release"
 			// The rollback fixture's apply answers a fixed result and runs nothing.
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !applyOnly && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
+			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -362,6 +364,11 @@ func (s *fixtureStore) ReadFileBytes(name, filename string) ([]byte, error) {
 
 func (*fixtureStore) WriteFileBytes(string, string, []byte) error {
 	return fmt.Errorf("fixture is read-only")
+}
+
+// CreateFiles is reached only with --synthetic-recipes.
+func (s *fixtureStore) CreateFiles(name, entrypoint string, files map[string]string) (*store.Stack, error) {
+	return s.StackStore.(store.FilesCreator).CreateFiles(name, entrypoint, files)
 }
 
 type fixtureStore struct {

@@ -65,39 +65,43 @@ jobs:
           cache: true
       - name: Test the harness itself
         run: python3 -m unittest discover -s tests/e2e -v
-      - name: Start the Podman socket
+      # Both sockets, whichever Brine runs on: the other is the paired host.
+      - name: Start the Podman sockets
         env:
           MODE: ${{ matrix.mode }}
         run: |
           set -euo pipefail
-          # Short names in the Dockerfile, and the two plain-HTTP registries the
-          # cases run (the port base plus 1 and 2).
+          # Short names in the Dockerfile, and the plain-HTTP registry the update
+          # case runs (the port base plus 1).
           sudo tee /etc/containers/registries.conf.d/99-brine-e2e.conf >/dev/null <<'EOF'
           unqualified-search-registries = ["docker.io"]
           [[registry]]
           location = "localhost:42001"
           insecure = true
-          [[registry]]
-          location = "localhost:42002"
-          insecure = true
           EOF
+          sudo systemctl start podman.socket
+          sudo chmod 755 /run/podman
+          sudo chmod 666 /run/podman/podman.sock # a throwaway runner
+          rootful=unix:///run/podman/podman.sock
+          sudo loginctl enable-linger "$USER"
+          XDG_RUNTIME_DIR=/run/user/$(id -u)
+          export XDG_RUNTIME_DIR
+          systemctl --user start podman.socket
+          rootless=unix://$XDG_RUNTIME_DIR/podman/podman.sock
           if [ "$MODE" = rootful ]; then
-            sudo systemctl start podman.socket
-            sudo chmod 755 /run/podman
-            sudo chmod 666 /run/podman/podman.sock # a throwaway runner
-            socket=/run/podman/podman.sock
+            socket=$rootful paired=$rootless
           else
-            sudo loginctl enable-linger "$USER"
-            XDG_RUNTIME_DIR=/run/user/$(id -u)
-            export XDG_RUNTIME_DIR
-            systemctl --user start podman.socket
-            socket=$XDG_RUNTIME_DIR/podman/podman.sock
+            socket=$rootless paired=$rootful
           fi
-          podman --url "unix://$socket" version
-          echo "PODMAN_SOCKET=unix://$socket" >> "$GITHUB_ENV"
+          podman --url "$socket" version
+          podman --url "$paired" version
+          {
+            echo "PODMAN_SOCKET=$socket"
+            echo "PAIRED_SOCKET=$paired"
+          } >> "$GITHUB_ENV"
       - name: Run the suite
         timeout-minutes: 21
-        run: python3 tests/e2e/run.py --podman-socket "$PODMAN_SOCKET" --logs "$RUNNER_TEMP/e2e-logs"
+        run: python3 tests/e2e/run.py --podman-socket "$PODMAN_SOCKET" --paired-podman-socket "$PAIRED_SOCKET" --logs "$RUNNER_TEMP/e2e-logs"
       - name: Show the results
         if: always()
         run: cat "$RUNNER_TEMP/e2e-logs/summary.md" >> "$GITHUB_STEP_SUMMARY" || echo 'The suite did not finish.' >> "$GITHUB_STEP_SUMMARY"

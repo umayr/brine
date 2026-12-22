@@ -25,7 +25,9 @@ Each case has its own Brine, stacks and images, all named after the run, and
 removes them by name when it ends. Pulled base images stay.
 
 A skipped case is listed as skipped with its reason. On Podman the paired agent
-is skipped, and the upgrade case does not cover pairing.
+needs `--paired-podman-socket`, the rootless socket beside a rootful one or the
+other way round; without it that case is skipped and the upgrade case does not
+cover pairing.
 
-Podman needs `localhost:42001` and `localhost:42002` (the port base plus 1 and
-2) configured as insecure registries.
+Podman needs `localhost:42001` (the port base plus 1) configured as an insecure
+registry, and `localhost:42002` must not be.
