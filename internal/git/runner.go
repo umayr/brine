@@ -191,7 +191,10 @@ func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer)
 	if err := r.runWriter(ctx, repoDir, w, "commit", "-m", message); err != nil {
 		return fmt.Errorf("git commit: %w", err)
 	}
-	remote, _ := r.output(ctx, repoDir, "remote", "get-url", "--push", "origin")
+	remote := ""
+	if r.Credentials != nil {
+		remote, _ = r.output(ctx, repoDir, "remote", "get-url", "--push", "origin")
+	}
 	pushCtx, done, err := r.authorize(ctx, strings.TrimSpace(remote))
 	if err != nil {
 		return fmt.Errorf("git push: %w", err)
