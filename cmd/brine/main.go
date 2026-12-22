@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/recoverymail"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
@@ -76,6 +77,7 @@ func run() error {
 	if err := rejectRetiredFlags(os.Args[1:]); err != nil {
 		return err
 	}
+	pkl.UseVersion(version)
 	cfg := config.Default()
 
 	flag.StringVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
@@ -140,6 +142,7 @@ func run() error {
 	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout, func(dir string) (io.Closer, error) { return lockInstance(dir, false) })
 	localInventoryFlag := flag.Bool("local-agent-inventory", false, "read-only: list what would be refused or behave differently once local stacks use Brine's own agent, then exit")
 	ver := flag.Bool("version", false, "print version and exit")
+	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
@@ -170,6 +173,10 @@ func run() error {
 	}
 	if *ver {
 		fmt.Println(version)
+		return nil
+	}
+	if *printSchema {
+		fmt.Println(pkl.SchemaURI)
 		return nil
 	}
 

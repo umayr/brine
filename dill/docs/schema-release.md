@@ -78,6 +78,11 @@ existing objects and fills missing ones. A mismatched version requires a new
 version or operator investigation, never an overwrite. If a rebuild is not
 byte-identical (including executable binaries), retry deliberately fails.
 
+New stacks in a released Brine amend the schema of that release, and the workflow
+checks this in the image before it publishes. Other builds use `PublishedSchema` in
+`internal/pkl/schema.go`: set it to the new version after a release. Until then a
+test fails on the commits after the tag.
+
 After discovery publication the workflow checks actual HTTPS metadata and its
 checksum, fetches and checks the archive checksum, then evaluates a synthetic
 module with an empty Pkl cache. CDN propagation is retried. A failing smoke

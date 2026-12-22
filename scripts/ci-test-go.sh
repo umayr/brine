@@ -23,6 +23,8 @@ export HOME="$fixture_home"
 # Retain this synthetic directory until the disposable runner is destroyed.
 # Verbose ACL records make setup failures/skips distinguishable from execution.
 go test -race -count=1 -v ./internal/auth -run '^TestCredentialLinux'
+# Go would reuse an old pass after a release, as it does not see new Git tags.
+go test -count=1 ./internal/pkl -run '^TestPublishedSchemaIsTheLastRelease$'
 # Dill's tests have their own job.
 packages=$(go list ./... | grep -v '^github.com/umayr/brine/dill/')
 # shellcheck disable=SC2086 # one argument per package

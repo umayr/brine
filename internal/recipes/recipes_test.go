@@ -13,7 +13,7 @@ import (
 	"github.com/umayr/brine/internal/pkl"
 )
 
-const amends = `amends "` + pkl.SchemaURI + `"`
+var amends = `amends "` + pkl.SchemaURI + `"`
 
 func pklPath(t *testing.T) string {
 	t.Helper()
