@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/pkl"
 )
 
@@ -42,6 +43,8 @@ var funcMap = template.FuncMap{
 	"imageName":         imageName,
 	"hostsNotAnswering": hostsNotAnswering,
 	"dillSchema":        func() string { return pkl.SchemaURI },
+	// gitDiverged is whether a stack's last pull was refused for its history.
+	"gitDiverged": func(syncError string) bool { return syncError == gitpkg.ErrDiverged.Error() },
 }
 
 // imageName is what an image is called in a list: its first tag, else its ID.

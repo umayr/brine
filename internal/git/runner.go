@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -148,8 +147,20 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 		return false, fmt.Errorf("pull: nothing fetched to merge: %w", err)
 	}
 	target = strings.TrimSpace(target)
-	if err := r.refuseOverwrites(ctx, repoDir, before, target); err != nil {
-		return false, err
+	// Checked first: Git would call a rewound remote "already up to date".
+	ahead, err := r.output(ctx, repoDir, "rev-list", "--count", target+".."+before)
+	if err != nil {
+		return false, fmt.Errorf("pull: compare with the remote: %w", err)
+	}
+	if strings.TrimSpace(ahead) != "0" {
+		return false, ErrDiverged
+	}
+	added, err := r.output(ctx, repoDir, "--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "--diff-filter=A", "-z", before, target)
+	if err != nil {
+		return false, fmt.Errorf("pull: list incoming files: %w", err)
+	}
+	if err := r.refuseOverwrites(ctx, repoDir, split(added)); err != nil {
+		return false, fmt.Errorf("pull %w", err)
 	}
 	if err := r.run(ctx, repoDir, "merge", "--ff-only", "--quiet", target); err != nil {
 		return false, err
@@ -159,35 +170,6 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 		return false, fmt.Errorf("head ref after pull: %w", err)
 	}
 	return before != after, nil
-}
-
-// refuseOverwrites refuses a fast-forward from head to target that would add a
-// path that is already on disk. Such a file is not tracked, so it is untracked
-// or ignored, such as data a container wrote to a relative bind mount; Git
-// refuses to overwrite an untracked file but replaces an ignored one.
-func (r *Runner) refuseOverwrites(ctx context.Context, repoDir, head, target string) error {
-	out, err := r.output(ctx, repoDir, "--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "--diff-filter=A", "-z", head, target)
-	if err != nil {
-		return fmt.Errorf("pull: list incoming files: %w", err)
-	}
-	if out == "" {
-		return nil
-	}
-	root, err := os.OpenRoot(repoDir)
-	if err != nil {
-		return fmt.Errorf("pull: %w", err)
-	}
-	defer root.Close()
-	for _, name := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
-		_, err := root.Lstat(filepath.FromSlash(name))
-		if err == nil {
-			return fmt.Errorf("pull blocked: it would overwrite %s, which Git does not track; move it, or remove it from the repository", name)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("pull blocked: cannot check %s, which the pull would add: %w", name, err)
-		}
-	}
-	return nil
 }
 
 // Push commits explicitly staged changes and pushes to origin.

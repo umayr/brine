@@ -105,7 +105,7 @@ func newGitPushOptionsRouter(t *testing.T, readOnly bool) (*chi.Mux, string) {
 	bin := filepath.Join(t.TempDir(), "git-recorder")
 	// The fake records every invocation in its cwd and never executes Git.
 	const script = `#!/bin/sh
-if [ "$1" = "-c" ] && [ "$2" = "core.hooksPath=/dev/null" ]; then shift 2; fi
+while [ "$1" = "-c" ]; do shift 2; done
 case "$1" in
     commit) printf '%s:%s:%s\n' "$1" "$2" "$3" >> calls;;
     *) printf '%s\n' "$1" >> calls;;

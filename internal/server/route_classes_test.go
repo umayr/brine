@@ -209,6 +209,8 @@ var routeClasses = map[string]string{
 	"GET /web/stacks/{name}/download":                 "owner",
 	"POST /web/stacks/{name}/fmt":                     "owner",
 	"POST /web/stacks/{name}/git/pull":                "owner",
+	"POST /web/stacks/{name}/git/remote":              "owner",
+	"POST /web/stacks/{name}/git/remote/apply":        "owner",
 	"POST /web/stacks/{name}/history/auto-checkpoint": "owner",
 	"POST /web/stacks/{name}/history/confirm":         "owner",
 	"POST /web/stacks/{name}/history/review":          "owner",

@@ -51,6 +51,7 @@ case "$1" in
  fetch) if [ -e %q ]; then printf '%%s\n' "$BRINE_SYNTHETIC_GIT_DIAGNOSTIC" >&2; exit 2; fi; exit 0;;
  --literal-pathspecs) exit 0;;
  merge) exit 0;;
+ rev-list) echo 0; exit 0;;
 esac
 exit 9
 `, calls, fail)
