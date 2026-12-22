@@ -127,13 +127,13 @@ config {
 			select {
 			case <-output.waiting:
 			default:
-				t.Fatalf("cancelled before readiness wait; rollback was not exercised\n%s", output.String())
+				t.Fatalf("cancelled before readiness wait\n%s", output.String())
 			}
-			if !strings.Contains(output.String(), "deployment failed") {
-				t.Fatalf("deployment did not reach rollback\n%s", output.String())
+			if !strings.Contains(output.String(), "left in place: app") {
+				t.Fatalf("the error does not say what was left\n%s", output.String())
 			}
-			if names := stackContainerNames(t, env.engine, stack); names != "" {
-				t.Fatalf("rollback left containers %s\n%s", names, output.String())
+			if state := containerState(t, env.engine, stack+"_app"); state != "running" {
+				t.Fatalf("the new container is %s\n%s", state, output.String())
 			}
 		})
 	}

@@ -2,7 +2,7 @@
 
 `down`, `stop`, `rm`, `teardown`, and orphan removal report resource-scoped failures and return a nonzero status instead of treating partial cleanup as success. Independent resources are attempted where possible. A failed stop is reported even if the subsequent remove succeeds; a failed remove identifies a resource that may be retained. Existing `rm` and `teardown` confirmations remain. Existing scripts that relied on a zero exit status after failure must handle the nonzero status. Starting an existing container reports start failures even when a later readiness check might have succeeded; the engines' explicit already-running response remains idempotent.
 
-Container mutations use inspected or newly created IDs. Cleanup after a failed deployment uses a fresh bounded context, reports both the original failure and cleanup failures, and is not restoration or rollback. If cancellation is observed as a readiness response arrives or after the final readiness check before deployment completes, the deployment fails and cleanup is attempted rather than reporting success. A failed or cancelled create may have reached the engine without returning an ID; its outcome is unknown and the named resource may remain. Inspect before retrying. This change does not restore replaced containers or application data.
+Container mutations use inspected or newly created IDs. If cancellation is observed as a readiness response arrives or after the final readiness check before deployment completes, the deployment fails rather than reporting success. A failed or cancelled create may have reached the engine without returning an ID; its outcome is unknown and the named resource may remain. Inspect before retrying. This change does not restore replaced containers or application data.
 
 The pinned Podman client binding retries transport errors, including on create
 requests. A failed request may already have reached the engine, and an automatic
@@ -44,6 +44,24 @@ A probe cannot find what only a start can: a busy host port, a command that
 cannot start, a service that never becomes ready, or, on Docker, a missing host
 device. Because it creates no named volume, it also misses a volume that its
 driver cannot create, which fails when `up` creates it.
+
+## After a failed `up`
+
+Without `--rollback`, an `up` that fails, times out or is interrupted removes
+none of the containers it started, and the error names the services whose new
+containers were left in place. Services it had not reached keep their old
+containers. A container whose start the engine refused is removed, unless it
+carries [anonymous volumes](../README.md#volumes-an-image-declares).
+
+Run `up` again to continue. `plan` compares configuration only, so it can show
+no change while a container is not ready. `up` still starts a stopped container,
+runs a failed `completed` dependency again and waits until each service is
+ready. One that never gets ready fails again, until you change the recipe or
+pass `--force-recreate`.
+
+`afterUp` jobs run only after every service is ready. A failed `up` names those
+it did not run. The next `up` does not run them for a container it keeps; run
+them with `dill job`.
 
 ## `up --rollback`
 

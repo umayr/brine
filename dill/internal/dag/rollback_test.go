@@ -180,7 +180,6 @@ func runRollback(ctx context.Context, t *testing.T, e *renameEngine, services ma
 	}
 	g.preflighted = true
 	g.Rollback(true)
-	g.KeepOnCancel(true)
 	return g.Run(ctx, e, "stack", 5*time.Second, actions, nil, func(string) PullSink { return discardSink{io.Discard} })
 }
 
@@ -223,7 +222,7 @@ func TestRollbackRestoresEveryReplacedContainer(t *testing.T) {
 	}
 }
 
-// KeepOnCancel must not leave a half-made update behind.
+// A cancel must not leave a half-made update behind.
 func TestRollbackOnCancel(t *testing.T) {
 	e := newRenameEngine("web")
 	want := e.state()

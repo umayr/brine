@@ -301,9 +301,6 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Wrap:          a.wrap,
 		Progress:      a.progress,
 		RecoverPanics: true,
-		// A cancelled deployment removes nothing, which is not what an
-		// ordinary failure does.
-		KeepOnCancel: true,
 	})
 	if errors.Is(err, orchestrator.ErrStillWriting) {
 		// Something may still be writing data: the stack is blocked until it

@@ -8,6 +8,7 @@ import (
 
 type exitWaiter interface {
 	WaitJob(context.Context, string) (orchestrator.JobResult, error)
+	InspectJob(context.Context, string) (orchestrator.JobState, error)
 }
 
 func waitSuccessfulExit(ctx context.Context, e orchestrator.Engine, id string, n *node) error {
