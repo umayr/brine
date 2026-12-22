@@ -80,6 +80,10 @@ revoked hosts disappear.
 | `brine_stack_drift_check_timestamp_seconds` | `host`, `stack` | When that check ran |
 | `brine_service_last_save_info` | `host`, `stack`, `service`, `result` | 1. The newest save of the service's data: `saved`, `failed` or `unknown` |
 | `brine_service_snapshot_timestamp_seconds` | `host`, `stack`, `service` | When the request that made the newest saved snapshot was sent. No series if none is recorded |
+| `brine_stack_backup_readable` | `host`, `stack` | 1 if the [backup](stack-backups.md) schedule and its runs could be read. No series for a stack without one |
+| `brine_stack_last_backup_info` | `host`, `stack`, `result` | 1. The newest recorded backup: `succeeded`, `failed`, `did_not_run`, `skipped`, `unknown`, `queued` or `running`. No series before the first |
+| `brine_stack_last_backup_timestamp_seconds` | `host`, `stack` | When that backup was queued, or, for a missed one, was due |
+| `brine_stack_last_backup_success_timestamp_seconds` | `host`, `stack` | When the newest successful backup was queued. No series if none is recorded on the stack's current target |
 | `brine_host_connected` | `host` | 1 if the paired host's agent is connected |
 | `brine_host_refused` | `host` | 1 if Brine refuses to use the host |
 | `brine_host_agent_version_match` | `host` | 1 if the agent last reported Brine's release. No series for development builds or before the agent reports |
@@ -101,7 +105,7 @@ groups:
         expr: up{job="brine"} == 0 or absent(up{job="brine"})
         for: 5m
       - alert: BrineCannotReadItsState
-        expr: brine_stacks_readable == 0 or brine_stack_records_readable == 0
+        expr: brine_stacks_readable == 0 or brine_stack_records_readable == 0 or brine_stack_backup_readable == 0
         for: 5m
       - alert: BrineDeployFailed
         expr: brine_stack_last_deploy_info{result=~"failed|unknown|no_answer"}
@@ -115,6 +119,11 @@ groups:
         for: 5m
       - alert: BrineSaveFailed
         expr: brine_service_last_save_info{result!="saved"}
+      - alert: BrineBackupFailed
+        expr: brine_stack_last_backup_info{result=~"failed|did_not_run|skipped|unknown"}
+      # For daily backups. A success is not proof that a restore works.
+      - alert: BrineBackupTooOld
+        expr: time() - brine_stack_last_backup_success_timestamp_seconds > 36 * 3600
       - alert: BrineHostDisconnected
         expr: brine_host_connected == 0 or brine_host_refused == 1
         for: 5m
@@ -123,4 +132,5 @@ groups:
         expr: time() - brine_service_snapshot_timestamp_seconds > 7 * 86400
 ```
 
-`BrineSnapshotTooOld` cannot fire for a service with no recorded snapshot.
+`BrineSnapshotTooOld` cannot fire for a service with no recorded snapshot, nor
+`BrineBackupTooOld` for a stack with no recorded success.

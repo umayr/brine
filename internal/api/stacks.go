@@ -224,44 +224,6 @@ func decodeStackActionOption[T bool | string](w http.ResponseWriter, r *http.Req
 	return result, true
 }
 
-// decodeStackActionFlags is decodeStackActionOption for an action with several
-// true or false options, each at most once.
-func decodeStackActionFlags(w http.ResponseWriter, r *http.Request, options map[string]*bool) bool {
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
-	if err != nil || !utf8.Valid(body) {
-		return false
-	}
-	dec := json.NewDecoder(bytes.NewReader(body))
-	tok, err := dec.Token()
-	if err == io.EOF {
-		return true
-	}
-	if err != nil || tok != json.Delim('{') {
-		return false
-	}
-	seen := map[string]bool{}
-	for dec.More() {
-		key, err := dec.Token()
-		name, _ := key.(string)
-		option := options[name]
-		if err != nil || option == nil || seen[name] {
-			return false
-		}
-		seen[name] = true
-		value, err := dec.Token()
-		set, ok := value.(bool)
-		if err != nil || !ok {
-			return false
-		}
-		*option = set
-	}
-	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
-		return false
-	}
-	_, err = dec.Token()
-	return err == io.EOF
-}
-
 func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	opts, ok := decodeDeleteOptions(w, r)
 	if !ok {
@@ -490,23 +452,89 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
+// upOptions is up's optional body.
+type upOptions struct {
+	Rollback        bool
+	RemoveSnapshots bool
+	TakeOverVolumes []string
+}
+
+// decodeUpOptions reads it as strictly as the other actions' options: an empty
+// body, or one object with each of these keys at most once, spelled exactly,
+// with a value of its own type.
+func decodeUpOptions(w http.ResponseWriter, r *http.Request) (opts upOptions, ok bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	if err != nil || !utf8.Valid(body) {
+		return upOptions{}, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err == io.EOF {
+		return opts, true
+	}
+	if err != nil || tok != json.Delim('{') {
+		return upOptions{}, false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isKey := tok.(string)
+		if err != nil || !isKey || seen[key] {
+			return upOptions{}, false
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil || string(value) == "null" {
+			return upOptions{}, false
+		}
+		var target any
+		switch key {
+		case "rollback":
+			target = &opts.Rollback
+		case "remove_snapshots":
+			target = &opts.RemoveSnapshots
+		case "take_over_volumes":
+			target = &opts.TakeOverVolumes
+		default:
+			return upOptions{}, false
+		}
+		if json.Unmarshal(value, target) != nil {
+			return upOptions{}, false
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return upOptions{}, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return upOptions{}, false
+	}
+	return opts, true
+}
+
+// confirmTakeOver carries the volumes an owner route's request named to the
+// plan it makes. Only these routes call it, after the owner check.
+func confirmTakeOver(r *http.Request, volumes []string) *http.Request {
+	return r.WithContext(hostdeploy.WithTakeOverVolumes(r.Context(), volumes))
+}
+
 // up takes {"rollback": true} to put the previous containers back if the deploy
 // fails, and {"remove_snapshots": true} to delete expired snapshots once it has
 // succeeded. Without them it does neither, as before.
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
-	var rollback, remove bool
-	if !decodeStackActionFlags(w, r, map[string]*bool{"rollback": &rollback, "remove_snapshots": &remove}) {
+	opts, ok := decodeUpOptions(w, r)
+	if !ok {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !rollback && !remove {
+	r = confirmTakeOver(r, opts.TakeOverVolumes)
+	if !opts.Rollback && !opts.RemoveSnapshots {
 		h.lifecycle(w, r, "up")
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
 		h.hostAnswer(w, r, "up", func(r *http.Request) HostRun {
-			return h.hosts.RunUp(r, stack.Name, auth.Identity(r), rollback, remove)
+			return h.hosts.RunUp(r, stack.Name, auth.Identity(r), opts.Rollback, opts.RemoveSnapshots)
 		})
 	})
 }

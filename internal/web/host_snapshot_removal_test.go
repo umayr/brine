@@ -66,7 +66,7 @@ func TestReviewListsExactlyWhatIsDeleted(t *testing.T) {
 			r := removalRig(t, target)
 			review := r.plan(nil)
 			hasAll(t, "review", review, `data-removal="`+expiredID+`"`, `data-removal="`+retriedID+`"`, "2026-03-04 05:06 UTC", "sha256:old",
-				"a safety copy","Tried before without success", "2 more of web wait for a later deploy", "1 was saved with other mounts",
+				"a safety copy", "Tried before without success", "2 more of web wait for a later deploy", "1 was saved with other mounts",
 				"the backup storage is not mounted", "This cannot be undone", `data-remove="off"`)
 			if !r.lastPlanned().GetRemoveSnapshots() {
 				t.Fatal("not planned")

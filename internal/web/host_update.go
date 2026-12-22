@@ -132,7 +132,7 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 	if err != nil {
 		return in, none, nil, err
 	}
-	return in, pulls, rec.NeedsTakeOver(), nil
+	return in, pulls, rec.ConfirmTakeOver(ctx), nil
 }
 
 func registryOf(ref string) string {
@@ -307,7 +307,7 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 	if err != nil {
 		return UpdateReview{}, err
 	}
-	if err := rec.NeedsTakeOver(); err != nil {
+	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		_ = h.hostDeploy.Discard(name, rec.RequestID)
 		return UpdateReview{}, err
 	}

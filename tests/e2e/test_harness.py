@@ -75,6 +75,13 @@ class Answers(unittest.TestCase):
                              (409, '{"outcome":"success"}')]:
             self.assertNotEqual(harness.operation(status, body)["outcome"], "success", (status, body))
 
+    def test_a_host_that_is_not_ready_is_asked_again(self):
+        not_ready = (503, '{"error":"up was refused (host_not_ready: try again). No operation was started."}')
+        brine = types.SimpleNamespace(api=mock.Mock(side_effect=[not_ready, (200, "[brine:done]")]))
+        with mock.patch("time.sleep"):
+            answer = harness.Stack(None, brine, "s", None).op()
+        self.assertEqual((answer["outcome"], brine.api.call_count), ("success", 2))
+
     def test_a_failed_command_has_no_answer(self):
         engine = harness.Engine("docker", ["docker"], "", Runner(("inspect", 1, "Error: no such object")))
         self.assertEqual(engine.run("inspect", "x", check=False), "")
@@ -120,7 +127,7 @@ class Cleanup(unittest.TestCase):
     def test_removes_only_what_it_made_by_name(self):
         kept = harness.hashlib.sha256(b"e2eabc123-one-app").hexdigest()[:16]
         runner = Runner(("ps -aq --filter label=dill.stack=", 0, "cid1"),
-                        ("network ls", 0, "bridge\ne2eabc123-one-app_default\nother_default"),
+                        ("network ls", 0, "bridge\ne2eabc123-one-app\ne2eabc123-one-app-other\nother_default"),
                         ("images --format", 0, f"nginx:latest\nlocalhost/dill-kept/{kept}/x:1\nlocalhost/dill-kept/ffff/x:1"),
                         ("image inspect", 0, "sha256:1234"))
         engine = harness.Engine("docker", ["docker"], "", runner)
@@ -137,7 +144,8 @@ class Cleanup(unittest.TestCase):
             self.assertRegex(line, r"(abc123|cid1$|rmi -f 1234$|" + kept + ")")
             self.assertNotIn("prune", line)
         self.assertIn("volume rm e2eabc123-one-app_data", removals)
-        self.assertIn("network rm e2eabc123-one-app_default", removals)
+        self.assertIn("network rm e2eabc123-one-app", removals)
+        self.assertNotIn("network rm e2eabc123-one-app-other", removals)
 
     def test_a_removal_that_fails_is_said(self):
         engine = harness.Engine("docker", ["docker"], "", Runner(("volume rm", 1, "volume is in use")))
@@ -168,10 +176,25 @@ class Running(unittest.TestCase):
         self.assertEqual([r[1] for r in results], ["skipped", "failed", "failed", "passed"])
         self.assertIn("1 passed, 2 failed, 1 skipped", run.summary(results))
 
-    def test_podman_skips_the_paired_agent(self):
-        engine = harness.Engine("podman", ["podman"], "/run/p.sock", Runner())
-        with self.assertRaisesRegex(harness.Skip, "Docker-in-Docker"):
-            cases.paired(new_case(engine))
+    def test_podman_without_a_second_engine_skips_the_paired_agent(self):
+        runner = Runner()
+        case = new_case(harness.Engine("podman", ["podman"], "/run/p.sock", runner))
+        case.options.paired, case.options.image = None, "img"
+        with self.assertRaisesRegex(harness.Skip, "second Podman engine"):
+            cases.paired(case)
+        self.assertEqual(runner.calls, [])
+
+    def test_podman_agent_runs_on_the_second_engine(self):
+        first, second = Runner(), Runner(("image inspect", 0, "sha256:1"))
+        case = new_case(harness.Engine("podman", ["podman", "--url", "a"], "/run/a/p.sock", first))
+        case.options.paired = harness.Engine("podman", ["podman", "--url", "b"], "/run/b/p.sock", second)
+        harness.Paired(case, harness.Brine(case, "img", agents=True)).run_agent("img", "secret-join")
+        self.assertEqual(first.calls, [])
+        line = second.lines()[-1]
+        self.assertIn("--network host", line)
+        self.assertIn("-v /run/b:/run/b", line)
+        self.assertIn("--engine-socket /run/b/p.sock", line)
+        self.assertNotIn("secret-join", line)
 
     def test_upgrade_without_a_release_is_skipped(self):
         case = new_case(harness.Engine("docker", ["docker"], "", Runner()))

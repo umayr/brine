@@ -20,9 +20,10 @@ config {
       mounts { new VolumeMount { volume = "data"; target = "/data" } }
       snapshot {
         image = "docker.io/library/alpine:3.22"
-        save = List("sh", "-c", "tar -cf /backups/$DILL_SNAPSHOT_ID.tar -C /data .")
-        // Read the whole archive before anything is deleted.
-        restore = List("sh", "-c", "tar -tf /backups/$DILL_SNAPSHOT_ID.tar >/dev/null && find /data -mindepth 1 -delete && tar -xf /backups/$DILL_SNAPSHOT_ID.tar -C /data")
+        // The archive gets its name only once it and its checksum are written.
+        save = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
+        // Check the whole archive before anything is deleted.
+        restore = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && sha256sum < $f | cmp -s - $f.sha256 && find /data -mindepth 1 -delete && tar -xf $f -C /data")
         mounts {
           new VolumeMount { volume = "data"; target = "/data" }
           new VolumeMount { volume = "backups"; target = "/backups" }
@@ -42,6 +43,11 @@ The service is stopped while the command runs. `saveWhile = "running"` leaves it
 running, as a database dump needs. Without `restore`, the service is saved but
 cannot be restored.
 
+Keep the checksum: listing an archive with `tar -tf` does not notice every cut,
+so a restore could delete the data and then bring back only part of it. An
+archive without its `.sha256` file is not restored. A failed save may leave a
+`.tmp` file, which you can delete.
+
 ## A command on the host
 
 For ZFS, LVM or a backup script you already have, list the script in the
@@ -59,8 +65,9 @@ The script gets `BRINE_OPERATION` (`save`, `restore` or `remove`) and
 Before an update or deploy replaces the service on another image, or creates it
 again on a different one. The review lists each save, how long the service may
 be stopped, and why one is not needed. "Update *service* without saving it"
-leaves one out for that request only. Nothing is saved on a schedule, and the
-`dill` command run by hand saves nothing.
+leaves one out for that request only. No snapshot is taken on a schedule (for
+daily backups, see [scheduled stack backups](stack-backups.md)), and the `dill`
+command run by hand saves nothing.
 
 ## Restore
 
@@ -116,7 +123,7 @@ block:
 remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.tar /backups/$DILL_SNAPSHOT_ID.tar.sha256")
 ```
 
-It deletes the archive, and the checksum if your `save` writes one beside it. It
+It deletes the archive and its checksum. It
 needs a Dill schema newer than 0.31.0 and an up-to-date agent; an older agent
 refuses the whole recipe, and Brine says to update it. A host command is set up
 in the [host helper](host-helper.md#removing-saved-data).

@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"log"
 	"time"
 )
 
@@ -99,6 +100,9 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 	done := s.incomingDone
 	s.lifecycle.Unlock()
 	defer func() { s.lifecycle.Lock(); close(done); s.incomingRunning = false; s.lifecycle.Unlock() }()
+	// Runs before the above: a stopping worker waits for its backups to record
+	// how they ended.
+	defer func() { s.incomingCancel(); s.backups.Wait() }()
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -173,7 +177,7 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 	}
 	r.UpdatedAt = s.now()
 	r.Status = "running"
-	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || !s.now().Before(t.ExpiresAt) {
+	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.expired(s.now()) {
 		r.Status = "cancelled"
 		r.Reason = "trigger_revoked"
 	}
@@ -194,6 +198,14 @@ func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r Incoming
 	}()
 	return d.Execute(ctx, t, r)
 }
+
+// backupRunTimeout is how long a backup's answer is waited for, the longest
+// Brine reads a host's answer at all.
+const backupRunTimeout = 2 * time.Hour
+
+// executeOne claims and dispatches the oldest queued request. A backup can run
+// for hours, so it runs beside the queue, and one stack's backup does not make
+// another miss its time. A stack still has only one request at a time.
 func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, error) {
 	r, t, e := s.claimIncoming(ctx)
 	if errors.Is(e, sql.ErrNoRows) {
@@ -206,8 +218,17 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 		return true, nil
 	}
 	result := TriggerResult{Status: "rejected", Reason: "admission_denied"}
-	runCtx, cancel := context.WithTimeout(ctx, 6*time.Minute)
-	defer cancel()
+	timeout := 6 * time.Minute
+	if t.Action == ActionBackup {
+		timeout = backupRunTimeout
+	}
+	runCtx, cancel := context.WithTimeout(ctx, timeout)
+	started := false
+	defer func() {
+		if !started {
+			cancel()
+		}
+	}()
 	validationErr := d.Validate(runCtx, t)
 	if errors.Is(validationErr, ErrTargetRetired) {
 		result.Reason = "target_retired"
@@ -220,8 +241,27 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 		if !admitted {
 			return true, nil
 		}
+		if t.Action == ActionBackup {
+			started = true
+			s.backups.Add(1)
+			go func() {
+				defer s.backups.Done()
+				defer cancel()
+				// A record that cannot be saved stays running, and the next start
+				// reads it as unknown.
+				if s.finishIncoming(r, t, safeExecute(runCtx, d, t, r)) != nil {
+					log.Print("webhooks: a backup's result could not be recorded; inspect the request and the stack's history")
+				}
+			}()
+			return true, nil
+		}
 		result = safeExecute(runCtx, d, t, r)
 	}
+	return true, s.finishIncoming(r, t, result)
+}
+
+// finishIncoming records how a claimed request ended.
+func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerResult) error {
 	if !contains([]string{"completed", "awaiting_review", "rejected", "unknown"}, result.Status) {
 		result = TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "execution_unconfirmed"}
 	}
@@ -241,12 +281,12 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 	r.UpdatedAt = s.now()
 	saveCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
-	_, e = s.db.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status='running'", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID)
+	_, e := s.db.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status='running'", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID)
 	if e != nil {
-		return true, errStorage
+		return errStorage
 	}
 	if r.Status == "rejected" {
 		_ = s.recordRejectedRequest(saveCtx, r, t)
 	}
-	return true, nil
+	return nil
 }

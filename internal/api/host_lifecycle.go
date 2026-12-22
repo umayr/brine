@@ -192,6 +192,8 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 		Unrecorded bool `json:"restore_unrecorded"`
 		// Pause turns Git auto-deploy off first; on unless false.
 		Pause *bool `json:"pause_auto_deploy"`
+		// TakeOverVolumes confirms taking over these existing volumes.
+		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	dec.DisallowUnknownFields()
@@ -217,6 +219,7 @@ func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
+	r = confirmTakeOver(r, in.TakeOverVolumes)
 	h.hostAnswer(w, r, "restore", func(r *http.Request) HostRun {
 		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm, in.Unrecorded, in.Pause == nil || *in.Pause)
 	})
@@ -246,8 +249,9 @@ func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	var in struct {
-		Job      string `json:"job"`
-		RetryJob bool   `json:"retry_job"`
+		Job             string   `json:"job"`
+		RetryJob        bool     `json:"retry_job"`
+		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	dec.DisallowUnknownFields()
@@ -269,6 +273,7 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
+	r = confirmTakeOver(r, in.TakeOverVolumes)
 	h.hostAnswer(w, r, "job", func(r *http.Request) HostRun {
 		return h.hosts.RunJob(r, stack.Name, auth.Identity(r), in.Job, in.RetryJob)
 	})
@@ -338,7 +343,7 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 }
 
 func hostRefusalStatus(reason string) int {
-	if strings.HasPrefix(reason, "host_refused") {
+	if strings.HasPrefix(reason, "host_refused") || strings.HasPrefix(reason, "host_not_ready") {
 		return http.StatusServiceUnavailable
 	}
 	switch reason {
@@ -414,10 +419,11 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
 	var in struct {
-		Services     []string `json:"services"`
-		Confirm      string   `json:"confirm"`
-		MayBeWriting bool     `json:"may_be_writing"`
-		StartFresh   bool     `json:"start_fresh"`
+		Services        []string `json:"services"`
+		Confirm         string   `json:"confirm"`
+		MayBeWriting    bool     `json:"may_be_writing"`
+		StartFresh      bool     `json:"start_fresh"`
+		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	dec.DisallowUnknownFields()
@@ -443,6 +449,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 	if h.refuseUnreachable(w, stack) {
 		return
 	}
+	r = confirmTakeOver(r, in.TakeOverVolumes)
 	h.hostAnswer(w, r, "accept data", func(r *http.Request) HostRun {
 		return h.hosts.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting, in.StartFresh)
 	})

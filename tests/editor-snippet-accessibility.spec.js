@@ -9,7 +9,7 @@ for (const path of ['/stacks/homepage/edit', '/stacks/new']) {
     const insert = page.getByRole('button', { name: 'Insert PostgreSQL Database at cursor' });
     await expect(insert).toBeVisible();
     await expect(insert).toHaveCSS('opacity', '1');
-    await expect(page.getByRole('link', { name: 'New snippet' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'New building block' })).toBeVisible();
     await insert.focus();
     await expect(insert).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath('snippet-control.png') });
@@ -39,6 +39,6 @@ test('failed snippet fetch reports an error without changing the draft', async (
   const editor = page.locator('.cm-content');
   const original = await editor.innerText();
   await page.getByRole('button', { name: 'Insert PostgreSQL Database at cursor' }).click();
-  await expect(page.locator('#toasts')).toContainText('Failed to load snippet');
+  await expect(page.locator('#toasts')).toContainText('Failed to load building block');
   expect(await editor.innerText()).toBe(original);
 });

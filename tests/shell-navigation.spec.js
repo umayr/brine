@@ -21,7 +21,7 @@ test('mobile Settings is discoverable in the named main navigation landmark', as
   expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
 });
 
-test('mobile overflow menu lists Snippets and Networks & volumes and closes with Escape', async ({ page }, testInfo) => {
+test('mobile overflow menu lists Recipes and Networks & volumes and closes with Escape', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(base + '/recipes');
   const summary = page.locator('.ui-shell-more summary');
@@ -30,7 +30,7 @@ test('mobile overflow menu lists Snippets and Networks & volumes and closes with
   await expect(landmark).toBeHidden();
   await summary.focus();
   await page.keyboard.press('Enter');
-  const snippets = landmark.getByRole('link', { name: 'Snippets', exact: true });
+  const snippets = landmark.getByRole('link', { name: 'Recipes', exact: true });
   await expect(snippets).toBeVisible();
   await expect(snippets).toHaveAttribute('aria-current', 'page');
   await expect(snippets).toHaveAttribute('href', '/recipes');

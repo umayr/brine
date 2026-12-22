@@ -23,7 +23,7 @@ var ErrReviewReplaced = errors.New("the review was replaced before it was sent")
 // it plans, applies the plan it just made and waits for the answer. It goes
 // no further than a person could without a further word. A plan that needs the
 // operator's take-over confirmation is discarded and ErrNeedsTakeOver is
-// returned, and a stack with an unresolved request is refused with a
+// returned, unless ctx names the volumes (WithTakeOverVolumes), and a stack with an unresolved request is refused with a
 // BlockedError. Nothing is queued or retried.
 //
 // before is called once, after the plan is accepted and before anything is
@@ -71,7 +71,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, err
 	}
 	out.Record = rec
-	if err := rec.NeedsTakeOver(); err != nil {
+	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, err
 	}
@@ -112,7 +112,19 @@ func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, request
 	if rec.ActionName() != ActionUpdate || rec.State != StateReviewed {
 		return out, ErrNotReviewed
 	}
-	if err := rec.NeedsTakeOver(); err != nil {
+	if TakeOverVolumes(ctx) != nil && rec.TakeOver {
+		// The review may be old: the volumes named have to be the host's now.
+		client, err := s.Dir.Client(rec.Host)
+		if err != nil {
+			return out, err
+		}
+		plan, err := PlanOf(rec)
+		if err != nil {
+			return out, err
+		}
+		rec.TakeOverVolumes, rec.VolumesUnknown = stackVolumes(ctx, client, rec.Stack, plan, nil)
+	}
+	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		return out, err
 	}
 	out.Record = rec
@@ -123,7 +135,7 @@ func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, request
 // answer. A plan it could not send is discarded.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, brokerMigration: in.brokerMigration})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, brokerMigration: in.brokerMigration})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

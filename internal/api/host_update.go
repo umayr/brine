@@ -76,6 +76,9 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 		// RemoveSnapshots deletes the expired snapshots the plan lists, once the
 		// update has succeeded.
 		RemoveSnapshots bool `json:"remove_snapshots"`
+		// TakeOverVolumes confirms taking over these existing volumes. The
+		// apply that follows has to send them again.
+		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
 	if !updateBody(w, r, &body) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -96,6 +99,7 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	r = confirmTakeOver(r, body.TakeOverVolumes)
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	update, refused := h.hosts.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback, body.RemoveSnapshots)
@@ -112,7 +116,8 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Request string `json:"request"`
+		Request         string   `json:"request"`
+		TakeOverVolumes []string `json:"take_over_volumes"`
 	}
 	if !updateBody(w, r, &body) || body.Request == "" {
 		writeError(w, http.StatusBadRequest, "call update/pull first, then send its request_id as {\"request\": ...}. No operation was started.")
@@ -123,6 +128,7 @@ func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer unlock()
+	r = confirmTakeOver(r, body.TakeOverVolumes)
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	writeHostRun(w, "update", h.hosts.UpdateApply(r.WithContext(ctx), stack.Name, auth.Identity(r), body.Request))

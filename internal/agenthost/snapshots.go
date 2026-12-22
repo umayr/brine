@@ -85,7 +85,7 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	}
 	release, ok := s.deploying.uploads.take(maxUploads)
 	if !ok {
-		return agentapi.NewError(agentapi.ReasonLimitExceeded, "too many uploads are running")
+		return agentapi.NewError(agentapi.ReasonBusy, "the host is busy with other uploads; try again")
 	}
 	defer release()
 	first, err := stream.Recv()
