@@ -97,6 +97,11 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if observer != nil {
 		defer func() { observer.Finished(changed, resultErr) }()
 	}
+	ctx, release, err := holdCheckout(ctx, repoDir)
+	if err != nil {
+		return false, fmt.Errorf("pull blocked: %w", err)
+	}
+	defer release()
 	dirty, err := r.hasTrackedChanges(ctx, repoDir)
 	if err != nil {
 		return false, fmt.Errorf("check working tree: %w", err)
@@ -188,6 +193,11 @@ func (r *Runner) refuseOverwrites(ctx context.Context, repoDir, head, target str
 // Push commits explicitly staged changes and pushes to origin.
 // Output is written to w.
 func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer) error {
+	ctx, release, err := holdCheckout(ctx, repoDir)
+	if err != nil {
+		return fmt.Errorf("git commit: %w", err)
+	}
+	defer release()
 	if err := r.runWriter(ctx, repoDir, w, "commit", "-m", message); err != nil {
 		return fmt.Errorf("git commit: %w", err)
 	}
@@ -304,7 +314,7 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 	stdout, stderr := &redactingWriter{w: output}, &redactingWriter{w: output}
 	cmd.Stdout = stdout
 	cmd.Stderr = io.MultiWriter(stderr, &errBuf)
-	err := runCmd(cmd)
+	err := runCmd(ctx, cmd)
 	stdout.flush()
 	stderr.flush()
 	if err != nil {
@@ -350,12 +360,12 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
-	if err := runCmd(cmd); err != nil {
+	if err := runCmd(ctx, cmd); err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "",fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
+		return "", fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
 	}
 	return out.String(), nil
 }
@@ -367,21 +377,33 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 // refused whatever the environment or configuration says.
 func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	auth, _ := ctx.Value(authContextKey{}).(gitAuth)
-	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null"}, auth.args, args)
+	// Git's clean-up stays in the foreground, so that nothing of a command
+	// outlives it.
+	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, auth.args, args)
 	env := os.Environ()
 	if repo, _ := ctx.Value(reviewedSourceContextKey{}).(string); repo != "" {
 		args = append([]string{"--git-dir=" + filepath.Join(repo, ".git"), "--work-tree=" + repo}, args...)
 		env = captureEnvironment(env)
 	}
 	cmd := exec.CommandContext(ctx, r.Binary, args...)
-	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file"), auth.env...)
+	// Without optional locks, reading the status never leaves an index.lock.
+	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_OPTIONAL_LOCKS=0"), auth.env...)
+	if h, _ := ctx.Value(holdKey{}).(*hold); h != nil {
+		cmd.ExtraFiles = []*os.File{h.file}
+	}
 	ownGroup(cmd)
 	return cmd
 }
 
 // runCmd runs a Git command. A helper still holding the output open after Git
 // itself succeeded does not make it a failure.
-func runCmd(cmd *exec.Cmd) error {
+func runCmd(ctx context.Context, cmd *exec.Cmd) error {
+	defer func() {
+		h, _ := ctx.Value(holdKey{}).(*hold)
+		if h != nil && cmd.ProcessState != nil && !cmd.ProcessState.Exited() {
+			h.cut = true
+		}
+	}()
 	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		return err
 	}

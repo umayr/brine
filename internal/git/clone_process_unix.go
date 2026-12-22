@@ -34,7 +34,7 @@ func (r *Runner) runClone(ctx context.Context, args ...string) error {
 	// Clone diagnostics can include unbounded helper output or credentials.
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
-	if err := runCmd(cmd); err != nil {
+	if err := runCmd(ctx, cmd); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
 			err = errors.Join(ctxErr, err)
 		}
