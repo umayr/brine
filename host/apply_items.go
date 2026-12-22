@@ -245,7 +245,7 @@ func (a *applyRun) finish(ctx context.Context, err error) (Result, error) {
 			a.settle(err, outcome, reason, text)
 			records = a.records()
 		})
-	} else if reason == ReasonCheckFailed {
+	} else if len(a.failed) > 0 {
 		// A declined record has no other place to say why, and a repeated
 		// request ID is answered from it.
 		for _, c := range a.failed {

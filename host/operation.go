@@ -49,7 +49,11 @@ type ResourceResult struct {
 	// Detail is engine text about a failed or unknown resource, at most
 	// [MaxDetailBytes].
 	Detail string
-	// ContainerID and ImageID are what the engine ran, when known.
+	// ContainerID and ImageID are what the engine ran, when known. The ImageID
+	// of a [JobRun] is that of the container the job ran in, its last if it had
+	// more than one attempt, whether or not it succeeded, and can be given back
+	// as it is in [Request.JobImages]. It is empty when no container was made or
+	// it could not be read.
 	ContainerID string
 	ImageID     string
 }

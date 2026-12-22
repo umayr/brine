@@ -38,7 +38,8 @@
 //
 // An Up with [Request.Images] goes back to, or on to, images recorded from an
 // earlier one; [Info.PinnedImages] says a host takes it. Each value is a whole
-// image ID, as [ResourceResult.ImageID] gave it. Every service the Up deploys
+// image ID, as [ResourceResult.ImageID] gave it for a service or a job. Every
+// service the Up deploys
 // needs one, and every hook job it runs one in [Request.JobImages]. Nothing is
 // pulled, and Plan and Apply refuse with [ReasonImageUnavailable], before any
 // change, when an image is not on the engine; Detail names all that are not.

@@ -63,7 +63,7 @@ func (e *dockerRecorded) StartService(ctx context.Context, name string, svc *con
 	return e.a.create(ctx, e.DockerEngine, name, svc, func(c context.Context) (string, error) { return e.DockerEngine.StartService(c, name, svc, stack) })
 }
 func (e *dockerRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(ctx, spec, func(c context.Context) (string, error) { return e.DockerEngine.CreateJob(c, spec) })
+	return e.a.createJob(ctx, e.DockerEngine, spec, func(c context.Context) (string, error) { return e.DockerEngine.CreateJob(c, spec) })
 }
 func (e *dockerRecorded) StartJob(ctx context.Context, id string) error {
 	return e.a.startJob(ctx, id, func(c context.Context) error { return e.DockerEngine.StartJob(c, id) })
@@ -106,7 +106,7 @@ func (e *podmanRecorded) StartService(ctx context.Context, name string, svc *con
 	return e.a.create(ctx, e.PodmanEngine, name, svc, func(c context.Context) (string, error) { return e.PodmanEngine.StartService(c, name, svc, stack) })
 }
 func (e *podmanRecorded) CreateJob(ctx context.Context, spec orchestrator.JobSpec) (string, error) {
-	return e.a.createJob(ctx, spec, func(c context.Context) (string, error) { return e.PodmanEngine.CreateJob(c, spec) })
+	return e.a.createJob(ctx, e.PodmanEngine, spec, func(c context.Context) (string, error) { return e.PodmanEngine.CreateJob(c, spec) })
 }
 func (e *podmanRecorded) StartJob(ctx context.Context, id string) error {
 	return e.a.startJob(ctx, id, func(c context.Context) error { return e.PodmanEngine.StartJob(c, id) })
@@ -435,7 +435,7 @@ func (it *item) nameOr(service string) string {
 	return service
 }
 
-func (a *applyRun) createJob(ctx context.Context, spec orchestrator.JobSpec, do func(context.Context) (string, error)) (string, error) {
+func (a *applyRun) createJob(ctx context.Context, inner jobReader, spec orchestrator.JobSpec, do func(context.Context) (string, error)) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -452,7 +452,20 @@ func (a *applyRun) createJob(ctx context.Context, spec orchestrator.JobSpec, do 
 	c, cancel := detached(ctx, changeDeadline)
 	defer cancel()
 	id, err := do(c)
+	// From the container, not the reference, which can move. One that cannot be
+	// read leaves the result without it and the job as it is.
+	var image string
+	if err == nil {
+		read, done := context.WithTimeout(context.WithoutCancel(ctx), imageReadDeadline)
+		defer done()
+		if state, readErr := inner.InspectJob(read, id); readErr == nil {
+			image = state.ImageID
+		}
+	}
 	a.with(func() {
+		if it != nil {
+			it.res.ImageID = image // of the last attempt
+		}
 		if err != nil {
 			// A create the engine failed may still have left the container.
 			a.unsure(it, ReasonJobFailed, err)
@@ -461,6 +474,13 @@ func (a *applyRun) createJob(ctx context.Context, spec orchestrator.JobSpec, do 
 		a.jobIDs[id] = name
 	})
 	return id, err
+}
+
+const imageReadDeadline = 30 * time.Second
+
+// jobReader reads a job's container.
+type jobReader interface {
+	InspectJob(context.Context, string) (orchestrator.JobState, error)
 }
 
 // startJob starts a job container. It is a change like any other: not begun

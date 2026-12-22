@@ -93,9 +93,15 @@ func TestHostApplyRecordedImages(t *testing.T) {
 	}
 
 	v1 := version("1")
-	first := serviceResult(up(request), "web").ImageID
+	deployed := up(request)
+	first := serviceResult(deployed, "web").ImageID
 	if bare(first) != bare(v1) {
 		t.Fatal("recorded", first, "built", v1)
+	}
+	// The job's, from its container, is what going back to it runs, as it is.
+	seeded := resultOf(deployed, host.JobRun, "seed").ImageID
+	if bare(seeded) != bare(v1) {
+		t.Fatal("the job recorded", seeded, "built", v1)
 	}
 	v2 := version("2")
 	res := up(request)
@@ -124,7 +130,12 @@ func TestHostApplyRecordedImages(t *testing.T) {
 	}
 
 	// v1, v2, v1, v2 with a limit of one: each step keeps what it replaced.
-	for _, step := range []struct{ to, from string }{{v1, v2}, {v2, v1}, {v1, v2}} {
+	back := recorded(v1)
+	back.JobImages = map[string]string{"seed": seeded}
+	if job := resultOf(up(back), host.JobRun, "seed"); job == nil || bare(job.ImageID) != bare(v1) || running() != bare(v1) || !slices.Contains(kept(), bare(v2)) {
+		t.Fatal("going back:", job, running())
+	}
+	for _, step := range []struct{ to, from string }{{v2, v1}, {v1, v2}} {
 		up(recorded(step.to))
 		if running() != bare(step.to) || !slices.Contains(kept(), bare(step.from)) {
 			t.Fatal("to", step.to, "running", running(), "kept", kept())
