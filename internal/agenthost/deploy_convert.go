@@ -53,6 +53,11 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		// Dill refuses it on every action but stop, down and teardown.
 		AllowBrokerRemoval: in.GetAllowBrokerRemoval(),
 		Rollback:           in.GetRollback(), Recover: choice,
+		// Dill refuses each on an action that does not take it.
+		SkipSnapshots: in.GetSkipSnapshots(), AcceptData: in.GetAcceptData(),
+	}
+	if len(in.GetRestore()) > 0 {
+		request.Restore = in.GetRestore()
 	}
 	if in.GetTimeout() != nil {
 		request.Timeout = in.GetTimeout().AsDuration()
@@ -126,6 +131,24 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 				Reference: i.Reference, Platform: i.Platform, Pull: string(i.Pull), Id: i.ID, Services: i.Services, Jobs: i.Jobs,
 			})
 		}
+	}
+	for _, step := range p.Snapshots {
+		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail, Host: step.Host,
+			WhileRunning: step.WhileRunning, SharedWith: step.SharedWith, Kind: string(step.Kind),
+			SnapshotId: step.SnapshotID, ImageId: step.ImageID, Stops: step.Stops}
+		if !step.Created.IsZero() {
+			m.Created = timestamppb.New(step.Created)
+		}
+		out.Snapshots = append(out.Snapshots, m)
+	}
+	out.DataUnknown = unknownMessages(p.DataUnknown)
+	return out
+}
+
+func unknownMessages(items []host.DataUnknown) []*agentapi.UnknownData {
+	var out []*agentapi.UnknownData
+	for _, u := range items {
+		out = append(out, &agentapi.UnknownData{Service: u.Service, SnapshotId: u.SnapshotID, RequestId: u.RequestID, Restored: u.Restored, ServiceCreated: u.ServiceCreated})
 	}
 	return out
 }

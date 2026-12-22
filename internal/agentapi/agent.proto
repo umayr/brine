@@ -85,6 +85,9 @@ service HostService {
   // Snapshots are never removed automatically.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
   rpc RemoveSnapshot(RemoveSnapshotRequest) returns (RemoveSnapshotResponse);
+  // ListDataSnapshots lists what was saved of a stack's data, as Dill records
+  // it. It changes nothing. Served when DeployInfo.snapshots is set.
+  rpc ListDataSnapshots(ListDataSnapshotsRequest) returns (ListDataSnapshotsResponse);
 
   // Secret files, for stacks that declare them. All need deploy, because they
   // evaluate recipes and reveal what is stored on the host.
@@ -166,6 +169,13 @@ message DeployInfo {
   bool pinned_images = 4;
   // plan_images says a plan of an up has DeployPlan.images.
   bool plan_images = 5;
+  // snapshots is host.Info.Snapshots: an up saves what a snapshot block says,
+  // DeployPlan.snapshots lists those saves, DeployRequest.skip_snapshots is
+  // taken and ListDataSnapshots answers.
+  bool snapshots = 6;
+  // restore is host.Info.Restore: an up takes DeployRequest.restore, and an up
+  // or start DeployRequest.accept_data.
+  bool restore = 7;
 }
 
 message HostInfo {
@@ -603,6 +613,15 @@ message DeployRequest {
   // DeployInfo.pinned_images is set.
   map<string, string> images = 17;
   map<string, string> job_images = 18;
+  // skip_snapshots names services an up replaces without saving. Send it only
+  // to an agent whose DeployInfo.snapshots is set: one that does not know it
+  // saves.
+  repeated string skip_snapshots = 19;
+  // restore puts snapshots back: service name to DataSnapshot.id, on an up.
+  // accept_data names services to run on data a restore left unknown, on an up
+  // or a start. Send them only to an agent whose DeployInfo.restore is set.
+  map<string, string> restore = 20;
+  repeated string accept_data = 21;
 }
 
 // PlanCheck is host.Check: one thing looked at before a deployment. status is
@@ -664,6 +683,8 @@ message Refusal {
   // checks are those that failed for "check_failed", and what the engine lacks
   // for a recipe refused with "engine_error".
   repeated PlanCheck checks = 6;
+  // data_unknown is whose data is unknown, for "data_unknown".
+  repeated UnknownData data_unknown = 7;
 }
 
 message Diagnostic {
@@ -692,6 +713,44 @@ message DeployPlan {
   // checks and images are of an up.
   PlanChecks checks = 6;
   PlanImages images = 7;
+  // snapshots are the saves and restores of an up.
+  repeated PlannedSnapshot snapshots = 8;
+  // data_unknown lists the services a restore left with unknown data.
+  repeated UnknownData data_unknown = 9;
+}
+
+// PlannedSnapshot is host.SnapshotStep.
+message PlannedSnapshot {
+  string service = 1;
+  // action is save, skipped, not_needed or restore.
+  string action = 2;
+  // detail says why one is skipped or not needed.
+  string detail = 3;
+  // host is the name of the host command, empty for a container.
+  string host = 4;
+  bool while_running = 5;
+  repeated string shared_with = 6;
+  // kind is "safety" for the save of a restored service's current data.
+  string kind = 7;
+  // snapshot_id, created and image_id are of the snapshot a restore puts back.
+  string snapshot_id = 8;
+  google.protobuf.Timestamp created = 9;
+  string image_id = 10;
+  // stops are running services that depend on a restored one.
+  repeated string stops = 11;
+}
+
+// UnknownData is host.DataUnknown: a service whose data a restore left unknown.
+message UnknownData {
+  string service = 1;
+  // snapshot_id and request_id are of the restore that left it so, when known.
+  string snapshot_id = 2;
+  string request_id = 3;
+  // restored means that restore's command succeeded. service_created means the
+  // service has a container that may have written since, so it cannot be
+  // restored again.
+  bool restored = 4;
+  bool service_created = 5;
 }
 
 message DeployResource {
@@ -935,6 +994,38 @@ message RemoveSecretResponse {
   // a refusal.
   bool removed = 1;
   Refusal refusal = 2;
+}
+
+// ---- Saved data ----
+
+message ListDataSnapshotsRequest {
+  string stack = 1;
+}
+
+message ListDataSnapshotsResponse {
+  oneof answer {
+    DataSnapshots snapshots = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message DataSnapshots {
+  repeated DataSnapshot items = 1;
+}
+
+// DataSnapshot is host.SnapshotRecord: one save of a service's data.
+message DataSnapshot {
+  string id = 1;
+  string service = 2;
+  // state is saving, saved, failed, unknown or expired. An expired one is past
+  // what its service keeps: Dill has removed nothing.
+  string state = 3;
+  google.protobuf.Timestamp created = 4;
+  string request_id = 5;
+  string image_id = 6;
+  string host = 7;
+  // kind is update or safety.
+  string kind = 8;
 }
 
 // ---- Snapshots and cancelling ----

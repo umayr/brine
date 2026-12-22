@@ -39,6 +39,15 @@ type fakeDeployer struct {
 	statusErr    error // Status fails with this
 	slow         bool  // Status waits for its context to end
 	ignoreCancel bool  // Apply keeps going when its context ends
+	saved        []host.SnapshotRecord
+	steps        []host.SnapshotStep
+	unknownData  []host.DataUnknown
+}
+
+func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.saved, f.planErr
 }
 
 func newFakeDeployer() *fakeDeployer {

@@ -28,6 +28,7 @@ type Deployer interface {
 	SecretStatus(context.Context, string, []host.SecretGrant) ([]host.SecretState, error)
 	WriteSecret(context.Context, string, host.SecretGrant, []byte) error
 	RemoveSecret(context.Context, string, string) (bool, error)
+	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -118,7 +119,8 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	}
 	// Dill reports no flag for Plan.Images: it came with the Dill this agent is
 	// built with.
-	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true}
+	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true,
+		Snapshots: info.Snapshots, Restore: info.Restore}
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
@@ -366,7 +368,7 @@ func refusalOf(ctx context.Context, err error) (*agentapi.Refusal, error) {
 		}
 		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
 	}
-	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, Checks: checkMessages(refusal.Checks)}
+	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown)}
 	for _, secret := range refusal.Secrets {
 		out.Secrets = append(out.Secrets, secretStateMessage(secret))
 	}

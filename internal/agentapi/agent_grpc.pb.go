@@ -62,6 +62,7 @@ const (
 	HostService_Acknowledge_FullMethodName          = "/brine.agent.v1.HostService/Acknowledge"
 	HostService_ListSnapshots_FullMethodName        = "/brine.agent.v1.HostService/ListSnapshots"
 	HostService_RemoveSnapshot_FullMethodName       = "/brine.agent.v1.HostService/RemoveSnapshot"
+	HostService_ListDataSnapshots_FullMethodName    = "/brine.agent.v1.HostService/ListDataSnapshots"
 	HostService_SecretRequirements_FullMethodName   = "/brine.agent.v1.HostService/SecretRequirements"
 	HostService_SecretStatus_FullMethodName         = "/brine.agent.v1.HostService/SecretStatus"
 	HostService_WriteSecret_FullMethodName          = "/brine.agent.v1.HostService/WriteSecret"
@@ -116,6 +117,9 @@ type HostServiceClient interface {
 	// Snapshots are never removed automatically.
 	ListSnapshots(ctx context.Context, in *ListSnapshotsRequest, opts ...grpc.CallOption) (*ListSnapshotsResponse, error)
 	RemoveSnapshot(ctx context.Context, in *RemoveSnapshotRequest, opts ...grpc.CallOption) (*RemoveSnapshotResponse, error)
+	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
+	// it. It changes nothing. Served when DeployInfo.snapshots is set.
+	ListDataSnapshots(ctx context.Context, in *ListDataSnapshotsRequest, opts ...grpc.CallOption) (*ListDataSnapshotsResponse, error)
 	// Secret files, for stacks that declare them. All need deploy, because they
 	// evaluate recipes and reveal what is stored on the host.
 	SecretRequirements(ctx context.Context, in *SecretRequirementsRequest, opts ...grpc.CallOption) (*SecretRequirementsResponse, error)
@@ -394,6 +398,16 @@ func (c *hostServiceClient) RemoveSnapshot(ctx context.Context, in *RemoveSnapsh
 	return out, nil
 }
 
+func (c *hostServiceClient) ListDataSnapshots(ctx context.Context, in *ListDataSnapshotsRequest, opts ...grpc.CallOption) (*ListDataSnapshotsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDataSnapshotsResponse)
+	err := c.cc.Invoke(ctx, HostService_ListDataSnapshots_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) SecretRequirements(ctx context.Context, in *SecretRequirementsRequest, opts ...grpc.CallOption) (*SecretRequirementsResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SecretRequirementsResponse)
@@ -482,6 +496,9 @@ type HostServiceServer interface {
 	// Snapshots are never removed automatically.
 	ListSnapshots(context.Context, *ListSnapshotsRequest) (*ListSnapshotsResponse, error)
 	RemoveSnapshot(context.Context, *RemoveSnapshotRequest) (*RemoveSnapshotResponse, error)
+	// ListDataSnapshots lists what was saved of a stack's data, as Dill records
+	// it. It changes nothing. Served when DeployInfo.snapshots is set.
+	ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error)
 	// Secret files, for stacks that declare them. All need deploy, because they
 	// evaluate recipes and reveal what is stored on the host.
 	SecretRequirements(context.Context, *SecretRequirementsRequest) (*SecretRequirementsResponse, error)
@@ -563,6 +580,9 @@ func (UnimplementedHostServiceServer) ListSnapshots(context.Context, *ListSnapsh
 }
 func (UnimplementedHostServiceServer) RemoveSnapshot(context.Context, *RemoveSnapshotRequest) (*RemoveSnapshotResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveSnapshot not implemented")
+}
+func (UnimplementedHostServiceServer) ListDataSnapshots(context.Context, *ListDataSnapshotsRequest) (*ListDataSnapshotsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListDataSnapshots not implemented")
 }
 func (UnimplementedHostServiceServer) SecretRequirements(context.Context, *SecretRequirementsRequest) (*SecretRequirementsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method SecretRequirements not implemented")
@@ -943,6 +963,24 @@ func _HostService_RemoveSnapshot_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_ListDataSnapshots_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDataSnapshotsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListDataSnapshots(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListDataSnapshots_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListDataSnapshots(ctx, req.(*ListDataSnapshotsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_SecretRequirements_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(SecretRequirementsRequest)
 	if err := dec(in); err != nil {
@@ -1085,6 +1123,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveSnapshot",
 			Handler:    _HostService_RemoveSnapshot_Handler,
+		},
+		{
+			MethodName: "ListDataSnapshots",
+			Handler:    _HostService_ListDataSnapshots_Handler,
 		},
 		{
 			MethodName: "SecretRequirements",
