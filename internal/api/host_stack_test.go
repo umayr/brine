@@ -144,8 +144,12 @@ func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMes
 	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
 }
 
-func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials) (HostUpdate, string) {
-	f.calls = append(f.calls, fmt.Sprintf("update/pull:%s:%d", stack, len(logins)))
+func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials, rollback bool) (HostUpdate, string) {
+	call := fmt.Sprintf("update/pull:%s:%d", stack, len(logins))
+	if rollback {
+		call += ":rollback"
+	}
+	f.calls = append(f.calls, call)
 	if f.run.Refused != "" {
 		return HostUpdate{}, f.run.Refused
 	}
@@ -179,6 +183,71 @@ func (f *fakeHostStacks) RunService(r *http.Request, stack, actor, action, servi
 		f.onRun(r)
 	}
 	return f.run
+}
+
+func (f *fakeHostStacks) RunRollback(r *http.Request, stack, actor string) HostRun {
+	return f.Run(r, stack, actor, "rollback up", "")
+}
+
+func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor, choice string) HostRun {
+	return f.Run(r, stack, actor, "recover "+choice, "")
+}
+
+// Rollback is asked for in the body of up and update/pull, and recover needs a
+// choice. Without them nothing changes.
+func TestAPIRollbackAndRecover(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "rolled_back", Note: "the previous containers are back"}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
+	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		handler(w, r)
+		return w
+	}
+	for _, tc := range []struct {
+		handler http.HandlerFunc
+		body    string
+		status  int
+		call    string
+	}{
+		{h.up, "", 200, "up:demo"},
+		{h.up, `{"rollback":false}`, 200, "up:demo"},
+		{h.up, `{"rollback":true}`, 200, "rollback up:demo"},
+		{h.up, `{"rollbak":true}`, 400, ""},
+		{h.recover, `{"choice":"previous"}`, 200, "recover previous:demo"},
+		{h.recover, `{"choice":"current"}`, 200, "recover current:demo"},
+		{h.recover, "", 400, ""},
+		{h.recover, `{"choice":"both"}`, 400, ""},
+	} {
+		fake.calls = nil
+		w := do(tc.handler, tc.body)
+		if got := strings.Join(fake.calls, ","); w.Code != tc.status || got != tc.call {
+			t.Errorf("%q: %d %q, want %d %q", tc.body, w.Code, got, tc.status, tc.call)
+		}
+		if tc.status == 200 && (!strings.Contains(w.Body.String(), "[brine] the previous containers are back") || strings.Contains(w.Body.String(), "[brine:done]")) {
+			t.Errorf("%q: %s", tc.body, w.Body.String())
+		}
+	}
+	// An update chooses when it plans; the apply takes the plan as it is.
+	for body, call := range map[string]string{"": "update/pull:demo:0", `{"rollback":true}`: "update/pull:demo:0:rollback"} {
+		fake.calls, fake.run = nil, HostRun{RequestID: "abc"}
+		w := do(h.updatePull, body)
+		if got := strings.Join(fake.calls, ","); w.Code != 200 || got != call {
+			t.Errorf("%q: %d %q, want %q", body, w.Code, got, call)
+		}
+	}
 }
 
 // Up, down and stop of a host stack go to the host, and nothing else does.

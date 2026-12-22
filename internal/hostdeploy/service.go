@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
@@ -91,10 +93,11 @@ var protoActions = map[string]agentapi.DeployAction{
 	ActionDown:     agentapi.DeployAction_DEPLOY_ACTION_DOWN,
 	ActionTeardown: agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN,
 	ActionJob:      agentapi.DeployAction_DEPLOY_ACTION_JOB,
+	ActionRecover:  agentapi.DeployAction_DEPLOY_ACTION_RECOVER,
 }
 
 // offeredActions is the order the actions are offered in.
-var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob}
+var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob, ActionRecover}
 
 // IsDeploy reports whether the action deploys the project: up, or an update.
 // Both are Dill's up, so they need the same files, checks and review, and a
@@ -329,6 +332,16 @@ type PlanInput struct {
 	// set by Brine itself.
 	Job      string
 	RetryJob bool
+	// Rollback asks a deploy or update to put the previous containers back if it
+	// fails. A host whose agent does not report it is refused, never sent one
+	// without.
+	Rollback bool
+	// RollbackIfSupported asks for Rollback where the host supports it and for
+	// none where it does not: the review page's default, which shows which it
+	// got before anything is sent.
+	RollbackIfSupported bool
+	// Recover is RecoverPrevious or RecoverCurrent for the recover action.
+	Recover string
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -413,6 +426,10 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	req.Pull = pullPolicy(action, in.Pulled)
+	req.Rollback = in.Rollback && IsDeploy(action)
+	if action == ActionRecover {
+		req.Recover = protoChoices[in.Recover]
+	}
 	if action == ActionJob {
 		req.JobName, req.RetryJob = in.Job, in.RetryJob
 	}
@@ -440,6 +457,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if (action == ActionJob) != (in.Job != "") || (action != ActionJob && in.RetryJob) || len(in.Job) > MaxJobName {
 		return nil, ErrJobName
+	}
+	if _, chosen := protoChoices[in.Recover]; chosen != (action == ActionRecover) || (!chosen && in.Recover != "") {
+		return nil, ErrRecoverChoice
+	}
+	if in.Rollback && !IsDeploy(action) {
+		return nil, ErrRollbackAction
 	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
@@ -502,6 +525,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	client, desc := d.client, d.desc
+	if in.Rollback && !recovers(desc.GetDeploy()) {
+		return nil, ErrRollbackUnsupported
+	}
+	rollbackSupported := IsDeploy(action) && recovers(desc.GetDeploy())
+	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
 	if in.AllowBrokerRemoval {
 		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
 			return listLabelled(ctx, client, in.Stack)
@@ -524,7 +552,14 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		req      *agentapi.DeployRequest
 		fallback string
 	)
-	if NeedsProject(action) || in.scoped() {
+	if action == ActionRecover {
+		// A recover takes no project: it acts on the containers that are there,
+		// whether or not the stack's files can still be read.
+		req = request(&in, action, "")
+		if plan, err = s.planAsk(ctx, client, req); err != nil {
+			return nil, err
+		}
+	} else if NeedsProject(action) || in.scoped() {
 		upload, err = s.planUpload(ctx, client, in)
 		if err != nil {
 			return nil, err
@@ -565,6 +600,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, err
 		}
 	} else if in.Host == LocalHost {
+		found.containers = stackOnHost(ctx, client, in.Stack)
 		// A local stack is Brine's own: the dill program stops and takes it down
 		// without asking who deployed it, and the review still lists exactly the
 		// containers it acts on.
@@ -597,8 +633,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
-		TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
+		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
+		RollbackSupported: rollbackSupported,
 	}
 	if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
@@ -655,7 +692,7 @@ var ErrNoQuarantine = errors.New("Brine's process quarantine is not configured, 
 var ErrQuarantined = errors.New("a process quarantine record that the dill program left before the upgrade names this stack, so Brine does not plan or run anything on it until the record is recovered offline (see docs/process-quarantine.md)")
 
 // admitLocal applies, on Brine's own host, the process quarantine to every
-// action and LocalGate to an action that uses the project. The page gets the
+// action and LocalGate to an action that uses the project, or is a recover. The page gets the
 // refusal's sentence only; the cause, which can name a path in the data
 // directory, goes to the log. A broker removal gets past no quarantine.
 func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
@@ -679,7 +716,8 @@ func (s *Service) admitLocalLogged(ctx context.Context, stack, host, action, act
 		}
 		return false, ErrQuarantined
 	}
-	if s.LocalGate == nil || !NeedsProject(action) {
+	// A recover takes no project, but can start the containers it puts back.
+	if s.LocalGate == nil || (!NeedsProject(action) && action != ActionRecover) {
 		return false, nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
@@ -958,6 +996,7 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 
 // onHost is what a host already has of a stack Brine has not deployed there.
 type onHost struct {
+	containers     bool     // containers of the stack, noted for this machine only
 	resources      bool     // containers, or resources the plan acts on or reuses
 	volumes        []string // volumes of the stack's name, with their data
 	volumesUnknown bool     // whether there are any could not be read
@@ -969,9 +1008,10 @@ func (o onHost) needsTakeOver() bool {
 
 // stackVolumes names the volumes Dill made on the host for a stack of this name,
 // which a deploy of it uses again with their data. A volume the plan names as
-// external is wanted on purpose and is left out. Volumes that cannot be read, or
-// whose owners the agent does not report, are unknown and never none.
-func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan) (names []string, unknown bool) {
+// external is wanted on purpose and is left out, as is one a container in aside
+// mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
+// read, or whose owners the agent does not report, are unknown and never none.
+func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, unknown bool) {
 	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
 	defer cancel()
 	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
@@ -985,7 +1025,7 @@ func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack strin
 		}
 	}
 	for _, v := range list.GetVolumes().GetItems() {
-		if v.GetStack() == stack && !external[v.GetName()] {
+		if v.GetStack() == stack && !external[v.GetName()] && !slices.ContainsFunc(v.GetContainers(), func(n string) bool { return aside[n] }) {
 			names = append(names, v.GetName())
 		}
 	}
@@ -1003,8 +1043,10 @@ const volumesTimeout = 30 * time.Second
 // secret-enabled labels.
 //
 // A local stack is Brine's own, as it was for the dill program, which never
-// asked who deployed it: it is never a take-over, but its containers are still
-// checked for those labels on every deploy.
+// asked who deployed it: its containers are never a take-over, but are checked
+// for those labels on every deploy. Only volumes left from an earlier stack of
+// its name are asked about, while the stack has no containers and this machine's
+// agent has neither deployed it nor seen its containers.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, born time.Time, plan *agentapi.DeployPlan) (onHost, error) {
 	var found onHost
 	local := in.Host == LocalHost
@@ -1029,11 +1071,19 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 	if err != nil {
 		return onHost{}, err
 	}
+	aside := map[string]bool{}
 	for _, ct := range list.GetContainers() {
 		if ct.GetStack() != in.Stack {
 			continue
 		}
-		found.resources = true
+		found.containers = local
+		// One an update set aside is that update's, which a recover settles, and
+		// not something an earlier stack left.
+		if engine.SetAside(engine.ContainerInfo{Name: ct.GetName(), Stack: ct.GetStack()}) {
+			aside[ct.GetName()] = true
+		} else {
+			found.resources = true
+		}
 		for k := range ct.GetLabels() {
 			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
 				return onHost{}, ErrTakeOverLabel
@@ -1041,10 +1091,27 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		}
 	}
 	if local {
-		return onHost{}, nil
+		// What the plan reuses is the stack's own here, so only volumes can ask.
+		found = onHost{containers: found.containers}
+		if found.containers {
+			return found, nil
+		}
+		deployed, err := s.Store.DeployedLocally(in.Stack, born)
+		if err != nil || deployed {
+			return found, err
+		}
 	}
-	found.volumes, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan)
+	found.volumes, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
 	return found, nil
+}
+
+// stackOnHost reports whether the host has a container of the stack. A listing
+// that fails counts as none, which can only make a later deploy ask.
+func stackOnHost(ctx context.Context, c agentapi.HostServiceClient, stack string) bool {
+	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
+	defer cancel()
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	return err == nil && slices.ContainsFunc(list.GetContainers(), func(ct *agentapi.Container) bool { return ct.GetStack() == stack })
 }
 
 // Request rebuilds the request a record was reviewed with, adding the current
@@ -1215,6 +1282,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	req, err := s.Request(rec, in.Variables)
 	if err != nil {
 		return nil, err
+	}
+	// Asked again: the agent may have been replaced by an older one since the
+	// review, and it would run this without the rollback.
+	if req.GetRollback() && !recovers(desc.GetDeploy()) {
+		return nil, ErrRollbackUnsupported
 	}
 	var plan agentapi.DeployPlan
 	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {

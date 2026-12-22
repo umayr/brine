@@ -8,6 +8,7 @@
   {{if .Kept}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .Kept}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
   <p class="ui-action-note">{{icon "info"}}<span>Pulling recreates nothing: you review the changes first. Pulled images stay on the host even if you cancel.</span></p>
   <form class="stack-host-apply" data-host-pull onsubmit="return hostPull(event, this)">
+    {{if .Rollback}}<input type="hidden" name="rollback" value="{{.Rollback}}">{{end}}
     {{range $i, $r := .Registries}}<fieldset class="ui-field">
       <legend class="ui-label-hint">Credentials for <span class="stack-mono">{{$r}}</span>, if it needs them. Used once, never stored.</legend>
       <input type="hidden" name="registry" value="{{$r}}">

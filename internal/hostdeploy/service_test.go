@@ -671,6 +671,10 @@ func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
 	if _, err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator", false); err != nil {
 		t.Fatalf("paired host gated: %v", err)
 	}
+	// A recover can start the containers it puts back, so it is gated too.
+	if _, err := s.admitLocal(context.Background(), "web", LocalHost, ActionRecover, "operator", false); !errors.Is(err, ErrLegacySecret) {
+		t.Fatalf("recover not gated: %v", err)
+	}
 }
 
 type causedRefusal string

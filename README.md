@@ -57,6 +57,12 @@ A pull that fails, or cannot be confirmed, stops the update before the plan and 
 
 Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy, or use volumes an earlier stack of the name left, is refused; review that one on the page.
 
+### Rollback and recovery
+
+A deploy or update review has **Put the old containers back if this fails**, on by default when the host's agent supports it. A failed or cancelled run whose containers are back says so, is never shown as a success and does not advance the deployed revision. **Data is not restored.** An update that was killed part way leaves containers set aside; the stack page and Attention then offer **Recover**, keeping either the previous or the current containers. See [docs/hosts.md](docs/hosts.md#rollback-and-recovery).
+
+Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` (off when omitted), and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
+
 ## Configuration variables
 
 For local stacks, use **More → Variables** for values common to
@@ -93,7 +99,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
 - Nothing else for deploying: stacks on this machine deploy through Brine's own
-  agent, which uses the Dill library built into Brine (v0.29.0). Deploying needs
+  agent, which uses the Dill library built into Brine (v0.30.0). Deploying needs
   a local Unix engine socket (`unix://…`); with another engine address the agent
   only reads, and Brine logs why. The image also bundles the `dill` program, for
   a person to run by hand.
@@ -132,7 +138,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill (v0.29.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.30.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -166,7 +172,7 @@ docker run -d --name brine --stop-timeout 200 \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.29.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.30.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
@@ -523,6 +529,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
 | `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
 | `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
+| `POST` | `/api/stacks/{name}/recover` | Settle an interrupted update: `{"choice":"previous"}` or `"current"` |
 | `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |
 | `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |

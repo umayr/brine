@@ -71,6 +71,8 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 			Username string `json:"username"`
 			Password string `json:"password"`
 		} `json:"credentials"`
+		// Rollback puts the previous containers back if the update fails.
+		Rollback bool `json:"rollback"`
 	}
 	if !updateBody(w, r, &body) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
@@ -93,7 +95,7 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	update, refused := h.hosts.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins)
+	update, refused := h.hosts.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback)
 	if refused != "" {
 		writeError(w, hostRefusalStatus(refused), "update was refused ("+refused+"). Nothing was recreated.")
 		return

@@ -135,6 +135,19 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 		h.hosts.removeImage(w, r, rm, id, force)
 		return
 	}
+	// A forced removal also takes an image from under a stopped container, which
+	// must not happen to one an update set aside for a recovery.
+	if force {
+		containers, err := h.agent.Engine().ListContainers(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "The containers could not be read, so the image was not removed")
+			return
+		}
+		if engine.SetAsideUses(containers, id) {
+			writeError(w, http.StatusConflict, "A container an update set aside uses this image; recover its stack first. Nothing was removed")
+			return
+		}
+	}
 	if err := h.agent.Engine().RemoveImage(r.Context(), id, force); err != nil {
 		writeError(w, http.StatusInternalServerError, "Image removal failed; check whether the image is in use and whether the local container engine is available")
 		return

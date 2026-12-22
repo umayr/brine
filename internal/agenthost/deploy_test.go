@@ -29,6 +29,7 @@ type fakeDeployer struct {
 	info         host.Info
 	infoErr      error
 	planErr      error
+	changes      []host.Change // what Plan answers
 	requests     []host.Request
 	results      map[string]host.Result
 	started      chan string
@@ -56,7 +57,7 @@ func (f *fakeDeployer) Plan(_ context.Context, r host.Request) (host.Plan, error
 	if f.planErr != nil {
 		return host.Plan{}, f.planErr
 	}
-	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1"}, nil
+	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1", Changes: f.changes}, nil
 }
 
 func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events func(host.Event)) (host.Result, error) {

@@ -299,9 +299,10 @@ The rest moves with them:
 History, Activity, Attention and the deployed revision read the agent's deploy
 records. The retired local attempt history is no longer read, so attempts it
 recorded before this release are not shown; `--local-attempt-history-dir` is
-ignored and will be removed. A local stack is Brine's own whoever started it:
-there is no take-over review, and the API's up
-and down keep working without one. A stack whose containers carry Dill's
+ignored and will be removed. A local stack's containers are Brine's own whoever
+started them: they need no take-over review, and the API's up
+and down keep working without one. Only leftover volumes of an earlier stack
+of the name are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's
 secret-broker or secret-enabled labels is still refused. So, before a deploy,
 start, restart or teardown, is one with a retired strict-secret record or
 containers whose secret history is unknown, as the retired `dill` gate
@@ -473,9 +474,15 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   the review says so and asks too. A stack Brine has deployed and not deleted
   since is not asked again, after a Teardown either. Webhooks, schedules, Git
   auto-deploy and the API refuse instead. Volumes without Dill's labels, such as
-  ones Compose made, are not found this way. Stacks on this machine are Brine's
-  own and are never asked, so a stack made again under an old name there uses
-  the old volumes without a question.
+  ones Compose made, are not found this way.
+
+  On this machine the same question is asked, in fewer cases, because stacks
+  here may come from an older Brine or the `dill` program, which left no deploy
+  record of Brine's agent. A stack is **not** asked when it has a container
+  (running or not), when the agent has deployed it successfully, or when the
+  agent ever sent a request for it while it had containers, such as a Teardown.
+  A stack with only volumes and none of those is asked, so one an older Brine
+  deployed and tore down is asked once. Deleting the stack forgets all of it.
 - **Start**, **Restart** and **Teardown** always send the project, as a deploy
   does, so they have no labels fallback: when the files cannot be read or the
   host cannot evaluate them, they are refused and nothing is sent. They are held
@@ -501,6 +508,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   finished; an exit that is not known stays **unknown** and blocks the stack
   until someone inspects the host and acknowledges it. It is sent without
   services, timeout, pull or recreate options: a job has its own settings.
+  From Dill v0.30.0 a job may declare `mounts` and `secrets` as a service does,
+  and a job's relative binds are shipped with the project like a service's.
 - **Job names.** Dill lists no jobs, so Brine offers the names it has seen in the
   stack's plans and job runs, and a field for any other name. Because the list is
   never complete, the action is shown for every stack whose host runs jobs.
@@ -555,6 +564,47 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   deployed from, read from these records, on a paired host and on this machine
   alike.
 
+### Rollback and recovery
+
+Both are Dill's, work the same on this machine and on a paired host, and need an
+agent that lists the `recover` action (Dill v0.30.0). An older agent ignores the
+new fields, so Brine never offers or sends it either: its reviews say that the
+old containers are not put back.
+
+- **Rollback** is a choice on a deploy or update review, on by default. Changing
+  it plans again; an update keeps to the images already pulled. The replaced
+  containers are kept until every selected service is ready and put back if one
+  fails, the timeout passes or the run is cancelled. Dill refuses it for some
+  projects (lifecycle jobs or a shared network, for example) as `unsupported`:
+  Brine shows the reason and offers a separate review without rollback.
+- **Ready** means what Dill waits for. It waits on a health check written in the
+  recipe, not on one that only the image declares: such an update succeeds once
+  its container runs, and is not rolled back if it turns unhealthy later.
+- **The result** of a failed run whose containers are back reads "previous
+  containers restored". It is not a success and does not advance the deployed
+  revision. **Data is not restored**: what the new version wrote stays. When Dill
+  cannot tell whether the containers are all back, the outcome is **unknown** and
+  blocks the stack until someone inspects and acknowledges it. On rootless
+  Podman, an AppArmor policy that keeps Podman from ending its network process
+  causes this although the containers are back.
+- **Recover** settles an update that was killed before it finished. The stack is
+  refused as `update_interrupted`, and containers named `*.dill-previous` are set
+  aside. Choose **previous** or **current**; there is no default. The review
+  lists each container's image, ID and creation time, and an empty review means
+  nothing to settle. It needs no project, so it works when the files are missing
+  or broken. An interrupted request with an unknown outcome is acknowledged
+  first.
+- **After previous**, the deployed revision goes back only when Brine's own
+  update is the request just before the recovery; otherwise it is unknown. After
+  **current** it counts the update only if every container it was to replace had
+  been.
+- Brine does not remove set-aside containers or force-remove their images.
+- **API.** `/up` and `/update/pull` take `"rollback": true`; without it there is
+  no rollback. `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}`
+  or `{"choice":"current"}` and needs the same role as a deploy. Like stop and
+  down, `/up` refuses a body it does not know. Git auto-deploy
+  and triggers do not roll back.
+
 ### Automation for host stacks
 
 Webhooks and schedules work on a stack whose target is a host. In Settings,
@@ -593,8 +643,9 @@ and run in the background, with the outcome in Activity.
 
 - **This machine.** Stacks on this machine deploy through Brine's own agent, so
   a trigger for this machine runs **Plan**, **Deploy**, **Start**, **Stop** and
-  **Restart** the same way, with every refusal above, except that nothing here is
-  ever a take-over (a stack on this machine is Brine's own). **Git sync** pulls
+  **Restart** the same way, with every refusal above, except that only
+  [leftover volumes](#deploy-a-stack-to-a-host) are ever a take-over here
+  (containers on this machine are Brine's own). **Git sync** pulls
   and deploys nothing. The trigger's target does
   not change when that happens, in either direction, so existing triggers and
   schedules keep firing and go where this machine's stacks deploy. A stack with

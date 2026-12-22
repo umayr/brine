@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 )
@@ -41,7 +42,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	}
 	a, _ := normalAction(in.Action)
 	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
-	if !NeedsProject(a) && !in.scoped() && !in.Transient {
+	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {
 		// A stop or down that would run by labels is refused. Find that out
 		// without saving anything, so a person's open review is not replaced by a
 		// request that is then thrown away.
@@ -68,6 +69,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if err := rec.NeedsTakeOver(); err != nil {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, err
+	}
+	if a == ActionRecover {
+		if plan, err := PlanOf(rec); err != nil || len(plan.GetChanges()) == 0 {
+			_ = s.Discard(in.Stack, rec.RequestID)
+			return out, cmp.Or(err, ErrNothingToRecover)
+		}
 	}
 	// A person sees "without the project" before confirming a stop or down by
 	// labels. A trigger has no one to show it to, so it sends nothing.

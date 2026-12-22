@@ -25,6 +25,11 @@ type HostStacks interface {
 	Run(r *http.Request, stack, actor, action, confirm string) HostRun
 	// RunService plans and applies start, stop or restart for one service.
 	RunService(r *http.Request, stack, actor, action, service string) HostRun
+	// RunRollback is Run for up with rollback. A host that cannot roll back is
+	// refused.
+	RunRollback(r *http.Request, stack, actor string) HostRun
+	// RunRecover plans and applies a recover with the caller's choice.
+	RunRecover(r *http.Request, stack, actor, choice string) HostRun
 	// RunJob plans and runs one job of the stack. retry is the caller's explicit
 	// word to start a job again whose last attempt has no known exit.
 	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun
@@ -36,8 +41,9 @@ type HostStacks interface {
 	// the project cannot be used, and ByLabels says it did.
 	Remove(r *http.Request, stack, actor, confirm string) HostRun
 	// UpdatePull pulls an update's images and saves its plan; UpdateApply
-	// applies the plan it saved. refused is as for HostRun.
-	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials) (update HostUpdate, refused string)
+	// applies the plan it saved. rollback makes that plan put the previous
+	// containers back if it fails. refused is as for HostRun.
+	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (update HostUpdate, refused string)
 	UpdateApply(r *http.Request, stack, actor, request string) HostRun
 	// Hold keeps any request for the stack from being planned or sent until the
 	// returned func is called.
@@ -60,6 +66,8 @@ type HostRun struct {
 	ByLabels bool
 	// Jobs is what Dill reported for each job of a job run, as "name: state".
 	Jobs []string
+	// Note is a fixed sentence about what a failed or unknown update left.
+	Note string
 }
 
 // SetHostStacks installs the host stacks. Without it a host stack's lifecycle
@@ -199,6 +207,9 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	fmt.Fprintf(w, "[brine] request %s\n", run.RequestID)
 	for _, job := range run.Jobs {
 		fmt.Fprintf(w, "[brine] job %s\n", job)
+	}
+	if run.Note != "" {
+		fmt.Fprintf(w, "[brine] %s\n", run.Note)
 	}
 	switch run.Outcome {
 	case "success":

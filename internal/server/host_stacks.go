@@ -74,6 +74,14 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.As(err, &refusedHost) {
 		return "host_refused: " + refusedHost.Reason
 	}
+	// The two of Dill's refusals that say what to ask for next.
+	var refused *hostdeploy.Refused
+	if errors.As(err, &refused) {
+		switch refused.Refusal.GetReason() {
+		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
+			return refused.Refusal.GetReason()
+		}
+	}
 	return hostRefusalReason(w, err)
 }
 
@@ -140,10 +148,32 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	if run.Outcome == "unavailable" { // declined by the host: nothing ran
 		run.Outcome = "failure"
 	}
+	if out.Record != nil {
+		switch out.Record.RollbackState() {
+		case hostdeploy.RolledBack:
+			run.Note = "The update did not succeed and the previous containers are back. Data is not restored."
+		case hostdeploy.RollbackUncertain:
+			run.Note = "The outcome is unknown: the previous containers may not all be back. Data is not restored."
+		}
+	}
 	return run
 }
 
-func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials) (api.HostUpdate, string) {
+// RunRollback is Run for up with rollback.
+func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRollback(ctx, stack, name)
+	})
+}
+
+// RunRecover is Run for a recover.
+func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRecover(ctx, stack, name, choice)
+	})
+}
+
+func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (api.HostUpdate, string) {
 	var none api.HostUpdate
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		return none, "host_not_deployable"
@@ -151,7 +181,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if actor == "" {
 		actor = "api"
 	}
-	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins)
+	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback)
 	if err != nil {
 		return none, apiRefusalReason(h.s.web, err)
 	}

@@ -46,6 +46,9 @@ func capitalize(s string) string {
 }
 
 func classifyContainer(c engine.ContainerInfo) containerClassification {
+	if engine.SetAside(c) {
+		return containerClassification{Class: "aside", Group: "stopped", Tone: "warn", Label: "Set aside by update"}
+	}
 	switch c.State {
 	case "running":
 		if c.HealthStatus != nil && *c.HealthStatus == "unhealthy" {

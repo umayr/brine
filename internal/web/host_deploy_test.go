@@ -110,6 +110,12 @@ type deployHost struct {
 	// reports, a clean pull when nil.
 	pulled    []*agentapi.PullImageRequest
 	pullLines func(ref string) ([]string, error)
+	// rollbackRefusal, when set, refuses a plan with rollback as unsupported,
+	// with this detail.
+	rollbackRefusal string
+	// resources are Apply's per-resource results; applyRefusal refuses Apply.
+	resources    []*agentapi.ResourceResult
+	applyRefusal *agentapi.Refusal
 	// volumes are the host's volumes; volumesErr, when set, is the listing's error.
 	volumes    []*agentapi.Volume
 	volumesErr error
@@ -185,6 +191,9 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 	if d.refusal != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: d.refusal}}, nil
 	}
+	if in.GetRequest().GetRollback() && d.rollbackRefusal != "" {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "unsupported", Detail: d.rollbackRefusal}}}, nil
+	}
 	if req := in.GetRequest(); d.brokerRefuses && !req.GetAllowBrokerRemoval() && d.brokerLabelled() {
 		switch req.GetAction() {
 		case agentapi.DeployAction_DEPLOY_ACTION_STOP, agentapi.DeployAction_DEPLOY_ACTION_DOWN, agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN:
@@ -221,10 +230,13 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome, Resources: d.resources}}},
 	}
 	if d.noResult {
 		msgs = msgs[:1]
+	}
+	if d.applyRefusal != nil {
+		msgs = []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Refusal{Refusal: d.applyRefusal}}}
 	}
 	return &fakeApply{msgs: msgs}, nil
 }

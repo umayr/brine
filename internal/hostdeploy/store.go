@@ -112,6 +112,12 @@ type Record struct {
 	// TakeOver is set when the stack was found on the host without any record
 	// of a deploy by Brine. Applying then needs the operator's explicit word.
 	TakeOver bool `json:"take_over,omitempty"`
+	// StackOnHost is set when this machine had containers of the stack as the
+	// request was reviewed; paired hosts and older records have none.
+	StackOnHost bool `json:"stack_on_host,omitempty"`
+	// RollbackSupported is set for a deploy or update reviewed on a host whose
+	// agent supports rollback, whether or not the request asks for it.
+	RollbackSupported bool `json:"rollback_supported,omitempty"`
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.
@@ -488,6 +494,21 @@ func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// DeployedLocally reports whether this machine has deployed the stack made at
+// since: a deploy or update that succeeded, or any request sent while its
+// containers were there, such as the Teardown of a stack an older Brine
+// deployed.
+func (s *Store) DeployedLocally(stack string, since time.Time) (bool, error) {
+	all, err := s.ListSince(stack, since)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(all, func(r *Record) bool {
+		return r.Host == LocalHost && r.State != StateReviewed &&
+			(r.StackOnHost || IsDeploy(r.ActionName()) && r.Outcome == OutcomeSucceeded)
+	}), nil
 }
 
 // Summary counts every stack's records and how many of them are unresolved. It

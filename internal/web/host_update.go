@@ -280,11 +280,22 @@ func (p *layerProgress) Write(b []byte) (int, error) {
 
 // UpdatePull is the first step of an update made without the page: pull, then
 // plan, and save the plan to be applied by its request ID. A plan that needs a
-// take-over confirmation is discarded.
-func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []engine.RegistryPullCredentials) (UpdateReview, error) {
+// take-over confirmation is discarded. rollback makes the plan put the previous
+// containers back if it fails; a host that cannot is refused before any pull.
+func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []engine.RegistryPullCredentials, rollback bool) (UpdateReview, error) {
 	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
 	if err != nil {
 		return UpdateReview{}, err
+	}
+	if rollback {
+		actions, err := h.hostDeploy.Actions(ctx, in.Host)
+		if err != nil {
+			return UpdateReview{}, err
+		}
+		if !slices.Contains(actions, hostdeploy.ActionRecover) {
+			return UpdateReview{}, hostdeploy.ErrRollbackUnsupported
+		}
+		in.Rollback = true
 	}
 	if takeOver != nil { // nobody here to confirm it, so nothing is pulled either
 		return UpdateReview{}, takeOver
@@ -319,6 +330,23 @@ type hostUpdateData struct {
 	Images          []string
 	Registries      []string // those of the images that can take credentials
 	Kept            []string
+	// Rollback is the choice made on an earlier review, carried to the plan.
+	Rollback string
+}
+
+// chooseRollback applies the page's choice: "" is on where the host can.
+func chooseRollback(in *hostdeploy.PlanInput, choice string) {
+	in.Rollback, in.RollbackIfSupported = choice == "on", choice == ""
+}
+
+// pulledAgain is whether an update planned again, to change its rollback, may
+// keep to the images already pulled for the review it replaces.
+func (h *Handler) pulledAgain(stack, host, request string, pulls hostdeploy.UpdatePulls) bool {
+	if request == "" || len(pulls.Platform) > 0 {
+		return false
+	}
+	rec, err := h.hostDeploy.Store.Load(stack, request)
+	return err == nil && rec.Host == host && rec.State == hostdeploy.StateReviewed && rec.PulledFirst()
 }
 
 // updateFailure is the notice for an update that stopped before its review.
@@ -378,16 +406,25 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
 	}
-	if len(pulls.Images) == 0 || len(pulls.Platform) > 0 {
-		rec, err := h.updatePlan(r.Context(), in, pulls, nil, nil)
+	rollback := r.PostFormValue("rollback")
+	chooseRollback(&in, rollback)
+	again := h.pulledAgain(stack.Name, in.Host, r.PostFormValue("request"), pulls)
+	if again || len(pulls.Images) == 0 || len(pulls.Platform) > 0 {
+		var rec *hostdeploy.Record
+		if again {
+			in.Pulled = true
+			rec, err = h.hostDeploy.Plan(r.Context(), in)
+		} else {
+			rec, err = h.updatePlan(r.Context(), in, pulls, nil, nil)
+		}
 		if err != nil {
-			h.hostNotice(w, r, h.updateFailure(stack, err))
+			h.updateRefused(w, r, stack, rollback, err)
 			return
 		}
 		h.renderUpdateReview(w, r, stack, rec, pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Images: pulls.Images, Kept: pulls.NotPulled}
+	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Images: pulls.Images, Kept: pulls.NotPulled, Rollback: rollback}
 	for _, ref := range pulls.Images {
 		registry := registryOf(ref)
 		probe := engine.RegistryPullCredentials{Registry: registry, Username: "u", Password: "p"}
@@ -396,6 +433,16 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		}
 	}
 	h.renderPartial(w, r, "host-update", d)
+}
+
+// updateRefused is the notice for an update with no review, offering one without
+// rollback when rollback is why.
+func (h *Handler) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
+	n := h.updateFailure(stack, err)
+	if rollback != "off" {
+		offerWithoutRollback(&n, hostdeploy.ActionUpdate, err)
+	}
+	h.hostNotice(w, r, n)
 }
 
 // htmlMarker ends the progress lines of a pull; the review or notice follows.
@@ -448,12 +495,14 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	var notes []string
 	var rec *hostdeploy.Record
 	in, pulls, _, err := h.updateDiscover(ctx, stack.Name, auth.Identity(r), &notes)
+	rollback := r.PostFormValue("rollback")
 	if err == nil {
+		chooseRollback(&in, rollback)
 		rec, err = h.updatePlan(ctx, in, pulls, logins, progress)
 	}
 	progress(htmlMarker)
 	if err != nil {
-		h.hostNotice(w, r, h.updateFailure(stack, err))
+		h.updateRefused(w, r, stack, rollback, err)
 		return
 	}
 	h.renderUpdateReview(w, r, stack, rec, pulls, notes)

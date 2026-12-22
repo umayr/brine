@@ -13,9 +13,8 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// The review of a new stack on a paired host names the volumes of its name that
-// hold data, and applies only with the confirmation. On this machine the stack
-// is Brine's own and is not asked.
+// The review of a new stack, on this machine or a paired host, names the volumes
+// of its name that hold data, and applies only with the confirmation.
 func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
@@ -25,11 +24,8 @@ func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
 			review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
 			asks := strings.Contains(review, "data-host-volumes") && strings.Contains(review, "web_data") && strings.Contains(review, `name="take_over"`) &&
 				strings.Contains(review, "Use the existing data in these volumes")
-			if asks != (target == "paired") || strings.Contains(review, "other_data") || strings.Contains(review, "Not deployed by Brine") {
+			if !asks || strings.Contains(review, "other_data") || strings.Contains(review, "Not deployed by Brine") {
 				t.Fatalf("review: %s", review)
-			}
-			if target == "local" {
-				return
 			}
 			id := requestID(t, review)
 			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); r.host.applies != 0 {
@@ -57,7 +53,13 @@ func TestReviewSaysWhenVolumesAreUnknown(t *testing.T) {
 // The API's up, its job and its update, and Git auto-deploy, refuse rather than
 // use leftover volumes; an update pulls nothing.
 func TestAutomatedDeploysRefuseLeftoverVolumes(t *testing.T) {
-	r, _ := updateRig(t, "paired", newImage())
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) { automatedDeploysRefuse(t, target) })
+	}
+}
+
+func automatedDeploysRefuse(t *testing.T, target string) {
+	r, _ := updateRig(t, target, newImage())
 	r.host.actions = []string{"up", "job"}
 	r.host.volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}}
 	r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {
@@ -66,7 +68,7 @@ func TestAutomatedDeploysRefuseLeftoverVolumes(t *testing.T) {
 	ctx := context.Background()
 	_, up := r.handler.AutomateHostDeploy(ctx, "web", "api: k", hostdeploy.ActionUp, "", true, nil)
 	_, job := r.handler.AutomateHostJob(ctx, "web", "api: k", "migrate", false)
-	_, update := r.handler.UpdatePull(ctx, "web", "api: k", nil)
+	_, update := r.handler.UpdatePull(ctx, "web", "api: k", nil, false)
 	for _, err := range []error{up, job, update} {
 		var takeOver *hostdeploy.TakeOverError
 		if !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data" {
@@ -105,7 +107,7 @@ func TestUpdateWithPlatformRefusesAnImageThatNeedsALogin(t *testing.T) {
 				}
 			}
 			var refused *PlatformLoginError
-			if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil); target == "local" && !errors.As(err, &refused) {
+			if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, false); target == "local" && !errors.As(err, &refused) {
 				t.Fatalf("api: %v", err)
 			}
 			if len(r.host.pulled) != 0 || reviewed(t, r) != 0 || r.host.applies != 0 {
@@ -145,4 +147,49 @@ func platformImages(context.Context, *store.Stack) (map[string]hostdeploy.Servic
 
 func credentials() []engine.RegistryPullCredentials {
 	return []engine.RegistryPullCredentials{{Registry: "registry.example.com", Username: "u", Password: "p"}}
+}
+
+// Planning a review again without rollback asks about the leftover volumes
+// again, and applies only with the confirmation.
+func TestReviewWithoutRollbackKeepsTheTakeOverQuestion(t *testing.T) {
+	r, _ := updateRig(t, "paired", newImage())
+	r.host.actions = []string{"up", "recover"}
+	r.host.answer = nil // a plan that only creates
+	r.host.volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}}
+	for _, form := range []url.Values{{}, {"rollback": {"off"}}} {
+		review := r.plan(form)
+		for _, want := range []string{"data-host-volumes", "web_data", `name="take_over"`} {
+			if !strings.Contains(review, want) {
+				t.Fatalf("%v lacks %q: %s", form, want, review)
+			}
+		}
+		id := requestID(t, review)
+		if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); r.host.applies != 0 {
+			t.Fatalf("applied without confirmation: %d %s", w.Code, w.Body.String())
+		}
+	}
+	if r.lastPlanned().GetRollback() {
+		t.Fatal("planned with rollback")
+	}
+}
+
+// An update planned again without rollback, after its project came to set a
+// platform and need a login, is refused: nothing is pulled, reviewed or applied.
+func TestUpdateWithoutRollbackStillRefusesWhatCannotBeApplied(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r, _ := updateRig(t, target, newImage())
+			r.host.actions = []string{"up", "recover"}
+			out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+			_, review, _ := strings.Cut(out, htmlMarker+"\n")
+			id := requestID(t, review)
+			r.handler.serviceImages = platformImages
+			r.host.access = map[string]agentapi.ImageAccess{webImage: agentapi.ImageAccess_IMAGE_ACCESS_LOGIN_REQUIRED}
+			pulled := len(r.host.pulled)
+			again := r.plan(url.Values{"action": {"update"}, "rollback": {"off"}, "request": {id}})
+			if !strings.Contains(again, "Registry login needed by web") || strings.Contains(again, "data-host-apply-button") || len(r.host.pulled) != pulled || r.host.applies != 0 {
+				t.Fatalf("%d more pulls: %s", len(r.host.pulled)-pulled, again)
+			}
+		})
+	}
 }

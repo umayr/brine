@@ -532,6 +532,16 @@ enum DeployAction {
   DEPLOY_ACTION_REMOVE = 6;
   DEPLOY_ACTION_TEARDOWN = 7;
   DEPLOY_ACTION_JOB = 8;
+  // Recover settles an up with rollback that was killed. Only an agent whose
+  // DeployInfo.actions lists "recover" knows it.
+  DEPLOY_ACTION_RECOVER = 9;
+}
+
+// RecoverChoice is host.RecoverChoice: which containers a recover keeps.
+enum RecoverChoice {
+  RECOVER_CHOICE_UNSPECIFIED = 0;
+  RECOVER_CHOICE_PREVIOUS = 1;
+  RECOVER_CHOICE_CURRENT = 2;
 }
 
 enum PullPolicy {
@@ -567,6 +577,15 @@ message DeployRequest {
   // An agent that does not know the field ignores it and so still refuses such
   // a stack.
   bool allow_broker_removal = 14;
+  // rollback keeps the containers an up replaces until every service is ready,
+  // and puts them back if one fails. It restores containers, not data. An agent
+  // that does not know the field ignores it and so updates without rollback:
+  // Brine sends it only to an agent whose DeployInfo.actions lists "recover",
+  // which came with it.
+  bool rollback = 15;
+  // recover is the choice a recover needs, and no other action takes. There is
+  // no default.
+  RecoverChoice recover = 16;
 }
 
 message PlanRequest {
@@ -626,13 +645,27 @@ message DeployResource {
 
 message PlannedChange {
   DeployResource resource = 1;
-  // verb is none, create, recreate, start, stop, restart, remove, run, keep or
-  // pull. keep is retained on purpose and is not a failure.
+  // verb is none, create, recreate, start, stop, restart, remove, run, keep,
+  // pull or restore. keep is retained on purpose and is not a failure.
   string verb = 2;
   repeated PlannedField fields = 3;
   bool external = 4;
   repeated string services = 5;
   repeated string jobs = 6;
+  // container is the container as it is now. Only a recover has it.
+  PlannedContainer container = 7;
+}
+
+// PlannedContainer is host.ContainerInfo: it tells containers of the same
+// service apart.
+message PlannedContainer {
+  string id = 1;
+  // image is the reference it was created from, empty when the engine does not
+  // say.
+  string image = 2;
+  string image_id = 3;
+  // created is unset when the engine does not say.
+  google.protobuf.Timestamp created = 4;
 }
 
 message PlannedField {
@@ -717,7 +750,8 @@ message DeployResult {
 message ResourceResult {
   DeployResource resource = 1;
   string verb = 2;
-  // state is done, failed, unknown, not_attempted or kept.
+  // state is done, failed, unknown, not_attempted, kept or restored: the update
+  // failed and the container that was replaced is back.
   string state = 3;
   // reason is set when state is failed or unknown.
   string reason = 4;

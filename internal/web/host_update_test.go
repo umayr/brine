@@ -288,7 +288,7 @@ func TestUpdateWithAPlatformOrNeverPolicy(t *testing.T) {
 		}
 	}
 	var mixed *PlatformNeverError
-	if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil); !errors.As(err, &mixed) {
+	if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, false); !errors.As(err, &mixed) {
 		t.Fatalf("mixed over the API: %v", err)
 	}
 	if len(r.host.pulled) != 0 || reviewed(t, r) != 0 {
@@ -344,7 +344,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 			ctx := context.Background()
 			if target == "paired" { // a stack Brine did not deploy needs a person
 				r.host.existing = []*agentapi.Container{{Stack: "web"}}
-				if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || reviewed(t, r) != 0 || len(r.host.pulled) != 0 {
+				if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || reviewed(t, r) != 0 || len(r.host.pulled) != 0 {
 					t.Fatalf("take-over: %v", err)
 				}
 				r.host.existing = nil
@@ -355,7 +355,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 					return []*agentapi.PlannedChange{{Verb: "create", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}}}
 				}
 			}
-			update, err := r.handler.UpdatePull(ctx, "web", "api: k", nil)
+			update, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false)
 			if err != nil || !update.Record.PulledFirst() || r.host.applies != 0 || len(r.host.pulled) == 0 {
 				t.Fatalf("pull: %+v %v", update, err)
 			}
