@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/http"
 	"time"
+
+	"github.com/umayr/brine/internal/secretbindings"
 )
 
 // Admission is cancellable; only admitted operations may detach execution.
@@ -21,7 +23,7 @@ func (h *Handler) admitStack(w http.ResponseWriter, r *http.Request, name string
 	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
 	if err != nil {
 		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			http.Error(w, "Local admission blocked; inspect process quarantine and persistent state; no operation started", http.StatusServiceUnavailable)
+			http.Error(w, secretbindings.AdmissionRefusal(err), http.StatusServiceUnavailable)
 			return nil, false
 		}
 		http.Error(w, "Stack busy or request cancelled; no operation started", http.StatusRequestTimeout)

@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -21,6 +22,24 @@ const ledgerName = "quarantine.json"
 const anchorName = "quarantine.anchor"
 
 type Quarantine struct{ root, boot string }
+
+// quarantineMu takes the record in turn within this process: the file lock does
+// not wait, so requests at the same time would otherwise refuse each other.
+var quarantineMu sync.Mutex
+
+// ErrDeploymentQuarantined is Check's refusal of a deployment the record names.
+var ErrDeploymentQuarantined = errors.New("quarantined")
+
+// AdmissionRefusal is why a request that the quarantine refused was not started.
+func AdmissionRefusal(err error) string {
+	switch {
+	case errors.Is(err, ErrDeploymentQuarantined):
+		return "A process quarantine record names this stack; recover it offline first; no operation started"
+	case errors.Is(err, unix.EWOULDBLOCK):
+		return "The process quarantine record is locked by another process; try again; no operation started"
+	}
+	return "The process quarantine record could not be read; check Brine's data directory; no operation started"
+}
 
 // NewQuarantine requires an existing private directory. The directory and its
 // anchor must remain trusted; destruction of both is outside this guarantee.
@@ -93,6 +112,8 @@ func openQuarantine(root string, initialize bool) (*Quarantine, error) {
 }
 
 func (q *Quarantine) locked(fn func(int) error) error {
+	quarantineMu.Lock()
+	defer quarantineMu.Unlock()
 	fd, err := unix.Open(q.root, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return err
@@ -240,7 +261,7 @@ func (q *Quarantine) Check(deployment string) error {
 		return err
 	}
 	if _, ok := m[deployment]; ok {
-		return fmt.Errorf("deployment %q quarantined", deployment)
+		return fmt.Errorf("deployment %q %w", deployment, ErrDeploymentQuarantined)
 	}
 	return nil
 }
