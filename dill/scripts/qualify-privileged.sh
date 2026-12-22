@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Only fresh GitHub-hosted runners. Synthetic container with no host mounts.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && $(uname -s) == Linux ]]
 engine=$1
 case "$engine" in
-  docker) socket=/var/run/docker.sock; cli=(docker --host "unix://$socket"); dill=(bin/dill) ;;
-  podman) sudo systemctl start podman.socket; socket=/run/podman/podman.sock; cli=(sudo podman --remote --url "unix://$socket"); dill=(sudo env "DILL_PKL_PATH=$(command -v pkl)" "$PWD/bin/dill") ;;
+  docker) socket=/var/run/docker.sock; cli=(docker --host "unix://$socket"); dill=(../bin/dill) ;;
+  podman) sudo systemctl start podman.socket; socket=/run/podman/podman.sock; cli=(sudo podman --remote --url "unix://$socket"); dill=(sudo env "DILL_PKL_PATH=$(command -v pkl)" "$PWD/../bin/dill") ;;
   *) exit 2 ;;
 esac
 proj=$(mktemp -d); stack="dillpriv${GITHUB_RUN_ID}x${GITHUB_RUN_ATTEMPT}"; name="${stack}_probe"

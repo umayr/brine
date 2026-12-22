@@ -35,6 +35,9 @@ type Config struct {
 	AgentsEnabled bool
 	AgentImage    string
 
+	// Metrics serves GET /metrics for Prometheus.
+	Metrics bool
+
 	// RemoteRegistryDir is where an earlier release kept the HTTPS targets it
 	// paired. They are no longer used: Brine reads only their IDs, to list them
 	// for re-pairing, and backs the directory up as it is.
@@ -110,6 +113,9 @@ func (c *Config) Validate() error {
 	}
 	if c.AgentsEnabled && c.NoAuth {
 		return fmt.Errorf("connecting other hosts requires authentication")
+	}
+	if c.Metrics && c.NoAuth {
+		return fmt.Errorf("--metrics requires authentication")
 	}
 	if !imageReference.MatchString(c.AgentImage) {
 		return fmt.Errorf("agent image must be an image reference such as ghcr.io/umayr/brine:v1.2.3")

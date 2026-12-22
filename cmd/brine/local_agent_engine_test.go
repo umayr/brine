@@ -64,14 +64,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl is not installed")
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go is not on the path, and it finds Dill's schema")
-	}
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", dillModule).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	schema, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "dill.pkl"))
+	schema, err := os.ReadFile("../../dill/dill.pkl")
 	if err != nil {
 		t.Fatal(err)
 	}

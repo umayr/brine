@@ -62,6 +62,31 @@ type driftSlot struct {
 type driftCache struct {
 	mu    sync.Mutex
 	slots map[string]*driftSlot
+	// last is each stack's newest finished check, read without waiting for one
+	// that runs.
+	last map[string]driftChecked
+}
+
+type driftChecked struct {
+	key  string
+	view driftView
+}
+
+func (c *driftCache) note(stack, key string, view driftView) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last == nil {
+		c.last = map[string]driftChecked{}
+	}
+	c.last[stack] = driftChecked{key, view}
+}
+
+// seen is the newest check of the stack, if it still is about key.
+func (c *driftCache) seen(stack, key string) (driftView, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.last[stack]
+	return v.view, ok && key != "" && v.key == key
 }
 
 func (c *driftCache) slot(stack string) *driftSlot {
@@ -123,10 +148,14 @@ func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh
 	if !fresh && slot.key == key && time.Since(slot.view.At) < driftFresh {
 		return slot.view
 	}
-	ctx, cancel := context.WithTimeout(ctx, driftCheckTimeout)
+	checkCtx, cancel := context.WithTimeout(ctx, driftCheckTimeout)
 	defer cancel()
-	v := h.checkDrift(ctx, st, d.Last, d.Stopped)
+	v := h.checkDrift(checkCtx, st, d.Last, d.Stopped)
 	slot.key, slot.view = key, v
+	// A check cut off by a page that was left says nothing about the stack.
+	if ctx.Err() == nil {
+		h.driftCache.note(st.Name, key, v)
+	}
 	return v
 }
 

@@ -47,6 +47,9 @@ for (const theme of ['dark', 'light']) {
         const offer = page.locator('[data-host-without-rollback]');
         await expect(page.locator('#plan-result')).toContainText('Rollback cannot be used with a lifecycle job');
         await expect(page.locator('[data-host-apply-button]')).toHaveCount(0);
+        // The notice reads as one column: its title is not squeezed beside the text.
+        const title = await page.locator('.stack-host-notice > strong').boundingBox();
+        expect((await offer.boundingBox()).y).toBeGreaterThan(title.y + title.height - 1);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await offer.getByRole('button', { name: 'Review without rollback' }).click();
         await expect(page.locator('[data-host-review]').getByLabel(choice)).not.toBeChecked();

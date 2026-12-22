@@ -3,12 +3,9 @@ package host
 import (
 	"context"
 	"errors"
-	"runtime/debug"
 
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
-
-const modulePath = "github.com/umayr/dill"
 
 // connect opens a connection of one operation's own. The caller closes it.
 func (h *Host) connect(ctx context.Context) (orchestrator.Engine, error) {
@@ -69,7 +66,7 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	info := Info{API: APIVersion, Version: moduleVersion(), Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, HostSnapshots: true, Restore: true, SnapshotRemoval: true, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
+	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, HostSnapshots: true, Restore: true, SnapshotRemoval: true, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
 	switch err := orchestrator.CheckSecretFilesSupported(ctx, engine); {
 	case err == nil:
 		info.SecretFiles = true
@@ -77,21 +74,4 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 		return Info{}, engineError(ctx, ReasonEngineUnavailable, err, nil)
 	}
 	return info, nil
-}
-
-// moduleVersion is the version of Dill this program was built with.
-func moduleVersion() string {
-	build, ok := debug.ReadBuildInfo()
-	if !ok {
-		return "unknown"
-	}
-	if build.Main.Path == modulePath {
-		return build.Main.Version
-	}
-	for _, dependency := range build.Deps {
-		if dependency.Path == modulePath {
-			return dependency.Version
-		}
-	}
-	return "unknown"
 }

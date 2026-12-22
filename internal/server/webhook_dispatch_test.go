@@ -63,7 +63,7 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 	s.webhookDispatcher = &webhookDispatcher{s: s}
 	s.web.EnableWebhooks(svc, s.webhookDispatcher)
 	t.Cleanup(func() { svc.Close() })
-	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "down", "teardown"}}
+	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "down", "teardown", "recover"}}
 	s.EnableLocalAgent(host)
 	return s, st, runner, host
 }

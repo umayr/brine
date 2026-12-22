@@ -4,7 +4,7 @@ set -euo pipefail
 instance="${LIMA_INSTANCE:-dill-podman}"
 go_version="${GO_VERSION:-1.26.0}"
 podman_socket="${PODMAN_SOCKET:-unix:///tmp/dill-podman-${USER:-user}.sock}"
-repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
 if ! command -v limactl >/dev/null 2>&1; then
   echo "lima is required. Install it with: brew install lima" >&2
@@ -37,7 +37,7 @@ if ! command -v go >/dev/null 2>&1 || ! go version | grep -q 'go${go_version}'; 
   sudo tar -C /usr/local -xzf /tmp/go.tgz
 fi
 
-python3 '$repo/scripts/install-pkl.py' /tmp/dill-pkl-verified
+python3 '$repo/dill/scripts/install-pkl.py' /tmp/dill-pkl-verified
 export DILL_PKL_PATH=/tmp/dill-pkl-verified
 
 export PATH=/usr/local/go/bin:\$PATH
@@ -60,9 +60,9 @@ dump_podman_state() {
 }
 
 # Lima mounts the host checkout read-only, so build the CLI inside the VM.
-# Keep these tags in step with TAGS in the Makefile.
+# Keep these tags in step with BUILD_TAGS in the Makefile.
 mkdir -p /tmp/dill-bin
-(cd '$repo' && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o /tmp/dill-bin/dill ./cmd/dill)
+(cd '$repo' && go build -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs -o /tmp/dill-bin/dill ./dill/cmd/dill)
 export DILL_BINARY=/tmp/dill-bin/dill
 
 cd '$repo'

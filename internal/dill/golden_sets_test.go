@@ -3,18 +3,17 @@ package dill
 import (
 	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 )
 
 // A new set in Dill's manifest needs a decoder test, or a reason not to have
-// one. Every set is vendored as Dill publishes it. The served-project tests
+// one. The served-project tests
 // read serve and operation; cli, the agent sets, prepared-update and preflight
 // lost their decoders with the runner and HTTPS targets, and stay only because
 // the manifest lists them.
 func TestGoldenManifestSets(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join(goldens, "manifest.json"))
+	raw, err := os.ReadFile("../../dill/testdata/golden/manifest.json")
 	if err != nil {
 		t.Fatal(err)
 	}

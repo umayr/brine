@@ -77,7 +77,7 @@ func startLocalAgent(dataDir, secretsDir, helperSocket, engineName, engineHost s
 		deployOff = localDeploysOffReason(err)
 	}
 	a, err := serveLocalAgent(&agenthost.Service{
-		Version: version, DillVersion: dillLibraryVersion(), Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
+		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
 	}, open, closeDeploy, logf)
 	if a != nil {

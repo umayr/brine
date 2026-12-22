@@ -2,8 +2,8 @@
 """Check the shipped systemd example without installing or starting it.
 
 Reproduce on unprivileged Linux with systemd 255 (Ubuntu 24.04):
-    make build
-    python3 scripts/check_systemd_agent.py bin/dill
+    make dill
+    python3 dill/scripts/check_systemd_agent.py bin/dill
 Only --help is executed on the agent CLI. This is not boot qualification.
 """
 

@@ -1,23 +1,37 @@
 BINARY  := brine
 BIN_DIR := bin
 CMD     := ./cmd/brine
+PKL     ?= pkl
 
-VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
+# Brine and Dill share one version.
+VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -ldflags "-X main.version=$(VERSION) -s -w"
-# Dill's host package links the engine libraries, which need these build tags.
+# Dill links the engine libraries, which need these build tags.
 BUILD_TAGS := containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 export GOFLAGS := -tags=$(BUILD_TAGS)
 BUF_VERSION := v1.76.0
 
-.PHONY: all build clean run web test test-race vet proto dill-goldens docker help
+.PHONY: all build dill dist clean run web test test-race vet proto validate integration-test integration-test-offline realstack-test docker help
 
 all: build
 
-## build: compile and place binary in bin/
-build: web
-	@mkdir -p $(BIN_DIR)
+## build: build brine and Dill's programs into bin/
+build: web dill
 	go build $(LDFLAGS) -o $(BIN_DIR)/$(BINARY) $(CMD)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
+
+## dill: build only Dill's programs (dill, dill-agent, dill-import, dill-serve) into bin/
+dill:
+	@mkdir -p $(BIN_DIR)
+	go build $(LDFLAGS) -o $(BIN_DIR)/ ./dill/cmd/...
+
+## dist: build the released dill programs into bin/dist/
+dist:
+	@set -e; for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
+		os=$${target%/*} arch=$${target#*/}; \
+		echo "$(BIN_DIR)/dist/dill-$$os-$$arch"; \
+		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath $(LDFLAGS) -o $(BIN_DIR)/dist/dill-$$os-$$arch ./dill/cmd/dill; \
+	done
 
 ## web: install frontend dependencies and build embedded web assets
 web:
@@ -45,9 +59,41 @@ proto:
 	go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION) lint
 	go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION) generate
 
-## dill-goldens: vendor Dill's golden fixtures for the pinned release (DILL=<dill checkout>)
-dill-goldens:
-	./scripts/refresh-dill-goldens.sh "$(DILL)"
+## validate: check and package Dill's schema and examples (PKL=<the pinned pkl>)
+validate:
+	cd dill && PKL=$(PKL) python3 scripts/package-schema.py --version 0.0.0 --output /tmp/dill-out
+	@cd dill && set -e; for f in examples/*/compose.pkl; do \
+		echo "eval $$f"; \
+		$(PKL) eval "$$f" > /dev/null; \
+	done
+	cd dill && DB_USER=test DB_PASSWORD=test $(PKL) eval examples/overrides/my-server.pkl > /dev/null
+	cd dill && PKL=$(PKL) python3 docs/design/check_examples.py
+	cd dill && PKL=$(PKL) python3 -m unittest discover -s scripts -p 'test_*.py'
+
+# The engine tests share one fresh dill unless the caller supplied a binary.
+# They take close to Go's default 10m test timeout, so set one explicitly
+# (override with DILL_TEST_SUITE_TIMEOUT).
+ifeq ($(DILL_BINARY),)
+integration-test integration-test-offline realstack-test: dill
+endif
+INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BIN_DIR)/dill}" go test -tags "$(BUILD_TAGS),integration" ./dill/test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-45m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
+
+## integration-test: run Dill's engine tests on a throwaway engine (DILL_TEST_ENGINE=docker or podman)
+integration-test:
+	@case "$${DILL_TEST_ENGINE:-$${DILL_ENGINE:-}}" in docker|podman) ;; *) echo 'Set DILL_TEST_ENGINE=docker or podman for engine integration tests' >&2; exit 1;; esac
+	$(INTEGRATION_TEST)
+
+## integration-test-offline: run the engine tests that need no engine
+# It must not inherit opt-ins for destructive engine fixtures.
+integration-test-offline:
+	DILL_TEST_ENGINE= DILL_ENGINE= DILL_TEST_ALPHA_COORDINATION= DILL_TEST_ALPHA_OPERATIONS= \
+	DILL_TEST_ALPHA_GUARDRAILS= $(INTEGRATION_TEST)
+
+## realstack-test: run whole stacks on a throwaway engine (DILL_REALSTACK=full runs all of them)
+# They have their own CI jobs, to keep them out of the time limit of the engine tests.
+realstack-test:
+	@case "$${DILL_TEST_ENGINE:-$${DILL_ENGINE:-}}" in docker|podman) ;; *) echo 'Set DILL_TEST_ENGINE=docker or podman for real stack tests' >&2; exit 1;; esac
+	DILL_REALSTACK="$${DILL_REALSTACK:-short}" $(INTEGRATION_TEST) -run '^TestRealStacks$$'
 
 ## docker: build the container image
 IMAGE ?= brine

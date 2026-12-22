@@ -1,0 +1,389 @@
+name: Dill
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Dill links the engine libraries, which need these build tags on Linux.
+env:
+  GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
+
+jobs:
+  # Formatting, vet, the vulnerability check and the build cover Dill in
+  # "Build and test" (ci.yml). What only Dill needs runs here, when Dill
+  # or the agent code changed. "Dill" below reports the result in every case.
+  changes:
+    name: Dill changes
+    runs-on: ubuntu-latest
+    outputs:
+      dill: ${{ steps.changed.outputs.dill }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Look for changes to Dill or the agent
+        id: changed
+        run: |
+          # A pull request is checked out as its merge into main, so its first
+          # parent is main. Anything else, a push to main included, runs all.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo dill=true >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          if grep -E '^(dill/|go\.(mod|sum)$|Makefile$|internal/(agent|agentapi|agenthost|agentlink|hostdeploy|hostengine)/|cmd/brine/(local_)?agent|\.github/workflows/dill\.yml$)' <<< "$files"; then
+            echo dill=true >> "$GITHUB_OUTPUT"
+          else
+            echo dill=false >> "$GITHUB_OUTPUT"
+          fi
+
+  macos-offline:
+    name: Dill offline build and tests / macOS
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make dill
+      - run: go test ./dill/...
+
+  test:
+    name: Dill test
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Verify recovery from snapshot filesystem exhaustion
+        run: |
+          mount=$(mktemp -d)
+          sudo mount -t tmpfs -o "size=2m,mode=0700,uid=$(id -u),gid=$(id -g)" tmpfs "$mount"
+          trap 'sudo umount "$mount" && rmdir "$mount"' EXIT
+          DILL_TEST_SMALL_TMPFS="$mount" go test ./dill/internal/projectsnapshot -run '^TestSmallFilesystemAdmissionRecovers$' -count=1 -v
+      - run: go test ./dill/...
+
+  integration-docker:
+    name: Dill integration / Docker
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Independently provision trusted native Docker identity for functional integration
+        run: |
+          # This literal trusted-host step precedes checkout, source scripts,
+          # builds, binary version probes, and all candidate/test execution.
+          set -euo pipefail
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          test "$(uname -s)" = Linux
+          test ! -e /.dockerenv
+          test ! -e /run/.containerenv
+          test -x /usr/bin/docker
+          sudo systemctl is-active --quiet docker
+          daemon_pid=$(sudo systemctl show docker --property MainPID --value)
+          [[ "$daemon_pid" =~ ^[1-9][0-9]*$ ]]
+          test "$daemon_pid" -gt 1
+          test "$(sudo stat -c %u "/proc/$daemon_pid")" = 0
+          IFS= read -r daemon_comm < "/proc/$daemon_pid/comm"
+          test "$daemon_comm" = dockerd
+          test -S /var/run/docker.sock
+          test "$(stat -c %u /var/run/docker.sock)" = 0
+          # Native in the SAME guest and namespaces, not Docker Desktop,
+          # a different VM, a namespace-separated client, or a proxy layout.
+          for namespace in user pid mnt net; do
+            caller_ns=$(readlink "/proc/$$/ns/$namespace")
+            daemon_ns=$(sudo readlink "/proc/$daemon_pid/ns/$namespace")
+            test -n "$caller_ns"
+            test "$caller_ns" = "$daemon_ns"
+          done
+          umask 077
+          trusted_home=$(mktemp -d "$RUNNER_TEMP/dill-alpha-trusted.XXXXXXXX")
+          mkdir -m 700 "$trusted_home/docker"
+          printf '%s\n' '{"auths":{}}' > "$trusted_home/docker/config.json"
+          # No ambient context, proxy, auth helpers, TLS selector or endpoint.
+          daemon_id=$(/usr/bin/env -i PATH=/usr/bin:/bin HOME="$trusted_home" \
+            DOCKER_CONFIG="$trusted_home/docker" /usr/bin/docker \
+            --config "$trusted_home/docker" --host unix:///var/run/docker.sock \
+            info --format '{{.ID}}')
+          [[ "$daemon_id" =~ ^[A-Za-z0-9][A-Za-z0-9:-]{7,127}$ ]]
+          state_root=$(mktemp -d "$RUNNER_TEMP/dill-alpha-state.XXXXXXXX")
+          chmod 700 "$state_root"
+          test "$(stat -c %a "$state_root")" = 700
+          test "$(stat -c %u "$state_root")" = "$(id -u)"
+          printf '::add-mask::%s\n' "$daemon_id"
+          printf 'DILL_ALPHA_EXPECTED_DAEMON_ID=%s\n' "$daemon_id" >> "$GITHUB_ENV"
+          printf 'DILL_ALPHA_STATE_ROOT=%s\n' "$state_root" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+      - name: Verify Docker
+        run: docker version
+      - name: Qualify local privileged approval on rootful Docker
+        run: make dill && bash dill/scripts/qualify-privileged.sh docker
+      - name: Verify journal recovery after process death following an engine mutation
+        env:
+          DILL_TEST_DISPOSABLE_CRASH: "1"
+        run: go test ./dill/internal/agentcmd -run '^TestCrashAfterDockerEffect$' -count=1 -v
+      - name: Verify locked preview and saved replacement on disposable native Docker
+        env:
+          DILL_TEST_PREPARED_EVIDENCE: "1"
+        run: go test ./dill/cmd/dill -run '^TestNativeDockerLockedPreparedCaptureIntegration$' -count=1 -v
+      - name: Verify combined prepared HTTPS and exact-request restart recovery
+        env:
+          DILL_TEST_PREPARED_HTTPS: "1"
+        run: |
+          set -euo pipefail
+          python3 dill/scripts/qualify-prepared-https.py "$PWD/bin/dill" "$(command -v pkl)" 2>&1 | tee "$RUNNER_TEMP/dill-prepared-https.log"
+      - name: Preserve prepared HTTPS qualification log
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepared-https-qualification
+          path: ${{ runner.temp }}/dill-prepared-https.log
+          if-no-files-found: ignore
+      - name: Qualify image lock across tag movement on a disposable engine
+        env:
+          IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER: "yes"
+        run: make dill && bash dill/scripts/image-lock-pilot.sh
+      - name: Verify explicit private digest preparation
+        env:
+          DILL_TEST_PRIVATE_PULL: "yes"
+        run: make dill && bash dill/scripts/qualify-private-pull.sh docker
+      - name: Run integration tests
+        env:
+          DILL_TEST_ENGINE: docker
+          DOCKER_HOST: unix:///var/run/docker.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make integration-test
+      - name: Exercise operation envelope, qualified coordination, named preflight, recovery and no-prune
+        env:
+          DILL_TEST_ENGINE: docker
+          DILL_TEST_TIMEOUT: 2m
+          DILL_ENGINE_SOCKET: unix:///var/run/docker.sock
+          DILL_TEST_ALPHA_COORDINATION: "1"
+          DILL_TEST_ALPHA_OPERATIONS: "1"
+          DILL_TEST_ALPHA_GUARDRAILS: "1"
+          DILL_TEST_ALPHA_NATIVE_LAYOUT: native-local-docker-v1
+          DILL_TEST_ALPHA_DAEMON_ID: ${{ env.DILL_ALPHA_EXPECTED_DAEMON_ID }}
+          DILL_TEST_ALPHA_STATE_ROOT: ${{ env.DILL_ALPHA_STATE_ROOT }}
+          DILL_PKL_PATH: ${{ runner.temp }}/pkl
+        run: |
+          go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs,integration ./dill/test/integration -count=1 -v -timeout 30m -run '^TestAlpha(Qualified(StandalonePreflight|ForeignOwnership|OrphanRejection|PodmanRejected|Handlers|DockerProfile|ActualLivePreflight|SameStackConcurrency|AliasConcurrency|DifferentStackConcurrency|CrashUnknownRecovery|CorruptJournal|NamedPreflight(FiveRoutes|MismatchBeforeEnsure|StoreSelectorBinding|LockCancellation|EmptyAndOrphans|MetadataRefusal))|NoPruneBothEngines|OperationEnvelopeConformance)$'
+      - name: Dump Docker state on failure
+        if: failure()
+        run: |
+          docker version || true
+          docker info || true
+          docker ps -a || true
+          docker images || true
+          docker volume ls || true
+          docker network ls || true
+
+  integration-podman:
+    name: Dill integration / Podman
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    # Keep the verified rootless baseline explicit. Ubuntu 26.04 / Podman 5.7
+    # currently fails network-process cleanup with permission denied, including
+    # direct podman rm. Do not suppress lifecycle errors to accommodate it.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl and Podman
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman version
+      - name: Qualify local privileged approval on rootful Podman
+        run: make dill && bash dill/scripts/qualify-privileged.sh podman
+      - name: Start Podman API socket
+        run: |
+          rm -f /tmp/dill-podman.sock
+          podman system service --time=0 unix:///tmp/dill-podman.sock &
+          for i in $(seq 1 30); do
+            [ -S /tmp/dill-podman.sock ] && exit 0
+            sleep 1
+          done
+          echo "Podman socket did not appear" >&2
+          exit 1
+      - name: Verify explicit private digest preparation
+        env:
+          DILL_TEST_PRIVATE_PULL: "yes"
+        run: make dill && bash dill/scripts/qualify-private-pull.sh podman
+      - name: Run integration tests
+        env:
+          DILL_TEST_ENGINE: podman
+          PODMAN_SOCKET: unix:///tmp/dill-podman.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make integration-test
+      - name: Exercise operation envelope and ordinary no-prune preservation
+        env:
+          DILL_TEST_ENGINE: podman
+          DILL_ENGINE_SOCKET: unix:///tmp/dill-podman.sock
+          DILL_TEST_ALPHA_OPERATIONS: "1"
+          DILL_TEST_ALPHA_GUARDRAILS: "1"
+          DILL_PKL_PATH: ${{ runner.temp }}/pkl
+        run: go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs,integration ./dill/test/integration -count=1 -v -run '^TestAlpha(NoPruneBothEngines|OperationEnvelopeConformance)$'
+      - name: Dump Podman state on failure
+        if: failure()
+        run: |
+          podman version || true
+          podman info || true
+          podman ps -a || true
+          podman images || true
+          podman volume ls || true
+          podman network ls || true
+
+  realstack-docker:
+    name: Dill real stacks / Docker
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+      - name: Run real stacks
+        env:
+          DILL_TEST_ENGINE: docker
+          DOCKER_HOST: unix:///var/run/docker.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make realstack-test
+
+  realstack-podman:
+    name: Dill real stacks / Podman
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    # The same rootless baseline as the Podman integration job.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl and Podman
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman version
+      - name: Start Podman API socket
+        run: |
+          podman system service --time=0 unix:///tmp/dill-podman.sock &
+          for i in $(seq 1 30); do
+            [ -S /tmp/dill-podman.sock ] && exit 0
+            sleep 1
+          done
+          echo "Podman socket did not appear" >&2
+          exit 1
+      - name: Run real stacks
+        env:
+          DILL_TEST_ENGINE: podman
+          PODMAN_SOCKET: unix:///tmp/dill-podman.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make realstack-test
+
+  schema:
+    name: Dill schema
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/pkl" --version
+      - name: Check the format of Pkl files
+        run: |
+          find dill -name '*.pkl' -exec pkl format -w {} +
+          git diff --exit-code
+      - name: Validate and package the schema and examples
+        run: make validate
+
+  broker-state:
+    name: Dill rootful broker state
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Exercise private generation evidence as root
+        run: |
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/brokersecret.test" ./dill/internal/brokersecret
+          sudo "$RUNNER_TEMP/brokersecret.test" -test.v -test.timeout 120s
+
+  systemd-agent:
+    name: Dill systemd agent packaging
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the matching combined Linux CLI
+        run: make dill
+      - name: Verify the unit and env example without starting the agent
+        run: python3 -B dill/scripts/check_systemd_agent.py bin/dill
+
+  # The one check to require. It fails unless every job above passed, or was
+  # skipped because nothing it covers changed.
+  dill:
+    name: Dill
+    if: always()
+    needs: [changes, macos-offline, test, integration-docker, integration-podman, realstack-docker, realstack-podman, schema, broker-state, systemd-agent]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '
+            {"true": "success", "false": "skipped"}[.changes.outputs.dill // ""] as $want
+            | .changes.result == "success" and $want != null
+              and all(del(.changes)[]; .result == $want)' <<< "$NEEDS"

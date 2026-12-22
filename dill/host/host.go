@@ -121,9 +121,8 @@ func (h *Host) Close() error { return h.state.Close() }
 // Info is what a Host can do. Callers check it instead of guessing from how an
 // operation fails.
 type Info struct {
-	API     string     // APIVersion
-	Version string     // Dill module version this program was built with
-	Engine  EngineKind // as opened
+	API    string     // APIVersion
+	Engine EngineKind // as opened
 	// EngineID tells engines apart. It decides which stack an unknown outcome
 	// blocks, and the review digest includes it. It is [EngineIdentity] of what
 	// the engine reports.

@@ -50,7 +50,7 @@ class SchemaArtifactFixture(unittest.TestCase):
         self.metadata = {
             'name': 'dill', 'version': '1.2.3',
             'packageUri': 'package://pkg.ushd.ca/dill@1.2.3',
-            'packageZipUrl': 'https://github.com/umayr/dill/releases/download/v1.2.3/dill@1.2.3.zip',
+            'packageZipUrl': 'https://github.com/umayr/brine/releases/download/v1.2.3/dill@1.2.3.zip',
         }
         self.refresh_checksums()
 

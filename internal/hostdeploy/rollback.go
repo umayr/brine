@@ -39,8 +39,11 @@ var (
 	// ErrRollbackUnsupported refuses a rollback for an agent that does not
 	// report it. Such an agent ignores the field and would update without it.
 	ErrRollbackUnsupported = errors.New("this host's agent does not support rollback; update the agent, or review without rollback")
-	ErrRollbackAction      = errors.New("only a deploy or an update can roll back")
-	ErrRecoverChoice       = errors.New("recovery needs a choice of the previous or the current containers, which no other action takes")
+	// ErrRollbackRefused marks Dill's refusal to roll back this recipe, for a
+	// deploy no one is there to review without.
+	ErrRollbackRefused = errors.New("the host cannot roll back this deploy")
+	ErrRollbackAction  = errors.New("only a deploy or an update can roll back")
+	ErrRecoverChoice   = errors.New("recovery needs a choice of the previous or the current containers, which no other action takes")
 	// ErrNothingToRecover is a recover whose plan is empty, asked for with no one
 	// to read the review.
 	ErrNothingToRecover = errors.New("no interrupted update left anything to settle")

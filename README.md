@@ -9,13 +9,15 @@ features documented below; open issues track remaining acceptance.
 
 [![CI](https://github.com/umayr/brine/actions/workflows/ci.yml/badge.svg)](https://github.com/umayr/brine/actions/workflows/ci.yml)
 
-Brine is a small, self-hosted web control plane for [Dill](https://github.com/umayr/dill).
+Brine is a small, self-hosted web control plane for [Dill](dill/README.md).
 It gives Dill a UI, a REST API, a Pkl editor, and Git-backed stacks without turning
 your homelab into a Kubernetes cluster.
 
 Dill remains the source of truth for configuration and lifecycle. Brine stores stack
-files and renders the UI. Plans, deploys and other lifecycle actions go through
-Brine's agent, on this machine or a paired host, which runs the Dill library;
+files and renders the UI. Both are in this repository and share one version;
+Dill also works without Brine, as the `dill` program of each release. Plans,
+deploys and other lifecycle actions go through Brine's agent, on this machine or a
+paired host, which runs the Dill library;
 Brine talks to the container engine directly for container and image views.
 
 ## Features
@@ -77,6 +79,8 @@ A deploy or update review has **Put the old containers back if this fails**, on 
 
 Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` (off when omitted), and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
 
+Git auto-deploy, incoming triggers and schedules follow each stack's **Put the old containers back if an automatic deploy fails** setting, which the owner can also set with `PUT /api/stacks/{name}/auto-rollback` and `{"auto_rollback":true}`. It is on for new stacks and off for existing ones. When it is on and the host or Dill cannot roll back, nothing is deployed. See [docs/hosts.md](docs/hosts.md#automatic-deploys).
+
 ## Configuration variables
 
 For local stacks, use **More → Variables** for values common to
@@ -113,8 +117,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
 - Nothing else for deploying: stacks on this machine deploy through Brine's own
-  agent, which uses the Dill library built into Brine (the version `go.mod` names,
-  newer than the bundled program). Deploying needs
+  agent, which uses the Dill library built into Brine. Deploying needs
   a local Unix engine socket (`unix://…`); with another engine address the agent
   only reads, and Brine logs why. The image also bundles the `dill` program, for
   a person to run by hand.
@@ -153,7 +156,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill (v0.30.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -187,8 +190,8 @@ docker run -d --name brine --stop-timeout 200 \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.30.0`), `PKL_VERSION` (default `0.31.1`),
-`VERSION` (binary version string).
+Build args: `PKL_VERSION` (default `0.31.1`), `VERSION` (the version string of
+both programs).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
 
@@ -202,7 +205,7 @@ sudo useradd --system --home /var/lib/brine --shell /usr/sbin/nologin brine
 sudo usermod -aG docker brine
 
 sudo install -m 0755 bin/brine /usr/local/bin/brine
-sudo install -m 0755 /path/to/dill /usr/local/bin/dill
+sudo install -m 0755 bin/dill  /usr/local/bin/dill
 sudo install -m 0755 /path/to/pkl  /usr/local/bin/pkl
 
 sudo install -m 0644 packaging/brine.service /etc/systemd/system/brine.service
@@ -224,7 +227,7 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
   require a CSRF token (the UI adds it automatically).
 - API clients use `Authorization: Bearer <api-token>` and do not need CSRF.
 - **Settings → General → Members** is available to the file-managed owner. Invite a username, choose a role and assign stack names. Send the one-time invitation code privately; the member visits `/accept-invitation`, enters the code and sets a password, then signs in normally. Invitations expire after 24 hours. A viewer can read container inventory for assigned stacks; an operator can also start, stop or restart those named stacks using the existing CSRF-protected lifecycle API. An admin can use the same operations across stacks and list stack inventory. Member sessions are not owner sessions: settings, secret management, source changes, global container APIs and deploy/teardown are not granted. The member landing page lists assigned stacks; it is not the owner dashboard. **Remove** cancels a pending invitation or denies future member requests, including existing sessions. If a lifecycle request is in progress, removal returns a conflict without changing access. Retry after that request finishes; removal does not undo prior operations. To change grants, remove and re-invite; the new identity cannot revive the previous session. Back up the private `members.json` as credential state. Member email recovery is disabled unless a recovery relay is configured (see below).
-- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List unexpired keys** shows key IDs, scopes and expiry without asserting that a member-bound key currently has access. **Revoke** rejects future requests immediately. For a **member-bound** key, open **Settings → General → Members → List members**. For an active member, select an assigned stack (enter a stack name for an admin), choose **Issue one-day inventory key**, and confirm your password. Copy the bearer from **Scoped API keys**, then dismiss it. The key list shows its member ID, stack and expiry; revoke it there. To choose another lifetime, the authenticated settings POST accepts `action: "create_key"`, `scopes: ["containers:list"]`, `subject: {"member_id": "<stable member ID>", "stack": "media"}`, `ttl_days`, and the current owner password with normal CSRF protection. It permits only `GET /api/stacks/media/containers` and rechecks the active member’s current stack access on every request. It does not list stacks, recipes or other members. Removing the member denies future use; disabling a key permanently requires revoking the key (a temporary loss of stack assignment is not permanent revocation). Members cannot issue keys through this owner endpoint. The two owner inventory permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`.
+- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List unexpired keys** shows key IDs, scopes and expiry without asserting that a member-bound key currently has access. **Revoke** rejects future requests immediately. For a **member-bound** key, open **Settings → General → Members → List members**. For an active member, select an assigned stack (enter a stack name for an admin), choose **Issue one-day inventory key**, and confirm your password. Copy the bearer from **Scoped API keys**, then dismiss it. The key list shows its member ID, stack and expiry; revoke it there. To choose another lifetime, the authenticated settings POST accepts `action: "create_key"`, `scopes: ["containers:list"]`, `subject: {"member_id": "<stable member ID>", "stack": "media"}`, `ttl_days`, and the current owner password with normal CSRF protection. It permits only `GET /api/stacks/media/containers` and rechecks the active member’s current stack access on every request. It does not list stacks, recipes or other members. Removing the member denies future use; disabling a key permanently requires revoking the key (a temporary loss of stack assignment is not permanent revocation). Members cannot issue keys through this owner endpoint. The two owner inventory permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`. A third permission, **Read Prometheus metrics**, opens only `GET /metrics`, and is the only one whose key may have no end date: see [docs/metrics.md](docs/metrics.md).
 - The unrestricted legacy API token is in `credentials.json`:
 
   ```sh
@@ -670,6 +673,7 @@ internal/httpx       Request timeouts and detached command contexts
 internal/pkl         Pkl source helpers (engine/name detection)
 internal/store       Filesystem stack and recipe stores
 internal/web         HTMX handlers, templates, embedded assets
+dill                 Dill: schema, command line and engine work (Brine uses dill/host)
 ```
 
 ## Limitations

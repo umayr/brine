@@ -208,7 +208,7 @@ func (s *FSStore) Create(name, pklContent string) (result *Stack, resultErr erro
 		return nil, fmt.Errorf("stack %q already exists", name)
 	}
 	now := time.Now()
-	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: s.pklPath(name), Entrypoint: "compose.pkl"}
+	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: s.pklPath(name), Entrypoint: "compose.pkl", AutoRollback: true}
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {
 		return nil, e
@@ -774,6 +774,28 @@ func (s *FSStore) SetHost(name, host string) error {
 	return s.writeMeta(stack)
 }
 
+// SetAutoRollback sets Stack.AutoRollback.
+func (s *FSStore) SetAutoRollback(name string, on bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return fmt.Errorf("stack %q not found", name)
+	}
+	if stack.protectsRemoteGit() {
+		return ErrRemoteGit
+	}
+	if stack.AutoRollback == on {
+		return nil
+	}
+	stack.AutoRollback = on
+	stack.UpdatedAt = time.Now()
+	return s.writeMeta(stack)
+}
+
 // CreateFromGit registers a new git-backed stack. The repo must already
 // be cloned at {stackDir}/repo/ by the caller.
 func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) (*Stack, error) {
@@ -825,6 +847,8 @@ func (s *FSStore) CreateFromGit(name string, src *GitSource, entrypoint string) 
 		PklPath:    pklPath,
 		Entrypoint: entrypoint,
 		Git:        src,
+
+		AutoRollback: true,
 	}
 	if err := s.writeMeta(stack); err != nil {
 		_ = os.RemoveAll(s.stackDir(name))

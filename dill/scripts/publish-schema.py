@@ -20,7 +20,7 @@ def validate_schema_artifacts(version, paths):
     if metadata_checksum.read_bytes().strip() != hashlib.sha256(metadata_bytes).hexdigest().encode():
         raise RuntimeError('metadata checksum mismatch')
     data = json.loads(metadata_bytes)
-    expected_url = f'https://github.com/umayr/dill/releases/download/v{version}/dill@{version}.zip'
+    expected_url = f'https://github.com/umayr/brine/releases/download/v{version}/dill@{version}.zip'
     if (data.get('name') != 'dill' or data.get('version') != version
             or data.get('packageUri') != f'package://pkg.ushd.ca/dill@{version}'
             or data.get('packageZipUrl') != expected_url

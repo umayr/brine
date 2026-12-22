@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Exercises operator-side preparation only on disposable hosted CI.
 set -Eeuo pipefail
+cd "$(dirname "$0")/.."
 umask 077
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && ${DILL_TEST_PRIVATE_PULL:-} == yes ]] || exit 2
 engine=${1:?docker or podman}
@@ -43,7 +44,7 @@ write_project() {
   printf 'amends "%s/dill.pkl"\nconfig { name = "%s"; engine = "%s"; services { ["app"] { image = "%s"; command = List("sleep", "3600") } } }\n' "$PWD" "$stack" "$engine" "$1" >"$d/compose.pkl"
 }
 write_project docker.io/library/busybox:1.36
-run_dill() { env DOCKER_CONFIG="$d/empty" REGISTRY_AUTH_FILE="$d/empty/config.json" bin/dill "$@"; }
+run_dill() { env DOCKER_CONFIG="$d/empty" REGISTRY_AUTH_FILE="$d/empty/config.json" ../bin/dill "$@"; }
 run_dill up -f "$d/compose.pkl"
 prior=$("$engine" inspect --format '{{.Id}}' "${stack}_app")
 write_project "$repo:candidate"

@@ -374,10 +374,9 @@ Dill's `host` package:
   `docker run --stop-timeout 200`, `stop_grace_period: 200s` in Compose, or
   `TimeoutStopSec=200s` (which `packaging/brine.service` sets). A deploy still
   running when Brine is killed is left as Dill records it, which is unknown.
-- Hosts show the version of Dill's `host` package built into Brine, which is
-  what deploys for an agent. It can differ from the bundled `dill` program
-  (`DILL_VERSION` in the `Dockerfile`), which is there for a `dill` run by hand
-  and still takes a stack down when it is migrated off, or removed from, the
+- Hosts show the version of Dill, which is that of the agent's Brine from
+  v0.32.0 on. The image also has the `dill` program of that version, which is
+  there for a `dill` run by hand and still takes a stack down when it is migrated off, or removed from, the
   retired secret broker.
 
 Brine refuses to use a paired host whose agent runs on the engine Brine itself
@@ -607,8 +606,28 @@ old containers are not put back.
 - **API.** `/up` and `/update/pull` take `"rollback": true`; without it there is
   no rollback. `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}`
   or `{"choice":"current"}` and needs the same role as a deploy. Like stop and
-  down, `/up` refuses a body it does not know. Git auto-deploy
-  and triggers do not roll back.
+  down, `/up` refuses a body it does not know.
+
+#### Automatic deploys
+
+Git auto-deploy, incoming triggers and schedules have no one to choose, so each
+stack has a setting: **Put the old containers back if an automatic deploy
+fails**, under **Git settings** (a Git stack) or **Automatic deploys** (a
+workspace stack). Only the owner can change it, on the page or with
+`PUT /api/stacks/{name}/auto-rollback` and `{"auto_rollback":true}` or `false`.
+`GET /api/stacks/{name}` reports `auto_rollback` when it is on.
+
+- It is **on** for a new stack, as a review's choice is. A stack made before the
+  setting existed keeps deploying without rollback until it is turned on.
+- When it is on and the host's agent does not support rollback, or Dill refuses
+  it for this recipe, nothing is deployed and the reason is
+  `rollback_unsupported`. Brine never deploys without it instead: update the
+  agent, or turn the setting off. A review on the page shows Dill's own words.
+  A new stack on an older agent therefore does not deploy automatically until
+  one of those is done.
+- A rolled-back deploy is a failure with reason `rolled_back`. It does not
+  advance the deployed revision, and Git auto-deploy does not send that commit
+  again.
 
 ### Automation for host stacks
 

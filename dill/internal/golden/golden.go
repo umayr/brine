@@ -74,7 +74,7 @@ func Pin(body []byte, key, value string) []byte {
 	return member.ReplaceAll(body, []byte(`${1}"`+value+`"`))
 }
 
-// Root is the module directory.
+// Root is the directory of Dill, which holds the schema.
 func Root(t testing.TB) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -82,12 +82,12 @@ func Root(t testing.TB) string {
 		t.Fatal(err)
 	}
 	for {
-		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+		if _, err := os.Stat(filepath.Join(dir, "dill.pkl")); err == nil {
 			return dir
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			t.Fatal("module root not found")
+			t.Fatal("Dill root not found")
 		}
 		dir = parent
 	}

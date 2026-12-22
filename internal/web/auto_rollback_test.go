@@ -1,0 +1,106 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// Git auto-deploy rolls back by the stack's setting, which is on for a new
+// stack. A rolled-back commit is not sent again and does not become the deployed
+// revision.
+func TestGitAutoDeployRollsBackAndDoesNotResend(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			var r *deployRig
+			if target == "local" {
+				r, _ = newLocalDeployRig(t)
+			} else {
+				r = newDeployRig(t)
+			}
+			r.host.actions = []string{"up", "recover"}
+			gitAutoDeployStack(t, r)
+			if target == "paired" {
+				if err := r.store.SetHost("g", "h1"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r.host.outcome, r.host.resources = "failed", []*agentapi.ResourceResult{result("container", "g-app", "restored")}
+			ctx := context.Background()
+			out, err := r.handler.AutoDeployGit(ctx, "g")
+			if err != nil || !out.Deploy.Sent || !r.host.applied.GetRequest().GetRollback() || out.Deploy.Record.RollbackState() != hostdeploy.RolledBack {
+				t.Fatalf("%+v %v", out, err)
+			}
+			if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.AlreadySent || r.host.applies != 1 {
+				t.Fatalf("resent: %+v %v (applies %d)", out, err, r.host.applies)
+			}
+		})
+	}
+}
+
+// A host that cannot roll back, or a Dill that refuses to, is sent nothing.
+// Turning the setting off deploys without.
+func TestGitAutoDeployNeverDropsRollback(t *testing.T) {
+	for name, tc := range map[string]struct {
+		actions []string
+		refusal string
+		want    error
+	}{
+		"older agent":  {[]string{"up"}, "", hostdeploy.ErrRollbackUnsupported},
+		"dill refuses": {[]string{"up", "recover"}, "the project has a pre-deploy job", hostdeploy.ErrRollbackRefused},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDeployRig(t)
+			r.host.actions, r.host.rollbackRefusal = tc.actions, tc.refusal
+			gitAutoDeployStack(t, r)
+			if err := r.store.SetHost("g", "h1"); err != nil {
+				t.Fatal(err)
+			}
+			ctx := context.Background()
+			out, err := r.handler.AutoDeployGit(ctx, "g")
+			if !errors.Is(err, tc.want) || out.Deploy.Sent || r.host.applies != 0 {
+				t.Fatalf("%+v %v (applies %d)", out, err, r.host.applies)
+			}
+			if err := r.store.SetAutoRollback("g", false); err != nil {
+				t.Fatal(err)
+			}
+			if out, err = r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applied.GetRequest().GetRollback() {
+				t.Fatalf("off: %+v %v", out, err)
+			}
+		})
+	}
+}
+
+func TestOnlyTheOwnersSessionSetsAutoRollback(t *testing.T) {
+	r := newDeployRig(t)
+	const path = "/web/stacks/web/auto-rollback"
+	on := func() bool {
+		st, err := r.store.Get("web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.AutoRollback
+	}
+	if !on() {
+		t.Fatal("a new stack does not roll back")
+	}
+	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if !strings.Contains(page, "Put the old containers back if an automatic deploy fails") {
+		t.Fatal("the owner is not offered the setting")
+	}
+	if w := r.post(path, url.Values{}); w.Code != http.StatusOK || on() {
+		t.Fatalf("owner: %d %s", w.Code, w.Body.String())
+	}
+	noCSRF := map[string]string{"Cookie": r.session["Cookie"]}
+	for name, header := range map[string]map[string]string{"token": {"Authorization": "Bearer " + hostsToken}, "no CSRF token": noCSRF, "nobody": nil} {
+		if w := r.do("POST", path, header, url.Values{"auto_rollback": {"on"}}); w.Code == http.StatusOK || on() {
+			t.Fatalf("%s: %d", name, w.Code)
+		}
+	}
+}

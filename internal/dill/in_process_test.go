@@ -126,18 +126,18 @@ func inProcessRunner(t *testing.T, pkl string) *Runner {
 	return r
 }
 
-// inProcessSchema is the Dill schema the tests amend: the released one when
-// given, else the one in the Dill module Brine builds with.
+// inProcessSchema is the Dill schema the tests amend: the one given, else the
+// one in this repository.
 func inProcessSchema(t *testing.T) string {
 	t.Helper()
 	if schema := os.Getenv("BRINE_TEST_DILL_SCHEMA"); schema != "" {
 		return schema
 	}
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
+	schema, err := filepath.Abs("../../dill/dill.pkl")
 	if err != nil {
-		t.Skipf("the Dill module's schema is unavailable: %v", err)
+		t.Fatal(err)
 	}
-	return filepath.Join(strings.TrimSpace(string(out)), "dill.pkl")
+	return schema
 }
 
 func inProcessPkl(t *testing.T) string {

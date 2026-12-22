@@ -40,7 +40,15 @@ must instead obtain those files from source; future archives contain only
 
 ## Release procedure and recovery
 
-The tag-triggered workflow stages only `PklProject` and `dill.pkl` in a temporary
+Since v0.32.0 the schema is released from the Brine repository, with Brine's tag:
+the package address is the same, the archives are assets of
+`github.com/umayr/brine` releases. Versions up to 0.31.0 stay in
+`github.com/umayr/dill` releases, which must never be deleted. The registry is
+written over SSH with a deploy key for `umayr/pkl-registry` only, from the secret
+`PKL_REGISTRY_DEPLOY_KEY`.
+
+The tag-triggered workflow builds and checks the schema and the programs, then
+publishes the image, then these. It stages only `PklProject` and `dill.pkl` in a temporary
 directory, checks the resulting zip's exact allowlist, and publishes release
 assets without replacement. Before uploading assets or publishing discovery, it
 verifies the local archive allowlist, both checksums, and the metadata's version,
@@ -51,7 +59,7 @@ registry file with different bytes, pre-existing staged registry changes, a
 changed release asset, a race, permission failure, or non-fast-forward push
 fails closed. Publication is serialized within this repository; external writers
 and manual edits are not made impossible by
-GitHub or Git. Protect release assets, registry branch, and the registry token.
+GitHub or Git. Protect release assets, registry branch, and the registry deploy key.
 
 For CLI builds, the publisher generates `SHA256SUMS` from the exact `--binary`
 inputs. It lists lowercase SHA-256 digests and asset basenames sorted by name,
@@ -60,6 +68,7 @@ part of the Pkl package or registry. See the [README](../README.md#setup) for
 user verification. Run the offline manifest regression tests with:
 
 ```sh
+cd dill
 python3 -m unittest discover -s scripts -p 'test_release_binary_manifest.py'
 ```
 
