@@ -27,5 +27,6 @@ go test -race -count=1 -v ./internal/auth -run '^TestCredentialLinux'
 go test -count=1 ./internal/pkl -run '^TestPublishedSchemaIsTheLastRelease$'
 # Dill's tests have their own job.
 packages=$(go list ./... | grep -v '^github.com/umayr/brine/dill/')
+# internal/web takes close to Go's default 10m limit on a slow runner.
 # shellcheck disable=SC2086 # one argument per package
-go test -race $packages
+go test -race -timeout 20m $packages
