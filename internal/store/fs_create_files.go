@@ -52,7 +52,7 @@ func (s *FSStore) CreateFiles(name, entrypoint string, files map[string]string) 
 		}
 	}
 	now := time.Now()
-	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint}
+	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
 	commit, err := s.prepareMetadata(stack, "write", name)
 	if err != nil {
 		return nil, err

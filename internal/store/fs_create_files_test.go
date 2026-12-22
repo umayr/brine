@@ -40,7 +40,8 @@ func TestCreateFilesIsCreateOnlyAndAllOrNothing(t *testing.T) {
 		t.Fatal(err)
 	}
 	stack, err := st.Get("app")
-	if err != nil || stack.Entrypoint != "main.pkl" || stack.PklPath != filepath.Join(dir, "stacks", "app", "main.pkl") {
+	// A new stack rolls back a failed automatic deploy, however it was made.
+	if err != nil || !stack.AutoRollback || stack.Entrypoint != "main.pkl" || stack.PklPath != filepath.Join(dir, "stacks", "app", "main.pkl") {
 		t.Fatalf("%+v %v", stack, err)
 	}
 	for file, want := range map[string]string{"main.pkl": "one", "inputs.pkl": "two"} {
