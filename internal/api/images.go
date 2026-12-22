@@ -148,8 +148,8 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "The images could not be read, so whether this one is kept for going back is not known. Nothing was removed")
 			return
 		}
-		if engine.RemovesKept(images, id) {
-			writeError(w, http.StatusConflict, "This image is kept so that an earlier version can be deployed again. Send kept=true to remove it anyway. Nothing was removed")
+		if label := engine.RemovesKept(images, id); label != "" {
+			writeError(w, http.StatusConflict, engine.KeptRefusal(label)+" Send kept=true to remove it anyway. Nothing was removed")
 			return
 		}
 	}

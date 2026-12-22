@@ -66,7 +66,7 @@ On a stack's history, **Go back to this version** deploys an earlier successful 
 
 It is offered only when Brine has the deploy's image IDs, the host still has its files, the engine is the same and the agent can run recorded images. Otherwise the history says what is missing, and if the host no longer has an image, Dill's refusal is shown.
 
-The agent keeps the images a deploy replaces, tagged under `localhost/dill-kept/`: two per service by default, set with `--keep-images` on `brine agent` (paired hosts) or on the Brine server (this machine); `0` keeps none. The Images pages mark them **Kept for going back** and offer no Remove; `DELETE /api/images/{id}` refuses one unless it carries `kept=true`.
+The agent keeps the images a deploy replaces, tagged under `localhost/dill-kept/`: two per service by default, set with `--keep-images` on `brine agent` (paired hosts) or on the Brine server (this machine); `0` keeps none. The image each saved snapshot was taken with is kept too, under `localhost/dill-snapshot/`, whatever `--keep-images` says, until the snapshot expires or its save fails. The Images pages mark them **Kept for going back** or **Kept for a snapshot** and offer no Remove; `DELETE /api/images/{id}` refuses one unless it carries `kept=true`.
 
 Over the API, `POST /api/stacks/{name}/goback` takes `{"request":"…"}`, the request ID an earlier deploy answered with, with the same role as a deploy. It plans and applies in one call, rolls back if it fails where the agent can, and pauses Git auto-deploy first unless the body has `"pause_auto_deploy": false`. The answer names the variables that changed since that deploy, without values.
 

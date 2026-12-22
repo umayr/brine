@@ -3,7 +3,7 @@
   <td class="ui-cell-name" id="image-label-{{.ID}}">
     {{if .Tags}}{{index .Tags 0}}{{range $i, $tag := .Tags}}{{if $i}}<div class="ui-cell-sub">{{$tag}}</div>{{end}}{{end}}{{else}}<span class="ui-cell-muted">untagged</span>{{end}}
     <div class="ui-cell-sub">{{.ID}}</div>
-    {{if .Kept}}<div class="ui-cell-sub" data-image-kept>Kept for going back</div>{{end}}
+    {{if .Kept}}<div class="ui-cell-sub" data-image-kept>{{.Kept}}</div>{{end}}
   </td>
   <td data-l="Used by">{{if $unavailable}}<span class="ui-cell-muted">Unavailable</span>{{else if .UsedBy}}{{range $i, $who := .UsedBy}}{{if $i}}, {{end}}{{$who}}{{end}}{{else}}<span class="ui-cell-muted">unused</span>{{end}}</td>
   <td class="ui-cell-muted ui-cell-num" data-l="">{{formatBytes .Size}}</td>

@@ -106,10 +106,15 @@ func TestImageRemoveRefusesKeptImages(t *testing.T) {
 		{"kept, forced", "?force=true", nil, http.StatusConflict, false},
 		{"said so", "?kept=true", nil, http.StatusNoContent, true},
 		{"unknown", "", errors.New("synthetic"), http.StatusServiceUnavailable, false},
+		{"snapshot's", "?snapshot", nil, http.StatusConflict, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			removed := false
-			eng := imageRemoveEngine{images: kept, listErr: tc.list, remove: func(string, bool) error { removed = true; return nil }}
+			images := kept
+			if tc.query == "?snapshot" {
+				images = []engine.ImageInfo{{FullID: "sha256:aaaaaaaaaaaabbbb", Tags: []string{"localhost/dill-snapshot/0123456789abcdef/fedcba9876543210:ab"}}}
+			}
+			eng := imageRemoveEngine{images: images, listErr: tc.list, remove: func(string, bool) error { removed = true; return nil }}
 			r := chi.NewRouter()
 			Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
 			w := httptest.NewRecorder()

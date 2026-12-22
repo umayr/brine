@@ -204,8 +204,8 @@ func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusServiceUnavailable, "Not sent", "The images on "+host.Name+" could not be read. Nothing was removed.")
 		return
 	}
-	if engine.RemovesKept(images, chi.URLParam(r, "id")) {
-		refuse(w, http.StatusConflict, "Kept for going back", "This image is kept so that an earlier version can be deployed again. Nothing was removed.")
+	if label := engine.RemovesKept(images, chi.URLParam(r, "id")); label != "" {
+		refuse(w, http.StatusConflict, label, engine.KeptRefusal(label)+" Nothing was removed.")
 		return
 	}
 	err = remote.RemoveImage(r.Context(), chi.URLParam(r, "id"), false)
