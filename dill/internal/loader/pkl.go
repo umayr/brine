@@ -51,21 +51,6 @@ var (
 	cachedBin string
 )
 
-// RootDirEnv confines an evaluation to one directory: file reads and imports
-// outside it fail, and a PklProject's evaluator settings are ignored, so they
-// can neither widen that nor start an external reader. A caller that evaluates
-// a project it did not write sets it.
-const RootDirEnv = "DILL_PKL_ROOT_DIR"
-
-// EvalArgs is the pkl command line that evaluates path.
-func EvalArgs(path string) []string {
-	args := []string{"eval"}
-	if root := os.Getenv(RootDirEnv); root != "" {
-		args = append(args, "--root-dir", root, "--omit-project-settings")
-	}
-	return append(args, path)
-}
-
 // FindPkl returns the path to the pkl binary, downloading and caching it on first call.
 // Subsequent calls return the cached result immediately. Errors are NOT cached —
 // a transient download failure allows the next call to retry.

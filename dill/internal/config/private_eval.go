@@ -5,8 +5,6 @@ import (
 	"context"
 	"os/exec"
 	"time"
-
-	"github.com/umayr/brine/dill/internal/loader"
 )
 
 type privateEvaluationKey struct{}
@@ -54,7 +52,7 @@ func privatePklOutput(ctx context.Context, pkl, path string, env []string) ([]by
 	defer cancel()
 	stdout := &privateEvalBuffer{limit: privatePklOutputLimit, cancel: cancel}
 	stderr := &privateEvalBuffer{limit: privatePklDiagnosticLimit, cancel: cancel}
-	cmd := exec.CommandContext(ctx, pkl, loader.EvalArgs(path)...)
+	cmd := exec.CommandContext(ctx, pkl, "eval", path)
 	cmd.Env = env
 	cmd.WaitDelay = time.Second
 	cmd.Stdout = stdout
