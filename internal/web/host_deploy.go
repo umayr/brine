@@ -605,6 +605,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			// The reason as reported stays beside the sentence.
 			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 		}
+		if refused.Upgrade != "" {
+			n.Text += ". " + refused.Upgrade
+		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"

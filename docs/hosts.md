@@ -81,6 +81,10 @@ what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
 is replaced; the pairing is kept. An agent whose version is not a release, such
 as a development build, is not checked.
 
+Agents from v0.15.0 on are accepted even when older than Brine, but may not know
+newer recipe settings, such as `snapshot`. When such an agent refuses a recipe,
+the page and the API also say to upgrade it, naming both versions.
+
 ## What the agent reads
 
 - It talks to the engine through its socket: `brine agent --engine docker` (the

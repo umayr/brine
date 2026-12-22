@@ -107,6 +107,9 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		case "image_unavailable": // which of a go back's images are gone
 			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
 		}
+		if refused.Upgrade != "" {
+			return "plan_refused: " + refused.Upgrade
+		}
 	}
 	return hostRefusalReason(w, err)
 }

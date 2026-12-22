@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
@@ -170,6 +171,17 @@ type Refused struct {
 	// those labels, as the host listed them: "web-1 (dill.secret-enabled)".
 	// Never a label's value.
 	Labelled []string
+	// Upgrade says, when the recipe was refused by an agent of an older
+	// release than this Brine, that upgrading it may be what is needed.
+	Upgrade string
+}
+
+// upgradeHint is Refused.Upgrade for a refusal to read the recipe.
+func upgradeHint(reason, agent, brine string) string {
+	if reason != "invalid_config" && reason != "evaluation_failed" || !hosts.OlderRelease(agent, brine) {
+		return ""
+	}
+	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the recipe: upgrade the agent"
 }
 
 func (e *Refused) Error() string {
@@ -194,6 +206,9 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
+	// BrineVersion is this Brine's release, to say when an agent is older.
+	// Set at startup.
+	BrineVersion string
 	// LocalGate, when set, admits an action that uses the project (deploy,
 	// start, restart, teardown) on a stack of Brine's own host. It is the gate
 	// the dill program had: a stack with a retired strict-secret record, a
@@ -619,8 +634,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	// A refusal over unknown data says whose, which no record may.
 	defer func() {
 		var refused *Refused
-		if errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonDataUnknown {
-			s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
+		if errors.As(err, &refused) {
+			if refused.Refusal.GetReason() == ReasonDataUnknown {
+				s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
+			}
+			refused.Upgrade = upgradeHint(refused.Refusal.GetReason(), desc.GetAgentVersion(), s.BrineVersion)
 		}
 	}()
 	if in.Rollback && !recovers(desc.GetDeploy()) {

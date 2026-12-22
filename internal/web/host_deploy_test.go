@@ -72,14 +72,15 @@ func (a *fakeApply) Recv() (*agentapi.ApplyResponse, error) {
 // deployHost is a host agent as far as deploying goes.
 type deployHost struct {
 	agentapi.HostServiceClient
-	actions  []string // what Describe lists; "up" only when empty
-	planReqs []*agentapi.PlanRequest
-	existing []*agentapi.Container
-	status   *agentapi.RecordAnswer
-	uploads  int
-	applies  int
-	applied  *agentapi.ApplyRequest // the last request Apply was sent
-	verb     string
+	agentVersion string
+	actions      []string // what Describe lists; "up" only when empty
+	planReqs     []*agentapi.PlanRequest
+	existing     []*agentapi.Container
+	status       *agentapi.RecordAnswer
+	uploads      int
+	applies      int
+	applied      *agentapi.ApplyRequest // the last request Apply was sent
+	verb         string
 	// refusal, when set, is the host's answer to Plan.
 	refusal *agentapi.Refusal
 	// unevaluable refuses a plan that carries a recipe, as the host does when it
@@ -193,7 +194,7 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features,
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features, AgentVersion: d.agentVersion,
 		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
