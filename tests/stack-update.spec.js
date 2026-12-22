@@ -118,6 +118,7 @@ test('unticking delete data stops the review on screen from being sent', async (
   const old = await send.elementHandle();
   // The new plan never comes.
   await page.route('**/web/stacks/homepage/host/plan', () => {});
-  await choice.uncheck();
+  // A click, not uncheck(): the box goes away with the review.
+  await choice.click();
   expect(await old.evaluate(button => button.disabled)).toBe(true);
 });
