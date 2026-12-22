@@ -36,8 +36,15 @@ test('a review that lists a secret, or cannot be read, leaves the push disabled'
   const dialog = page.getByRole('dialog', { name: 'Commit and push' });
   const confirm = dialog.getByRole('button', { name: 'Commit and push', exact: true });
   await opener.click();
-  await expect(dialog.locator('#push-files')).toContainText('does not commit: .env');
+  await expect(dialog.locator('#push-files')).toContainText('Refused .env: the name says it holds keys or passwords.');
   await expect(confirm).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Unpushed commits alone need no message.
+  answer = { status: 200, json: { token: 'synthetic', files: [], commits: ['abc1234 Synthetic commit'] } };
+  await opener.click();
+  await expect(dialog.locator('#push-files')).toContainText('abc1234 Synthetic commit');
+  await expect(dialog.getByRole('textbox', { name: 'Commit message' })).toBeHidden();
+  await expect(dialog.getByRole('button', { name: 'Push', exact: true })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   answer = { status: 500, body: 'not a trusted diagnostic' };
   await opener.click();

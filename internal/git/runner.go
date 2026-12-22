@@ -61,6 +61,52 @@ func (r *Runner) Pull(ctx context.Context, repoDir string) (bool, error) {
 	return r.pull(ctx, repoDir, nil)
 }
 
+type keepEditsContextKey struct{}
+
+// KeepEdits marks a pull that a person asked for: it goes ahead beside
+// uncommitted edits to files the incoming commits do not touch. Any other pull
+// refuses every uncommitted change, so what it deploys is what is in Git.
+func KeepEdits(ctx context.Context) context.Context {
+	return context.WithValue(ctx, keepEditsContextKey{}, true)
+}
+
+// ErrEditsOverlap means the incoming commits change files that have
+// uncommitted edits.
+var ErrEditsOverlap = errors.New("pull blocked: the incoming commits change files with uncommitted edits")
+
+// editsOverlap refuses when a file changed between before and target also has
+// an uncommitted change.
+func (r *Runner) editsOverlap(ctx context.Context, repoDir, before, target string) error {
+	names := func(args ...string) ([]string, error) {
+		out, err := r.output(ctx, repoDir, append([]string{"--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "-z"}, args...)...)
+		return split(out), err
+	}
+	incoming, err := names(before, target)
+	if err != nil {
+		return fmt.Errorf("pull: list incoming files: %w", err)
+	}
+	// Edits in the files, and edits staged but since undone in the files.
+	edited, err := names(before)
+	if err != nil {
+		return fmt.Errorf("pull: list local edits: %w", err)
+	}
+	staged, err := names("--cached", before)
+	if err != nil {
+		return fmt.Errorf("pull: list local edits: %w", err)
+	}
+	edited = append(edited, staged...)
+	var both []string
+	for _, name := range incoming {
+		if slices.Contains(edited, name) {
+			both = append(both, name)
+		}
+	}
+	if len(both) > 0 {
+		return fmt.Errorf("%w: %s. Nothing was changed", ErrEditsOverlap, strings.Join(both, ", "))
+	}
+	return nil
+}
+
 type reviewedSourceContextKey struct{}
 
 // PullBranch uses the explicitly reviewed repository/branch, never mutable
@@ -105,7 +151,8 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if err != nil {
 		return false, fmt.Errorf("check working tree: %w", err)
 	}
-	if dirty {
+	keep, _ := ctx.Value(keepEditsContextKey{}).(bool)
+	if dirty && !keep {
 		return false, fmt.Errorf("pull blocked: uncommitted local changes; review and commit or discard them first")
 	}
 	before, err := r.HeadRef(ctx, repoDir)
@@ -154,6 +201,11 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	}
 	if strings.TrimSpace(ahead) != "0" {
 		return false, ErrDiverged
+	}
+	if dirty {
+		if err := r.editsOverlap(ctx, repoDir, before, target); err != nil {
+			return false, err
+		}
 	}
 	added, err := r.output(ctx, repoDir, "--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "--diff-filter=A", "-z", before, target)
 	if err != nil {

@@ -46,7 +46,8 @@ var funcMap = template.FuncMap{
 	// gitDiverged is whether a stack's last pull was refused for a reason that
 	// taking the remote's version settles.
 	"gitDiverged": func(syncError string) bool {
-		return syncError == gitpkg.ErrDiverged.Error() || syncError == gitpkg.ErrBranchChanged.Error()
+		return syncError == gitpkg.ErrDiverged.Error() || syncError == gitpkg.ErrBranchChanged.Error() ||
+			strings.HasPrefix(syncError, gitpkg.ErrEditsOverlap.Error())
 	},
 }
 

@@ -216,7 +216,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			gitStateDetail = err.Error()
 		} else {
 			files, commits, err := h.git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
-			gitCanCommit = err == nil && len(files) > 0 && !stack.Git.ReadOnly
+			gitCanCommit = err == nil && len(files)+commits > 0 && !stack.Git.ReadOnly
 			gitUnpushed = unpushed(len(files), commits, err)
 		}
 	}
@@ -979,8 +979,8 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir, stack.Git.Branch)
-	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) {
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
+	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
 		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
 		return
 	}

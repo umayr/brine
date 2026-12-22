@@ -858,6 +858,9 @@ pulled or deployed.
   commit from its request.
 - A pull blocked by an uncommitted edit, or one that would replace an untracked
   file, deploys nothing; the stack's Git status shows the pull's error.
+  Auto-deploy and push events refuse any uncommitted change. **Pull latest** and
+  the API's pull go ahead, keeping the edits, unless an incoming commit changes
+  an edited file; then they name the files and change nothing.
 - When the remote's history was rewritten, the checkout has commits that were
   never pushed, or the branch in Git settings changed, pulls are refused and
   auto-deploy does nothing. **Use the remote's version** lists the commits and
@@ -871,7 +874,8 @@ pulled or deployed.
   the list holds a file named like a secret (`.env`, `*.env`, `*.pem`, `*.key`,
   keystores, SSH private keys, `.htpasswd`, `.netrc`), or when the remote
   refuses the push. If the outcome of a push is unknown, the checkout keeps the
-  commit.
+  commit. It first compares with the remote, lists commits not yet pushed and
+  pushes those too, or alone when no file changed.
 - Brine fetches no submodules or Git LFS files. A stack whose folder has one is
   not deployed.
 - A pull that was stopped half way can leave Git's lock files. The next pull

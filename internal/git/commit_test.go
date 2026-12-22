@@ -147,6 +147,66 @@ func TestCommitAndPushKeepsTheCommitWhenTheOutcomeIsUnknown(t *testing.T) {
 	if err != nil || len(files) != 0 || commits != 1 {
 		t.Fatalf("outgoing = %v %d %v", files, commits, err)
 	}
+
+	// The commit is offered again, and pushed without another one.
+	gitCmd(t, dir, "config", "--unset", "remote.origin.receivepack")
+	head := gitCmd(t, dir, "rev-parse", "HEAD")
+	if review, err = r.ReviewCommit(ctx, dir, branch, editor); err != nil || len(review.Files) != 0 || len(review.Commits) != 1 || review.Arrived {
+		t.Fatalf("review = %+v %v", review, err)
+	}
+	if err := r.CommitAndPush(ctx, dir, branch, review.Token, "", editor, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	remote := strings.TrimSpace(gitCmd(t, dir, "remote", "get-url", "origin"))
+	if gitCmd(t, remote, "rev-parse", branch) != head || gitCmd(t, dir, "rev-parse", "HEAD") != head {
+		t.Fatal("push only did not push the commit as it was")
+	}
+
+	// A push that did arrive, unheard, is found before anything is sent.
+	gitCmd(t, dir, "update-ref", "refs/remotes/origin/"+branch, "HEAD^")
+	if review, err = r.ReviewCommit(ctx, dir, branch, editor); err != nil || !review.Arrived || len(review.Commits) != 0 {
+		t.Fatalf("review = %+v %v", review, err)
+	}
+}
+
+func TestPullKeepsEditsOnlyWhenAsked(t *testing.T) {
+	ctx, r := context.Background(), New()
+	remote, dir, branch := cloned(t)
+	other := filepath.Join(t.TempDir(), "other")
+	gitCmd(t, "", "clone", "--quiet", remote, other)
+	upstream := func(name string) {
+		write(t, other, name, "theirs "+name+"\n")
+		gitCmd(t, other, "add", name)
+		gitCmd(t, other, "-c", "user.name=t", "-c", "user.email=t@localhost", "commit", "--quiet", "-m", name)
+		gitCmd(t, other, "push", "--quiet", "origin", branch)
+	}
+	// One edit in the files, one staged.
+	write(t, dir, "compose.pkl", "mine\n")
+	write(t, dir, "gone.pkl", "staged\n")
+	gitCmd(t, dir, "add", "gone.pkl")
+	status := gitCmd(t, dir, "status", "--porcelain")
+
+	upstream("apart.pkl")
+	before := state(t, dir)
+	if _, err := r.Pull(ctx, dir); err == nil || !strings.Contains(err.Error(), "uncommitted local changes") || state(t, dir) != before {
+		t.Fatalf("automatic pull: %v", err)
+	}
+	if changed, err := r.Pull(KeepEdits(ctx), dir); err != nil || !changed {
+		t.Fatalf("asked pull: %v %v", changed, err)
+	}
+	if got := gitCmd(t, dir, "status", "--porcelain"); got != status || gitCmd(t, dir, "show", ":gone.pkl") != "staged\n" {
+		t.Fatalf("edits = %q", got)
+	}
+
+	upstream("compose.pkl")
+	before = state(t, dir)
+	_, err := r.Pull(KeepEdits(ctx), dir)
+	if !errors.Is(err, ErrEditsOverlap) || !strings.Contains(err.Error(), "compose.pkl") || strings.Contains(err.Error(), "gone.pkl") {
+		t.Fatalf("overlap: %v", err)
+	}
+	if state(t, dir) != before {
+		t.Fatal("a refused pull changed the checkout")
+	}
 }
 
 func TestCommitAndPushRefusesSecretsByName(t *testing.T) {

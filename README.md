@@ -542,7 +542,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `POST` | `/api/stacks/{name}/entrypoint` | Change the entrypoint |
 | `GET/PATCH` | `/api/stacks/{name}/git` | Git settings |
 | `POST` | `/api/stacks/{name}/git/pull` | Pull |
-| `GET` | `/api/stacks/{name}/git/push` | List what a push would commit (`files`, `secrets`, `token`) |
+| `GET` | `/api/stacks/{name}/git/push` | List what a push would commit (`files`, unpushed `commits`, `arrived`, `secrets`, `token`) |
 | `POST` | `/api/stacks/{name}/git/push` | Commit and push that list (non-read-only); `{"token":"…","message":"…"}`, message optional |
 | `GET` | `/api/containers` | All engine containers |
 | `GET` | `/api/containers/{id}` | Inspect |
