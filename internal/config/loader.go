@@ -182,6 +182,9 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 	for _, svc := range cfg.Services {
 		if svc != nil {
 			svc.BaseDir = bindDir
+			if svc.Snapshot != nil {
+				svc.Snapshot.BaseDir = bindDir
+			}
 		}
 	}
 	for _, job := range cfg.Jobs {

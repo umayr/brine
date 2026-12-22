@@ -18,7 +18,7 @@ var contractReasons = []string{
 	"invalid_config", "invalid_request", "job_failed", "job_required", "not_found",
 	"ownership_conflict", "privilege_required", "request_id_reused", "review_changed",
 	"secret_file_external", "secret_file_unavailable", "secret_files_unsupported",
-	"secret_unavailable", "stack_blocked", "stack_busy", "state_unavailable", "timeout",
+	"secret_unavailable", "snapshot_failed", "stack_blocked", "stack_busy", "state_unavailable", "timeout",
 	"unhealthy", "unsupported", "bind_conflict", "update_interrupted",
 	"check_failed",
 }

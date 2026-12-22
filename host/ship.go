@@ -246,6 +246,7 @@ func shippedWorkloads(cfg *config.DillConfig, r Request) []config.StorageWorkloa
 		}
 	}
 	for name := range chosen {
+		jobs[config.SnapshotWorkload(name)] = true
 		if h := cfg.Services[name].Hooks; h != nil {
 			for _, hook := range slices.Concat(h.BeforeUp, h.AfterUp, h.BeforeDown, h.AfterDown) {
 				reach(hook.Job)

@@ -65,6 +65,9 @@ const (
 	// Nothing is changed. Checks lists those that failed, and Detail names
 	// them.
 	ReasonCheckFailed Reason = "check_failed"
+	// ReasonSnapshotFailed is a save that did not succeed, so its service was
+	// not replaced; see Detail.
+	ReasonSnapshotFailed Reason = "snapshot_failed"
 
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"reflect"
 	"slices"
 	"sort"
@@ -74,6 +75,12 @@ type DeployOptions struct {
 	// shared network namespace, or jobs. See [RolledBackError] and
 	// [RollbackError].
 	Rollback bool
+
+	// Snapshots records the saves of services that declare a snapshot. Without
+	// it, an update that needs one is refused with [ErrSnapshotRequired].
+	Snapshots SnapshotRecorder
+	// SkipSnapshots names services that are replaced without their save.
+	SkipSnapshots []string
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
 	// [PanicError].
 	RecoverPanics bool
@@ -222,6 +229,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			break
 		}
 	}
+	raw := engine
 	if o.Wrap != nil {
 		engine = o.Wrap(engine)
 	}
@@ -392,7 +400,22 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
 		return err
 	}
-	graph.AlsoProbe(func(ctx context.Context) error { return hooked.probeMounting(ctx, hookJobs) })
+	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots}
+	candidates := snapshotCandidates(selected, actions, o.SkipSnapshots)
+	if saves.recorder != nil {
+		if err := saves.pull(ctx, selected, candidates); err != nil {
+			return err
+		}
+	}
+	graph.AlsoProbe(func(ctx context.Context) error {
+		if err := hooked.probeMounting(ctx, hookJobs); err != nil {
+			return err
+		}
+		if saves.recorder == nil {
+			return nil
+		}
+		return saves.probe(ctx, selected, candidates)
+	})
 	graph.BeforeChange(o.BeforeChange)
 	graph.KeepOnCancel(o.KeepOnCancel)
 	graph.Rollback(o.Rollback)
@@ -401,6 +424,23 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
 	}
+	if err := saves.find(ctx, selected, actions, candidates); err != nil {
+		return err
+	}
+	// A service that saves below stops what was left behind; any other with a
+	// snapshot block is not started beside it.
+	for _, name := range slices.Sorted(maps.Keys(actions)) {
+		if s := selected[name]; s != nil && s.Snapshot != nil && saves.needs[name] == nil {
+			if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, name); err != nil {
+				return err
+			}
+		}
+	}
+	observe := map[string]bool{}
+	for name := range saves.needs {
+		observe[name] = true
+	}
+	graph.ObserveFirst(observe)
 	detach, owners, err := prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered)
 	if err != nil {
 		return err
@@ -442,11 +482,19 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if a == dag.ActionNoop || a == dag.ActionRestart {
 			return nil
 		}
+		// Before the jobs, which may change the data.
+		if err := saves.save(c, n); err != nil {
+			return err
+		}
 		return before.run(c, config.MatchedJobs(selected[n].Hooks, "beforeUp", hookChange(a)))
 	})
 	runCtx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	if err := graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink); err != nil {
+	err = graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink)
+	if restartErr := saves.restart(ctx); restartErr != nil {
+		err = errors.Join(err, restartErr)
+	}
+	if err != nil {
 		return err
 	}
 	after := jobRun{cfg: cfg, engine: engine, stack: o.Stack}

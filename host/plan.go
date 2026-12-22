@@ -19,6 +19,9 @@ const (
 	// address:port/protocol, and the source path of a bind mount.
 	Port ResourceKind = "port"
 	Bind ResourceKind = "bind"
+	// Snapshot is a save of a service's data. Name is its ID, or the service
+	// where there is none.
+	Snapshot ResourceKind = "snapshot"
 )
 
 // Resource names one thing an operation touches or deliberately leaves.
@@ -44,6 +47,7 @@ const (
 	VerbKeep     Verb = "keep"   // retained on purpose
 	VerbPull     Verb = "pull"   // of an image
 	VerbUpdate   Verb = "update" // of a shipped file whose content changes
+	VerbSave     Verb = "save"   // of a service's data
 	// VerbRestore puts a container an update set aside back under its own name,
 	// and starts it if it was running then. Only [Recover] has it.
 	VerbRestore Verb = "restore"
@@ -108,6 +112,8 @@ type Plan struct {
 	// Checks are those of an [Up], see "Checks" in the package documentation.
 	// They are not part of Digest.
 	Checks []Check
+	// Snapshots are the saves an Up would run before it replaces a service.
+	Snapshots []SnapshotStep `json:",omitempty"`
 	// Images are those the recipe of an [Up] uses, unchanged services
 	// included.
 	Images []PlanImage

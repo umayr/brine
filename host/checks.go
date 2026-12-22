@@ -43,6 +43,8 @@ const (
 	// CheckBindSource is whether the source of a bind mount is there, and of the
 	// kind the project has at that place.
 	CheckBindSource = "bind.source"
+	// CheckSnapshot is whether a save can run. It reports only a failure.
+	CheckSnapshot = "snapshot.ready"
 )
 
 // The IDs of the checks in [Error.Checks] of a recipe that needs what the engine
@@ -550,6 +552,11 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 		image := use(key{j.Image, "", policy, j.PinnedImage})
 		image.Jobs = append(image.Jobs, name)
 	}
+	for _, name := range cfg.SnapshotServices() {
+		s := cfg.Services[name].Snapshot
+		image := use(key{s.Image, "", cmp.Or(s.PullPolicy, string(PullMissing)), ""})
+		image.Services = append(image.Services, name)
+	}
 	out := make([]PlanImage, 0, len(found))
 	for k, image := range found {
 		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, image.Platform), cmp.Or(k.pin, image.Reference))
@@ -558,6 +565,7 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 		}
 		image.ID = id
 		slices.Sort(image.Services)
+		image.Services = slices.Compact(image.Services)
 		slices.Sort(image.Jobs)
 		out = append(out, *image)
 	}

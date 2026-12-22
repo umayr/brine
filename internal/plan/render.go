@@ -83,6 +83,9 @@ func Render(p *Plan, w io.Writer, orphans ...string) error {
 		fmt.Fprintf(w, "  ? %-20s is not in the recipe and is kept; --prune would remove it\n", name)
 	}
 
+	for _, service := range p.Snapshots {
+		fmt.Fprintf(w, "  snapshot: %s saves its data before it is replaced\n", service)
+	}
 	for _, step := range p.Hooks {
 		note := ""
 		if step.Manual {
@@ -151,12 +154,13 @@ func RenderJSON(p *Plan, w io.Writer, orphans ...string) error {
 		Noop     int `json:"noop"`
 	}
 	type output struct {
-		Volumes  []VolumeAction  `json:"volumes,omitempty"`
-		Networks []NetworkAction `json:"networks,omitempty"`
-		Hooks    []HookStep      `json:"hooks,omitempty"`
-		Changes  []Change        `json:"changes"`
-		Summary  summary         `json:"summary"`
-		Orphans  []string        `json:"orphans,omitempty"`
+		Volumes   []VolumeAction  `json:"volumes,omitempty"`
+		Networks  []NetworkAction `json:"networks,omitempty"`
+		Hooks     []HookStep      `json:"hooks,omitempty"`
+		Snapshots []string        `json:"snapshots,omitempty"`
+		Changes   []Change        `json:"changes"`
+		Summary   summary         `json:"summary"`
+		Orphans   []string        `json:"orphans,omitempty"`
 	}
 
 	var s summary
@@ -184,7 +188,7 @@ func RenderJSON(p *Plan, w io.Writer, orphans ...string) error {
 
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "  ")
-	return enc.Encode(output{Volumes: p.Volumes, Networks: p.Networks, Changes: changes, Summary: s, Hooks: p.Hooks, Orphans: orphans})
+	return enc.Encode(output{Volumes: p.Volumes, Networks: p.Networks, Changes: changes, Summary: s, Hooks: p.Hooks, Snapshots: p.Snapshots, Orphans: orphans})
 }
 
 func isTerminal(w io.Writer) bool {

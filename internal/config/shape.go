@@ -81,6 +81,25 @@ func validateDecodedShape(raw json.RawMessage, cfg *DillConfig) error {
 			}
 		}
 	}
+	for _, name := range cfg.SnapshotServices() {
+		var service struct {
+			Snapshot struct {
+				Secrets json.RawMessage `json:"secrets"`
+			} `json:"snapshot"`
+		}
+		var services map[string]json.RawMessage
+		if err := json.Unmarshal(obj["services"], &services); err != nil {
+			return fmt.Errorf("config.services: %w", err)
+		}
+		if err := json.Unmarshal(services[name], &service); err != nil {
+			return fmt.Errorf("config.services.%s: %w", name, err)
+		}
+		if raw := service.Snapshot.Secrets; raw != nil {
+			if err := validateGrantShape(raw, cfg.Services[name].Snapshot.Secrets); err != nil {
+				return err
+			}
+		}
+	}
 	if len(cfg.Jobs) == 0 {
 		return nil
 	}

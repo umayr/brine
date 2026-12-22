@@ -59,6 +59,16 @@ func (a *applyRun) build() {
 			}
 		}
 	}
+	for _, step := range a.steps {
+		state, text := ResourceNotAttempted, ""
+		switch step.Action {
+		case SnapshotSkip:
+			state, text = ResourceSkipped, "skipped"
+		case SnapshotNotNeeded:
+			state, text = ResourceNotNeeded, step.Detail
+		}
+		add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, state).res.Detail = text
+	}
 	for _, hook := range a.final.Hooks {
 		if !hook.Manual && a.byKey[key(JobRun, hook.Job)] == nil {
 			add(Resource{Kind: JobRun, Name: hook.Job}, VerbRun, ResourceNotAttempted)
@@ -294,6 +304,8 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			return refusal(failure.Reason), failure.Reason, failure.Detail
 		case errors.As(err, &panicked):
 			return OutcomeDeclined, ReasonInternal, ""
+		case errors.As(err, new(*core.SnapshotError)):
+			return OutcomeDeclined, ReasonSnapshotFailed, a.text(err)
 		case errors.Is(err, core.ErrManualJobRequired):
 			return OutcomeDeclined, ReasonJobRequired, a.text(err)
 		}
@@ -328,6 +340,8 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			outcome, reason = OutcomeUnknown, cmp.Or(a.unknownReason, ReasonEngineError)
 		case a.reason != "":
 			reason = a.reason
+		case (errors.As(err, new(*core.SnapshotError)) || errors.Is(err, orchestrator.ErrSnapshotRunning)) && ctx.Err() == nil:
+			reason = ReasonSnapshotFailed
 		case a.jobFailed:
 			reason = ReasonJobFailed
 		case a.failure != nil:
@@ -367,6 +381,9 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 		switch it.res.State {
 		case ResourceNotAttempted:
 			switch {
+			case err == nil && outcome == OutcomeSucceeded && it.res.Resource.Kind == Snapshot:
+				// A save that never ran did not have to: it is not done.
+				it.res.State, it.res.Detail = ResourceNotNeeded, notNeeded
 			case err == nil && outcome == OutcomeSucceeded:
 				it.res.State = ResourceDone
 			case it.begun && outcome == OutcomeUnknown:

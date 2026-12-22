@@ -149,6 +149,9 @@ type Request struct {
 	// JobImages is the same for jobs. Every hook job the Up runs needs an
 	// entry.
 	JobImages map[string]string `json:",omitempty"`
+	// SkipSnapshots names services with a snapshot block that are replaced
+	// without their save. Up only.
+	SkipSnapshots []string `json:",omitempty"`
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the

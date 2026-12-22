@@ -139,4 +139,7 @@ type Info struct {
 	// [Options.KeepImages] is honoured. An ID recorded on one engine means
 	// nothing on another: see EngineID.
 	PinnedImages bool
+	// Snapshots reports that an Up saves what a snapshot block says, and that
+	// [Request.SkipSnapshots] and [Host.Snapshots] are there.
+	Snapshots bool
 }

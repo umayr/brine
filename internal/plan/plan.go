@@ -70,7 +70,15 @@ type HookStep struct {
 }
 
 func (p *Plan) PopulateHooks(cfg *config.DillConfig) {
-	p.Hooks = nil
+	p.Hooks, p.Snapshots = nil, nil
+	// A service that is replaced on another image saves its data first. A tag
+	// that is still to be pulled cannot say yet.
+	for _, ch := range p.Changes {
+		if svc := cfg.Services[ch.Service]; ch.Kind == KindRecreate && svc != nil && svc.Snapshot != nil &&
+			slices.ContainsFunc(ch.Diffs, func(d FieldDiff) bool { return d.Field == "image" || d.Field == "image_id" }) {
+			p.Snapshots = append(p.Snapshots, ch.Service)
+		}
+	}
 	for _, phase := range []string{"beforeUp", "afterUp"} {
 		ids := map[string]int{}
 		for _, ch := range p.Changes {
@@ -124,7 +132,9 @@ type Plan struct {
 	Volumes  []VolumeAction  `json:"volumes,omitempty"`
 	Networks []NetworkAction `json:"networks,omitempty"`
 	Hooks    []HookStep      `json:"hooks,omitempty"`
-	Changes  []Change        `json:"changes"`
+	// Snapshots are the services whose data is saved before they are replaced.
+	Snapshots []string `json:"snapshots,omitempty"`
+	Changes   []Change `json:"changes"`
 }
 
 // Source is the read-only engine capability required for planning.

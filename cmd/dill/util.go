@@ -19,7 +19,8 @@ import (
 
 type commandOptions struct {
 	allowPrivileged   bool
-	rollback          bool // up: put replaced containers back if it fails
+	rollback          bool     // up: put replaced containers back if it fails
+	skipSnapshots     []string // up: services replaced without their save
 	operation         *operationState
 	secretDiagnostics *secretDiagnostics
 	secretFiles       *secretFileState

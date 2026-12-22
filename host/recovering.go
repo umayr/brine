@@ -68,6 +68,15 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	if out.found, err = dag.FindPrevious(ctx, engine, stack); err != nil {
 		return fail(err)
 	}
+	// Putting a container back starts it, and there is no recipe to say which
+	// services save their data.
+	if request.Recover != RecoverCurrent {
+		for _, p := range out.found {
+			if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, p.Service); err != nil {
+				return fail(err)
+			}
+		}
+	}
 	type reviewed struct{ Name, Service, ID, Verb string }
 	var items []reviewed
 	changes := []Change{}

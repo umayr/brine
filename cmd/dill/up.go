@@ -40,6 +40,7 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	retain := fs.Bool("no-prune", false, "retain omitted services (the default)")
 	noDeps := fs.Bool("no-deps", false, "do not include service dependencies when selecting services")
 	fs.BoolVar(&opts.rollback, "rollback", false, "keep replaced containers until everything is ready, and put them back if it is not; does not undo data changes")
+	skipSnapshots := fs.String("skip-snapshots", "", "comma-separated services with a snapshot block to replace without saving their data")
 	pullPolicy := fs.String("pull", "", "temporarily override pull policy: always, missing, or never")
 	if err := fs.Parse(args); err != nil {
 		return usageError{err.Error()}
@@ -65,6 +66,16 @@ func runUp(ctx context.Context, opts commandOptions, args []string) (retErr erro
 	cfg, err := loadConfig(ctx, opts)
 	if err != nil {
 		return err
+	}
+
+	for _, name := range strings.Split(*skipSnapshots, ",") {
+		if name == "" {
+			continue
+		}
+		if svc := cfg.Services[name]; svc == nil || svc.Snapshot == nil {
+			return usageError{fmt.Sprintf("--skip-snapshots: %q is not a service with a snapshot block", name)}
+		}
+		opts.skipSnapshots = append(opts.skipSnapshots, name)
 	}
 
 	return runUpConfig(ctx, opts, cfg, fs.Args(), *noDeps, *pullPolicy, func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
@@ -123,6 +134,9 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	if (capture != nil || opts.operation != nil) && len(cfg.Jobs) != 0 {
 		return errors.New("jobs require ordinary deploy; checked job execution is unavailable")
 	}
+	if (capture != nil || opts.operation != nil) && len(cfg.SnapshotServices()) != 0 {
+		return errors.New("services with a snapshot block require ordinary deployment")
+	}
 	if capture != nil {
 		if len(names) != 0 || noDeps || opts.DryRun || capture.upPlan == nil || capture.serviceIDs == nil {
 			return errNamedCaptureUnavailable
@@ -160,11 +174,11 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 			}
 			return engine, nil
 		}
-		return core.Deploy(ctx, cfg, core.DeployOptions{
+		err := core.Deploy(ctx, cfg, core.DeployOptions{
 			Stack: resolveStackNameWithOptions(cfg, opts), Services: names,
 			AllowPrivileged: opts.allowPrivileged, NoDeps: noDeps, NoPrune: opts.NoPrune, ForceRecreate: opts.ForceRecreate,
-			Rollback: opts.rollback,
-			DryRun:   opts.DryRun, PullPolicy: pullPolicy, Timeout: opts.Timeout,
+			Rollback: opts.rollback, SkipSnapshots: opts.skipSnapshots,
+			DryRun: opts.DryRun, PullPolicy: pullPolicy, Timeout: opts.Timeout,
 			Open: open, Progress: opts.progress(), PullSink: newMakePullSink(isTTY, &pullMu),
 			Planned: func(p *core.Plan) {
 				if opts.DryRun {
@@ -172,6 +186,10 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 				}
 			},
 		})
+		if errors.Is(err, core.ErrSnapshotRequired) {
+			return fmt.Errorf("%w; dill up cannot save it: deploy through a host agent, or pass --skip-snapshots with the service names", err)
+		}
+		return err
 	}
 
 	// The plan is always computed against the full config so a partial `up`

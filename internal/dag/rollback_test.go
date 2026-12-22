@@ -295,3 +295,38 @@ func TestRecoverUpdate(t *testing.T) {
 		}
 	}
 }
+
+// A save stops the service before the graph reaches its replacement: what was
+// noted first is put back, unless something may still be writing its data.
+func TestRollbackObservedFirst(t *testing.T) {
+	for name, test := range map[string]struct {
+		err  error
+		want string
+	}{
+		"a failed save":    {errors.New("save failed"), "stack_db=old:running"},
+		"a writer remains": {orchestrator.ErrStillWriting, "stack_db=old:exited"},
+	} {
+		e := newRenameEngine("db")
+		g, err := Build(map[string]*config.Service{"db": {PullPolicy: "never"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		g.preflighted = true
+		g.Rollback(true)
+		g.ObserveFirst(map[string]bool{"db": true})
+		g.BeforeAction(func(ctx context.Context, _ string, _ Action) error {
+			if err := e.StopService(ctx, "old-db"); err != nil {
+				return err
+			}
+			return test.err
+		})
+		err = g.Run(context.Background(), e, "stack", 5*time.Second, map[string]Action{"db": ActionRecreate}, nil,
+			func(string) PullSink { return discardSink{io.Discard} })
+		if !errors.Is(err, test.err) {
+			t.Fatal(name, err)
+		}
+		if got := e.state(); got != test.want {
+			t.Error(name, got)
+		}
+	}
+}

@@ -74,6 +74,7 @@ type Graph struct {
 	index           map[string]*node
 
 	beforeChange                func(context.Context) error
+	observeFirst                map[string]bool
 	alsoProbe                   func(context.Context) error
 	keepOnCancel, recoverPanics bool
 	rollback                    bool
@@ -142,6 +143,10 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 
 // BeforeAction installs the deployment's pre-mutation job callback before Run.
 func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.before = f }
+
+// ObserveFirst names services whose previous container, with rollback, is
+// noted before the BeforeAction function, which may stop it.
+func (g *Graph) ObserveFirst(names map[string]bool) { g.observeFirst = names }
 
 // BeforeChange installs a callback Preflight calls after its pulls and checks,
 // immediately before its first change to the stack.
@@ -296,12 +301,37 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 			}
 
+			containerName := n.svc.EffectiveContainerName(stackName, n.name)
+			var noted *replaced
+			if g.rollback && actions[n.name] == ActionRecreate && g.observeFirst[n.name] {
+				live, err := engine.InspectConfig(egCtx, containerName)
+				if err != nil {
+					return fmt.Errorf("service %q: inspect before reconciliation: %w", n.name, err)
+				}
+				if err := orchestrator.CheckOwnership(containerName, stackName, n.name, live); err != nil {
+					return err
+				}
+				old, err := observeReplaced(egCtx, engine, n.name, containerName, live.ID)
+				if err != nil {
+					return err
+				}
+				noted = &old
+				mu.Lock()
+				previous = append(previous, old)
+				mu.Unlock()
+			}
+
 			if g.before != nil {
 				if err := g.before(egCtx, n.name, actions[n.name]); err != nil {
+					// What may still be written to is not put back.
+					if noted != nil && errors.Is(err, orchestrator.ErrStillWriting) {
+						mu.Lock()
+						previous = slices.DeleteFunc(previous, func(r replaced) bool { return r.service == n.name })
+						mu.Unlock()
+					}
 					return err
 				}
 			}
-			containerName := n.svc.EffectiveContainerName(stackName, n.name)
 
 			// Taken only now, so a waiting service never holds a slot. A failed
 			// action deliberately keeps it: the error cancels the run, and freeing
@@ -415,14 +445,19 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 
 			case ActionRecreate:
 				if g.rollback {
-					old, err := observeReplaced(egCtx, engine, n.name, containerName, containerID)
-					if err != nil {
-						return err
+					var old replaced
+					if noted != nil {
+						old = *noted
+					} else {
+						var err error
+						if old, err = observeReplaced(egCtx, engine, n.name, containerName, containerID); err != nil {
+							return err
+						}
+						// Before the stop: from here on, a failure puts it back.
+						mu.Lock()
+						previous = append(previous, old)
+						mu.Unlock()
 					}
-					// Before the stop: from here on, a failure puts it back.
-					mu.Lock()
-					previous = append(previous, old)
-					mu.Unlock()
 					emit("stopping")
 					if err := engine.StopService(egCtx, containerID); err != nil {
 						return &orchestrator.ResourceError{Operation: "stop before recreate", Resource: containerName, ID: containerID, Err: err}

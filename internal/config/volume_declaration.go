@@ -67,6 +67,12 @@ func BindVolumes(cfg *DillConfig) error {
 			if _, err := svc.NormalizedVolumes(); err != nil {
 				return err
 			}
+			if s := svc.Snapshot; s != nil {
+				s.DeclaredVolumes = cfg.Volumes
+				if _, err := s.Workload().NormalizedVolumes(); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	for _, job := range cfg.Jobs {

@@ -201,6 +201,28 @@ If Dill is killed partway, `plan` and `up` refuse the stack until you choose:
 then, an engine restart can start a previous container whose restart policy is
 `always`.
 
+### Save data before an update
+
+A service's `snapshot` block names a command, run in a container of its own,
+that saves its data before an update changes its image:
+
+```pkl
+snapshot {
+  image = "docker.io/library/postgres:17"
+  saveWhile = "running"
+  save = List("sh", "-c", "pg_dumpall -h db -U postgres > /backups/$DILL_SNAPSHOT_ID.sql")
+  mounts { new VolumeMount { volume = "backups"; target = "/backups" } }
+  keep { count = 5 }
+}
+```
+
+The host agent's library runs it and records each save. **It saves only:
+restoring is by hand**, and Dill removes no saved data. `dill up` has nowhere to
+record one, so it refuses to replace such a service on another image unless
+`--skip-snapshots NAME` says to do so without saving. After `dill down`, `dill
+up` has no container to compare with and replaces without a save. The package
+documentation of `host` says what a failed save leaves.
+
 ### Pin images with `dill.lock`
 
 Run `dill -f compose.pkl lock` (`dill lock --file compose.pkl` also works) beside a trusted project, review the generated sibling `dill.lock`, and commit it with the configuration. Lock generation resolves service **and job** references to registry manifest digests (the index digest for multi-platform images), not engine-local image IDs. Repeating the command preserves matching entries. Use `dill -f compose.pkl lock --update web` to refresh the entry named `web`; review the diff before deploying. Neither command deploys anything. A failed generation leaves the previous lock in place.

@@ -287,6 +287,48 @@ class Job {
   mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
 }
 
+/// Which of a service's snapshots are kept. At least one of the two is needed;
+/// a snapshot past either is expired.
+class SnapshotKeep {
+  /// The newest this many.
+  count: Int(this >= 1)?
+  /// Those no older than this.
+  age: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+}
+
+/// Saves a service's data before an update changes its image, by a command run
+/// in a container of its own. Dill does not know where the data goes. It saves
+/// only: restoring is by hand.
+///
+/// The command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,
+/// `DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is
+/// attached to the stack network. Exit 0 means saved.
+class ContainerSnapshot {
+  image: ImageReference
+  /// Executable followed by its arguments. The executable must not be blank.
+  save: List<Arg>(!isEmpty, !first.isBlank)
+  user: ProcessUser?
+  pullPolicy: "always" | "missing" | "never" = "missing"
+  environment: Mapping<EnvName, String>?
+  /// Secrets to mount, read-only, as a service's.
+  secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
+  /// Volume, bind and tmpfs mounts, as a service's. Targets must be distinct.
+  mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
+
+  /// "stopped": the service is stopped while its data is saved. Only the
+  /// service itself: others that mount the same volume keep running.
+  /// "running": it is left running, as for a database dump.
+  saveWhile: "stopped" | "running" = "stopped"
+
+  /// Which saved snapshots stay. An expired one is only marked: Dill removes
+  /// no data.
+  keep: SnapshotKeep((this.count != null) || (this.age != null))
+
+  /// Longest the save may run, in whole seconds; a longer one is stopped and
+  /// counts as failed. The command's `--timeout` bounds it too.
+  timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+}
+
 /// "ready": wait until the service is healthy if it has an enabled healthcheck,
 /// otherwise (including `NoTest`) until it is started. "started": wait until it is
 /// running. "healthy": wait until its healthcheck passes: the declared one, or
@@ -557,6 +599,9 @@ typealias SysctlName =
 typealias DnsOption = String(matches(Regex(#"[^\s\x00]+"#)))
 
 class Service {
+  /// Saves this service's data before an update changes its image.
+  snapshot: ContainerSnapshot?
+
   hooks: LifecycleHooks?
   image: ImageReference
   /// Secrets to mount. Each secret may appear once.
