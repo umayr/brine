@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,8 @@ type HostStacks interface {
 	// Snapshots lists what the stack's host has saved; refused is as for
 	// HostRun.
 	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) HostRun
+	// RunAcceptData runs services on data a restore left unknown.
+	RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting bool) HostRun
 	Snapshots(r *http.Request, stack string) (list []HostSnapshot, refused string)
 	// GoBack deploys again the earlier successful deploy with that request ID:
 	// its files and images, never its data. pause turns Git auto-deploy off
@@ -397,4 +400,43 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 		Action string          `json:"action"`
 		Plan   json.RawMessage `json:"plan"`
 	}{"host", id, "up", plan})
+}
+
+// acceptData runs services on data a restore left unknown, which may be partly
+// restored. It needs what a restore needs, and may_be_writing where Brine
+// cannot say that the restore command has ended.
+func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
+	privateResponse(w)
+	var in struct {
+		Services     []string `json:"services"`
+		Confirm      string   `json:"confirm"`
+		MayBeWriting bool     `json:"may_be_writing"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || len(in.Services) == 0 || slices.Contains(in.Services, "") || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	name := chi.URLParam(r, "name")
+	if name == "" || in.Confirm != name {
+		writeError(w, http.StatusConflict, "Accepting data requires exact stack-name confirmation; no operation started")
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if h.refuseUnreachable(w, stack) {
+		return
+	}
+	h.hostAnswer(w, r, "accept data", func(r *http.Request) HostRun {
+		return h.hosts.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting)
+	})
 }

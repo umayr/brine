@@ -667,3 +667,41 @@ func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
 		t.Errorf("calls: %s", got)
 	}
 }
+
+func (f *fakeHostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting bool) HostRun {
+	return f.Run(r, stack, actor, fmt.Sprintf("accept %s writing=%t", strings.Join(services, "+"), mayBeWriting), confirm)
+}
+
+// Accepting data takes the stack's name, the services and, to pass on, the
+// caller's word that the restore command may still be writing.
+func TestAcceptDataRoute(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake, localDeploys: true}
+	do := func(body string) int {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		h.acceptData(w, r)
+		return w.Code
+	}
+	for body, want := range map[string]int{
+		`{}`: 400, `{"services":[],"confirm":"demo"}`: 400, `{"services":[""],"confirm":"demo"}`: 400,
+		`{"services":["db"],"confirm":"demo","force":true}`: 400, `{"services":["db"]}`: 409, `{"services":["db"],"confirm":"Demo"}`: 409,
+	} {
+		if got := do(body); got != want || len(fake.calls) != 0 {
+			t.Errorf("%s: %d calls=%v", body, got, fake.calls)
+		}
+	}
+	do(`{"services":["db","web"],"confirm":"demo","may_be_writing":true}`)
+	if got := strings.Join(fake.calls, ","); got != "accept db+web writing=true:demo:demo" {
+		t.Errorf("calls: %s", got)
+	}
+}

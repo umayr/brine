@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -56,7 +57,7 @@ type hostDataReview struct {
 	MayBeWriting          bool
 	// Unknown are services whose data is unknown that this plan neither
 	// restores nor accepts, so the host will refuse it.
-	Unknown []string
+	Unknown []unknownView
 	Offers  []restoreOffer
 	// Unrecorded are restored snapshots this stack did not save, each
 	// confirmed on its own.
@@ -120,18 +121,22 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		step.CanSkip = step.Action == "save"
 		d.Steps = append(d.Steps, step)
 	}
-	for _, u := range plan.GetDataUnknown() {
-		if rec.Restores()[u.GetService()] == "" && !slices.Contains(rec.Accepts(), u.GetService()) {
-			d.Unknown = append(d.Unknown, u.GetService())
+	stopped := map[string]bool{}
+	if stack, err := h.store.Get(rec.Stack); err == nil {
+		views := h.unknownData(stack, rec.Restores(), rec.Accepts())
+		for _, v := range views {
+			stopped[v.Service] = !v.MayBeWriting
+		}
+		for _, u := range plan.GetDataUnknown() {
+			if rec.Restores()[u.GetService()] != "" || slices.Contains(rec.Accepts(), u.GetService()) {
+				continue
+			}
+			if i := slices.IndexFunc(views, func(v unknownView) bool { return v.Service == u.GetService() }); i >= 0 {
+				d.Unknown = append(d.Unknown, views[i])
+			}
 		}
 	}
 	if len(d.Accepting) > 0 {
-		stopped := map[string]bool{}
-		if records, err := h.hostDeploy.Store.List(rec.Stack); err == nil {
-			for _, u := range hostdeploy.DataUnknown(records, rec.Host) {
-				stopped[u.Service] = !u.MayBeWriting
-			}
-		}
 		d.MayBeWriting = slices.ContainsFunc(d.Accepting, func(service string) bool { return !stopped[service] })
 	}
 	if rec.GoBack != "" {
@@ -268,11 +273,29 @@ type unknownView struct {
 	// Blocked means an earlier request has to be resolved first.
 	Blocked    bool
 	CanRestore bool
+	// What each way on asks to plan, beside what a review already chose. An
+	// empty one is not offered.
+	RetryVals, SafetyVals, AcceptVals string
 }
 
-// unknownData lists a stack's services with unknown data, from its records. It
-// asks no host.
-func (h *Handler) unknownData(stack *store.Stack) []unknownView {
+// wayOn is the plan request that adds one service's choice to restores and
+// accepts.
+func wayOn(restores map[string]string, accepts []string) string {
+	vals := map[string]string{"action": "up"}
+	if len(restores) > 0 {
+		vals["restore"] = restoreList(restores)
+	}
+	if len(accepts) > 0 {
+		vals["accept"] = strings.Join(accepts, ",")
+	}
+	out, _ := json.Marshal(vals)
+	return string(out)
+}
+
+// unknownData lists a stack's services with unknown data, from its records and
+// what its host last said. It asks no host. restores and accepts are what a
+// review already chose, which each way on keeps.
+func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts []string) []unknownView {
 	host, deploys := h.deployHost(stack)
 	if !deploys {
 		return nil
@@ -281,11 +304,29 @@ func (h *Handler) unknownData(stack *store.Stack) []unknownView {
 	if err != nil {
 		return nil
 	}
+	noted, err := h.hostDeploy.Store.Noted(stack.Name)
+	if err != nil {
+		return nil
+	}
 	blocking, _ := h.hostDeploy.Store.Unresolved(stack.Name)
 	var out []unknownView
-	for _, u := range hostdeploy.DataUnknown(records, host) {
-		out = append(out, unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
-			CanRestore: !u.ServiceCreated})
+	for _, u := range noted.With(hostdeploy.DataUnknown(records, host), records, host, stack.CreatedAt) {
+		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,
+			CanRestore: !u.ServiceCreated}
+		restore := func(id string) string {
+			if !v.CanRestore || id == "" {
+				return ""
+			}
+			next := maps.Clone(restores)
+			if next == nil {
+				next = map[string]string{}
+			}
+			next[u.Service] = id
+			return wayOn(next, accepts)
+		}
+		v.RetryVals, v.SafetyVals = restore(u.SnapshotID), restore(u.SafetyID)
+		v.AcceptVals = wayOn(restores, append(slices.Clone(accepts), u.Service))
+		out = append(out, v)
 	}
 	return out
 }
@@ -437,4 +478,57 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 	if accepted := rec.Accepts(); len(accepted) > 0 {
 		add("Data used as it is", strings.Join(accepted, ", "))
 	}
+}
+
+// ErrMayBeWriting refuses, over the API, accepting data while a restore command
+// may still be writing it, unless the caller says that it knows.
+var ErrMayBeWriting = errors.New("the restore command may still be writing; check the host, then send may_be_writing")
+
+// AutomateHostAccept plans and applies running services on data a restore left
+// unknown, for the API's call, which carries the stack's name. Nothing else
+// calls it.
+func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, services []string, confirm string, mayBeWriting bool) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.AcceptData = services
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	for _, v := range h.unknownData(stack, nil, nil) {
+		if v.MayBeWriting && !mayBeWriting && slices.Contains(services, v.Service) {
+			return hostdeploy.AutomateResult{}, ErrMayBeWriting
+		}
+	}
+	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// DataUnknownNote says, for the API, whose data is unknown and what names the
+// ways on.
+func (h *Handler) DataUnknownNote(name string) string {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return ""
+	}
+	var out []string
+	for _, v := range h.unknownData(stack, nil, nil) {
+		words := "The data of " + v.Service + " is unknown."
+		if v.SnapshotID != "" && v.CanRestore {
+			words += " Restore snapshot " + v.SnapshotID
+			if v.SafetyID != "" {
+				words += " or the safety copy " + v.SafetyID
+			}
+			words += " with restore-data, or use it"
+		} else {
+			words += " Use it"
+		}
+		words += " as it is with accept-data."
+		if v.MayBeWriting {
+			words += " The restore command may still be writing."
+		}
+		out = append(out, words)
+	}
+	return strings.Join(out, " ")
 }

@@ -310,6 +310,8 @@ type hostNoticeData struct {
 	// rollback, after a refusal that rollback caused. Recover offers recovery.
 	WithoutRollback string
 	Recover         bool
+	// Unknown are the services a data_unknown refusal is over, with the ways on.
+	Unknown []unknownView
 }
 
 func (h *Handler) hostName(id string) string {
@@ -539,6 +541,9 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	if !errors.As(err, &refused) {
 		return n
 	}
+	if refused.Refusal.GetReason() == hostdeploy.ReasonDataUnknown {
+		n.Unknown = h.unknownData(stack, nil, nil)
+	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
 		if dill.IsOutsideFolder(d.GetMessage()) && !dill.IsOutsideFolder(raw) {
@@ -569,7 +574,7 @@ var refusalSentences = map[string]string{
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
-	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on at the top of the stack page: retry the restore, restore the safety copy or use the data as it is.",
+	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page: retry the restore, restore the safety copy or use the data as it is.",
 	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced.",
 }
 
@@ -1542,7 +1547,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
-	d.DataUnknown = h.unknownData(stack)
+	d.DataUnknown = h.unknownData(stack, nil, nil)
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)

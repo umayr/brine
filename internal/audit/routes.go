@@ -46,6 +46,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/restart":                 {"stack.restart", []string{"name"}},
 	"POST /api/stacks/{name}/teardown":                {"stack.teardown", []string{"name"}},
 	"POST /api/stacks/{name}/restore-data":            {"stack.data_restore", []string{"name"}},
+	"POST /api/stacks/{name}/accept-data":             {"stack.data_accept", []string{"name"}},
 	"POST /api/stacks/{name}/recover":                 {"stack.recover", []string{"name"}},
 	"POST /api/stacks/{name}/goback":                  {"stack.deploy", []string{"name"}},
 	"POST /api/stacks/{name}/job":                     {"stack.job", []string{"name"}},

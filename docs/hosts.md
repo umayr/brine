@@ -710,6 +710,20 @@ A request with an unknown outcome is acknowledged first, after you check the
 host. Unless the host reported that the restore command succeeded or failed, the
 stack page, Attention and the review say that it may still be writing.
 
+The host keeps this under the stack's name, so a stack that replaced a deleted
+one can be told that data is unknown though Brine has no record of the restore.
+Once a plan or deploy hears it from the host, the stack page, the review and
+Attention name the service and the host's restore request, with the same ways
+on. Restoring a snapshot then takes the extra confirmation above. When two
+services are unknown, choose a way on for each; the host goes on only when every
+one has one. The banner is cleared when a plan of the whole stack no longer
+names the service.
+
+Over the API, `POST /api/stacks/{name}/accept-data` with
+`{"services":["db"],"confirm":"<stack name>"}` uses the data as it is, and needs
+`"may_be_writing":true` where the command is not known to have stopped. A
+`data_unknown` refusal or decline names the services and snapshots.
+
 Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
 and `POST /api/stacks/{name}/restore-data` with
 `{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`. A restore pauses

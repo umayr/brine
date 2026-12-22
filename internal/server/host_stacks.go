@@ -87,11 +87,16 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.As(err, &refusedHost) {
 		return "host_refused: " + refusedHost.Reason
 	}
+	if errors.Is(err, web.ErrMayBeWriting) {
+		return "restore_may_still_be_writing"
+	}
 	// The two of Dill's refusals that say what to ask for next.
 	var refused *hostdeploy.Refused
 	if errors.As(err, &refused) {
 		switch refused.Refusal.GetReason() {
-		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported, hostdeploy.ReasonDataUnknown:
+		case hostdeploy.ReasonDataUnknown:
+			return refused.Refusal.GetReason() + dataUnknownWords(refused.Refusal.GetDataUnknown())
+		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
 			return refused.Refusal.GetReason()
 		case "image_unavailable": // which of a go back's images are gone
 			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
@@ -212,6 +217,10 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 			default:
 				run.Note = "Saving " + f.Service + " failed, so the update stopped. Whether it is running again is unknown."
 			}
+		}
+		// A declined deploy names nothing; what the host said as it planned does.
+		if run.Reason == hostdeploy.ReasonDataUnknown {
+			run.Note = h.s.web.DataUnknownNote(out.Record.Stack)
 		}
 	}
 	return run
@@ -357,4 +366,30 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 		return nil, "plan_refused"
 	}
 	return json.RawMessage(out.Record.Plan), ""
+}
+
+// RunAcceptData is Run for accepting data a restore left unknown.
+func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting bool) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostAccept(ctx, stack, name, services, confirm, mayBeWriting)
+	})
+}
+
+// dataUnknownWords names what a data_unknown refusal is over.
+func dataUnknownWords(items []*agentapi.UnknownData) string {
+	var out []string
+	for _, u := range items {
+		words := u.GetService()
+		if u.GetRequestId() != "" {
+			words += " restore request " + u.GetRequestId()
+		}
+		if u.GetSnapshotId() != "" {
+			words += " snapshot " + u.GetSnapshotId()
+		}
+		out = append(out, words)
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return ": " + strings.Join(out, "; ")
 }

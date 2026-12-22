@@ -170,6 +170,8 @@ type Unknown struct {
 	// MayBeWriting means the restore command is not known to have stopped.
 	// Dill reports that only as a restore that succeeded or failed.
 	MayBeWriting bool `json:"may_be_writing,omitempty"`
+	// FromHost means no record Brine has explains it: only the host names it.
+	FromHost bool `json:"from_host,omitempty"`
 }
 
 // Stopped reports whether a restore's reported state says that its command has
@@ -280,10 +282,7 @@ func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, 
 	default:
 		return nil
 	}
-	out := []Unknown{}
-	for _, u := range items {
-		out = append(out, Unknown{Service: u.GetService(), SnapshotID: u.GetSnapshotId(), RequestID: u.GetRequestId(), Restored: u.GetRestored(), ServiceCreated: u.GetServiceCreated()})
-	}
+	out := unknownOf(items)
 	return &out
 }
 
@@ -379,7 +378,11 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string)
 	if err != nil {
 		return action, nil, err
 	}
-	unknown := DataUnknown(records, in.Host)
+	noted, err := s.Store.Noted(in.Stack)
+	if err != nil {
+		return action, nil, err
+	}
+	unknown := noted.With(DataUnknown(records, in.Host), records, in.Host, born)
 	entry := func(service string) (Unknown, bool) {
 		i := slices.IndexFunc(unknown, func(u Unknown) bool { return u.Service == service })
 		if i < 0 {
@@ -466,6 +469,9 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string)
 		// A container that may have written is started as it is: an up would
 		// replace it.
 		if u.ServiceCreated {
+			if len(in.Restore) > 0 {
+				return action, nil, fmt.Errorf("%w: use the data of %s as it is first", ErrDataRequest, service)
+			}
 			return ActionStart, nil, nil
 		}
 		// The data is that of the image it was last run with.

@@ -54,6 +54,7 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 			r.Post("/stacks/{name}/restart", sh.restart)
 			r.Post("/stacks/{name}/teardown", sh.teardown)
 			r.Post("/stacks/{name}/restore-data", sh.restoreData)
+			r.Post("/stacks/{name}/accept-data", sh.acceptData)
 			r.Post("/stacks/{name}/job", sh.job)
 			r.Post("/stacks/{name}/recover", sh.recover)
 			r.Post("/stacks/{name}/goback", sh.goBack)

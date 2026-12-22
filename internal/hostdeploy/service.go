@@ -513,7 +513,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 
 // Plan uploads the project and asks the host for a plan, which becomes a
 // reviewed record. It never changes the stack.
-func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
+func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error) {
 	audit.NoteTarget(ctx, in.Host, in.Stack, "")
 	action, err := normalAction(in.Action)
 	if err != nil {
@@ -535,7 +535,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, &GoBackError{"only a deploy can go back to an earlier one"}
 	}
 	data := len(in.Restore) + len(in.AcceptData)
-	if data > 0 && (action != ActionUp || in.scoped() || in.Rollback || (len(in.Restore) > 0 && len(in.AcceptData) > 0)) {
+	// A request can restore one service and accept another, never both of one:
+	// Dill refuses to go on while any of them is left unknown.
+	if data > 0 && (action != ActionUp || in.scoped() || in.Rollback || slices.ContainsFunc(in.AcceptData, func(n string) bool { return in.Restore[n] != "" })) {
 		return nil, ErrDataRequest
 	}
 	if len(in.SkipSnapshots) > 0 && !IsDeploy(action) {
@@ -614,6 +616,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	client, desc := d.client, d.desc
+	// A refusal over unknown data says whose, which no record may.
+	defer func() {
+		var refused *Refused
+		if errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonDataUnknown {
+			s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
+		}
+	}()
 	if in.Rollback && !recovers(desc.GetDeploy()) {
 		return nil, ErrRollbackUnsupported
 	}
@@ -700,6 +709,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	// A deploy of the current source covers every service, so what it does not
+	// name is not unknown. Any other plan may leave one out.
+	if IsDeploy(action) && !in.scoped() {
+		s.note(ctx, client, in.Stack, in.Host, unknownOf(plan.GetDataUnknown()), data == 0 && in.GoBack == "")
 	}
 	var found onHost
 	foreign := false
@@ -1625,16 +1639,22 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			run.add(m.GetEvent())
 		case m.GetResult() != nil:
 			var unknown *[]Unknown
-			if len(req.GetRestore())+len(req.GetAcceptData()) > 0 && m.GetResult().GetOutcome() != OutcomeSucceeded &&
-				m.GetResult().GetOutcome() != OutcomeDeclined && req.GetRecipe() != nil {
+			touched := len(req.GetRestore())+len(req.GetAcceptData()) > 0 && m.GetResult().GetOutcome() != OutcomeSucceeded &&
+				m.GetResult().GetOutcome() != OutcomeDeclined
+			// A declined result has the reason alone; the plan says whose.
+			declined := m.GetResult().GetReason() == ReasonDataUnknown
+			if (touched || declined) && req.GetRecipe() != nil {
 				unknown = s.askUnknown(ctx, c, req)
 			}
 			save(func(rec *Record) error {
-				if unknown != nil {
+				if unknown != nil && touched {
 					rec.HostUnknown = unknown
 				}
 				return s.keep(rec, m.GetResult())
 			})
+			if unknown != nil && declined && final != nil {
+				s.note(ctx, c, stack, final.Host, *unknown, false)
+			}
 			run.setResult(m.GetResult())
 			return
 		case m.GetRefusal() != nil:
@@ -1650,6 +1670,9 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 				rec.State, rec.Outcome, rec.Reason = StateRecorded, OutcomeDeclined, ref.GetReason()
 				return s.Store.Save(rec)
 			})
+			if ref.GetReason() == ReasonDataUnknown && final != nil {
+				s.note(ctx, c, stack, final.Host, unknownOf(ref.GetDataUnknown()), false)
+			}
 			return
 		}
 	}
