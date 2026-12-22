@@ -32,7 +32,14 @@ type keyring struct {
 	Keys    []storedKey `json:"keys"`
 }
 
+// metricsScope reads GET /metrics. It is only ever a key's one scope, so that
+// a scraper's key opens nothing else.
+const metricsScope = "metrics:read"
+
 func validScopes(scopes []string) bool {
+	if len(scopes) == 1 && scopes[0] == metricsScope {
+		return true
+	}
 	if len(scopes) < 1 || len(scopes) > 2 {
 		return false
 	}
@@ -205,7 +212,7 @@ func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string
 		if r.Method == http.MethodGet && r.URL.RawPath == "" && r.URL.RawQuery == "" {
 			path := strings.TrimSuffix(r.URL.Path, "/")
 			for _, scope := range k.Scopes {
-				if (scope == "stacks:list" && path == "/api/stacks") || (scope == "recipes:list" && path == "/api/recipes") {
+				if (scope == "stacks:list" && path == "/api/stacks") || (scope == "recipes:list" && path == "/api/recipes") || (scope == metricsScope && r.URL.Path == "/metrics") {
 					return "key:" + k.ID, http.StatusOK
 				}
 			}

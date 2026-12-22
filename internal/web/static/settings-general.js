@@ -122,7 +122,13 @@
   }
   if (keyForm) {
     const submitKey = keyForm.querySelector('[type=submit]');
-    keyForm.addEventListener('input', () => { submitKey.disabled = !keyForm.querySelector(':checked'); });
+    keyForm.addEventListener('input', e => {
+      // A metrics key has that permission alone.
+      if (e.target.checked && e.target.name === 'scope') keyForm.querySelectorAll('[name=scope]').forEach(box => {
+        if (box !== e.target && [box.value, e.target.value].includes('metrics:read')) box.checked = false;
+      });
+      submitKey.disabled = !keyForm.querySelector(':checked');
+    });
     keyForm.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(keyForm); confirm('create_key', {scopes:data.getAll('scope'), ttl_days:Number(data.get('ttl'))}); });
     get('list-keys').addEventListener('click', () => confirm('list_keys'));
     keySecret.querySelector('button').addEventListener('click', clearSecret);

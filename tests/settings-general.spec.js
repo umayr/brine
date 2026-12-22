@@ -73,6 +73,12 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await members.getByRole('button',{name:'Remove',exact:true}).click(); await password.fill(original); await dialog.getByRole('button',{name:'Remove member'}).click();
   await expect(members.getByRole('status')).toHaveText('Member removed. List members to refresh.'); await memberPage.reload(); await expect(memberPage).toHaveURL(/\/login\?/); await invited.close();
   const scoped = page.getByRole('region', {name:'Scoped API keys'});
+  // A metrics key has that permission alone.
+  await scoped.getByLabel('Read Prometheus metrics').check();
+  await scoped.getByLabel('List stacks').check();
+  await expect(scoped.getByLabel('Read Prometheus metrics')).not.toBeChecked();
+  await scoped.getByLabel('Read Prometheus metrics').check();
+  await expect(scoped.getByLabel('List stacks')).not.toBeChecked();
   await scoped.getByLabel('List stacks').check();
   await scoped.getByRole('button', {name:'Create key'}).click();
   await password.fill(original);
