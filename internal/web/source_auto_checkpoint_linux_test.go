@@ -56,9 +56,6 @@ func TestSourceAutoCheckpointSavesWithVisibleWarningWhenArchiveIsFull(t *testing
 	check(err)
 	run := dill.New()
 	run.Socket = "/synthetic.sock"
-	run.BeforeLegacyAction = func(context.Context, string) error { return nil }
-	run.CheckSourceProtection = func(string) error { return nil }
-	run.Coordinator.CheckAdmission = func(string) error { return nil }
 	h := &Handler{store: st, auth: a, agent: agent.NewLocalAgent(nil, run)}
 	check(h.EnableSourceHistory(vault))
 	router := chi.NewRouter()
