@@ -1664,7 +1664,6 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	d.DataUnknown = h.unknownData(stack, nil, nil, nil)
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
-	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)
 	d.HostName = h.hostName(id)
 	// Only what the host lists is offered. If it cannot be asked, nothing beyond
 	// Plan is offered and the page says why.

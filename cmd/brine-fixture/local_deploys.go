@@ -203,11 +203,6 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 				return nil, nil, err
 			}
 		}
-		h.NoteLocalInventory(web.LocalInventory{Checked: time.Now().Add(-5 * time.Minute), Findings: []web.LocalInventoryFinding{{
-			Stack: localAutoDeployStack, Kind: "differs",
-			Reason: "its recipe reads outside its folder; the agent evaluates only that folder, so validate, plan and deploy fail there",
-			Fix:    "Move the file it reads into the stack's folder (for a Git stack, its subfolder) and import it from there",
-		}}})
 		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }

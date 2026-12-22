@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -153,4 +154,11 @@ func legacySecretGate(st store.StackStore, eng engine.Engine, state *secretbindi
 		}
 		return overridable
 	}
+}
+
+func containerName(c engine.ContainerInfo) string {
+	if name := strings.TrimPrefix(c.Name, "/"); name != "" {
+		return name
+	}
+	return c.ID
 }

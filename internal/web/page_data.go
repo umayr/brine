@@ -1,8 +1,6 @@
 package web
 
 import (
-	"time"
-
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
@@ -140,10 +138,6 @@ type stackDetailData struct {
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool
-	// LocalInventory is what Brine found at startup that its own agent refuses
-	// or handles differently for this stack, checked at LocalInventoryChecked.
-	LocalInventory        []LocalInventoryFinding
-	LocalInventoryChecked time.Time
 }
 
 type targetChoice struct {

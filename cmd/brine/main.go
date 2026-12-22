@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -36,10 +35,6 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		var status exitStatus
-		if errors.As(err, &status) {
-			os.Exit(int(status))
-		}
 		fmt.Fprintf(os.Stderr, "error: %s\n", err)
 		os.Exit(1)
 	}
@@ -140,7 +135,6 @@ func run() error {
 	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
 	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout, func(dir string) (io.Closer, error) { return lockInstance(dir, false) })
-	localInventoryFlag := flag.Bool("local-agent-inventory", false, "read-only: list what would be refused or behave differently once local stacks use Brine's own agent, then exit")
 	ver := flag.Bool("version", false, "print version and exit")
 	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
@@ -222,9 +216,6 @@ func run() error {
 	}
 	if handled, err := quarantineAction(); handled {
 		return err
-	}
-	if *localInventoryFlag {
-		return runLocalAgentInventory(cfg, os.Stdout)
 	}
 
 	var emptyOption bool
@@ -361,18 +352,6 @@ func run() error {
 	default:
 		srv.EnableLocalAgent(own.Client())
 		srv.SetShutdownDrain(own.Drain)
-		// What the agent refuses or handles differently is logged and shown,
-		// never silent. It is found again at every start, after the stores it
-		// reads are open, and finishes before they close.
-		// Leaving run for any reason, an error included, stops the look first.
-		var secretRecord func(string) (bool, error)
-		if secretState != nil {
-			secretRecord = func(stack string) (bool, error) {
-				return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
-			}
-		}
-		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, docker.BindSources, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
-		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {
 		paired, err := openHosts(cfg)

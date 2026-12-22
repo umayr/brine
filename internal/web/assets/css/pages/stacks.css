@@ -81,9 +81,6 @@
 .stack-panel-toggle:hover { color: var(--accent); }
 .stack-panel-toggle svg { flex: none; color: var(--text-muted); transition: transform var(--motion-fast); }
 .stack-panel-toggle[aria-expanded="false"] svg { transform: rotate(-90deg); }
-/* What Brine's own agent refuses or handles differently, found at startup. */
-.stack-local-inventory { color: var(--text-default); min-width: 0; overflow-wrap: anywhere; }
-.stack-local-inventory ul { list-style: disc; padding-inline-start: var(--space-5); margin-block-start: var(--space-1); display: grid; gap: var(--space-1); }
 .git-source-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 /* The last auto-deploy: a compact badge, then commit, reason and time, wrapping. */
 .git-auto-last { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); min-width: 0; }

@@ -1,9 +1,5 @@
 {{define "stack-time"}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}
 {{define "stack-services"}}{{if .Available}}{{if .Total}}{{template "ui/statebar" (dict "Parts" .Parts)}} {{end}}<span class="ui-cell-num">{{.Up}}/{{.Total}}</span>{{else}}<span class="ui-cell-muted" title="Container inventory unavailable. The state of this stack is unknown, not zero.">?</span> <span class="ui-cell-sub">unavailable</span>{{end}}{{end}}
-{{with .LocalInventory}}<div class="ui-action-note stack-local-inventory" id="local-agent-inventory" role="status">{{icon "triangle-alert"}}<div>
-  <p>Local stacks deploy through Brine's own agent. When Brine started, it found what the agent refuses or handles differently from the dill program (checked {{template "stack-time" .Checked}}):</p>
-  <ul>{{range .Findings}}<li data-inventory-stack="{{.Stack}}"><a href="/stacks/{{.Stack}}">{{.Stack}}</a>: {{.Reason}}. {{.Fix}}.</li>{{end}}{{range .Unchecked}}<li data-inventory-unchecked>Could not check {{.}}.</li>{{end}}</ul>
-</div></div>{{end}}
 {{if .Rows}}
 <div id="stack-inventory-table" class="ui-table-wrap" role="region" aria-label="Stacks table" tabindex="0" data-stack-table data-total="{{.Counts.All}}" data-running="{{.Counts.Running}}" data-attention="{{.Counts.Attention}}" data-stopped="{{.Counts.Stopped}}">
   <table class="ui-table ui-table-cards stacks-table" aria-label="Stacks">
