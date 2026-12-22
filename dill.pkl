@@ -158,7 +158,8 @@ class StorageMarker {
   id: String(length <= 128, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
 
   /// The file's name, at the root of the bind or volume.
-  file: String(length <= 255, matches(Regex(#"[A-Za-z0-9_.-]+"#)), this != ".", this != "..") = ".dill-storage"
+  file: String(length <= 255, matches(Regex(#"[A-Za-z0-9_.-]+"#)), this != ".", this != "..") =
+    ".dill-storage"
 }
 
 /// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
