@@ -318,7 +318,7 @@ local processes and non-browser clients can still control it.
 [secrets](docs/secrets.md), [audit log](docs/audit-log.md),
 [source history](docs/source-history.md),
 [backup and restore drill](docs/control-plane-recovery.md),
-[metrics history](#metrics-history).
+and [metrics history](#metrics-history).
 
 ## Remote hosts
 
@@ -666,6 +666,7 @@ dill                 Dill: schema, command line and engine work (Brine uses dill
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
 - Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - One owner. There are no other accounts or roles.
+- Known limits that a homelab owner can hit, with what to do: [known limits](docs/known-limits.md).
 
 ### Git trust boundary
 
