@@ -505,7 +505,12 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := h.store.WriteFile(name, filenames[i], filecontents[i]); err != nil {
-			h.renderAlert(w, "error", fmt.Sprintf("Stack created but failed to write %s: %s", filenames[i], err.Error()))
+			// The stack was made just now, under the lock: take all of it back.
+			state := "Stack not created"
+			if h.store.Delete(name) != nil {
+				state = "Stack created"
+			}
+			h.renderAlert(w, "error", fmt.Sprintf("%s: failed to write %s: %s", state, filenames[i], err.Error()))
 			return
 		}
 	}
