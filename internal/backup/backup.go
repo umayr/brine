@@ -162,13 +162,20 @@ func openDestination(path string, src Source) (string, *os.File, error) {
 // files and the data its containers write there.
 const containerDataDir = "data/local-agent/stacks"
 
+// projectCopies is where Brine's own agent keeps the projects sent to it: their
+// files are stack files. An upload is unpacked in incomingCopies first.
+const (
+	projectCopies  = "data/local-agent/snapshots/"
+	incomingCopies = projectCopies + ".incoming"
+)
+
 // temporary reports Brine's own in-progress staging names, only where Brine
 // creates them; a repository file with such a name is kept.
 func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.git-credentials-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
+	for _, pattern := range []string{"data/brine.lock", incomingCopies, "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.git-credentials-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}
@@ -248,7 +255,7 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 			}
 			// Repositories may carry database files; anywhere else they are state
 			// without an online-copy owner.
-			if ext := filepath.Ext(path); !d.IsDir() && (ext == ".db" || ext == ".sqlite") && !strings.HasPrefix(name, "data/stacks/") {
+			if ext := filepath.Ext(path); !d.IsDir() && (ext == ".db" || ext == ".sqlite") && !strings.HasPrefix(name, "data/stacks/") && !strings.HasPrefix(name, projectCopies) {
 				return fmt.Errorf("%s is a database that cannot be captured safely while Brine runs", name)
 			}
 			info, err := d.Info()
