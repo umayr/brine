@@ -152,17 +152,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if s.templatesErr != nil {
 		return fmt.Errorf("parse page templates: %w", s.templatesErr)
 	}
-	broker, records, err := s.openSecretSources()
-	if err != nil {
+	if err := s.openSecretSources(); err != nil {
 		return err
-	}
-	if broker != nil {
-		defer broker.Close()
-		s.web.EnableLegacyBroker(broker, records)
-		if local, ok := s.agent.(*agent.LocalAgent); ok {
-			local.AddSecretRecordLookup(broker.Protected)
-		}
-		installBrokerLegacyGates(s.agent.Dill(), broker)
 	}
 	if s.cfg.SourceHistoryDir != "" {
 		archive, err := snapshothistory.OpenSourceArchive(s.cfg.SourceHistoryDir, s.cfg.SourceHistoryKey, s.cfg.DataDir, s.cfg.SourceHistoryLimits)
@@ -190,8 +181,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
-	// Stops before the webhook and broker stores it reads are closed.
-	defer s.startBackups(workerCtx, broker)()
+	// Stops before the webhook store it reads is closed.
+	defer s.startBackups(workerCtx)()
 	// Paired hosts are read in the background, for Attention and webhooks.
 	// Stops before the webhook store it writes to is closed.
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {

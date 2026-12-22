@@ -31,7 +31,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 
 | Directory in the snapshot | Source |
 |---|---|
-| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
+| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
@@ -83,7 +83,7 @@ A restore rolls back Brine's host deploy records and, for local stacks deployed 
 ### Not covered
 
 - Application data: containers, volumes and databases ([Dill #44](https://github.com/umayr/dill/issues/44)).
-- Remote agents' local state, including their deployment journals and staged projects, and any Dill or broker coordination directories outside the data directory.
+- Remote agents' local state, including their deployment journals and staged projects, and any Dill coordination directories outside the data directory.
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
 - Off-host copies, encryption of the snapshot and notifications.
 
@@ -93,7 +93,7 @@ Use this when built-in snapshots are not enabled, refuse, or you also need owner
 
 - [ ] Inventory the Brine version, image digest, bundled Dill version, service UID/GID, data directory, all bind/named mounts, configured external stores, and their mount paths. Record filesystem type and required ownership, modes, ACLs, xattrs, labels, and other platform constraints. Record key identities/locations, not key material in the inventory.
 - [ ] Schedule downtime. Stop admission of new work, then quiesce **all** writers: Brine processes, browser/API edits, automation, and any external process touching these files/stores. Confirm every process is stopped; one Brine process must own a data directory. Do not copy a live, changing tree and call it consistent.
-- [ ] With writers stopped, capture the complete private data directory and every configured external store and required key material as one coordinated recovery set. Include mount contents, not just mount-point directories. Inventory private configuration and credential files, workspaces (including Git metadata), operation evidence and webhook state, protection/broker state, the configured remote registry, and the source-history archive and key if enabled. Preserve ownership, modes, ACLs and required metadata; use storage tooling that can represent them. Keep credentials and keys encrypted and access-controlled, separate from ordinary inventories/logs, and limit access to authorized operators.
+- [ ] With writers stopped, capture the complete private data directory and every configured external store and required key material as one coordinated recovery set. Include mount contents, not just mount-point directories. Inventory private configuration and credential files, workspaces (including Git metadata), operation evidence and webhook state, protection state, and the source-history archive and key if enabled. Preserve ownership, modes, ACLs and required metadata; use storage tooling that can represent them. Keep credentials and keys encrypted and access-controlled, separate from ordinary inventories/logs, and limit access to authorized operators.
 - [ ] Record backup time, component versions, mount/source mapping, tool and method, and any exclusions. Verify all expected components are present and readable without exposing secrets. Resume service only after capture is complete.
 
 Brine private state can include source and operational metadata; do not assume the data directory alone recovers external dependencies. Optional encrypted source checkpoints are distinct from application data and require their archive and key; see [Stack source history](source-history.md). That archive retains eligible source bytes, not runtime state. Deploy records are evidence about requests, not health checks or backups; see [hosts](hosts.md).

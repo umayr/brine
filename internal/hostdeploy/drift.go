@@ -53,8 +53,8 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	}
 	// The process quarantine and the legacy gate apply to a plan on this machine
 	// as to any other.
-	if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
-		return s.admitLocalLogged(ctx, rec.Stack, rec.Host, ActionUp, "", false, func(string, ...any) {})
+	if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (struct{}, error) {
+		return struct{}{}, s.admitLocalLogged(ctx, rec.Stack, rec.Host, ActionUp, "", func(string, ...any) {})
 	}); err != nil {
 		return nil, err
 	}

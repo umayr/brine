@@ -34,10 +34,10 @@ func valid(t *testing.T, extra string) string {
 	return string(raw)
 }
 
-func TestOpenIgnoresRetiredBrokerSections(t *testing.T) {
-	p, err := Open(write(t, 0600, valid(t, `"registrations":[],"targets":{}`)))
+func TestOpenReadsTheConnections(t *testing.T) {
+	p, err := Open(write(t, 0600, valid(t, "")))
 	if err != nil || p == nil || len(p.ManagedConnections()) != 1 {
-		t.Fatalf("a policy with empty broker sections was refused: %v", err)
+		t.Fatalf("a valid policy was refused: %v", err)
 	}
 }
 

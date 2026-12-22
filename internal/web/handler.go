@@ -14,7 +14,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
@@ -46,8 +45,6 @@ type Handler struct {
 	backup            BackupControl
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome
-	legacy            *legacybroker.State
-	brokerMigrations  *legacybroker.Records
 	secrets           *secretfiles.Manager
 	audit             *audit.Store
 	hostDeploy        *hostdeploy.Service
@@ -87,12 +84,6 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 
 // EnableAudit is startup-only, before requests are served.
 func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
-
-// EnableLegacyBroker is startup-only, before requests are served. The state is
-// the retired broker's, read only, and the records say which stacks migrated.
-func (h *Handler) EnableLegacyBroker(state *legacybroker.State, records *legacybroker.Records) {
-	h.legacy, h.brokerMigrations = state, records
-}
 
 // PrepareTemplates parses the page templates and caches them, so the first
 // request does not spend hundreds of milliseconds parsing them, which it would

@@ -402,7 +402,7 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "not_deployed_by_brine"
 	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
 		return "take_over_needs_review"
-	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):
+	case errors.Is(err, hostdeploy.ErrTakeOverLabel):
 		return "broker_stack"
 	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
 		// The dill program's gate and its quarantine refused these as admission.

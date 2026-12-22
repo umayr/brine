@@ -450,24 +450,6 @@ func TestManagedSecretRoutes(t *testing.T) {
 	if !strings.Contains(auditFile(t, f.s), "stack.managed-secrets.bind") {
 		t.Fatal("binding change not audited")
 	}
-
-	// A broker-registered stack has no managed panel and refuses bindings.
-	f.s.secrets.Protected = func(string) (bool, error) { return true, nil }
-	remove := url.Values{"_csrf": {csrf}, "revision": {"1"}, "action": {"delete"}, "name": {"db-password"}}
-	for _, values := range []url.Values{save, remove} {
-		if code, _ := form(values, nil); code != http.StatusForbidden {
-			t.Fatalf("registered stack accepted a binding change: %d", code)
-		}
-	}
-	page = request(f.s, http.MethodGet, "/stacks/example", "", map[string]string{"Cookie": cookie})
-	if strings.Contains(page.Body.String(), "managed-secrets") {
-		t.Fatal("broker stack shows the managed panel")
-	}
-	f.log(t)
-	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); strings.Contains(calls, "secrets write") {
-		t.Fatalf("broker stack had files written:\n%s", calls)
-	}
 }
 
 func TestRecreatedStackDoesNotInheritBindings(t *testing.T) {

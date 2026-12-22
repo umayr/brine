@@ -90,33 +90,15 @@ type Providers interface {
 // Manager applies managed bindings before operations.
 type Manager struct {
 	Store *Store
-	// Providers and Protected are set at startup, before requests are served.
+	// Providers is set at startup, before requests are served.
 	Providers Providers
-	// Protected reports stacks registered with the secret broker. Those keep the
-	// broker path: Brine writes no files for them.
-	Protected func(stack string) (bool, error)
 }
 
 func NewManager(store *Store) *Manager { return &Manager{Store: store} }
 
-// IsProtected reports whether the broker path owns this stack.
-func (m *Manager) IsProtected(stack string) (bool, error) {
-	if m.Protected == nil {
-		return false, nil
-	}
-	return m.Protected(stack)
-}
-
 // HasWork reports whether an operation on target has files to write or remove.
 func (m *Manager) HasWork(stack, target string) (bool, error) {
 	if m == nil {
-		return false, nil
-	}
-	protected, err := m.IsProtected(stack)
-	if err != nil {
-		return false, &Error{Reason: reasonStore}
-	}
-	if protected {
 		return false, nil
 	}
 	bindings, written, err := m.Store.work(stack, target)

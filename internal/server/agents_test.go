@@ -144,7 +144,7 @@ func TestBackupKeepsHostsPaired(t *testing.T) {
 	pair(t, paired, ts.URL, agentDir)
 	before := waitDescribed(t, paired)
 
-	source := s.backupSource(nil)
+	source := s.backupSource()
 	source.Lock = nil
 	backups := filepath.Join(root, "backups")
 	snapshot, err := backup.Take(t.Context(), backups, source)

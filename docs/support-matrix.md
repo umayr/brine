@@ -12,11 +12,11 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 | Ordinary local Workspace | Brine's own agent: Dill's `host` package in Brine's process, on a local Unix Docker or Podman socket. If it does not start, or the engine address is not a Unix socket, local stacks cannot deploy and Brine says why; nothing falls back to the `dill` program | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local and host stacks auto-deploy through their agent (docs/hosts.md). |
 | Paired host stacks | Dill through the host's own agent (docs/hosts.md); nothing runs on this machine for them | Delete removes only Brine's record, after a fresh read of the host shows none of the stack's containers, nothing unresolved and the host connected; otherwise it refuses. Start and restart of a managed container go through the reviewed path for its service. A pull may take one-time registry credentials for that host. |
-| Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. The secret broker was removed; see [migrating off the broker](broker-migration.md). |
+| Managed secrets | Vault KV v2 and Infisical references written as Dill secret files | Rootful engines only. |
 | Local snapshot staging | Explicit local Unix socket and immutable-file review | Transfers source only. Does not deploy, authorize later execution or sandbox project evaluation. Unknown transfer requires inspection before retry. |
 | Signed incoming automation | Only explicitly eligible sources/actions | Revalidates current source/target/grants at admission. A manual preview is not an unattended grant. See the webhook matrix. |
 
-- [Managed secrets](secrets.md) and [migrating off the broker](broker-migration.md)
+- [Managed secrets](secrets.md)
 - [Incoming/outgoing webhook support and evidence](webhooks-support.md)
 
 Brine owns workspaces, Git, authentication, operator consent and display. Dill

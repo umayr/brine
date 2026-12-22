@@ -24,15 +24,8 @@ func (h *Handler) EnableSecrets(manager *secretfiles.Manager) {
 	h.secrets = manager
 }
 
-// usesManagedSecrets is false for broker-registered stacks, and when that
-// cannot be determined, so those keep the broker panel.
-func (h *Handler) usesManagedSecrets(stack string) bool {
-	if h.secrets == nil {
-		return false
-	}
-	protected, err := h.secrets.IsProtected(stack)
-	return err == nil && !protected
-}
+// usesManagedSecrets is false when managed bindings are not configured.
+func (h *Handler) usesManagedSecrets(string) bool { return h.secrets != nil }
 
 type managedSecretRow struct {
 	Name, Connection, Reference, Status string
@@ -231,7 +224,7 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !h.usesManagedSecrets(name) {
-		http.Error(w, "This stack uses the secret broker; managed secrets are not available", http.StatusForbidden)
+		http.Error(w, "Managed secrets are not available", http.StatusForbidden)
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)

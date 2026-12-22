@@ -53,7 +53,7 @@ session and refuse the token:
 
 - credentials, members and scoped keys (**Settings → General**),
 - backups, and the source history archive (**Settings → Backup**, Restore),
-- managed secret bindings and the retired broker's migrate and remove,
+- managed secret bindings,
 - pairing and revoking hosts,
 - the console, on this machine or a host,
 - host deploys: plan, apply, cancel, acknowledge, fence and target changes,

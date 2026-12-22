@@ -38,8 +38,7 @@ Brine talks to the container engine directly for container and image views.
 - **Recipes**: ready-made stacks (PostgreSQL, Redis, a web service) and reusable Pkl building blocks for the editor. A ready-made stack is created from a short form as `main.pkl` with its values in `inputs.pkl`; it only creates, never replaces, and deploys nothing. Secrets are named, never typed in; Redis reads its password on standard input, so it must be one line. PostgreSQL and Redis have health checks, so a failed update is noticed and can be rolled back; the web service has none. The first deploy of a stack asks before it uses a volume already on the host under the name it would give one (`<stack>_<volume>`), such as one Compose left.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
   and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
-- **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md). The old secret broker is gone: [migrate its stacks](docs/broker-migration.md).
-- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
+- **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md).- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
 - **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
@@ -303,7 +302,7 @@ local processes and non-browser clients can still control it.
 | `--request-timeout` | | `30s` | Timeout for ordinary HTTP handlers |
 | `--deploy-timeout` | | `30m` | Timeout for deploy/teardown/git commands |
 | `--dev` | | `false` | Re-parse templates on every request |
-| `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. Replaces `--broker-policy`, which is refused; see [secrets](docs/secrets.md) |
+| `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. See [secrets](docs/secrets.md) |
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
 | `--host-helper-socket` | | off | Socket of the [host helper](docs/host-helper.md), so that a service's snapshot block can run a script listed on this host |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |

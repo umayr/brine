@@ -27,13 +27,10 @@ const maxPolicy = 1 << 20
 // Connection is what the settings page shows of one provider connection.
 type Connection struct{ ID, Kind, Endpoint, Scope string }
 
-// policy is the operator file. The retired broker's "registrations" and
-// "targets" are accepted and ignored so an existing file keeps working.
+// policy is the operator file.
 type policy struct {
-	Version       int             `json:"version"`
-	Providers     secrets.Config  `json:"providers"`
-	Registrations json.RawMessage `json:"registrations"`
-	Targets       json.RawMessage `json:"targets"`
+	Version   int            `json:"version"`
+	Providers secrets.Config `json:"providers"`
 }
 
 // Providers serves managed secret bindings from the operator's connections.

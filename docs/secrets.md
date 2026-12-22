@@ -7,9 +7,6 @@ implements the `dill.secrets/1` contract.
 > hosts need an agent of that version too. With an older Dill, stacks without
 > bindings behave as before and a bound stack's operations fail closed.
 
-Stacks the retired secret broker registered stay refused: Brine writes no files
-for them and refuses new bindings until the owner [migrates them](broker-migration.md).
-
 ## Operator model
 
 Dill reads secret files on the target and never contacts a secret provider.
@@ -29,9 +26,8 @@ Bindings use the Vault KV v2 and Infisical connections under `providers` in the
 operator policy passed with `--secret-providers <absolute-private-file>`
 (the old `--broker-policy` name is refused). The file is private, owner-only
 JSON with `version` 1 and `providers` (Vault KV v2, Infisical or allowlisted
-file connections). A leftover `registrations` or `targets` section from the
-broker is ignored. Local file sources are not offered for bindings, because Dill
-reads files directly. Providers need authentication, and their credential files
+file connections); any other field is refused. Local file sources are not offered
+for bindings, because Dill reads files directly. Providers need authentication, and their credential files
 can only be read on Linux.
 
 A managed binding may use any connection in the policy except a local file one.

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"io"
 	"os"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -467,27 +466,6 @@ func TestPlanRefusalIsAValue(t *testing.T) {
 	}
 }
 
-func TestBrokerRefusalNamesTheLabelledContainers(t *testing.T) {
-	f := newFake()
-	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: ReasonBrokerManaged}}}
-	f.containers = []*agentapi.Container{
-		{Name: "/web-worker", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}},
-		{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.broker.handle": "SECRET-VALUE", "dill.secret-enabled": "1"}},
-		{Name: "/web-plain", Stack: "web", Labels: map[string]string{"dill.stack": "web"}},
-		{Name: "/other", Stack: "other", Labels: map[string]string{"dill.secret-enabled": "1"}},
-	}
-	s, in := setup(t, f)
-	_, err := s.Plan(context.Background(), in)
-	var r *Refused
-	if !errors.As(err, &r) {
-		t.Fatalf("err = %v", err)
-	}
-	want := []string{"web-app (dill.broker.handle, dill.secret-enabled)", "web-worker (dill.secret-enabled)"}
-	if !slices.Equal(r.Labelled, want) {
-		t.Fatalf("labelled = %q, want %q", r.Labelled, want)
-	}
-}
-
 func TestUnreadableStateBlocks(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
@@ -728,15 +706,15 @@ func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
 		t.Fatalf("apply: %v, applies %d", err, f.applies)
 	}
 	for _, action := range []string{ActionStop, ActionDown} {
-		if _, err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator", false); err != nil {
+		if err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator"); err != nil {
 			t.Fatalf("%s gated: %v", action, err)
 		}
 	}
-	if _, err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator", false); err != nil {
+	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator"); err != nil {
 		t.Fatalf("paired host gated: %v", err)
 	}
 	// A recover can start the containers it puts back, so it is gated too.
-	if _, err := s.admitLocal(context.Background(), "web", LocalHost, ActionRecover, "operator", false); !errors.Is(err, ErrLegacySecret) {
+	if err := s.admitLocal(context.Background(), "web", LocalHost, ActionRecover, "operator"); !errors.Is(err, ErrLegacySecret) {
 		t.Fatalf("recover not gated: %v", err)
 	}
 }

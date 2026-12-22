@@ -235,9 +235,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		FileContents:     fileContents,
 		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
 		Variables:        h.stackVariables(name, variableError),
-		BrokerProtected:  h.brokerMigratable(name),
 		ManagedSecrets:   h.usesManagedSecrets(name),
-		BrokerMigration:  h.brokerMigratable(name) && auth.IsOwner(r),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)

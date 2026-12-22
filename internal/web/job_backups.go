@@ -77,7 +77,7 @@ var backupReasons = map[string]string{
 	"secrets_unavailable":         "A secret of the stack could not be provided.",
 	"deploy_state_unreadable":     "What was last deployed could not be read.",
 	"not_deployed_by_brine":       "The stack was not deployed by Brine. Deploy it from its page first.",
-	"broker_stack":                "The stack's containers belong to the retired secret broker.",
+	"broker_stack":                "The stack's containers carry Dill's secret broker or secret-enabled labels.",
 	"review_replaced":             "A newer request on this stack took its place.",
 	"plan_refused":                "Dill refused the plan. Run the job from the stack's page to see why.",
 	"deploy_refused":              "It was refused before anything was sent. Run the job from the stack's page to see why.",

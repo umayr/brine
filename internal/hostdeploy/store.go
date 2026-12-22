@@ -200,13 +200,6 @@ func (r *Record) NeedsTakeOver() error {
 	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown, Containers: r.TakeOverContainers}
 }
 
-// BrokerRemoval reports whether the reviewed request acknowledges Dill's secret
-// broker labels. A request that cannot be read does not.
-func (r *Record) BrokerRemoval() bool {
-	var req agentapi.DeployRequest
-	return protojson.Unmarshal(r.Request, &req) == nil && req.GetAllowBrokerRemoval()
-}
-
 // PulledFirst reports whether the record is an update whose images were pulled
 // before it was planned.
 func (r *Record) PulledFirst() bool {

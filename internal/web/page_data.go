@@ -70,9 +70,7 @@ type stackDetailData struct {
 	StagingEnabled   bool
 	CheckpointNotice string
 	Variables        stackVariablesData
-	BrokerProtected  bool
 	ManagedSecrets   bool
-	BrokerMigration  bool
 	GitRevision      string
 	GitState         string
 	GitStateDetail   string
@@ -111,11 +109,6 @@ type stackDetailData struct {
 	// DataUnknown are the services a restore left with unknown data.
 	DataUnknown                    []unknownView
 	HostCanRecover, RecoverBlocked bool
-	// BrokerLabelled names the stack's containers that carry Dill's secret
-	// broker or secret-enabled labels, with those labels: "web-1 (dill.secret-enabled)".
-	// Only with them is a stop, down or teardown that acknowledges the labels
-	// offered. Empty when none, and when the host could not be asked.
-	BrokerLabelled []string
 	// HostDeploy is set when the stack deploys through hostdeploy, and
 	// LocalDeploy when that is Brine's own agent on this machine. A stack on
 	// this machine always has LocalDeploy; LocalDeploysOff then says why it

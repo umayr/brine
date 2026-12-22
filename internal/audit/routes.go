@@ -102,8 +102,6 @@ var Routes = map[string]Rule{
 	"PUT /web/stacks/{name}/git":                      {"stack.git.source", []string{"name"}},
 	"POST /web/stacks/{name}/auto-rollback":           {"stack.auto_rollback.set", []string{"name"}},
 	"POST /web/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
-	"POST /web/stacks/{name}/broker/migrate":          {"stack.secrets.migrate", []string{"name"}},
-	"POST /web/stacks/{name}/broker/remove":           {"stack.secrets.remove", []string{"name"}},
 	"POST /stacks/{name}/managed-secrets":             {"stack.managed-secrets.bind", []string{"name"}},
 	"POST /web/containers/{id}/start":                 {"container.start", []string{"id"}},
 	"POST /web/containers/{id}/stop":                  {"container.stop", []string{"id"}},

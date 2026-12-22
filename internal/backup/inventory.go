@@ -12,7 +12,6 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -129,14 +128,6 @@ func loadData(inventory Inventory, data string) error {
 	}
 	if agent := localAgentInventory(data); agent != nil {
 		inventory["Brine's own agent"] = agent
-	}
-	broker, err := legacybroker.OpenState(data, nil)
-	if err != nil {
-		return err
-	}
-	if broker != nil {
-		inventory["retired secret broker"] = []string{"opened"}
-		broker.Close()
 	}
 	return nil
 }

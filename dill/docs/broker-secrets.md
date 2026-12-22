@@ -1,6 +1,6 @@
 # Broker-delivered static secrets
 
-This contract was published in Dill v0.12.0 and Brine v0.5.0. Brine has since removed its secret broker ([migration](../../docs/broker-migration.md)) and Dill its host agent, which served this contract over HTTPS and as `dill broker-local`. The commands below remain, but nothing in this repository calls them. Provider authentication and resolution belong to the caller, never Dill. This is separate from the removed Alpha secret execution; never use ordinary execution as fallback.
+This contract was published in Dill v0.12.0 and Brine v0.5.0. Brine has since removed its secret broker and Dill its host agent, which served this contract over HTTPS and as `dill broker-local`. The commands below remain, but nothing in this repository calls them. Provider authentication and resolution belong to the caller, never Dill. This is separate from the removed Alpha secret execution; never use ordinary execution as fallback.
 
 ## Boundaries and profile
 
