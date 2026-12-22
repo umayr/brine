@@ -1,0 +1,138 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/umayr/dill/core"
+	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/dill/internal/orchestrator"
+)
+
+// jobbing is a run of one job, and the jobs that run after it, as they are now.
+type jobbing struct {
+	plan     Plan
+	engineID string
+	steps    []core.JobStep
+}
+
+// checkJob refuses fields that the job action does not have.
+func checkJob(r Request) error {
+	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
+	switch {
+	case r.Action != Job:
+		return &Error{Reason: ReasonInternal}
+	case r.Stack == "":
+		return refuse("Stack is required")
+	case r.Recipe == nil:
+		return refuse("job needs a recipe")
+	case r.JobName == "":
+		return refuse("JobName is required")
+	case len(r.Services) > 0 || r.NoDeps || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
+		return refuse("a field does not apply to job")
+	case r.Timeout != 0:
+		// A job has the timeout of its own definition.
+		return refuse("Timeout does not apply to job: a job has its own")
+	}
+	return nil
+}
+
+func (h *Host) evaluateJob(ctx context.Context, request Request) (*evaluated, error) {
+	if err := checkJob(request); err != nil {
+		return nil, err
+	}
+	ev, err := h.evaluateRecipe(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	if ev.cfg.Jobs[request.JobName] == nil {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "unknown job"}
+	}
+	return ev, nil
+}
+
+// prepareJob plans a job and changes nothing.
+func (h *Host) prepareJob(ctx context.Context, request Request) (*jobbing, error) {
+	ev, err := h.evaluateJob(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	files, err := h.secretFiles(ctx, ev)
+	if err != nil {
+		return nil, err
+	}
+	engine, err := h.connect(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer engine.Close()
+	engineID, err := h.identify(ctx, engine)
+	if err != nil {
+		return nil, err
+	}
+	return h.observeJob(config.WithSecretFiles(ctx, files), ev, engine, engineID)
+}
+
+// observeJob reads what the job would run. Apply reads it again under the
+// locks, and the two must have the same digest.
+func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrator.Engine, engineID string) (*jobbing, error) {
+	request := ev.request
+	steps, err := core.PlanJob(ctx, engine, ev.stack, ev.cfg, request.JobName, request.RetryJob)
+	switch {
+	case errors.Is(err, core.ErrManualJobRequired):
+		return nil, &Error{Reason: ReasonJobRequired, Detail: detail(err.Error(), ev.values)}
+	case errors.Is(err, core.ErrJobBlocked):
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: detail(err.Error(), ev.values)}
+	case errors.Is(err, orchestrator.ErrOwnershipConflict):
+		return nil, &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), ev.values)}
+	case err != nil:
+		return nil, planError(ctx, err, ev.values)
+	}
+	out := &jobbing{engineID: engineID, steps: steps}
+	changes := []Change{}
+	for _, step := range steps {
+		verb := VerbRun
+		if step.Manual {
+			verb = VerbKeep
+		}
+		changes = append(changes, Change{Resource: Resource{Kind: JobRun, Name: step.Name}, Verb: verb})
+	}
+	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}}
+	review := marshal(struct {
+		Request Request
+		Stack   string
+		Engine  string
+		Config  json.RawMessage
+		Steps   []core.JobStep
+	}{request, ev.stack, engineID, marshal(ev.cfg), steps})
+	if review == nil {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+	out.plan.Digest = h.state.Sign(review)
+	return out, nil
+}
+
+// jobChain is the jobs that running the named ones runs: each of them, once,
+// after the jobs it says run before it. A manual job is only required to have
+// succeeded, so it is not among them.
+func jobChain(cfg *config.DillConfig, names []string) []string {
+	var out []string
+	seen := map[string]bool{}
+	var visit func(string)
+	visit = func(n string) {
+		j := cfg.Jobs[n]
+		if seen[n] || j == nil || j.Manual() {
+			return
+		}
+		seen[n] = true
+		for _, d := range j.AfterJobs {
+			visit(d)
+		}
+		out = append(out, n)
+	}
+	for _, n := range names {
+		visit(n)
+	}
+	return out
+}

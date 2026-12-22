@@ -1,0 +1,15 @@
+{
+  "changes": [
+    {
+      "service": "web",
+      "kind": "noop",
+      "diffs": null
+    }
+  ],
+  "summary": {
+    "create": 0,
+    "recreate": 0,
+    "remove": 0,
+    "noop": 1
+  }
+}

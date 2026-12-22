@@ -1,0 +1,7 @@
+# Share a managed service's network namespace
+
+In an ordinary local deployment set `networkOwner = "vpn"` on the consumer service. Name a service, **not** an engine container name. Publish ports on the owner. Dill adds a required edge, resolves the owner's actual container name (including overrides), checks ownership, and binds the new consumer to its immutable ID. The owner must not itself join another namespace; independent consumer ports, an explicit network mode, privileged or secret-bearing participants, and participant lifecycle hooks are unsupported.
+
+Review the ordinary plan. Changing the owner from one container to another requires replacing every existing declared sharer. Dill refuses a selection that omits an affected live consumer. During a full replacement, Dill prepares participant images, captures and detaches the selected consumers, replaces the owner, and starts new consumers in its namespace. This involves downtime: an engine or process failure after detachment can leave an incomplete stack. Inspect the actual IDs, plan again and use ordinary `up` to reconcile. It is not transactional rollback.
+
+Use configured `stop` / `down` to stop/remove the selected group dependent-first; direct `start` / `restart` are not attachment reconciliation. Do not externally restart, rename, or attach unmanaged consumers to the owner during deployment. The contract does not cover arbitrary engine-native `networkMode` strings, external networks, port forwarding guarantees, or remote deployment grants.

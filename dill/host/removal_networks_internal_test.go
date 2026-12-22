@@ -1,0 +1,23 @@
+package host
+
+import (
+	"testing"
+
+	"github.com/umayr/dill/internal/orchestrator"
+)
+
+func TestKeptDeclaredNetworkSaysWhy(t *testing.T) {
+	network := Resource{Kind: Network, Name: "app_front"}
+	a := &applyRun{
+		ev: &evaluated{},
+		removal: &removing{
+			intent: &orchestrator.RemovalIntent{Stack: "app"},
+			plan:   Plan{Changes: []Change{{Resource: network, Verb: VerbKeep}}},
+		},
+	}
+	a.buildRemoval()
+	got := a.byKey[key(Network, "app_front")].res
+	if got.State != ResourceKept || got.Detail != "declared networks are never removed" {
+		t.Fatalf("%+v", got)
+	}
+}

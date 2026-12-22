@@ -1,0 +1,595 @@
+// Package host runs ordinary Dill deployments on the machine it runs on, for
+// long-lived programs such as an agent. It evaluates a project, returns what
+// would change, applies exactly that, and keeps a journal that answers what
+// happened after the caller, or this process, has gone away.
+//
+// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
+// [Host.Acknowledge], [Validate], [Format], [Host.Info], the secret file methods,
+// [Host.Plan] and [Host.Apply] for [Up] work; other operations return
+// [ErrNotImplemented].
+//
+// # Review, then apply
+//
+// [Host.Plan] changes nothing. It returns field-level changes and a digest of
+// what was reviewed. [Host.Apply] takes the same [Request], that digest and a
+// request ID chosen by the caller. It takes the stack's lock, plans again, and
+// refuses with [ReasonReviewChanged] unless the digest still matches. The request
+// is in the journal before any of that, and so before the first change to the
+// engine.
+//
+// The digest is keyed with a key kept in the state folder, so it cannot be used
+// to guess a value from outside the host. It covers the request, the evaluated
+// configuration including variable values, the content of every secret file the
+// request mounts, and the live state of the resources it would touch. It is
+// opaque and only comparable on the state folder that produced it.
+//
+// The digest includes the engine's ID, so a review of one engine cannot be
+// applied to another.
+//
+// It does not cover what a pull brings in. Plan never pulls; when Apply pulls
+// an image whose tag has moved, it deploys the new image. The record shows
+// which image ran: see [ResourceResult.ImageID]. It does cover the local image
+// of each service a container is created for, so a tag that another pull or
+// build moves between Plan and Apply is [ReasonReviewChanged]. [Plan.Images]
+// lists what the recipe runs. A digest made by an earlier version of Dill is
+// stale once.
+//
+// # Running recorded images
+//
+// An Up with [Request.Images] goes back to, or on to, images recorded from an
+// earlier one; [Info.PinnedImages] says a host takes it. Each value is a whole
+// image ID, as [ResourceResult.ImageID] gave it for a service or a job. Every
+// service the Up deploys
+// needs one, and every hook job it runs one in [Request.JobImages]. Nothing is
+// pulled, and Plan and Apply refuse with [ReasonImageUnavailable], before any
+// change, when an image is not on the engine; Detail names all that are not.
+// An ID recorded on one engine means nothing on another.
+//
+// The containers are created from the IDs. The recipe's references are still
+// what is recorded on them, so the next Up without Images shows an image
+// difference unless the reference names the same image by then. Only images
+// are recorded ones: volumes and secret files are as they are now, variables
+// are those of the Recipe, and hook jobs of an older recipe run again against
+// data a newer one may have changed.
+//
+// With [Options.KeepImages] above zero, an Apply tags the image of each
+// container it is about to replace or remove, before it changes any container,
+// if that container was running and healthy, or had completed as a one-shot
+// service. Each tag is a result of kind [Image] with [VerbKeep]. An image that
+// is no longer on the engine is not tagged, and the container's result says so.
+// With Docker's containerd image store that is what happens to an image rebuilt
+// on the engine under the same tag: it is gone before Dill can keep it. One
+// that a pull or a tag moved away from stays.
+// After success, tags beyond the limit for a service are removed, oldest first,
+// never that of the image that runs or of the one just replaced; a pruned
+// service loses all of its tags. When [Request.Rollback] puts the previous
+// containers back, the tags made for them are removed, except one that is its
+// image's last name: the engine keeps that of an image in use, and the result
+// says so. A failure otherwise, or an unknown outcome, removes nothing. Teardown, and dill's own teardown, drop
+// the stack's tags; stop, down and rm keep them. The tags are under
+// localhost/dill-kept/ and are removed by name, never forced.
+//
+// # Saving data before an update
+//
+// A service may declare a snapshot block: a command, run in a container, that
+// saves its data. [Info.Snapshots] says a host runs it. An Up runs it when it is
+// about to replace the service's container on another image, or creates it
+// again on an image other than the one the data was last run with. It saves
+// only. Dill puts nothing back: restoring is by hand, with the ID of
+// [Host.Snapshots] and whatever the command wrote.
+//
+// [Plan.Snapshots] has a step for every service with a block that the Up
+// creates or replaces, and Digest covers them. The [Result] of its Apply has a
+// resource of kind [Snapshot] for each, named for the service until a save
+// starts and by its ID from then:
+//
+//	what happened                   Plan                 Result
+//	no block, or not replaced       no step              no resource
+//	same image, or none recorded    [SnapshotNotNeeded]  [ResourceNotNeeded]
+//	named in SkipSnapshots          [SnapshotSkip]       [ResourceSkipped]
+//	saved                           [SnapshotSave]       [ResourceDone]
+//	image did not change after all  [SnapshotSave]       [ResourceNotNeeded]
+//	save did not succeed            [SnapshotSave]       [ResourceFailed] or [ResourceUnknown], [ReasonSnapshotFailed]
+//	never reached                   [SnapshotSave]       [ResourceNotAttempted]
+//
+// A save is planned whenever one may run, as for an image still to be pulled or
+// with pullPolicy "always". The save runs at the service's turn, before its
+// beforeUp jobs. The service is stopped for it unless saveWhile is "running";
+// a service saved while running that is not running is a failed
+// [CheckSnapshot]. Only the service itself is stopped: SharedWith names the
+// other running containers that mount the same volumes. Saves of different
+// services are not of one moment.
+//
+// A save that fails, times out, is cancelled, or cannot be recorded leaves the
+// service on its old container, started again if it was stopped, and the
+// request fails with [ReasonSnapshotFailed], as with a failed job. If the
+// snapshot's container cannot be confirmed stopped, the service stays down, the
+// outcome is unknown and the stack is blocked until [Host.Acknowledge]: stop
+// the dill-snapshot- container before starting the service.
+//
+// The same container can be left running by a killed process. The next save of
+// the service stops it. Everything else of Dill's that would start the service,
+// Up, Start, Restart, Recover and the dill command, refuses while it runs and
+// names it: let it finish or stop it with the engine, then try again, or
+// acknowledge the request.
+//
+// A block that names a host command ([HostSnapshot] in the schema) is run by
+// [Options.Snapshots] instead of a container; nil, or a name it does not allow,
+// fails [CheckSnapshot]. The service is started only once the runner proves the
+// run has stopped: by succeeded, failed, stopped or, after a Cancel that
+// worked, not_started. Run may also answer not_started itself, which is taken
+// at its word. A save whose run is [HostStopped] is recorded failed,
+// and a later restore has to treat it as unknown. While the command may run, an
+// empty volume named as the snapshot container marks it on the engine. It is
+// not one of the stack's volumes, and teardown leaves it. The dill command,
+// which cannot read the host's records, goes by the marker alone, so one that
+// was removed or pruned leaves only this host refusing.
+//
+// What a save left behind is settled by the next Up, Start, Restart or Recover
+// that puts a container back, for every service it starts or replaces, whether
+// or not the recipe still gives it a snapshot block. An Up of a service without
+// one cannot save, so there a leftover of an unacknowledged request is a failed
+// [CheckSnapshot]. A run proven stopped is noted and the marker
+// removed. Once the request that left it is acknowledged with
+// [Host.Acknowledge], a running snapshot container is stopped, and a host
+// command is cancelled and looked up: one still running refuses, and one the
+// runner cannot answer for is passed on the operator's word, which the result's
+// detail of the service says.
+//
+// The request's Timeout bounds a save too; the block's timeout does not extend
+// it. A plan says so, with an unknown [CheckSnapshot], when the block allows
+// longer.
+//
+// Request.SkipSnapshots replaces the named services without saving. A keep
+// limit only marks older saved snapshots [SnapshotExpired]; the newest saved
+// one never is, nor one the request restores. Safety snapshots are counted by
+// themselves. Records are in the state folder, one file for a stack on an
+// engine, and no removal deletes them. They hold no output or values.
+//
+// # Images of snapshots
+//
+// The image of each saved snapshot, safety ones included, stays on the engine
+// while the snapshot is saved, whatever [Options.KeepImages] says, so that it
+// can be restored. Before a save's command runs, its image is tagged
+// localhost/dill-snapshot/STACK/SERVICE:ID, where ID is the snapshot's and
+// STACK and SERVICE are the first 16 hex digits of the SHA-256 of the names. A
+// save whose image cannot be tagged fails. One whose image is already gone from
+// the engine succeeds, and its Detail says that it cannot be restored. A save
+// that is unknown keeps its tag. The tag is removed, never forced, when the
+// save fails or the snapshot expires; one left behind goes after a later
+// successful Up of the stack. A tag Dill has no record of, as after the state
+// folder is lost, is never removed. An expired snapshot can still be restored
+// only while its image is on the engine by other means.
+//
+// Down, rm and teardown keep these tags, as they keep volumes and records.
+// Teardown, and dill's own, still untag the recipe's image.
+//
+// The images use disk space. List them with:
+//
+//	docker images | grep localhost/dill-snapshot/
+//
+// (or podman images). Once a stack is gone for good, remove its tags by name:
+//
+//	printf %s STACKNAME | shasum -a 256 | cut -c1-16
+//	docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
+//
+// The dill command has nowhere to record a save: up refuses to replace such a
+// service on another image unless --skip-snapshots names it. It does not know
+// what a removed service last ran: after down, it replaces without a save.
+//
+// # Restoring a snapshot
+//
+// An Up with Request.Restore, naming a service and a [SnapshotRecord.ID], puts a
+// saved or expired snapshot back; [Info.Restore] says a host does that. Nothing
+// else restores, and a run is never repeated. The block needs a restore command,
+// or names a host command whose runner allows [SnapshotOperationRestore].
+// Images must give the service the record's ImageID. Rollback, NoDeps and
+// shared network namespaces are refused, and so is a service with anonymous
+// volumes, or whose volumes a container that keeps running mounts.
+//
+// The current data is saved first, a [SnapshotSafety] snapshot, unless
+// SkipSnapshots names the service: a save that fails changes nothing. Then the
+// service is marked, what depends on it and the service are stopped, its
+// container is removed, and the command runs, with DILL_SNAPSHOT_OPERATION
+// restore. After it succeeds the service is created on the image and the mark
+// removed. [Plan.Snapshots] has the safety save and the restore as two steps,
+// with the snapshot's time and image: what was written after that time is lost.
+//
+// Only a command that succeeded, or one proven never to have started, leaves the
+// data known. After any other end, a timeout, a cancel or a killed process
+// included, the data is unknown: a [HostStopped] run and a success that is only
+// looked up later count so too. Up, Start, Restart, Recover and the dill command
+// then refuse the service, with [ReasonDataUnknown] and [Plan.DataUnknown] or
+// [Error.DataUnknown]. Stop and the removals work. There are three ways on:
+//
+//   - restore the same snapshot again, which saves nothing first;
+//   - restore the safety snapshot of the first attempt;
+//   - name the service in Request.AcceptData, on an Up or a Start, to run it on
+//     the data as it is.
+//
+// None of these is done while the earlier run may still be going: it has to be
+// proven stopped, or its request acknowledged, after which it is told to stop. A
+// restore runs only once it is proven to have stopped. AcceptData alone also
+// takes the operator's word for a host command the runner cannot answer for,
+// which the result says; one still running refuses it. A restore after that is
+// an ordinary one, with a safety save. [Host.Acknowledge] never accepts data.
+//
+// If the command succeeded and the service was created before the request was
+// interrupted, the container may have written since: only AcceptData goes on,
+// and a Start is the way, since an Up would run the recipe's image. The same
+// holds when only the mark is left and the service has a container: without a
+// record of the restore, what the container wrote cannot be ruled out.
+//
+// The mark is the same volume a host command's save makes, so the dill command
+// sees it; the records hold it too, in case the volume is pruned. The dill
+// command cannot restore or accept.
+//
+// The mark belongs to the stack's name on the engine. Removing the stack, or its
+// volumes by hand, leaves it, and a stack made again under the name has it: a
+// restore or AcceptData works in its first Up.
+//
+// A host of v0.30.0 or older does not know snapshots or the mark. It cannot read
+// the record of a request that saved or restored one, and while that is the
+// stack's last request it refuses to change the stack. Go forward again; do not
+// remove the record, since the older version could start a service on data that
+// a restore left half done.
+//
+// # Checks
+//
+// The [Plan] of an Up holds what Dill looked at besides the changes, in
+// [Plan.Checks]; [Info.Checks] says a host does that. A check that fails is not
+// an error of Plan. Apply runs them again under the locks, before it pulls or
+// changes anything, and declines a [CheckFail] with [ReasonCheckFailed].
+// [CheckUnknown] and [CheckDeferred] never decline. Checks are not part of the
+// digest, so a port freed after the review does not make the review stale. A
+// port or path can still be taken between the check and the start.
+//
+// [CheckPort] is made for each published port of a service that Up creates,
+// recreates, starts or restarts. It fails when a container Up neither
+// recreates nor removes publishes it. Other processes are seen only on Linux,
+// outside a container, when the engine reports this machine's hostname and
+// kernel; elsewhere a port no container publishes is unknown. Listeners the
+// engine holds for a container Up replaces are left out, and a UDP socket is
+// never more than unknown.
+//
+// [CheckBindSource] is made for the binds of those services and of the hook
+// jobs Up runs. Dill knows the engine sees a path only inside the folder
+// relative sources resolve against ([Recipe.BindRoot], or [Recipe.Root]
+// without it): there a missing source fails, as does a file where the project
+// has a folder or the reverse. What ShipBinds makes passes, but an empty folder
+// it has yet to make is unknown: the path may be mistyped. Any other source is
+// unknown when missing, and also when present.
+//
+// A recipe that needs what the engine lacks is refused by Plan and Apply with
+// [ReasonEngineError], as it always was, and is in no Plan.Checks: find the
+// limits, with IDs such as [CheckDevices], in [Error.Checks].
+//
+// # Request IDs and the journal
+//
+// Apply records its request ID before it does anything else, so one that was
+// declined has used up its ID. The same ID never runs twice: repeating it
+// returns what is recorded, and using it for a different request is refused
+// with [ReasonRequestIDReused]. IDs are kept for the life of the state folder.
+//
+// If a caller cannot tell whether a request arrived, [Host.Status] looks it up,
+// and [Host.Fence] makes sure an ID Dill has not seen can never run.
+//
+// # Locks
+//
+// Apply holds one lock per stack, so different stacks can deploy at once. It
+// does not wait: a held lock is declined with [ReasonStackBusy]. The lock and
+// the journal live in [Options.StateDir].
+//
+// [Open] leaves a state marker on the engine that names StateDir. While it is
+// there, the dill commands that change a stack (up, down, teardown, stop, start,
+// restart, rm and job) take the same stack lock before their first change,
+// waiting while Apply holds it, and refuse when they cannot open StateDir as
+// its owner. They do not refuse a stack an unknown outcome blocks; they warn.
+// Apply leaves the marker again before it takes the stack's lock, so a removed
+// marker comes back at the next Open or Apply; until then the CLI runs without
+// the lock. An engine that refuses the marker declines Apply with
+// [ReasonEngineUnavailable].
+//
+// On Docker, Apply also holds the locks the qualified operation journal of the
+// same daemon takes for the stack, and declines a stack where that journal has
+// an operation that needs inspection. The ordinary dill commands do not take
+// those.
+//
+// Apply also holds the stack's secrets lock, taken last, from before it reads
+// the secret files until it has recorded its outcome, whether or not the
+// stack declares secrets. Writing and removing secret files take only that
+// lock. It names no engine, so two engines cannot deploy the same stack name
+// from one state folder at the same time; the second is declined with
+// [ReasonStackBusy].
+//
+// The secrets lock coordinates only those that share the state folder, so use
+// one state folder for one SecretsDir. The dill secrets command and other
+// writers do not take it. Docker and Podman stacks of the same name on one
+// machine share their secret files.
+//
+// A state folder opened against a different engine keeps its records readable
+// by ID. An unknown outcome still blocks its stack on the engine it happened
+// on, which [Result.EngineID] names.
+//
+// # What Apply does
+//
+// Apply refuses before its first change if the request, the locks, the second
+// plan or the images do not allow it, and records that as declined. The second
+// plan is made under the locks and must give the digest of the review. Images
+// are then pulled, as dill up pulls them, and a declined or cancelled request
+// may leave pulled images behind. Just before the first change the containers
+// are read again and must be as they were reviewed; a tag that moved is not a
+// difference, since a container keeps its own image ID.
+//
+// From the moment the request is recorded, [Host.Status] reports it as running,
+// before anything has changed. Once it runs, the record is rewritten as each
+// resource finishes. The record holds every resource of the plan, is at most 4
+// MiB, and is kept for the life of the state folder.
+//
+// Apply acts only on the containers it read before its first change, by ID. A
+// container that took a name since is refused. An image tag that moved after the
+// pulls fails the service before its old container is stopped, and the old one
+// keeps running.
+//
+// A request whose [Request.Timeout] is zero waits five minutes for health and
+// jobs, as the dill command does.
+//
+// # Rollback
+//
+// With [Request.Rollback], Up renames each container it replaces instead of
+// removing it, and removes them once every service is ready. If a service
+// fails, the timeout passes or the caller cancels, the new containers are
+// removed and the previous ones put back, also after a cancel, which otherwise
+// leaves containers as they are. The outcome says why the update ended, and
+// [ResourceRestored] what is back. Data the new version wrote stays. If a
+// previous container cannot be put back, the outcome is unknown.
+//
+// A process that is killed in such an update leaves the previous containers set
+// aside. Plan and Apply of an Up then refuse the stack with
+// [ReasonUpdateInterrupted] until a [Recover], or dill recover on the host, has
+// settled it. Down and teardown of the whole stack remove them with the rest.
+//
+// [Recover] needs only Stack and [Request.Recover]: which containers to keep. It
+// takes no recipe, and is planned, reviewed, journaled and locked as any other
+// request; an unknown outcome of the killed one is acknowledged first. Its Plan
+// lists, for each service, the previous container under the name it was set
+// aside with and the one that replaced it, if there is one, with their IDs,
+// images and creation times in [Change.Container]. No Changes means there is
+// nothing to settle. The services are settled in the order of their names, and
+// one that fails does not stop the rest; the same choice can be made again for
+// what is left. A service the update created anew has no previous container
+// and is left as it is. [Request.Timeout] bounds the whole.
+//
+// # Relative bind mounts
+//
+// A relative bind source resolves against the entrypoint's directory, as the
+// dill command resolves it. When [Recipe.Root] is a copy of the project made
+// for one request, set [Recipe.BindRoot] to a folder that stays the same, such
+// as the stack's own: sources then resolve against it, at the entrypoint's
+// place inside Root, so a container keeps its folder from one request to the
+// next and is not recreated for a new copy. Unless [Recipe.ShipBinds] is set,
+// neither Plan nor Apply creates a folder or copies a file into it.
+//
+// Plan and Apply refuse with [ReasonDataLeftBehind], before any change, a
+// container whose bind source would move from a path that holds something to
+// one that is missing or an empty directory, and name both: move the data
+// first. A source that ShipBinds is about to fill is not refused for that
+// alone, but only while the old path holds nothing the shipment would not
+// reproduce: an entry that is not among the shipped files, a link, or a file
+// whose content differs from the shipped one is data, and is refused the same
+// way. An identical copy of what is shipped passes. This looks at services only:
+// a job's binds are not checked, because Dill's record of a job does not hold
+// them.
+//
+// A job's mounts and secrets follow a service's rules. Each job container an
+// operation runs is tried before its first change. A secret granted to a job and
+// to a service is one file, so the grants must agree on uid, gid and mode.
+//
+// # Shipping bound files
+//
+// With [Recipe.ShipBinds], an Up puts the files its services bind relatively
+// into BindRoot before it changes any container: a source that is a file or a
+// folder of files in the project is copied, file by file, and one that is not in
+// the project is a folder for data, made if it is missing (mode 0755, owned by
+// the user Dill runs as). Plan lists each as a [File] or [Folder] change named
+// by its path relative to BindRoot; Apply does them as its first change.
+//
+// A file is replaced only when it is missing, already equal, or still as Dill
+// last wrote it (checked with keyed digests in the state folder, which never hold
+// content). Any other difference, a link, or a path of the wrong kind refuses the
+// request with [ReasonBindConflict] before anything is changed, naming the paths
+// relative to BindRoot: move or delete the file. Files are written beside their
+// place and renamed over it, so a running container still holds the old file; a
+// service whose bound file was replaced is restarted after the copy and Plan shows
+// that as a restart of it. Unchanged files restart nothing. Dill never removes a
+// shipped file, and never moves data. Down, Stop, Start, Restart and Teardown do
+// not ship.
+//
+// Jobs' relative binds are shipped too: all of them for an Up of the whole
+// stack, since a manual job runs later, and for one with Services those of the
+// jobs that the chosen services' hooks reach, through afterJobs as well. A
+// shipped file that changed restarts no service on a job's account and runs no
+// job again. The Job action ships nothing: it uses what the last Up put there.
+//
+// # Outcomes
+//
+// An operation ends as succeeded, declined, cancelled, failed or unknown, see
+// [Outcome]. An unknown outcome blocks its stack with [ReasonStackBlocked]
+// until someone inspects the target and calls [Host.Acknowledge]. Dill never
+// retries or replays an operation by itself.
+//
+// An operation whose process ended is interrupted. If it had reached its first
+// change it is reported as unknown; before that, nothing was changed and it is
+// reported as declined. Both carry [ReasonInterrupted].
+//
+// # Cancelling
+//
+// Cancelling the context of Apply stops the operation, not just the wait for
+// it. A server must not pass a context that ends with the caller's connection.
+//
+// Before the first change, nothing is changed and the outcome is cancelled.
+// After it, Dill starts no further step and does not roll back what already
+// happened. Containers it created stay when the context ends, whether it was
+// cancelled or its deadline passed: both are the caller's. A time limit of
+// Dill's own, [Request.Timeout] for health and jobs, is an ordinary failure and
+// removes what the request created, as the dill command does.
+//
+// A change that has started is seen through on a context the cancellation does
+// not reach, with a deadline of two minutes, or, for stopping a container, its
+// stop grace period (the longer of the old container's and the recipe's, ten
+// seconds if neither is set) and two minutes more. A create is never left
+// between its create and its start. Waiting for health, for a job and for a
+// pull ends at once.
+//
+// The outcome is cancelled if the result of every started step is known, and
+// unknown otherwise. A cancelled result lists a container that was started but
+// whose health was not checked as failed with that detail.
+//
+// # No answer
+//
+// A change to the engine that ends in a broken connection or a deadline, and
+// not in the engine's reply, has no known result: the outcome is unknown, with
+// [ReasonEngineUnavailable]. After the engine replies to a change with an
+// error, Dill looks at the container and records what is there; if it cannot
+// look, the outcome is unknown. A failed removal while cleaning up after a
+// failure is unknown too. Reads while waiting for health or a job are repeated
+// until the request's timeout, counted from the first change, so that a restart
+// of the engine in the middle of a wait is not an outcome; only when it does
+// not come back in time is the outcome unknown. Reads made before the first
+// change are bounded by the same timeout, counted from when they start, and
+// end the request as declined with [ReasonEngineUnavailable]: an engine that
+// accepts a connection and never answers does not hold the locks.
+//
+// # Stop, down, rm and teardown
+//
+// [Remove] and [Teardown] are the same kind of request as [Stop] and [Down], and
+// everything below holds for them too, except where it says otherwise. Remove
+// finds a whole stack by its labels without a recipe, as Stop and Down do;
+// Teardown needs one, for the images. Remove takes away the containers that are
+// not running, as dill rm does: a running one is left, kept in the result, and
+// keeps the containers it depends on. It also removes the containers jobs left
+// that are not running, for a whole stack. Teardown does what Down does and
+// also removes the images of the recipe's services, each only if its tag still
+// names the image that was reviewed, and [Request.ForceImageRemoval] lets it
+// remove the recipe's tag of one that other tags name too. An image that a
+// container uses stays, forced or not. It keeps the network, as Down does, and
+// the stack's volumes, which are listed as kept. It takes the whole stack, and
+// runs no down hooks, as dill teardown does not.
+//
+// Stop, Down and Teardown refuse a stack whose containers a secret broker
+// manages. [Request.AllowBrokerRemoval] lets one of them go ahead for a request;
+// it is part of what the digest binds, reads no secret file, and a Down whose
+// recipe has hooks is refused with it. Up, Start, Restart and Job never take it.
+//
+// Found by labels, with no recipe, Remove cannot keep what a running container
+// depends on: no dependency edges are known, so a stopped dependency of a
+// running service is removed. Nothing that runs is affected.
+//
+// [Stop] and [Down] stop, and for Down remove, the containers of a stack. Plan
+// lists each by the ID it read, and Apply acts on those IDs only: a container
+// that took a name since is not touched, and a changed set is declined with
+// [ReasonReviewChanged]. Without a recipe, the stack is found by the labels
+// Dill put on its containers; with one, [Request.Services] may name some.
+//
+// The order is the recipe's, dependents first. Whatever the recipe says, a
+// container that shares the network of another is stopped before the one that
+// owns it, as the engine reports it. A container whose stop or removal failed
+// keeps the ones it depends on. After a step the engine did not answer, nothing
+// else is changed and the outcome is unknown.
+//
+// Down of a whole stack also removes the job containers, and with them the
+// outcomes they record, and then asks for the stack's network, as dill down
+// does. Both engines' adapters keep a network they cannot remove by identity,
+// and that is reported as kept, not failed. Volumes and images are never
+// removed.
+//
+// Down runs the down hooks the stack's containers declare, as dill down does.
+// The beforeDown jobs run first, before anything is stopped, and one that
+// fails leaves the stack as it is. The afterDown jobs run once everything is
+// removed, and one that fails is reported with the outcome failed. The hooks are
+// in [Plan.Hooks]. A down without a recipe runs no hooks, as dill down does not
+// without a project; a stack whose containers declare them is declined then. A
+// recipe whose hooks are not
+// the ones applied, is declined with [ReasonInvalidRequest] ("supply applied
+// project"), and a manual job that has not succeeded with [ReasonJobRequired].
+// Stop and down take the stack's lock and the qualified journal's. Down takes
+// the secrets lock too, when the recipe has jobs, for the jobs to check the
+// secret files as dill job does; the others have no use for it.
+//
+// # Start and restart
+//
+// [Start] and [Restart] start, or stop and start, containers that exist; they
+// create none, and a service without a container is refused: use up. They need
+// a recipe, and act on the services named and what they depend on, or on only
+// those named with [Request.NoDeps]. As the dill command does, they refuse a
+// network owner and its consumers, and a container that carries a broker's
+// secrets or needs privileges. A restart stops the containers it is about by
+// their reviewed IDs, dependents first, and then starts all of them,
+// dependencies first, waiting for health for [Request.Timeout]. If a stop
+// fails, nothing is started. A health check a dependency needs but a container
+// lacks is refused before anything is stopped. Unlike up, an unhealthy start
+// removes nothing: the containers stay as they are, and the outcome is failed
+// with [ReasonUnhealthy]. That reason means a container did not become ready:
+// it is unhealthy, crash-looping, or exited and was not restarted. Detail says
+// which.
+//
+// They take the stack's lock, the qualified journal's and the secrets lock, and
+// check that the recipe's secret files are there, as the dill command does, but
+// create no container and so mount none. Where the dill command gives one
+// answer for a container that is missing or not its own, the host says which.
+//
+// # Job
+//
+// [Job] runs the job [Request.JobName], with the jobs it says run before it, as
+// dill job does. It needs a recipe, and refuses Services, NoDeps and a Timeout:
+// a job has its own. A manual job that comes before it has to have succeeded,
+// and is kept in the plan, not run; the job that is named runs whether or not
+// it is manual. A job that is still running is refused, and so is one whose
+// last attempt has no known exit unless [Request.RetryJob] is set. The jobs'
+// containers are retained, as for up. An unknown job is [ReasonInvalidRequest].
+// The locks are those of start, and a job that exits non-zero is failed with
+// [ReasonJobFailed].
+//
+// # Panics
+//
+// A panic in a goroutine Dill starts is recovered and returned as an error with
+// [ReasonInternal]. If any change had started, the outcome is unknown, and
+// declined if none had. The record never holds the panic's value. A panic in a
+// goroutine started by a dependency cannot be recovered.
+//
+// # Environment, variables and secrets
+//
+// This package and everything it runs read nothing from the process
+// environment: every path is a field of [Options], and Pkl receives only the
+// variables of the request.
+//
+// Dill writes no variable value or secret value to logs. No API returns the
+// content of a secret file or a hash of it.
+//
+// A [Plan] shows configuration values as the dill plan command does, with
+// environment values redacted, so a variable used elsewhere, such as in an
+// image tag, is visible there to the reviewer.
+//
+// # Reasons for an invalid recipe
+//
+// A recipe that loads but cannot be used is refused with [ReasonInvalidConfig],
+// or with a reason of its own where a consumer needs to tell the cases apart:
+// [ReasonSecretUnavailable] for a recipe whose secret configuration or source is
+// unavailable, with a fixed Detail that says no more, and [ReasonDataLeftBehind]
+// for a bind source that would move away from data. Their Detail text is
+// unchanged from when both were [ReasonInvalidConfig]. A consumer that does not
+// know a newer reason calls [Reason.Base], which gives [ReasonInvalidConfig] for
+// these two and the reason itself for every other, and shows Detail.
+//
+// # Detail text
+//
+// Fields named Detail, and [Diagnostic.Message], carry text from the engine or
+// the evaluator. It is for people to read; only a [Reason] is meant to be
+// branched on. It can contain configuration values. Before it leaves this
+// package or reaches the journal, Dill removes every value it knows of each
+// variable, container environment entry and mounted secret file, except values
+// shorter than four bytes. The
+// implementation is to be tested with planted values. This cannot catch a value
+// that was encoded or cut before it was printed, so treat the text as
+// sensitive.
+package host

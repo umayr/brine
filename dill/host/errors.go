@@ -1,0 +1,112 @@
+package host
+
+// Reason is a fixed code for a refusal or failure. New codes may be added, so
+// callers treat one they do not know as a failure of its outcome.
+type Reason string
+
+// Base is the reason a consumer that does not know r should treat it as. A
+// reason added after [ReasonInvalidConfig] for a kind of invalid recipe has it
+// as its base, so a client that only knows the older code still refuses the
+// request and shows Detail. Every other reason is its own base.
+func (r Reason) Base() Reason {
+	switch r {
+	case ReasonSecretUnavailable, ReasonDataLeftBehind:
+		return ReasonInvalidConfig
+	}
+	return r
+}
+
+const (
+	// The request.
+	ReasonInvalidRequest  Reason = "invalid_request"
+	ReasonUnsupported     Reason = "unsupported" // by this engine or host
+	ReasonRequestIDReused Reason = "request_id_reused"
+	ReasonFenced          Reason = "fenced"
+	ReasonNotFound        Reason = "not_found"
+
+	// The recipe.
+	ReasonEvaluationFailed Reason = "evaluation_failed"
+	ReasonInvalidConfig    Reason = "invalid_config"
+	// ReasonSecretUnavailable is a recipe that needs a secret or a secret
+	// source that is not available. Detail is the fixed text "Secret
+	// configuration or source unavailable.", and nothing more is said of why.
+	// It is a kind of [ReasonInvalidConfig]; see [Reason.Base].
+	ReasonSecretUnavailable Reason = "secret_unavailable"
+
+	// Checked before the first change.
+	ReasonReviewChanged          Reason = "review_changed"
+	ReasonStackBusy              Reason = "stack_busy"
+	ReasonStackBlocked           Reason = "stack_blocked"
+	ReasonOwnershipConflict      Reason = "ownership_conflict"
+	ReasonPrivilegeRequired      Reason = "privilege_required"
+	ReasonBrokerManaged          Reason = "broker_managed"
+	ReasonSecretFileUnavailable  Reason = "secret_file_unavailable"
+	ReasonSecretFileExternal     Reason = "secret_file_external" // not written by Dill
+	ReasonSecretFilesUnsupported Reason = "secret_files_unsupported"
+	ReasonStateUnavailable       Reason = "state_unavailable"
+	// ReasonBindConflict is a file Dill would ship into BindRoot that the host
+	// has with other content that Dill did not put there, or a path that is the
+	// wrong kind. Nothing is changed. Detail names the paths, relative to
+	// BindRoot.
+	ReasonBindConflict Reason = "bind_conflict"
+	// ReasonDataLeftBehind is a container whose bind source would move from a
+	// path that holds data to one that is missing, empty or does not keep that
+	// data as it is. Nothing is changed. Detail names both paths and says to move
+	// the data first, or move the old path aside to leave it behind. It is a kind
+	// of [ReasonInvalidConfig]; see [Reason.Base].
+	ReasonDataLeftBehind Reason = "data_left_behind"
+
+	// ReasonUpdateInterrupted is a stack where an update with [Request.Rollback]
+	// was killed before it could put the previous containers back or remove
+	// them. Nothing is changed. A [Recover] settles it, or dill recover on the
+	// host.
+	ReasonUpdateInterrupted Reason = "update_interrupted"
+	// ReasonCheckFailed is an Apply where a [Check] failed under the locks.
+	// Nothing is changed. Checks lists those that failed, and Detail names
+	// them.
+	ReasonCheckFailed Reason = "check_failed"
+	// ReasonSnapshotFailed is a save that did not succeed, so its service was
+	// not replaced; see Detail.
+	ReasonSnapshotFailed Reason = "snapshot_failed"
+	// ReasonDataUnknown is a service a restore left with unknown data: restore
+	// it again or name it in [Request.AcceptData].
+	ReasonDataUnknown Reason = "data_unknown"
+
+	// While running.
+	ReasonEngineUnavailable Reason = "engine_unavailable"
+	ReasonEngineError       Reason = "engine_error"
+	ReasonImageUnavailable  Reason = "image_unavailable"
+	ReasonUnhealthy         Reason = "unhealthy" // did not become ready: unhealthy, crash-looping, or exited and not restarted; see Detail
+	ReasonJobFailed         Reason = "job_failed"
+	ReasonJobRequired       Reason = "job_required" // a manual job has not succeeded
+	ReasonTimeout           Reason = "timeout"
+	ReasonCancelled         Reason = "cancelled"
+	ReasonInterrupted       Reason = "interrupted" // the process ended
+	ReasonInternal          Reason = "internal"
+)
+
+// MaxDetailBytes bounds every Detail field. Longer text is cut.
+const MaxDetailBytes = 4096
+
+// Error is the error of every failed call. Callers branch on Reason only.
+type Error struct {
+	Reason Reason
+	// Detail is engine or evaluator text, at most [MaxDetailBytes]. See the
+	// package documentation for what is removed from it.
+	Detail string
+	// BlockingRequestID is the unknown operation behind ReasonStackBlocked.
+	BlockingRequestID string
+	// Secrets lists the files behind ReasonSecretFileUnavailable.
+	Secrets []SecretState
+	// Diagnostics are where evaluating the recipe failed, when Pkl said.
+	Diagnostics []Diagnostic
+	// Checks lists what failed, for ReasonCheckFailed, and what the engine
+	// lacks for a recipe it refuses with ReasonEngineError.
+	Checks []Check
+	// DataUnknown says, for ReasonDataUnknown, whose data is unknown.
+	DataUnknown []DataUnknown
+}
+
+// Error returns a fixed text naming the reason, without Detail, so that logging
+// an error does not log configuration values.
+func (e *Error) Error() string { return "dill host: " + string(e.Reason) }

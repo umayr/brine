@@ -1,0 +1,122 @@
+package host
+
+import "time"
+
+// ResourceKind is a kind of engine resource.
+type ResourceKind string
+
+const (
+	Container ResourceKind = "container"
+	Network   ResourceKind = "network"
+	Volume    ResourceKind = "volume"
+	Image     ResourceKind = "image"
+	JobRun    ResourceKind = "job"
+	// File and Folder are what [Recipe.ShipBinds] puts into BindRoot. Name is the
+	// path relative to BindRoot.
+	File   ResourceKind = "file"
+	Folder ResourceKind = "folder"
+	// Port and Bind are what a [Check] looks at: a host port, named as
+	// address:port/protocol, and the source path of a bind mount.
+	Port ResourceKind = "port"
+	Bind ResourceKind = "bind"
+	// Snapshot is a save of a service's data. Name is its ID, or the service
+	// where there is none.
+	Snapshot ResourceKind = "snapshot"
+)
+
+// Resource names one thing an operation touches or deliberately leaves.
+type Resource struct {
+	Kind ResourceKind
+	Name string // engine name, or the job name
+	// Service is the service it belongs to, when known.
+	Service string
+}
+
+// Verb is what happens to a resource.
+type Verb string
+
+const (
+	VerbNone     Verb = "none"
+	VerbCreate   Verb = "create"
+	VerbRecreate Verb = "recreate"
+	VerbStart    Verb = "start"
+	VerbStop     Verb = "stop"
+	VerbRestart  Verb = "restart"
+	VerbRemove   Verb = "remove"
+	VerbRun      Verb = "run"
+	VerbKeep     Verb = "keep"   // retained on purpose
+	VerbPull     Verb = "pull"   // of an image
+	VerbUpdate   Verb = "update" // of a shipped file whose content changes
+	VerbSave     Verb = "save"   // of a service's data
+	// VerbRestore puts a container an update set aside back under its own name,
+	// and starts it if it was running then. Only [Recover] has it.
+	VerbRestore Verb = "restore"
+)
+
+// Field is one difference between a live resource and the configuration.
+type Field struct {
+	Name   string
+	Before string
+	After  string
+	// Redacted means Before and After are placeholders, not the values.
+	Redacted bool
+}
+
+// ContainerInfo tells containers of the same service apart.
+type ContainerInfo struct {
+	ID      string
+	Image   string // the reference it was created from, when the engine says
+	ImageID string
+	Created time.Time // zero when the engine does not say
+}
+
+// Change is what a request would do to one resource.
+type Change struct {
+	Resource Resource
+	Verb     Verb
+	Fields   []Field
+	// Container is the container as it is now. Only a [Recover] has it.
+	Container *ContainerInfo `json:",omitempty"`
+	// External marks a network or volume that exists outside Dill and is only
+	// used.
+	External bool
+	// Services and Jobs are those that run the image of a [VerbPull].
+	Services []string
+	Jobs     []string
+}
+
+// Hook is a job that Up would run, or require to have succeeded, around the
+// services it changes.
+type Hook struct {
+	Phase    string // "beforeUp" or "afterUp"
+	Job      string
+	Services []string
+	// Manual jobs are required and never run by Up. Plan does not check that one
+	// has succeeded; Apply declines with [ReasonJobRequired] before any change
+	// if it has not.
+	Manual bool
+}
+
+// Plan is what a request would do now.
+type Plan struct {
+	Stack  string
+	Action Action
+	// Digest is passed to Apply. See the package documentation for what it
+	// covers. It covers every field of the [Request], Timeout included, so
+	// Apply must be sent the identical Request.
+	Digest string
+	// Changes includes resources that are kept, such as the networks and
+	// volumes of a teardown.
+	Changes []Change
+	Hooks   []Hook
+	// Checks are those of an [Up], see "Checks" in the package documentation.
+	// They are not part of Digest.
+	Checks []Check
+	// Snapshots are the saves an Up would run before it replaces a service.
+	Snapshots []SnapshotStep `json:",omitempty"`
+	// DataUnknown lists the services a restore left with unknown data.
+	DataUnknown []DataUnknown `json:",omitempty"`
+	// Images are those the recipe of an [Up] uses, unchanged services
+	// included.
+	Images []PlanImage
+}

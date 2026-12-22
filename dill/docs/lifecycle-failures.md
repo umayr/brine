@@ -1,0 +1,107 @@
+# Lifecycle failures and compatibility
+
+`down`, `stop`, `rm`, `teardown`, and orphan removal report resource-scoped failures and return a nonzero status instead of treating partial cleanup as success. Independent resources are attempted where possible. A failed stop is reported even if the subsequent remove succeeds; a failed remove identifies a resource that may be retained. Existing `rm` and `teardown` confirmations remain. Existing scripts that relied on a zero exit status after failure must handle the nonzero status. Starting an existing container reports start failures even when a later readiness check might have succeeded; the engines' explicit already-running response remains idempotent.
+
+Container mutations use inspected or newly created IDs. Cleanup after a failed deployment uses a fresh bounded context, reports both the original failure and cleanup failures, and is not restoration or rollback. If cancellation is observed as a readiness response arrives or after the final readiness check before deployment completes, the deployment fails and cleanup is attempted rather than reporting success. A failed or cancelled create may have reached the engine without returning an ID; its outcome is unknown and the named resource may remain. Inspect before retrying. This change does not restore replaced containers or application data.
+
+The pinned Podman client binding retries transport errors, including on create
+requests. A failed request may already have reached the engine, and an automatic
+retry is not proof that no earlier create occurred. Cancellation prevents a
+normal HTTP transport from sending a request whose context is already cancelled,
+although the binding may still invoke the transport again. Inspect unknown
+outcomes; automatic retry safety for ambiguous transport failures remains open.
+
+Docker and Podman network deletion is disabled: both engines can resolve an ID-shaped deletion target as a network name, so the inspected ID alone cannot ensure safe deletion after concurrent replacement. Existing networks are retained and reported as an error; absent networks remain idempotent. This changes full down and teardown behavior: after verifying ownership and preventing concurrent changes, operators must remove retained networks manually. Teardown resolves image IDs before deletion and reports image inspection failures or responses without an ID rather than treating the image as absent; `--force` removes only the recipe's own image tag, so other tags of a shared image stay; an image that any container uses is kept, forced or not. A forced removal untags by name and only if the name still resolves to the reviewed image ID; otherwise the image is retained. A tag that another stack shares and no container uses is removed too, and that stack's next deploy pulls it again. Both engines retain existing named volumes and return an error, even with `--force`: their APIs identify volumes by reusable names and cannot condition deletion on immutable identity. This is a compatibility change: teardown no longer deletes stack-owned volumes, so operators must verify ownership and prevent concurrent changes before manually removing them. Already-absent volumes are treated as success; foreign or changed ownership and inspection failures are reported.
+
+These resource-scoped Go errors and human-readable diagnostics are internal, not a stable JSON protocol. Versioned machine-operation results, durable outcomes, general cross-process locking and full recovery remain separate work (#19, #42 and #43). Ordinary configured stop/removal now uses [dependent-first order](compose-import-compatibility.md#dependencies); that does not implement the entire #11 lifecycle contract. Independent cleanup does not imply a transactional deployment. Concurrent external modifications remain possible; image and volume resources have shared-engine semantics.
+
+## `up` fails before it disrupts
+
+Before the first stop, remove or create, `up` resolves the images of the
+services it will create or recreate, per `pullPolicy`, then creates one probe
+container for each without starting it. A probe has the service's mounts,
+devices, image and options, joins no network, and is removed at once with its
+anonymous volumes. If a pull or a probe fails, the run stops there: no
+container or network has changed. A probe error names the service and the field
+the engine rejected, such as `mounts[0].source`, and never its value. There is
+no flag to skip probing; `plan` and `--dry-run` do not probe.
+
+Images pulled for a failed run remain. Probes create and fill no named volume:
+an existing one is mounted without copying the image's files into it, and an
+anonymous volume stands in for a missing one.
+
+Probes are named `dill-probe-<random>` and labelled `dill.probe=<stack>`, never
+`dill.managed`, so `plan`, `ps` and pruning do not see them. If Dill is
+interrupted, the next `up` of the stack removes what was left.
+
+A probe cannot find what only a start can: a busy host port, a command that
+cannot start, a service that never becomes ready, or, on Docker, a missing host
+device. Because it creates no named volume, it also misses a volume that its
+driver cannot create, which fails when `up` creates it.
+
+## `up --rollback`
+
+Replaced containers are renamed, not removed, and are put back if any selected
+service fails, the timeout passes, or the caller cancels. A service without a
+replacement (a new one) is removed as usual. The error says which services were
+restored. Two failures need a person:
+
+- **"rollback incomplete"**: a previous container could not be put back. Inspect
+  the stack, then run `dill recover --previous`.
+- **"the update is live, but the previous container … was not removed"**: run
+  `dill recover --current`.
+
+`dill recover` never guesses: without `--previous` or `--current` it lists what
+is set aside and exits with a usage error. `--current` refuses when a service has
+no replacement. Through the `host` package the same is a reviewed `Recover`
+request, which needs only the stack's name and the choice.
+
+Known limit: on rootless Podman, an AppArmor policy that keeps Podman from
+ending its network process (`rootless netns: kill network process: permission
+denied`, seen on Ubuntu with Podman 5.7) makes removing a container report an
+error after it is gone. A rollback through the `host` package then restores the
+containers but ends as unknown, because the engine reported a failed clean-up.
+Inspect the stack and acknowledge the request. `resource-audit.md` in `design/`
+describes the same fault outside rollback.
+
+## Readiness waits
+
+`up` and `wait` fail at once, without waiting for `--timeout`, when a
+container is unhealthy, is crash-looping, or has exited and its restart policy
+will not start it again: `no` with any exit code, or `on-failure` with exit
+code 0 or a used-up retry limit. Run one-shot work as a job, or make its
+dependents wait on it with the `completed` condition. A container that exits
+after a readiness check has seen it running is not caught; a health check
+keeps it from counting as ready before then.
+`up` reads the exit of a service with a `completed` dependent instead of
+waiting for readiness. If it also has a `ready` or `healthy` dependent, it
+waits for readiness first and fails at once if the service exits before that.
+
+## Job outcomes
+
+Dill reads a job's outcome from its retained container, so a job that exited
+successfully counts even if Dill was interrupted before seeing it. Nothing
+reruns a job whose last attempt never reached a known exit.
+
+A manual prerequisite needs a success for the current revision: the image ID,
+command, environment, user, network, `capDrop` and `noNewPrivileges`. Policy and
+ordering fields are not part of it. If the image was removed from the engine,
+Dill cannot check the revision and the prerequisite refuses until
+`dill job NAME` runs again.
+
+- **Still running** (after Ctrl-C, `--timeout` or a lost connection; the job is
+  left alone): wait for it to finish, or stop it with
+  `docker stop NAME` or `podman stop NAME`. A stopped job has failed and can be
+  run again.
+- **Created, not started** (the command could not start, or Dill was interrupted
+  in between) or **unknown**: check what the job may have changed, fix the cause,
+  then run `dill job NAME --retry`. This removes the old container.
+- **Timed out**: Dill stops the container and records a failure. If the stop
+  fails, the outcome is unknown.
+- **Removed by hand**, or by `down`, `rm` or `teardown`: the record is gone and
+  manual prerequisites refuse until the job runs again.
+
+A job container left by an earlier Dill version has no labels and reads as
+unknown. Two Dill processes are not locked against each other; the second one
+refuses while it sees the first one's container created or running. Checked
+operations, including Brine remote deploys, do not run jobs yet (#42).

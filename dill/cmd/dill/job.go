@@ -1,0 +1,55 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"github.com/umayr/dill/core"
+)
+
+func runJob(ctx context.Context, o commandOptions, args []string) error {
+	fs := flag.NewFlagSet("job", flag.ContinueOnError)
+	addConfigFlags(fs, &o)
+	retry := fs.Bool("retry", false, "start a new attempt when the last one never reached a known exit")
+	addSecretsDirFlag(fs, &o)
+	if err := fs.Parse(args); err != nil {
+		return usageError{err.Error()}
+	}
+	// The flag package stops at the job name; accept flags after it too.
+	var name string
+	if fs.NArg() > 0 {
+		name = fs.Arg(0)
+		if err := fs.Parse(fs.Args()[1:]); err != nil {
+			return usageError{err.Error()}
+		}
+	}
+	if name == "" || fs.NArg() != 0 || o.DryRun || o.operation != nil || o.secretMode() {
+		return usageError{"job requires exactly one job name and ordinary execution"}
+	}
+	cfg, err := loadConfig(ctx, o)
+	if err != nil {
+		return err
+	}
+	if err = validateTrustedStack(o, cfg); err != nil {
+		return err
+	}
+	if cfg.Jobs[name] == nil {
+		return usageError{"unknown job"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
+	defer cancel()
+	if ctx, err = resolveSecretFiles(ctx, o, cfg); err != nil {
+		return err
+	}
+	engine, err := openEngine(ctx, cfg, o)
+	if err != nil {
+		return err
+	}
+	defer engine.Close()
+	stack := resolveStackNameWithOptions(cfg, o)
+	release, err := lockHostStack(ctx, o, engine, cfg.Engine, stack)
+	if err != nil {
+		return err
+	}
+	defer release()
+	return core.RunJob(ctx, engine, stack, cfg, name, *retry)
+}
