@@ -167,7 +167,7 @@
   </div>
   <dl class="ui-details" id="stack-details" hidden>
     {{if .Stack.Git}}
-    <div><dt>Repository</dt><dd>{{.Stack.Git.URL}}</dd></div>
+    <div><dt>Repository</dt><dd>{{.Stack.Git.Redacted.URL}}</dd></div>
     <div><dt>Branch</dt><dd>{{.Stack.Git.Branch}}</dd></div>
     {{if .Stack.Git.Folder}}<div><dt>Folder</dt><dd>{{.Stack.Git.Folder}}</dd></div>{{end}}
     <div><dt>Current revision</dt><dd>{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</dd></div>
@@ -252,7 +252,7 @@
       </div>
       <div id="git-source-panel">
         <div class="stack-facts git-source-grid">
-          <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.URL}}</div></div>
+          <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.Redacted.URL}}</div></div>
           <div><div class="ui-field-caption">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
           {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
           {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
@@ -264,7 +264,7 @@
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
           {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div></div>{{end}}
         </div>
-        {{if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.SyncError}}</div></div>{{end}}
+        {{if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}
         <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>
 
         <div class="stack-pad stack-rule">

@@ -67,12 +67,14 @@ type stackResponse struct {
 	PklContent *string `json:"pkl_content,omitempty"` // a successful read can return an empty file
 }
 
-// stackReadMetadata reports the effective entrypoint without changing stored metadata.
+// stackReadMetadata reports the effective entrypoint, and a Git URL without its
+// user and password, without changing stored metadata.
 func stackReadMetadata(stack *store.Stack) *store.Stack {
-	if stack == nil || (stack.Entrypoint != "" && stack.SourceHistory == nil && stack.EventHead == "") {
+	if stack == nil || (stack.Entrypoint != "" && stack.SourceHistory == nil && stack.EventHead == "" && stack.Git == nil) {
 		return stack
 	}
 	metadata := *stack
+	metadata.Git = stack.Git.Redacted()
 	metadata.EventHead = ""
 	metadata.SourceHistory = nil // private reachability information is browser-History-only
 	metadata.Entrypoint = stack.EffectiveEntrypoint()
@@ -941,7 +943,7 @@ func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "stack is not git-backed")
 		return
 	}
-	writeJSON(w, http.StatusOK, stack.Git)
+	writeJSON(w, http.StatusOK, stack.Git.Redacted())
 }
 
 // gitPull fetches and merges from origin.
@@ -1087,7 +1089,7 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, &src)
+	writeJSON(w, http.StatusOK, src.Redacted())
 }
 
 // setAutoRollback sets whether the stack's automatic deploys put the old

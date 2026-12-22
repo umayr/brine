@@ -14,6 +14,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // Runner shells out to the system git binary.
@@ -267,16 +269,44 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 	}
 	var errBuf bytes.Buffer
 	output := &lockedWriter{w: w}
-	cmd.Stdout = output
-	cmd.Stderr = io.MultiWriter(output, &errBuf)
-	if err := cmd.Run(); err != nil {
+	stdout, stderr := &redactingWriter{w: output}, &redactingWriter{w: output}
+	cmd.Stdout = stdout
+	cmd.Stderr = io.MultiWriter(stderr, &errBuf)
+	err := cmd.Run()
+	stdout.flush()
+	stderr.flush()
+	if err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("git %s: %s", args[0], msg)
+		return fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
 	}
 	return nil
+}
+
+// redactingWriter passes Git's output on a line at a time with the user and
+// password of every URL removed, so that none is split across two writes.
+type redactingWriter struct {
+	w    io.Writer
+	line []byte
+}
+
+func (w *redactingWriter) Write(p []byte) (int, error) {
+	w.line = append(w.line, p...)
+	// Progress lines end in a carriage return.
+	if end := bytes.LastIndexAny(w.line, "\r\n") + 1; end > 0 {
+		_, _ = io.WriteString(w.w, store.RedactURLs(string(w.line[:end])))
+		w.line = append(w.line[:0], w.line[end:]...)
+	}
+	return len(p), nil
+}
+
+func (w *redactingWriter) flush() {
+	if len(w.line) > 0 {
+		_, _ = io.WriteString(w.w, store.RedactURLs(string(w.line)))
+		w.line = nil
+	}
 }
 
 // output runs a git command and returns stdout as a string.
@@ -293,7 +323,7 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", args[0], msg)
+		return "", fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
 	}
 	return out.String(), nil
 }

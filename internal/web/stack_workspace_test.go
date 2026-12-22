@@ -87,6 +87,22 @@ func TestGitWorkingTreeStateKeepsRawDetailBehindDisclosure(t *testing.T) {
 	}
 }
 
+func TestStackPageHidesGitURLCredentials(t *testing.T) {
+	templates, err := parseTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const url = "https://synthetic-user:synthetic-secret@example.invalid/repo.git"
+	var out bytes.Buffer
+	data := &stackDetailData{Stack: &store.Stack{Name: "demo", Git: &store.GitSource{URL: url, Branch: "main", SyncError: "fatal: " + url}}}
+	if e := templates.pages["stacks/detail.html"].Execute(&out, data); e != nil {
+		t.Fatal(e)
+	}
+	if html := out.String(); strings.Count(html, "https://example.invalid/repo.git") != 3 || strings.Contains(html, "synthetic-") {
+		t.Fatal("the page shows a user or password of the Git URL")
+	}
+}
+
 func TestProtectedStackDisablesEveryRuntimeAction(t *testing.T) {
 	templates, err := parseTemplates()
 	if err != nil {
