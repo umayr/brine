@@ -7,8 +7,8 @@ and on **Back up now**, and records how it ended. (This is not Brine's
 
 **Not proven.** A successful backup means the job's command reported success.
 Brine does not restore anything and tests no restore. It does not know where or
-how the data is kept, or whether what was written can be read back. Test a
-restore yourself.
+how the data is kept, or whether what was written can be read back.
+[Check a backup yourself](#check-a-backup).
 
 ## The command's duties
 
@@ -61,6 +61,40 @@ visible in plans and container inspection.
 
 Do not make the backup job a `beforeUp` or `afterJobs` prerequisite: its
 `BRINE_BACKUP_ID` changes each run, so a deploy would not count it as run.
+
+## Check a backup
+
+Do this once after you set up a backup, and again when the database or its
+version changes. For the example above, run this on a machine that can read the
+backup folder, with your file name and a query whose answer you know:
+
+```sh
+docker run --rm --network none --user postgres -v /mnt/nas/backups/app:/backups:ro docker.io/library/postgres:17 sh -c '
+  set -eu
+  initdb -D /tmp/db -U check --auth=trust >/dev/null
+  pg_ctl -D /tmp/db -w -o "-k /tmp -c listen_addresses=" -l /tmp/log start >/dev/null
+  export PGHOST=/tmp PGUSER=check
+  createdb app
+  pg_restore --exit-on-error --no-owner --no-privileges -d app "/backups/$1"
+  psql -v ON_ERROR_STOP=1 -d app -c "$2"
+' check app-20260105T030000Z-9f2c1a7b.dump "select count(*) from users"
+```
+
+It restores the backup into a temporary database inside that container and
+prints the query's answer. The container has no network and cannot write to the
+backups, so it cannot reach the live database, and it is removed when it ends.
+With Podman, write `podman` instead of `docker`.
+
+- An error means that this backup can't be restored as it is. An answer that is
+  too low, or an unknown table, means that it does not hold what you expect.
+- Use the image of the database: the same major version, with the same
+  extensions.
+- It needs free disk space for a copy of the database, under the engine's own
+  folder.
+- `Permission denied` on the file means that the `postgres` user in the
+  container can't read the backup folder.
+- It checks the data, not that your application starts with it. Keep the
+  application's own secrets somewhere other than this server as well.
 
 ## Schedule it
 
