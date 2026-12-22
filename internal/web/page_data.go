@@ -135,6 +135,9 @@ type stackDetailData struct {
 	// before the first one since Brine started.
 	GitAutoDeploys bool
 	GitAutoStatus  *GitAutoDeployStatus
+	// AutoRollbackSetting offers the owner the stack's rollback setting for
+	// automatic deploys.
+	AutoRollbackSetting bool
 	// LocalInventory is what Brine found at startup that its own agent refuses
 	// or handles differently for this stack, checked at LocalInventoryChecked.
 	LocalInventory        []LocalInventoryFinding

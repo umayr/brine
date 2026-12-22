@@ -307,12 +307,19 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	// The operation is already open, so the deploy it sends does not open another.
 	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
-	out, err := d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
+	actor := "webhook: " + t.Name
+	before := func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
 		}
 		return nil
-	})
+	}
+	var out hostdeploy.AutomateResult
+	if t.Action == "deploy" {
+		out, err = d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+	} else {
+		out, err = d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
+	}
 	if errors.Is(err, errHostHistory) {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
@@ -393,6 +400,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
 		// The dill program's gate and its quarantine refused these as admission.
 		return "admission_denied"
+	case errors.Is(err, hostdeploy.ErrRollbackRefused):
+		return "rollback_unsupported"
 	case errors.As(err, &refused):
 		return "plan_refused"
 	case errors.As(err, &secret):
