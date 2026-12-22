@@ -5,13 +5,14 @@ import html
 import json
 import os
 import re
+import secrets
 import time
 
-from harness import (BUSYBOX, REGISTRY, Brine, Paired, Skip, ensure, in_background, mount, page_text,
-                     wait_for)
+from harness import (BUSYBOX, REGISTRY, Brine, Failure, Paired, Skip, ensure, http_call, in_background, mount,
+                     page_text, secret, wait_for)
 
 # Ports after the port base that cases publish besides their Brine's. Podman
-# must be told that both are plain HTTP, so they are fixed.
+# must be told that the first is plain HTTP, so they are fixed.
 REGISTRY_PORT, SILENT_PORT = 1, 2
 
 
@@ -368,6 +369,8 @@ def git(case):
     s.expect(1)
     s.seeded()
     s.write("state1")
+    # Committed before auto-deploy is on, so that its first pass finds it.
+    second = commit(f"localhost/{s.name}:c2")
     status, body = brine.api("PATCH", f"/api/stacks/{s.name}/git",
                              {"auto_deploy": True, "poll_interval": "1m", "read_only": True})
     ensure(status in (200, 204), "turned auto-deploy on", (status, body))
@@ -384,21 +387,44 @@ def git(case):
                 found.append(record)
         return found
 
-    second = commit(f"localhost/{s.name}:c2")
     s.expect(2, 200)
     s.seeded(2)
     ensure(len(sends(second)) == 1, "the commit was sent once", sends(second))
 
     # A registry that accepts and never answers: the pull times out, a passing
-    # reason, so the commit is sent three times in all and then no more.
+    # reason, so the commit is sent three times in all and then no more. Podman
+    # must not be told it is plain HTTP: there it waits for a TLS handshake for
+    # seconds, but for a plain answer until Dill's five minutes are up.
     s.write("state2")
     data = s.checksums()
     registry = case.note("container", case.prefix + "-silent")
     case.engine.run("run", "-d", "--name", registry, "-p", f"127.0.0.1:{case.options.port_base + SILENT_PORT}:5000",
                     BUSYBOX, "nc", "-lk", "-p", "5000", "-e", "sleep", "3600")
     third = commit(silent, pull="missing")
-    wait_for(lambda: len(sends(third)) >= 3, 480, "three sends of the commit", every=10)
-    time.sleep(80)  # nothing marks a send that does not happen: watch past the next poll
+
+    def restart():  # a pass runs as Brine starts, without waiting for the interval
+        brine.kill()
+        brine.resume()
+
+    def three_answered():
+        got = sends(third)
+        return len(got) >= 3 and all(r.get("outcome") for r in got)
+
+    restart()
+    try:
+        wait_for(three_answered, 480, "three sends of the commit and their answers", every=5)
+    except Failure as e:
+        # What the host said decides whether a commit is sent again.
+        told = [(r.get("outcome"), r.get("reason"), r.get("result")) for r in sends(third)]
+        raise Failure(f"{e} :: the sends: {json.dumps(told)[:3000]}")
+    # The next pass says on the stack's page what it came to, so once it has,
+    # it has either sent the commit a fourth time or left it alone.
+    restart()
+
+    def passed():
+        page = s.page()
+        return 'id="git-auto-deploy-last"' in page and "None since Brine started" not in page
+    wait_for(passed, 120, "the pass after the third send")
     got = sends(third)
     ensure(len(got) == 3 and all(r.get("outcome") == "declined" for r in got),
            "declined three times and then left alone", [(r.get("outcome"), r.get("reason")) for r in got])
@@ -406,10 +432,9 @@ def git(case):
 
 
 def paired(case):
-    if case.engine.kind != "docker":
-        Paired(case, None)  # raises Skip with the reason
-    brine = brine_of(case, agents=True)
-    host = Paired(case, brine)
+    brine = Brine(case, case.options.image, agents=True)
+    host = Paired(case, brine)  # skips where there is no second engine
+    brine.start()
     host.start()
     host.pair(case.options.image)
     s = case.stack(brine, engine=host.engine, snapshot=True)
@@ -429,11 +454,11 @@ def paired(case):
     s.expect(1)
     ensure(s.checksums() == before, "the restore puts the paired host's data back")
 
-    case.engine.run("kill", host.agent)
+    host.runner.run("kill", host.agent)
     wait_for(lambda: not host.connected(), 120, "the host to show as disconnected", every=2)
     answer = s.op()
     ensure(answer["outcome"] != "success", "a disconnected host is not a success", answer["raw"])
-    case.engine.run("start", host.agent)
+    host.runner.run("start", host.agent)
     wait_for(host.connected, 120, "the agent to reconnect", every=2)
     safety = [x for x in s.snapshots() if x.get("kind") == "safety" and x["state"] == "saved"]
     s.review(restore=f"app:{safety[0]['id']}")
@@ -441,12 +466,123 @@ def paired(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
 
 
+class SecretsBrine(Brine):
+    """Brine with a volume of secret files at the path the engine has it at, so
+    that both mount the same files"""
+
+    def __init__(self, case, image):
+        super().__init__(case, image)
+        self.volume = case.note("volume", case.prefix + "-secrets")
+        self.engine.run("volume", "create", self.volume)
+        self.secrets_dir = self.engine.run("volume", "inspect", self.volume, "--format", "{{.Mountpoint}}")
+
+    def run_args(self):
+        args = super().run_args()
+        at = args.index(self.image)
+        return args[:at] + ["-v", f"{self.volume}:{self.secrets_dir}"] + args[at:] + ["--secrets-dir", self.secrets_dir]
+
+    def write_secret(self, stack, name, value):
+        # Over standard input: the value is on no command line.
+        self.engine.pull(BUSYBOX)
+        self.engine.run("run", "--rm", "-i", "-v", f"{self.volume}:/s", BUSYBOX, "sh", "-c",
+                        f"umask 077 && mkdir -p /s/{stack} && chmod 755 /s /s/{stack} && cat > /s/{stack}/{name} "
+                        f"&& chmod 400 /s/{stack}/{name}", stdin=value)
+
+
+# Ask the server with the password on standard input. Postgres trusts loopback,
+# so it is asked at the container's own address.
+PSQL = ('IFS= read -r p; PGPASSWORD="$p" exec psql -w -h "$(hostname -i | cut -d" " -f1)" -U postgres '
+        '-v ON_ERROR_STOP=1 -tAc "$1"')
+REDIS = 'IFS= read -r p; REDISCLI_AUTH="$p" exec redis-cli "$@"'
+
+
+def recipes(case):
+    """each ready-made stack, created through its page's route and deployed"""
+    engine = case.engine
+    rootless = (engine.run("info", "--format", "{{.Host.Security.Rootless}}") == "true" if engine.kind == "podman"
+                else "rootless" in engine.run("info", "--format", "{{json .SecurityOptions}}"))
+    if rootless:
+        raise Skip("secret files need a rootful engine")
+    brine = SecretsBrine(case, case.options.image)
+    brine.start()
+
+    def made(recipe_id, service, port, secret_value=None, **form):
+        s = case.stack(brine, recipe_id)
+        if "dataVolume" in form:
+            case.note("volume", f"{s.name}_{form['dataVolume']}")
+        if secret_value is not None:
+            brine.write_secret(s.name, form["password"], secret_value)
+        status, body, headers = brine.post(f"/web/recipe-stacks/{recipe_id}", {"stack": s.name, "port": port, **form})
+        ensure(status == 200 and headers.get("HX-Redirect"), f"created the {recipe_id} stack", (status, page_text(body)[:500]))
+        s.ok()
+        container = f"{s.name}_{service}"
+        return s, container
+
+    def healthy(container):
+        wait_for(lambda: engine.run("inspect", container, "--format", "{{.State.Health.Status}}", check=False) == "healthy",
+                 180, f"{container} to be healthy")
+
+    def ask(container, script, password, *args):
+        p = engine.call("exec", "-i", container, "sh", "-c", script, "sh", *args, stdin=password + "\n")
+        return p.returncode, p.stdout.strip()
+
+    def unseen(container, mark):
+        processes = engine.run("exec", container, "sh", "-c",
+                               "for f in /proc/[0-9]*/cmdline; do tr '\\0' ' ' < $f; echo; done 2>/dev/null; true")
+        ensure(processes, f"listed the processes of {container}")
+        logs = engine.call("logs", container)
+        for where, text in (("configuration", engine.run("inspect", container)), ("process list", processes),
+                            ("process list the engine shows", engine.run("top", container)),
+                            ("logs", logs.stdout + logs.stderr)):
+            ensure(mark not in text, f"the password of {container} is not in its {where}")
+
+    def recreated(s, container):
+        """remove the container and deploy again, which makes another"""
+        old = engine.run("inspect", container, "--format", "{{.Id}}")
+        engine.run("stop", container)
+        code = engine.run("inspect", container, "--format", "{{.State.ExitCode}}")
+        ensure(code == "0", f"{container} stops itself when told to", code)
+        engine.run("rm", container)
+        s.ok()
+        healthy(container)
+        ensure(engine.run("inspect", container, "--format", "{{.Id}}") != old, f"{container} is a new container")
+
+    # Spaces, quotes and backslashes, around a part that is this run's alone.
+    mark = secret(secrets.token_hex(12))
+    password = secret(f""" p "double" 'single' back\\slash\\n $HOME {mark} """.strip())
+
+    s, db = made("postgres", "db", case.port + 1, password, dataVolume="pgdata", password="pg-password")
+    healthy(db)
+    ensure(ask(db, PSQL, password, "create table kept as select 42 as n")[0] == 0, "Postgres accepts the password")
+    for wrong in ("wrong", ""):
+        ensure(ask(db, PSQL, wrong, "select 1")[0] != 0, "Postgres refuses a wrong password", repr(wrong))
+    unseen(db, mark)
+    recreated(s, db)
+    ensure(ask(db, PSQL, password, "select n from kept") == (0, "42"), "Postgres keeps its data in a new container")
+
+    s, redis = made("redis", "redis", case.port + 2, password, dataVolume="redisdata", password="redis-password")
+    healthy(redis)
+    ensure(ask(redis, REDIS, password, "set", "kept", "42") == (0, "OK"), "Redis accepts the password")
+    for wrong in ("wrong", ""):
+        # redis-cli may exit 0 on a refusal, so the answer is what counts.
+        ensure(ask(redis, REDIS, wrong, "get", "kept")[1] != "42", "Redis refuses a wrong password", repr(wrong))
+    ensure(engine.run("exec", redis, "cat", "/proc/1/comm") == "redis-server", "Redis is process 1")
+    unseen(redis, mark)
+    recreated(s, redis)
+    ensure(ask(redis, REDIS, password, "get", "kept") == (0, "42"), "Redis keeps its data in a new container")
+
+    image = "docker.io/library/nginx:1"
+    made("web", "web", case.port + 3, image=image, containerPort=80)
+    wait_for(lambda: http_call("GET", f"http://127.0.0.1:{case.port + 3}/", timeout=5)[0] == 200, 90,
+             "the web service to answer")
+
+
 def upgrade(case):
     previous = case.options.previous_image
     if not previous:
         raise Skip("no released image to upgrade from: give --previous-image and --previous-dill-pkl")
     case.engine.pull(previous)
-    dual = case.engine.kind == "docker"
+    dual = case.engine.kind == "docker" or bool(case.options.paired)
     brine = Brine(case, previous, agents=dual)
     brine.start()
     stacks, host = [], None
@@ -464,7 +600,7 @@ def upgrade(case):
         s.write("state1")
         stacks.append((s, s.checksums(), engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")))
     if not host:
-        case.say("pairing not covered: it needs Docker-in-Docker, run on Docker only")
+        case.say("pairing not covered: it needs a second engine")
 
     brine.replace(case.options.image)
     if host:
@@ -485,6 +621,96 @@ def upgrade(case):
         ensure(s.checksums() == data, "the first deploy after the upgrade keeps the data")
 
 
+class BackupBrine(Brine):
+    """Brine with webhooks, which backup schedules need. The key and the state
+    are in the container, outside /data, and so last through a kill."""
+
+    START = ("umask 077; k=/root/webhooks.key; f='--data-dir /data --webhooks-enabled --webhooks-dir /root/webhooks "
+             "--webhooks-key-file /root/webhooks.key'; if [ ! -f $k ]; then head -c 32 /dev/urandom > $k && "
+             "brine $f --init-webhooks || exit 1; fi; exec brine $f \"$@\"")
+
+    def run_args(self):
+        args = super().run_args()
+        at = args.index(self.image)
+        options, flags = args[:at], args[at + 1:]
+        if "--entrypoint" in options:  # Podman's, whose flags name the data and engine
+            i = options.index("--entrypoint")
+            del options[i:i + 2]
+        else:  # the image's entrypoint is replaced, so say what it said
+            flags = ["--engine", "docker"] + flags
+        return options + ["--entrypoint", "sh", self.image, "-c", self.START, "brine"] + flags
+
+
+def backup(case):
+    """a stack's backup job: its ID, a failure, and Brine restarted in the middle"""
+    brine = BackupBrine(case, case.options.image)
+    brine.start()
+    script = ("echo run >> /ctl/runs; [ ! -f /ctl/fail ] || exit 3; "
+              "if [ -f /ctl/slow ]; then sleep 40; echo ended >> /ctl/slow-ended; fi; "
+              "cp /data/blob /ctl/$ID.tmp && mv /ctl/$ID.tmp /ctl/backup-$ID")
+    jobs = (f'jobs {{ ["backup"] {{ image = "{BUSYBOX}"; trigger = "manual" '
+            'environment { ["ID"] = read?("env:BRINE_BACKUP_ID") ?? "none" } '
+            f'command = List("sh", "-c", "{script}") mounts {{ {mount("data")} {mount("ctl")} }} }} }}')
+    s, _ = deployed(case, brine, jobs=jobs)
+    path = f"/api/stacks/{s.name}/backup"
+    # Half a day away, so that only "Back up now" runs it.
+    later = time.strftime("%H:%M", time.gmtime(time.time() + 12 * 3600))
+    status, body, _ = brine.post(f"/web/stacks/{s.name}/backups",
+                                 {"job": "backup", "at": later, "zone": "UTC", "max_age_hours": "36"})
+    ensure(status == 200, "saved the backup schedule", (status, page_text(body)[:600]))
+
+    def read():
+        status, body = brine.api("GET", path)
+        ensure(status == 200, "read the backup", (status, body))
+        return json.loads(body)["last"]
+
+    def back_up():
+        status, body = brine.api("POST", path)
+        ensure(status == 202, "Back up now", (status, body))
+        return json.loads(body)
+
+    def ended(request):
+        def done():
+            last = read()
+            return last["request_id"] == request and last["status"] not in ("accepted", "running") and last
+        return wait_for(done, 180, "the backup to end")
+
+    def runs():
+        return len(s.in_volume("ctl", "cat /d/runs 2>/dev/null || true").splitlines())
+
+    def files():
+        return s.in_volume("ctl", "cd /d && ls -d backup-* 2>/dev/null || true").split()
+
+    asked = back_up()
+    last = ended(asked["request_id"])
+    ensure(last["status"] == "completed" and last["outcome"] == "success", "the backup succeeds", last)
+    ensure(last["backup_id"] == asked["backup_id"], "the recorded ID stays", last)
+    name = "backup-" + asked["backup_id"]
+    ensure(files() == [name], "the job wrote a file named after the ID", files())
+    ensure(s.in_volume("ctl", f"sha256sum < /d/{name}") == s.in_volume("data", "sha256sum < /d/blob"),
+           "the file holds the data")
+
+    s.mode("fail", "1")
+    last = ended(back_up()["request_id"])
+    ensure(last["status"] == "completed" and last["outcome"] == "failure", "a failing job is failed", last)
+    ensure(files() == [name], "a failed run leaves no backup", files())
+    s.mode("fail")
+
+    s.mode("slow", "1")
+    started = runs()
+    asked = back_up()
+    wait_for(lambda: runs() > started, 120, "the job to start")
+    brine.kill()
+    brine.resume()
+    last = ended(asked["request_id"])
+    ensure(last["status"] == "unknown" and last["outcome"] == "unknown", "a backup cut off is unknown", last)
+    status, body = brine.api("POST", path)
+    ensure(status == 409, "no other run while its outcome is unknown", (status, body))
+    wait_for(lambda: s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null || true"), 90, "the orphaned job to end")
+    ensure(runs() == started + 1 and read()["request_id"] == asked["request_id"],
+           "nothing was sent again", (runs(), read()))
+
+
 # Name, function. The order is the order they start in: the slowest first.
 CASES = {
     "git": git,
@@ -492,10 +718,12 @@ CASES = {
     "failed-restore": failed_restore,
     "killed-restore": killed_restore,
     "paired": paired,
+    "recipes": recipes,
     "remade": remade,
     "snapshot": snapshot,
     "goback": goback,
     "job": job,
+    "backup": backup,
     "recover": recover,
     "rollback": rollback,
     "update": update,

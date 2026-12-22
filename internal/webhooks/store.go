@@ -38,6 +38,7 @@ type Service struct {
 	incomingRunning   bool
 	incomingCancel    context.CancelFunc
 	incomingDone      chan struct{}
+	backups           sync.WaitGroup // backup runs beside the request queue
 	incomingAdmission chan struct{}
 	incomingWaiters   chan struct{}
 	metadataObserve   MetadataObservationFunc
@@ -318,7 +319,11 @@ func (s *Service) prune(ctx context.Context) error {
 	if _, e = tx.ExecContext(ctx, "DELETE FROM lifecycle_records WHERE terminal_sent=1 AND updated<?", cutoff); e != nil {
 		return errStorage
 	}
-	if _, e = tx.ExecContext(ctx, "DELETE FROM incoming_requests WHERE updated<? AND status NOT IN ('accepted','running','unknown','awaiting_review')", cutoff); e != nil {
+	if _, e = tx.ExecContext(ctx, `DELETE FROM incoming_requests WHERE updated<? AND status NOT IN ('accepted','running','unknown','awaiting_review')
+		AND NOT (COALESCE(json_extract(CAST(binding AS TEXT),'$.action'),'')='backup' AND EXISTS(SELECT 1 FROM triggers t WHERE t.id=incoming_requests.trigger_id)
+		AND rowid IN (
+			(SELECT x.rowid FROM incoming_requests x WHERE x.trigger_id=incoming_requests.trigger_id ORDER BY x.created DESC,x.rowid DESC LIMIT 1),
+			(SELECT x.rowid FROM incoming_requests x WHERE x.trigger_id=incoming_requests.trigger_id AND `+succeededRun+` ORDER BY x.created DESC,x.rowid DESC LIMIT 1)))`, cutoff); e != nil {
 		return errStorage
 	}
 	if e = tx.Commit(); e != nil {

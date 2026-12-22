@@ -65,7 +65,7 @@ test('container console controls and stack Compose edit link have 24px touch tar
 });
 
 test('stack editor, new stack and snippets pages have a level-one heading', async ({ page }) => {
-  for (const [route, name] of [['/stacks/new', 'New stack'], ['/stacks/homepage/edit', 'homepage'], ['/recipes', 'Snippets']]) {
+  for (const [route, name] of [['/stacks/new', 'New stack'], ['/stacks/homepage/edit', 'homepage'], ['/recipes', 'Recipes']]) {
     await page.goto(new URL(route, base).href);
     await expect(page.getByRole('heading', { level: 1 })).toHaveText(name);
   }

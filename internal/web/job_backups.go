@@ -1,0 +1,496 @@
+package web
+
+// Stack → Backups: one manual job of a stack, run daily as its backup. The
+// schedule, queue and run are the webhook schedules' and the job action's.
+// Brine knows only whether the job succeeded, never where or how data is kept.
+// (Brine's backup of its own state is settings_backup.go.)
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// backupTargets says which target a stack's backup schedule is bound to.
+type backupTargets interface {
+	BackupTargetID(*store.Stack) string
+}
+
+// stackBackup is a stack's backup schedule and its newest recorded run.
+type stackBackup struct {
+	Stack    string
+	Schedule webhooks.Trigger
+	Last     *webhooks.IncomingRequest
+	// Moved is set when the stack's target is no longer the schedule's.
+	Moved bool
+}
+
+// backupResult is a run in the page's words. Anything but a reported success is
+// not one.
+func backupResult(r *webhooks.IncomingRequest) (tone, label, why string) {
+	switch {
+	case r.Status == "accepted":
+		return "run", "Queued", ""
+	case r.Status == "running":
+		return "run", "Running", ""
+	case r.Status == "completed" && r.Outcome == "success":
+		tone, label = "ok", "Succeeded"
+	case r.Status == "completed" && r.Outcome == "failure":
+		tone, label = "err", "Failed"
+	case r.Status == "rejected":
+		tone, label = "err", "Did not run"
+	case r.Status == "cancelled":
+		tone, label = "warn", "Skipped"
+	default:
+		tone, label = "unknown", "Unknown"
+	}
+	return tone, label, backupReason(r)
+}
+
+var backupReasons = map[string]string{
+	"schedule_busy":               "Another request for this stack was queued, running or unresolved.",
+	"schedule_missed":             "Brine was not running, or not watching, at the scheduled time. It is not run late.",
+	"schedule_worker_restarted":   "Brine restarted before it was sent. It is not run late.",
+	"schedule_window_closed":      "The queue was busy past the scheduled minute. It is not run late.",
+	"trigger_changed":             "The schedule changed before it ran.",
+	"trigger_revoked":             "The schedule changed before it ran.",
+	"trigger_target_changed":      "The stack's target changed. Save the schedule again.",
+	"admission_denied":            "The stack or its target did not admit it. Check that the stack can run a job, then save the schedule again.",
+	"host_unavailable":            "The host was not connected.",
+	"host_busy":                   "The host was busy with other uploads.",
+	"host_not_deployable":         "The host does not take deploys. Check its access on the Hosts page.",
+	"engine_mismatch":             "The stack's recipe is for another engine than the host's.",
+	"engine_changed":              "The host's engine changed since the stack was deployed.",
+	"source_unavailable":          "The stack's files could not be read.",
+	"project_does_not_evaluate":   "The stack's recipe does not evaluate.",
+	"variables_unavailable":       "The stack's variables could not be read.",
+	"secrets_unavailable":         "A secret of the stack could not be provided.",
+	"deploy_state_unreadable":     "What was last deployed could not be read.",
+	"not_deployed_by_brine":       "The stack was not deployed by Brine. Deploy it from its page first.",
+	"broker_stack":                "The stack's containers belong to the retired secret broker.",
+	"review_replaced":             "A newer request on this stack took its place.",
+	"plan_refused":                "Dill refused the plan. Run the job from the stack's page to see why.",
+	"deploy_refused":              "It was refused before anything was sent. Run the job from the stack's page to see why.",
+	"operation_journal_capacity":  "The operation journal is full.",
+	"stack_busy":                  "The stack was busy.",
+	"unresolved_request":          "An earlier request on this stack has no confirmed outcome. Inspect it in History.",
+	"job_retry_required":          "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
+	"unknown_job":                 "The stack has no job of this name.",
+	"action_unavailable":          "The host's agent does not run jobs.",
+	"take_over_needs_review":      "The stack was not deployed by Brine. Deploy it from its page first.",
+	"execution_failed":            "The job did not succeed. See History.",
+	"execution_unconfirmed":       "No final answer was received. It is not sent again.",
+	"restart_requires_inspection": "Brine restarted while it ran. It is not sent again.",
+	"operator_inspected":          "Marked as inspected. The outcome stays unknown.",
+}
+
+func backupReason(r *webhooks.IncomingRequest) string {
+	if why, ok := backupReasons[r.Reason]; ok {
+		return why
+	}
+	if r.Reason == "" {
+		return "No reason was recorded."
+	}
+	return "Reason: " + r.Reason + "."
+}
+
+// backupMetrics reads the backup schedules once for a scrape and returns what
+// adds one stack's samples. A stack with no schedule has none.
+func (h *Handler) backupMetrics() func(e exposition, st *store.Stack, labels ...string) {
+	if h.webhooks == nil {
+		return func(exposition, *store.Stack, ...string) {}
+	}
+	ctx := context.Background()
+	all, listErr := h.webhooks.Triggers(ctx)
+	schedules := map[string]webhooks.Trigger{}
+	for _, t := range all {
+		if t.Action == webhooks.ActionBackup {
+			schedules[t.StackID] = t
+		}
+	}
+	return func(e exposition, st *store.Stack, labels ...string) {
+		if listErr != nil {
+			e.flag("brine_stack_backup_readable", false, labels...)
+			return
+		}
+		t, ok := schedules[webhooks.StackID(st.Name, st.CreatedAt)]
+		if !ok {
+			return
+		}
+		last, lastErr := h.webhooks.LastBackup(ctx, t.ID)
+		success, successErr := h.webhooks.LastBackupSuccess(ctx, t.ID)
+		e.flag("brine_stack_backup_readable", lastErr == nil && successErr == nil, labels...)
+		if lastErr != nil || successErr != nil || last == nil {
+			return
+		}
+		// A success from before the stack moved says nothing of where it is now.
+		here := func(r *webhooks.IncomingRequest) bool {
+			targets, ok := h.webhookDispatcher.(backupTargets)
+			return !ok || r.Binding.TargetID == targets.BackupTargetID(st)
+		}
+		tone, label, _ := backupResult(last)
+		if tone != "ok" || here(last) {
+			result := strings.ReplaceAll(strings.ToLower(label), " ", "_")
+			e.add("brine_stack_last_backup_info", 1, append(slices.Clone(labels), "result", result)...)
+			e.add("brine_stack_last_backup_timestamp_seconds", last.CreatedAt.Unix(), labels...)
+		}
+		if success != nil && here(success) {
+			e.add("brine_stack_last_backup_success_timestamp_seconds", success.CreatedAt.Unix(), labels...)
+		}
+	}
+}
+
+// stackBackupConcern is why a stack's backup needs attention, or ok false.
+func stackBackupConcern(b stackBackup, now time.Time) (sev, kind, why string, at time.Time, ok bool) {
+	t, last := b.Schedule, b.Last
+	switch {
+	case b.Moved:
+		return attentionWarn, "Backup schedule is for another target", "The stack's target changed. Save the schedule again.", t.UpdatedAt, true
+	case !t.Enabled:
+		return attentionWarn, "Backup schedule is off", "No backup runs until the schedule is saved again.", t.UpdatedAt, true
+	}
+	if last == nil {
+		if now.Sub(t.CreatedAt) <= t.MaxAge() {
+			return
+		}
+		return attentionWarn, "No backup recorded", "Nothing has run within the limit of " + strconv.Itoa(t.MaxAgeHours) + " hours.", t.CreatedAt, true
+	}
+	tone, label, detail := backupResult(last)
+	switch tone {
+	case "err":
+		return attentionErr, "Backup " + strings.ToLower(label), detail, last.CreatedAt, true
+	case "warn":
+		return attentionWarn, "Backup skipped", detail, last.CreatedAt, true
+	case "unknown":
+		return attentionUnknown, "Backup outcome unknown", detail, last.CreatedAt, true
+	case "ok":
+		if now.Sub(last.CreatedAt) > t.MaxAge() {
+			return attentionWarn, "Backup overdue", "The last backup is older than the limit of " + strconv.Itoa(t.MaxAgeHours) + " hours.", last.CreatedAt, true
+		}
+	}
+	return
+}
+
+// readStackBackup reads a stack's backup schedule and last run; nil when it has
+// none.
+func (h *Handler) readStackBackup(ctx context.Context, stack *store.Stack) (*stackBackup, error) {
+	t, err := h.webhooks.BackupTrigger(ctx, webhooks.StackID(stack.Name, stack.CreatedAt))
+	if err != nil || t == nil {
+		return nil, err
+	}
+	last, err := h.webhooks.LastBackup(ctx, t.ID)
+	if err != nil {
+		return nil, err
+	}
+	b := &stackBackup{Stack: stack.Name, Schedule: *t, Last: last}
+	if targets, ok := h.webhookDispatcher.(backupTargets); ok {
+		b.Moved = targets.BackupTargetID(stack) != t.TargetID
+	}
+	return b, nil
+}
+
+// readStackBackups reads every stack's. One that cannot be read makes the whole
+// set unavailable rather than partial.
+func (h *Handler) readStackBackups(ctx context.Context, stacks []*store.Stack) ([]stackBackup, bool) {
+	var out []stackBackup
+	for _, st := range stacks {
+		b, err := h.readStackBackup(ctx, st)
+		if err != nil {
+			return nil, true
+		}
+		if b != nil {
+			out = append(out, *b)
+		}
+	}
+	return out, false
+}
+
+// ---------------------------------------------------------------- page
+
+type backupPanel struct {
+	Stack string
+	// Off says why backups cannot be shown or set; nothing else is then known.
+	Off      string
+	Notice   string
+	Error    string
+	Schedule *webhooks.Trigger
+	// The form's values.
+	Job, At, Zone string
+	MaxAge        int
+	Jobs          []string
+	// Last is nil when no run is recorded.
+	Last            *webhooks.IncomingRequest
+	Tone, Label     string
+	Why             string
+	ConcernKind     string
+	ConcernReason   string
+	ConcernTone     string
+	BlockedByUnsure bool
+}
+
+const backupsOff = "Scheduled backups use Brine's schedules, which need webhooks to be enabled in the server configuration."
+
+// backupAccess admits the owner, and for a change only the signed-in browser
+// session that passed the CSRF check, as schedules and jobs do.
+func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !auth.Authenticated(r) {
+		http.Error(w, "Authentication is required", http.StatusUnauthorized)
+		return nil, false
+	}
+	if !auth.IsOwner(r) || (write && !auth.CookieAuthenticated(r)) {
+		http.Error(w, "Only the owner, signed in with a browser session, can manage backups", http.StatusForbidden)
+		return nil, false
+	}
+	stack, err := h.store.Get(chi.URLParam(r, "name"))
+	if err != nil {
+		if errors.Is(err, store.ErrStackNotFound) {
+			http.Error(w, "Stack not found", http.StatusNotFound)
+		} else {
+			http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
+		}
+		return nil, false
+	}
+	return stack, true
+}
+
+func (h *Handler) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
+	p := backupPanel{Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	if h.webhooks == nil {
+		p.Off = backupsOff
+	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
+		p.Off = "The backup schedule and its records cannot be read, so nothing is known about backups."
+	} else {
+		if h.hostDeploy != nil {
+			p.Jobs = h.knownJobs(stack.Name)
+		}
+		if b != nil {
+			t := b.Schedule
+			p.Schedule, p.Job, p.At, p.Zone, p.MaxAge = &t, t.Job, t.Schedule.At, t.Schedule.Zone, t.MaxAgeHours
+			if b.Last != nil {
+				p.Last = b.Last
+				p.Tone, p.Label, p.Why = backupResult(b.Last)
+				p.BlockedByUnsure = b.Last.Status == "unknown" || b.Last.Reason == "schedule_busy"
+			}
+			if sev, kind, why, _, ok := stackBackupConcern(*b, time.Now()); ok {
+				p.ConcernTone, p.ConcernKind, p.ConcernReason = sev, kind, why
+			}
+		}
+	}
+	// A refused save keeps what was typed.
+	if code != http.StatusOK && r.PostForm.Has("job") {
+		p.Job, p.At, p.Zone = r.PostForm.Get("job"), r.PostForm.Get("at"), r.PostForm.Get("zone")
+		if hours, err := strconv.Atoi(r.PostForm.Get("max_age_hours")); err == nil {
+			p.MaxAge = hours
+		}
+	}
+	if code != http.StatusOK {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Brine-Backups", "refused")
+		w.WriteHeader(code)
+	}
+	h.renderPartial(w, r, "stack-backups", p)
+}
+
+func (h *Handler) stackBackups(w http.ResponseWriter, r *http.Request) {
+	if stack, ok := h.backupAccess(w, r, false); ok {
+		h.renderBackups(w, r, stack, http.StatusOK, "", "")
+	}
+}
+
+// backupChange admits a change and holds the session until it is done, as
+// saving a schedule does.
+func (h *Handler) backupChange(w http.ResponseWriter, r *http.Request) (*store.Stack, *http.Request, func(), bool) {
+	stack, ok := h.backupAccess(w, r, true)
+	if !ok {
+		return nil, r, nil, false
+	}
+	if h.auth == nil {
+		http.Error(w, "Browser session required", http.StatusForbidden)
+		return nil, r, nil, false
+	}
+	ctx, release, ok := h.auth.SubmissionLease(r)
+	if !ok {
+		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
+		return nil, r, nil, false
+	}
+	r = r.WithContext(ctx)
+	if h.webhooks == nil {
+		release()
+		h.renderBackups(w, r, stack, http.StatusServiceUnavailable, "", backupsOff)
+		return nil, r, nil, false
+	}
+	return stack, r, release, true
+}
+
+func (h *Handler) saveStackBackup(w http.ResponseWriter, r *http.Request) {
+	stack, r, release, ok := h.backupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	refuse := func(code int, why string) { h.renderBackups(w, r, stack, code, "", why+" Nothing was saved.") }
+	if r.ParseForm() != nil {
+		refuse(http.StatusBadRequest, "The request could not be read.")
+		return
+	}
+	hours, err := strconv.Atoi(r.PostFormValue("max_age_hours"))
+	job := strings.TrimSpace(r.PostFormValue("job"))
+	if err != nil || hours < 1 || job == "" {
+		refuse(http.StatusBadRequest, "Name a job and a limit of at least one hour.")
+		return
+	}
+	targets, ok := h.webhookDispatcher.(backupTargets)
+	if !ok {
+		refuse(http.StatusServiceUnavailable, "This stack's target cannot run a backup.")
+		return
+	}
+	stackID := webhooks.StackID(stack.Name, stack.CreatedAt)
+	old, err := h.webhooks.BackupTrigger(r.Context(), stackID)
+	if err != nil {
+		refuse(http.StatusServiceUnavailable, "The current schedule cannot be read.")
+		return
+	}
+	name := "Backup of " + stack.Name
+	t := webhooks.Trigger{Name: name[:min(len(name), 100)], StackID: stackID, TargetID: targets.BackupTargetID(stack), Action: webhooks.ActionBackup, Enabled: true, Job: job, MaxAgeHours: hours,
+		Schedule: &webhooks.DailySchedule{At: r.PostFormValue("at"), Zone: strings.TrimSpace(r.PostFormValue("zone"))}}
+	if old != nil {
+		t.ID, t.Version = old.ID, old.Version
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+	defer cancel()
+	if h.webhookDispatcher.Validate(ctx, t) != nil {
+		refuse(http.StatusForbidden, "This stack cannot run a backup job on its target now.")
+		return
+	}
+	switch _, _, err := h.webhooks.SaveTrigger(r.Context(), t); {
+	case errors.Is(err, webhooks.ErrInvalid):
+		refuse(http.StatusBadRequest, "Check the job name, the time, the IANA time zone and the limit.")
+	case errors.Is(err, webhooks.ErrConflict):
+		refuse(http.StatusConflict, "The schedule changed meanwhile.")
+	case errors.Is(err, webhooks.ErrCapacity):
+		refuse(http.StatusServiceUnavailable, "Brine has as many schedules and triggers as it allows.")
+	case err != nil:
+		refuse(http.StatusServiceUnavailable, "The schedule could not be stored.")
+	default:
+		h.renderBackups(w, r, stack, http.StatusOK, "Schedule saved.", "")
+	}
+}
+
+func (h *Handler) removeStackBackup(w http.ResponseWriter, r *http.Request) {
+	stack, r, release, ok := h.backupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	t, err := h.webhooks.BackupTrigger(r.Context(), webhooks.StackID(stack.Name, stack.CreatedAt))
+	if err == nil && t != nil {
+		err = h.webhooks.DeleteTrigger(r.Context(), t.ID, t.Version)
+	}
+	if err != nil {
+		h.renderBackups(w, r, stack, http.StatusServiceUnavailable, "", "The schedule could not be removed.")
+		return
+	}
+	h.renderBackups(w, r, stack, http.StatusOK, "Schedule removed. A backup already running is not stopped, and no data is deleted.", "")
+}
+
+// backUpNow queues one run of the stack's backup and says why when it cannot.
+func (h *Handler) backUpNow(ctx context.Context, stack *store.Stack) (webhooks.IncomingRequest, int, string) {
+	var none webhooks.IncomingRequest
+	t, err := h.webhooks.BackupTrigger(ctx, webhooks.StackID(stack.Name, stack.CreatedAt))
+	if err != nil {
+		return none, http.StatusServiceUnavailable, "The backup schedule cannot be read."
+	}
+	if t == nil {
+		return none, http.StatusConflict, "This stack has no backup schedule."
+	}
+	run, err := h.webhooks.BackUpNow(ctx, t.ID)
+	switch {
+	case errors.Is(err, webhooks.ErrBusy):
+		return none, http.StatusConflict, "A request for this stack is queued, running or unresolved."
+	case errors.Is(err, webhooks.ErrConflict):
+		return none, http.StatusConflict, "The backup schedule is off or changed."
+	case err != nil:
+		return none, http.StatusServiceUnavailable, "The run could not be queued."
+	}
+	return run, http.StatusAccepted, ""
+}
+
+func (h *Handler) runStackBackup(w http.ResponseWriter, r *http.Request) {
+	stack, r, release, ok := h.backupChange(w, r)
+	if !ok {
+		return
+	}
+	defer release()
+	if _, code, problem := h.backUpNow(r.Context(), stack); problem != "" {
+		h.renderBackups(w, r, stack, code, "", problem+" Nothing was started.")
+		return
+	}
+	h.renderBackups(w, r, stack, http.StatusOK, "Backup queued. Reload to see its result.", "")
+}
+
+// ---------------------------------------------------------------- API
+
+// backupAPI is GET and POST /api/stacks/{name}/backup: the stack's backup as
+// the page shows it, and "Back up now". The owner's session and token may use
+// it, as they may run a job.
+func (h *Handler) backupAPI(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.backupAccess(w, r, false)
+	if !ok {
+		return
+	}
+	if h.webhooks == nil {
+		hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": backupsOff})
+		return
+	}
+	if r.Method == http.MethodPost {
+		run, code, problem := h.backUpNow(r.Context(), stack)
+		if problem != "" {
+			hooksReply(w, code, map[string]string{"error": problem + " Nothing was started."})
+			return
+		}
+		hooksReply(w, code, map[string]string{"request_id": run.ID, "backup_id": run.BackupID})
+		return
+	}
+	b, err := h.readStackBackup(r.Context(), stack)
+	if err != nil {
+		hooksReply(w, http.StatusServiceUnavailable, map[string]string{"error": "The backup schedule and its records cannot be read."})
+		return
+	}
+	// No restore is ever tested, so none is proven.
+	out := map[string]any{"configured": b != nil, "restore_proven": false}
+	if b != nil {
+		t := b.Schedule
+		out["job"], out["at"], out["zone"], out["max_age_hours"], out["enabled"] = t.Job, t.Schedule.At, t.Schedule.Zone, t.MaxAgeHours, t.Enabled
+		out["last"] = nil
+		if last := b.Last; last != nil {
+			out["last"] = map[string]any{"request_id": last.ID, "backup_id": last.BackupID, "status": last.Status, "outcome": last.Outcome, "reason": last.Reason, "at": last.CreatedAt, "updated_at": last.UpdatedAt}
+		}
+		var concerns []string
+		if _, kind, _, _, concern := stackBackupConcern(*b, time.Now()); concern {
+			concerns = append(concerns, kind)
+		}
+		out["attention"] = slices.Clip(concerns)
+	}
+	hooksReply(w, http.StatusOK, out)
+}
+
+func (h *Handler) mountStackBackups(r chi.Router) {
+	r.Get("/web/stacks/{name}/backups", h.stackBackups)
+	r.Post("/web/stacks/{name}/backups", h.saveStackBackup)
+	r.Post("/web/stacks/{name}/backups/run", h.runStackBackup)
+	r.Post("/web/stacks/{name}/backups/remove", h.removeStackBackup)
+	r.Get("/api/stacks/{name}/backup", h.backupAPI)
+	r.Post("/api/stacks/{name}/backup", h.backupAPI)
+}

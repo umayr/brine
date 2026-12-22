@@ -50,7 +50,7 @@ func TestShellNavigation(t *testing.T) {
 			t.Errorf("old More menu remains: %q", gone)
 		}
 	}
-	if got := strings.Join(links(body, "Other pages"), "|"); got != "Snippets /recipes|Networks &amp; volumes /resources" {
+	if got := strings.Join(links(body, "Other pages"), "|"); got != "Recipes /recipes|Networks &amp; volumes /resources" {
 		t.Errorf("overflow links %q", got)
 	}
 	for _, want := range []string{
@@ -89,7 +89,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	if got := current("variables"); !strings.HasPrefix(got, "Settings") {
 		t.Errorf("variables page current: %q", got)
 	}
-	if got := current("recipes"); got != "Snippets,Appearance" {
+	if got := current("recipes"); got != "Recipes,Appearance" {
 		t.Errorf("recipes page current: %q", got)
 	}
 	if got := current("resources"); got != "Networks &amp; volumes,Appearance" {

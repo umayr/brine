@@ -50,7 +50,7 @@ func (h *Handler) palettePages() []palettePage {
 	pages = append(pages,
 		palettePage{"Targets", "/targets", "Go to", []string{"g", "t"}},
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
-		palettePage{"Snippets", "/recipes", "Go to", nil},
+		palettePage{"Recipes", "/recipes", "Go to", nil},
 		palettePage{"Networks & volumes", "/resources", "Go to", nil},
 		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
 		palettePage{"Appearance", "/settings", "Settings", nil},

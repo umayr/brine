@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// busyRequests counts what holds a stack on a target.
+const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
+
 // Called once per newly observed UTC minute by the single trigger worker. Do
 // not enumerate elapsed minutes. Insert the grant snapshot and local-date key
 // atomically; the existing unique constraint fences concurrent observations.
@@ -35,8 +38,13 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		return errStorage
 	}
 	for _, t := range grants {
-		if !t.Enabled || !now.Before(t.ExpiresAt) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
+		if !t.Enabled || t.expired(now) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
 			continue
+		}
+		if t.Action == ActionBackup {
+			if e := missedBackup(ctx, tx, t, now); e != nil {
+				return e
+			}
 		}
 		date, due, e := t.Schedule.slot(now)
 		if e != nil {
@@ -52,10 +60,13 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		if total >= 100000 {
 			continue
 		}
-		if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`, t.StackID, t.TargetID).Scan(&busy) != nil {
+		if tx.QueryRowContext(ctx, busyRequests, t.StackID, t.TargetID).Scan(&busy) != nil {
 			return errStorage
 		}
 		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: "daily:" + date, Status: "accepted", Reason: "schedule_due", Binding: t, CreatedAt: now, UpdatedAt: now}
+		if t.Action == ActionBackup {
+			r.BackupID = backupID(now, r.ID)
+		}
 		if queued >= 1000 || busy > 0 {
 			r.Status = "cancelled"
 			r.Reason = "schedule_busy"

@@ -8,6 +8,7 @@
 .stack-pad { padding: var(--space-4) var(--space-5); }
 .stack-rule { border-top: var(--border-width) solid var(--line-default); }
 .stack-inset { margin: 0 var(--space-5) var(--space-4); }
+.stack-backups { display: grid; gap: var(--space-3); }
 .stack-help { color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-help p, p.stack-help { margin: 0; }
 .stack-mono { font-family: var(--font-family-code); font-size: var(--font-size-sm); }

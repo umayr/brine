@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
 )
@@ -60,6 +61,7 @@ type stackNewData struct {
 	Source             string
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
+	Recipes            []recipes.Recipe
 	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
 	// Git auto-deploy runs for them.
 	LocalDeploys bool
@@ -174,10 +176,15 @@ type stackEditorData struct {
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
 	EngineAlignment    engineAlignment
+	// NeededSecrets names the secrets of a stack just made from a recipe, and
+	// ManagedSecrets says whether Brine can bind them.
+	NeededSecrets  []string
+	ManagedSecrets bool
 }
 
 type recipeListData struct {
 	pageData
+	Recipes    []recipes.Recipe
 	ByCategory map[string][]*store.Recipe
 }
 

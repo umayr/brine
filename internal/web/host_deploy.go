@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -605,6 +606,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			// The reason as reported stays beside the sentence.
 			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 		}
+		if refused.Upgrade != "" {
+			n.Text += ". " + refused.Upgrade
+		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"
@@ -659,9 +663,15 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refusedHost):
 		n.Title, n.Tone = "Host refused", "err"
 		n.Text = refusedHost.Reason + " Nothing was sent."
+	case errors.Is(err, hosts.ErrChecking):
+		n.Title, n.Tone = "This host is not ready yet", "unknown"
+		n.Text = "It has connected and is still being checked. Nothing was sent; try again."
 	case errors.Is(err, hosts.ErrNotConnected):
 		n.Title, n.Tone = "Host unavailable", "unknown"
 		n.Text = "The host is not connected right now. Nothing is known about it from here."
+	case errors.Is(err, hostdeploy.ErrNotReady):
+		n.Title, n.Tone = "This host is not ready to deploy yet", "unknown"
+		n.Text = "Its agent has not yet said that it can. It may still be starting, or its engine did not answer in time. Nothing was sent; try again."
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		n.Title = "This host cannot deploy right now"
 		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."
@@ -681,7 +691,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
-		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest):
+		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1305,6 +1315,27 @@ func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, 
 	}
 	in.Job, in.RetryJob = job, retry
 	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// backupIDVariable is what a backup job reads its run's ID from. Stack variables
+// are all prefixed BRINE_VAR_, so none can stand in for it.
+const backupIDVariable = "BRINE_BACKUP_ID"
+
+// backupActor is who a scheduled or asked-for backup's records say ran it.
+const backupActor = "stack backup"
+
+// AutomateHostBackup runs a stack's backup job, as AutomateHostJob does, with the
+// run's ID. It never retries a job whose last attempt has no known exit. before
+// runs once the plan is accepted and before anything is sent.
+func (h *Handler) AutomateHostBackup(ctx context.Context, name, job, backupID string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, backupActor, hostdeploy.ActionJob, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	vars := map[string]string{backupIDVariable: backupID}
+	maps.Copy(vars, in.Variables)
+	in.Job, in.Variables = job, vars
+	return h.hostDeploy.Automate(ctx, in, before)
 }
 
 // ownRecords are the deploy records of the stack Brine has now by this name,

@@ -36,7 +36,7 @@
         <summary class="ui-button ui-button-ghost ui-button-icon" aria-label="Other pages" title="Other pages">{{icon "ellipsis"}}</summary>
         <nav class="ui-menu-pop" aria-label="Other pages">
           {{if .AuthEnabled}}<a class="ui-menu-item" href="/activity" title="Activity (g y)" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
-          <a class="ui-menu-item" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Snippets</a>
+          <a class="ui-menu-item" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>
           <a class="ui-menu-item" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
         </nav>
       </details>
@@ -142,7 +142,7 @@
       <div class="ui-keys-row"><span>Expand / collapse</span><span>{{template "ui/kbd" "space"}}</span></div>
       <div class="ui-keys-row"><span>Collapse, then back</span><span>{{template "ui/kbd" "esc"}}</span></div>
       <h4 class="ui-keys-group">Stack</h4>
-      <div class="ui-keys-row"><span>Switch tab</span><span>{{template "ui/kbd" "1"}}{{template "ui/kbd" "–"}}{{template "ui/kbd" "5"}}</span></div>
+      <div class="ui-keys-row"><span>Switch tab</span><span>{{template "ui/kbd" "1"}}{{template "ui/kbd" "–"}}{{template "ui/kbd" "6"}}</span></div>
     </div>
     <div class="ui-dialog-actions"><button type="button" class="ui-button ui-button-ghost ui-button-sm" data-keys-close>Close</button></div>
   </div>

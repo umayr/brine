@@ -49,7 +49,7 @@ func (d *webhookDispatcher) localViaAgent() bool {
 
 // agentActions are what a trigger for this machine runs through its own agent
 // when it deploys that way. Git sync stays where it was.
-var agentActions = []string{"plan", "deploy", "start", "stop", "restart"}
+var agentActions = []string{"plan", "deploy", "start", "stop", "restart", webhooks.ActionBackup}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -136,7 +136,8 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string, manual map[string]bool) error {
-	if !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
+	// A backup is offered on the stack's page, not among a trigger's actions.
+	if action != webhooks.ActionBackup && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
 	if st.RemoteGit != nil || manual[st.Name] {
@@ -315,9 +316,13 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		return nil
 	}
 	var out hostdeploy.AutomateResult
-	if t.Action == "deploy" {
+	switch t.Action {
+	case webhooks.ActionBackup:
+		// A backup is a job run: it has no update to roll back.
+		out, err = d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
+	case "deploy":
 		out, err = d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
-	} else {
+	default:
 		out, err = d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
 	}
 	if errors.Is(err, errHostHistory) {
@@ -332,6 +337,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		return result
 	}
 	if !out.Sent && err != nil {
+		if t.Action == webhooks.ActionBackup {
+			return refuse(d.backupRefusal(err, t.Job))
+		}
 		return refuse(d.hostRefusal(err))
 	}
 	kind, outcome, effects, reason := hostOutcome(out)
@@ -347,6 +355,28 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result
+}
+
+// backupRefusal is hostRefusal with the two refusals of a job that say what to
+// do next, as the job route words them.
+func (d *webhookDispatcher) backupRefusal(err error, job string) string {
+	var refused *hostdeploy.Refused
+	switch {
+	case hostdeploy.NeedsRetry(err, job):
+		return "job_retry_required"
+	case errors.As(err, &refused) && refused.Refusal.GetDetail() == "unknown job":
+		return "unknown_job"
+	}
+	return d.hostRefusal(err)
+}
+
+// BackupTargetID is the target a stack's backup schedule is bound to: where the
+// stack deploys now.
+func (d *webhookDispatcher) BackupTargetID(st *store.Stack) string {
+	if st.Host != "" {
+		return hostTargetID(st.Host)
+	}
+	return d.localTargetID()
 }
 
 // eventSnapshots is what an operation's event says of its saves and restores.
@@ -384,6 +414,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "unresolved_request"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy"
 	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):

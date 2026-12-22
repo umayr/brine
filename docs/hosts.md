@@ -81,6 +81,10 @@ what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
 is replaced; the pairing is kept. An agent whose version is not a release, such
 as a development build, is not checked.
 
+Agents from v0.15.0 on are accepted even when older than Brine, but may not know
+newer recipe settings, such as `snapshot`. When such an agent refuses a recipe,
+the page and the API also say to upgrade it, naming both versions.
+
 ## What the agent reads
 
 - It talks to the engine through its socket: `brine agent --engine docker` (the
@@ -527,7 +531,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   whether the stack is stopped, and does not clear a failed deploy from
   Attention. On a paired host that already has containers of a stack Brine never
   deployed there, a job asks for the same take-over confirmation as a first
-  deploy: the page shows the checkbox, and the API refuses the job.
+  deploy: the page shows the checkbox, and the API refuses the job until you
+  [confirm it](#confirm-a-take-over-over-the-api).
 - **API for jobs.** `POST /api/stacks/{name}/job` with `{"job":"name"}`, and
   `"retry_job": true` to retry, needs the same role as `/up`. The response has a
   `[brine] job <name>: <state>` line per job. A retry that is needed is refused
@@ -764,6 +769,21 @@ images were not read), and `POST /api/stacks/{name}/restore-data` with
 `{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`. A restore pauses
 Git auto-deploy unless you untick that on the review or send
 `"pause_auto_deploy":false`.
+
+### Confirm a take-over over the API
+
+A stack Brine has not deployed that finds volumes of its name is refused with
+409 `take_over_needs_review: existing volumes app_data, app_logs`. To go ahead,
+send the request again with exactly those names:
+`"take_over_volumes":["app_data","app_logs"]`. `/up`, `/update/pull`,
+`/update`, `/job`, `/goback`, `/restore-data` and `/accept-data` take it. It is
+refused if the host now has other volumes or they cannot be read, and as
+`take_over_not_needed` when nothing is left to take over. Send it to
+`/update/pull` and again to `/update`.
+
+If the refusal also says the host has containers of this stack, confirming takes
+those over too. A take-over with no volumes, only containers, is confirmed on the
+page. Triggers, schedules and Git auto-deploy never confirm one.
 
 ## Removing a stack that uses the secret broker's labels
 
