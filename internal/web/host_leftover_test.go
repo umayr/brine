@@ -67,7 +67,7 @@ func automatedDeploysRefuse(t *testing.T, target string) {
 	ctx := context.Background()
 	_, up := r.handler.AutomateHostDeploy(ctx, "web", "api: k", hostdeploy.ActionUp, "", true, nil)
 	_, job := r.handler.AutomateHostJob(ctx, "web", "api: k", "migrate", false)
-	_, update := r.handler.UpdatePull(ctx, "web", "api: k", nil, false)
+	_, update := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, false)
 	for _, err := range []error{up, job, update} {
 		var takeOver *hostdeploy.TakeOverError
 		if !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data" {
@@ -106,7 +106,7 @@ func TestUpdateWithPlatformRefusesAnImageThatNeedsALogin(t *testing.T) {
 				}
 			}
 			var refused *PlatformLoginError
-			if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, false); target == "local" && !errors.As(err, &refused) {
+			if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, false, false); target == "local" && !errors.As(err, &refused) {
 				t.Fatalf("api: %v", err)
 			}
 			if len(r.host.pulled) != 0 || reviewed(t, r) != 0 || r.host.applies != 0 {

@@ -224,6 +224,44 @@ func decodeStackActionOption[T bool | string](w http.ResponseWriter, r *http.Req
 	return result, true
 }
 
+// decodeStackActionFlags is decodeStackActionOption for an action with several
+// true or false options, each at most once.
+func decodeStackActionFlags(w http.ResponseWriter, r *http.Request, options map[string]*bool) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	if err != nil || !utf8.Valid(body) {
+		return false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err == io.EOF {
+		return true
+	}
+	if err != nil || tok != json.Delim('{') {
+		return false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		key, err := dec.Token()
+		name, _ := key.(string)
+		option := options[name]
+		if err != nil || option == nil || seen[name] {
+			return false
+		}
+		seen[name] = true
+		value, err := dec.Token()
+		set, ok := value.(bool)
+		if err != nil || !ok {
+			return false
+		}
+		*option = set
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return false
+	}
+	_, err = dec.Token()
+	return err == io.EOF
+}
+
 func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	opts, ok := decodeDeleteOptions(w, r)
 	if !ok {
@@ -453,21 +491,22 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 }
 
 // up takes {"rollback": true} to put the previous containers back if the deploy
-// fails. Without it there is no rollback, as before.
+// fails, and {"remove_snapshots": true} to delete expired snapshots once it has
+// succeeded. Without them it does neither, as before.
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
-	rollback, ok := decodeStackActionOption[bool](w, r, "rollback", maxStackActionOptionsBytes)
-	if !ok {
+	var rollback, remove bool
+	if !decodeStackActionFlags(w, r, map[string]*bool{"rollback": &rollback, "remove_snapshots": &remove}) {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !rollback {
+	if !rollback && !remove {
 		h.lifecycle(w, r, "up")
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
 		h.hostAnswer(w, r, "up", func(r *http.Request) HostRun {
-			return h.hosts.RunRollback(r, stack.Name, auth.Identity(r))
+			return h.hosts.RunUp(r, stack.Name, auth.Identity(r), rollback, remove)
 		})
 	})
 }

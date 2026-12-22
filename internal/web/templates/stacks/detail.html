@@ -11,7 +11,8 @@
   <div class="stack-form-wide stack-flow">
     <label class="stack-check"><input type="checkbox" name="auto_rollback" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.AutoRollback}}checked{{end}} aria-describedby="auto-rollback-note"><span class="ui-label-text">Put the old containers back if an automatic deploy fails</span></label>
     <p id="auto-rollback-note" class="ui-action-note">{{icon "info"}}<span>For Git auto-deploy, incoming triggers and schedules. Data is not restored. If the host cannot roll back this deploy, nothing is deployed.</span></p>
-  </div>
+    <p class="ui-action-note" data-auto-removal-note>{{icon "info"}}<span>Every automatic deploy also deletes expired snapshots, for good, where the recipe has a remove command.</span></p>
+</div>
   <div class="stack-form-wide"><button type="submit" class="ui-button ui-button-sm ui-button-primary">Save rollback setting</button></div>
   <div id="auto-rollback-result" class="stack-form-wide" role="status"></div>
 </form>
@@ -125,7 +126,7 @@
       <button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"recover","recover":"current"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "check"}}<span>Recover current containers</span></button>
     </div>{{end}}
   </div>{{end}}
-  {{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"></form>{{end}}
+  {{if .HostDeploy}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"></form>{{end}}
   {{if .HostCanRunJob}}<form id="host-job-form" class="ui-panel stack-job-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="find button" hidden>
     <input type="hidden" name="action" value="job"><input type="hidden" name="retry_job" value="">
     <label class="ui-field"><span class="ui-label-text">Job name</span><input class="ui-input ui-input-sm ui-mono" name="job" list="host-job-names" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="host-job-hint"></label>
@@ -292,7 +293,7 @@
               <div class="stack-form-wide stack-flow">
                 <label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
                 <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} aria-describedby="git-auto-deploy-note" /><span class="ui-label-text">{{if .HostDeploy}}Auto-deploy new commits{{else}}Save auto-deploy preference (paused; deploy manually){{end}}</span></label>
-                <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}this machine{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
+                <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}this machine{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the recipe has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
               </div>
               <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
               <div id="git-settings-result" class="stack-form-wide" role="status"></div>

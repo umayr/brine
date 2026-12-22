@@ -461,6 +461,8 @@ type Support struct {
 	PinnedImages bool
 	// PullPlatform says a pull can ask for a platform.
 	PullPlatform bool
+	// SnapshotRemoval says an up can delete expired snapshots.
+	SnapshotRemoval bool
 }
 
 // Supports asks the host what its agent supports.
@@ -478,9 +480,10 @@ func (s *Service) Supports(ctx context.Context, host string) (Support, error) {
 
 func supportOf(d *agentapi.DescribeResponse) Support {
 	return Support{
-		PlanImages:   d.GetDeploy().GetPlanImages(),
-		PinnedImages: d.GetDeploy().GetPinnedImages(),
-		PullPlatform: slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
+		PlanImages:      d.GetDeploy().GetPlanImages(),
+		PinnedImages:    d.GetDeploy().GetPinnedImages(),
+		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
+		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
 	}
 }
 

@@ -70,6 +70,8 @@ type syntheticHost struct {
 	volumes     []*agentapi.Volume
 	// resources are what Apply's result says of each.
 	resources []*agentapi.ResourceResult
+	// removal says the host deletes expired snapshots.
+	removal bool
 }
 
 func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
@@ -86,7 +88,7 @@ func (h *syntheticHost) listed() []string {
 }
 
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed()}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed(), SnapshotRemoval: h.removal}}, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil

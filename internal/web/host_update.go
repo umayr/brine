@@ -273,11 +273,22 @@ func (p *layerProgress) Write(b []byte) (int, error) {
 // UpdatePull is the first step of an update made without the page: pull, then
 // plan, and save the plan to be applied by its request ID. A plan that needs a
 // take-over confirmation is discarded. rollback makes the plan put the previous
-// containers back if it fails; a host that cannot is refused before any pull.
-func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []engine.RegistryPullCredentials, rollback bool) (UpdateReview, error) {
+// containers back if it fails, and remove makes it delete the expired snapshots
+// it lists; a host that cannot do what is asked is refused before any pull.
+func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []engine.RegistryPullCredentials, rollback, remove bool) (UpdateReview, error) {
 	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
 	if err != nil {
 		return UpdateReview{}, err
+	}
+	if remove {
+		support, err := h.hostDeploy.Supports(ctx, in.Host)
+		if err != nil {
+			return UpdateReview{}, err
+		}
+		if !support.SnapshotRemoval {
+			return UpdateReview{}, hostdeploy.ErrRemovalUnsupported
+		}
+		in.RemoveSnapshots = true
 	}
 	if rollback {
 		actions, err := h.hostDeploy.Actions(ctx, in.Host)
@@ -322,8 +333,9 @@ type hostUpdateData struct {
 	Images          []string
 	Registries      []string // those of the images that can take credentials
 	Kept            []string
-	// Rollback is the choice made on an earlier review, carried to the plan.
-	Rollback string
+	// Rollback and Remove are the choices made on an earlier review, carried to
+	// the plan.
+	Rollback, Remove string
 }
 
 // chooseRollback applies the page's choice: "" is on where the host can.
@@ -400,6 +412,8 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 	}
 	rollback := r.PostFormValue("rollback")
 	chooseRollback(&in, rollback)
+	remove := r.PostFormValue("remove")
+	chooseRemoval(&in, remove)
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + "."})
 		return
@@ -420,7 +434,7 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.renderUpdateReview(w, r, stack, rec, pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Kept: pulls.NotPulled, Rollback: rollback}
+	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Kept: pulls.NotPulled, Rollback: rollback, Remove: remove}
 	for _, pull := range pulls.Images {
 		d.Images = append(d.Images, pullName(pull))
 	}
@@ -438,6 +452,7 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 // rollback when rollback is why.
 func (h *Handler) updateRefused(w http.ResponseWriter, r *http.Request, stack *store.Stack, rollback string, err error) {
 	n := h.updateFailure(stack, err)
+	n.Remove = r.PostFormValue("remove")
 	if rollback != "off" {
 		offerWithoutRollback(&n, hostdeploy.ActionUpdate, err)
 	}
@@ -497,6 +512,7 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	rollback := r.PostFormValue("rollback")
 	if err == nil {
 		chooseRollback(&in, rollback)
+		chooseRemoval(&in, r.PostFormValue("remove"))
 		rec, err = h.updatePlan(ctx, in, pulls, logins, progress)
 	}
 	progress(htmlMarker)

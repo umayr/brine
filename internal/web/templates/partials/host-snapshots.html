@@ -13,6 +13,7 @@
         {{if .Kept}}<span><span class="ui-meta-l">Kept</span>{{.Kept}}</span>{{end}}
         <span><span class="ui-meta-l">ID</span><span class="stack-mono" title="{{.ID}}">{{printf "%.8s" .ID}}</span></span>
       </div>
+      {{if .Removal}}<p class="stack-help" data-snapshot-removal>{{.Removal}}</p>{{end}}
       {{if .Gone}}<p class="stack-help" data-snapshot-image-gone>It cannot be restored: its image is no longer on the host. Get that exact image back onto {{$.HostName}}, by the digest you deployed or from a saved copy, then reload this page. The saved data stays where the save put it.</p>
       {{else if .Unchecked}}<p class="stack-help" data-snapshot-expired>Expired, so it may not be restorable, and Brine could not read the host's images to check. Reload to try again.</p>
       {{else if .Expired}}<p class="stack-help" data-snapshot-expired>Expired, so it may not be restorable: the host no longer keeps its image for it.</p>{{end}}

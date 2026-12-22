@@ -151,7 +151,7 @@ func TestOlderAgentIsNeverSentRollbackOrRecover(t *testing.T) {
 				}
 			}
 			ctx := context.Background()
-			if _, err := r.handler.AutomateHostRollback(ctx, "web", "api: k"); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
+			if _, err := r.handler.AutomateHostUp(ctx, "web", "api: k", true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
 				t.Fatalf("rollback: %v", err)
 			}
 			if _, err := r.handler.AutomateHostRecover(ctx, "web", "api: k", "previous"); err == nil {
@@ -324,11 +324,11 @@ func TestUpdateUnsupportedRollback(t *testing.T) {
 func TestAPIUpdateRollbackNeedsSupport(t *testing.T) {
 	r, _ := updateRig(t, "local", newImage())
 	r.host.actions = []string{"up"}
-	if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, true); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) || len(r.host.pulled) != 0 {
+	if _, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, true, false); !errors.Is(err, hostdeploy.ErrRollbackUnsupported) || len(r.host.pulled) != 0 {
 		t.Fatalf("%v, %d pulls", err, len(r.host.pulled))
 	}
 	r.host.actions = []string{"up", "recover"}
-	update, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, true)
+	update, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, true, false)
 	if err != nil || !update.Record.Rollback() {
 		t.Fatalf("%v", err)
 	}

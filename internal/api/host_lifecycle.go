@@ -27,9 +27,9 @@ type HostStacks interface {
 	Run(r *http.Request, stack, actor, action, confirm string) HostRun
 	// RunService plans and applies start, stop or restart for one service.
 	RunService(r *http.Request, stack, actor, action, service string) HostRun
-	// RunRollback is Run for up with rollback. A host that cannot roll back is
-	// refused.
-	RunRollback(r *http.Request, stack, actor string) HostRun
+	// RunUp is Run for an up with rollback, or one that deletes the expired
+	// snapshots it lists, or both. A host that cannot is refused.
+	RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) HostRun
 	// RunRecover plans and applies a recover with the caller's choice.
 	RunRecover(r *http.Request, stack, actor, choice string) HostRun
 	// RunRestore plans and applies the restore of one snapshot. confirm is the
@@ -56,8 +56,9 @@ type HostStacks interface {
 	Remove(r *http.Request, stack, actor, confirm string) HostRun
 	// UpdatePull pulls an update's images and saves its plan; UpdateApply
 	// applies the plan it saved. rollback makes that plan put the previous
-	// containers back if it fails. refused is as for HostRun.
-	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (update HostUpdate, refused string)
+	// containers back if it fails, and removeSnapshots delete the expired
+	// snapshots it lists. refused is as for HostRun.
+	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (update HostUpdate, refused string)
 	UpdateApply(r *http.Request, stack, actor, request string) HostRun
 	// Hold keeps any request for the stack from being planned or sent until the
 	// returned func is called.
@@ -84,8 +85,8 @@ type HostRun struct {
 	Note string
 	// Checks are those the host declined the request over.
 	Checks []HostCheck
-	// Snapshots is what Dill reported for each save and restore, such as
-	// "save db: saved".
+	// Snapshots is what Dill reported for each save, restore, expiry and
+	// removal, such as "save db: saved" or "remove db <snapshot ID>: removed".
 	Snapshots []string
 }
 
@@ -100,6 +101,8 @@ type HostSnapshot struct {
 	// ImageMissing says the host no longer has that image, so the snapshot
 	// cannot be restored. It is absent when the host's images were not read.
 	ImageMissing *bool `json:"image_missing,omitempty"`
+	// RemoveRequestID is the request that last tried to delete it.
+	RemoveRequestID string `json:"remove_request_id,omitempty"`
 }
 
 // HostCheck is one of Dill's preflight checks, as the host reported it.

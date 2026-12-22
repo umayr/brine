@@ -357,7 +357,7 @@ func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
 	}
 	var out []webhooks.EventSnapshot
 	for _, x := range hostdeploy.SnapshotResults(rec) {
-		out = append(out, webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State})
+		out = append(out, webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State, ID: x.ID})
 	}
 	return out
 }
