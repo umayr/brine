@@ -30,6 +30,7 @@ var errImages = errors.New("the project's image settings could not be read")
 // and platform, which Dill's plan does not report and its packages do not
 // expose. The evaluation is confined as Dill confines its own: to the project's
 // folder, with the stack's variables as its whole environment.
+// Temporary: remove it when Dill reports these settings in its plan.
 func (r *Runner) ServiceImages(ctx context.Context, pklPath string) (map[string]ServiceImage, error) {
 	if err := r.checkSource(pklPath); err != nil {
 		return nil, err
