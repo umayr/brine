@@ -145,6 +145,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Git partials (pull is mounted in the lifecycle group)
 			r.Put("/stacks/{name}/git", h.stackGitUpdateSource)
+			r.Post("/stacks/{name}/auto-rollback", h.stackAutoRollback)
 
 			// Container partials
 			r.Get("/containers", h.containerRows)

@@ -199,7 +199,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 		defer cancel()
 	}
 	// before runs once the plan is made and before anything is applied.
-	out.Deploy, err = h.AutomateHostDeploy(deployCtx, name, GitAutoDeployActor+out.Commit, hostdeploy.ActionUp, "", true, func() error {
+	out.Deploy, err = h.AutomateUnattendedDeploy(deployCtx, name, GitAutoDeployActor+out.Commit, func() error {
 		unlock()
 		// A go back may have paused auto-deploy while this was being planned.
 		if now, err := h.store.Get(name); err != nil || !h.GitAutoDeploys(now) {

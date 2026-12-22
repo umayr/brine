@@ -20,8 +20,38 @@ type KeySummary struct {
 	Subject *MemberKeySubject `json:"subject,omitempty"`
 	ID      string            `json:"id"`
 	Scopes  []string          `json:"scopes"`
-	Expires time.Time         `json:"expires"`
+	Expires time.Time         `json:"expires,omitzero"`
+	// NoExpiry is the owner's explicit choice, for a metrics key only; such a
+	// key has no Expires.
+	NoExpiry bool `json:"no_expiry,omitempty"`
 }
+
+const maxKeyDays = 90
+
+// onlyMetrics reports a grant that may have no end date: a scraper has nobody
+// to renew its key, and the key opens one read-only page.
+func onlyMetrics(subject *MemberKeySubject, scopes []string) bool {
+	return subject == nil && len(scopes) == 1 && scopes[0] == metricsScope
+}
+
+// validKeyLifetime is what may be asked for when a key is created.
+func validKeyLifetime(c CredentialChange) bool {
+	if c.NoExpiry {
+		return c.TTLDays == 0 && onlyMetrics(c.Subject, c.Scopes)
+	}
+	return c.TTLDays >= 1 && c.TTLDays <= maxKeyDays
+}
+
+// validExpiry is what a stored key may say: an end date, or none where allowed.
+func (k KeySummary) validExpiry() bool {
+	if k.NoExpiry {
+		return k.Expires.IsZero() && onlyMetrics(k.Subject, k.Scopes)
+	}
+	return !k.Expires.IsZero()
+}
+
+func (k KeySummary) expired(now time.Time) bool { return !k.NoExpiry && !now.Before(k.Expires) }
+
 type storedKey struct {
 	KeySummary
 	Hash         string `json:"hash"`
@@ -32,7 +62,14 @@ type keyring struct {
 	Keys    []storedKey `json:"keys"`
 }
 
+// metricsScope reads GET /metrics. It is only ever a key's one scope, so that
+// a scraper's key opens nothing else.
+const metricsScope = "metrics:read"
+
 func validScopes(scopes []string) bool {
+	if len(scopes) == 1 && scopes[0] == metricsScope {
+		return true
+	}
 	if len(scopes) < 1 || len(scopes) > 2 {
 		return false
 	}
@@ -64,7 +101,7 @@ func readKeyring(s *credentialState) (keyring, error) {
 	for _, k := range ring.Keys {
 		_, e1 := hex.DecodeString(k.Hash)
 		_, e2 := hex.DecodeString(k.OwnerBinding)
-		if k.ID == "" || len(k.Hash) != 64 || len(k.OwnerBinding) != 64 || e1 != nil || e2 != nil || ids[k.ID] || hashes[k.Hash] || !validKeyGrant(k.Subject, k.Scopes) || k.Expires.IsZero() {
+		if k.ID == "" || len(k.Hash) != 64 || len(k.OwnerBinding) != 64 || e1 != nil || e2 != nil || ids[k.ID] || hashes[k.Hash] || !validKeyGrant(k.Subject, k.Scopes) || !k.validExpiry() {
 			return keyring{}, ErrCredentialUnavailable
 		}
 		ids[k.ID], hashes[k.Hash] = true, true
@@ -101,7 +138,7 @@ func (a *Authenticator) manageKey(s *credentialState, c CredentialChange) (Crede
 	active := make([]storedKey, 0, len(ring.Keys))
 	removed := false
 	for _, k := range ring.Keys {
-		if k.OwnerBinding != binding || !now.Before(k.Expires) {
+		if k.OwnerBinding != binding || k.expired(now) {
 			continue
 		}
 		if c.Action == RevokeScopedKey && k.ID == c.KeyID {
@@ -136,7 +173,10 @@ func (a *Authenticator) manageKey(s *credentialState, c CredentialChange) (Crede
 		}
 		scopes := append([]string(nil), c.Scopes...)
 		sort.Strings(scopes)
-		summary := KeySummary{Subject: c.Subject, ID: id, Scopes: scopes, Expires: now.UTC().Add(time.Duration(c.TTLDays) * 24 * time.Hour)}
+		summary := KeySummary{Subject: c.Subject, ID: id, Scopes: scopes, NoExpiry: c.NoExpiry}
+		if !c.NoExpiry {
+			summary.Expires = now.UTC().Add(time.Duration(c.TTLDays) * 24 * time.Hour)
+		}
 		result.Key = &summary
 		result.Token = scopedPrefix + secret
 		active = append(active, storedKey{KeySummary: summary, Hash: scopedHash(result.Token), OwnerBinding: binding})
@@ -186,7 +226,7 @@ func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string
 	want := scopedHash(token)
 	binding := hex.EncodeToString(m.digest[:])
 	for _, k := range ring.Keys {
-		if k.Hash != want || k.OwnerBinding != binding || !a.now().Before(k.Expires) {
+		if k.Hash != want || k.OwnerBinding != binding || k.expired(a.now()) {
 			continue
 		}
 		if k.Subject != nil {
@@ -205,7 +245,7 @@ func (a *Authenticator) scopedIdentity(token string, r *http.Request) (id string
 		if r.Method == http.MethodGet && r.URL.RawPath == "" && r.URL.RawQuery == "" {
 			path := strings.TrimSuffix(r.URL.Path, "/")
 			for _, scope := range k.Scopes {
-				if (scope == "stacks:list" && path == "/api/stacks") || (scope == "recipes:list" && path == "/api/recipes") {
+				if (scope == "stacks:list" && path == "/api/stacks") || (scope == "recipes:list" && path == "/api/recipes") || (scope == metricsScope && r.URL.Path == "/metrics") {
 					return "key:" + k.ID, http.StatusOK
 				}
 			}

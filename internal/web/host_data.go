@@ -472,9 +472,9 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		switch x.GetState() {
 		case "saved":
-			row.Kept = "the keep rule in the recipe, which deletes no data"
+			row.Kept = "by the keep rule in the recipe, which deletes no data"
 		case "expired":
-			row.Kept = "expired: past the keep rule in the recipe, still stored"
+			row.Kept = "still stored, past the keep rule in the recipe"
 		}
 		data.Rows = append(data.Rows, row)
 	}

@@ -11,6 +11,8 @@ puts it, which is often the same disk.
 ## A command in a container
 
 ```pkl
+amends "package://pkg.ushd.ca/dill@0.31.0#/dill.pkl"
+
 config {
   services {
     ["app"] {

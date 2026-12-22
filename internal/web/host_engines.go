@@ -253,6 +253,16 @@ func (e *hostEngines) lastContainers(host hosts.Host) hostContainers {
 	return out
 }
 
+// containersReadAt is when the host's containers were last read, or zero.
+func (e *hostEngines) containersReadAt(id string) time.Time {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if last := e.last[flightKey(id, kindContainers)]; last != nil {
+		return last.at
+	}
+	return time.Time{}
+}
+
 // forget drops what Brine read of a host, once it is revoked.
 func (e *hostEngines) forget(id string) {
 	e.mu.Lock()

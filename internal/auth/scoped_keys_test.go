@@ -73,6 +73,30 @@ func TestScopedKeyLifecycle(t *testing.T) {
 		check("POST", "/api/stacks/demo/"+verb, 403)
 	}
 	check("GET", "/settings/general", 403)
+	check("GET", "/metrics", 403)
+	// A metrics key is that and nothing else, and no other scope joins it.
+	for _, scopes := range [][]string{{"metrics:read", "stacks:list"}, {"metrics:read", "metrics:read"}} {
+		if _, e := a.ManageCredentials(req, CredentialChange{Action: CreateScopedKey, Scopes: scopes, TTLDays: 1, CurrentPassword: creds.Password}); e == nil {
+			t.Errorf("created a key with %v", scopes)
+		}
+	}
+	m := call(CredentialChange{Action: CreateScopedKey, Scopes: []string{"metrics:read"}, TTLDays: 1})
+	scrape, _, _, e := NewWithCredentials(Config{}, dir)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, tc := range []struct {
+		method, path string
+		want         int
+	}{{"GET", "/metrics", 200}, {"GET", "/metrics?x=1", 403}, {"POST", "/metrics", 403}, {"GET", "/api/stacks", 403}, {"GET", "/api/recipes", 403}, {"GET", "/settings/general", 403}} {
+		r := httptest.NewRequest(tc.method, tc.path, nil)
+		r.Header.Set("Authorization", "Bearer "+m.Token)
+		w := httptest.NewRecorder()
+		scrape.Middleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(200) })).ServeHTTP(w, r)
+		if w.Code != tc.want {
+			t.Errorf("metrics key %s %s: %d not %d", tc.method, tc.path, w.Code, tc.want)
+		}
+	}
 	restarted.now = func() time.Time { return c.Key.Expires }
 	check("GET", "/api/stacks", 401)
 	restarted.now = time.Now

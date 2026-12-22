@@ -51,7 +51,9 @@ for (const theme of ['dark', 'light']) {
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await back.last().click();
         const review = page.locator('[data-host-review]');
-        await expect(review.locator('[data-host-go-back]')).toContainText('not data');
+        // With volumes, the data warning says it once; the other banner does not repeat it.
+        await expect(review.locator('[data-host-go-back]')).not.toContainText('not data');
+        await expect(review.locator('[data-host-go-back-data]')).toContainText('Data is not restored');
         await expect(review.locator('[data-host-go-back-data]')).toContainText('volumes or bind mounts');
         await expect(review.locator('[data-host-apply-button]')).toBeEnabled();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
