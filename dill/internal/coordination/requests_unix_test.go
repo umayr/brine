@@ -416,6 +416,16 @@ func TestRequestJournalIsTrimmed(t *testing.T) {
 			t.Fatalf("%d lost its resources", n)
 		}
 	}
+	// What has been trimmed is marked, so that it is not read again.
+	for _, n := range []int{1, 2, 3, 4} {
+		info, err := os.Stat(filepath.Join(dir, recordName(id(n))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if spent := info.ModTime().UnixNano() == 0; spent != (n <= 2) {
+			t.Fatalf("%d is marked: %v", n, spent)
+		}
+	}
 	if p, r, err := s.Admit(context.Background(), id(1), "print", "engine", "web", "up"); err != nil || p != nil || r.Outcome != OutcomeSucceeded {
 		t.Fatal("a repeated ID was not seen", err)
 	}
