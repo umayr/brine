@@ -94,13 +94,9 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new URL(first, base).href);
   await page.waitForLoadState('load');
-  await page.keyboard.press('g');
-  await page.keyboard.press('t');
-  await expect(page).toHaveURL(/\/targets$/);
   // The URL changes when the navigation commits, before the new page's script
   // listens for keys; a key typed earlier is lost. So every key that follows a
   // navigation waits for the page to load.
-  await page.waitForLoadState('load');
   await page.keyboard.press('g');
   await page.keyboard.press('h');
   await expect(page).toHaveURL(/\/hosts$/);
@@ -303,32 +299,6 @@ test.describe('add host', () => {
     await expect(dialog.locator('[data-step="form"]')).toBeVisible();
     await context.close();
   });
-
-  for (const theme of ['dark', 'light']) {
-    for (const width of [390, 1440]) {
-      test(`says the host helper is optional, at ${width} in ${theme}`, async ({ browser }, info) => {
-        const { page, context } = await open(browser, '/hosts', { theme, width });
-        await page.locator('[data-host-open]').click();
-        const dialog = page.locator('#host-dialog');
-        await dialog.getByLabel('Name').fill('media-3');
-        await dialog.locator('#host-brine-url').fill('https://brine.example.test');
-        await dialog.getByRole('button', { name: 'Create command' }).click();
-        const command = dialog.locator('[data-command]');
-        await expect(command).toContainText('BRINE_JOIN=');
-        // Off by default: the command neither mounts nor names the socket.
-        await expect(command).not.toContainText('brine-host-helper');
-        await expect(command).not.toContainText('--host-helper-socket');
-        const note = dialog.getByText('Optional, off by default');
-        await expect(note).toContainText('-v /run/brine-host-helper:/run/brine-host-helper:ro');
-        expect(await note.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
-        await noOverflow(page);
-        await command.evaluate(el => { el.textContent = 'BRINE_JOIN=masked'; });
-        await note.scrollIntoViewIfNeeded();
-        await page.screenshot({ path: info.outputPath(`host-helper-${theme}-${width}.png`) });
-        await context.close();
-      });
-    }
-  }
 
   test('shows what Brine refuses, in the dialog', async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts');

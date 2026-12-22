@@ -162,12 +162,12 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 	r.at("restore-saved")
 	refuse := func(state SnapshotState, format string, args ...any) *SnapshotError {
 		e := saveRefused(name, state, format, args...)
-		e.Restore, e.Host = true, need.spec.Host
+		e.Restore = true
 		return e
 	}
 	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
 	jobs, isJobs := r.engine.(orchestrator.JobEngine)
-	if !ok || !isJobs || need.spec.Host != "" && r.runner == nil {
+	if !ok || !isJobs {
 		return refuse(SnapshotFailed, "nothing here can run it")
 	}
 	runID, err := r.notes.Restoring(name, need.restore.SnapshotID, need.current)
@@ -206,7 +206,6 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 			orchestrator.SnapshotOperationLabel: string(SnapshotOperationRestore),
 			orchestrator.SnapshotRunLabel:       runID,
 			orchestrator.SnapshotRequestLabel:   r.request,
-			orchestrator.SnapshotHostLabel:      need.spec.Host,
 		}); err != nil {
 			return abandon("cannot create the mark: %v", err)
 		}
@@ -245,13 +244,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		r.mu.Unlock()
 		return nil
 	}
-	var failure error
-	if need.spec.Host != "" {
-		failure = r.restoreHost(ctx, need, runID, remove, abandon, refuse)
-	} else {
-		failure = r.restoreContainer(ctx, need, jobs, runID, remove, abandon, refuse)
-	}
-	if failure != nil {
+	if failure := r.restoreContainer(ctx, need, jobs, runID, remove, abandon, refuse); failure != nil {
 		return failure
 	}
 	r.at("restore-ran")
@@ -366,48 +359,6 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 		return r.lost(need, failure)
 	}
 	discard()
-	return r.lost(need, failure)
-}
-
-// restoreHost has the host run the restore. Only the runner's own success is
-// one: stopped says nothing of the data.
-func (r *snapshotRun) restoreHost(ctx context.Context, need *restoreNeed, runID string,
-	remove func() error, abandon func(string, ...any) error, refuse restoreRefusal) error {
-	if err := remove(); err != nil {
-		return abandon("cannot remove the service's container: %v", err)
-	}
-	r.at("restore-removed")
-	command := need.spec.Host
-	wait, cancel := r.within(ctx, need.spec)
-	defer cancel()
-	if wait.Err() != nil {
-		return abandon("it was cancelled before host command %q ran", command)
-	}
-	state, err := r.runner.Run(wait, HostRun{ID: runID, SnapshotID: need.restore.SnapshotID, RequestID: r.request,
-		Name: need.spec.Host, Stack: r.stack, Service: need.service, Operation: SnapshotOperationRestore})
-	switch {
-	case err == nil && state == HostSucceeded:
-		return nil
-	case err == nil && state == HostFailed:
-		return r.lost(need, refuse(SnapshotFailed, "host command %q failed", command))
-	case err == nil && state == HostStopped:
-		return r.lost(need, refuse(SnapshotUnknown, "host command %q ended without a result", command))
-	case err == nil && state == HostNotStarted:
-		return abandon("host command %q never started", command)
-	}
-	failure := refuse(SnapshotUnknown, "how host command %q ended is not known", command)
-	if errors.Is(wait.Err(), context.DeadlineExceeded) {
-		failure = refuse(SnapshotFailed, "host command %q timed out", command)
-	}
-	last, stopped := StopHostRun(ctx, r.runner, runID)
-	switch {
-	case !stopped:
-		failure.State, failure.Writing = SnapshotUnknown, true
-	case last == HostNotStarted:
-		return abandon("host command %q never started", command)
-	case last == HostFailed:
-		failure.State = SnapshotFailed
-	}
 	return r.lost(need, failure)
 }
 

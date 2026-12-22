@@ -1,6 +1,6 @@
 {
   "version": "dill.golden-manifest/1",
   "sets": [
-    {"name": "cli", "contract": "unversioned", "path": "testdata/golden/cli"},
-    {"name": "serve", "contract": "v1", "path": "testdata/golden/serve"}  ]
+    {"name": "cli", "contract": "unversioned", "path": "testdata/golden/cli"}
+  ]
 }

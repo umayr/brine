@@ -175,7 +175,7 @@ func TestNoSnapshotBlock(t *testing.T) {
 	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "app"}}}
 	found := observed{}
 	// Nor does it read anything but the records, when it starts no service.
-	run, ctx := leftoverRun(t, nil)
+	run, ctx := leftoverRun(t)
 	if err := run.h.observeSnapshots(ctx, nil, "DAEMON", &evaluated{cfg: cfg, stack: "s"}, &plan.Plan{}, &found); err != nil || found.runs != nil {
 		t.Fatal(err)
 	}

@@ -148,7 +148,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	data, secrets := t.TempDir(), filepath.Join(t.TempDir(), "secrets")
-	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock", nil)
+	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock")
 	if err != nil || open == nil {
 		t.Fatal(err)
 	}
@@ -165,7 +165,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 		}
 	}
 	// Dill's host package takes only a Unix socket.
-	if _, _, err := localDeployOpener(data, secrets, "docker", "tcp://127.0.0.1:2375", nil); err == nil {
+	if _, _, err := localDeployOpener(data, secrets, "docker", "tcp://127.0.0.1:2375"); err == nil {
 		t.Fatal("deploying through a TCP engine address")
 	}
 }
@@ -173,7 +173,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 // Without a local engine socket, the agent still reads and never deploys.
 func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 	eng := hosttest.NewEngine("OWN")
-	a, err := startLocalAgent(t.TempDir(), "", "", "docker", "tcp://127.0.0.1:2375", eng, t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "tcp://127.0.0.1:2375", eng, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestLocalValidateOptions(t *testing.T) {
 // Brine's own agent tells the hosts manager which engine it serves, so that a
 // paired host on the same one can be refused.
 func TestBrinesOwnAgentNamesItsEngine(t *testing.T) {
-	a, err := startLocalAgent(t.TempDir(), "", "", "docker", "unix:///synthetic/engine.sock", hosttest.NewEngine("OWN"), t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", hosttest.NewEngine("OWN"), t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -227,7 +227,7 @@ func TestBrinesOwnAgentNamesItsEngine(t *testing.T) {
 // The answer naming Brine's own engine is reused for a while; it is read
 // again after that.
 func TestBrinesOwnEngineIsReadAgainLater(t *testing.T) {
-	a, err := startLocalAgent(t.TempDir(), "", "", "docker", "unix:///synthetic/engine.sock", hosttest.NewEngine("OWN"), t.Logf)
+	a, err := startLocalAgent(t.TempDir(), "", "docker", "unix:///synthetic/engine.sock", hosttest.NewEngine("OWN"), t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}

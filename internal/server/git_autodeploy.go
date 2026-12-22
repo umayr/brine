@@ -39,14 +39,9 @@ type gitAutoDeployer struct {
 	stacks interface {
 		List() ([]*store.Stack, error)
 	}
-	now    func() time.Time
-	logf   func(string, ...any)
-	reason func(error) string
-	// localReview is set where this machine is set up for a person's review of
-	// every local deploy (--staging-socket): a local stack is then not deployed
-	// unattended, as a webhook's deploy is not.
-	localReview bool
-
+	now     func() time.Time
+	logf    func(string, ...any)
+	reason  func(error) string
 	mu      sync.Mutex
 	due     map[string]time.Time
 	logged  map[string]string
@@ -100,12 +95,6 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 			continue
 		}
 		on[st.Name] = true
-		if g.localReview && st.Host == "" {
-			if g.note(st.Name, "", "not deployed: interactive_review_required") {
-				g.web.NoteGitAutoDeploy(st.Name, web.GitAutoDeployStatus{State: "refused", Reason: "interactive_review_required", At: now})
-			}
-			continue
-		}
 		if g.running[st.Name] != nil || now.Before(g.due[st.Name]) || len(g.running) >= gitAutoDeployParallel {
 			continue
 		}

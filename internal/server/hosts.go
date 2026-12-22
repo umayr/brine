@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net"
 	"path/filepath"
 	"time"
 
@@ -9,17 +10,24 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// EnableHosts turns on the Hosts pages over the paired hosts, and ?host=<id> on
-// the API's container and image routes. It is startup-only, before the server
-// runs. Without it the pages answer 404, the navigation has no Hosts entry and
-// the API answers 404 for any named host.
+// EnableHosts adds the paired hosts to the Hosts page, and ?host=<id> to the
+// API's container and image routes. It is startup-only, before the server runs.
+// Without it the page lists only Brine's own machine, a host's page answers 404
+// and the API answers 404 for any named host.
 func (s *Server) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	s.web.EnableHosts(dir, pairing)
+	if ip := net.ParseIP(s.cfg.Bind); ip != nil && ip.IsLoopback() {
+		s.web.SetLoopbackOnly()
+	}
 	s.deployDirectory().paired = dir
 	s.web.EnableHostDeploys(s.hostDeploys())
 	s.mount.EnableHosts(dir)
 	s.mount.SetHostStacks(hostStacks{s})
 }
+
+// SetPairingOff is startup-only: no host can be paired, for reason, one sentence
+// that the Hosts page shows.
+func (s *Server) SetPairingOff(reason string) { s.web.SetPairingOff(reason) }
 
 // EnableLocalAgent makes local stacks plan, deploy, stop and take down through
 // Brine's own agent, reached through client, as hostdeploy.LocalHost. It is

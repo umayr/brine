@@ -763,8 +763,7 @@ message PlannedSnapshot {
   string action = 2;
   // detail says why one is skipped or not needed.
   string detail = 3;
-  // host is the name of the host command, empty for a container.
-  string host = 4;
+  reserved 4;
   bool while_running = 5;
   repeated string shared_with = 6;
   // kind is "safety" for the save of a restored service's current data.
@@ -1069,7 +1068,7 @@ message DataSnapshot {
   google.protobuf.Timestamp created = 4;
   string request_id = 5;
   string image_id = 6;
-  string host = 7;
+  reserved 7;
   // kind is update or safety.
   string kind = 8;
   // remove_request_id is the request that last tried to remove it.

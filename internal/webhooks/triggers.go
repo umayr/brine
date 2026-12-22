@@ -119,7 +119,7 @@ func validID(v string) bool {
 }
 
 func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
-	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || ((t.Action == "procedure" || t.Action == ActionBackup) && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
+	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Action == ActionBackup && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
 	if t.Action == ActionBackup {

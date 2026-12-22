@@ -187,26 +187,6 @@ func TestGitAutoDeployStopsWithItsContext(t *testing.T) {
 	<-done
 }
 
-// Where this machine reviews every local deploy, a local stack is not deployed
-// unattended, as a webhook's is not; a host stack still is.
-func TestGitAutoDeployLeavesLocalStacksToAReviewWhereOneIsSetUp(t *testing.T) {
-	f := &fakeAutoDeployWeb{passes: map[string]int{}}
-	now := time.Unix(1_700_000_000, 0)
-	var logs []string
-	host := autoStack("remote", "1m", true)
-	host.Host = "h1"
-	g := newTestDeployer(f, listedStacks{autoStack("local", "1m", true), host}, &now, &logs)
-	g.localReview = true
-	for range 2 {
-		g.poll(context.Background())
-		g.workers.Wait()
-		now = now.Add(time.Minute)
-	}
-	if f.count("local") != 0 || f.count("remote") != 2 || len(logs) != 1 || logs[0] != `git auto-deploy: stack "local" at unknown revision not deployed: interactive_review_required` {
-		t.Fatalf("passes %v, logs %q", f.passes, logs)
-	}
-}
-
 // What a pass came to, for the stack's pages: a refusal in a fixed word, a sent
 // deploy from its record, and nothing when auto-deploy is off.
 func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {

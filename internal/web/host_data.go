@@ -26,16 +26,14 @@ import (
 // hostStep is one save or restore of a plan.
 type hostStep struct {
 	Service, Action, Detail string
-	// Command is the host command's name, empty for a container.
-	Command       string
-	WhileRunning  bool
-	Shared, Stops string
-	Safety        bool
-	SnapshotID    string
-	Created       time.Time
-	ImageID       string
-	CanSkip       bool
-	Skipped       bool
+	WhileRunning            bool
+	Shared, Stops           string
+	Safety                  bool
+	SnapshotID              string
+	Created                 time.Time
+	ImageID                 string
+	CanSkip                 bool
+	Skipped                 bool
 }
 
 // restoreOffer is a snapshot that matches the image a go back returns to.
@@ -182,7 +180,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		}
 	}
 	for _, s := range plan.GetSnapshots() {
-		step := hostStep{Service: s.GetService(), Action: s.GetAction(), Detail: s.GetDetail(), Command: s.GetHost(),
+		step := hostStep{Service: s.GetService(), Action: s.GetAction(), Detail: s.GetDetail(),
 			WhileRunning: s.GetWhileRunning(), Shared: strings.Join(s.GetSharedWith(), ", "), Stops: strings.Join(s.GetStops(), ", "),
 			Safety: s.GetKind() == "safety", SnapshotID: s.GetSnapshotId(), ImageID: s.GetImageId(),
 			Skipped: slices.Contains(rec.Skips(), s.GetService())}
@@ -582,7 +580,7 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 			if f.State == "unknown" {
 				note += ", so " + f.Service + " stays stopped"
 			}
-			note += ". Check on the host that the command is no longer running (a dill-snapshot- container, or the host command)"
+			note += ". Check on the host that its dill-snapshot- container is no longer running"
 			if unknown {
 				note += ", then confirm below"
 			}
@@ -649,7 +647,7 @@ func RemovalNotes(rec *hostdeploy.Record) []string {
 
 // HeldByRemovalNote is what to do about a decline that hostdeploy.HeldByRemoval
 // names. The host's own words are shown with it and say which command is left.
-const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that the command has ended (a dill-snapshot- container or a host command), then try again; the host asks again each time. If the host names a marker volume, remove it only once the command has ended. Updating the service without saving it is not held back."
+const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that its dill-snapshot- container has ended, then try again; the host asks again each time. Updating the service without saving it is not held back."
 
 // RestoredNote says what a restore that worked leaves behind, whether or not
 // its service came up: whose the data is now, and which image the next deploy

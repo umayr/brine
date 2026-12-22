@@ -18,7 +18,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 			status = "completed"
 		}
 		if i == 204 {
-			status = "awaiting_review"
+			status = "running"
 		}
 		r := IncomingRequest{ID: fmt.Sprintf("req_%032d", i), TriggerID: tr.ID, IdempotencyKey: fmt.Sprint(i), Binding: tr, Status: status, CreatedAt: old, UpdatedAt: old}
 		if i >= 205 {
@@ -50,7 +50,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 		t.Fatal(e)
 	}
 	last, end, e := s.UnresolvedRequests(ctx, next)
-	if e != nil || len(last) != 5 || end != "" || last[4].Status != "awaiting_review" {
+	if e != nil || len(last) != 5 || end != "" || last[4].Status != "running" {
 		t.Fatal("last page", last, end, e)
 	}
 	for _, r := range last {

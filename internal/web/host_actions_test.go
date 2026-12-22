@@ -61,6 +61,17 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 	}
 }
 
+// A down's review says what it removes and what it keeps.
+func TestHostDownSaysWhatItKeeps(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	r.host.actions = allActions
+	review := r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}}).Body.String()
+	if !strings.Contains(review, "Removes the containers of web. Keeps its images, volumes, networks and files.") {
+		t.Fatalf("review: %s", review)
+	}
+}
+
 // A teardown is sent only with the stack's exact name typed in the review, and
 // the server checks it, whatever the page does.
 func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
@@ -69,7 +80,7 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	r.host.actions = allActions
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Review · Teardown") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "retains existing networks and named volumes") {
+	if w.Code != 200 || !strings.Contains(review, "Review · Teardown") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers and images of web") || !strings.Contains(review, "Keeps volumes, networks, files") || !strings.Contains(review, "Down jobs do not run.") {
 		t.Fatalf("review: %d %s", w.Code, review)
 	}
 	if got := r.host.planReqs[0].GetRequest().GetAction(); got != agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN {

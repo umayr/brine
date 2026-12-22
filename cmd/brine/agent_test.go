@@ -24,13 +24,14 @@ func TestPairingCommandNamesAnImageThatExists(t *testing.T) {
 		version = test.version
 		cfg := config.Default()
 		cfg.DataDir, cfg.AgentImage = t.TempDir(), test.image
-		paired, err := openHosts(cfg)
 		if test.want == "" {
-			if err == nil || !strings.Contains(err.Error(), "--agent-image") {
-				t.Errorf("%+v: %v", test, err)
+			// No image: Brine starts, and main turns pairing off.
+			if got := agentImage(cfg); got != "" {
+				t.Errorf("%+v: %q", test, got)
 			}
 			continue
 		}
+		paired, err := openHosts(cfg)
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -12,10 +12,8 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
-	"github.com/umayr/brine/internal/projectreview"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -32,10 +30,6 @@ type Handler struct {
 	devFS             fs.FS
 	engine            string
 	deployTimeout     time.Duration
-	stagingConfig     *config.Config
-	stagingStore      *projectreview.Store
-	stagingAdmission  chan struct{}
-	stagingLifecycle  *stagingLifecycle
 	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
@@ -60,6 +54,10 @@ type Handler struct {
 	localCache localHostCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.
 	localStackData string
+	// pairingOff, when set, says why no host can be paired. loopbackOnly says
+	// Brine listens on this computer only.
+	pairingOff   string
+	loopbackOnly bool
 	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
 	// noted it; gitAutoMu guards it.
 	gitAutoMu sync.Mutex

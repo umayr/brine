@@ -284,7 +284,6 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Rollback:        r.Rollback,
 		Snapshots:       recorder,
 		SkipSnapshots:   r.SkipSnapshots,
-		SnapshotRunner:  h.snapshots,
 		RequestID:       a.req.RequestID,
 		Restore:         restores(r),
 		Restores:        restoreNotes,
@@ -391,7 +390,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if step.Action != SnapshotSave && step.Action != SnapshotRestore {
 			continue
 		}
-		if err := core.SettleRemoval(ctx, a.engine, a.h.snapshots, &snapshotRecords{a: a}, a.stack, step.Service); err != nil {
+		if err := core.SettleRemoval(ctx, a.engine, &snapshotRecords{a: a}, a.stack, step.Service); err != nil {
 			return &Error{Reason: ReasonSnapshotFailed, Detail: a.text(fmt.Errorf("service %q: an earlier removal of its stored snapshots is not settled: %w", step.Service, err))}
 		}
 	}

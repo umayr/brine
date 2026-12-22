@@ -76,14 +76,10 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in this machine's containers. Needs HTTPS (--secure-cookies) or a loopback address")
-	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
-	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
-	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
-	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
@@ -93,8 +89,6 @@ func run() error {
 	initSourceHistory := flag.Bool("init-source-history", false, "initialize an empty, externally provisioned source archive and exit; never generate keys")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
 	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "turn on webhooks; their state and key are kept in <data-dir>/webhooks")
-	flag.StringVar(&cfg.ProcedureSocket, "procedure-socket", "", "private local socket for one scheduled Procedure grant")
-	flag.StringVar(&cfg.ProcedureRevision, "procedure-revision", "", "operator-approved SHA-256 for the scheduled Procedure")
 	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
 	flag.DurationVar(&cfg.WebhooksRetention, "webhooks-retention", 0, "webhook event/delivery retention (0: 168h; range 24h–2160h)")
 	flag.Func("webhooks-allow-private-cidr", "explicit private receiver subnet; repeatable; metadata, loopback and link-local remain forbidden", func(value string) error {
@@ -167,15 +161,6 @@ func run() error {
 		}
 		defer instance.Close()
 		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
-	}
-	var emptyOption bool
-	flag.Visit(func(f *flag.Flag) {
-		if (strings.HasPrefix(f.Name, "staging-")) && f.Value.String() == "" {
-			emptyOption = true
-		}
-	})
-	if emptyOption {
-		return fmt.Errorf("staging options must not be explicitly empty")
 	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
@@ -254,7 +239,7 @@ func run() error {
 	// then respect. It is closed before the engine it reads. If it cannot start,
 	// Brine still does, and nothing on this machine can be run: there is no
 	// other way to deploy.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.HostHelperSocket, cfg.Engine, effectiveHost, docker, log.Printf)
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start, so stacks on this machine cannot deploy: %v", err)
 	} else {
@@ -275,7 +260,9 @@ func run() error {
 		srv.EnableLocalAgent(own.Client())
 		srv.SetShutdownDrain(own.Drain)
 	}
-	if cfg.AgentsEnabled {
+	// Paired hosts. An agent has no account and Brine's own sign-in is what
+	// guards adding one, so there are none without it.
+	if !cfg.NoAuth {
 		paired, err := openHosts(cfg)
 		if err != nil {
 			return err
@@ -289,23 +276,28 @@ func run() error {
 		}
 		srv.AcceptAgents(paired)
 		srv.EnableHosts(paired, paired)
+		if agentImage(cfg) == "" {
+			srv.SetPairingOff("This build of Brine has no published image for hosts: restart it with --agent-image set to one they can pull.")
+		}
 	}
 	return srv.Run(ctx)
 }
 
 var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
+// agentImage is the image that other hosts run, or "" when none is set and this
+// build is not a release, so has no published one.
+func agentImage(cfg *config.Config) string {
+	if cfg.AgentImage != "" || !releaseVersion.MatchString(version) {
+		return cfg.AgentImage
+	}
+	return "ghcr.io/umayr/brine:" + version
+}
+
 // openHosts opens the paired hosts. They are kept below the data directory, so
 // that Brine's backups include them and the key that agents know Brine by.
 func openHosts(cfg *config.Config) (*hosts.Manager, error) {
-	image := cfg.AgentImage
-	if image == "" {
-		if !releaseVersion.MatchString(version) {
-			return nil, fmt.Errorf("Brine %s is not a release, so it has no published image for other hosts; set --agent-image", version)
-		}
-		image = "ghcr.io/umayr/brine:" + version
-	}
-	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), image, log.Printf)
+	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), agentImage(cfg), log.Printf)
 	if err != nil {
 		return nil, fmt.Errorf("open paired hosts: %w", err)
 	}

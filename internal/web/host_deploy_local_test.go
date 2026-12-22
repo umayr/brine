@@ -42,7 +42,7 @@ func localService(dir hostdeploy.Directory, st *hostdeploy.Store, secrets *secre
 func newLocalDeployRig(t *testing.T) (*deployRig, *localDir) {
 	t.Helper()
 	r := newDeployRig(t)
-	r.handler.hosts = nil // no paired hosts: --agents-enabled is off
+	r.handler.hosts = nil // no paired hosts, as without sign-in
 	dir := &localDir{host: r.host}
 	r.svc = localService(dir, hostdeploy.NewStore(t.TempDir()), nil)
 	r.handler.EnableHostDeploys(r.svc)

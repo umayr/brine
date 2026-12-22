@@ -44,20 +44,37 @@
   document.addEventListener('htmx:responseError', event => {
     if (isPlan(event.detail.elt)) planFailed(event.detail.xhr.status, event.detail.xhr.responseText);
   });
-  // Run job opens a form for the name; its plan is a plan like any other.
+  // Run job opens a form that lists the recipe's jobs, read each time it opens;
+  // its plan is a plan like any other.
   const jobButton = document.getElementById('host-job-button');
   const jobForm = document.getElementById('host-job-form');
+  const jobChoice = document.getElementById('host-job-choice');
   jobButton?.addEventListener('click', () => {
     jobForm.hidden = !jobForm.hidden;
     jobButton.setAttribute('aria-expanded', String(!jobForm.hidden));
-    if (!jobForm.hidden) jobForm.elements.job.focus();
+    if (!jobForm.hidden) window.htmx.trigger(jobChoice, 'brine:jobs');
   });
+  jobChoice?.addEventListener('htmx:afterSwap', () => jobForm.elements.job?.focus());
+  // A list that could not be read at all says so, and offers nothing to run.
+  for (const failed of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
+    jobChoice?.addEventListener(failed, () => {
+      const note = document.createElement('p');
+      note.className = 'ui-notice ui-notice-warning';
+      note.setAttribute('role', 'alert');
+      note.textContent = 'The jobs are unknown: Brine did not answer. Close this form and open it again.';
+      jobChoice.replaceChildren(note);
+    });
+  }
   // A retry is offered only after the host refused for that reason, and is one
   // request: the next plan from the form is not a retry.
   result.addEventListener('click', event => {
     const retry = event.target.closest('[data-retry-job]');
     if (!retry || !jobForm) return;
-    jobForm.elements.job.value = retry.dataset.retryJob;
+    // The list may not have been read on this page; the host checks the name.
+    let job = jobForm.elements.job;
+    if (!job) jobChoice.replaceChildren(job = Object.assign(document.createElement('select'), { name: 'job', className: 'ui-select ui-input-sm ui-mono' }));
+    if (![...job.options].some(o => o.value === retry.dataset.retryJob)) job.add(new Option(retry.dataset.retryJob));
+    job.value = retry.dataset.retryJob;
     jobForm.elements.retry_job.value = 'on';
     jobForm.requestSubmit();
     jobForm.elements.retry_job.value = '';

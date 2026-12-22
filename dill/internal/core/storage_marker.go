@@ -54,10 +54,8 @@ func checkStorage(ctx context.Context, engine orchestrator.Engine, stack string,
 		return err
 	}
 	for _, name := range snapshots {
-		if s := selected[name].Snapshot; s.Host == "" {
-			if err := check(orchestrator.StorageOfSnapshot, name, s.Workload()); err != nil {
-				return err
-			}
+		if err := check(orchestrator.StorageOfSnapshot, name, selected[name].Snapshot.Workload()); err != nil {
+			return err
 		}
 	}
 	if len(failed.Failures) > 0 {

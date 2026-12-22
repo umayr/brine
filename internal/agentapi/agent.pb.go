@@ -4666,9 +4666,7 @@ type PlannedSnapshot struct {
 	// action is save, skipped, not_needed or restore.
 	Action string `protobuf:"bytes,2,opt,name=action,proto3" json:"action,omitempty"`
 	// detail says why one is skipped or not needed.
-	Detail string `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
-	// host is the name of the host command, empty for a container.
-	Host         string   `protobuf:"bytes,4,opt,name=host,proto3" json:"host,omitempty"`
+	Detail       string   `protobuf:"bytes,3,opt,name=detail,proto3" json:"detail,omitempty"`
 	WhileRunning bool     `protobuf:"varint,5,opt,name=while_running,json=whileRunning,proto3" json:"while_running,omitempty"`
 	SharedWith   []string `protobuf:"bytes,6,rep,name=shared_with,json=sharedWith,proto3" json:"shared_with,omitempty"`
 	// kind is "safety" for the save of a restored service's current data.
@@ -4730,13 +4728,6 @@ func (x *PlannedSnapshot) GetAction() string {
 func (x *PlannedSnapshot) GetDetail() string {
 	if x != nil {
 		return x.Detail
-	}
-	return ""
-}
-
-func (x *PlannedSnapshot) GetHost() string {
-	if x != nil {
-		return x.Host
 	}
 	return ""
 }
@@ -6997,7 +6988,6 @@ type DataSnapshot struct {
 	Created   *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=created,proto3" json:"created,omitempty"`
 	RequestId string                 `protobuf:"bytes,5,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
 	ImageId   string                 `protobuf:"bytes,6,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
-	Host      string                 `protobuf:"bytes,7,opt,name=host,proto3" json:"host,omitempty"`
 	// kind is update or safety.
 	Kind string `protobuf:"bytes,8,opt,name=kind,proto3" json:"kind,omitempty"`
 	// remove_request_id is the request that last tried to remove it.
@@ -7074,13 +7064,6 @@ func (x *DataSnapshot) GetRequestId() string {
 func (x *DataSnapshot) GetImageId() string {
 	if x != nil {
 		return x.ImageId
-	}
-	return ""
-}
-
-func (x *DataSnapshot) GetHost() string {
-	if x != nil {
-		return x.Host
 	}
 	return ""
 }
@@ -7812,12 +7795,11 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x04kind\x18\x02 \x01(\tR\x04kind\x124\n" +
 	"\acreated\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x12\x19\n" +
 	"\bimage_id\x18\x04 \x01(\tR\aimageId\x12\x14\n" +
-	"\x05retry\x18\x05 \x01(\bR\x05retry\"\xd1\x02\n" +
+	"\x05retry\x18\x05 \x01(\bR\x05retry\"\xc3\x02\n" +
 	"\x0fPlannedSnapshot\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x16\n" +
 	"\x06action\x18\x02 \x01(\tR\x06action\x12\x16\n" +
-	"\x06detail\x18\x03 \x01(\tR\x06detail\x12\x12\n" +
-	"\x04host\x18\x04 \x01(\tR\x04host\x12#\n" +
+	"\x06detail\x18\x03 \x01(\tR\x06detail\x12#\n" +
 	"\rwhile_running\x18\x05 \x01(\bR\fwhileRunning\x12\x1f\n" +
 	"\vshared_with\x18\x06 \x03(\tR\n" +
 	"sharedWith\x12\x12\n" +
@@ -7827,7 +7809,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\acreated\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\acreated\x12\x19\n" +
 	"\bimage_id\x18\n" +
 	" \x01(\tR\aimageId\x12\x14\n" +
-	"\x05stops\x18\v \x03(\tR\x05stops\"\xac\x01\n" +
+	"\x05stops\x18\v \x03(\tR\x05stopsJ\x04\b\x04\x10\x05\"\xac\x01\n" +
 	"\vUnknownData\x12\x18\n" +
 	"\aservice\x18\x01 \x01(\tR\aservice\x12\x1f\n" +
 	"\vsnapshot_id\x18\x02 \x01(\tR\n" +
@@ -7972,7 +7954,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\b\n" +
 	"\x06answer\"C\n" +
 	"\rDataSnapshots\x122\n" +
-	"\x05items\x18\x01 \x03(\v2\x1c.brine.agent.v1.DataSnapshotR\x05items\"\x92\x02\n" +
+	"\x05items\x18\x01 \x03(\v2\x1c.brine.agent.v1.DataSnapshotR\x05items\"\x84\x02\n" +
 	"\fDataSnapshot\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x14\n" +
@@ -7981,9 +7963,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x05 \x01(\tR\trequestId\x12\x19\n" +
 	"\bimage_id\x18\x06 \x01(\tR\aimageId\x12\x12\n" +
-	"\x04host\x18\a \x01(\tR\x04host\x12\x12\n" +
 	"\x04kind\x18\b \x01(\tR\x04kind\x12*\n" +
-	"\x11remove_request_id\x18\t \x01(\tR\x0fremoveRequestId\",\n" +
+	"\x11remove_request_id\x18\t \x01(\tR\x0fremoveRequestIdJ\x04\b\a\x10\b\",\n" +
 	"\x14ListSnapshotsRequest\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\"O\n" +
 	"\x15ListSnapshotsResponse\x126\n" +

@@ -328,11 +328,11 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 				r := dataRig(t, target)
 				review := r.plan(form)
 				r.host.outcome, r.host.reason = hostdeploy.OutcomeDeclined, "snapshot_failed"
-				r.host.detail = `service "web" was not ` + what + `: an earlier removal of its stored snapshots is not settled: host command "zfs" is not known to have ended`
+				r.host.detail = `service "web" was not ` + what + `: an earlier removal of its stored snapshots is not settled: container dill-snapshot-1 is still running`
 				id := requestID(t, review)
 				r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}, "confirm": {"web"}})
 				history := r.history()
-				hasAll(t, "history", history, "Declined", "Nothing was changed", todo, "then try again", "without saving it is not held back", "is not known to have ended")
+				hasAll(t, "history", history, "Declined", "Nothing was changed", todo, "then try again", "without saving it is not held back", "dill-snapshot-1 is still running")
 				hasNone(t, "history", history, "/host/acknowledge")
 			})
 		}

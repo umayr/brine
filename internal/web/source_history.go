@@ -38,7 +38,7 @@ type sourceHistoryAccess struct {
 
 func (h *Handler) EnableSourceHistory(archive *snapshothistory.SourceArchive) error {
 	ws, ok := h.store.(store.RevisionWorkspace)
-	if archive == nil || !ok || h.auth == nil || !h.auth.Enabled() || h.agent == nil || h.agent.ID() != "local" || h.variableModeDisabled() || h.stagingStore != nil {
+	if archive == nil || !ok || h.auth == nil || !h.auth.Enabled() || h.agent == nil || h.agent.ID() != "local" || h.variableModeDisabled() {
 		return store.ErrSourceUnavailable
 	}
 	run := h.agent.Dill()
@@ -110,7 +110,7 @@ type historyPage struct {
 }
 
 func (h *Handler) sourceEligible(r *http.Request, st *store.Stack) bool {
-	return h.sourceHistory != nil && st != nil && st.Git == nil && h.stagingStore == nil && !h.variableModeDisabled()
+	return h.sourceHistory != nil && st != nil && st.Git == nil && !h.variableModeDisabled()
 }
 func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")

@@ -29,17 +29,17 @@ const (
 	consoleFrameSize = agentapi.ConsoleFrameBytes
 )
 
-// consoleIdle is a variable so that a test need not wait it out.
-var consoleIdle = agentapi.ConsoleIdle
-
 // localConsole holds what every console needs: the tickets and the end of
 // every attachment. local is the switch for Brine's own machine; a paired host
 // has its own permission. secure is whether Brine is served over HTTPS.
 type localConsole struct {
 	local, secure bool
-	ctx           context.Context
-	stop          context.CancelFunc
-	launches      consoleLaunchGate
+	// idle closes a console with nothing typed or printed for this long. A
+	// test sets a shorter one before the server starts.
+	idle     time.Duration
+	ctx      context.Context
+	stop     context.CancelFunc
+	launches consoleLaunchGate
 }
 
 // EnableConsole is startup-only. It does nothing without sign-in.
@@ -49,7 +49,7 @@ func (h *Handler) EnableConsole(local, secure bool) {
 	}
 	local = local && h.agent != nil && engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine())
 	ctx, cancel := context.WithCancel(context.Background())
-	h.localConsole = &localConsole{local: local, secure: secure, ctx: ctx, stop: cancel}
+	h.localConsole = &localConsole{local: local, secure: secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
 }
 
 // CloseLocalConsole cancels hijacked attachments, which HTTP shutdown does not manage.
@@ -234,7 +234,7 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 		_ = stream.Close()
 		return
 	}
-	bridgeConsole(ctx, cancel, ws, stream, release)
+	bridgeConsole(ctx, cancel, ws, stream, release, h.localConsole.idle)
 }
 
 // consoleSize is the browser's text frame: the terminal's size in cells.
@@ -273,8 +273,8 @@ func resizeConsole(ctx context.Context, stream io.ReadWriteCloser, size consoleS
 // slot once the container's stream is closed and before the browser is told, so
 // a person who sees the console end can start the next at once. Binary frames
 // from the browser are input; a text frame is a consoleSize. A console with
-// nothing typed or printed for consoleIdle is closed.
-func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser, release func()) {
+// nothing typed or printed for idleAfter is closed.
+func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser, release func(), idleAfter time.Duration) {
 	done := make(chan struct{}, 2)
 	var active atomic.Int64 // when bytes last moved
 	active.Store(time.Now().UnixNano())
@@ -328,7 +328,7 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 		}
 	}()
 	waiting, idle := 2, false
-	timer := time.NewTimer(consoleIdle)
+	timer := time.NewTimer(idleAfter)
 	defer timer.Stop()
 wait:
 	for {
@@ -337,8 +337,8 @@ wait:
 			waiting--
 		case <-ctx.Done():
 		case <-timer.C:
-			if quiet := time.Since(time.Unix(0, active.Load())); quiet < consoleIdle {
-				timer.Reset(consoleIdle - quiet)
+			if quiet := time.Since(time.Unix(0, active.Load())); quiet < idleAfter {
+				timer.Reset(idleAfter - quiet)
 				continue
 			}
 			idle = true
@@ -352,7 +352,7 @@ wait:
 	release()
 	if idle {
 		// Before cancel, which would drop the connection with no reason.
-		_ = ws.Close(websocket.StatusPolicyViolation, "Console closed: nothing typed or printed for "+strconv.Itoa(int(consoleIdle.Minutes()))+" minutes.")
+		_ = ws.Close(websocket.StatusPolicyViolation, "Console closed: nothing typed or printed for "+strconv.Itoa(int(idleAfter.Minutes()))+" minutes.")
 		cancel()
 	}
 	_ = ws.CloseNow()

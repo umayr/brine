@@ -174,7 +174,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers and images, keeps volumes, networks and files, and does not run down jobs. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -306,62 +306,23 @@ local processes and non-browser clients can still control it.
 | `--data-dir` | | `~/.brine` | Stack files, recipes, credentials |
 | `--engine` | | `docker` | `docker` or `podman` |
 | `--engine-socket` | | auto | Engine host/socket, e.g. `unix:///var/run/docker.sock` |
-| `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
-| `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
 | `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Owner username |
 | `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Owner password |
-| `--api-token` | `BRINE_API_TOKEN` | generated | Bearer token for API clients |
-| `--no-auth` | | `false` | Disable auth (development only) |
+| `--api-token` | `BRINE_API_TOKEN` | generated | API bearer token |
+| `--no-auth` | | `false` | Disable sign-in (development only) |
 | `--secure-cookies` | | `false` | Set `Secure` on the session cookie |
-| `--session-ttl` | | `12h` | Session lifetime |
-| `--request-timeout` | | `30s` | Timeout for ordinary HTTP handlers |
-| `--deploy-timeout` | | `30m` | Timeout for deploy/teardown/git commands |
-| `--dev` | | `false` | Re-parse templates on every request |
-| `--webhooks-enabled` | | `false` | Turn on [webhooks](docs/webhooks.md); state and key are made in `<data-dir>/webhooks` |
-| `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. See [secrets](docs/secrets.md) |
-| `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
-| `--host-helper-socket` | | off | Socket of the [host helper](docs/host-helper.md), so that a service's snapshot block can run a script listed on this host |
-| `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
-| `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
-| `--metrics-history-enabled` | | `false` | Record this machine's and every connected host's CPU, memory, disk and load once a minute, for the 1 h, 24 h and 7 d charts on each host page; see [Metrics history](#metrics-history). Read at startup |
-| `--metrics-history-dir` / `--metrics-history-max-pages` | | data folder / no limit | An existing folder of its own for `metrics-history.db`, and a size limit in 4 KiB pages; recording stops at the limit, nothing is deleted |
-| `--backup-dir` / `--backup-interval` / `--backup-keep` | | off / manual / required | [Snapshots of Brine's own state](docs/control-plane-recovery.md); `POST /api/backup` or Settings → Backup takes one |
-| `--restore-drill` / `--restore-drill-dir` | | | Restore a snapshot into an empty directory, load it, report and exit |
-| `--init-source-history` | | `false` | Initialize that empty archive explicitly and exit |
-| `--version` | | | Print the version |
+| `--agent-image` | | this release's | Image that paired hosts run |
+
+`brine --help` lists every flag. Those for one feature are described with it:
+[webhooks](docs/webhooks.md) (`--webhooks-enabled`),
+[secrets](docs/secrets.md), [audit log](docs/audit-log.md),
+[source history](docs/source-history.md),
+[backup and restore drill](docs/control-plane-recovery.md),
+[metrics history](#metrics-history).
 
 ## Remote hosts
 
 Other hosts pair with Brine's agent from **Hosts**; see [hosts](docs/hosts.md).
-
-## Local snapshot staging
-
-With both staging flags configured, an authenticated browser session can prepare a
-complete immutable project snapshot review, then separately confirm a one-shot
-transfer to the local Unix socket. The receiver must advertise the provisional
-snapshot-staging capability and match the selected stack and engine. Unix socket
-access control is the trust boundary; the asserted identity does not attest the
-receiver. Remote staging is unsupported.
-
-Snapshots may contain sensitive files, including ignored files and keys; the file
-list is not a secret scanner. Only transfer occurs, never evaluation or deployment.
-Existing secret and downgrade guards remain mandatory for any later operation.
-Reviews show the captured source root and are held in memory for up to five
-minutes, bounded to eight reviews and 64 MiB, and invalidated by restart.
-In-app variable writes are serialized with final consent and transfer. The source
-root is not a filesystem sandbox: external writers and trusted ancestors remain
-outside that coordination. Variable and session lease waits are cancellable.
-Staging admission is limited to eight requests: the shared legacy stack lock
-itself cannot be interrupted, so a cancelled waiter may remain until that lock is
-released, but is checked before further work. Logout prevents a confirmation that
-has not acquired its submission lease; that lease may be acquired just before the
-physical POST, and once it wins, logout waits for the network operation and cannot
-recall an already-started upload. Shutdown cancels staging requests and closes
-the review store. It is serialized with the submission decision: shutdown winning
-first prevents a POST, including during receiver negotiation; if submission wins,
-cancellation cannot recall an already-started POST and its outcome may be unknown.
-If transfer outcome is unknown, do not retry: inspect the receiver before
-preparing another review.
 
 ## Trust boundary
 
@@ -397,7 +358,7 @@ Stack and recipe paths are validated; newly created directories are `0700` and f
 
 ### Metrics history
 
-Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream to its own agent and one to each connected paired host that offers metrics, and records a sample a minute into `metrics-history.db` (SQLite) in the data folder, or in `--metrics-history-dir`. Each host page, **This machine** included, then has 1 h, 24 h and 7 d charts beside Live. A step with nothing recorded (Brine stopped, the host disconnected, history off) reads "not recorded", never zero. Samples come about a minute apart rather than on the minute, so a 1 h step that falls between two samples less than 90 seconds apart reads as the step beside it: a gap shows only where a sample is missing. Live metrics work the same with history on or off.
+Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream to its own agent and one to each connected paired host that offers metrics, and records a sample a minute into `metrics-history.db` (SQLite) in the data folder, or in `--metrics-history-dir` (an existing folder of its own). `--metrics-history-max-pages` limits the file's size in 4 KiB pages; recording stops at the limit and nothing is deleted. Each host page, **This machine** included, then has 1 h, 24 h and 7 d charts beside Live. A step with nothing recorded (Brine stopped, the host disconnected, history off) reads "not recorded", never zero. Samples come about a minute apart rather than on the minute, so a 1 h step that falls between two samples less than 90 seconds apart reads as the step beside it: a gap shows only where a sample is missing. Live metrics work the same with history on or off.
 
 - **Size.** A week of one host is about 0.85 MB. Settings → Metrics History shows the file and its size.
 - **Clearing.** Brine never deletes history on its own, not even to make room. An owner clears it by hand: Settings → Metrics History → Clear History reviews the samples older than 7 days, 30 days, 90 days, 180 days or 1 year, for one host or all hosts (including hosts no longer paired), with their time range, count and the file's size, and deletes only the reviewed rows after confirmation. The API is `GET /api/metrics-history/clear?host=&older_than_days=` to preview and `POST /api/metrics-history/clear` with `{"host": "", "older_than_days": 90}` to clear (`host` empty means all hosts). Each clear is audited with its scope and count. The file does not shrink; SQLite reuses the freed space for new samples. If the disk fills, `--metrics-history-max-pages` is reached or a write fails, recording stops for the rest of the run, and the host pages and Settings say why. Turning history off keeps the file.

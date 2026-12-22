@@ -25,7 +25,7 @@ var validName = regexp.MustCompile(`^[A-Z][A-Z0-9_]{0,63}$`)
 // Store is shared by the UI and runner. Values are configuration, not secrets.
 // A single Brine process must own a data directory.
 type Store struct {
-	// lease serializes all writes with staging's final resolve and submission.
+	// lease serializes all writes, and its waiters can be cancelled.
 	// Lock order: lease before mu. Callers must never upgrade a read lease.
 	lease  chan struct{}
 	mu     sync.Mutex

@@ -81,10 +81,6 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 	if err != nil || d.s.gitDeployer == nil {
 		return result
 	}
-	if st.Host == "" && d.s.cfg.StagingSocket != "" {
-		result.Reason = "interactive_review_required"
-		return result
-	}
 	out, err := d.s.gitDeployer.runNow(ctx, st.Name)
 	switch {
 	case out.Deploy.Sent:

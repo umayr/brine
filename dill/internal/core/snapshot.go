@@ -21,6 +21,15 @@ import (
 // declares a snapshot, and this deployment has nowhere to record one.
 var ErrSnapshotRequired = errors.New("data has to be saved before this update")
 
+// The operations a snapshot container's labels and a restore's marker name.
+const (
+	SnapshotOperationRestore = "restore"
+	// SnapshotOperationRemove deletes a stored snapshot, and nothing else. Its
+	// command succeeds only when nothing is left of the snapshot, also when it
+	// was already gone.
+	SnapshotOperationRemove = "remove"
+)
+
 // SnapshotState is how a save ended.
 type SnapshotState string
 
@@ -37,11 +46,9 @@ type SnapshotError struct {
 	Service string
 	State   SnapshotState
 	Detail  string
-	// Writing means the snapshot's container or host command could not be
-	// confirmed stopped, so the service was left stopped.
+	// Writing means the snapshot's container could not be confirmed stopped,
+	// so the service was left stopped.
 	Writing bool
-	// Host is the name of the host command, when one ran it.
-	Host string
 	// Restore means it was a restore that failed, not a save.
 	Restore bool
 	// Removal reports that an earlier removal of the service's stored
@@ -62,11 +69,7 @@ func (e *SnapshotError) Error() string {
 		out = fmt.Sprintf("the restore of service %q %s: %s", e.Service, e.State, e.Detail)
 	}
 	if e.Writing {
-		ran := "its snapshot container"
-		if e.Host != "" {
-			ran = fmt.Sprintf("host command %q", e.Host)
-		}
-		out += "; " + ran + " may still be running, so a service stopped for it is not started"
+		out += "; its snapshot container may still be running, so a service stopped for it is not started"
 	}
 	return out
 }
@@ -112,7 +115,6 @@ type snapshotRun struct {
 	engine   orchestrator.Engine // not wrapped: these are not the deployment's changes
 	stack    string
 	request  string // the ID of the request, when it has one
-	runner   SnapshotRunner
 	recorder SnapshotRecorder
 	needs    map[string]*snapshotNeed
 
@@ -146,9 +148,6 @@ func snapshotCandidates(selected map[string]*config.Service, actions map[string]
 // pull pulls the images of the candidates' snapshots.
 func (r *snapshotRun) pull(ctx context.Context, selected map[string]*config.Service, names []string) error {
 	for _, name := range names {
-		if selected[name].Snapshot.Host != "" {
-			continue
-		}
 		j := snapshotJob(selected[name].Snapshot)
 		exists, err := r.engine.ImageExists(ctx, j.Image)
 		if err != nil {
@@ -171,9 +170,6 @@ func snapshotJob(s *config.Snapshot) *config.Job {
 // before any change.
 func (r *snapshotRun) probe(ctx context.Context, selected map[string]*config.Service, names []string) error {
 	for _, name := range names {
-		if selected[name].Snapshot.Host != "" {
-			continue
-		}
 		workload := config.SnapshotWorkload(name)
 		probeCtx := ctx
 		if files, ok := config.SecretFilesFrom(ctx); ok {
@@ -269,9 +265,6 @@ func (r *snapshotRun) saveNeed(ctx context.Context, need *snapshotNeed) error {
 	if err := r.clearEarlier(ctx, name, false); err != nil {
 		return err
 	}
-	if need.spec.Host != "" {
-		return r.saveHost(ctx, need)
-	}
 	return r.saveContainer(ctx, need)
 }
 
@@ -287,7 +280,7 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 	refuse := func(format string, args ...any) error { return saveRefused(name, SnapshotFailed, format, args...) }
 	// A removal cannot write the service's data, so one that goes on does not
 	// keep the service down.
-	if err := SettleRemoval(ctx, r.engine, r.runner, r.recorder, r.stack, name); err != nil {
+	if err := SettleRemoval(ctx, r.engine, r.recorder, r.stack, name); err != nil {
 		e := saveRefused(name, SnapshotFailed, "%v", err)
 		e.Removal, e.Restore = true, restoring
 		return e
@@ -313,29 +306,9 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 	if err != nil {
 		return refuse("%v", err)
 	}
-	if marker == nil {
-		return nil
-	}
-	runID := marker[orchestrator.SnapshotRunLabel]
-	if marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore) {
-		if restoring {
-			return nil
-		}
-		return refuse("%v", orchestrator.DataUnknownRefusal(name, runID))
-	}
-	if r.runner == nil {
-		return writing("%v", orchestrator.SnapshotMarkerRefusal(r.stack, name, marker[orchestrator.SnapshotHostLabel], runID))
-	}
-	if state, err := r.runner.Lookup(ctx, runID); err != nil || !state.ended() && state != HostNotStarted {
-		if _, stopped := StopHostRun(ctx, r.runner, runID); !stopped {
-			command := marker[orchestrator.SnapshotHostLabel]
-			e := saveRefused(name, SnapshotFailed, "earlier host command %q is not known to have stopped: run %s", command, runID)
-			e.Writing, e.Host = true, command
-			return e
-		}
-	}
-	if err := r.removeMarker(ctx, name); err != nil {
-		return refuse("%v", err)
+	// The marker is a restore's: the data is unknown until one succeeds.
+	if marker != nil && !restoring {
+		return refuse("%v", orchestrator.DataUnknownRefusal(name, marker[orchestrator.SnapshotRunLabel]))
 	}
 	return nil
 }
@@ -484,85 +457,6 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	cleanup, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer done()
 	_ = jobs.RemoveJob(cleanup, created)
-	return err
-}
-
-// saveHost has the host run the command the recipe names. The service is not
-// started again, and the marker stays, unless the runner proves the run has
-// stopped.
-func (r *snapshotRun) saveHost(ctx context.Context, need *snapshotNeed) error {
-	name := need.service
-	refuse := func(state SnapshotState, format string, args ...any) *SnapshotError {
-		e := saveRefused(name, state, format, args...)
-		e.Host = need.spec.Host
-		return e
-	}
-	command := need.spec.Host
-	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
-	if r.runner == nil || !ok {
-		return refuse(SnapshotFailed, "nothing here can run host command %q", command)
-	}
-	id, err := r.recorder.Saving(name, need.current)
-	if err != nil {
-		return refuse(SnapshotFailed, "cannot start the save: %v", err)
-	}
-	// Before the service is stopped: without a marker, the dill command could
-	// start it beside the command.
-	if err := markers.CreateSnapshotMarker(ctx, orchestrator.SnapshotContainerName(r.stack, name), map[string]string{
-		orchestrator.JobStackLabel:        r.stack,
-		orchestrator.JobNameLabel:         config.SnapshotWorkload(name),
-		orchestrator.SnapshotRunLabel:     id,
-		orchestrator.SnapshotRequestLabel: r.request,
-		orchestrator.SnapshotHostLabel:    need.spec.Host,
-	}); err != nil {
-		return r.record(name, id, refuse(SnapshotFailed, "cannot create the snapshot marker: %v", err))
-	}
-	// The marker of a run that has stopped. One that stays is settled later.
-	unmark := func() { _ = r.removeMarker(ctx, name) }
-	if err := r.stopService(ctx, need); err != nil {
-		unmark()
-		return r.record(name, id, refuse(SnapshotFailed, "cannot stop the service: %v", err))
-	}
-	wait, cancel := r.within(ctx, need.spec)
-	defer cancel()
-	state, err := HostUnknown, wait.Err()
-	if err == nil {
-		state, err = r.runner.Run(wait, HostRun{ID: id, SnapshotID: id, RequestID: r.request, Name: need.spec.Host,
-			Stack: r.stack, Service: name, Operation: SnapshotOperationSave})
-	}
-	var failure *SnapshotError
-	switch {
-	case err == nil && state == HostSucceeded:
-	case err == nil && state == HostFailed:
-		failure = refuse(SnapshotFailed, "host command %q failed", command)
-	case err == nil && state == HostStopped:
-		failure = refuse(SnapshotFailed, "host command %q ended without a result", command)
-	case err == nil && state == HostNotStarted:
-		failure = refuse(SnapshotFailed, "host command %q never started", command)
-	default:
-		timedOut := errors.Is(wait.Err(), context.DeadlineExceeded)
-		switch {
-		case timedOut:
-			failure = refuse(SnapshotFailed, "host command %q timed out", command)
-		case ctx.Err() != nil:
-			failure = refuse(SnapshotFailed, "the save was cancelled")
-		default:
-			// The runner's own error is not copied: it may hold anything.
-			failure = refuse(SnapshotUnknown, "how host command %q ended is not known", command)
-		}
-		last, stopped := StopHostRun(ctx, r.runner, id)
-		if !stopped {
-			failure.State, failure.Writing = SnapshotUnknown, true
-			r.keepStopped(name)
-			// The record stays "saving": it is looked up again later.
-			return failure
-		}
-		if last != HostSucceeded && last != HostUnknown {
-			failure.State = SnapshotFailed
-		}
-	}
-	err = r.record(name, id, failure)
-	unmark()
 	return err
 }
 

@@ -4,7 +4,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -16,7 +15,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -25,7 +23,6 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -42,7 +39,6 @@ import (
 func main() {
 	port := flag.String("port", "18082", "localhost port")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
-	syntheticStaging := flag.Bool("synthetic-staging", false, "enable disposable fake local snapshot staging fixture")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
@@ -136,10 +132,6 @@ func main() {
 	if err := st.WriteFileBytes("media", "certs/server.p12", binary); err != nil {
 		log.Fatal(err)
 	}
-	// Exercise receiver-incompatible filenames through the real preview handler.
-	if err := os.WriteFile(filepath.Join(dir, "stacks", "media", "<unsafe>.txt"), []byte("fixture"), 0600); err != nil {
-		log.Fatal(err)
-	}
 	fixtureStacks := &fixtureStore{StackStore: st, LocalEditorWorkspace: st}
 	if *syntheticActivity {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
@@ -152,7 +144,7 @@ func main() {
 	runner.Engine = "docker"
 	runner.Socket = filepath.Join(dir, "unused.sock")
 	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
-	if runner.InProcess, err = fixtureValidateOptions(dir); err != nil {
+	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
 		log.Fatal(err)
 	}
 	variables, err := configvars.New(dir, fixtureStacks)
@@ -168,7 +160,7 @@ func main() {
 		}
 	}
 	runner.Variables = variables
-	if *syntheticStaging || *syntheticWebhooks || *syntheticBackup != "" {
+	if *syntheticWebhooks || *syntheticBackup != "" {
 		*withAuth = true
 	}
 	ag := agent.NewLocalAgent(eng, runner)
@@ -178,40 +170,10 @@ func main() {
 		log.Fatal(err)
 	}
 	r := chi.NewRouter()
-	var stagingMu sync.Mutex
-	var stagingBodies []json.RawMessage
-	var stagingSocket string
-	if *syntheticStaging {
-		stagingSocket = filepath.Join(dir, "staging.sock")
-		listener, err := net.Listen("unix", stagingSocket)
-		if err != nil {
-			log.Fatal(err)
-		}
-		fake := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			switch r.URL.Path {
-			case "/v1/health":
-				io.WriteString(w, `{"api_version":"v1","capabilities":["health","status","snapshot-staging"]}`)
-			case "/v1/status":
-				io.WriteString(w, `{"stack":"homepage","engine":"docker","containers":[]}`)
-			case "/v1/snapshots":
-				b, _ := io.ReadAll(r.Body)
-				stagingMu.Lock()
-				stagingBodies = append(stagingBodies, b)
-				stagingMu.Unlock()
-				w.WriteHeader(201)
-				io.WriteString(w, `{"status":"staged","stage_id":"0123456789abcdef0123456789abcdef"}`)
-			default:
-				http.NotFound(w, r)
-			}
-		})}
-		go fake.Serve(listener)
-		defer fake.Close()
-	}
-	// Allow local login and fake snapshot staging, but never lifecycle mutations.
+	// Allow local login, but never lifecycle mutations.
 	r.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			loginOnly := *withAuth && r.Method == http.MethodPost && (r.URL.Path == "/login" || r.URL.Path == "/logout")
-			stagingOnly := *syntheticStaging && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/staging/prepare" || r.URL.Path == "/web/stacks/homepage/staging/confirm")
 			// A backup schedule changes only the fixture's own webhook store.
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
@@ -227,7 +189,7 @@ func main() {
 			// The rollback fixture's apply answers a fixed result and runs nothing.
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -235,14 +197,6 @@ func main() {
 		})
 	})
 	r.Use(authn.Middleware)
-	if *syntheticStaging {
-		r.Get("/fixture-staging-audit", func(w http.ResponseWriter, r *http.Request) {
-			stagingMu.Lock()
-			defer stagingMu.Unlock()
-			w.Header().Set("Content-Type", "application/json")
-			_ = json.NewEncoder(w).Encode(stagingBodies)
-		})
-	}
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
@@ -273,13 +227,6 @@ func main() {
 		}
 		defer closeLocal()
 		deploys = records
-	}
-	if *syntheticStaging {
-		cfg := config.Default()
-		cfg.StagingSocket = stagingSocket
-		cfg.StagingIdentity = "fixture-target"
-		webHandler.EnableLocalStaging(cfg)
-		defer webHandler.CloseStaging()
 	}
 	if *syntheticWebhooks {
 		svc, err := enableFixtureWebhooks(webHandler, fixtureStacks, dir)

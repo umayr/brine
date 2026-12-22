@@ -30,8 +30,6 @@ Stack responses are expected to be an array. Each stack must have string `entryp
 
 `listRecipes({ signal })` reads `/api/recipes` and returns `RecipeSummary[]` (slug, name, category, description and creation/update timestamps). It does not fetch recipe bodies. The token is the owner's API token, which can also change Brine, so keep it private.
 
-For a revision-pinned local check that **does not call Brine**, see [offline Procedures](../docs/offline-procedures.md). The offline runner deliberately has no API credential or network; it is not an SDK execution environment.
-
 ## Development
 
 ```sh

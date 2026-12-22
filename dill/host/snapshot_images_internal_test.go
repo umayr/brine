@@ -74,7 +74,7 @@ func saves(t *testing.T, a *applyRun, request, image string) (*snapshotRecords, 
 // Each save tags its image before the command runs. The tag goes once the
 // record says the save failed, and stays for one saved or unknown.
 func TestSnapshotImageOfASave(t *testing.T) {
-	a, _ := leftoverRun(t, nil)
+	a, _ := leftoverRun(t)
 	engine := &taggingEngine{}
 	a.engine = engine
 	engine.onRemove = func(ref string) {
@@ -111,7 +111,7 @@ func TestSnapshotImageOfASave(t *testing.T) {
 }
 
 func TestSnapshotImageCannotBeTagged(t *testing.T) {
-	a, _ := leftoverRun(t, nil)
+	a, _ := leftoverRun(t)
 	a.engine = &taggingEngine{tagErr: errors.New("disk full")}
 	next := &applyRun{h: a.h, stack: a.stack, engineID: a.engineID, engine: a.engine, out: newEmitter("f", nil),
 		byKey: map[string]*item{}, ev: a.ev, req: ApplyRequest{RequestID: strings.Repeat("f", 32)}}
@@ -131,7 +131,7 @@ func TestSnapshotImageCannotBeTagged(t *testing.T) {
 // An image that is gone does not fail the save, which says it cannot be
 // restored.
 func TestSnapshotImageGone(t *testing.T) {
-	a, _ := leftoverRun(t, nil)
+	a, _ := leftoverRun(t)
 	engine := &taggingEngine{keeperEngine: keeperEngine{gone: map[string]bool{"sha256:gone": true}}}
 	a.engine = engine
 	records, id, it := saves(t, a, "b", "sha256:gone")
@@ -148,7 +148,7 @@ func TestSnapshotImageGone(t *testing.T) {
 // What a request restores or a marked service needs keeps its own, and nothing
 // else is touched.
 func TestSnapshotImageTidy(t *testing.T) {
-	a, ctx := leftoverRun(t, nil)
+	a, ctx := leftoverRun(t)
 	engine := &taggingEngine{}
 	a.engine = engine
 	a.ev.cfg.Services["db"].Snapshot.Keep = config.SnapshotKeep{Count: 2}
