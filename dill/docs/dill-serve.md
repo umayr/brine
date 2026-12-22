@@ -1,6 +1,6 @@
 # Experimental local status service
 
-`make build-serve` builds the optional `bin/dill-serve` separately; it is not included in the default `dill` build. Place the binary on your `PATH` or invoke it directly. This does not replace standalone `dill`.
+`make dill` also builds the optional `bin/dill-serve`; it is not part of a release. Place the binary on your `PATH` or invoke it directly. This does not replace standalone `dill`.
 
 By default the service provides health and status only. Optional snapshot staging is described below; there is no deployment or secret delivery. Configure one engine endpoint and one stack at startup:
 

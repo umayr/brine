@@ -2,7 +2,7 @@
 
 Status: **implementation vision and experimental contracts**, not a list of shipped features. The checked-in `dill.pkl` remains the supported schema. Examples under `docs/design/examples/` are evaluated Pkl authoring prototypes; current Dill MUST NOT be expected to deploy their output. No `@NEXT` package exists.
 
-Companion: [Brine roadmap](https://github.com/umayr/brine/blob/main/ROADMAP.md). Open [Dill](https://github.com/umayr/dill/issues) and [Brine](https://github.com/umayr/brine/issues) issues record each implementation contract, its prerequisites and shipped status. Implement the ticket contract, not an earlier speculative chat example. If a design cannot be implemented safely, report the conflict instead of silently approximating it.
+Companion: [Brine roadmap](../ROADMAP.md). Open [issues](https://github.com/umayr/brine/issues) record each implementation contract, its prerequisites and shipped status. Implement the ticket contract, not an earlier speculative chat example. If a design cannot be implemented safely, report the conflict instead of silently approximating it.
 
 ## 1. Product and audience
 

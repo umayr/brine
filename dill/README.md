@@ -6,13 +6,19 @@ See the [roadmap](ROADMAP.md) for the Dill/Brine vision, ownership boundaries,
 phased implementation tickets, and evaluated experimental Pkl design examples.
 The roadmap describes planned work, not additional features of the current schema.
 
+Dill is developed and released together with [Brine](../README.md), its optional
+web interface, and shares its version since v0.32.0. It does not need Brine.
+Run the `make` commands below from the root of the repository; other paths are
+relative to this directory.
+
 Dill is a strictly-typed, configuration-as-code orchestrator built with Pkl and Go. It serves as a modern alternative to Docker Compose, catching validation errors before runtime and providing native support for both Podman and Docker.
 
 ## Setup
 
 For releases that provide `SHA256SUMS`, download it and the
 `dill-<os>-<arch>` binary for your system from the
-[same GitHub release](https://github.com/umayr/dill/releases). In the download
+[same GitHub release](https://github.com/umayr/brine/releases) (up to v0.31.0:
+[umayr/dill](https://github.com/umayr/dill/releases)). In the download
 directory, verify the binary before renaming or running it (replace the example
 asset name as needed):
 
@@ -27,7 +33,7 @@ Proceed only if the check succeeds. The manifest covers the Dill CLI binaries,
 not the Pkl schema or toolchain. It checks the download against the published
 digest; it is not a signature and cannot protect against a compromised release.
 
-To build from source, install Go and run `make build`. The verified Pkl
+To build from source, install Go and run `make dill`. The verified Pkl
 toolchain pin and release-asset SHA-256 digests live in
 `internal/loader/pkl-toolchain.json`. To install the pinned Pkl locally, run
 `python3 scripts/install-pkl.py /path/to/pkl` and use
@@ -299,7 +305,7 @@ options. No extensions are bundled or downloaded by Dill.
 
 #### Optional local status service
 
-`make build-serve` builds the separate experimental `dill-serve` Unix-socket
+`make dill` also builds the separate experimental `dill-serve` Unix-socket
 service. It exposes health and status and, when explicitly configured, accepts
 trusted project snapshots for staging. It cannot deploy services or deliver file
 secrets. Snapshots themselves may contain secrets. The standalone `dill` build
@@ -308,7 +314,7 @@ and [snapshot staging](docs/snapshot-staging.md).
 
 #### Optional Compose importer
 
-`make build-import` builds `bin/dill-import` separately. Put it on `PATH`, then
+`make dill` also builds `bin/dill-import`. Put it on `PATH`, then
 run `dill import compose compose.yaml > compose.pkl` (or invoke `dill-import`
 directly). Review the generated file before deployment: it may contain
 plaintext environment values. Use `--schema URI` before the input filename to
@@ -334,29 +340,11 @@ volume adoption of Compose-created volumes or host bind-mount safety. Review the
 result, select the correct engine and run `dill validate` and `dill plan`
 before applying; conversion does not guarantee equivalent runtime behavior.
 
-### Public Go core
+### Go package
 
-The Go package `github.com/umayr/dill/core` exposes status, ordinary read-only
-planning, stack-wide down, and ordinary unqualified deployment. `Status` reports
-individual inspection failures in its snapshot; `ComputePlan` and `Deploy`
-reject [secret grants](docs/secrets.md), and `Down` reports partial cleanup attempts. `Deploy`
-shares ordinary CLI orchestration, including ownership checks, pull and replan,
-orphan removal and dependency ordering. A deployment error can follow successful
-mutations; it is not a transactional receipt or rollback guarantee.
-
-Callers must supply normalized configuration, an explicit stack and dependencies,
-select and authorize endpoints, and coordinate concurrent operations. The engine
-openers require explicit Docker or Podman endpoints. Most caller-supplied engines
-remain caller-owned; `Deploy` closes the engine returned by its opener. `LoadConfig`
-inherits process environment and can use the network; it is not a sandbox or a
-per-request environment isolation mechanism. See the Go API documentation for
-the precise ownership and validation contracts.
-
-The core has no access to Brine known-secret records, downgrade guards, proof,
-authorization or coordination policy. Callers must enforce those policies and
-must not use ordinary core operations to bypass checked or qualified operations.
-File-secret delivery is not exposed. This package is not a complete lifecycle
-API, and deploy is not integrated into the experimental service.
+`github.com/umayr/brine/dill/host` is the one public Go package: it plans and
+applies on one engine, and is what Brine's agent uses. See its
+[package documentation](host/doc.go). Everything else is internal.
 
 ### Experimental protocol foundation
 
@@ -445,15 +433,17 @@ to normal OS scheduling. A broken/full output may prevent any final/diagnostic.
 |---|---|
 | A value that differs from the Pkl source | [`config.Load`](internal/config/loader.go) evaluates and decodes the project; [normalization](internal/config/normalize.go) turns ports and mounts into the values the planner and adapters use. |
 | An unexpected create, recreate, or removal | [`plan.Compute`](internal/plan/plan.go) compares desired services to read-only engine observations. [Port matching](internal/plan/ports.go) accounts for dynamically allocated ports and dual-stack listeners. A remove in the inventory diff does not itself authorize pruning. |
-| A command that planned correctly but acted differently | Start at [`runUpConfig`](cmd/dill/up.go). For ordinary `up`, [`core.Deploy`](core/deploy.go) handles service selection, pulls, replanning, and pruning; [`Graph.Run`](internal/dag/dag.go) executes the dependency-ordered actions. |
+| A command that planned correctly but acted differently | Start at [`runUpConfig`](cmd/dill/up.go). For ordinary `up`, [`core.Deploy`](internal/core/deploy.go) handles service selection, pulls, replanning, and pruning; [`Graph.Run`](internal/dag/dag.go) executes the dependency-ordered actions. |
 | A behavior specific to one engine | Follow the [engine interface](internal/orchestrator/orchestrator.go) to the [Docker](internal/orchestrator/docker.go) or [Podman](internal/orchestrator/podman.go) adapter. Compare how both create **and inspect** the same setting: the next plan reads it back. |
 
 For a checked deployment, trace the [agent apply path](internal/agentcmd/deployment_apply.go) instead. Ordinary `core.Deploy` does not supply its authorization or recovery guarantees.
 
 ## Testing
 
-Start with `make build test vet validate` with the pinned Pkl on `PATH`. This
-checks the tagged Go build, unit tests, static analysis, and schema examples.
+Start with `make dill test vet validate` with the pinned Pkl on `PATH`. This
+checks the tagged Go build, the unit tests of Dill and Brine (`go test` with the
+tags from the Makefile and `./dill/...` runs only those of Dill), static
+analysis, and schema examples.
 Use `make integration-test-offline` for CLI subprocess and fixture tests. It
 ignores engine and qualification opt-ins; a green run is not evidence
 that either adapter works against a live engine.

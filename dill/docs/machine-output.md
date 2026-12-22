@@ -12,8 +12,8 @@ operand, so put command options before service names.
 
 [`testdata/golden/manifest.json`](../testdata/golden/manifest.json) lists every
 golden set with its contract and directory, including the `dill.preflight/1` and
-`dill.operation/1` sets that stay beside their packages. Consumers vendor these
-files from a release tag; all data is synthetic.
+`dill.operation/1` sets that stay beside their packages. Brine's tests read
+them in place; all data is synthetic.
 
 Each file under `testdata/golden/` is the exact bytes a Dill encoder wrote in a
 test: CLI stdout, or an HTTP response body. A test fails when an encoder's output
@@ -40,10 +40,6 @@ Not covered:
 * The values in `agent-read` come from synthetic backends, and the broker review
   preview is the frozen preflight fixture. They fix the encoding, not what an
   engine reports.
-
-Brine's `scripts/refresh-dill-goldens.sh` needs one more directory besides
-`internal/preflight/testdata` and `internal/operation/testdata`:
-`testdata/golden`, copied with its subdirectories (`git ls-tree -r`).
 
 ## Finite legacy JSON
 

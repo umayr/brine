@@ -374,10 +374,9 @@ Dill's `host` package:
   `docker run --stop-timeout 200`, `stop_grace_period: 200s` in Compose, or
   `TimeoutStopSec=200s` (which `packaging/brine.service` sets). A deploy still
   running when Brine is killed is left as Dill records it, which is unknown.
-- Hosts show the version of Dill's `host` package built into Brine, which is
-  what deploys for an agent. It can differ from the bundled `dill` program
-  (`DILL_VERSION` in the `Dockerfile`), which is there for a `dill` run by hand
-  and still takes a stack down when it is migrated off, or removed from, the
+- Hosts show the version of Dill, which is that of the agent's Brine from
+  v0.32.0 on. The image also has the `dill` program of that version, which is
+  there for a `dill` run by hand and still takes a stack down when it is migrated off, or removed from, the
   retired secret broker.
 
 Brine refuses to use a paired host whose agent runs on the engine Brine itself

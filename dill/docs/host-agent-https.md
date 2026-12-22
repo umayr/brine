@@ -113,7 +113,7 @@ For the private managed-child runtime check, run on Linux with pinned Pkl 0.31.1
 export DILL_PKL_PATH=/absolute/path/to/pkl-0.31.1
 export DILL_BINARY="$PWD/bin/dill" DILL_TEST_ENGINE=docker
 export DOCKER_HOST=unix:///absolute/path/to/disposable-docker.sock
-make build
+make dill
 make integration-test DILL_TEST_RUN='^TestDillRealEngineManagedLifecycle$'
 ```
 

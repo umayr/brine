@@ -1,6 +1,6 @@
 # Brine roadmap: the optional control plane for Dill
 
-Status: **implementation vision**, not shipped feature documentation. Current behavior remains documented in README.md and source. Open [Brine](https://github.com/umayr/brine/issues) and [Dill](https://github.com/umayr/dill/issues) issues track dependencies, acceptance criteria and shipped status. Companion: [Dill roadmap](https://github.com/umayr/dill/blob/main/ROADMAP.md), which owns deployment semantics and executable experimental Pkl examples. Those examples are not the current Dill schema.
+Status: **implementation vision**, not shipped feature documentation. Current behavior remains documented in README.md and source. Open [issues](https://github.com/umayr/brine/issues) track dependencies, acceptance criteria and shipped status. Companion: [Dill roadmap](dill/ROADMAP.md), which owns deployment semantics and executable experimental Pkl examples. Those examples are not the current Dill schema.
 
 ## 1. Product boundary
 
@@ -43,7 +43,7 @@ Pkl owns package dependency resolution/checksums. Operator policy owns authoriza
 
 Every target is reached through the same gRPC `HostService`: Brine's own agent serves it in process, and a paired host serves it on its side. Its calls cover Describe (versions, features and identity), container and image actions, project upload, Plan, Apply (streamed), Cancel, Status, Fence, Acknowledge, snapshots and secret files. Negotiate capabilities from Describe rather than parsing output or inferring support from version strings. Validation runs in process through Dill's `host` package.
 
-The following are still conceptual and have no RPC of their own: a separate Preflight(intent, target) with PASS/FAIL/UNKNOWN/DEFERRED evidence, an explicit Prepare step, and Logs(...) as an operation API. Versioned request and result fixtures come from Dill's vendored goldens (`make dill-goldens`). Preserve Dill's plan-vs-diff exit semantics; output format must not turn failure into success. An artifact render is not a saved approved plan.
+The following are still conceptual and have no RPC of their own: a separate Preflight(intent, target) with PASS/FAIL/UNKNOWN/DEFERRED evidence, an explicit Prepare step, and Logs(...) as an operation API. Versioned request and result fixtures are Dill's golden files (`dill/testdata/golden/manifest.json`). Preserve Dill's plan-vs-diff exit semantics; output format must not turn failure into success. An artifact render is not a saved approved plan.
 
 ## 4. Typed configuration without a second schema implementation
 

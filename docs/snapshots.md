@@ -143,6 +143,6 @@ snapshot to offer: only the last two choices work.
 ## Going back to an older Brine
 
 Once a save or a restore has run on a stack, a host on Dill v0.30.0, which Brine
-0.19 uses, **refuses to change that stack** until it is upgraded again. For
+v0.19.0 uses, **refuses to change that stack** until it is upgraded again. For
 stacks on Brine's own machine, that means upgrading Brine again. Older versions
 do not show snapshots; the saved data and image tags stay where they are.

@@ -1,7 +1,7 @@
 # Execution and recovery support matrix
 
 This is an index of current boundaries, not a claim of new runtime qualification.
-The container defaults to Dill **0.30.0** and Pkl **0.31.1**. Remote agents are
+The container holds Dill of Brine's own version and Pkl **0.31.1**. Remote agents are
 provisioned and versioned separately; capabilities and target identity still
 need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
@@ -9,7 +9,7 @@ need verification. See [current state](CURRENT-STATE.md) for recorded evidence.
 
 | Path | Execution / scope | Admission and recovery |
 |---|---|---|
-| Ordinary local Workspace | Brine's own agent: Dill's `host` package (v0.30.0) in Brine's process, on a local Unix Docker or Podman socket. If it does not start, or the engine address is not a Unix socket, local stacks cannot deploy and Brine says why; nothing falls back to the `dill` program | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
+| Ordinary local Workspace | Brine's own agent: Dill's `host` package in Brine's process, on a local Unix Docker or Podman socket. If it does not start, or the engine address is not a Unix socket, local stacks cannot deploy and Brine says why; nothing falls back to the `dill` program | Every action is planned, reviewed and sent once, as for a paired host, with Dill's plan digest; refusals and unknown outcomes are shown as reported. At start, stacks the agent refuses or handles differently are listed with their fix (docs/hosts.md). |
 | Ordinary local Git | Same local execution; Git source does not imply a remote target | Same admission as Workspace. Pull/push are source operations. Local and host stacks auto-deploy through their agent (docs/hosts.md). |
 | Paired host stacks | Dill through the host's own agent (docs/hosts.md); nothing runs on this machine for them | Delete removes only Brine's record, after a fresh read of the host shows none of the stack's containers, nothing unresolved and the host connected; otherwise it refuses. Start and restart of a managed container go through the reviewed path for its service. A pull may take one-time registry credentials for that host. |
 | Old HTTPS targets | Not loaded or sent anything; listed on Hosts for re-pairing with the agent | Brine does not start while an HTTPS request has no verified outcome; resolve it with Brine v0.15.0. See [old HTTPS targets](hosts.md#old-https-targets). |
@@ -31,7 +31,7 @@ their existing engine boundary. They are not a fallback for managed execution.
 | Record / action | Authority | Does not establish |
 |---|---|---|
 | Source revision / local Restore | Brine source archive | Runtime rollback, volume/database recovery, variables or secret-store restoration; no implicit deploy or Git push. |
-| Deploy rollback and Recover (agent with Dill v0.30.0) | Dill on the stack's host; [hosts.md](hosts.md#rollback-and-recovery) | Data, volume or database recovery; an unknown outcome is not a completed rollback. |
+| Deploy rollback and Recover (agent with Dill v0.30.0 or later) | Dill on the stack's host; [hosts.md](hosts.md#rollback-and-recovery) | Data, volume or database recovery; an unknown outcome is not a completed rollback. |
 | Deployment request outcome | Dill target evidence, interpreted under the relevant client contract | Success from an HTTP disconnect, local log message or apparently running container. |
 | Notification delivery | Brine webhook delivery record | A different execution outcome. Delivery failure does not mean deployment failure. |
 
