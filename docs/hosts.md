@@ -9,7 +9,9 @@ replaces the HTTPS targets of earlier releases: see
 [old HTTPS targets](#old-https-targets).
 
 A separate [host helper](host-helper.md), which runs scripts the host's owner
-lists, is included in the source but not used by Brine yet.
+lists, can save a service's data before an update. It is optional and off by
+default: the pairing command neither mounts its socket nor names it. See
+[connecting Brine to the helper](host-helper.md#connecting-brine-to-the-helper).
 
 ## Turn it on
 

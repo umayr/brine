@@ -1,10 +1,9 @@
 # Host helper
 
-**Nothing uses the helper yet.** Deploys and the UI never call it, and Brine's
-agent does not connect to it. It exists so that a later release can run a
-service's save, restore and remove commands on the host, for owners who need the
+The helper runs a service's save command on the host, for owners who need the
 host itself (ZFS or LVM snapshots, an existing backup script) rather than a
-container.
+container. It can also run restore and remove commands, but **Brine only
+saves**: Dill does not send the other two yet.
 
 The helper is a small program that runs on the host, outside Brine's container.
 It runs only the scripts you list in its configuration file. It can't be sent a
@@ -86,10 +85,40 @@ The checks read owners and permission bits. Linux POSIX ACLs show up in the grou
 bits, but NFSv4 ACLs (as some ZFS systems use) and macOS ACLs don't: make sure
 none lets another user write these files.
 
-Later, the agent's container will need the socket's folder, for example
-`-v /run/brine-host-helper:/run/brine-host-helper:ro`. Mount the folder, not the
-socket, so that a restarted helper is still reachable. Mount it read-only: the
-socket still works, and the container can't replace or change anything in it.
+### Connecting Brine to the helper
+
+It is off unless you set it, on each host that should run scripts:
+
+- **A paired host:** add `-v /run/brine-host-helper:/run/brine-host-helper:ro`
+  to the agent's `docker run` or `podman run` command, before `--entrypoint`,
+  and `--host-helper-socket /run/brine-host-helper/helper.sock` at its end. The
+  command that Brine creates includes neither, so add both again after **Edit**.
+- **The machine Brine runs on:** start Brine with
+  `--host-helper-socket /run/brine-host-helper/helper.sock`, with the same mount
+  if Brine runs in a container.
+
+Mount the folder, not the socket, so that a restarted helper is still reachable.
+Mount it read-only: the socket still works, and the container can't replace or
+change anything in it.
+
+Then name a listed command in a service:
+
+```pkl
+snapshot = new HostSnapshot { host = "zfs-data" }
+```
+
+When an update changes that service's image, Dill stops the service, runs
+`save`, and only then replaces the container. `saveWhile = "running"` leaves it
+running instead. An update is refused before anything changes if the helper is
+missing, cannot be asked, or does not allow the name for the stack. A save that
+fails or times out stops the update with the old container started again. If it
+cannot be shown that the script has stopped, for example because the helper is
+gone, the service stays down, the outcome is unknown and the stack is blocked
+until you check the host and acknowledge the request. The agent's log says why a
+name was not allowed.
+
+The review in Brine does not list the saves that an update will make, and Brine
+has no way to skip one: to update without it, take the block out of the recipe.
 
 ### Rootless
 
