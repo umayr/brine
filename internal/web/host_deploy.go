@@ -244,6 +244,8 @@ type hostReviewData struct {
 	Failed         int
 	// Data is what the plan saves, restores and accepts.
 	Data hostDataReview
+	// Redeploys is what a restore or an accept runs again.
+	Redeploys *redeployView
 }
 
 type hostResourceRow struct {
@@ -878,6 +880,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Notes = notes
+	d.Redeploys = h.redeploys(r.Context(), stack, rec)
 	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }

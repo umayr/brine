@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -22,15 +23,15 @@ import (
 type hostStep struct {
 	Service, Action, Detail string
 	// Command is the host command's name, empty for a container.
-	Command        string
-	WhileRunning   bool
-	Shared, Stops  string
-	Safety         bool
-	SnapshotID     string
-	Created        time.Time
-	ImageID        string
-	CanSkip        bool
-	Skipped        bool
+	Command       string
+	WhileRunning  bool
+	Shared, Stops string
+	Safety        bool
+	SnapshotID    string
+	Created       time.Time
+	ImageID       string
+	CanSkip       bool
+	Skipped       bool
 }
 
 // restoreOffer is a snapshot that matches the image a go back returns to.
@@ -172,6 +173,55 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []r
 		out = append(out, offer)
 	}
 	return out
+}
+
+// redeployView is which earlier deploy a restore or an accept runs again, and
+// how the stack's source and variables differ from it now.
+type redeployView struct {
+	At               time.Time
+	Source, Revision string
+	// Current is where the stack's files come from now, and Differs how they
+	// compare with the deploy's: "differs", "same" or "unknown".
+	Current, CurrentRevision, Differs string
+	Changed                           []string
+	ChangedKnown                      bool
+}
+
+func (h *Handler) redeploys(ctx context.Context, stack *store.Stack, rec *hostdeploy.Record) *redeployView {
+	if rec.Base == "" {
+		return nil
+	}
+	v := &redeployView{Source: sourceName(rec.Source), Revision: rec.Revision, Current: "workspace", Differs: "unknown"}
+	if stack.Git != nil {
+		v.Current = "Git"
+	}
+	if base, err := h.hostDeploy.Store.Load(rec.Stack, rec.Base); err == nil {
+		v.At = base.CreatedAt
+		v.Changed, v.ChangedKnown = h.hostDeploy.Store.ChangedVariables(base, rec)
+		for i, name := range v.Changed {
+			v.Changed[i] = strings.TrimPrefix(name, configvars.Prefix)
+		}
+	}
+	src, err := h.hostSource(ctx, stack)
+	if err != nil {
+		return v
+	}
+	v.CurrentRevision = src.Revision
+	switch digest, err := hostdeploy.ArchiveDigest(src); {
+	case err != nil:
+	case digest == rec.ArchiveDigest:
+		v.Differs = "same"
+	default:
+		v.Differs = "differs"
+	}
+	return v
+}
+
+func sourceName(kind string) string {
+	if kind == "git" {
+		return "Git"
+	}
+	return "workspace"
 }
 
 func shortDuration(d time.Duration) string {

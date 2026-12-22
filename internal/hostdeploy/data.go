@@ -23,7 +23,7 @@ var (
 	ErrRestoreUnsupported   = errors.New("this host's agent cannot restore saved data; update the agent")
 	ErrSnapshotGone         = errors.New("the host has no saved or expired snapshot of that service with that ID")
 	ErrForeignSnapshot      = errors.New("Brine has no record of this stack saving that snapshot; it may be of a deleted stack of this name")
-	ErrNoBase               =errors.New("Brine has no successful deploy of this stack to restore onto")
+	ErrNoBase               = errors.New("Brine has no successful deploy of this stack to restore onto")
 	ErrRestoreBase          = errors.New("the deploy to restore onto cannot be run again")
 	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
 	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
@@ -239,7 +239,7 @@ func DataUnknown(records []*Record, host string) []Unknown {
 				if !ok || h.RequestID != "" && h.RequestID != u.RequestID {
 					u.MayBeWriting = true
 				}
-				u.Service,u.Restored, u.ServiceCreated = h.Service, h.Restored, h.ServiceCreated
+				u.Service, u.Restored, u.ServiceCreated = h.Service, h.Restored, h.ServiceCreated
 				if h.SnapshotID != "" {
 					u.SnapshotID, u.RequestID = h.SnapshotID, h.RequestID
 				}

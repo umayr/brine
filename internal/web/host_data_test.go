@@ -66,6 +66,24 @@ func restorePlan() url.Values {
 	return url.Values{"action": {"up"}, "restore": {"web:" + savedID}}
 }
 
+// A restore's review says which deploy's files it runs, and when the current
+// source is no longer those.
+func TestRestoreReviewSaysWhatItRedeploys(t *testing.T) {
+	r := dataRig(t, "paired")
+	out := r.plan(restorePlan())
+	for _, want := range []string{"data-host-redeploys", "from the workspace files of the deploy", "has the same files"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("review lacks %q: %s", want, out)
+		}
+	}
+	if err := r.store.WriteFile("web", "compose.pkl", "amends \"x\"\n// newer\n"); err != nil {
+		t.Fatal(err)
+	}
+	if out = r.plan(restorePlan()); !strings.Contains(out, "differs from these files and is not deployed") {
+		t.Fatalf("review: %s", out)
+	}
+}
+
 // A review says what is saved, and a save is skipped only by the choice made on
 // it, which plans again.
 func TestReviewShowsSavesAndSkipsOnlyByChoice(t *testing.T) {

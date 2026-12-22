@@ -110,9 +110,9 @@ type stackDetailData struct {
 	// SetAside names the containers an interrupted update left set aside, which
 	// HostCanRecover says the host can settle. RecoverBlocked is set while an
 	// unresolved request has to be acknowledged first.
-	SetAside                       []string
+	SetAside []string
 	// DataUnknown are the services a restore left with unknown data.
-	DataUnknown []unknownView
+	DataUnknown                    []unknownView
 	HostCanRecover, RecoverBlocked bool
 	// BrokerLabelled names the stack's containers that carry Dill's secret
 	// broker or secret-enabled labels, with those labels: "web-1 (dill.secret-enabled)".
