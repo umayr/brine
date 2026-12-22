@@ -40,6 +40,10 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends ca-certificates git curl \
  && rm -rf /var/lib/apt/lists/*
 
+# Pkl is checked against the digest Dill pins for this version. A PKL_VERSION
+# the file does not pin fails the build.
+COPY dill/internal/loader/pkl-toolchain.json /tmp/pkl-toolchain.json
+
 RUN set -eux; \
     case "$TARGETARCH" in \
       amd64) pkl_arch=amd64 ;; \
@@ -48,7 +52,10 @@ RUN set -eux; \
     esac; \
     curl -fsSL -o /usr/local/bin/pkl \
       "https://github.com/apple/pkl/releases/download/${PKL_VERSION}/pkl-linux-${pkl_arch}"; \
-    chmod 0755 /usr/local/bin/pkl
+    sha=$(sed -n 's/.*"pkl-linux-'"$pkl_arch"'": *"\([0-9a-f]*\)".*/\1/p' /tmp/pkl-toolchain.json); \
+    echo "$sha  /usr/local/bin/pkl" | sha256sum -c -; \
+    chmod 0755 /usr/local/bin/pkl; \
+    rm /tmp/pkl-toolchain.json
 
 COPY --from=build /out/brine /out/dill /usr/local/bin/
 

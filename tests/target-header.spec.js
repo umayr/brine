@@ -9,7 +9,8 @@ for (const width of [320, 390, 1440]) {
     const details = page.locator('.runtime-details');
     const summary = details.locator('summary');
     const body = details.locator('.runtime-details-body');
-    await expect(summary).toContainText('configured only');
+    await expect(summary).toContainText(/(docker|podman)\s*(Working|Unavailable|Unknown)/);
+    await expect(summary).not.toContainText('configured only');
     await expect(body).toBeHidden();
     await summary.focus();
     await page.keyboard.press('Enter');
@@ -17,7 +18,6 @@ for (const width of [320, 390, 1440]) {
     await expect(body).toBeVisible();
     await expect(body).toContainText('Socket:');
     await expect(body).not.toContainText(/legacy/i);
-    await expect(body).toContainText('Configured only');
     // A long socket must wrap rather than be hidden by the shell.
     await body.locator('span').first().evaluate(el => { el.textContent = '/a-very-long-synthetic-socket-path/'.repeat(5); });
     const rect = await body.boundingBox();

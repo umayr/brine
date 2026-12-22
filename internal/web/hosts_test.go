@@ -708,3 +708,25 @@ func TestHostsHasNoOldTargetsSectionWithoutAny(t *testing.T) {
 		t.Error("an empty section is shown")
 	}
 }
+
+// Revoking names the stacks still bound to the host before it is confirmed.
+func TestRevokeDialogNamesBoundStacks(t *testing.T) {
+	r := newDeployRig(t)
+	const id = "h1"
+	page := func() string {
+		w := r.do("GET", "/hosts/"+id, r.session, nil)
+		if w.Code != 200 {
+			t.Fatalf("page: %d", w.Code)
+		}
+		return w.Body.String()
+	}
+	if strings.Contains(page(), "data-revoke-stacks") {
+		t.Fatal("a host with no stacks names some")
+	}
+	if err := r.store.SetHost("web", id); err != nil {
+		t.Fatal(err)
+	}
+	if body := page(); !strings.Contains(body, "still bound to edge") || !strings.Contains(body, "<bdi>web</bdi>") {
+		t.Fatalf("the bound stack is not named: %s", body)
+	}
+}

@@ -134,7 +134,7 @@ func testTargetRoutes(t *testing.T, kind string) {
 	}
 	for _, path := range []string{"/stacks/demo", "/containers/ordinary", "/images"} {
 		w := call("GET", path, "")
-		if w.Code != 200 || !strings.Contains(w.Body.String(), sockets[1]) || strings.Contains(w.Body.String(), sockets[0]) || !strings.Contains(w.Body.String(), "configured only") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), sockets[1]) || strings.Contains(w.Body.String(), sockets[0]) || !strings.Contains(w.Body.String(), ">Unknown</span>") {
 			t.Fatalf("identity %s: %d %s", path, w.Code, w.Body.String())
 		}
 	}

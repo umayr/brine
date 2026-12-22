@@ -497,7 +497,13 @@ func (s *Store) List(stack string) ([]*Record, error) {
 
 // Unresolved returns the record that blocks the stack, or nil.
 func (s *Store) Unresolved(stack string) (*Record, error) {
-	all, err := s.List(stack)
+	return s.UnresolvedSince(stack, time.Time{})
+}
+
+// UnresolvedSince is Unresolved for the stack made at since: a forgotten stack's
+// request does not block a new one of the same name.
+func (s *Store) UnresolvedSince(stack string, since time.Time) (*Record, error) {
+	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return nil, err
 	}

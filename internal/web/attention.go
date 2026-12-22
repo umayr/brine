@@ -197,7 +197,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		if s.Git == nil || s.Git.SyncError == "" {
 			continue
 		}
-		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: s.Git.SyncError, Href: stackHref(s.Name), Action: "Open"}
+		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(s.Name), Action: "Open"}
 		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
 			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
 		}

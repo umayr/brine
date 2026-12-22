@@ -172,3 +172,90 @@ func TestDeleteHostStackHoldsTheStack(t *testing.T) {
 		t.Errorf("calls: %s", got)
 	}
 }
+
+// Forget deletes only the record, and only of a stack whose host cannot answer.
+func TestForgetStack(t *testing.T) {
+	const body = `{"forget":true,"confirm":"demo"}`
+	disconnect := func(t *testing.T, d *deleteRig) {
+		d.agnt.Stop()
+		waitDisconnected(t, d.hostsAPIRig, d.host)
+	}
+	revoke := func(t *testing.T, d *deleteRig) {
+		if err := d.lab.Manager().Revoke(context.Background(), d.host); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		name, body, says string
+		status           int
+		setup            func(*testing.T, *deleteRig)
+	}{
+		{"disconnected", body, "", http.StatusNoContent, disconnect},
+		{"revoked", body, "", http.StatusNoContent, revoke},
+		{"revoked with an unresolved request", body, "", http.StatusNoContent, func(t *testing.T, d *deleteRig) {
+			revoke(t, d)
+			d.fake.unresolved = true
+		}},
+		{"connected", body, "use Delete", http.StatusConflict, func(*testing.T, *deleteRig) {}},
+		{"disconnected with an unresolved request", body, "Revoke the host first", http.StatusConflict, func(t *testing.T, d *deleteRig) {
+			disconnect(t, d)
+			d.fake.unresolved = true
+		}},
+		{"records unreadable", body, "could not be read", http.StatusInternalServerError, func(t *testing.T, d *deleteRig) {
+			revoke(t, d)
+			d.fake.unresolvedErr = errTest
+		}},
+		{"held", body, "being planned or sent", http.StatusConflict, func(t *testing.T, d *deleteRig) {
+			revoke(t, d)
+			d.fake.holdErr = context.DeadlineExceeded
+		}},
+		{"no name", `{"forget":true}`, "name exactly", http.StatusBadRequest, revoke},
+		{"wrong name", `{"forget":true,"confirm":"Demo"}`, "name exactly", http.StatusBadRequest, revoke},
+		{"with removal", `{"forget":true,"confirm":"demo","remove_containers":true}`, "removes no containers", http.StatusBadRequest, revoke},
+		{"local stack", body, "Only a stack on a paired host", http.StatusConflict, func(t *testing.T, d *deleteRig) {
+			if err := d.stacks.SetHost("demo", ""); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDeleteRig(t)
+			tc.setup(t, d)
+			resp := d.remove(t, tc.body)
+			if resp.Code != tc.status || !strings.Contains(resp.Body.String(), tc.says) {
+				t.Fatalf("status %d, want %d: %s", resp.Code, tc.status, resp.Body)
+			}
+			if got := strings.Join(d.eng.Changes(), ","); got != "" {
+				t.Errorf("the host was changed: %s", got)
+			}
+			if tc.status == http.StatusNoContent {
+				if _, err := d.stacks.Get("demo"); err == nil {
+					t.Fatal("the record was kept")
+				}
+				return
+			}
+			d.stillThere(t)
+		})
+	}
+}
+
+// Forget keeps the delete route's authentication and CSRF checks.
+func TestForgetStackNeedsAuthenticationAndCSRF(t *testing.T) {
+	d := newDeleteRig(t)
+	if err := d.lab.Manager().Revoke(context.Background(), d.host); err != nil {
+		t.Fatal(err)
+	}
+	const body = `{"forget":true,"confirm":"demo"}`
+	if w := d.do("DELETE", "/api/stacks/demo", body, false); w.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous: %d", w.Code)
+	}
+	cookie, _ := d.session(t)
+	req := httptest.NewRequest("DELETE", "/api/stacks/demo", strings.NewReader(body))
+	req.Header.Set("Cookie", cookie)
+	w := httptest.NewRecorder()
+	d.router.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("without CSRF: %d %s", w.Code, w.Body)
+	}
+	d.stillThere(t)
+}

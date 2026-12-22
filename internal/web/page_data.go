@@ -13,6 +13,7 @@ type pageData struct {
 	Page          string
 	ParentHref    string // list page Esc returns to; rendered as <main data-parent-href>
 	RuntimeEngine string
+	EngineState   engineState
 	Target        target.Identity
 	CSRF          string
 	User          string
@@ -27,7 +28,13 @@ type pageData struct {
 type runtimePageData interface {
 	setRuntimeEngine(string)
 	setTarget(target.Identity)
+	setEngineState(engineState)
 }
+
+// engineState is this machine's engine as the header shows it.
+type engineState struct{ Tone, Label string }
+
+func (p *pageData) setEngineState(state engineState) { p.EngineState = state }
 
 func (p *pageData) setHosts(on bool) {
 	p.HostsEnabled, p.HostsLabel, p.HostsPath = on, hostsLabel, hostsPath
@@ -97,6 +104,10 @@ type stackDetailData struct {
 	HostName    string
 	HostChoices []targetChoice
 	HostNote    string
+	// ForgetOffered replaces Delete when the stack's host cannot answer it:
+	// HostGone means it is no longer paired, and ForgetUnresolved that a request
+	// sent to it has no final answer.
+	ForgetOffered, HostGone, ForgetUnresolved bool
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
 	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool

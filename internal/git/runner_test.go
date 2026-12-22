@@ -33,6 +33,36 @@ func repo(t *testing.T) string {
 	gitCmd(t, dir, "commit", "-m", "initial")
 	return dir
 }
+// An ext:: URL runs a command, so it is refused even when the environment or
+// the Git configuration allows it.
+func TestExtTransportIsRefused(t *testing.T) {
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "ext:file")
+	marker := filepath.Join(t.TempDir(), "ran")
+	url := "ext::sh -c touch% " + marker
+	// Without the Runner's allowlist the command runs.
+	control := exec.Command("git", "ls-remote", url)
+	_ = control.Run()
+	if err := os.Remove(marker); err != nil {
+		t.Fatalf("the control command did not run: %v", err)
+	}
+	if err := New().Clone(context.Background(), url, "main", filepath.Join(t.TempDir(), "clone")); err == nil {
+		t.Fatal("an ext:: clone succeeded")
+	}
+	source := repo(t)
+	gitCmd(t, source, "remote", "add", "origin", url)
+	branch := strings.TrimSpace(gitCmd(t, source, "branch", "--show-current"))
+	gitCmd(t, source, "config", "branch."+branch+".remote", "origin")
+	gitCmd(t, source, "config", "branch."+branch+".merge", "refs/heads/"+branch)
+	if _, err := New().Pull(context.Background(), source); err == nil || !strings.Contains(err.Error(), "not allowed") {
+		t.Fatalf("an ext:: pull was not refused: %v", err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("the ext:: command ran: %v", err)
+	}
+}
+
 func TestShortRefDoesNotReadEnclosingRepository(t *testing.T) {
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

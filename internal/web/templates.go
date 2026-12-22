@@ -2,6 +2,7 @@ package web
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"fmt"
@@ -228,6 +229,7 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 	}
 	if page, ok := data.(runtimePageData); ok {
 		page.setRuntimeEngine(runtimeEngine)
+		page.setEngineState(h.ownEngineState(r.Context()))
 		if h.agent != nil && h.agent.Dill() != nil {
 			page.setTarget(h.agent.Dill().TargetIdentity())
 		}
@@ -239,6 +241,21 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 		page.setAuth(h.auth.CSRFFor(r), h.auth.User(r), h.auth.Enabled())
 	}
 	return data
+}
+
+// ownEngineState is the header's word for this machine's engine, from what
+// Brine's own agent last described. Without a description it is unknown, never
+// working.
+func (h *Handler) ownEngineState(ctx context.Context) engineState {
+	if host, ok := h.localHost(ctx); ok {
+		switch v := buildHostView(host); {
+		case v.EngineKnown:
+			return engineState{Tone: "ok", Label: "Working"}
+		case v.EngineDown:
+			return engineState{Tone: "err", Label: "Unavailable"}
+		}
+	}
+	return engineState{Tone: "unknown", Label: "Unknown"}
 }
 
 // renderPartial writes an HTML fragment from the partials map.

@@ -92,6 +92,8 @@
   <div class="ui-dialog-panel hosts-dialog">
     <h3 id="host-revoke-title" class="ui-dialog-title">Revoke {{$h.Name}}</h3>
     <p class="ui-dialog-text">Brine forgets this host and drops its connection. The agent and its containers keep running on the host; nothing there is touched. To use the host again, pair it again.</p>
+    {{if .BoundUnknown}}<p class="ui-dialog-text" data-revoke-stacks>Brine cannot read its stacks, so which of them use this host is unknown.</p>
+    {{else if .Bound}}<p class="ui-dialog-text" data-revoke-stacks>{{if eq (len .Bound) 1}}This stack is{{else}}These stacks are{{end}} still bound to {{$h.Name}}: <strong>{{range $i, $s := .Bound}}{{if $i}}, {{end}}<bdi>{{$s}}</bdi>{{end}}</strong>. Brine can then neither delete nor move {{if eq (len .Bound) 1}}it{{else}}them{{end}}; you can only forget {{if eq (len .Bound) 1}}it{{else}}them{{end}}.</p>{{end}}
     <p class="ui-dialog-text">Commands already created for adding or updating hosts are not cancelled. They stop working when they expire, within 15 minutes.</p>
     <form method="post" action="/hosts/{{$h.ID}}/revoke" autocomplete="off" data-revoke-form>
       <div class="ui-field ui-dialog-field">

@@ -191,7 +191,8 @@ docker run -d --name brine --stop-timeout 200 \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `PKL_VERSION` (default `0.31.1`), `VERSION` (the version string of
+Build args: `PKL_VERSION` (default `0.31.1`; the download must match the digest
+in `dill/internal/loader/pkl-toolchain.json`), `VERSION` (the version string of
 both programs).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
@@ -528,6 +529,9 @@ Validate the migrated project and review its plan before deploying. These Pkl
 schema changes do not rename Brine's own REST API fields or Git settings.
 
 Git-backed stacks support branch, subfolder, entrypoint, and read-only settings.
+A repository is reached over `https`, `ssh` or a local path; other Git transports
+(`http`, `git`, `ext::`) are refused. A user or password in the URL is kept for
+Git and shown nowhere.
 Git auto-deploy pulls on the stack's poll interval and deploys each new commit
 once, unattended, like a webhook's deploy, for stacks that deploy through an
 agent: a host stack, or a local one, which deploys through Brine's own agent.
