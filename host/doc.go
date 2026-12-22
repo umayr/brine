@@ -197,6 +197,10 @@
 // sees it; the records hold it too, in case the volume is pruned. The dill
 // command cannot restore or accept.
 //
+// The mark belongs to the stack's name on the engine. Removing the stack, or its
+// volumes by hand, leaves it, and a stack made again under the name has it: a
+// restore or AcceptData works in its first Up.
+//
 // A host of v0.30.0 or older does not know snapshots or the mark. It cannot read
 // the record of a request that saved or restored one, and while that is the
 // stack's last request it refuses to change the stack. Go forward again; do not

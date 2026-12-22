@@ -5,6 +5,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -176,6 +177,60 @@ func TestHostApplyRestoreFails(t *testing.T) {
 			f.succeed(up)
 			if _, running := f.container(); !running || f.data() != "half" || f.marks() != "" {
 				t.Fatal(running, f.data(), f.marks())
+			}
+		})
+	}
+}
+
+// The mark is of the stack's name and engine, not of its containers: a stack
+// made again under the name has it, says which restore left it, and gets on in
+// its first Up. Deleting the data by hand does not take the mark away.
+func TestHostApplyRestoreFailsThenDown(t *testing.T) {
+	for _, settle := range []string{"restore", "accept", "accept without the volume"} {
+		t.Run(settle, func(t *testing.T) {
+			f := snapshotFixture{applyFixture: newApplyFixture(t)}
+			f.removeVolumes()
+			f.removeMarks()
+			first := updated(t, f)
+			broken := copyData + `; restore = List("sh", "-c", "echo half > /data/f; exit 3")`
+			r := f.restore(first, broken)
+			failed, err := f.apply(r, f.plan(r))
+			if reasonOf(t, err) != host.ReasonSnapshotFailed {
+				t.Fatal(err, failureDetail(err))
+			}
+			down := f.removal(host.Down, false)
+			f.succeed(down)
+			if ids := runEngine(t, f.env, "ps", "-aq", "--filter", "label=dill.stack="+f.stack); ids != "" {
+				t.Fatal("left after down:", ids)
+			}
+			if settle == "accept without the volume" {
+				runEngine(t, f.env, "volume", "rm", f.stack+"_data")
+			}
+			f.dataUnknown()
+			up := f.use(applyImage, restoreData)
+			_, err = f.apply(up, f.plan(up))
+			var failure *host.Error
+			if !errors.As(err, &failure) || len(failure.DataUnknown) != 1 || failure.DataUnknown[0].Service != "db" ||
+				failure.DataUnknown[0].SnapshotID != first.ID || failure.DataUnknown[0].RequestID != failed.RequestID {
+				t.Fatal(err, failureDetail(err))
+			}
+			want := "half"
+			if settle == "restore" {
+				up, want = f.restore(first, restoreData), "old"
+			} else {
+				up.AcceptData = []string{"db"}
+			}
+			if settle == "accept without the volume" {
+				// The image changes, so the new, empty volume is saved first,
+				// which this command cannot do.
+				up.SkipSnapshots = []string{"db"}
+			}
+			f.succeed(up)
+			if _, running := f.container(); !running || f.marks() != "" {
+				t.Fatal(running, f.marks())
+			}
+			if settle != "accept without the volume" && f.data() != want {
+				t.Fatal(f.data())
 			}
 		})
 	}
