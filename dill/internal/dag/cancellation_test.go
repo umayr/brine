@@ -106,6 +106,7 @@ func TestRunCancellationRacingReadinessPreservesCleanupFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.Rollback(true)
 	err = g.Run(ctx, e, "stack", time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, cleanupErr) {
 		t.Fatalf("lost cancellation or cleanup failure: %v", err)
@@ -124,6 +125,7 @@ func TestRunCancellationAfterFinalReadinessCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.Rollback(true)
 	err = g.Run(ctx, e, "stack", time.Second, nil, func(_ string, status string) {
 		if status == "ready" {
 			cancel()
@@ -203,6 +205,7 @@ func TestRunCancellationAndIndependentRollback(t *testing.T) {
 					}
 				}()
 			}
+			g.Rollback(true)
 			err = g.Run(ctx, engine, "test", timeout, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
 			if err == nil {
 				t.Fatal("expected deployment failure")

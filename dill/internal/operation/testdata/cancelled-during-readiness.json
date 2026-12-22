@@ -28,18 +28,6 @@
     "changesDetected": true,
     "resources": [
       {
-        "kind": "container",
-        "identityDigest": "sha256:6211425b015bdb5820905b905019ba8806211ada6d355d3c7c22f261219f4792",
-        "action": "remove",
-        "effect": "complete"
-      },
-      {
-        "kind": "container",
-        "identityDigest": "sha256:6211425b015bdb5820905b905019ba8806211ada6d355d3c7c22f261219f4792",
-        "action": "stop",
-        "effect": "complete"
-      },
-      {
         "kind": "createScope",
         "identityDigest": "sha256:00092cca8f73204d90c3d0ae9535ea90bcf19244790af0d3af4f71800da637d7",
         "action": "create",

@@ -322,7 +322,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
 	if out.Pulled {
 		out.Images = review.Pulls.Refs()
-		out.UpToDate = nothingToDo(plan)
+		out.UpToDate = nothingToDo(plan) && !review.Unsettled
 		if out.UpToDate {
 			h.s.web.DiscardUpdate(stack, rec.RequestID)
 			out.RequestID = ""

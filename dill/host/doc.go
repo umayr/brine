@@ -553,10 +553,11 @@
 //
 // Before the first change, nothing is changed and the outcome is cancelled.
 // After it, Dill starts no further step and does not roll back what already
-// happened. Containers it created stay when the context ends, whether it was
-// cancelled or its deadline passed: both are the caller's. A time limit of
-// Dill's own, [Request.Timeout] for health and jobs, is an ordinary failure and
-// removes what the request created, as the dill command does.
+// happened. Containers it created stay as they are, and stay after a failure
+// too, [Request.Timeout] included, as with the dill command: the result names
+// them by ID. Only [Request.Rollback] removes them. The next Up waits for one
+// that is not ready and starts one that is stopped, although its plan finds
+// nothing to change.
 //
 // A change that has started is seen through on a context the cancellation does
 // not reach, with a deadline of two minutes, or, for stopping a container, its
@@ -575,8 +576,8 @@
 // not in the engine's reply, has no known result: the outcome is unknown, with
 // [ReasonEngineUnavailable]. After the engine replies to a change with an
 // error, Dill looks at the container and records what is there; if it cannot
-// look, the outcome is unknown. A failed removal while cleaning up after a
-// failure is unknown too. Reads while waiting for health or a job are repeated
+// look, the outcome is unknown. A failed removal while rolling back is
+// unknown too. Reads while waiting for health or a job are repeated
 // until the request's timeout, counted from the first change, so that a restart
 // of the engine in the middle of a wait is not an outcome; only when it does
 // not come back in time is the outcome unknown. Reads made before the first

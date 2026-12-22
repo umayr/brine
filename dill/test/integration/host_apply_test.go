@@ -286,13 +286,20 @@ func TestHostApplyFailures(t *testing.T) {
 	if !errors.As(err, &failure) || res.Outcome != host.OutcomeFailed || res.Reason != failure.Reason {
 		t.Fatal("unhealthy:", err, res)
 	}
-	// The failure removed what this run created, and the result says so: no
-	// service is done with a container that is gone.
+	// What this run created stays, and the result names it.
 	for _, service := range []string{"web", "sick"} {
 		got := serviceResult(res, service)
-		if got == nil || got.State != host.ResourceFailed || got.ContainerID != "" || got.ImageID == "" || !strings.Contains(got.Detail, "removed after the deployment failed") {
+		if got == nil || got.ContainerID == "" || got.ImageID == "" || containerState(t, f.env, got.ContainerID) != "running" {
 			t.Fatal(service, got)
 		}
+	}
+	if got := serviceResult(res, "sick"); got.State != host.ResourceFailed || !strings.Contains(got.Detail, "left in place") {
+		t.Fatal("sick", got)
+	}
+	// The next one finds nothing to change, and still does not succeed.
+	p = f.plan(r)
+	if res, err = f.h.Apply(f.ctx, host.ApplyRequest{RequestID: f.id(), Request: r, Digest: p.Digest}, nil); err == nil || res.Outcome != host.OutcomeFailed {
+		t.Fatal("unhealthy, again:", err, res)
 	}
 	if failure.Reason != host.ReasonUnhealthy && failure.Reason != host.ReasonEngineError {
 		t.Fatal(failure.Reason, failure.Detail)

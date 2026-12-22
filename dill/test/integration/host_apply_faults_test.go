@@ -679,9 +679,8 @@ func TestHostApplySecretChanged(t *testing.T) {
 	}
 }
 
-// The caller's deadline is a cancel: nothing is removed. Dill's own timeout for
-// health is a failure, and removes what the request created (see
-// TestHostApplyFailures).
+// The caller's deadline is a cancel. Dill's own timeout for health is a failure
+// (see TestHostApplyFailures). Neither removes anything.
 func TestHostApplyCallerDeadline(t *testing.T) {
 	f := newApplyFixture(t)
 	f.recipe(map[string]string{"web": sleeper(`healthcheck { test = new ExecTest { argv { "false" } }; interval = 1.s; retries = 100 }`)})

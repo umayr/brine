@@ -24,6 +24,7 @@ type ownershipEngine struct {
 	stopped    []string
 	removed    []string
 	created    int
+	rollback   bool
 }
 
 func (e *ownershipEngine) EnsureNetwork(context.Context, string) error { return nil }
@@ -62,6 +63,7 @@ func runOwnershipGraph(t *testing.T, engine *ownershipEngine, action Action) err
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.Rollback(engine.rollback)
 	return g.Run(context.Background(), engine, "app", time.Second, map[string]Action{"web": action}, nil, func(string) PullSink { return discardSink{io.Discard} })
 }
 
@@ -134,7 +136,7 @@ func TestRunStartExistingFailureDoesNotReachReadiness(t *testing.T) {
 }
 
 func TestRollbackUsesCreatedContainerID(t *testing.T) {
-	engine := &ownershipEngine{readyErr: errors.New("unhealthy")}
+	engine := &ownershipEngine{readyErr: errors.New("unhealthy"), rollback: true}
 	if err := runOwnershipGraph(t, engine, ActionCreate); err == nil {
 		t.Fatal("expected readiness failure")
 	}
