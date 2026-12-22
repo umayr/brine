@@ -219,7 +219,8 @@
 // jobs Up runs. Dill knows the engine sees a path only inside the folder
 // relative sources resolve against ([Recipe.BindRoot], or [Recipe.Root]
 // without it): there a missing source fails, as does a file where the project
-// has a folder or the reverse. What ShipBinds makes passes. Any other source is
+// has a folder or the reverse. What ShipBinds makes passes, but an empty folder
+// it has yet to make is unknown: the path may be mistyped. Any other source is
 // unknown when missing, and also when present.
 //
 // A recipe that needs what the engine lacks is refused by Plan and Apply with

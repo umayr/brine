@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"context"
 	"maps"
 	"slices"
@@ -149,7 +148,10 @@ func checkPinned(ctx context.Context, engine orchestrator.Engine, ev *evaluated,
 	here := func(what, image, platform string) error {
 		id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, platform), image)
 		if err == nil && id == "" {
-			gone = append(gone, what+" ("+image+cmp.Or(" for "+platform, "")+")")
+			if platform != "" {
+				image += " for " + platform
+			}
+			gone = append(gone, what+" ("+image+")")
 		}
 		return err
 	}
