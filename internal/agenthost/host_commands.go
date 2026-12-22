@@ -28,19 +28,17 @@ func NewHostCommands(socket string, logf func(format string, args ...any)) host.
 	return HostCommands{Client: hosthelper.Client{Socket: socket}, Logf: logf}
 }
 
-// operationRemove is Dill's word for a removal, which its host package does not
-// export yet.
-const operationRemove host.SnapshotOperation = "remove"
-
-// helperOperation is the helper's word for what Dill asks. The helper itself
-// refuses a removal by a command its owner has not marked for it.
+// helperOperation is the helper's word for what Dill asks, and an error for
+// anything this does not know. The helper itself refuses a removal by a command
+// its owner has not marked for it, and one too old for that mark refuses every
+// removal: see hosthelper.Remove.
 func helperOperation(op host.SnapshotOperation) (hosthelper.Operation, error) {
 	switch op {
 	case host.SnapshotOperationSave:
 		return hosthelper.Save, nil
 	case host.SnapshotOperationRestore:
 		return hosthelper.Restore, nil
-	case operationRemove:
+	case host.SnapshotOperationRemove:
 		return hosthelper.Remove, nil
 	}
 	return "", fmt.Errorf("the operation %q is not supported", op)

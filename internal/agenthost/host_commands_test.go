@@ -196,23 +196,110 @@ func TestHostCommandRefusesOtherOperations(t *testing.T) {
 func TestHostCommandOperationIsSent(t *testing.T) {
 	f := newFakeHelper(t)
 	commands := NewHostCommands(f.socket, t.Logf)
-	for _, op := range []host.SnapshotOperation{host.SnapshotOperationRestore, "remove"} {
+	for op, word := range map[host.SnapshotOperation]string{host.SnapshotOperationRestore: "restore", host.SnapshotOperationRemove: "remove-opt-in"} {
 		f.say(`{"state":"succeeded","run_id":"` + testRunID + `"}`)
 		run := testRun()
 		run.Operation = op
 		if state, err := commands.Run(t.Context(), run); state != host.HostSucceeded || err != nil {
 			t.Fatal(state, err)
 		}
-		if got := f.sent(); len(got) != 1 || got[0]["operation"] != string(op) || got[0]["snapshot_id"] != testRunID {
+		if got := f.sent(); len(got) != 1 || got[0]["operation"] != word || got[0]["snapshot_id"] != testRunID {
 			t.Fatal("sent", got)
 		}
 		f.say(`{"state":"refused","detail":"no"}`)
 		if ok, err := commands.Allowed(t.Context(), "data", "media", op); ok || err != nil {
 			t.Fatal(ok, err)
 		}
-		if got := f.sent(); len(got) != 1 || got[0]["operation"] != string(op) {
+		if got := f.sent(); len(got) != 1 || got[0]["operation"] != word {
 			t.Fatal("asked", got)
 		}
+	}
+}
+
+// releasedHelper answers a check or a run as the helper of v0.20.0 does, and a
+// development build of that code, which has no version either: it takes three
+// operations, knows of no opt-in, and refuses any other request unrecorded. ran
+// counts the scripts it started, whatever they would have made of the operation.
+func releasedHelper(t *testing.T) (socket string, ran func() []string) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "hc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	l, err := net.Listen("unix", filepath.Join(dir, "s"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = l.Close() })
+	var mu sync.Mutex
+	var started []string
+	runs := map[string]string{}
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			var m struct {
+				Action, Operation string
+				RunID             string `json:"run_id"`
+			}
+			_ = json.NewDecoder(conn).Decode(&m)
+			known := m.Operation == "save" || m.Operation == "restore" || m.Operation == "remove"
+			mu.Lock()
+			answer := map[string]string{"state": "refused", "detail": "malformed request"}
+			switch {
+			case m.Action == "check" && known:
+				answer = map[string]string{"state": "allowed"}
+			case m.Action == "run" && known:
+				started = append(started, m.Operation)
+				runs[m.RunID] = "succeeded"
+				answer = map[string]string{"state": "succeeded", "run_id": m.RunID}
+			case m.Action == "cancel" && runs[m.RunID] == "":
+				runs[m.RunID] = "not_started"
+				answer = map[string]string{"state": "not_started", "run_id": m.RunID}
+			case m.Action == "lookup" && runs[m.RunID] == "":
+				answer = map[string]string{"state": "not_found", "run_id": m.RunID}
+			case m.Action == "lookup" || m.Action == "cancel":
+				answer = map[string]string{"state": runs[m.RunID], "run_id": m.RunID}
+			}
+			mu.Unlock()
+			_ = json.NewEncoder(conn).Encode(answer)
+			_ = conn.Close()
+		}
+	}()
+	return filepath.Join(dir, "s"), func() []string { mu.Lock(); defer mu.Unlock(); return started }
+}
+
+// The released helper would pass a removal to a script that may save instead.
+// It is asked in words it refuses, so nothing runs, at plan or at apply, and the
+// run is then settled as one that never started.
+func TestRemovalIsRefusedByAnOlderHelper(t *testing.T) {
+	socket, ran := releasedHelper(t)
+	commands := NewHostCommands(socket, t.Logf)
+	if ok, err := commands.Allowed(t.Context(), "data", "media", host.SnapshotOperationRemove); ok || err != nil {
+		t.Fatal("allowed", ok, err)
+	}
+	run := testRun()
+	run.Operation = host.SnapshotOperationRemove
+	if state, err := commands.Run(t.Context(), run); state == host.HostSucceeded || err == nil {
+		t.Fatal(state, err)
+	}
+	if err := commands.Cancel(t.Context(), run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if state, err := commands.Lookup(t.Context(), run.ID); state != host.HostNotStarted || err != nil {
+		t.Fatal(state, err)
+	}
+	if got := ran(); len(got) != 0 {
+		t.Fatal("ran", got)
+	}
+	// It still saves.
+	run = testRun()
+	run.ID = strings.Repeat("c", 32)
+	if state, err := commands.Run(t.Context(), run); state != host.HostSucceeded || err != nil || len(ran()) != 1 {
+		t.Fatal(state, err, ran())
 	}
 }
 

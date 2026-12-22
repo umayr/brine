@@ -14,8 +14,21 @@ type Operation string
 const (
 	Save    Operation = "save"
 	Restore Operation = "restore"
-	Remove  Operation = "remove"
+	// Remove goes over the socket under a name of its own. The helper of v0.20.0
+	// takes the plain "remove" without the owner's allow_remove, and would hand
+	// it to a script that may run its save; it refuses this one as malformed,
+	// before anything runs. So does this helper the plain one, which no agent
+	// sends. No version is asked for: a build without one has the same rules.
+	Remove Operation = "remove-opt-in"
 )
+
+// String is the operation as a script and the log read it.
+func (o Operation) String() string {
+	if o == Remove {
+		return "remove"
+	}
+	return string(o)
+}
 
 // Request asks for one run. It can name a listed script, never a command, path,
 // argument or environment variable.

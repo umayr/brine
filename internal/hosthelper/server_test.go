@@ -370,9 +370,38 @@ func TestServiceScriptsCannotRestoreOrRemove(t *testing.T) {
 		req.Operation = op
 		out, err := c.Run(ctx, req)
 		want(t, out, err, NotStarted)
-		if f.lines("count") != 0 || !strings.Contains(f.log.String(), "cannot "+string(op)) {
+		if f.lines("count") != 0 || !strings.Contains(f.log.String(), "cannot "+op.String()) {
 			t.Errorf("%s ran, or the owner is not told why", op)
 		}
+	}
+}
+
+// The plain word is what an older helper took without an opt-in, so this one
+// takes it from nobody, nor any operation it does not know.
+func TestOtherOperationsAreRefused(t *testing.T) {
+	f := newFixture(t)
+	f.script("x", `echo run >> "$1"`, map[string]any{"allow_remove": true}, f.path("count"))
+	_, c := f.start()
+	for _, op := range []string{"remove", "delete", ""} {
+		for _, action := range []string{actionCheck, actionRun} {
+			req := request("x", "x")
+			if action == actionCheck {
+				req = Request{Name: "x", Stack: "media"}
+			}
+			req.Operation = Operation(op)
+			conn, err := net.Dial("unix", c.Socket)
+			f.must(err)
+			f.must(json.NewEncoder(conn).Encode(message{action, req}))
+			var res response
+			f.must(json.NewDecoder(conn).Decode(&res))
+			conn.Close()
+			if res.State != stateRefused {
+				t.Errorf("%s %q: %+v", action, op, res)
+			}
+		}
+	}
+	if f.lines("count") != 0 {
+		t.Error("the script ran")
 	}
 }
 
