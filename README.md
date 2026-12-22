@@ -429,7 +429,7 @@ password and API token; file-backed credential loading fails closed.
 Stacks amend the published Dill schema:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
 
 config {
   name = "my-app"
@@ -477,7 +477,7 @@ unless a request on the stack was sent since.
 Dill 0.19 moved to a strictly typed schema with object forms only, and 0.20
 constrains every identifier field. Before running
 existing stacks with the new binary, point their import at
-`package://pkg.ushd.ca/dill@0.23.0#/dill.pkl` and rewrite:
+`package://pkg.ushd.ca/dill@0.32.0#/dill.pkl` and rewrite:
 
 - `ports = List("8080:80")` → `ports { new Port { target = 80; published = 8080 } }`
   (`protocol` and `hostIp` are fields of `Port`).
