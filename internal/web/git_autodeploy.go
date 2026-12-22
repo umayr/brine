@@ -173,7 +173,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	_, out.Commit, err = gitpkg.PullAndRecord(pullCtx, h.git, h.store, name, repo)
 	cancelPull()
 	if err != nil {
-		return out, fmt.Errorf("%w: %v", ErrGitPull, err)
+		return out, fmt.Errorf("%w: %w", ErrGitPull, err)
 	}
 	if out.Commit == "" {
 		return out, ErrGitRevision

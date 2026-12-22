@@ -31,12 +31,17 @@ func ownGroup(cmd *exec.Cmd) {
 
 func (r *Runner) runClone(ctx context.Context, args ...string) error {
 	cmd := r.command(ctx, args...)
-	// Clone diagnostics can include unbounded helper output or credentials.
+	// Clone diagnostics can include unbounded helper output or credentials, so
+	// only their start is read, for what they mean, and none is passed on.
+	var words head
 	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
+	cmd.Stderr = &words
 	if err := runCmd(ctx, cmd); err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil && !errors.Is(err, ctxErr) {
 			err = errors.Join(ctxErr, err)
+		}
+		if kind := failureKind(string(words.data)); kind != nil {
+			err = errors.Join(kind, err)
 		}
 		return fmt.Errorf("git clone: %w", err)
 	}

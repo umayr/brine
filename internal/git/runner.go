@@ -322,9 +322,18 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
+		return commandFailure(args[0], msg)
 	}
 	return nil
+}
+
+// commandFailure is a Git command's failure, led by what it means where that is
+// known.
+func commandFailure(command, words string) error {
+	if kind := failureKind(words); kind != nil {
+		return fmt.Errorf("%w (git %s: %s)", kind, command, store.RedactURLs(words))
+	}
+	return fmt.Errorf("git %s: %s", command, store.RedactURLs(words))
 }
 
 // redactingWriter passes Git's output on a line at a time with the user and
@@ -365,7 +374,7 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
+		return "", commandFailure(args[0], msg)
 	}
 	return out.String(), nil
 }
@@ -387,7 +396,7 @@ func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, r.Binary, args...)
 	// Without optional locks, reading the status never leaves an index.lock.
-	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_OPTIONAL_LOCKS=0"), auth.env...)
+	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"), auth.env...)
 	if h, _ := ctx.Value(holdKey{}).(*hold); h != nil {
 		cmd.ExtraFiles = []*os.File{h.file}
 	}
