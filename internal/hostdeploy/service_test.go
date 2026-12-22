@@ -74,6 +74,19 @@ type fakeHost struct {
 	planReqs   []*agentapi.PlanRequest
 	planFor    func(*agentapi.PlanRequest) *agentapi.PlanResponse
 	uploadErr  error // the host's answer to an upload
+	// resources is the host's listing; nil is a host with no volumes.
+	resources    *agentapi.ListResourcesResponse
+	resourcesErr error
+}
+
+func (f *fakeHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
+	if f.resourcesErr != nil {
+		return nil, f.resourcesErr
+	}
+	if f.resources != nil {
+		return f.resources, nil
+	}
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{StacksReported: true}}, nil
 }
 
 func (f *fakeHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {

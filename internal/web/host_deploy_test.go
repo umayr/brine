@@ -110,6 +110,28 @@ type deployHost struct {
 	// reports, a clean pull when nil.
 	pulled    []*agentapi.PullImageRequest
 	pullLines func(ref string) ([]string, error)
+	// volumes are the host's volumes; volumesErr, when set, is the listing's error.
+	volumes    []*agentapi.Volume
+	volumesErr error
+	// access answers CheckImageAccess by reference; an image not named is open.
+	access  map[string]agentapi.ImageAccess
+	checked []string
+}
+
+func (d *deployHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
+	if d.volumesErr != nil {
+		return nil, d.volumesErr
+	}
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: d.volumes, StacksReported: true}}, nil
+}
+
+func (d *deployHost) CheckImageAccess(_ context.Context, r *agentapi.CheckImageAccessRequest, _ ...grpc.CallOption) (*agentapi.CheckImageAccessResponse, error) {
+	d.checked = append(d.checked, r.GetReference())
+	access, ok := d.access[r.GetReference()]
+	if !ok {
+		access = agentapi.ImageAccess_IMAGE_ACCESS_OPEN
+	}
+	return &agentapi.CheckImageAccessResponse{Access: access}, nil
 }
 
 func (d *deployHost) listed() []string {
