@@ -74,10 +74,10 @@
         <span id="editor-dirty" class="nf-dirty" role="status" hidden>Unsaved changes</span>
         <button type="submit" class="ui-button ui-button-primary ui-button-sm">{{icon "save"}}<span>Update</span></button>
         <button type="button" id="validate-btn" class="ui-button ui-button-ghost ui-button-sm"
-          hx-post="/web/stacks/{{.Stack.Name}}/validate" hx-target="#edit-result" hx-swap="innerHTML" hx-include="[name=pkl_content],[name=active_file]"
+          hx-post="/web/stacks/{{.Stack.Name}}/validate" hx-sync="#editor-form:abort" hx-target="#edit-result" hx-swap="innerHTML" hx-include="[name=pkl_content],[name=active_file]"
           {{if .NestedFile}}disabled title="save and validate the saved entrypoint"{{else if .PlainFile}}disabled title="only Pkl files are validated"{{end}}>Validate</button>
         <button type="button" id="fmt-btn" class="ui-button ui-button-ghost ui-button-sm"
-          hx-post="/web/stacks/{{.Stack.Name}}/fmt" hx-swap="none" hx-include="[name=pkl_content],[name=active_file]"
+          hx-post="/web/stacks/{{.Stack.Name}}/fmt" hx-sync="#editor-form:abort" hx-swap="none" hx-include="[name=pkl_content],[name=active_file]"
           {{if .NestedFile}}disabled title="stdin formatting unsupported"{{else if .PlainFile}}disabled title="only Pkl files are formatted"{{end}}>Format</button>
 
         <div class="nf-actions-end">
@@ -97,7 +97,7 @@
       {{if and (not .NestedFile) (not .PlainFile) (ne .ActiveFile .Stack.Entrypoint)}}
       <div class="nf-actions nf-actions-rule">
         <button type="button" class="ui-button ui-button-ghost ui-button-xs"
-          hx-post="/web/stacks/{{.Stack.Name}}/entrypoint" hx-vals='{"filename":"{{.ActiveFile}}"}' hx-target="#edit-result" hx-swap="innerHTML">{{icon "star"}}<span>Set as entrypoint</span></button>
+          hx-post="/web/stacks/{{.Stack.Name}}/entrypoint" hx-vals='{"filename":"{{.ActiveFile}}"}' hx-sync="this:drop" hx-target="#edit-result" hx-swap="innerHTML">{{icon "star"}}<span>Set as entrypoint</span></button>
       </div>
       {{end}}
 
@@ -236,8 +236,25 @@ window.addEventListener('beforeunload', (event) => {
     event.returnValue = '';
   }
 });
+// A save made before htmx has taken over the form would be lost: hold it until then.
+let formReady = false;
+let heldSave = false;
+editorForm.addEventListener('submit', (event) => {
+  if (formReady) return;
+  event.preventDefault();
+  heldSave = true;
+});
+document.addEventListener('DOMContentLoaded', () => {
+  formReady = true;
+  if (heldSave) htmx.trigger(editorForm, 'submit');
+});
 editorForm.addEventListener('htmx:beforeRequest', (event) => {
-  if (event.target === editorForm) submittedContent = editorTextarea.value;
+  if (event.target !== editorForm) return;
+  submittedContent = editorTextarea.value;
+  // A save stops a check or format that is running, and its message goes too.
+  const result = document.getElementById('edit-result');
+  delete result.dataset.diagnostic;
+  result.textContent = '';
 });
 editorForm.addEventListener('htmx:sendError', (event) => {
   if (event.target !== editorForm) return;
@@ -289,7 +306,7 @@ async function insertSnippet(slug) {
 
 // Ctrl+S / Cmd+S to save.
 document.addEventListener('keydown', (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+  if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
     e.preventDefault();
     htmx.trigger(document.getElementById('editor-form'), 'submit');
   }
