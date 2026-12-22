@@ -8,7 +8,9 @@ on the machine Brine runs on and on paired hosts whose agent reports it.
 A snapshot is not a backup of your stack. The data goes wherever your command
 puts it, which is often the same disk.
 
-## A command in a container
+## The command
+
+The save and restore commands run in a container.
 
 ```pkl
 amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
@@ -47,18 +49,6 @@ Keep the checksum: listing an archive with `tar -tf` does not notice every cut,
 so a restore could delete the data and then bring back only part of it. An
 archive without its `.sha256` file is not restored. A failed save may leave a
 `.tmp` file, which you can delete.
-
-## A command on the host
-
-For ZFS, LVM or a backup script you already have, list the script in the
-[host helper](host-helper.md) and name it:
-
-```pkl
-snapshot = new HostSnapshot { host = "zfs-data"; keep { count = 5 } }
-```
-
-The script gets `BRINE_OPERATION` (`save`, `restore` or `remove`) and
-`BRINE_SNAPSHOT_ID`. A script marked `starts_services` cannot restore or remove.
 
 ## When data is saved
 
@@ -131,10 +121,7 @@ remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \
 It deletes the archive and its checksum. Keep the quotes and the `:?`: without
 an ID the command then fails instead of deleting. It needs `dill@0.32.0` or
 later on the recipe's first line and an agent on v0.32.0 or later; an older agent
-refuses the whole recipe, and Brine says to update it. For a
-[command on the host](#a-command-on-the-host), write `remove = true` in the
-`HostSnapshot` instead, and allow it in the
-[host helper](host-helper.md#removing-saved-data), v0.32.0 or later.
+refuses the whole recipe, and Brine says to update it.
 
 The command must:
 
@@ -182,13 +169,10 @@ since it was saved. Delete its data yourself. Attention shows it until a deploy
 from the page without the `remove` command has succeeded; then you can add the
 command again.
 
-**If an unknown removal holds back a save or restore**, the review says so with
-an unknown `snapshot.ready` check, and the deploy is declined (`snapshot_failed`)
-before anything changes unless the host can show that the command has ended. See
-on the host that it has: a `dill-snapshot-` container, or the host command that is
-named. Then deploy again. If the host names a marker volume, remove it, but only
-once the command has ended. Start, Restart and "Update *service* without saving
-it" are not held back.
+**If an unknown removal holds back a save or restore**, the deploy is declined
+(`snapshot_failed`) before anything changes unless the host can stop the leftover
+`dill-snapshot-` container. See on the host that it has ended, then deploy again.
+Start, Restart and "Update *service* without saving it" are not held back.
 
 ## After a failure
 
@@ -198,8 +182,8 @@ or, if there is nothing worth saving (the volume was deleted, say), use "Update
 *service* without saving it".
 
 **A command may still be running.** Brine says so. Check the host (a
-`dill-snapshot-` container, or your script), stop it yourself if needed, then
-confirm on the stack page.
+`dill-snapshot-` container), stop it yourself if needed, then confirm on the
+stack page.
 
 **A restore failed or was interrupted.** The data is unknown and the service
 stays down until you choose, each with its own review:

@@ -132,7 +132,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 		}
 	}
 	for _, step := range p.Snapshots {
-		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail, Host: step.Host,
+		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail,
 			WhileRunning: step.WhileRunning, SharedWith: step.SharedWith, Kind: string(step.Kind),
 			SnapshotId: step.SnapshotID, ImageId: step.ImageID, Stops: step.Stops}
 		if !step.Created.IsZero() {

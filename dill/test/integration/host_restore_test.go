@@ -3,7 +3,6 @@
 package integration
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -401,80 +400,5 @@ func TestHostApplyRestoreMarkOnly(t *testing.T) {
 	f.succeed(f.restore(first, restoreData))
 	if f.data() != "old" || f.marks() != "" {
 		t.Fatal(f.data(), f.marks())
-	}
-}
-
-// A host command's restore: only its own success is one, and nothing accepts
-// the data while it may still run.
-func TestHostApplyHostRestore(t *testing.T) {
-	runner := &engineRunner{}
-	f := snapshotFixture{applyFixture: newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
-	f.removeVolumes()
-	f.removeMarks()
-	runEngine(t, f.env, "pull", snapshotOtherImage)
-	use := func(image string) host.Request {
-		f.recipeWith(snapshotVolumes, map[string]string{"db": `image = "` + image + `"; command = List("sh", "-c", "trap 'exit 0' TERM; sleep 3600 & wait")
-environment { ["K"] = read("env:VALUE") }
-mounts { new VolumeMount { volume = "data"; target = "/data" } }
-snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 } }`})
-		r := f.request()
-		r.Recipe.Variables = map[string]string{"VALUE": "x"}
-		r.Timeout = time.Minute
-		return r
-	}
-	f.succeed(use(applyImage))
-	runner.answer(says(host.HostSucceeded), "", "")
-	f.succeed(use(snapshotOtherImage))
-	first := f.records()[0]
-	restore := func() host.Request {
-		r := use(applyImage)
-		r.Restore, r.Images = map[string]string{"db": first.ID}, map[string]string{"db": first.ImageID}
-		return r
-	}
-
-	f.succeed(restore())
-	if ran := runner.ran[len(runner.ran)-1]; ran.Operation != host.SnapshotOperationRestore || ran.SnapshotID != first.ID || f.marks() != "" {
-		t.Fatal(ran, f.marks())
-	}
-
-	// Killed while the command runs.
-	r := restore()
-	r.SkipSnapshots = []string{"db"}
-	id := f.id()
-	started := filepath.Join(t.TempDir(), "started")
-	child := f.startChild(id, r, f.plan(r), "DILL_APPLY_HOST_RUN="+started)
-	ctx, cancel := context.WithTimeout(f.ctx, 2*time.Minute)
-	defer cancel()
-	for {
-		if _, err := os.Stat(started); err == nil {
-			break
-		}
-		select {
-		case <-ctx.Done():
-			child.Process.Kill()
-			t.Fatal("the command never started")
-		case <-time.After(100 * time.Millisecond):
-		}
-	}
-	if err := child.Process.Kill(); err != nil {
-		t.Fatal(err)
-	}
-	child.Wait()
-	runner.answer(says(host.HostSucceeded), host.HostRunning, host.HostStopped)
-	accept := use(applyImage)
-	accept.AcceptData = []string{"db"}
-	if _, err := f.h.Plan(f.ctx, accept); err != nil {
-		t.Fatal(err)
-	}
-	// Not acknowledged, it is neither accepted nor restored over.
-	if res, err := f.apply(accept, f.plan(accept)); err == nil || res.Outcome == host.OutcomeSucceeded || f.marks() == "" {
-		t.Fatal(err, res)
-	}
-	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
-		t.Fatal(err)
-	}
-	f.succeed(accept)
-	if _, running := f.container(); !running || f.marks() != "" || !runner.cancelled {
-		t.Fatal(running, f.marks(), runner.cancelled)
 	}
 }

@@ -60,8 +60,6 @@ type SnapshotRecord struct {
 	// ImageID is the image the data had been run with: what to give in
 	// [Request.Images] to go back to it.
 	ImageID string `json:"imageId"`
-	// Host is the name of the host command that saved it, when one did.
-	Host string `json:"host,omitempty"`
 	// Kind says why it was saved.
 	Kind SnapshotKind `json:"kind,omitempty"`
 	// RemoveRequestID is the Apply that last started to remove it.
@@ -106,8 +104,6 @@ type SnapshotStep struct {
 	Action  SnapshotAction
 	// Detail says why a [SnapshotNotNeeded] is one.
 	Detail string `json:",omitempty"`
-	// Host is the name of the host command of the block, when it names one.
-	Host string `json:",omitempty"`
 	// WhileRunning means the service is not stopped for the save. It and
 	// SharedWith are of a [SnapshotSave] only.
 	WhileRunning bool
@@ -217,7 +213,7 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 		}
 		if id := request.Restore[change.Service]; id != "" {
 			l := found.left[change.Service]
-			safety := SnapshotStep{Service: change.Service, Action: SnapshotSave, Host: s.Snapshot.Host, Kind: SnapshotSafety}
+			safety := SnapshotStep{Service: change.Service, Action: SnapshotSave, Kind: SnapshotSafety}
 			switch {
 			case l != nil && l.restore:
 				safety.Action, safety.Detail = SnapshotSkip, unknownData
@@ -226,7 +222,7 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 			default:
 				safety.WhileRunning = s.Snapshot.WhileRunning()
 			}
-			step := SnapshotStep{Service: change.Service, Action: SnapshotRestore, Host: s.Snapshot.Host, SnapshotID: id,
+			step := SnapshotStep{Service: change.Service, Action: SnapshotRestore, SnapshotID: id,
 				Stops: found.stops[change.Service], SharedWith: found.shared[change.Service]}
 			if record, ok := found.records[id]; ok {
 				step.Created, step.ImageID = record.Created, record.ImageID
@@ -242,7 +238,7 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 			}
 		}
 		next := found.created[change.Service]
-		step := SnapshotStep{Service: change.Service, Action: SnapshotSave, Host: s.Snapshot.Host}
+		step := SnapshotStep{Service: change.Service, Action: SnapshotSave}
 		switch {
 		case current == "" || next != "" && strings.TrimPrefix(next, "sha256:") == strings.TrimPrefix(current, "sha256:") &&
 			cmp.Or(pullPolicy(request), s.PullPolicy) != string(PullAlways):
@@ -285,30 +281,9 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
 				"start it first, or skip this service's snapshot")
 		}
-		// The answer covers a restore and its safety save, so it is given once.
-		// Skipping would only leave out the safety save.
-		if step.Host != "" && step.Kind != SnapshotSafety {
-			skip, allow := "skip this service's snapshot", "configure it on the host, or skip this service's snapshot"
-			if step.Action == SnapshotRestore {
-				skip, allow = "see that the host can run it", "allow it on the host, to save and to restore"
-			}
-			switch allowed, asked := found.allowed[step.Service]; {
-			case !asked:
-				add(step.Service, CheckFail, fmt.Sprintf("this host runs no host commands, so %q cannot run", step.Host), skip)
-			case allowed == runnerFailed:
-				add(step.Service, CheckFail, fmt.Sprintf("could not check host command %q", step.Host), skip)
-			case allowed == runnerRefused:
-				add(step.Service, CheckFail, fmt.Sprintf("host command %q is not allowed for this stack", step.Host), allow)
-			}
-		}
 		if t := cfg.Services[step.Service].Snapshot.Timeout; t != nil && time.Duration(*t)*time.Second > bound {
 			add(step.Service, CheckUnknown, fmt.Sprintf("the %s of service %s may take %s, but the request's Timeout of %s ends it first",
 				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
-		}
-	}
-	for _, name := range slices.Sorted(maps.Keys(found.removalLeft)) {
-		if saving[name] {
-			add(name, CheckUnknown, "an earlier removal of a stored snapshot of service "+name+" has to be proven ended before its data is saved or restored", "")
 		}
 	}
 	for _, name := range removalServices(cfg) {
@@ -324,11 +299,11 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 			if status, text, remedy := unknownCheck(request, l); status != "" {
 				add(change.Service, status, text, remedy)
 			}
-		case l == nil || change.Kind == plan.KindRemove || l.stopped:
+		case l == nil || change.Kind == plan.KindRemove:
 		case l.acknowledged:
-			add(change.Service, CheckUnknown, "the "+l.ran()+" of an acknowledged request is told to stop before service "+change.Service+" is started", "")
+			add(change.Service, CheckUnknown, "the snapshot container of an acknowledged request is told to stop before service "+change.Service+" is started", "")
 		case !saving[change.Service]:
-			add(change.Service, CheckFail, l.refusal(found.stack).Error(), "see that the "+l.ran()+" has ended")
+			add(change.Service, CheckFail, l.refusal(found.stack).Error(), "see that the snapshot container has ended")
 		}
 	}
 	return out
@@ -399,7 +374,7 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		running[name] = err == nil && status != nil && status.State == "running"
 		return running[name], nil
 	}
-	out.allowed, out.stops, out.anonymous = map[string]runnerAnswer{}, map[string][]string{}, map[string]bool{}
+	out.stops, out.anonymous = map[string][]string{}, map[string]bool{}
 	for _, change := range computed.Changes {
 		out.anonymous[change.Service] = len(change.Kept) > 0
 	}
@@ -409,37 +384,7 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		if out.runs[name], err = read(name); err != nil {
 			return err
 		}
-		if marker, err := orchestrator.RemovalMarker(ctx, engine, stack, name); err != nil {
-			return err
-		} else if marker != nil {
-			if out.removalLeft == nil {
-				out.removalLeft = map[string]bool{}
-			}
-			out.removalLeft[name] = true
-		}
-		if s.Snapshot.Host != "" && h.snapshots != nil {
-			op := SnapshotOperationSave
-			if ev.request.Restore[name] != "" {
-				op = SnapshotOperationRestore
-			}
-			allowed, err := h.snapshots.Allowed(ctx, s.Snapshot.Host, stack, op)
-			// A restore with the current data saved first takes both.
-			if op == SnapshotOperationRestore && err == nil && allowed && !slices.Contains(ev.request.SkipSnapshots, name) {
-				allowed, err = h.snapshots.Allowed(ctx, s.Snapshot.Host, stack, SnapshotOperationSave)
-			}
-			switch {
-			case err != nil:
-				out.allowed[name] = runnerFailed
-			case !allowed:
-				out.allowed[name] = runnerRefused
-			default:
-				out.allowed[name] = runnerAllowed
-			}
-		}
-		data := mounted(s, stack)
-		if s.Snapshot.Host == "" {
-			data = append(data, mounted(s.Snapshot.Workload(), stack)...)
-		}
+		data := append(mounted(s, stack), mounted(s.Snapshot.Workload(), stack)...)
 		var stops []string
 		if ev.request.Restore[name] != "" {
 			stops = dependentsOf(cfg, name)
@@ -469,35 +414,6 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		}
 	}
 	return nil
-}
-
-// runnerAnswer is what the runner said of a command's name.
-type runnerAnswer int
-
-const (
-	runnerAllowed runnerAnswer = iota + 1
-	runnerRefused
-	runnerFailed
-)
-
-// settleRecord notes what became of a save that an earlier request left.
-func (r *snapshotRecords) settleRecord(id string, state HostRunState) error {
-	return r.change(func(f *snapshotFile) {
-		for i := range f.Records {
-			record := &f.Records[i]
-			if record.ID != id || record.State != SnapshotSaving && record.State != SnapshotUnknown {
-				continue
-			}
-			switch state {
-			case HostSucceeded:
-				record.State = SnapshotSaved
-			case HostFailed, HostStopped, HostNotStarted:
-				record.State = SnapshotFailed
-			default:
-				record.State = SnapshotUnknown
-			}
-		}
-	})
 }
 
 // dependentsOf are the services that depend on one, directly or through others.
@@ -576,7 +492,7 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 	err := r.change(func(f *snapshotFile) {
 		f.Records = append(f.Records, SnapshotRecord{ID: id, Service: service, State: SnapshotSaving, Kind: kind,
 			Created: time.Now().UTC(), RequestID: r.a.req.RequestID, ImageID: imageID,
-			Host: r.a.ev.cfg.Services[service].Snapshot.Host, Place: place})
+			Place: place})
 	})
 	if err != nil {
 		r.a.with(func() {

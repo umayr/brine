@@ -227,17 +227,6 @@ snapshot {
 The host agent's library runs it and records each save. Dill removes no saved
 data.
 
-The block can instead name a command of the host's own, which the program that
-embeds the library configures:
-
-```pkl
-snapshot = new HostSnapshot { host = "zfs"; keep { count = 5 } }
-```
-
-While such a command may still be running, nothing starts the service: an empty
-`dill-snapshot-…` volume marks it. A host agent settles it, or once you know the
-command has ended, remove the volume the refusal names.
-
 `dill up` has nowhere to record a save, so it refuses to replace a service with
 a `snapshot` block on another image unless `--skip-snapshots NAME` says to do so
 without saving. After `dill down`, `dill up` has no container to compare with
@@ -248,8 +237,8 @@ failed save leaves.
 
 `keep` only marks old snapshots expired. A snapshot block can also say how to
 delete a copy, and the host library does so when an `up` asks for it
-(`RemoveSnapshots`); `dill` cannot. It cannot be undone. A container block names
-a command:
+(`RemoveSnapshots`); `dill` cannot. It cannot be undone. The block names a
+command:
 
 ```pkl
 remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
@@ -261,17 +250,13 @@ copies somewhere else. It must exit 0 only when nothing is left of that ID: put
 look empty. Only snapshots saved with the block's present mounts and environment
 are removed.
 
-A host block has `remove = true`, and the host has to allow its command to
-remove. Dill knows such a command only by name, so a change in what the host
-does under it is not seen, and nothing keeps it from the service's data.
-
 The limits of the read-only protection, and what a failed removal leaves, are
 under "Removing stored snapshots" in the [host package](host/doc.go).
 
 ### Restore a snapshot
 
 The host library puts a saved snapshot back when an `up` asks for it; `dill`
-cannot. A container block needs a `restore` command, run like `save` while the
+cannot. The block needs a `restore` command, run like `save` while the
 service is stopped. This pair keeps a checksum with each copy, and the restore
 empties the data only once the copy matches it:
 

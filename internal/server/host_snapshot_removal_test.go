@@ -43,12 +43,12 @@ func TestAPIUpAnswersEachRemoval(t *testing.T) {
 func TestAPIUpHeldBackByARemovalSaysWhatToDo(t *testing.T) {
 	s, _, host, _ := hostAutomationRig(t)
 	host.outcome, host.reason = "declined", "snapshot_failed"
-	host.detail = `service "db" was not replaced: an earlier removal of its stored snapshots is not settled: host command "zfs" is not known to have ended`
+	host.detail = `service "db" was not replaced: an earlier removal of its stored snapshots is not settled: container dill-snapshot-1 is still running`
 	out := hostStacks{s}.Run(httptest.NewRequest("POST", "/", nil), "example", "owner", "up", "")
 	if out.Outcome != "failure" || out.Reason != "target_declined" {
 		t.Fatalf("%+v", out)
 	}
-	for _, want := range []string{"Nothing was changed", "See on the host that the command has ended", "then try again", `host command "zfs"`} {
+	for _, want := range []string{"Nothing was changed", "See on the host that its dill-snapshot- container has ended", "then try again", "dill-snapshot-1 is still running"} {
 		if !strings.Contains(out.Note, want) {
 			t.Fatalf("note lacks %q: %s", want, out.Note)
 		}

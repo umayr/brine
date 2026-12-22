@@ -95,7 +95,7 @@ func (e *removingEngine) WaitJob(ctx context.Context, _ string) (orchestrator.Jo
 // removingRun is a request with RemoveSnapshots of a recipe that keeps one
 // snapshot of db, with these records.
 func removingRun(t *testing.T, records ...SnapshotRecord) (*applyRun, context.Context, *removingEngine) {
-	a, ctx := leftoverRun(t, nil)
+	a, ctx := leftoverRun(t)
 	a.ev.cfg.Services["db"] = &config.Service{Image: "app",
 		Snapshot: &config.Snapshot{Image: "tool", Save: []string{"save"}, Remove: []string{"forget"}, Keep: config.SnapshotKeep{Count: 1}}}
 	a.req.Request = Request{Action: Up, RemoveSnapshots: true}
@@ -185,12 +185,12 @@ func TestRemoveRefusal(t *testing.T) {
 	good := func() []SnapshotRecord {
 		return []SnapshotRecord{snap("old", 1, SnapshotExpired), snap("new", 2, SnapshotSaved)}
 	}
-	if why := removeRefusal(good(), "old", "", here, nil, []string{"old"}); why != "" {
+	if why := removeRefusal(good(), "old", here, nil, []string{"old"}); why != "" {
 		t.Fatal(why)
 	}
 	retry := good()
 	retry[0].State = SnapshotRemoveFailed
-	if why := removeRefusal(retry, "old", "", here, nil, []string{"old"}); why != "" {
+	if why := removeRefusal(retry, "old", here, nil, []string{"old"}); why != "" {
 		t.Fatal(why)
 	}
 	for name, test := range map[string]struct {
@@ -204,14 +204,12 @@ func TestRemoveRefusal(t *testing.T) {
 		"unknown":       {change: func(r []SnapshotRecord) { r[0].State = SnapshotUnknown }, want: "not expired"},
 		"removed":       {change: func(r []SnapshotRecord) { r[0].State = SnapshotRemoved }, want: "not expired"},
 		"removing":      {change: func(r []SnapshotRecord) { r[0].State = SnapshotRemoving }, want: "not expired"},
-		"other way":     {change: func(r []SnapshotRecord) { r[0].Host = "zfs" }, want: "another way"},
 		"held":          {held: []string{"old"}, want: "restore may need"},
 		"not listed":    {listed: []string{}, want: "did not list"},
 		"newest":        {change: func(r []SnapshotRecord) { r[1].State = SnapshotFailed }, want: "no newer"},
 		"newer expired": {change: func(r []SnapshotRecord) { r[1].State = SnapshotExpired }, want: "no newer"},
 		"other kind":    {change: func(r []SnapshotRecord) { r[1].Kind = SnapshotSafety }, want: "no newer"},
 		"other service": {change: func(r []SnapshotRecord) { r[1].Service = "web" }, want: "no newer"},
-		"newer is host": {change: func(r []SnapshotRecord) { r[1].Host = "zfs" }, want: "no newer"},
 		"no place":      {change: func(r []SnapshotRecord) { r[0].Place = "" }, want: "not recorded"},
 		"other place":   {change: func(r []SnapshotRecord) { r[0].Place = "there" }, want: "changed"},
 		"newer is away": {change: func(r []SnapshotRecord) { r[1].Place = "there" }, want: "no newer"},
@@ -228,7 +226,7 @@ func TestRemoveRefusal(t *testing.T) {
 		if id == "" {
 			id = "old"
 		}
-		if why := removeRefusal(records, id, "", here, test.held, listed); !strings.Contains(why, test.want) {
+		if why := removeRefusal(records, id, here, test.held, listed); !strings.Contains(why, test.want) {
 			t.Error(name, why)
 		}
 	}
@@ -304,7 +302,7 @@ func TestPlanRemovalsWhy(t *testing.T) {
 	engine.marker = marker("restore")
 	check("mark", whyMarked)
 	engine.marker = marker("")
-	check("a save's mark", whySaving)
+	check("a mark that says nothing", whyMarked)
 	engine.marker = nil
 	engine.container = &orchestrator.JobState{ID: "helper", Running: true, Labels: marker("")}
 	check("save container", whySaving)
@@ -592,7 +590,7 @@ func TestRemovalStopped(t *testing.T) {
 	running := snap("b", 2, SnapshotRemoving)
 	running.RemoveRequestID = strings.Repeat("a", 32) // this request's
 	a, _, _ := removingRun(t, snap("a", 1, SnapshotRemoving), running, snap("c", 3, SnapshotExpired))
-	if err := (&snapshotRecords{a: a}).RemovalStopped("db", nil); err != nil {
+	if err := (&snapshotRecords{a: a}).RemovalStopped("db"); err != nil {
 		t.Fatal(err)
 	}
 	if got := states(t, a); got["a"] != SnapshotRemoveFailed || got["b"] != SnapshotRemoving || got["c"] != SnapshotExpired {
@@ -618,7 +616,6 @@ func TestRemovalRecordsRewrittenByAnOlderHost(t *testing.T) {
 			Created   time.Time `json:"created"`
 			RequestID string    `json:"requestId"`
 			ImageID   string    `json:"imageId"`
-			Host      string    `json:"host,omitempty"`
 			Kind      string    `json:"kind,omitempty"`
 		} `json:"records"`
 	}

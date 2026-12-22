@@ -6,11 +6,6 @@ A host connects to Brine with a Brine agent: the same image, started with
 The agent answers reads about its host, starts, stops and restarts containers,
 pulls and removes images and, with deploy access, deploys stacks with Dill.
 
-A separate [host helper](host-helper.md), which runs scripts the host's owner
-lists, can save a service's data before an update. It is optional and off by
-default: the pairing command neither mounts its socket nor names it. See
-[connecting Brine to the helper](host-helper.md#connecting-brine-to-the-helper).
-
 ## Turn it on
 
 Start Brine with `--agents-enabled`. It needs sign-in, so it can't be combined
@@ -672,13 +667,10 @@ detail.
 
 A service with a `snapshot` block in its recipe has its data saved before an
 update replaces it. This works on Brine's own machine and on paired hosts whose
-agent reports it; with an older agent, nothing about it is offered or sent. A
-container snapshot needs nothing else. A host command needs the
-[host helper](host-helper.md).
+agent reports it; with an older agent, nothing about it is offered or sent.
 
 - **The review** lists each save: the service, whether it stops and for how long
-  at most, the host command's name if there is one, and why a save is skipped or
-  not needed. Ticking "without saving it" plans again, and applies to that
+  at most, and why a save is skipped or not needed. Ticking "without saving it" plans again, and applies to that
   request only.
 - **Results** in History, Activity, the API and events say saved, skipped, not
   needed or failed. A failed save stops the update. Brine says the service is

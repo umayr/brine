@@ -77,8 +77,6 @@ type DeployOptions struct {
 	Snapshots SnapshotRecorder
 	// SkipSnapshots names services that are replaced without their save.
 	SkipSnapshots []string
-	// SnapshotRunner runs the host commands of snapshot blocks that name one.
-	SnapshotRunner SnapshotRunner
 	// RequestID, when set, is noted on what a save leaves behind.
 	RequestID string
 	// Restore puts snapshots back: each service is stopped with what depends on
@@ -417,7 +415,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
 		return err
 	}
-	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, runner: o.SnapshotRunner, request: o.RequestID,
+	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, request: o.RequestID,
 		restores: o.Restore, notes: o.Restores, step: o.Step}
 	restored := slices.Sorted(maps.Keys(o.Restore))
 	candidates := slices.DeleteFunc(snapshotCandidates(selected, actions, o.SkipSnapshots), func(n string) bool {

@@ -28,7 +28,7 @@ func (s *Service) ListDataSnapshots(ctx context.Context, in *agentapi.ListDataSn
 	list := &agentapi.DataSnapshots{}
 	for _, r := range records {
 		// Its place is Dill's own fingerprint and never leaves the host.
-		m := &agentapi.DataSnapshot{Id: r.ID, Service: r.Service, State: string(r.State), RequestId: r.RequestID, ImageId: r.ImageID, Host: r.Host, Kind: string(r.Kind),
+		m := &agentapi.DataSnapshot{Id: r.ID, Service: r.Service, State: string(r.State), RequestId: r.RequestID, ImageId: r.ImageID, Kind: string(r.Kind),
 			RemoveRequestId: r.RemoveRequestID}
 		if !r.Created.IsZero() {
 			m.Created = timestamppb.New(r.Created)

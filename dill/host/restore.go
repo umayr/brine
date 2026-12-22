@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -55,15 +54,12 @@ type restoreNote struct {
 	RunID      string `json:"runId"`
 	SnapshotID string `json:"snapshotId"`
 	RequestID  string `json:"requestId"`
-	Host       string `json:"host,omitempty"`
 	// Marked means the mark was made. A note without it and without a mark is
 	// of a request that ended before it touched anything.
 	Marked bool `json:"marked,omitempty"`
 	// Restored means the command succeeded. It is noted before the service is
 	// created, so that a container that may have written is told from none.
 	Restored bool `json:"restored,omitempty"`
-	// Stopped means nothing of the run is left running.
-	Stopped bool `json:"stopped,omitempty"`
 	// Safety is the snapshot saved before the first attempt that marked the
 	// data. It is kept through retries and does not expire while marked.
 	Safety string `json:"safety,omitempty"`
@@ -88,7 +84,7 @@ func checkRestore(cfg *config.DillConfig, r Request) error {
 			return refuse("Restore names a service that is not deployed: " + name)
 		case slices.Contains(r.AcceptData, name):
 			return refuse("service " + name + " is both restored and accepted")
-		case s.Snapshot.Host == "" && s.Snapshot.Restore == nil:
+		case s.Snapshot.Restore == nil:
 			return refuse("the snapshot block of service " + name + " has no restore command")
 		case r.Images[name] == "":
 			return refuse("Images needs the image of restored service " + name)
@@ -137,8 +133,6 @@ func restorable(cfg *config.DillConfig, r Request, file snapshotFile) error {
 			return refuse("its removal was started, or about to start, so its data may be incomplete")
 		case record.State != SnapshotSaved && record.State != SnapshotExpired:
 			return refuse("the snapshot is " + string(record.State) + ", not saved")
-		case record.Host != cfg.Services[name].Snapshot.Host:
-			return refuse("the snapshot was saved another way than the snapshot block says now")
 		case record.ImageID == "" || strings.TrimPrefix(r.Images[name], "sha256:") != strings.TrimPrefix(record.ImageID, "sha256:"):
 			return refuse("update it on the image the snapshot was taken with: " + record.ImageID)
 		}
@@ -177,20 +171,6 @@ func restoreChecks(request Request, steps []SnapshotStep, found observed, add fu
 	}
 }
 
-// restoreRun names a restore's run, with its host command when it has one.
-func restoreRun(l *leftover) string {
-	if l.command == "" {
-		return "restore run " + l.runID
-	}
-	return fmt.Sprintf("restore run %s by host command %q", l.runID, l.command)
-}
-
-// unproven is why a restore is not run again over one that may still write.
-func unproven(l *leftover) string {
-	return restoreRun(l) + " of " + l.service + " cannot be proven to have stopped, so no other restore of it is run. " +
-		"Once you know it has ended, accept the data as it is; a restore after that saves the current data first like any other"
-}
-
 // written is why a restore is not run again over a container that may have
 // written since the last one.
 func written(l *leftover) string {
@@ -210,20 +190,16 @@ func unknownCheck(request Request, l *leftover) (status CheckStatus, text, remed
 	_, restoring := request.Restore[name]
 	accepting := slices.Contains(request.AcceptData, name)
 	switch {
-	case !l.stopped && !l.acknowledged && (restoring || accepting):
-		return CheckFail, "a restore of " + name + " may still be running (" + restoreRun(l) + ")", "acknowledge its request once it has ended"
-	case accepting && !l.stopped:
-		return CheckUnknown, restoreRun(l) + " of an acknowledged request is told to stop before the data of " + name + " is accepted", ""
+	case l.container != "" && !l.acknowledged && (restoring || accepting):
+		return CheckFail, "a restore of " + name + " may still be running (restore run " + l.runID + ")", "acknowledge its request once it has ended"
+	case accepting && l.container != "":
+		return CheckUnknown, "restore run " + l.runID + " of an acknowledged request is told to stop before the data of " + name + " is accepted", ""
 	case accepting:
 		return CheckUnknown, "the data of " + name + " is accepted as it is, after the restore of " + l.snapshotID, ""
 	case restoring && l.exists:
 		return CheckFail, written(l), "start " + name + ", accepting the data as it is"
-	// A container still running can be stopped, and so can a command the runner
-	// says is running. One it cannot answer for proves nothing.
-	case restoring && !l.stopped && l.container == "" && l.state != HostRunning:
-		return CheckFail, unproven(l), "start or update " + name + ", accepting the data as it is"
-	case restoring && !l.stopped:
-		return CheckUnknown, "the earlier " + restoreRun(l) + " of " + name + " is told to stop first; this restore is refused if it cannot be proven stopped", ""
+	case restoring && l.container != "":
+		return CheckUnknown, "the earlier restore run " + l.runID + " of " + name + " is told to stop first; this restore is refused if it cannot be proven stopped", ""
 	case restoring:
 		return "", "", ""
 	case l.exists:
@@ -264,8 +240,7 @@ func (r *snapshotRecords) Restoring(service, snapshotID, imageID string) (string
 			f.Restores = map[string]*restoreNote{}
 		}
 		earlier := f.Restores[service]
-		note := &restoreNote{RunID: id, SnapshotID: snapshotID, RequestID: r.a.req.RequestID,
-			Host: r.a.ev.cfg.Services[service].Snapshot.Host}
+		note := &restoreNote{RunID: id, SnapshotID: snapshotID, RequestID: r.a.req.RequestID}
 		if earlier != nil && earlier.Marked {
 			note.Marked, note.Safety = true, earlier.Safety
 		} else {
@@ -320,7 +295,7 @@ func (r *snapshotRecords) Restored(service string) error {
 		if note == nil {
 			return
 		}
-		note.Restored, note.Stopped = true, true
+		note.Restored = true
 		for _, record := range f.Records {
 			if record.ID == note.SnapshotID && record.ImageID != "" {
 				if f.Images == nil {
@@ -345,8 +320,6 @@ func (r *snapshotRecords) Abandoned(service, detail string, known bool) error {
 	return r.change(func(f *snapshotFile) {
 		if known {
 			delete(f.Restores, service)
-		} else if note := f.Restores[service]; note != nil {
-			note.Stopped = true
 		}
 	})
 }
@@ -357,13 +330,6 @@ func (r *snapshotRecords) Failed(service string, state core.SnapshotState, detai
 		result = ResourceUnknown
 	}
 	r.finished(service, result, detail, stopped)
-	// One that cannot be written leaves the note as it was: the data stays
-	// unknown either way.
-	_ = r.change(func(f *snapshotFile) {
-		if note := f.Restores[service]; note != nil {
-			note.Stopped = stopped
-		}
-	})
 }
 
 // accept takes a service's data as it is: its mark and note go.

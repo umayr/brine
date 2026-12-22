@@ -132,9 +132,7 @@ type stoppedNotes struct {
 	told []string
 }
 
-func (n *stoppedNotes) RemovalSent(string, string) (bool, error)       { return true, nil }
-func (n *stoppedNotes) RemovalsLeft(string) (map[string]string, error) { return nil, nil }
-func (n *stoppedNotes) RemovalStopped(service string, _ []string) error {
+func (n *stoppedNotes) RemovalStopped(service string) error {
 	n.told = append(n.told, service)
 	return nil
 }
