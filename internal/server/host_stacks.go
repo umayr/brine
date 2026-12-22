@@ -37,6 +37,9 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.Is(err, hostdeploy.ErrLegacySecret) {
 		return "secret_history"
 	}
+	if errors.Is(err, hostdeploy.ErrNotReady) || errors.Is(err, hosts.ErrChecking) {
+		return "host_not_ready: try again"
+	}
 	var pull *web.PullError
 	var mixed *web.PlatformNeverError
 	var login *web.PlatformLoginError

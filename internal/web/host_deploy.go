@@ -659,9 +659,15 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refusedHost):
 		n.Title, n.Tone = "Host refused", "err"
 		n.Text = refusedHost.Reason + " Nothing was sent."
+	case errors.Is(err, hosts.ErrChecking):
+		n.Title, n.Tone = "This host is not ready yet", "unknown"
+		n.Text = "It has connected and is still being checked. Nothing was sent; try again."
 	case errors.Is(err, hosts.ErrNotConnected):
 		n.Title, n.Tone = "Host unavailable", "unknown"
 		n.Text = "The host is not connected right now. Nothing is known about it from here."
+	case errors.Is(err, hostdeploy.ErrNotReady):
+		n.Title, n.Tone = "This host is not ready to deploy yet", "unknown"
+		n.Text = "Its agent has not yet said that it can. It may still be starting, or its engine did not answer in time. Nothing was sent; try again."
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		n.Title = "This host cannot deploy right now"
 		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."

@@ -335,7 +335,7 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 }
 
 func hostRefusalStatus(reason string) int {
-	if strings.HasPrefix(reason, "host_refused") {
+	if strings.HasPrefix(reason, "host_refused") || strings.HasPrefix(reason, "host_not_ready") {
 		return http.StatusServiceUnavailable
 	}
 	switch reason {

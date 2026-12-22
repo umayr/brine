@@ -252,8 +252,11 @@ func (m *Manager) Client(id string) (agentapi.HostServiceClient, error) {
 		return nil, &RefusedError{Reason: reason}
 	}
 	s, ok := m.live[id]
-	if !ok || ((m.own != nil || m.version != "") && !s.cleared) {
+	if !ok {
 		return nil, ErrNotConnected
+	}
+	if (m.own != nil || m.version != "") && !s.cleared {
+		return nil, ErrChecking
 	}
 	return agentapi.NewHostServiceClient(s.client), nil
 }

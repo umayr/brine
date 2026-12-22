@@ -215,7 +215,7 @@ func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
 		startEngineAgent(t, t.TempDir(), join(t, m, url, "twin", deploy), service)
 		eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "twin"); return h.Checking })
 		h, _ := hostNamed(m, "twin")
-		if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) || h.Refused != "" || !h.Connected {
+		if _, err := m.Client(h.ID); !errors.Is(err, ErrChecking) || !errors.Is(err, ErrNotConnected) || h.Refused != "" || !h.Connected {
 			t.Fatalf("host %+v, client %v", h, err)
 		}
 	})
