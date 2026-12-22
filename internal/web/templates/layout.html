@@ -67,11 +67,10 @@
           <summary class="runtime-summary">
             <span class="runtime-label">ENGINE</span>
             <span class="ui-app-engine">{{.RuntimeEngine}}</span>
-            <span>· configured only</span>
+            {{template "ui/badge" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}
           </summary>
           <div class="runtime-details-body">
             <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
-            {{if .Target.Status}}<div>{{.Target.Status}}</div>{{end}}
           </div>
         </details>
         {{block "header-actions" .}}{{end}}

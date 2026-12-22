@@ -13,6 +13,7 @@ type pageData struct {
 	Page          string
 	ParentHref    string // list page Esc returns to; rendered as <main data-parent-href>
 	RuntimeEngine string
+	EngineState   engineState
 	Target        target.Identity
 	CSRF          string
 	User          string
@@ -27,7 +28,13 @@ type pageData struct {
 type runtimePageData interface {
 	setRuntimeEngine(string)
 	setTarget(target.Identity)
+	setEngineState(engineState)
 }
+
+// engineState is this machine's engine as the header shows it.
+type engineState struct{ Tone, Label string }
+
+func (p *pageData) setEngineState(state engineState) { p.EngineState = state }
 
 func (p *pageData) setHosts(on bool) {
 	p.HostsEnabled, p.HostsLabel, p.HostsPath = on, hostsLabel, hostsPath
