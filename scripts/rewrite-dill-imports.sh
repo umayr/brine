@@ -13,7 +13,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 old='"github\.com/umayr/dill/'
 new='"github.com/umayr/brine/dill/'
-git grep -lz "$old" -- '*.go' | while IFS= read -r -d '' file; do
+{ git grep -lz "$old" -- "*.go" || true; } | while IFS= read -r -d '' file; do
   # core became internal in the move; the other packages kept their place.
   sed -e "s#${old}core\"#${new}internal/core\"#g" -e "s#$old#$new#g" "$file" >"$file.rewritten"
   # Keep the file's mode. gofmt puts the new paths in order.

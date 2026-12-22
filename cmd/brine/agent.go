@@ -10,8 +10,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"regexp"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall"
@@ -104,7 +102,7 @@ func runAgent(args []string) error {
 	defer stop()
 	log.Printf("brine agent %s", version)
 	service := &agenthost.Service{
-		Version: version, DillVersion: dillLibraryVersion(), Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
+		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"), Access: agent.Access,
 		Engine: containers, Kind: kind, Logf: log.Printf, AllowConsole: *allowConsole,
 	}
 	if *deployDir == "" {
@@ -141,38 +139,6 @@ func runAgent(args []string) error {
 		return nil
 	}
 	return err
-}
-
-var dillVersionPattern = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]{0,64}$`)
-
-// dillModule is Dill's Go module, whose host package deploys.
-const dillModule = "github.com/umayr/dill"
-
-// dillLibraryVersion is the version of Dill's host package built into this
-// binary, which is what deploys, or "" if unknown. A dill program beside it may
-// be another version; it does not deploy for an agent.
-func dillLibraryVersion() string {
-	info, ok := debug.ReadBuildInfo()
-	if !ok {
-		return ""
-	}
-	return moduleVersion(info, dillModule)
-}
-
-func moduleVersion(info *debug.BuildInfo, path string) string {
-	for _, dep := range info.Deps {
-		if dep.Path != path {
-			continue
-		}
-		if dep.Replace != nil {
-			dep = dep.Replace
-		}
-		if dillVersionPattern.MatchString(dep.Version) {
-			return dep.Version
-		}
-		return ""
-	}
-	return ""
 }
 
 // pairedBindRoot is where a paired host's stack keeps what its relative bind

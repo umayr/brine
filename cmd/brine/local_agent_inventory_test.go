@@ -290,13 +290,9 @@ func TestInventoryConfinedCheckWithPkl(t *testing.T) {
 	if _, err := exec.LookPath("pkl"); err != nil {
 		t.Skip("pkl is not installed")
 	}
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
+	schema, err := os.ReadFile("../../dill/dill.pkl")
 	if err != nil {
-		t.Skipf("the Dill module is unavailable: %v", err)
-	}
-	schema, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(out)), "dill.pkl"))
-	if err != nil {
-		t.Skip(err)
+		t.Fatal(err)
 	}
 	data := t.TempDir()
 	st, err := store.NewFSStore(data)

@@ -1,6 +1,6 @@
 // Code derived from dill.pkl. To regenerate from the schema, see tools/tools.go.
 //
-//go:generate pkl-gen-go generate --base-path github.com/umayr/dill ../../dill.pkl
+//go:generate pkl-gen-go generate --base-path github.com/umayr/brine/dill ../../dill.pkl
 
 package config
 

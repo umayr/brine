@@ -103,14 +103,7 @@ func TestPairedWebhookDeploys(t *testing.T) {
 
 	schemaDir := os.Getenv("BRINE_DEPLOY_TEST_DILL_DIR")
 	if schemaDir == "" {
-		if _, err := exec.LookPath("go"); err != nil {
-			t.Skip("go is not on the path, and it finds Dill's schema")
-		}
-		out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
-		if err != nil {
-			t.Fatal(err)
-		}
-		schemaDir = strings.TrimSpace(string(out))
+		schemaDir = "../../dill"
 	}
 	schema, err := os.ReadFile(filepath.Join(schemaDir, "dill.pkl"))
 	if err != nil {

@@ -1,8 +1,0 @@
-{
-  "exitCode": 0,
-  "stdout": {
-    "version": "dill.preflight-capabilities/1",
-    "supported": false
-  },
-  "runtime": "synthetic-design-not-executed"
-}
