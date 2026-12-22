@@ -79,6 +79,28 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await expect(scoped.getByLabel('Read Prometheus metrics')).not.toBeChecked();
   await scoped.getByLabel('Read Prometheus metrics').check();
   await expect(scoped.getByLabel('List stacks')).not.toBeChecked();
+  // Only a metrics key may have no end date, and it is listed as such.
+  await scoped.getByLabel('No end date').check();
+  await expect(scoped.getByLabel('Expires in days')).toBeDisabled();
+  await scoped.getByLabel('List stacks').check();
+  await expect(scoped.getByLabel('No end date')).toBeHidden();
+  await expect(scoped.getByLabel('Expires in days')).toBeEnabled();
+  await scoped.getByLabel('Read Prometheus metrics').check();
+  await scoped.getByLabel('No end date').check();
+  await scoped.getByRole('button', {name:'Create key'}).click();
+  await expect(dialog).toContainText('no end date');
+  await password.fill(original);
+  await dialog.getByRole('button', {name:'Create key'}).click();
+  await expect(scoped.getByRole('status')).toHaveText('Key created.');
+  await scoped.getByRole('button', {name:'Dismiss'}).click();
+  await scoped.getByRole('button', {name:'List unexpired keys'}).click();
+  await password.fill(original);
+  await dialog.getByRole('button', {name:'List keys'}).click();
+  await expect(scoped.getByRole('list', {name:'Active keys'})).toContainText('metrics:read · no end date');
+  await scoped.getByRole('button',{name:'Revoke'}).click();
+  await password.fill(original);
+  await dialog.getByRole('button', {name:'Revoke key'}).click();
+  await expect(scoped.getByRole('status')).toHaveText('Key revoked.');
   await scoped.getByLabel('List stacks').check();
   await scoped.getByRole('button', {name:'Create key'}).click();
   await password.fill(original);

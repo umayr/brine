@@ -29,7 +29,7 @@
       invite_member: ['Invite member?', `Issue a one-time invitation for ${fields.member?.login}.`, 'Invite member'],
       list_members: ['List members', 'Review active members and pending invitations.', 'List members'],
       remove_member: ['Remove member?', 'Cancel the invitation or revoke this member’s future requests.', 'Remove member'],
-      create_key: ['Create scoped API key?', fields.subject ? `Grant container inventory for stack ${fields.subject.stack} to member ${fields.subject.member_id} for one day. No other stack or operation is allowed.` : 'Confirm your password to issue the selected permissions.', 'Create key'],
+      create_key: ['Create scoped API key?', fields.subject ? `Grant container inventory for stack ${fields.subject.stack} to member ${fields.subject.member_id} for one day. No other stack or operation is allowed.` : fields.no_expiry ? 'This metrics key has no end date: it works until you revoke it or change the owner credentials. Confirm your password to issue it.' : 'Confirm your password to issue the selected permissions.', 'Create key'],
       list_keys: ['List unexpired keys', 'Only key identifiers, permissions and expiration dates will be listed. A member-bound key can still be blocked by current access rules.', 'List keys'],
       revoke_key: ['Revoke scoped API key?', `Key ${fields.key_id} will stop working.`, 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
@@ -116,7 +116,7 @@
   function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
   function renderKey(k) {
     const li = document.createElement('li'); li.dataset.key = k.id;
-    li.append(`${k.id} · ${k.scopes.join(', ')}${k.subject ? ` · member ${k.subject.member_id} · stack ${k.subject.stack}` : ''} · expires ${new Date(k.expires).toLocaleString()} `);
+    li.append(`${k.id} · ${k.scopes.join(', ')}${k.subject ? ` · member ${k.subject.member_id} · stack ${k.subject.stack}` : ''} · ${k.no_expiry ? 'no end date' : `expires ${new Date(k.expires).toLocaleString()}`} `);
     const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'ui-button ui-button-outline'; revoke.textContent = 'Revoke';
     revoke.addEventListener('click', () => confirm('revoke_key', {key_id:k.id})); li.append(revoke); get('key-list').append(li);
   }
@@ -127,9 +127,14 @@
       if (e.target.checked && e.target.name === 'scope') keyForm.querySelectorAll('[name=scope]').forEach(box => {
         if (box !== e.target && [box.value, e.target.value].includes('metrics:read')) box.checked = false;
       });
-      submitKey.disabled = !keyForm.querySelector(':checked');
+      submitKey.disabled = !keyForm.querySelector('[name=scope]:checked');
+      // Only a metrics key may have no end date.
+      const metrics = keyForm.querySelector('[value="metrics:read"]').checked;
+      get('key-no-expiry').hidden = !metrics;
+      if (!metrics) keyForm.elements.no_expiry.checked = false;
+      keyForm.elements.ttl.disabled = keyForm.elements.no_expiry.checked;
     });
-    keyForm.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(keyForm); confirm('create_key', {scopes:data.getAll('scope'), ttl_days:Number(data.get('ttl'))}); });
+    keyForm.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(keyForm); confirm('create_key', {scopes:data.getAll('scope'), ...(data.has('no_expiry') ? {no_expiry:true} : {ttl_days:Number(data.get('ttl'))})}); });
     get('list-keys').addEventListener('click', () => confirm('list_keys'));
     keySecret.querySelector('button').addEventListener('click', clearSecret);
   }

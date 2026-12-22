@@ -85,6 +85,7 @@
       </fieldset>
       <label for="general-key-ttl">Expires in days</label>
       <input class="ui-input" id="general-key-ttl" name="ttl" type="number" min="1" max="90" value="30" required>
+      <div class="set-checks ui-form-wide" id="general-key-no-expiry" hidden><label><input type="checkbox" name="no_expiry"> No end date</label></div>
       <div class="ui-form-actions"><button class="ui-button ui-button-primary" type="submit" disabled>Create key</button></div>
     </form>
     <p id="general-key-secret" class="set-secret" hidden><strong>Save this key now: </strong><code></code> <button type="button" class="ui-button ui-button-ghost">Dismiss</button></p>
