@@ -833,6 +833,18 @@ pulled or deployed.
   commit from its request.
 - A pull blocked by an uncommitted edit, or one that would replace an untracked
   file, deploys nothing; the stack's Git status shows the pull's error.
+- When the remote's history was rewritten, the checkout has commits that were
+  never pushed, or the branch in Git settings changed, pulls are refused and
+  auto-deploy does nothing. **Use the remote's version** lists the commits and
+  local changes that would go, and after confirmation replaces them. They stay
+  in the repository under `refs/brine/replaced/`; untracked and ignored files
+  are not touched, and one in the way refuses the step. Nothing is deployed,
+  and Git auto-deploy is turned off.
+- Brine fetches no submodules or Git LFS files. A stack whose folder has one is
+  not deployed.
+- A pull that was stopped half way can leave Git's lock files. The next pull
+  removes them when every Git process Brine started there is gone, and
+  otherwise names the file that blocks.
 - Each deploy is a request on the stack, with `git: <commit>` as who asked. It
   shows in the stack's History, and in Activity as **Git auto-deploy**.
 - A stack whose Git policy belongs to the remote HTTPS path keeps that path's

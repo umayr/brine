@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"os/exec"
 	"path"
@@ -97,6 +96,11 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	if observer != nil {
 		defer func() { observer.Finished(changed, resultErr) }()
 	}
+	ctx, release, err := holdCheckout(ctx, repoDir)
+	if err != nil {
+		return false, fmt.Errorf("pull blocked: %w", err)
+	}
+	defer release()
 	dirty, err := r.hasTrackedChanges(ctx, repoDir)
 	if err != nil {
 		return false, fmt.Errorf("check working tree: %w", err)
@@ -143,8 +147,20 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 		return false, fmt.Errorf("pull: nothing fetched to merge: %w", err)
 	}
 	target = strings.TrimSpace(target)
-	if err := r.refuseOverwrites(ctx, repoDir, before, target); err != nil {
-		return false, err
+	// Checked first: Git would call a rewound remote "already up to date".
+	ahead, err := r.output(ctx, repoDir, "rev-list", "--count", target+".."+before)
+	if err != nil {
+		return false, fmt.Errorf("pull: compare with the remote: %w", err)
+	}
+	if strings.TrimSpace(ahead) != "0" {
+		return false, ErrDiverged
+	}
+	added, err := r.output(ctx, repoDir, "--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "--diff-filter=A", "-z", before, target)
+	if err != nil {
+		return false, fmt.Errorf("pull: list incoming files: %w", err)
+	}
+	if err := r.refuseOverwrites(ctx, repoDir, split(added)); err != nil {
+		return false, fmt.Errorf("pull %w", err)
 	}
 	if err := r.run(ctx, repoDir, "merge", "--ff-only", "--quiet", target); err != nil {
 		return false, err
@@ -156,38 +172,14 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	return before != after, nil
 }
 
-// refuseOverwrites refuses a fast-forward from head to target that would add a
-// path that is already on disk. Such a file is not tracked, so it is untracked
-// or ignored, such as data a container wrote to a relative bind mount; Git
-// refuses to overwrite an untracked file but replaces an ignored one.
-func (r *Runner) refuseOverwrites(ctx context.Context, repoDir, head, target string) error {
-	out, err := r.output(ctx, repoDir, "--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--name-only", "--diff-filter=A", "-z", head, target)
-	if err != nil {
-		return fmt.Errorf("pull: list incoming files: %w", err)
-	}
-	if out == "" {
-		return nil
-	}
-	root, err := os.OpenRoot(repoDir)
-	if err != nil {
-		return fmt.Errorf("pull: %w", err)
-	}
-	defer root.Close()
-	for _, name := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
-		_, err := root.Lstat(filepath.FromSlash(name))
-		if err == nil {
-			return fmt.Errorf("pull blocked: it would overwrite %s, which Git does not track; move it, or remove it from the repository", name)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return fmt.Errorf("pull blocked: cannot check %s, which the pull would add: %w", name, err)
-		}
-	}
-	return nil
-}
-
 // Push commits explicitly staged changes and pushes to origin.
 // Output is written to w.
 func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer) error {
+	ctx, release, err := holdCheckout(ctx, repoDir)
+	if err != nil {
+		return fmt.Errorf("git commit: %w", err)
+	}
+	defer release()
 	if err := r.runWriter(ctx, repoDir, w, "commit", "-m", message); err != nil {
 		return fmt.Errorf("git commit: %w", err)
 	}
@@ -304,7 +296,7 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 	stdout, stderr := &redactingWriter{w: output}, &redactingWriter{w: output}
 	cmd.Stdout = stdout
 	cmd.Stderr = io.MultiWriter(stderr, &errBuf)
-	err := cmd.Run()
+	err := runCmd(ctx, cmd)
 	stdout.flush()
 	stderr.flush()
 	if err != nil {
@@ -312,9 +304,18 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 		if msg == "" {
 			msg = err.Error()
 		}
-		return fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
+		return commandFailure(args[0], msg)
 	}
 	return nil
+}
+
+// commandFailure is a Git command's failure, led by what it means where that is
+// known.
+func commandFailure(command, words string) error {
+	if kind := failureKind(words); kind != nil {
+		return fmt.Errorf("%w (git %s: %s)", kind, command, store.RedactURLs(words))
+	}
+	return fmt.Errorf("git %s: %s", command, store.RedactURLs(words))
 }
 
 // redactingWriter passes Git's output on a line at a time with the user and
@@ -350,12 +351,12 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(ctx, cmd); err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
+		return "", commandFailure(args[0], msg)
 	}
 	return out.String(), nil
 }
@@ -367,15 +368,37 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 // refused whatever the environment or configuration says.
 func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	auth, _ := ctx.Value(authContextKey{}).(gitAuth)
-	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null"}, auth.args, args)
+	// Git's clean-up stays in the foreground, so that nothing of a command
+	// outlives it.
+	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null", "-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}, auth.args, args)
 	env := os.Environ()
 	if repo, _ := ctx.Value(reviewedSourceContextKey{}).(string); repo != "" {
 		args = append([]string{"--git-dir=" + filepath.Join(repo, ".git"), "--work-tree=" + repo}, args...)
 		env = captureEnvironment(env)
 	}
 	cmd := exec.CommandContext(ctx, r.Binary, args...)
-	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file"), auth.env...)
+	// Without optional locks, reading the status never leaves an index.lock.
+	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"), auth.env...)
+	if h, _ := ctx.Value(holdKey{}).(*hold); h != nil {
+		cmd.ExtraFiles = []*os.File{h.file}
+	}
+	ownGroup(cmd)
 	return cmd
+}
+
+// runCmd runs a Git command. A helper still holding the output open after Git
+// itself succeeded does not make it a failure.
+func runCmd(ctx context.Context, cmd *exec.Cmd) error {
+	defer func() {
+		h, _ := ctx.Value(holdKey{}).(*hold)
+		if h != nil && cmd.ProcessState != nil && !cmd.ProcessState.Exited() {
+			h.cut = true
+		}
+	}()
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	return nil
 }
 
 // lockedWriter serializes stdout and stderr writes to the same output stream.

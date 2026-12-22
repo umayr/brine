@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -218,6 +219,14 @@ func gitAutoDeployReason(w *web.Handler, err error) string {
 	switch {
 	case errors.Is(err, web.ErrGitStackBusy):
 		return "stack_busy"
+	case errors.Is(err, gitpkg.ErrSignIn):
+		return "git_sign_in_failed"
+	case errors.Is(err, gitpkg.ErrDiverged):
+		return "git_history_rewritten"
+	case errors.Is(err, gitpkg.ErrBranchChanged):
+		return "git_branch_changed"
+	case errors.Is(err, gitpkg.ErrNoBranch):
+		return "git_branch_missing"
 	case errors.Is(err, web.ErrGitPull):
 		return "git_pull_failed"
 	case errors.Is(err, web.ErrGitRevision):

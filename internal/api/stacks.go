@@ -1008,7 +1008,7 @@ func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir)
+	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir, stack.Git.Branch)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return

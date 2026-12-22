@@ -21,6 +21,12 @@ func CreateFailure(err error) string {
 	if errors.Is(err, gitcred.ErrPasswordInURL) {
 		return gitcred.ErrPasswordInURL.Error()
 	}
+	if errors.Is(err, ErrSignIn) {
+		return "Git could not clone the repository: " + ErrSignIn.Error()
+	}
+	if errors.Is(err, ErrNoBranch) {
+		return "Git could not clone the repository: it has no branch of that name. Check the branch; an empty repository needs a first commit."
+	}
 	if errors.Is(err, ErrClone) {
 		return "Git could not clone the repository; check the URL, the branch and the credential in Settings → Git, then retry"
 	}
@@ -52,6 +58,11 @@ func CreateStack(ctx context.Context, st store.StackStore, runner *Runner, name 
 		if err := runner.Clone(ctx, src.URL, src.Branch, dest); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			for _, known := range []error{ErrSignIn, ErrNoBranch} {
+				if errors.Is(err, known) {
+					return errors.Join(ErrClone, known)
+				}
 			}
 			return ErrClone
 		}

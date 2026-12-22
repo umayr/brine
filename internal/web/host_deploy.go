@@ -857,6 +857,9 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 			}
 			return nil, fmt.Errorf("no files are tracked by Git in %s", folder)
 		}
+		if err := h.git.Unfetched(ctx, repo, stack.Git.Folder); err != nil {
+			return nil, err
+		}
 		// The editor's own files are listed strictly: one that cannot be opened is
 		// a source that cannot be read. A link is left to the archive, which keeps
 		// one that stays inside the folder and refuses the others.

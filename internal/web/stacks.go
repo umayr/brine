@@ -948,7 +948,11 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir)
+	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir, stack.Git.Branch)
+	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) {
+		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
+		return
+	}
 	if err != nil {
 		h.renderAlert(w, "error", "git pull: "+err.Error())
 		return
