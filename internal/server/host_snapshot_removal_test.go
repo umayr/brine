@@ -1,6 +1,7 @@
 package server
 
 import (
+	"fmt"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -99,5 +100,21 @@ func TestAPIUpdateWithOnlyRemovalsIsNotUpToDate(t *testing.T) {
 	plan.Removals[0].Snapshots = []*agentapi.RemovableSnapshot{{Id: "s1"}}
 	if nothingToDo(plan) {
 		t.Fatal("one to delete is something to do")
+	}
+}
+
+// An event holds only so many snapshots. When a shorter keep rule expires many
+// at once, those deleted are named before those only marked.
+func TestEventNamesDeletedSnapshotsFirst(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	host.removal = true
+	for i := range 20 {
+		host.resources = append(host.resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: fmt.Sprintf("e%d", i), Service: "db"}, Verb: "keep", State: "kept"})
+	}
+	host.resources = append(host.resources, removalStep("s1", "done"), removalStep("s2", "failed"))
+	run(d, tr, "one")
+	got := eventSnapshots(records(t, s)[0])
+	if len(got) != 22 || got[0].ID != "s1" || got[1].ID != "s2" || got[2].ID != "e0" {
+		t.Fatalf("%+v", got)
 	}
 }
