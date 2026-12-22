@@ -24,6 +24,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/store"
 )
 
 // Limits on one upload. A project is source files, not images or data.
@@ -38,15 +39,15 @@ const (
 	maxSnapshotCopies = 20
 )
 
-var (
-	stackPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,62}$`)
-	snapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
-)
+var snapshotPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// validStack is Brine's rule for a stack's name.
+func validStack(name string) bool { return store.ValidateStackName(name) == nil }
 
 // snapshotPath is the folder of a snapshot of a stack. The snapshot must exist
 // and belong to the stack, so a request can name nothing else on the host.
 func (d *Deploying) snapshotPath(stack, id string) (string, error) {
-	if !stackPattern.MatchString(stack) {
+	if !validStack(stack) {
 		return "", agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
 	}
 	if !snapshotPattern.MatchString(id) {
@@ -93,7 +94,7 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 		return err
 	}
 	stack := first.GetBegin().GetStack()
-	if first.GetBegin() == nil || !stackPattern.MatchString(stack) {
+	if first.GetBegin() == nil || !validStack(stack) {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "an upload starts with a valid stack name")
 	}
 	incoming := filepath.Join(d.Snapshots, ".incoming")
@@ -630,11 +631,11 @@ func (s *Service) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsR
 		stacks = nil
 		entries, _ := os.ReadDir(d.Snapshots)
 		for _, e := range entries {
-			if e.IsDir() && stackPattern.MatchString(e.Name()) {
+			if e.IsDir() && validStack(e.Name()) {
 				stacks = append(stacks, e.Name())
 			}
 		}
-	} else if !stackPattern.MatchString(in.GetStack()) {
+	} else if !validStack(in.GetStack()) {
 		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the stack name is not valid")
 	}
 	out := &agentapi.ListSnapshotsResponse{}
@@ -683,7 +684,7 @@ func (s *Service) RemoveSnapshot(ctx context.Context, in *agentapi.RemoveSnapsho
 	defer s.deploying.snapshot.Unlock()
 	entries, _ := os.ReadDir(d.Snapshots)
 	for _, e := range entries {
-		if !e.IsDir() || !stackPattern.MatchString(e.Name()) {
+		if !e.IsDir() || !validStack(e.Name()) {
 			continue
 		}
 		dir := filepath.Join(d.Snapshots, e.Name(), id)

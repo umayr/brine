@@ -26,7 +26,7 @@
 
     <div class="ui-form">
       <label for="local-stack-name">Stack name</label>
-      <input id="local-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
+      <input id="local-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
     </div>
@@ -126,7 +126,7 @@ config {
 
     <div class="ui-form">
       <label for="git-stack-name">Stack name</label>
-      <input id="git-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required pattern="[a-zA-Z0-9_-]+">
+      <input id="git-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
       <label for="git-url">Git URL</label>
