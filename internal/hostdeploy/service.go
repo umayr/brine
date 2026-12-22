@@ -604,7 +604,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
-	blocking, err := s.Store.Unresolved(in.Stack)
+	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
 	if err != nil {
 		return nil, err
 	}
@@ -1579,7 +1579,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.Host != in.Host {
 		return nil, errors.New("the stack's host changed since the review")
 	}
-	blocking, err := s.Store.Unresolved(in.Stack)
+	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
 	if err != nil {
 		return nil, err
 	}
@@ -1946,7 +1946,11 @@ func (s *Service) Follow(stack, id string) *Run {
 func (s *Service) SetTarget(stack string, change func() error) error {
 	unlock := s.lock(stack)
 	defer unlock()
-	blocking, err := s.Store.Unresolved(stack)
+	born, err := s.known(stack)
+	if err != nil {
+		return err
+	}
+	blocking, err := s.Store.UnresolvedSince(stack, born)
 	if err != nil {
 		return err
 	}

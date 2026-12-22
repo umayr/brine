@@ -37,7 +37,11 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	if s.busy(rec.Stack) {
 		return nil, &NotCheckedError{"A request on this stack is being planned or applied; it is checked again afterwards."}
 	}
-	if blocking, err := s.Store.Unresolved(rec.Stack); err != nil {
+	born, err := s.known(rec.Stack)
+	if err != nil {
+		return nil, err
+	}
+	if blocking, err := s.Store.UnresolvedSince(rec.Stack, born); err != nil {
 		return nil, err
 	} else if blocking != nil {
 		return nil, &NotCheckedError{"Request " + blocking.RequestID + " on this stack has no final answer yet."}

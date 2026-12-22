@@ -395,7 +395,7 @@ func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, ac
 	if err != nil {
 		return nil
 	}
-	blocking, _ := h.hostDeploy.Store.Unresolved(stack.Name)
+	blocking, _ := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	var out []unknownView
 	for _, u := range noted.With(hostdeploy.DataUnknown(records, host), records, host, stack.CreatedAt) {
 		v := unknownView{Unknown: u, Stack: stack.Name, HostName: h.hostName(host), Blocked: blocking != nil,

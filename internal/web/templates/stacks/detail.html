@@ -83,8 +83,10 @@
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
     </div>{{end}}
     <div class="ui-actions-danger">
-      <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name.{{end}}"
-        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed; its volumes, files and secrets stay.', '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
+      {{if .ForgetOffered}}{{$lost := .HostName}}{{if .HostGone}}{{$lost = "its removed host"}}{{end}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name.{{end}}"
+        onclick="confirmStackName('Forget this stack', 'Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay,and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}}', '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed, true))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Forget this stack</span></button>
+      {{else}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="{{if .BrokerProtected}}Migrate or remove it from the Variables tab{{else}}Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name.{{end}}"
+        onclick="confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed; its volumes, files and secrets stay.', '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed))"{{if .BrokerProtected}} disabled aria-describedby="delete-disabled-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>{{end}}
     </div>
   </div>
   <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}{{.HostNoUpdate}}Update, start, stop, restart, down and teardown are offered when the host lists them, and each is reviewed before it is sent.</span></p>
@@ -507,7 +509,7 @@ function reportGitSettingsUnconfirmed() {
   document.getElementById('git-settings-result').textContent = 'Git settings save could not be confirmed. Check the saved settings in another tab before retrying.';
 }
 
-async function deleteStack(name, removeContainers, confirmed) {
+async function deleteStack(name, removeContainers, confirmed, forget) {
   const button = document.getElementById('stack-delete-button');
   if (button.disabled) return;
   const result = document.getElementById('stack-delete-result');
@@ -521,7 +523,7 @@ async function deleteStack(name, removeContainers, confirmed) {
     const res = await fetch(`/api/stacks/${name}`, {
       method: 'DELETE',
       headers: brineHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '' }),
+      body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '', ...(forget && { forget: true }) }),
     });
     if (res.status === 204 && !res.redirected) {
       deleted = true;

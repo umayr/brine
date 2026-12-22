@@ -19,6 +19,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
@@ -255,6 +256,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if opts.Forget {
+		h.forgetStack(w, r, stack, opts)
+		return
+	}
 	if stack.Host != "" {
 		h.deleteHostStack(w, r, stack)
 		return
@@ -320,7 +325,7 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 	}
 	host, found := h.hostReads.dir.Get(stack.Host)
 	if !found {
-		refuse(http.StatusConflict, "The stack's host is no longer paired, so whether its containers remain is unknown. Nothing was deleted.")
+		refuse(http.StatusConflict, "The stack's host is no longer paired, so whether its containers remain is unknown. Nothing was deleted. The stack page offers Forget this stack.")
 		return
 	}
 	// Held from before the unresolved check until the record is gone, so no
@@ -339,11 +344,15 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 		return
 	}
 	if unresolved {
-		refuse(http.StatusConflict, "A request for this stack on "+host.Name+" is not resolved yet. Open its History first. Nothing was deleted.")
+		msg := "A request for this stack on " + host.Name + " is not resolved yet. Open its History first. Nothing was deleted."
+		if !host.Connected || host.Refused != "" {
+			msg += " If the host is gone for good, revoke it on the Hosts page; the stack page then offers Forget this stack."
+		}
+		refuse(http.StatusConflict, msg)
 		return
 	}
 	if !host.Connected || host.Refused != "" {
-		refuse(http.StatusServiceUnavailable, host.Name+" is not connected, so whether its containers for this stack remain is unknown. Nothing was deleted.")
+		refuse(http.StatusServiceUnavailable, host.Name+" is not connected, so whether its containers for this stack remain is unknown. Nothing was deleted. The stack page offers Forget this stack.")
 		return
 	}
 	rm := &remote{host: host, engine: h.hostReads.open(host.ID)}
@@ -374,11 +383,64 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// forgetStack deletes only Brine's record of a stack whose host cannot answer a
+// delete: it is no longer paired, not connected or refused. Nothing is sent to
+// any host, and what runs there stays unknown. A request with no final answer
+// blocks it while the host is paired, as it may still answer.
+func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack *store.Stack, opts deleteOptions) {
+	audit.NoteOption(r.Context(), "forget")
+	audit.NoteTarget(r.Context(), stack.Host, stack.Name, "")
+	refuse := func(status int, msg string) {
+		writeJSON(w, status, map[string]string{"error": msg + " Nothing was deleted.", "code": "not_deleted"})
+	}
+	if stack.Host == "" || h.hosts == nil || h.hostReads == nil {
+		refuse(http.StatusConflict, "Only a stack on a paired host that cannot be reached can be forgotten.")
+		return
+	}
+	if opts.RemoveContainers {
+		refuse(http.StatusBadRequest, "Forgetting a stack removes no containers.")
+		return
+	}
+	if opts.Confirm != stack.Name {
+		refuse(http.StatusBadRequest, "Type the stack's name exactly to forget it.")
+		return
+	}
+	holdCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	release, err := h.hosts.Hold(holdCtx, stack.Name)
+	if err != nil {
+		refuse(http.StatusConflict, "A request for this stack is being planned or sent.")
+		return
+	}
+	defer release()
+	host, paired := h.hostReads.dir.Get(stack.Host)
+	if paired && host.Connected && host.Refused == "" {
+		refuse(http.StatusConflict, host.Name+" is connected, so use Delete.")
+		return
+	}
+	unresolved, err := h.hosts.Unresolved(stack.Name)
+	if err != nil {
+		refuse(http.StatusInternalServerError, "The stack's requests could not be read.")
+		return
+	}
+	if unresolved && paired {
+		refuse(http.StatusConflict, "A request for this stack has no final answer and "+host.Name+" is still paired. Revoke the host first if it is gone for good.")
+		return
+	}
+	if err := h.store.Delete(stack.Name); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 // deleteOptions is a delete's optional body. Confirm is the stack name the
-// person typed, which a removal of its containers by labels needs.
+// person typed, which a removal of its containers by labels needs, as does
+// Forget.
 type deleteOptions struct {
 	RemoveContainers bool   `json:"remove_containers"`
 	Confirm          string `json:"confirm"`
+	Forget           bool   `json:"forget"`
 }
 
 // decodeDeleteOptions reads a delete's body as strictly as the other actions'
@@ -417,6 +479,10 @@ func decodeDeleteOptions(w http.ResponseWriter, r *http.Request) (deleteOptions,
 			}
 		case "confirm":
 			if opts.Confirm, ok = value.(string); !ok {
+				return none, false
+			}
+		case "forget":
+			if opts.Forget, ok = value.(bool); !ok {
 				return none, false
 			}
 		default:

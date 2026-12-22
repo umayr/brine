@@ -1,0 +1,65 @@
+package web
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+func forgetPage(t *testing.T, r *deployRig) string {
+	t.Helper()
+	w := r.do("GET", "/stacks/web", r.session, nil)
+	if w.Code != 200 {
+		t.Fatalf("page: %d %s", w.Code, w.Body)
+	}
+	return w.Body.String()
+}
+
+// Forget replaces Delete only while the stack's host cannot answer one.
+func TestStackPageOffersForgetOnlyWithoutItsHost(t *testing.T) {
+	r := newDeployRig(t)
+	if err := r.store.SetHost("web", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	offered := func() bool { return strings.Contains(forgetPage(t, r), "<span>Forget this stack</span>") }
+	if offered() {
+		t.Fatal("offered for a connected host")
+	}
+	unresolved := &hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
+		State: hostdeploy.StateSending, CreatedAt: time.Now().UTC()}
+
+	r.dir.listed[0].Connected = false
+	if !offered() {
+		t.Fatal("not offered for a disconnected host")
+	}
+	r.dir.listed[0].Connected, r.dir.listed[0].Refused = true, "synthetic refusal"
+	if !offered() {
+		t.Fatal("not offered for a refused host")
+	}
+	if err := r.svc.Store.Save(unresolved); err != nil {
+		t.Fatal(err)
+	}
+	if offered() {
+		t.Fatal("offered over an unresolved request while the host is paired")
+	}
+	r.dir.listed = r.dir.listed[1:]
+	body := forgetPage(t, r)
+	if !strings.Contains(body, "<span>Forget this stack</span>") || !strings.Contains(body, "A request for this stack has no final answer") ||
+		!strings.Contains(body, "Brine cannot tell what is running there") {
+		t.Fatalf("removed host with an unresolved request: %s", body)
+	}
+}
+
+// A forgotten stack's request does not block a new stack of the same name.
+func TestAForgottenStacksRequestDoesNotBlockItsName(t *testing.T) {
+	r := newDeployRig(t)
+	if err := r.svc.Store.Save(&hostdeploy.Record{RequestID: "0123456789abcdef0123456789abcdef", Stack: "web", Host: "h1",
+		State: hostdeploy.StateSending, CreatedAt: time.Now().Add(-time.Hour).UTC()}); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := r.handler.HostUnresolved("web"); err != nil || got {
+		t.Fatalf("unresolved=%v err=%v", got, err)
+	}
+}

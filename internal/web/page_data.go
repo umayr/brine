@@ -97,6 +97,10 @@ type stackDetailData struct {
 	HostName    string
 	HostChoices []targetChoice
 	HostNote    string
+	// ForgetOffered replaces Delete when the stack's host cannot answer it:
+	// HostGone means it is no longer paired, and ForgetUnresolved that a request
+	// sent to it has no final answer.
+	ForgetOffered, HostGone, ForgetUnresolved bool
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
 	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool

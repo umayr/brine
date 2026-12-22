@@ -384,6 +384,10 @@ type hostDetailData struct {
 	Host    hostView
 	History historyView
 	Crumbs  []Crumb
+	// Bound names the stacks that deploy to this host, which Revoke would leave
+	// without one. BoundUnknown is set when the stacks cannot be read.
+	Bound        []string
+	BoundUnknown bool
 }
 
 func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
@@ -399,6 +403,15 @@ func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: buildHostView(host), History: h.historyView()}
 	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: host.Name}}
+	if h.store != nil {
+		stacks, err := h.store.List()
+		data.BoundUnknown = err != nil
+		for _, st := range stacks {
+			if st.Host == id {
+				data.Bound = append(data.Bound, st.Name)
+			}
+		}
+	}
 	h.render(w, r, "hosts/detail.html", data)
 }
 

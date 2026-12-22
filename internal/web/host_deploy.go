@@ -1192,7 +1192,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	all, err := h.hostDeploy.Store.List(stack.Name)
+	all, err := h.hostDeploy.Store.ListSince(stack.Name, stack.CreatedAt)
 	if err != nil {
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
@@ -1253,7 +1253,11 @@ func (h *Handler) HostUnresolved(stack string) (bool, error) {
 	if h.hostDeploy == nil {
 		return false, nil
 	}
-	rec, err := h.hostDeploy.Store.Unresolved(stack)
+	st, err := h.store.Get(stack)
+	if err != nil {
+		return false, err
+	}
+	rec, err := h.hostDeploy.Store.UnresolvedSince(stack, st.CreatedAt)
 	return rec != nil, err
 }
 
@@ -1544,7 +1548,7 @@ func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to 
 	if stack.RemoteGit != nil {
 		return "This stack is bound to an old HTTPS target. " + RetiredTargetReason + "."
 	}
-	if blocking, err := h.hostDeploy.Store.Unresolved(stack.Name); err != nil || blocking != nil {
+	if blocking, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt); err != nil || blocking != nil {
 		return "An earlier host deploy request is not resolved."
 	}
 	if h.secrets != nil {
@@ -1650,6 +1654,12 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		}
 	}
 	id, deploys := h.deployHost(stack)
+	if stack.Host != "" && deploys {
+		// Delete needs the host. Without it only Brine's record can go.
+		host, paired := h.hosts.dir.Get(stack.Host)
+		d.HostGone = !paired
+		d.ForgetOffered = !paired || !host.Connected || host.Refused != ""
+	}
 	if !deploys {
 		if stack.Host == "" {
 			d.LocalDeploy, d.LocalDeploysOff = true, h.localDeploysOffReason()
@@ -1710,7 +1720,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		}
 		d.SetAside = setAsideNames(all[stack.Name])
 	}
-	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)
+	rec, err := h.hostDeploy.Store.UnresolvedSince(stack.Name, stack.CreatedAt)
 	// While Brine is running a request, set-aside containers are that update
 	// at work. After one that ended unknown, it is acknowledged first.
 	if rec != nil && len(d.SetAside) > 0 {
@@ -1719,6 +1729,12 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		} else {
 			d.RecoverBlocked = true
 		}
+	}
+	// A paired host may still answer a request; a removed one never does. Records
+	// that cannot be read are not known to hold none.
+	d.ForgetUnresolved = rec != nil
+	if err != nil || (rec != nil && !d.HostGone) {
+		d.ForgetOffered = false
 	}
 	switch {
 	case err != nil:
