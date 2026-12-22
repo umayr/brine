@@ -28,12 +28,15 @@ func NewHostCommands(socket string, logf func(format string, args ...any)) host.
 	return HostCommands{Client: hosthelper.Client{Socket: socket}, Logf: logf}
 }
 
-// helperOperation is the helper's word for what Dill asks. Dill only saves, so
-// restore and remove are refused even though the helper can run them: when Dill
-// sends them, their cases belong here.
+// helperOperation is the helper's word for what Dill asks. Dill never sends
+// remove, so it is refused even though the helper can run it: when Dill does,
+// its case belongs here.
 func helperOperation(op host.SnapshotOperation) (hosthelper.Operation, error) {
-	if op == host.SnapshotOperationSave {
+	switch op {
+	case host.SnapshotOperationSave:
 		return hosthelper.Save, nil
+	case host.SnapshotOperationRestore:
+		return hosthelper.Restore, nil
 	}
 	return "", fmt.Errorf("the operation %q is not supported", op)
 }
@@ -58,7 +61,8 @@ func (h HostCommands) Allowed(ctx context.Context, name, stack string, op host.S
 }
 
 // Run runs a command once. The helper never runs a run ID twice, and a request
-// is not sent again: without an answer the run is unknown.
+// is not sent again: without an answer the run is unknown. A request of which
+// nothing was sent never started, as one the helper records as not started.
 func (h HostCommands) Run(ctx context.Context, run host.HostRun) (host.HostRunState, error) {
 	operation, err := helperOperation(run.Operation)
 	if err != nil {
@@ -68,6 +72,10 @@ func (h HostCommands) Run(ctx context.Context, run host.HostRun) (host.HostRunSt
 		RunID: run.ID, RequestID: run.RequestID, Name: run.Name, Operation: operation,
 		SnapshotID: run.SnapshotID, Stack: run.Stack, Service: run.Service,
 	})
+	if errors.Is(err, hosthelper.ErrNotSent) {
+		h.Logf("host command run %s: %v", run.ID, err)
+		return host.HostNotStarted, nil
+	}
 	return h.state(run.ID, out, err)
 }
 

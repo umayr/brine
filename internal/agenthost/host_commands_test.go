@@ -2,6 +2,7 @@ package agenthost
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"net"
 	"os"
@@ -170,13 +171,13 @@ func TestHostCommandAllowed(t *testing.T) {
 	}
 }
 
-// Dill only saves. Until it sends restore and remove, neither reaches the
-// helper.
-func TestHostCommandRefusesRestoreAndRemove(t *testing.T) {
+// Dill never sends remove, so it does not reach the helper, and nothing of it
+// is run.
+func TestHostCommandRefusesRemove(t *testing.T) {
 	f := newFakeHelper(t)
 	commands := NewHostCommands(f.socket, t.Logf)
 	f.say(`{"state":"allowed"}`)
-	for _, op := range []host.SnapshotOperation{"restore", "remove", ""} {
+	for _, op := range []host.SnapshotOperation{"remove", ""} {
 		if ok, err := commands.Allowed(t.Context(), "data", "media", op); ok || err != nil {
 			t.Errorf("%q: %v %v", op, ok, err)
 		}
@@ -184,6 +185,44 @@ func TestHostCommandRefusesRestoreAndRemove(t *testing.T) {
 		run.Operation = op
 		if state, err := commands.Run(t.Context(), run); state != host.HostUnknown || err == nil {
 			t.Errorf("%q: %s %v", op, state, err)
+		}
+	}
+	if got := f.sent(); len(got) != 0 {
+		t.Fatal("sent", got)
+	}
+}
+
+func TestHostCommandRestoreIsSentAsRestore(t *testing.T) {
+	f := newFakeHelper(t)
+	commands := NewHostCommands(f.socket, t.Logf)
+	f.say(`{"state":"succeeded","run_id":"` + testRunID + `"}`)
+	run := testRun()
+	run.Operation = host.SnapshotOperationRestore
+	if state, err := commands.Run(t.Context(), run); state != host.HostSucceeded || err != nil {
+		t.Fatal(state, err)
+	}
+	if got := f.sent(); len(got) != 1 || got[0]["operation"] != "restore" {
+		t.Fatal("sent", got)
+	}
+}
+
+// Only a request of which nothing was sent is known never to have started. A
+// hang-up after it was read, and a refusal the helper did not record, are
+// unknown: see TestHostCommandStates.
+func TestHostCommandNotSentNeverStarted(t *testing.T) {
+	f := newFakeHelper(t)
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	bad := testRun()
+	bad.Name = "../data"
+	gone := NewHostCommands(filepath.Join(t.TempDir(), "none"), t.Logf)
+	for name, run := range map[string]func() (host.HostRunState, error){
+		"no helper":         func() (host.HostRunState, error) { return gone.Run(t.Context(), testRun()) },
+		"cancelled":         func() (host.HostRunState, error) { return NewHostCommands(f.socket, t.Logf).Run(cancelled, testRun()) },
+		"a value not taken": func() (host.HostRunState, error) { return NewHostCommands(f.socket, t.Logf).Run(t.Context(), bad) },
+	} {
+		if state, err := run(); state != host.HostNotStarted || err != nil {
+			t.Errorf("%s: %s %v", name, state, err)
 		}
 	}
 	if got := f.sent(); len(got) != 0 {
@@ -201,7 +240,7 @@ func TestHostCommandsWithoutAHelper(t *testing.T) {
 	if ok, err := commands.Allowed(t.Context(), "data", "media", host.SnapshotOperationSave); ok || err == nil {
 		t.Fatal(ok, err)
 	}
-	if state, err := commands.Run(t.Context(), testRun()); state != host.HostUnknown || err == nil {
+	if state, err := commands.Run(t.Context(), testRun()); state != host.HostNotStarted || err != nil {
 		t.Fatal(state, err)
 	}
 	if state, err := commands.Lookup(t.Context(), testRunID); state != host.HostUnknown || err == nil {
