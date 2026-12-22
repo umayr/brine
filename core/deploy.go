@@ -505,12 +505,22 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 		post = append(post, config.MatchedJobs(selected[n].Hooks, "afterUp", hookChange(a))...)
 	}
+	var runCtx context.Context
+	var cancel context.CancelFunc
 	graph.BeforeAction(func(c context.Context, n string, a dag.Action) error {
 		if a == dag.ActionNoop || a == dag.ActionRestart {
 			return nil
 		}
 		if saves.restoring[n] != nil && saves.restoring[n].containerID != "" {
 			a = dag.ActionRecreate // as the plan and the jobs have it
+		}
+		// A restore that has begun is not interrupted because another service
+		// failed; only the caller's context and its own limit end it.
+		if saves.restoring[n] != nil {
+			if err := c.Err(); err != nil {
+				return err
+			}
+			c = runCtx
 		}
 		// Before the jobs, which may change the data.
 		if err := saves.save(c, n); err != nil {
@@ -523,7 +533,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		actions[name] = dag.ActionCreate
 	}
 	graph.AfterStart(saves.created)
-	runCtx, cancel := context.WithTimeout(ctx, o.Timeout)
+	runCtx, cancel = context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
 	err = graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink)
 	if restartErr := saves.restart(ctx); restartErr != nil {

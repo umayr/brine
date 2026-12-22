@@ -26,8 +26,9 @@ type RestoreRecorder interface {
 	// Unknown reports a service whose data is unknown already.
 	Unknown(service string) (bool, error)
 	// Restoring notes, before anything may touch the data, that a restore is
-	// about to run, and returns the ID of the run.
-	Restoring(service, snapshotID string) (string, error)
+	// about to run on data last run with imageID, and returns the ID of the
+	// run.
+	Restoring(service, snapshotID, imageID string) (string, error)
 	// Restored notes that the command succeeded, before the service is created.
 	Restored(service string) error
 	// Created notes that the service was created on the restored data.
@@ -35,8 +36,9 @@ type RestoreRecorder interface {
 	// Abandoned is a restore that provably changed nothing. known says the data
 	// was not unknown before it.
 	Abandoned(service, detail string, known bool) error
-	// Failed is a restore that leaves the data unknown.
-	Failed(service string, state SnapshotState, detail string)
+	// Failed is a restore that leaves the data unknown. stopped says that
+	// nothing of it still runs.
+	Failed(service string, state SnapshotState, detail string, stopped bool)
 }
 
 // restoreNeed is one restore a deployment has to run.
@@ -103,6 +105,11 @@ func (r *snapshotRun) findRestores(ctx context.Context, cfg *Config, selected ma
 		if need.unknown, err = r.notes.Unknown(name); err != nil {
 			return err
 		}
+		marker, err := orchestrator.SnapshotMarker(ctx, r.engine, r.stack, name)
+		if err != nil {
+			return err
+		}
+		need.unknown = need.unknown || marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore)
 		if !need.unknown && !need.restore.SkipSafety && need.spec.WhileRunning() && !need.running {
 			return &SnapshotError{Service: name, State: SnapshotFailed, Detail: "its current data is saved while running and it is not running; start it, or skip its snapshot"}
 		}
@@ -157,7 +164,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 	if !ok || !isJobs || need.spec.Host != "" && r.runner == nil {
 		return refuse(SnapshotFailed, "nothing here can run it")
 	}
-	runID, err := r.notes.Restoring(name, need.restore.SnapshotID)
+	runID, err := r.notes.Restoring(name, need.restore.SnapshotID, need.current)
 	if err != nil {
 		return refuse(SnapshotFailed, "cannot record it: %v", err)
 	}
@@ -240,7 +247,7 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 	r.at("restore-ran")
 	if err := r.notes.Restored(name); err != nil {
 		r.keepDown(need)
-		r.notes.Failed(name, SnapshotFailed, "cannot record that it succeeded")
+		r.notes.Failed(name, SnapshotFailed, "cannot record that it succeeded", true)
 		return refuse(SnapshotFailed, "cannot record that it succeeded: %v", err)
 	}
 	r.at("restore-restored")
@@ -274,7 +281,7 @@ func (r *snapshotRun) keepDown(need *restoreNeed) {
 // lost ends a restore that leaves the data unknown.
 func (r *snapshotRun) lost(need *restoreNeed, failure *SnapshotError) error {
 	r.keepDown(need)
-	r.notes.Failed(need.service, failure.State, failure.Detail)
+	r.notes.Failed(need.service, failure.State, failure.Detail, !failure.Writing)
 	return failure
 }
 
@@ -395,6 +402,7 @@ func (r *snapshotRun) restoreHost(ctx context.Context, need *restoreNeed, runID 
 func (r *snapshotRun) created(ctx context.Context, name string) error {
 	r.mu.Lock()
 	restored := r.restored[name]
+	delete(r.restored, name)
 	r.mu.Unlock()
 	if !restored {
 		return nil

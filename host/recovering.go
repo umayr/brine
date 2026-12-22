@@ -206,7 +206,7 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 		for _, p := range found.found {
 			services = append(services, p.Service)
 		}
-		if err := a.clearLeftovers(ctx, engine, services, nil); err != nil {
+		if err := a.clearLeftovers(ctx, engine, services, clearing{}); err != nil {
 			return a.finish(ctx, err)
 		}
 	}

@@ -40,8 +40,17 @@ func imageIDForm(kind EngineKind, raw string) (string, bool) {
 // checkPins refuses the image fields of a request that cannot use them.
 func checkPins(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
-	if len(r.SkipSnapshots) > 0 && r.Action != Up {
+	switch {
+	case len(r.SkipSnapshots) > 0 && r.Action != Up:
 		return refuse("SkipSnapshots applies to up only")
+	case len(r.Restore) > 0 && r.Action != Up:
+		return refuse("Restore applies to up only")
+	case len(r.AcceptData) > 0 && r.Action != Up && r.Action != Start:
+		return refuse("AcceptData applies to up and start only")
+	case len(r.Restore) > 0 && (r.Rollback || r.NoDeps):
+		return refuse("Restore takes neither Rollback nor NoDeps")
+	case len(r.Restore) > 0 && len(r.Images) == 0:
+		return refuse("Restore needs Images")
 	}
 	switch {
 	case len(r.Images) == 0 && len(r.JobImages) == 0:

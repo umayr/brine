@@ -152,6 +152,15 @@ type Request struct {
 	// SkipSnapshots names services with a snapshot block that are replaced
 	// without their save. Up only.
 	SkipSnapshots []string `json:",omitempty"`
+	// Restore puts a saved snapshot back, by service and [SnapshotRecord.ID].
+	// Up only. It needs Images, which must give each restored service the
+	// record's ImageID, and takes no Rollback and no NoDeps. The current data
+	// is saved first unless SkipSnapshots names the service. See "Restoring a
+	// snapshot".
+	Restore map[string]string `json:",omitempty"`
+	// AcceptData names services whose data a restore left unknown and that are
+	// to be started on it as it is. Up and Start.
+	AcceptData []string `json:",omitempty"`
 
 	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the

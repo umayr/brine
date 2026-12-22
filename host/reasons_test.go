@@ -13,7 +13,7 @@ import (
 // The reason codes are a contract: a consumer branches on the strings, so none
 // is renamed or removed, and a new one is added here on purpose.
 var contractReasons = []string{
-	"broker_managed", "cancelled", "data_left_behind", "engine_error", "engine_unavailable",
+	"broker_managed", "cancelled", "data_left_behind", "data_unknown", "engine_error", "engine_unavailable",
 	"evaluation_failed", "fenced", "image_unavailable", "internal", "interrupted",
 	"invalid_config", "invalid_request", "job_failed", "job_required", "not_found",
 	"ownership_conflict", "privilege_required", "request_id_reused", "review_changed",

@@ -60,6 +60,14 @@ func (a *applyRun) build() {
 		}
 	}
 	for _, step := range a.steps {
+		if step.Action == SnapshotRestore {
+			if step.Safety {
+				add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, ResourceNotAttempted)
+			}
+			it := add(Resource{Kind: Snapshot, Name: step.SnapshotID, Service: step.Service}, VerbRestore, ResourceNotAttempted)
+			a.byKey[restoreKey(step.Service)] = it
+			continue
+		}
 		state, text := ResourceNotAttempted, ""
 		switch step.Action {
 		case SnapshotSkip:

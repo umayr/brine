@@ -22,6 +22,14 @@ type markEngine struct {
 	marker    map[string]string
 	container *orchestrator.JobState
 	stuck     bool
+	service   bool // the service has a container
+}
+
+func (e *markEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
+	if !e.service {
+		return nil, orchestrator.ErrNotFound
+	}
+	return &orchestrator.LiveConfig{ID: "new"}, nil
 }
 
 func (e *markEngine) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
@@ -196,16 +204,16 @@ func TestLeftoverRecordWithoutMarker(t *testing.T) {
 	if err != nil || !l.blocks() || l.marker || l.command != "zfs" {
 		t.Fatal(l, err)
 	}
-	if err := a.clearLeftovers(ctx, &markEngine{}, []string{"db"}, nil); err == nil {
+	if err := a.clearLeftovers(ctx, &markEngine{}, []string{"db"}, clearing{}); err == nil {
 		t.Fatal("started beside a running command")
 	}
 	// A service that saves has it stopped, and only goes on once it has.
 	saving := map[string]bool{"db": true}
-	if err := a.clearLeftovers(ctx, &markEngine{}, []string{"db"}, saving); err == nil {
+	if err := a.clearLeftovers(ctx, &markEngine{}, []string{"db"}, clearing{saving: saving}); err == nil {
 		t.Fatal("saved beside a running command")
 	}
 	a.h.snapshots = &scripted{after: HostStopped}
-	if err := a.clearLeftovers(ctx, &markEngine{}, []string{"db"}, saving); err != nil {
+	if err := a.clearLeftovers(ctx, &markEngine{}, []string{"db"}, clearing{saving: saving}); err != nil {
 		t.Fatal(err)
 	}
 	if file, err := a.h.readSnapshots("DAEMON", "app"); err != nil || file.Records[0].State != SnapshotFailed {

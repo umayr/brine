@@ -166,7 +166,14 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 	if err != nil {
 		return fail(err)
 	}
-	if err := blocking(left, stack); err != nil {
+	// What the request accepts is started once nothing of it still runs.
+	accept, others := accepting(request), map[string]*leftover{}
+	for name, l := range left {
+		if !accept[name] || !l.restore || !l.stopped && !l.acknowledged {
+			others[name] = l
+		}
+	}
+	if err := blocking(others, stack); err != nil {
 		return fail(err)
 	}
 	out.left = slices.Sorted(maps.Keys(left))
@@ -202,6 +209,12 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		items = append(items, reviewed{container, name, ids[container], string(verb)})
 	}
 	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}}
+	for _, name := range order {
+		if l := left[name]; l != nil && l.restore && accept[name] {
+			status, text, remedy := unknownCheck(request, l)
+			out.plan.Checks = append(out.plan.Checks, Check{ID: CheckSnapshot, Status: status, Resource: Resource{Kind: Snapshot, Name: name, Service: name}, Detail: text, Remedy: remedy})
+		}
+	}
 	review := marshal(struct {
 		Request    Request
 		Stack      string

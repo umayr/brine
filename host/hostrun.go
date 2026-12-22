@@ -20,5 +20,6 @@ const (
 	HostRunning    = core.HostRunning
 	HostNotStarted = core.HostNotStarted
 
-	SnapshotOperationSave = core.SnapshotOperationSave
+	SnapshotOperationSave    = core.SnapshotOperationSave
+	SnapshotOperationRestore = core.SnapshotOperationRestore
 )

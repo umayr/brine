@@ -517,6 +517,10 @@ func (r *snapshotRun) stop(ctx context.Context, jobs orchestrator.JobEngine, id 
 func (r *snapshotRun) restart(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer cancel()
+	// What depends on a restored service that was not created stays stopped.
+	for name := range r.restored {
+		r.keepDown(r.restoring[name])
+	}
 	var errs []error
 	for name, need := range r.stopped {
 		id := need.containerID

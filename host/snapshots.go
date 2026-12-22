@@ -51,7 +51,19 @@ type SnapshotRecord struct {
 	ImageID string `json:"imageId"`
 	// Host is the name of the host command that saved it, when one did.
 	Host string `json:"host,omitempty"`
+	// Kind says why it was saved.
+	Kind SnapshotKind `json:"kind,omitempty"`
 }
+
+// SnapshotKind is why a snapshot was saved.
+type SnapshotKind string
+
+const (
+	// SnapshotUpdate is saved before an update changes the image.
+	SnapshotUpdate SnapshotKind = "update"
+	// SnapshotSafety is saved before a restore replaces the data.
+	SnapshotSafety SnapshotKind = "safety"
+)
 
 // SnapshotAction is what an Up does about one service's snapshot.
 type SnapshotAction string
@@ -66,6 +78,8 @@ const (
 	// SnapshotNotNeeded is a service whose data was run with the image it is
 	// created from, or with none that is recorded.
 	SnapshotNotNeeded SnapshotAction = "not_needed"
+	// SnapshotRestore is a snapshot the request puts back.
+	SnapshotRestore SnapshotAction = "restore"
 )
 
 // SnapshotStep is what an Up does about a service that has a snapshot block
@@ -84,6 +98,13 @@ type SnapshotStep struct {
 	// this service or its snapshot mounts. Stopping the service does not stop
 	// them.
 	SharedWith []string `json:",omitempty"`
+	// SnapshotID is what a [SnapshotRestore] puts back.
+	SnapshotID string `json:",omitempty"`
+	// Safety means the current data is saved before the restore.
+	Safety bool `json:",omitempty"`
+	// Stops are the running containers that depend on a restored service and
+	// are stopped for the restore.
+	Stops []string `json:",omitempty"`
 }
 
 // maxSnapshotsGivenUp is how many failed and unknown records a service keeps.
@@ -94,6 +115,8 @@ type snapshotFile struct {
 	// Images is the image ID each service was last run with, for one that has
 	// no container to say.
 	Images map[string]string `json:"images,omitempty"`
+	// Restores notes the services whose data is unknown.
+	Restores map[string]*restoreNote `json:"restores,omitempty"`
 }
 
 func (h *Host) readSnapshots(engineID, stack string) (snapshotFile, error) {
@@ -126,6 +149,7 @@ func (h *Host) Snapshots(ctx context.Context, stack string) ([]SnapshotRecord, e
 	}
 	out := slices.Clone(file.Records)
 	for i := range out {
+		out[i].Kind = cmp.Or(out[i].Kind, SnapshotUpdate)
 		if out[i].State != SnapshotSaving {
 			continue
 		}
@@ -158,6 +182,15 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 	for i, change := range computed.Changes {
 		s := cfg.Services[change.Service]
 		if s == nil || s.Snapshot == nil || change.Kind != plan.KindCreate && change.Kind != plan.KindRecreate {
+			continue
+		}
+		if id := request.Restore[change.Service]; id != "" {
+			l := found.left[change.Service]
+			step := SnapshotStep{Service: change.Service, Action: SnapshotRestore, Host: s.Snapshot.Host, SnapshotID: id,
+				Safety: (l == nil || !l.restore) && !slices.Contains(request.SkipSnapshots, change.Service),
+				Stops:  found.stops[change.Service], SharedWith: found.shared[change.Service]}
+			step.WhileRunning = step.Safety && s.Snapshot.WhileRunning()
+			out = append(out, step)
 			continue
 		}
 		current := found.lastImages[change.Service]
@@ -201,12 +234,13 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 	}
 	bound := cmp.Or(request.Timeout, defaultTimeout)
 	saving := map[string]bool{}
+	restoreChecks(request, steps, found, add)
 	for _, step := range steps {
-		if step.Action != SnapshotSave {
+		if step.Action != SnapshotSave && step.Action != SnapshotRestore {
 			continue
 		}
 		saving[step.Service] = true
-		if step.WhileRunning && !found.runs[step.Service] {
+		if step.Action == SnapshotSave && step.WhileRunning && !found.runs[step.Service] {
 			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
 				"start it first, or name it in SkipSnapshots")
 		}
@@ -230,6 +264,10 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 	for _, change := range computed.Changes {
 		l := found.left[change.Service]
 		switch {
+		case l != nil && l.restore && change.Kind != plan.KindRemove:
+			if status, text, remedy := unknownCheck(request, l); status != "" {
+				add(change.Service, status, text, remedy)
+			}
 		case l == nil || change.Kind == plan.KindRemove || l.stopped:
 		case l.acknowledged:
 			add(change.Service, CheckUnknown, "the snapshot command of an acknowledged request is told to stop before service "+change.Service+" is started", "")
@@ -282,6 +320,9 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 	if err != nil {
 		return err
 	}
+	if err := restorable(cfg, ev.request, file); err != nil {
+		return err
+	}
 	out.lastImages = file.Images
 	running := map[string]bool{}
 	read := func(name string) (bool, error) {
@@ -295,7 +336,10 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		running[name] = err == nil && status != nil && status.State == "running"
 		return running[name], nil
 	}
-	out.allowed = map[string]runnerAnswer{}
+	out.allowed, out.stops, out.anonymous = map[string]runnerAnswer{}, map[string][]string{}, map[string]bool{}
+	for _, change := range computed.Changes {
+		out.anonymous[change.Service] = len(change.Kept) > 0
+	}
 	out.runs, out.shared = map[string]bool{}, map[string][]string{}
 	for _, name := range names {
 		s := cfg.Services[name]
@@ -303,7 +347,15 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 			return err
 		}
 		if s.Snapshot.Host != "" && h.snapshots != nil {
-			allowed, err := h.snapshots.Allowed(ctx, s.Snapshot.Host, stack, SnapshotOperationSave)
+			op := SnapshotOperationSave
+			if ev.request.Restore[name] != "" {
+				op = SnapshotOperationRestore
+			}
+			allowed, err := h.snapshots.Allowed(ctx, s.Snapshot.Host, stack, op)
+			// A restore with the current data saved first takes both.
+			if op == SnapshotOperationRestore && err == nil && allowed && !slices.Contains(ev.request.SkipSnapshots, name) {
+				allowed, err = h.snapshots.Allowed(ctx, s.Snapshot.Host, stack, SnapshotOperationSave)
+			}
 			switch {
 			case err != nil:
 				out.allowed[name] = runnerFailed
@@ -317,8 +369,21 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		if s.Snapshot.Host == "" {
 			data = append(data, mounted(s.Snapshot.Workload(), stack)...)
 		}
+		var stops []string
+		if ev.request.Restore[name] != "" {
+			stops = dependentsOf(cfg, name)
+			for _, other := range stops {
+				is, err := read(other)
+				if err != nil {
+					return err
+				}
+				if is {
+					out.stops[name] = append(out.stops[name], cfg.Services[other].EffectiveContainerName(stack, other))
+				}
+			}
+		}
 		for _, other := range slices.Sorted(maps.Keys(cfg.Services)) {
-			if other == name || !slices.ContainsFunc(mounted(cfg.Services[other], stack), func(source string) bool {
+			if other == name || slices.Contains(stops, other) || !slices.ContainsFunc(mounted(cfg.Services[other], stack), func(source string) bool {
 				return slices.Contains(data, source)
 			}) {
 				continue
@@ -362,6 +427,21 @@ func (r *snapshotRecords) settleRecord(id string, state HostRunState) error {
 			}
 		}
 	})
+}
+
+// dependentsOf are the services that depend on one, directly or through others.
+func dependentsOf(cfg *config.DillConfig, name string) []string {
+	found := map[string]bool{name: true}
+	for again := true; again; {
+		again = false
+		for other, s := range cfg.Services {
+			if !found[other] && slices.ContainsFunc(s.DependsOn, func(d string) bool { return found[d] }) {
+				found[other], again = true, true
+			}
+		}
+	}
+	delete(found, name)
+	return slices.Sorted(maps.Keys(found))
 }
 
 // snapshotRecords is the records one Apply writes. It is core's recorder.
@@ -416,8 +496,12 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 	if started != nil {
 		return "", started
 	}
+	kind := SnapshotUpdate
+	if r.a.req.Request.Restore[service] != "" {
+		kind = SnapshotSafety
+	}
 	err := r.change(func(f *snapshotFile) {
-		f.Records = append(f.Records, SnapshotRecord{ID: id, Service: service, State: SnapshotSaving,
+		f.Records = append(f.Records, SnapshotRecord{ID: id, Service: service, State: SnapshotSaving, Kind: kind,
 			Created: time.Now().UTC(), RequestID: r.a.req.RequestID, ImageID: imageID,
 			Host: r.a.ev.cfg.Services[service].Snapshot.Host})
 	})
@@ -480,17 +564,20 @@ func (r *snapshotRecords) NotNeeded(service string) {
 }
 
 // expired marks the saved snapshots of a service that are past what it keeps,
-// and returns their IDs. The newest saved one never is.
-func expired(records []SnapshotRecord, service string, keep config.SnapshotKeep, now time.Time) []string {
+// and returns their IDs. Each kind is counted by itself. The newest saved one
+// of a kind never is, nor one of held.
+func expired(records []SnapshotRecord, service string, keep config.SnapshotKeep, now time.Time, held ...string) []string {
 	var out []string
-	saved := 0
+	counts := map[SnapshotKind]int{}
 	for i := len(records) - 1; i >= 0; i-- { // appended in order, so newest first
 		record := &records[i]
 		if record.Service != service || record.State != SnapshotSaved {
 			continue
 		}
-		saved++
-		if saved == 1 {
+		kind := cmp.Or(record.Kind, SnapshotUpdate)
+		counts[kind]++
+		saved := counts[kind]
+		if saved == 1 || slices.Contains(held, record.ID) {
 			continue
 		}
 		if keep.Count > 0 && saved > keep.Count ||
@@ -523,7 +610,8 @@ func (a *applyRun) tidySnapshots(ctx context.Context, engine orchestrator.Engine
 		}
 		maps.Copy(f.Images, images)
 		for _, name := range names {
-			for _, id := range expired(f.Records, name, a.ev.cfg.Services[name].Snapshot.Keep, time.Now()) {
+			for _, id := range expired(f.Records, name, a.ev.cfg.Services[name].Snapshot.Keep, time.Now(),
+				slices.Collect(maps.Values(a.req.Request.Restore))...) {
 				gone[id] = name
 			}
 		}
