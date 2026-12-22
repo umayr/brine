@@ -622,7 +622,17 @@ func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, se
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	for _, v := range h.unknownData(stack, nil, nil, nil) {
+	known := h.unknownData(stack, nil, nil, nil)
+	// Of a stack made again, Brine knows nothing until the host says it.
+	if slices.ContainsFunc(services, func(s string) bool {
+		return !slices.ContainsFunc(known, func(u unknownView) bool { return u.Service == s })
+	}) {
+		if err := h.hostDeploy.AskUnknown(ctx, in); err != nil {
+			return hostdeploy.AutomateResult{}, err
+		}
+		known = h.unknownData(stack, nil, nil, nil)
+	}
+	for _, v := range known {
 		if v.MayBeWriting && !mayBeWriting && slices.Contains(services, v.Service) {
 			return hostdeploy.AutomateResult{}, ErrMayBeWriting
 		}

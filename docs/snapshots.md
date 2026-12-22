@@ -94,6 +94,11 @@ A snapshot needs its image on the host. Dill keeps it until the snapshot
 expires. If it is gone, Brine says so and offers no restore until that exact
 image is back.
 
+A stack deleted and made again under the same name can find the earlier
+stack's data unknown. Over the API, `accept-data` works as its first call; see
+[Deploy a stack to a host](hosts.md#confirm-a-take-over-over-the-api) for the
+take-over names it may ask for and `may_be_writing`.
+
 ## Retention and disk use
 
 `keep` takes a `count`, an `age` or both. It only marks older snapshots

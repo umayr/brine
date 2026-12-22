@@ -3,6 +3,7 @@ package hostdeploy
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -25,9 +26,14 @@ func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
 		external  string // a volume the plan names as external
 		want      []string
 		unknown   bool
+		other     map[string]string
 	}{
 		{name: "leftover", resources: hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"}, &agentapi.Volume{Name: "db", Stack: "web"},
-			&agentapi.Volume{Name: "other_data", Stack: "other"}, &agentapi.Volume{Name: "web_compose"}), want: []string{"db", "web_data"}},
+			&agentapi.Volume{Name: "other_data", Stack: "other"}, &agentapi.Volume{Name: "webapp_data"}), want: []string{"db", "web_data"}},
+		// Volumes Dill did not make, under the name it would give one.
+		{name: "not made by Dill", resources: hostVolumes(&agentapi.Volume{Name: "web_pg", ComposeProject: "web"}, &agentapi.Volume{Name: "web_logs"},
+			&agentapi.Volume{Name: "shared"}), want: []string{"web_logs", "web_pg"}, other: map[string]string{"web_logs": "", "web_pg": "web"}},
+		{name: "not made by Dill, external", resources: hostVolumes(&agentapi.Volume{Name: "web_pg", ComposeProject: "web"}), external: "web_pg"},
 		{name: "none", resources: hostVolumes(&agentapi.Volume{Name: "other_data", Stack: "other"})},
 		{name: "external on purpose", resources: hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"}), external: "web_data"},
 		{name: "not answered", err: errors.New("no answer"), unknown: true},
@@ -50,7 +56,7 @@ func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
 					t.Fatal(err)
 				}
 				asks := len(tc.want) > 0 || tc.unknown
-				if rec.TakeOver != asks || (asks && (!slices.Equal(rec.TakeOverVolumes, tc.want) || rec.VolumesUnknown != tc.unknown || rec.TakeOverResources)) {
+				if rec.TakeOver != asks || (asks && (!slices.Equal(rec.TakeOverVolumes, tc.want) || rec.VolumesUnknown != tc.unknown || rec.TakeOverResources)) || !maps.Equal(rec.OtherVolumes, tc.other) {
 					t.Fatalf("take over %v, volumes %v, unknown %v, resources %v", rec.TakeOver, rec.TakeOverVolumes, rec.VolumesUnknown, rec.TakeOverResources)
 				}
 				if !asks {
@@ -243,5 +249,63 @@ func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
 			send(t, f, s, in, outcome)
 			asked(t, s, in, want)
 		})
+	}
+}
+
+// A stack deployed by an earlier Brine, whose record says nothing about volumes
+// Dill did not make, is never asked about one it already uses, running or torn
+// down.
+func TestDeployedStackIsNotAskedAboutAVolumeDillDidNotMake(t *testing.T) {
+	for _, host := range []string{"h1", LocalHost} {
+		t.Run(host, func(t *testing.T) {
+			f := newFake()
+			s, in := setup(t, f)
+			in.Host = host
+			f.apply = succeeded()
+			run, err := s.Apply(context.Background(), applyIn(mustPlan(t, s, in), in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait(t, run)
+			f.resources = hostVolumes(&agentapi.Volume{Name: "web_pg", ComposeProject: "web", Containers: []string{"web-db"}})
+			for _, containers := range [][]*agentapi.Container{{{Name: "web-db", Stack: "web"}}, nil} {
+				f.containers = containers
+				if rec := mustPlan(t, s, in); rec.TakeOver {
+					t.Fatalf("asked with containers %v: %v", containers, rec.TakeOverVolumes)
+				}
+			}
+		})
+	}
+}
+
+// One the stack's own containers already mount is not asked about where Brine
+// has no record either: Dill deployed it without Brine.
+func TestVolumeTheStacksContainersMountIsItsOwn(t *testing.T) {
+	f := newFake()
+	f.containers = []*agentapi.Container{{Name: "web-db", Stack: "web"}}
+	f.resources = hostVolumes(&agentapi.Volume{Name: "web_pg", Containers: []string{"web-db"}})
+	s, in := setup(t, f)
+	if rec := mustPlan(t, s, in); len(rec.TakeOverVolumes) != 0 {
+		t.Fatalf("volumes: %v", rec.TakeOverVolumes)
+	}
+}
+
+// A deploy the host declined ran nothing, so the next one still asks, and takes
+// the names.
+func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
+	f := newFake()
+	f.resources = hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
+	s, in := setup(t, f)
+	f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result(OutcomeDeclined, "").GetResult()}}}}
+	confirmed := applyIn(mustPlan(t, s, in), in)
+	confirmed.TakeOver = true
+	run, err := s.Apply(context.Background(), confirmed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+	ctx := WithTakeOverVolumes(context.Background(), []string{"web_data"})
+	if err := mustPlan(t, s, in).ConfirmTakeOver(ctx); err != nil {
+		t.Fatal(err)
 	}
 }

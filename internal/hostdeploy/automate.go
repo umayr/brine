@@ -100,6 +100,19 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	return s.send(ctx, in, out)
 }
 
+// AskUnknown asks the host whose data of the stack is unknown, by planning in
+// without its restore or accept, and keeps what it says. Nothing is saved or
+// sent.
+func (s *Service) AskUnknown(ctx context.Context, in PlanInput) error {
+	in.Restore, in.AcceptData, in.SkipSnapshots, in.Confirm, in.Transient = nil, nil, nil, "", true
+	_, err := s.Plan(ctx, in)
+	var refused *Refused
+	if errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonDataUnknown {
+		return nil
+	}
+	return err
+}
+
 // ApplyReviewedUpdate applies an update that was planned without a review page,
 // by its request ID, and waits for the answer. Only an update is applied this
 // way, and one that needs a take-over confirmation is not.
@@ -122,7 +135,7 @@ func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, request
 		if err != nil {
 			return out, err
 		}
-		rec.TakeOverVolumes, rec.VolumesUnknown = stackVolumes(ctx, client, rec.Stack, plan, nil)
+		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = stackVolumes(ctx, client, rec.Stack, plan, nil)
 	}
 	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		return out, err
