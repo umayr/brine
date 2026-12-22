@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // exitSource returns a config amending the shipped schema. Every service pulls

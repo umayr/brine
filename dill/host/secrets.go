@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 // Secret files have the semantics of the dill secrets command, contract

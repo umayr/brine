@@ -3,7 +3,7 @@ package main
 import (
 	"testing"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 func TestOperationOptionsSupportMatrix(t *testing.T) {

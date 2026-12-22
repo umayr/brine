@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 )
 
 // Wrap only the qualified broker SDK client, retaining its exact transport,

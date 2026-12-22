@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/dag"
 )
 
 // runStart is Apply of a start or restart. It takes the locks up takes,

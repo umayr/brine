@@ -14,7 +14,7 @@ import (
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/client"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // ProbeLabel marks a probe container; its value is the stack. A probe never

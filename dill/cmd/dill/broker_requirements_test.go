@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func TestBrokerRequirementsNoEngineOrValues(t *testing.T) {

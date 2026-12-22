@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/umayr/dill/internal/metricsmodel"
+	"github.com/umayr/brine/dill/internal/metricsmodel"
 )
 
 // MaxMeminfoBytes is the trial per-file parser limit, including unknown lines.

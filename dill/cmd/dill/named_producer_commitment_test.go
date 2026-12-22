@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/plan"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 func TestNamedProducerCommitmentsBindSnapshotAndForce(t *testing.T) {

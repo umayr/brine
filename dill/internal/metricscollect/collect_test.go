@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/umayr/dill/internal/metricsmodel"
+	"github.com/umayr/brine/dill/internal/metricsmodel"
 )
 
 const daemonID = "enrolled-fixture"

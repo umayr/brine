@@ -8,7 +8,7 @@ import (
 	"reflect"
 	"strings"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 var errManagedReceiptFields = errors.New("ambiguous managed receipt fields")

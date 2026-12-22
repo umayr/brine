@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // jobStorage is what a job's container mounts: its volumes, and the files of

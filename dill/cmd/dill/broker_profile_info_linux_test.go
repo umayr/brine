@@ -5,7 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/coordination"
 	"os"
 	"path/filepath"
 	"testing"

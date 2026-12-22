@@ -3,7 +3,7 @@ package main
 import (
 	"context"
 	"flag"
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 func runJob(ctx context.Context, o commandOptions, args []string) error {

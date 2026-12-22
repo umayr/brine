@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/docker/docker/client"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func guardrailAdapter(t *testing.T, adapter string, transport contextTransport) Engine {

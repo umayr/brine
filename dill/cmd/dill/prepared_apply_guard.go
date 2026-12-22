@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 // openSavedUpdateGuard opens the existing native coordination session with

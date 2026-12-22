@@ -9,7 +9,7 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // SnapshotContainerName is the container a service's snapshot command runs in.

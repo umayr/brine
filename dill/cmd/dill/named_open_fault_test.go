@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 func TestNamedStateOpenFailureIsUnknownWithoutEngineEffects(t *testing.T) {

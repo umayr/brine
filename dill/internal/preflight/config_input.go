@@ -4,7 +4,7 @@ import (
 	"errors"
 	"strings"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // ConfigInput binds the ACTUAL evaluated supported config, never a caller's

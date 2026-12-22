@@ -2,7 +2,7 @@ package orchestrator
 
 import (
 	"context"
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 	"testing"
 )
 

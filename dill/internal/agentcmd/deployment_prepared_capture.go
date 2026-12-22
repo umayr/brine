@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 type preparedCapture func(context.Context, string, string, operation.ManagedExpectation) (prepared.BoundUpdate, error)

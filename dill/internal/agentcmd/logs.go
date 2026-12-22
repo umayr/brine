@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strconv"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 type dockerLogReader struct {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/coordination"
 )
 
 // runCoordination has no evaluator, engine, socket, replay or repair path.

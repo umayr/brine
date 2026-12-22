@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	logger "github.com/umayr/dill/internal/log"
-	"github.com/umayr/dill/internal/orchestrator"
+	logger "github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // carryVolumes notes the anonymous volumes each replaced container holds, and

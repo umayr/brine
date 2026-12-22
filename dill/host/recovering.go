@@ -5,8 +5,8 @@ import (
 	"errors"
 	"time"
 
-	"github.com/umayr/dill/internal/dag"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // recovering is what a recover does: the containers an interrupted update set

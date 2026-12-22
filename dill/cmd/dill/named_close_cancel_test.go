@@ -7,8 +7,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // All cases use the synthetic SDK transport; hooks call the real close/finish

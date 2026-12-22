@@ -28,9 +28,9 @@ import (
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 type DockerEngine struct {

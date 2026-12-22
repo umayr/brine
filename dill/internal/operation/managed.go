@@ -3,7 +3,7 @@ package operation
 import (
 	"sort"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // ManagedResource is private evidence exchanged between the combined agent and

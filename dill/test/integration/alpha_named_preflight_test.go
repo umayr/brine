@@ -6,7 +6,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // Actual independently provisioned native fixture, never Brine/source proof.

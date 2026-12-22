@@ -10,7 +10,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 	"golang.org/x/sys/unix"
 )
 

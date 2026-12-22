@@ -19,7 +19,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 // initHTTPS creates a new, owner-only credential directory. On an

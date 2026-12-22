@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 var ErrReadOnlyEngine = errors.New("engine mutation unavailable during read-only capture")

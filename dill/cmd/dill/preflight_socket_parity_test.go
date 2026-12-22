@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 func namedSocketArgs(socket string, apply bool) []string {

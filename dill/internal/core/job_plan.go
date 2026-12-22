@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // ErrJobBlocked is matched by the error of a job that must not start: it is

@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // freePort is a host port nothing on this machine is using.

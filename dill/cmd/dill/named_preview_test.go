@@ -7,7 +7,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 func namedPreviewArgs(f *coordinatedDockerFixture, action string) []string {

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/projectsnapshot"
+	"github.com/umayr/brine/dill/internal/projectsnapshot"
 )
 
 // Cancel once the receiver has created an in-progress directory.

@@ -13,8 +13,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/internal/prepared"
-	"github.com/umayr/dill/internal/projectsnapshot"
+	"github.com/umayr/brine/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/projectsnapshot"
 	"golang.org/x/sys/unix"
 )
 

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func TestRuntimeFieldsRender(t *testing.T) {

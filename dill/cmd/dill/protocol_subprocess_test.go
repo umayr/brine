@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/protocol"
+	"github.com/umayr/brine/dill/internal/protocol"
 	"golang.org/x/sys/unix"
 )
 

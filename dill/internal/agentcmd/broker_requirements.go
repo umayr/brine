@@ -3,8 +3,8 @@ package agentcmd
 import (
 	"context"
 	"encoding/json"
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/preflight"
 	"io"
 	"net/http"
 	"os/exec"

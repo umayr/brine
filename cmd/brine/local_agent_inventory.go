@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/engine"
@@ -22,7 +23,6 @@ import (
 	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
-	"github.com/umayr/dill/host"
 )
 
 // localInventory is what a read-only look at this machine's stacks needs. Each

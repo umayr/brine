@@ -8,7 +8,7 @@ import (
 
 	"github.com/docker/go-connections/nat"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func TestDockerPortsAreTheConfiguredOnes(t *testing.T) {

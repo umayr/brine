@@ -10,7 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/umayr/dill/internal/metricsmodel"
+	"github.com/umayr/brine/dill/internal/metricsmodel"
 )
 
 const goodMeminfo = "MemTotal: 100 kB\nMemFree: 10 kB\nMemAvailable:\t20 kB\nHugePages_Total: 0\n"

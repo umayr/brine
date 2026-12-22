@@ -2,7 +2,7 @@ package preflight
 
 import (
 	"encoding/json"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 	"strings"
 	"testing"
 )

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // runCatalogCommand runs `dill catalog` and fails the test if it opens an engine.

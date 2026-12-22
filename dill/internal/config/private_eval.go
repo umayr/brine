@@ -6,7 +6,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/umayr/dill/internal/loader"
+	"github.com/umayr/brine/dill/internal/loader"
 )
 
 type privateEvaluationKey struct{}

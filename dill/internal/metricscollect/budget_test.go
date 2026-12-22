@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/metricsmodel"
+	"github.com/umayr/brine/dill/internal/metricsmodel"
 )
 
 type countingReader struct {

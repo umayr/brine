@@ -3,8 +3,8 @@ package main
 import (
 	"errors"
 
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 var errNamedCaptureUnavailable = errors.New("checked resource capture unavailable")

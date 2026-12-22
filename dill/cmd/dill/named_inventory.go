@@ -8,10 +8,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 // namedInventory holds private, invocation-local observations, never public

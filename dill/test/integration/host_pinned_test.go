@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // An update is gone back from and forward again by recorded image IDs, with

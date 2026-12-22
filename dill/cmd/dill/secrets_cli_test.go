@@ -11,9 +11,9 @@ import (
 	"testing"
 
 	"github.com/sirupsen/logrus"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/log"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 const syntheticPrivateDiagnostic = "SYNTHETIC-PRIVATE-DIAGNOSTIC"

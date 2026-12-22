@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/log"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 func newEngine(ctx context.Context, engineName string, opts commandOptions) (orchestrator.Engine, error) {

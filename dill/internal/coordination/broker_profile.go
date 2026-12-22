@@ -5,7 +5,7 @@ package coordination
 import (
 	"bytes"
 	"context"
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 	"path/filepath"
 )
 

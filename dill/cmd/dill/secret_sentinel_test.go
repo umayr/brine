@@ -10,9 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	logger "github.com/umayr/dill/internal/log"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	logger "github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // Evidence for #16 (secret-safe change detection). A unique synthetic value is

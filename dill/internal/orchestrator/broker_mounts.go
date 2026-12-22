@@ -1,7 +1,7 @@
 package orchestrator
 
 import (
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 )
 
 // CheckBrokerMounts rejects arbitrary bind mounts hidden behind broker labels.

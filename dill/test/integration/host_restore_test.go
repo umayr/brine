@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 const restoreData = copyData + `; restore = List("sh", "-c", "cp /backups/$DILL_SNAPSHOT_ID /data/f")`

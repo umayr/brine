@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // ErrCapturedSelectionChanged means the runner refused a missing/replaced

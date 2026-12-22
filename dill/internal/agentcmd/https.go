@@ -16,8 +16,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/internal/hostagent"
-	"github.com/umayr/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 type httpsBackend uint8

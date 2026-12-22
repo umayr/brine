@@ -2,8 +2,8 @@ package agentcmd
 
 import (
 	"context"
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/operation"
 	"strings"
 	"testing"
 	"time"

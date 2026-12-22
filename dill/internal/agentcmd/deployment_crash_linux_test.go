@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 // Exercise the ambiguous window with actual process death and a persistent

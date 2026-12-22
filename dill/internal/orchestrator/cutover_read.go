@@ -8,7 +8,7 @@ import (
 	"github.com/containers/podman/v5/pkg/bindings/containers"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // VolumeInfo is the inspected identity of an engine volume.

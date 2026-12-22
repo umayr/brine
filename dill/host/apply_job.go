@@ -4,8 +4,8 @@ import (
 	"context"
 	"time"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 // runJob is Apply of the job action. It takes the locks that start takes, and

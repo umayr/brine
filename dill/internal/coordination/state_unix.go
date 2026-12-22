@@ -13,8 +13,8 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/umayr/dill/internal/digestkey"
-	"github.com/umayr/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/digestkey"
+	"github.com/umayr/brine/dill/internal/stacklock"
 	"golang.org/x/sys/unix"
 )
 

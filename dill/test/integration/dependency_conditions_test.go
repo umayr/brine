@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	importer "github.com/umayr/dill/internal/import"
+	importer "github.com/umayr/brine/dill/internal/import"
 )
 
 func TestCompletionDependencyOnRealEngine(t *testing.T) {

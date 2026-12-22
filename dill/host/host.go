@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/umayr/dill/internal/coordination"
-	"github.com/umayr/dill/internal/secretfiles"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 // ErrNotImplemented is returned by operations this version does not have yet.

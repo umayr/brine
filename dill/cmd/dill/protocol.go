@@ -7,7 +7,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/umayr/dill/internal/protocol"
+	"github.com/umayr/brine/dill/internal/protocol"
 )
 
 // Detect the protocol command before legacy argument parsing, logging or env

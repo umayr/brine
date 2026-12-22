@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/preflight"
-	"github.com/umayr/dill/internal/prepared"
-	"github.com/umayr/dill/internal/projectsnapshot"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/projectsnapshot"
 )
 
 // oldStage publishes a real stage and backdates it past the default age.

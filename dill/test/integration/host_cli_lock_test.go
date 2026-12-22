@@ -15,8 +15,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // forgetMarker removes, when the test ends, the state marker host.Open left

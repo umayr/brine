@@ -5,7 +5,7 @@ package coordination
 import (
 	"errors"
 
-	"github.com/umayr/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/stacklock"
 )
 
 // LockSecrets takes the lock on a stack's secret files without waiting. Writing

@@ -3,7 +3,7 @@ package agentcmd
 import (
 	"strings"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 const (

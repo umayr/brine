@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	importer "github.com/umayr/dill/internal/import"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	importer "github.com/umayr/brine/dill/internal/import"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // Imported Compose interpolation is evaluated by the real Pkl evaluator from

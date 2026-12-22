@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 // The combined agent and its private preparation subprocess exchange only

@@ -8,11 +8,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 // orderEngine records every mutation in call order. Stops of ids in failStop fail.

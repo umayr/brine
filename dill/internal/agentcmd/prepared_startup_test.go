@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 func TestPreparedStartupRequiresExplicitSeparateStore(t *testing.T) {

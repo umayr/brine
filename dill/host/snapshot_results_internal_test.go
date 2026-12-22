@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 func openState(t *testing.T, ctx context.Context, dir string) *coordination.State {

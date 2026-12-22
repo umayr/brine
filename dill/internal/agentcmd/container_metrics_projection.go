@@ -3,7 +3,7 @@ package agentcmd
 import (
 	"bytes"
 	"encoding/json"
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 	"math/bits"
 )
 

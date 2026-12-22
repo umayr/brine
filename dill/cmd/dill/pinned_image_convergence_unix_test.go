@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
 )
 
 // This is an HTTP simulator, not a real daemon. Creation bodies are captured and

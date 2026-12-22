@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 func fixtureRecord(t *testing.T) Record {

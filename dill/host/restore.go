@@ -10,8 +10,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 // DataUnknown is a service whose data a restore left unknown.

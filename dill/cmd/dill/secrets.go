@@ -5,9 +5,9 @@ import (
 	"io"
 
 	"github.com/sirupsen/logrus"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/dag"
-	"github.com/umayr/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 func hasSecretGrants(c *config.DillConfig) bool {

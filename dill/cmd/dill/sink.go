@@ -8,7 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/umayr/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/dag"
 )
 
 // --- pull sinks ---

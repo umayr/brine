@@ -21,7 +21,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/umayr/dill/internal/stacklock"
+	"github.com/umayr/brine/dill/internal/stacklock"
 )
 
 const (

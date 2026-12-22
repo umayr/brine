@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"sort"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 func monitorMemoryEnabled(handler http.Handler) bool {

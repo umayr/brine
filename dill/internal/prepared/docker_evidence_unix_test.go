@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/coordination"
 )
 
 func TestBindNativeDockerUpdateEvidence(t *testing.T)             { testNativeDockerEvidence(t, false) }

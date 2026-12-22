@@ -23,7 +23,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/umayr/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/log"
 )
 
 //go:embed pkl-toolchain.json

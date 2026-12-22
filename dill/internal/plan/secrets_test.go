@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 func secretDiffFixture(t *testing.T) (*config.Service, []config.ResolvedSecret, *orchestrator.LiveConfig) {

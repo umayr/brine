@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 func TestOperationMainHelper(t *testing.T) {

@@ -12,8 +12,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/serve"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/serve"
 )
 
 func run() error {

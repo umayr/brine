@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	m "github.com/umayr/dill/internal/metricsmodel"
+	m "github.com/umayr/brine/dill/internal/metricsmodel"
 )
 
 const exactLimit uint64 = 1<<53 - 1

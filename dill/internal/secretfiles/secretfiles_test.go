@@ -3,7 +3,7 @@ package secretfiles
 import (
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // A secret granted to a job and to a service is one file, so the grants must

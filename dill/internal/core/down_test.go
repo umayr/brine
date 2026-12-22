@@ -7,7 +7,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 type downFake struct {

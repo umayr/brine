@@ -3,7 +3,7 @@ package host
 import (
 	"context"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // SetApplyHook makes Apply call f at its named points, for tests.

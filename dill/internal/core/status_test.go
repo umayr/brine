@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/core"
+	"github.com/umayr/brine/dill/internal/core"
 )
 
 type source struct {

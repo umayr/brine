@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // restoreTimeout bounds putting the previous containers back, or removing them

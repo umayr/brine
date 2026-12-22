@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 	"golang.org/x/sys/unix"
 )
 

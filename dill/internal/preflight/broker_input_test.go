@@ -1,8 +1,8 @@
 package preflight
 
 import (
-	"github.com/umayr/dill/internal/brokersecret"
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/config"
 	"strings"
 	"testing"
 )

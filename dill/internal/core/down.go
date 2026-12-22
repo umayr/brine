@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"reflect"
 
-	"github.com/umayr/dill/internal/dag"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // DownEngine is the explicit engine capability needed for stack-wide cleanup.

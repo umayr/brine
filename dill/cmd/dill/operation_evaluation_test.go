@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 // Unlike configLoader stubs, these cases enter real config.Load, launch the

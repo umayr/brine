@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/loader"
+	"github.com/umayr/brine/dill/internal/loader"
 )
 
 // offlineProject builds a package, serves it from a local HTTPS server, and

@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/umayr/dill/internal/metricsmodel"
+	"github.com/umayr/brine/dill/internal/metricsmodel"
 )
 
 // Trial ceilings, not a claim about supported native daemon capacity.

@@ -15,7 +15,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/hostagent"
+	"github.com/umayr/brine/dill/internal/hostagent"
 )
 
 func TestHTTPSProvisionAndExport(t *testing.T) {

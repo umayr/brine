@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/umayr/dill/internal/loader"
+	"github.com/umayr/brine/dill/internal/loader"
 )
 
 // InvalidError identifies invalid evaluated configuration independently of operational failures.

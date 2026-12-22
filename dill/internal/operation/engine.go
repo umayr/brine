@@ -5,8 +5,8 @@ import (
 	"errors"
 	"io"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // Engine preserves the underlying adapter's behavior. StartService can create

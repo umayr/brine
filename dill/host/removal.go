@@ -7,10 +7,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/umayr/dill/core"
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/dag"
-	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // removing is what stop and down do to a stack: the containers they act on, as

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 func TestDeploymentRetentionKeepsExactReplayAndOwnership(t *testing.T) {

@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/preflight"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/preflight"
 )
 
 type inventoryEvidence struct {

@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 )
 
 // A failed check is part of a Plan and declines its Apply, and a repeated

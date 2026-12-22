@@ -1,7 +1,7 @@
 package orchestrator
 
 import (
-	"github.com/umayr/dill/internal/brokersecret"
+	"github.com/umayr/brine/dill/internal/brokersecret"
 )
 
 // CheckBrokerLive refuses adoption of retired strict-secret workloads. A label

@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/umayr/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 func withConfigLoader(t *testing.T, fn func(context.Context, string) (*config.DillConfig, error)) {

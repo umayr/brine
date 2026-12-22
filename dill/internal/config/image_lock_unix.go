@@ -6,7 +6,7 @@ import (
 	"os"
 	"syscall"
 
-	"github.com/umayr/dill/internal/imagelock"
+	"github.com/umayr/brine/dill/internal/imagelock"
 )
 
 // ReadImageLock reads a bounded, regular image lock without following symlinks.

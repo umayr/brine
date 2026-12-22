@@ -5,10 +5,10 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/umayr/dill/internal/config"
-	"github.com/umayr/dill/internal/operation"
-	"github.com/umayr/dill/internal/orchestrator"
-	"github.com/umayr/dill/internal/prepared"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/prepared"
 )
 
 // executeSavedUpdate has no public caller. The combined agent must supply an

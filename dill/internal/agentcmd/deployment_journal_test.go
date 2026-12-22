@@ -2,7 +2,7 @@ package agentcmd
 
 import (
 	"encoding/json"
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 	"net/http/httptest"
 	"strings"
 	"testing"

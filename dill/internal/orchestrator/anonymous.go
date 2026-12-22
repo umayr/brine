@@ -7,8 +7,8 @@ import (
 	"path"
 	"strings"
 
-	"github.com/umayr/dill/internal/config"
-	logger "github.com/umayr/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/config"
+	logger "github.com/umayr/brine/dill/internal/log"
 )
 
 // CarriedVolumesLabel marks a container holding the data of the container it

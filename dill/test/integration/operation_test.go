@@ -15,7 +15,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/internal/operation"
+	"github.com/umayr/brine/dill/internal/operation"
 )
 
 // This test needs the real pinned evaluator, but never connects to an engine.
