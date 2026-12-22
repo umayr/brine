@@ -475,7 +475,7 @@ func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attention
 				cause += " The restore command may still be writing."
 			}
 			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
-				Reason: cause + " Open the stack to retry, restore the safety copy or use the data as it is.",
+				Reason: cause + " Open the stack to choose a way on.",
 				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: at, AtLabel: "restore"})
 		}
 	}

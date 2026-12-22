@@ -1,6 +1,6 @@
 # Dill golden fixtures
 
-Byte-for-byte copies from Dill tag `v0.30.0`, commit `127dc485ca7c736e6c5b9ed27afa48a2bbee8caa`.
+Byte-for-byte copies from Dill tag `v0.31.0`, commit `aff197601a1138ad9dc933111e9cbe26307baf32`.
 Do not edit them. Refresh with `make dill-goldens DILL=<dill-checkout>`.
 
 `manifest.json` is Dill's `testdata/golden/manifest.json`. Each set it names is a directory here, with its contract and source path.

@@ -115,8 +115,7 @@ For operator-managed backups of private Brine state and an isolated restore dril
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
 - Nothing else for deploying: stacks on this machine deploy through Brine's own
-  agent, which uses the Dill library built into Brine (the version `go.mod` names,
-  newer than the bundled program). Deploying needs
+  agent, which uses the Dill library built into Brine (v0.31.0). Deploying needs
   a local Unix engine socket (`unix://…`); with another engine address the agent
   only reads, and Brine logs why. The image also bundles the `dill` program, for
   a person to run by hand.
@@ -155,7 +154,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill (v0.30.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill (v0.31.0), and Pkl (0.31.1). **Down** removes the stack's containers and keeps its network, which the record lists as kept, not as a failure. **Teardown** also attempts image removal and keeps existing networks and named volumes. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -189,7 +188,7 @@ docker run -d --name brine --stop-timeout 200 \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `DILL_VERSION` (default `0.30.0`), `PKL_VERSION` (default `0.31.1`),
+Build args: `DILL_VERSION` (default `0.31.0`), `PKL_VERSION` (default `0.31.1`),
 `VERSION` (binary version string).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
