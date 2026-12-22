@@ -1,0 +1,20 @@
+amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+
+import "inputs.pkl" as inputs
+
+config {
+  name = "my-app"
+  engine = "docker"
+  secrets { new { name = inputs.password } }
+  services {
+    ["db"] {
+      image = "docker.io/library/postgres:17"
+      restart = "unless-stopped"
+      environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/password" }
+      ports { new Port { target = 5432; published = inputs.port; hostIp = "127.0.0.1" } }
+      secrets { new { name = inputs.password; target = "/run/secrets/password" } }
+      mounts { new VolumeMount { volume = inputs.dataVolume; target = "/var/lib/postgresql/data" } }
+    }
+  }
+  volumes { [inputs.dataVolume] {} }
+}

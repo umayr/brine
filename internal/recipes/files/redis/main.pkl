@@ -1,0 +1,26 @@
+amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+
+import "inputs.pkl" as inputs
+
+config {
+  name = "my-app"
+  engine = "docker"
+  secrets { new { name = inputs.password } }
+  services {
+    ["redis"] {
+      image = "docker.io/library/redis:7"
+      restart = "unless-stopped"
+      // The password is read from the secret file when the container starts, so
+      // it is in no file here and not in the container's configuration.
+      command = List(
+        "sh",
+        "-c",
+        "exec docker-entrypoint.sh redis-server --appendonly yes --requirepass \"$(cat /run/secrets/password)\"",
+      )
+      ports { new Port { target = 6379; published = inputs.port; hostIp = "127.0.0.1" } }
+      secrets { new { name = inputs.password; target = "/run/secrets/password" } }
+      mounts { new VolumeMount { volume = inputs.dataVolume; target = "/data" } }
+    }
+  }
+  volumes { [inputs.dataVolume] {} }
+}
