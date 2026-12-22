@@ -25,6 +25,7 @@ type saveEngine struct {
 	stuck   bool   // the helper does not stop
 	named   string // the container under the service's name
 
+	listed   int
 	marker   map[string]string // the labels of the service's marker
 	unmarked bool              // a marker cannot be created
 }
@@ -105,7 +106,20 @@ func (e *saveEngine) InspectJob(context.Context, string) (orchestrator.JobState,
 	}
 	return *e.helper, nil
 }
-func (e *saveEngine) ListJobs(context.Context, string) ([]string, error) { return nil, nil }
+func (e *saveEngine) ListJobs(_ context.Context, stack string) ([]string, error) {
+	e.listed++
+	if e.helper == nil {
+		return nil, nil
+	}
+	return []string{orchestrator.SnapshotContainerName(stack, "db")}, nil
+}
+func (e *saveEngine) ListSnapshotMarkers(_ context.Context, stack string) ([]orchestrator.VolumeInfo, error) {
+	e.listed++
+	if e.marker == nil {
+		return nil, nil
+	}
+	return []orchestrator.VolumeInfo{{Name: orchestrator.SnapshotContainerName(stack, "db"), Labels: e.marker}}, nil
+}
 
 type saveRecords struct {
 	log          *[]string
@@ -269,5 +283,17 @@ func TestCheckSnapshotIdle(t *testing.T) {
 	engine.helper.Running = false
 	if err := orchestrator.CheckSnapshotIdle(ctx, engine, "app", "db"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A stack with nothing left behind costs one list of its containers and one of
+// its markers, however many services it has.
+func TestCheckSnapshotIdleCost(t *testing.T) {
+	engine := &saveEngine{}
+	if err := orchestrator.CheckSnapshotIdle(context.Background(), engine, "app", "a", "b", "c", "db"); err != nil {
+		t.Fatal(err)
+	}
+	if engine.listed != 2 {
+		t.Error(engine.listed, "lists")
 	}
 }

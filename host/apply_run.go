@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -336,7 +337,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if found, err = observe(ctx, a.engine, a.ev, p); err != nil {
 			return err
 		}
-		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, &found); err != nil {
+		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, p, &found); err != nil {
 			return err
 		}
 		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
@@ -355,17 +356,11 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		return failed
 	}
 	// Before anything is changed, and after every reason not to go on.
-	var blocks []string
-	for _, change := range p.Changes {
-		if s := a.ev.cfg.Services[change.Service]; s != nil && s.Snapshot != nil && change.Kind != plan.KindRemove {
-			blocks = append(blocks, change.Service)
-		}
-	}
 	saving := map[string]bool{}
 	for _, step := range a.steps {
 		saving[step.Service] = step.Action == SnapshotSave
 	}
-	if err := a.clearLeftovers(ctx, a.engine, blocks, saving); err != nil {
+	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), saving); err != nil {
 		return err
 	}
 	a.found = found

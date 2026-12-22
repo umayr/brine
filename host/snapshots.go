@@ -259,9 +259,21 @@ func mounted(service *config.Service, stack string) []string {
 }
 
 // observeSnapshots reads what the steps of a plan need from the engine and the
-// records. A stack without a snapshot block costs nothing.
-func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine, engineID string, ev *evaluated, out *observed) error {
+// records. A stack without a snapshot block costs only the look for what an
+// earlier save left behind.
+func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine, engineID string, ev *evaluated, computed *core.Plan, out *observed) error {
 	cfg, stack := ev.cfg, ev.stack
+	var services []string
+	for _, change := range computed.Changes {
+		if change.Kind != plan.KindRemove {
+			services = append(services, change.Service)
+		}
+	}
+	var err error
+	out.stack = stack
+	if out.left, err = h.leftovers(ctx, engine, engineID, stack, services); err != nil {
+		return err
+	}
 	names := cfg.SnapshotServices()
 	if len(names) == 0 {
 		return nil
@@ -283,14 +295,11 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		running[name] = err == nil && status != nil && status.State == "running"
 		return running[name], nil
 	}
-	out.stack, out.allowed = stack, map[string]runnerAnswer{}
-	out.runs, out.shared, out.left = map[string]bool{}, map[string][]string{}, map[string]*leftover{}
+	out.allowed = map[string]runnerAnswer{}
+	out.runs, out.shared = map[string]bool{}, map[string][]string{}
 	for _, name := range names {
 		s := cfg.Services[name]
 		if out.runs[name], err = read(name); err != nil {
-			return err
-		}
-		if out.left[name], err = h.leftover(ctx, engine, engineID, stack, name); err != nil {
 			return err
 		}
 		if s.Snapshot.Host != "" && h.snapshots != nil {

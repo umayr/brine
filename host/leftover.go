@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/umayr/dill/core"
@@ -34,60 +35,70 @@ func (l *leftover) refusal(stack string) error {
 	return orchestrator.SnapshotMarkerRefusal(stack, l.service, l.command, l.runID)
 }
 
-// leftover looks for what an earlier save of a service left: its running
-// container, the marker of its host command, or a record of a host command
-// that was never seen to stop, for a marker someone removed. It changes
-// nothing.
-func (h *Host) leftover(ctx context.Context, engine orchestrator.Engine, engineID, stack, service string) (*leftover, error) {
+// leftovers looks, for services this request starts or replaces, at what an
+// earlier save left: a running container, the marker of a host command, or a
+// record of a host command that was never seen to stop, for a marker someone
+// removed. A service is looked at whether or not it still has a snapshot block.
+// It changes nothing.
+func (h *Host) leftovers(ctx context.Context, engine orchestrator.Engine, engineID, stack string, services []string) (map[string]*leftover, error) {
 	file, err := h.readSnapshots(engineID, stack)
 	if err != nil {
 		return nil, err
 	}
-	out := &leftover{service: service}
-	running, err := orchestrator.RunningSnapshot(ctx, engine, stack, service)
+	found, err := orchestrator.SnapshotLeftovers(ctx, engine, stack, services)
 	if err != nil {
 		return nil, err
 	}
-	var marker map[string]string
-	if running == nil {
-		if marker, err = orchestrator.SnapshotMarker(ctx, engine, stack, service); err != nil {
-			return nil, err
+	out := map[string]*leftover{}
+	for _, service := range services {
+		l := &leftover{service: service}
+		switch left := found[service]; {
+		case left.Container != nil:
+			l.container = left.Container.ID
+			l.runID, l.requestID = left.Container.Labels[orchestrator.SnapshotRunLabel], left.Container.Labels[orchestrator.SnapshotRequestLabel]
+		case left.Marker != nil:
+			l.marker = true
+			l.runID, l.requestID = left.Marker[orchestrator.SnapshotRunLabel], left.Marker[orchestrator.SnapshotRequestLabel]
+			l.command = left.Marker[orchestrator.SnapshotHostLabel]
+		default:
+			// Only the latest save of the service can still be running: each
+			// one settles those before it.
+			i := len(file.Records) - 1
+			for i >= 0 && file.Records[i].Service != service {
+				i--
+			}
+			if i < 0 || file.Records[i].Host == "" || file.Records[i].State != SnapshotSaving {
+				continue
+			}
+			record := file.Records[i]
+			l.runID, l.requestID, l.command = record.ID, record.RequestID, record.Host
 		}
-	}
-	switch {
-	case running != nil:
-		out.container = running.ID
-		out.runID, out.requestID = running.Labels[orchestrator.SnapshotRunLabel], running.Labels[orchestrator.SnapshotRequestLabel]
-	case marker != nil:
-		out.marker = true
-		out.runID, out.requestID = marker[orchestrator.SnapshotRunLabel], marker[orchestrator.SnapshotRequestLabel]
-		out.command = marker[orchestrator.SnapshotHostLabel]
-	default:
-		// Only the latest save of the service can still be running: each one
-		// settles those before it.
-		i := len(file.Records) - 1
-		for i >= 0 && file.Records[i].Service != service {
-			i--
+		if l.requestID != "" {
+			// A request this host has no record of was acknowledged by nobody.
+			if record, err := h.state.Lookup(ctx, l.requestID); err == nil {
+				l.acknowledged = record.Acknowledged
+			}
 		}
-		if i < 0 || file.Records[i].Host == "" || file.Records[i].State != SnapshotSaving {
-			return nil, nil
+		if l.container == "" && h.snapshots != nil {
+			if state, err := h.snapshots.Lookup(ctx, l.runID); err == nil {
+				l.state = state
+				l.stopped = state.Stopped()
+			}
 		}
-		record := file.Records[i]
-		out.runID, out.requestID, out.command = record.ID, record.RequestID, record.Host
-	}
-	if out.requestID != "" {
-		// A request this host has no record of was acknowledged by nobody.
-		if record, err := h.state.Lookup(ctx, out.requestID); err == nil {
-			out.acknowledged = record.Acknowledged
-		}
-	}
-	if out.container == "" && h.snapshots != nil {
-		if state, err := h.snapshots.Lookup(ctx, out.runID); err == nil {
-			out.state = state
-			out.stopped = state == HostSucceeded || state == HostFailed || state == HostStopped || state == HostNotStarted
-		}
+		out[service] = l
 	}
 	return out, nil
+}
+
+// blocking refuses the first of the services, by name, that is not to be
+// started.
+func blocking(left map[string]*leftover, stack string) error {
+	for _, service := range slices.Sorted(maps.Keys(left)) {
+		if l := left[service]; l.blocks() {
+			return l.refusal(stack)
+		}
+	}
+	return nil
 }
 
 // clearLeftovers settles what earlier saves of these services left, before any
@@ -96,13 +107,14 @@ func (h *Host) leftover(ctx context.Context, engine orchestrator.Engine, engineI
 // container or a marked command that was left, before it runs. a holds the
 // stack's lock.
 func (a *applyRun) clearLeftovers(ctx context.Context, engine orchestrator.Engine, services []string, saving map[string]bool) error {
-	for _, service := range slices.Sorted(slices.Values(services)) {
-		l, err := a.h.leftover(ctx, engine, a.engineID, a.stack, service)
-		if err != nil {
-			return planError(ctx, err, a.valuesOrNil())
-		}
+	left, err := a.h.leftovers(ctx, engine, a.engineID, a.stack, services)
+	if err != nil {
+		return planError(ctx, err, a.valuesOrNil())
+	}
+	for _, service := range slices.Sorted(maps.Keys(left)) {
+		l := left[service]
 		switch {
-		case l == nil || saving[service] && l.blocks() && (l.marker || l.container != ""):
+		case saving[service] && l.blocks() && (l.marker || l.container != ""):
 			continue
 		case saving[service] && l.blocks():
 			// Only the record names it, which the save does not read.

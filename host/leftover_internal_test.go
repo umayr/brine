@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/coordination"
 	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/dill/internal/plan"
 )
 
 // markEngine holds what a save can leave: a marker or a running container.
@@ -57,7 +58,21 @@ func (e *markEngine) StartJob(context.Context, string) error                    
 func (e *markEngine) WaitJob(context.Context, string) (orchestrator.JobResult, error) {
 	return orchestrator.JobResult{}, nil
 }
-func (e *markEngine) ListJobs(context.Context, string) ([]string, error) { return nil, nil }
+func (e *markEngine) ListJobs(_ context.Context, stack string) ([]string, error) {
+	if e.container == nil {
+		return nil, nil
+	}
+	return []string{orchestrator.SnapshotContainerName(stack, "db")}, nil
+}
+func (e *markEngine) ListSnapshotMarkers(_ context.Context, stack string) ([]orchestrator.VolumeInfo, error) {
+	if e.marker == nil {
+		return nil, nil
+	}
+	return []orchestrator.VolumeInfo{{Name: orchestrator.SnapshotContainerName(stack, "db"), Labels: e.marker}}, nil
+}
+func (e *markEngine) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
+	return nil, orchestrator.ErrNotFound
+}
 
 // scripted gives one state until it is cancelled and another after.
 type scripted struct {
@@ -144,7 +159,7 @@ func TestLeftoverHostCommand(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			a, ctx := leftoverRun(t, &test.runner)
 			engine := marked(t, a)
-			l, err := a.h.leftover(ctx, engine, "DAEMON", "app", "db")
+			l, err := a.h.one(ctx, engine)
 			if err != nil || l == nil || l.command != "zfs" || l.runID == "" || l.acknowledged {
 				t.Fatal(l, err)
 			}
@@ -177,7 +192,7 @@ func TestLeftoverHostCommand(t *testing.T) {
 // A marker someone removed is made up for by the record.
 func TestLeftoverRecordWithoutMarker(t *testing.T) {
 	a, ctx := leftoverRun(t, &scripted{before: HostRunning, after: HostUnknown})
-	l, err := a.h.leftover(ctx, &markEngine{}, "DAEMON", "app", "db")
+	l, err := a.h.one(ctx, &markEngine{})
 	if err != nil || !l.blocks() || l.marker || l.command != "zfs" {
 		t.Fatal(l, err)
 	}
@@ -212,7 +227,7 @@ func TestLeftoverContainer(t *testing.T) {
 		"will not stop":    {acknowledged: true, stuck: true},
 	} {
 		engine := &markEngine{container: running(), stuck: test.stuck}
-		l, err := a.h.leftover(ctx, engine, "DAEMON", "app", "db")
+		l, err := a.h.one(ctx, engine)
 		if err != nil || l == nil {
 			t.Fatal(l, err)
 		}
@@ -220,6 +235,78 @@ func TestLeftoverContainer(t *testing.T) {
 		err = a.clearLeftover(ctx, engine, l)
 		if (err == nil) != test.starts || (engine.container == nil) != test.starts {
 			t.Error(name, err, engine.container)
+		}
+	}
+}
+
+// one is what was left for the service "db".
+func (h *Host) one(ctx context.Context, engine orchestrator.Engine) (*leftover, error) {
+	left, err := h.leftovers(ctx, engine, "DAEMON", "app", []string{"db"})
+	return left["db"], err
+}
+
+// named answers about a command's name.
+type named struct {
+	SnapshotRunner
+	allowed bool
+	err     error
+}
+
+func (n named) Allowed(context.Context, string, string, SnapshotOperation) (bool, error) {
+	return n.allowed, n.err
+}
+
+// A name the runner does not allow, or cannot be asked about, fails the check,
+// and the runner's own words are not copied.
+func TestSnapshotAllowed(t *testing.T) {
+	for name, test := range map[string]struct {
+		runner SnapshotRunner
+		want   string // "" for no check
+	}{
+		"allowed":     {named{allowed: true}, ""},
+		"not allowed": {named{}, "is not allowed for this stack"},
+		"an error":    {named{err: errors.New("secret words")}, "could not check"},
+		"no runner":   {nil, "runs no snapshot commands"},
+	} {
+		a, ctx := leftoverRun(t, test.runner)
+		ev := &evaluated{cfg: a.ev.cfg, stack: "other"}
+		computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindRecreate}}}
+		var found observed
+		if err := a.h.observeSnapshots(ctx, &markEngine{}, "DAEMON", ev, computed, &found); err != nil {
+			t.Fatal(name, err)
+		}
+		steps := []SnapshotStep{{Service: "db", Action: SnapshotSave, Host: "zfs"}}
+		checks := snapshotChecks(ev.cfg, Request{}, steps, computed, found)
+		switch {
+		case test.want == "" && checks == nil:
+		case test.want != "" && len(checks) == 1 && checks[0].Status == CheckFail && strings.Contains(checks[0].Detail, test.want) &&
+			!strings.Contains(checks[0].Detail, "secret"):
+		default:
+			t.Error(name, checks)
+		}
+	}
+}
+
+// A block that was removed does not free the service of what its save left.
+func TestLeftoverWithoutBlock(t *testing.T) {
+	a, ctx := leftoverRun(t, &scripted{before: HostRunning})
+	a.ev.cfg.Services["db"].Snapshot = nil
+	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindNoop}}}
+	for what, engine := range map[string]*markEngine{
+		"a marker": marked(t, a),
+		"a container": {container: &orchestrator.JobState{ID: "c", Running: true, Labels: map[string]string{
+			orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db"}}},
+	} {
+		var found observed
+		if err := a.h.observeSnapshots(ctx, engine, "DAEMON", &evaluated{cfg: a.ev.cfg, stack: "app"}, computed, &found); err != nil {
+			t.Fatal(what, err)
+		}
+		if checks := snapshotChecks(a.ev.cfg, Request{}, nil, computed, found); len(checks) != 1 || checks[0].Status != CheckFail {
+			t.Error(what, checks)
+		}
+		found.left["db"].acknowledged = true
+		if checks := snapshotChecks(a.ev.cfg, Request{}, nil, computed, found); len(checks) != 1 || checks[0].Status != CheckUnknown {
+			t.Error(what, "acknowledged:", checks)
 		}
 	}
 }

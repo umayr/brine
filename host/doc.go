@@ -124,7 +124,10 @@
 // was removed or pruned leaves only this host refusing.
 //
 // What a save left behind is settled by the next Up, Start, Restart or Recover
-// that puts a container back. A run proven stopped is noted and the marker
+// that puts a container back, for every service it starts or replaces, whether
+// or not the recipe still gives it a snapshot block. An Up of a service without
+// one cannot save, so there a leftover of an unacknowledged request is a failed
+// [CheckSnapshot]. A run proven stopped is noted and the marker
 // removed. Once the request that left it is acknowledged with
 // [Host.Acknowledge], a running snapshot container is stopped, and a host
 // command is cancelled and looked up: one still running refuses, and one the

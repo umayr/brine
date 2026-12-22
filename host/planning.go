@@ -250,7 +250,7 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 			computed = p
 			found, foundErr = observe(ctx, engine, ev, p)
 			if foundErr == nil {
-				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, &found)
+				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, p, &found)
 			}
 		},
 	})

@@ -68,10 +68,12 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 		return nil
 	}
 	if *previous {
+		var services []string
 		for _, p := range found {
-			if err := orchestrator.CheckSnapshotIdle(ctx, engine, st.Name, p.Service); err != nil {
-				return err
-			}
+			services = append(services, p.Service)
+		}
+		if err := orchestrator.CheckSnapshotIdle(ctx, engine, st.Name, services...); err != nil {
+			return err
 		}
 	}
 	if err := core.Recover(ctx, engine, st.Name, found, *current); err != nil {

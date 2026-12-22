@@ -431,14 +431,16 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := saves.find(ctx, selected, actions, candidates); err != nil {
 		return err
 	}
-	// A service that saves below stops what was left behind; any other with a
-	// snapshot block is not started beside it.
+	// A service that saves below stops what was left behind; no other is
+	// started beside it, whether or not it still has a snapshot block.
+	var idle []string
 	for _, name := range slices.Sorted(maps.Keys(actions)) {
-		if s := selected[name]; s != nil && s.Snapshot != nil && saves.needs[name] == nil {
-			if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, name); err != nil {
-				return err
-			}
+		if saves.needs[name] == nil {
+			idle = append(idle, name)
 		}
+	}
+	if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, idle...); err != nil {
+		return err
 	}
 	observe := map[string]bool{}
 	for name := range saves.needs {

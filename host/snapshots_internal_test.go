@@ -174,7 +174,9 @@ func TestSnapshotSteps(t *testing.T) {
 func TestNoSnapshotBlock(t *testing.T) {
 	cfg := &config.DillConfig{Services: map[string]*config.Service{"web": {Image: "app"}}}
 	found := observed{}
-	if err := (&Host{}).observeSnapshots(context.Background(), nil, "DAEMON", &evaluated{cfg: cfg}, &found); err != nil || found.runs != nil {
+	// Nor does it read anything but the records, when it starts no service.
+	run, ctx := leftoverRun(t, nil)
+	if err := run.h.observeSnapshots(ctx, nil, "DAEMON", &evaluated{cfg: cfg, stack: "s"}, &plan.Plan{}, &found); err != nil || found.runs != nil {
 		t.Fatal(err)
 	}
 	for _, value := range []any{cfg, Request{Action: Up}, Plan{}} {

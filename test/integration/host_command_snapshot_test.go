@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -208,5 +209,79 @@ snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 }; %s }`, image, ex
 	succeed(f.removal(host.Start, true))
 	if _, running := f.container(); !running || marker() != "" || f.records()[0].State != host.SnapshotFailed {
 		t.Fatal(running, marker(), f.records()[0])
+	}
+}
+
+// The same for a host command, which only its marker shows once the block is
+// gone.
+func TestHostApplyHostSnapshotBlockRemoved(t *testing.T) {
+	for _, settle := range []string{"start", "up"} {
+		t.Run(settle, func(t *testing.T) {
+			runner := &engineRunner{}
+			f := snapshotFixture{newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
+			f.removeVolumes()
+			t.Cleanup(func() {
+				if name, err := runEngineRaw(t, f.env, "volume", "ls", "-q", "--filter", "label=dill.job-stack="+f.stack); err == nil && strings.TrimSpace(string(name)) != "" {
+					_, _ = runEngineRaw(t, f.env, "volume", "rm", strings.TrimSpace(string(name)))
+				}
+			})
+			runEngine(t, f.env, "pull", snapshotOtherImage)
+			use := func(image, block string) host.Request {
+				f.recipeWith(snapshotVolumes, map[string]string{"db": fmt.Sprintf(`image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; sleep 3600 & wait")
+environment { ["K"] = read("env:VALUE") }
+mounts { new VolumeMount { volume = "data"; target = "/data" } }
+%s`, image, block)})
+				r := f.request()
+				r.Recipe.Variables = map[string]string{"VALUE": "x"}
+				r.Timeout = time.Minute
+				return r
+			}
+			const block = `snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 } }`
+			r := use(applyImage, block)
+			f.up(t)
+			r = use(snapshotOtherImage, block)
+			id, started := f.id(), filepath.Join(t.TempDir(), "started")
+			child := f.startChild(id, r, f.plan(r), "DILL_APPLY_HOST_RUN="+started)
+			for deadline := time.After(2 * time.Minute); ; {
+				if _, err := os.Stat(started); err == nil {
+					break
+				}
+				select {
+				case <-deadline:
+					child.Process.Kill()
+					t.Fatal("the command never started")
+				case <-time.After(100 * time.Millisecond):
+				}
+			}
+			if err := child.Process.Kill(); err != nil {
+				t.Fatal(err)
+			}
+			child.Wait()
+			runner.answer(says(host.HostSucceeded), host.HostRunning, host.HostStopped)
+			if got, err := f.h.Status(f.ctx, id); err != nil || got.Outcome != host.OutcomeUnknown {
+				t.Fatal(got, err)
+			}
+
+			r = use(applyImage, "")
+			f.cliStartRefuses("volume rm")
+			f.hostStartRefuses()
+			if p := f.plan(r); !slices.ContainsFunc(p.Checks, func(c host.Check) bool { return c.ID == host.CheckSnapshot && c.Status == host.CheckFail }) {
+				t.Fatal(p.Checks)
+			}
+			if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			f.cliStartRefuses("volume rm")
+			if settle == "start" {
+				r = f.removal(host.Start, true)
+			}
+			if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+				t.Fatal(err, failureDetail(err), res)
+			}
+			left := runEngine(t, f.env, "volume", "ls", "-q", "--filter", "label=dill.job-stack="+f.stack)
+			if _, running := f.container(); !running || left != "" || f.records()[0].State != host.SnapshotFailed {
+				t.Fatal(running, left, f.records())
+			}
+		})
 	}
 }

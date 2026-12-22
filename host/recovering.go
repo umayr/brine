@@ -71,14 +71,16 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	// Putting a container back starts it, and there is no recipe to say which
 	// services save their data.
 	if request.Recover != RecoverCurrent {
+		var services []string
 		for _, p := range out.found {
-			l, err := h.leftover(ctx, engine, engineID, stack, p.Service)
-			if err != nil {
-				return fail(err)
-			}
-			if l.blocks() {
-				return fail(l.refusal(stack))
-			}
+			services = append(services, p.Service)
+		}
+		left, err := h.leftovers(ctx, engine, engineID, stack, services)
+		if err != nil {
+			return fail(err)
+		}
+		if err := blocking(left, stack); err != nil {
+			return fail(err)
 		}
 	}
 	type reviewed struct{ Name, Service, ID, Verb string }

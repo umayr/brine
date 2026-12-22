@@ -1213,6 +1213,21 @@ func (p *PodmanEngine) CreateSnapshotMarker(ctx context.Context, name string, la
 	return err
 }
 
+// ListSnapshotMarkers lists the volumes of a stack's markers.
+func (p *PodmanEngine) ListSnapshotMarkers(ctx context.Context, stack string) ([]VolumeInfo, error) {
+	reports, err := podmanvolumes.List(p.operationContext(ctx), new(podmanvolumes.ListOptions).WithFilters(map[string][]string{
+		"label": {JobStackLabel + "=" + stack},
+	}))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VolumeInfo, 0, len(reports))
+	for _, v := range reports {
+		out = append(out, VolumeInfo{Name: v.Name, Labels: v.Labels})
+	}
+	return out, nil
+}
+
 // RemoveSnapshotMarker removes a marker, and no other volume.
 func (p *PodmanEngine) RemoveSnapshotMarker(ctx context.Context, name string) error {
 	v, err := p.InspectVolume(ctx, name)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"slices"
 	"time"
 
@@ -24,7 +25,7 @@ type starting struct {
 	names    []string          // of the services, in start order
 	asked    map[string]bool   // services the request names, or all
 	order    *dag.RemovalOrder
-	saves    []string // the services with a snapshot block
+	left     []string // the services an earlier save left something of
 }
 
 func starts(action Action) bool { return action == Start || action == Restart }
@@ -161,19 +162,14 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		return nil, &Error{Reason: ReasonBrokerManaged}
 	}
 	out.ids = ids
-	for _, name := range order {
-		if selected[name].Snapshot == nil {
-			continue
-		}
-		l, err := h.leftover(ctx, engine, engineID, stack, name)
-		if err != nil {
-			return fail(err)
-		}
-		if l.blocks() {
-			return fail(l.refusal(stack))
-		}
-		out.saves = append(out.saves, name)
+	left, err := h.leftovers(ctx, engine, engineID, stack, order)
+	if err != nil {
+		return fail(err)
 	}
+	if err := blocking(left, stack); err != nil {
+		return fail(err)
+	}
+	out.left = slices.Sorted(maps.Keys(left))
 	if out.graph, err = dag.Build(selected); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
 	}

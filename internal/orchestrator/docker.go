@@ -1140,6 +1140,19 @@ func (d *DockerEngine) CreateSnapshotMarker(ctx context.Context, name string, la
 	return err
 }
 
+// ListSnapshotMarkers lists the volumes of a stack's markers.
+func (d *DockerEngine) ListSnapshotMarkers(ctx context.Context, stack string) ([]VolumeInfo, error) {
+	resp, err := d.cli.VolumeList(ctx, volumetypes.ListOptions{Filters: filters.NewArgs(filters.Arg("label", JobStackLabel+"="+stack))})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]VolumeInfo, 0, len(resp.Volumes))
+	for _, v := range resp.Volumes {
+		out = append(out, VolumeInfo{Name: v.Name, Labels: v.Labels})
+	}
+	return out, nil
+}
+
 // RemoveSnapshotMarker removes a marker, and no other volume.
 func (d *DockerEngine) RemoveSnapshotMarker(ctx context.Context, name string) error {
 	v, err := d.InspectVolume(ctx, name)
