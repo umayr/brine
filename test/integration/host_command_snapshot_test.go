@@ -72,7 +72,7 @@ func says(state host.HostRunState) func(context.Context, host.HostRun) (host.Hos
 // operator has acknowledged the request.
 func TestHostApplyHostSnapshot(t *testing.T) {
 	runner := &engineRunner{}
-	f := snapshotFixture{newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
+	f := snapshotFixture{applyFixture: newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
 	f.removeVolumes()
 	marker := func() string {
 		t.Helper()
@@ -218,7 +218,7 @@ func TestHostApplyHostSnapshotBlockRemoved(t *testing.T) {
 	for _, settle := range []string{"start", "up"} {
 		t.Run(settle, func(t *testing.T) {
 			runner := &engineRunner{}
-			f := snapshotFixture{newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
+			f := snapshotFixture{applyFixture: newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
 			f.removeVolumes()
 			t.Cleanup(func() {
 				if name, err := runEngineRaw(t, f.env, "volume", "ls", "-q", "--filter", "label=dill.job-stack="+f.stack); err == nil && strings.TrimSpace(string(name)) != "" {

@@ -178,11 +178,12 @@
 //   - name the service in Request.AcceptData, on an Up or a Start, to run it on
 //     the data as it is.
 //
-// Neither is done while the earlier run may still be going: it has to be proven
-// stopped, or its request acknowledged, after which it is told to stop and one
-// still running refuses. A host command the runner cannot answer for is then
-// passed on the operator's word, which the result says. [Host.Acknowledge] never
-// accepts data.
+// None of these is done while the earlier run may still be going: it has to be
+// proven stopped, or its request acknowledged, after which it is told to stop. A
+// restore runs only once it is proven to have stopped. AcceptData alone also
+// takes the operator's word for a host command the runner cannot answer for,
+// which the result says; one still running refuses it. A restore after that is
+// an ordinary one, with a safety save. [Host.Acknowledge] never accepts data.
 //
 // If the command succeeded and the service was created before the request was
 // interrupted, the container may have written since: only AcceptData goes on,

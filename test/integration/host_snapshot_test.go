@@ -3,6 +3,7 @@
 package integration
 
 import (
+	"cmp"
 	"fmt"
 	"net/http"
 	"os"
@@ -33,10 +34,18 @@ snapshot { image = %q; keep { count = 1 }; %s }`, image, applyImage, snapshot)
 
 type snapshotFixture struct {
 	*applyFixture
+	custom string // the service's containerName, when it has one
 }
 
+// name is the engine name of the service's container.
+func (f snapshotFixture) name() string { return cmp.Or(f.custom, f.stack+"_db") }
+
 func (f snapshotFixture) use(image, snapshot string) host.Request {
-	f.recipeWith(snapshotVolumes, map[string]string{"db": snapshotDB(image, snapshot)})
+	body := snapshotDB(image, snapshot)
+	if f.custom != "" {
+		body = fmt.Sprintf("containerName = %q\n", f.custom) + body
+	}
+	f.recipeWith(snapshotVolumes, map[string]string{"db": body})
 	r := f.request()
 	r.Recipe.Variables = map[string]string{"VALUE": "x"}
 	r.Timeout = time.Minute
@@ -45,7 +54,7 @@ func (f snapshotFixture) use(image, snapshot string) host.Request {
 
 func (f snapshotFixture) container() (id string, running bool) {
 	f.t.Helper()
-	id, state, _ := strings.Cut(runEngine(f.t, f.env, "inspect", "--format", "{{.Id}} {{.State.Running}}", f.stack+"_db"), " ")
+	id, state, _ := strings.Cut(runEngine(f.t, f.env, "inspect", "--format", "{{.Id}} {{.State.Running}}", f.name()), " ")
 	return id, state == "true"
 }
 
@@ -66,7 +75,7 @@ func (f snapshotFixture) records() []host.SnapshotRecord {
 func (f snapshotFixture) removeVolumes() {
 	// Registered after the fixture's clean-up, so it runs before it.
 	f.t.Cleanup(func() {
-		_, _ = runEngineRaw(f.t, f.env, "rm", "-f", f.stack+"_db")
+		_, _ = runEngineRaw(f.t, f.env, "rm", "-f", f.name())
 		_, _ = runEngineRaw(f.t, f.env, "volume", "rm", "-f", f.stack+"_data", f.stack+"_backups")
 	})
 }
@@ -74,7 +83,7 @@ func (f snapshotFixture) removeVolumes() {
 // An update saves before it changes the image; a save that fails or times out
 // leaves the old service running.
 func TestHostApplySnapshot(t *testing.T) {
-	f := snapshotFixture{newApplyFixture(t)}
+	f := snapshotFixture{applyFixture: newApplyFixture(t)}
 	f.removeVolumes()
 	runEngine(t, f.env, "pull", snapshotOtherImage)
 	succeed := func(r host.Request) host.Result {
@@ -185,7 +194,7 @@ func TestHostApplySnapshot(t *testing.T) {
 // the service is stopped, the command runs on and the request is unknown.
 func killedSave(t *testing.T) (f snapshotFixture, id string) {
 	proxiedFixture, proxy := proxied(t)
-	f = snapshotFixture{proxiedFixture}
+	f = snapshotFixture{applyFixture: proxiedFixture}
 	f.removeVolumes()
 	runEngine(t, f.env, "pull", snapshotOtherImage)
 	f.use(applyImage, copyData)

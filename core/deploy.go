@@ -88,6 +88,10 @@ type DeployOptions struct {
 	// Restore puts snapshots back: each service is stopped with what depends on
 	// it, restored once and created again. It needs Restores and Snapshots, and
 	// is refused with Rollback or NoDeps.
+	//
+	// For a service marked by an earlier restore, the caller must first prove
+	// that restore's command has stopped. Deploy cannot: the mark names the
+	// first run only. It stops a leftover snapshot container, and nothing else.
 	Restore  map[string]Restore
 	Restores RestoreRecorder
 	// Step is called at each point of a restore, for tests.

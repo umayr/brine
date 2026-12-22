@@ -19,7 +19,7 @@ const restoreData = copyData + `; restore = List("sh", "-c", "cp /backups/$DILL_
 
 func (f snapshotFixture) write(value string) {
 	f.t.Helper()
-	runEngine(f.t, f.env, "exec", f.stack+"_db", "sh", "-c", "echo "+value+" > /data/f")
+	runEngine(f.t, f.env, "exec", f.name(), "sh", "-c", "echo "+value+" > /data/f")
 }
 
 // data reads the volume, whether or not the service is there.
@@ -101,7 +101,7 @@ func (f snapshotFixture) dataUnknown() {
 // A restore puts the old data back on the image it ran with, and the snapshot
 // it takes first brings the new data back.
 func TestHostApplyRestore(t *testing.T) {
-	f := snapshotFixture{newApplyFixture(t)}
+	f := snapshotFixture{applyFixture: newApplyFixture(t)}
 	f.removeVolumes()
 	f.removeMarks()
 	first := updated(t, f)
@@ -148,7 +148,7 @@ func TestHostApplyRestore(t *testing.T) {
 func TestHostApplyRestoreFails(t *testing.T) {
 	for _, settle := range []string{"restore", "accept"} {
 		t.Run(settle, func(t *testing.T) {
-			f := snapshotFixture{newApplyFixture(t)}
+			f := snapshotFixture{applyFixture: newApplyFixture(t)}
 			f.removeVolumes()
 			f.removeMarks()
 			first := updated(t, f)
@@ -180,9 +180,13 @@ func TestHostApplyRestoreFails(t *testing.T) {
 // marked, or restored. The next request gets to the old data from each.
 func TestHostApplyRestoreKilled(t *testing.T) {
 	for _, point := range []string{"restore-saved", "restore-noted", "restore-marked", "restore-stopped", "restore-removed",
-		"restore-ran", "restore-restored", "restore-created", "restore-unmarked"} {
+		"restore-ran", "restore-restored", "restore-created", "restore-created custom", "restore-unmarked"} {
 		t.Run(point, func(t *testing.T) {
-			f := snapshotFixture{newApplyFixture(t)}
+			f := snapshotFixture{applyFixture: newApplyFixture(t)}
+			point, custom := strings.CutSuffix(point, " custom")
+			if custom {
+				f.custom = f.stack + "-database"
+			}
 			f.removeVolumes()
 			f.removeMarks()
 			first := updated(t, f)
@@ -250,7 +254,7 @@ func TestHostApplyRestoreKilled(t *testing.T) {
 // the data while it may still run.
 func TestHostApplyHostRestore(t *testing.T) {
 	runner := &engineRunner{}
-	f := snapshotFixture{newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
+	f := snapshotFixture{applyFixture: newApplyFixtureOn(t, func(_ string, o *host.Options) { o.Snapshots = runner })}
 	f.removeVolumes()
 	f.removeMarks()
 	runEngine(t, f.env, "pull", snapshotOtherImage)

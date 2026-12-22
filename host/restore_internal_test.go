@@ -62,6 +62,8 @@ func TestClearRestore(t *testing.T) {
 		"accept, acked, still running":   {runner: scripted{before: HostRunning, after: HostRunning}, acknowledged: true, c: accept},
 		"accept, acked, stops":           {runner: scripted{before: HostRunning, after: HostStopped}, acknowledged: true, c: accept, passes: true, gone: true},
 		"accept, acked, unknown":         {runner: scripted{after: HostUnknown}, acknowledged: true, c: accept, passes: true, gone: true, byWord: true},
+		"restore again, acked, unknown":  {runner: scripted{after: HostUnknown}, acknowledged: true, c: again},
+		"restore again, acked, stops":    {runner: scripted{before: HostRunning, after: HostStopped}, acknowledged: true, c: again, passes: true},
 		"acked, nothing asked":           {runner: scripted{before: HostStopped}, acknowledged: true},
 		"container, accept":              {container: true, c: accept},
 		"container, acked, accept":       {container: true, acknowledged: true, c: accept, passes: true, gone: true},
@@ -135,6 +137,71 @@ func TestRestoreNoteBeforeMark(t *testing.T) {
 	}
 }
 
+// The service's container is found by its labels, whatever it is named, so a
+// restore is never run again over what it has written.
+func TestRestoredContainerByLabels(t *testing.T) {
+	for name, c := range map[string]clearing{
+		"retry":  {restoring: map[string]bool{"db": true}},
+		"accept": {accepting: map[string]bool{"db": true}},
+	} {
+		a, ctx, engine := restoring(t, &scripted{}, "zfs")
+		if err := (&snapshotRecords{a: a}).Restored("db"); err != nil {
+			t.Fatal(err)
+		}
+		engine.service = "my-database"
+		l, err := a.h.one(ctx, engine)
+		if err != nil || !l.exists {
+			t.Fatal(name, l, err)
+		}
+		err = a.clearRestore(ctx, engine, l, c)
+		if (err == nil) != (name == "accept") {
+			t.Fatal(name, err)
+		}
+		engine.listErr = errors.New("no answer")
+		// Once accepted there is nothing to look up.
+		if _, err := a.h.one(ctx, engine); err == nil && name == "retry" {
+			t.Fatal(name, "a lookup that failed was taken for none")
+		}
+	}
+}
+
+// A retry keeps the safety snapshot of the first attempt, which does not expire.
+func TestRestoreSafetyKept(t *testing.T) {
+	a, ctx := leftoverRun(t, &scripted{before: HostFailed})
+	attempt := func(request string) (*snapshotRecords, string) {
+		next := &applyRun{h: a.h, stack: a.stack, engineID: a.engineID, out: newEmitter(request, nil), byKey: map[string]*item{}, ev: a.ev,
+			req: ApplyRequest{RequestID: strings.Repeat(request, 32), Request: Request{Restore: map[string]string{"db": "snap"}}}}
+		records := &snapshotRecords{a: next}
+		id := ""
+		if request == "c" {
+			var err error
+			if id, err = records.Saving("db", ""); err != nil {
+				t.Fatal(err)
+			}
+			if err := records.Saved("db", id, "saved", ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := records.Restoring("db", "snap", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := records.Marked("db"); err != nil {
+			t.Fatal(err)
+		}
+		return records, id
+	}
+	_, safety := attempt("c")
+	attempt("d")
+	l, err := a.h.one(ctx, &markEngine{})
+	if err != nil || l.safety != safety || l.requestID != strings.Repeat("d", 32) {
+		t.Fatal(l, err)
+	}
+	file, err := a.h.readSnapshots("DAEMON", "app")
+	if err != nil || !slices.Contains(held(Request{}, file.Restores), safety) {
+		t.Fatal(file.Restores, err)
+	}
+}
+
 // What a request is told of unknown data, by how far the restore got.
 func TestUnknownData(t *testing.T) {
 	base := leftover{service: "db", restore: true, stopped: true, snapshotID: "snap", runID: "run"}
@@ -143,6 +210,10 @@ func TestUnknownData(t *testing.T) {
 	created.restored, created.exists = true, true
 	running := base
 	running.stopped = false
+	acked := running
+	acked.acknowledged = true
+	answered := acked
+	answered.state = HostRunning
 	restore := Request{Restore: map[string]string{"db": "snap"}}
 	accept := Request{AcceptData: []string{"db"}}
 	for name, test := range map[string]struct {
@@ -156,6 +227,9 @@ func TestUnknownData(t *testing.T) {
 		"accept":                    {base, accept, CheckUnknown, "is accepted as it is"},
 		"may run, restore":          {running, restore, CheckFail, "may still be running"},
 		"may run, accept":           {running, accept, CheckFail, "may still be running"},
+		"acked unknown, restore":    {acked, restore, CheckFail, "cannot be proven to have stopped"},
+		"acked unknown, accept":     {acked, accept, CheckUnknown, "told to stop"},
+		"acked running, restore":    {answered, restore, CheckUnknown, "told to stop first"},
 		"restored, nothing created": {done, Request{}, CheckFail, "nothing has written since"},
 		"restored, restore again":   {done, restore, "", ""},
 		"restored and created":      {created, Request{}, CheckFail, "may have written since"},

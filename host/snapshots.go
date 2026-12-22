@@ -636,7 +636,7 @@ func (a *applyRun) tidySnapshots(ctx context.Context, engine orchestrator.Engine
 		maps.Copy(f.Images, images)
 		for _, name := range names {
 			for _, id := range expired(f.Records, name, a.ev.cfg.Services[name].Snapshot.Keep, time.Now(),
-				slices.Collect(maps.Values(a.req.Request.Restore))...) {
+				held(a.req.Request, f.Restores)...) {
 				gone[id] = name
 			}
 		}

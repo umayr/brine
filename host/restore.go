@@ -36,6 +36,16 @@ func dataUnknown(left map[string]*leftover) []DataUnknown {
 	return out
 }
 
+// held are the snapshots that do not expire: those a request restores, and
+// those a service with unknown data may still need.
+func held(request Request, notes map[string]*restoreNote) []string {
+	out := slices.Collect(maps.Values(request.Restore))
+	for _, note := range notes {
+		out = append(out, note.SnapshotID, note.Safety)
+	}
+	return out
+}
+
 // restoreNote says the data of a service is unknown: from before a restore
 // touches it until its container exists again, or the data is accepted.
 type restoreNote struct {
@@ -51,6 +61,9 @@ type restoreNote struct {
 	Restored bool `json:"restored,omitempty"`
 	// Stopped means nothing of the run is left running.
 	Stopped bool `json:"stopped,omitempty"`
+	// Safety is the snapshot saved before the first attempt that marked the
+	// data. It is kept through retries and does not expire while marked.
+	Safety string `json:"safety,omitempty"`
 }
 
 // checkRestore refuses a Restore or AcceptData that names what the recipe
@@ -157,6 +170,12 @@ func restoreChecks(request Request, steps []SnapshotStep, found observed, add fu
 	}
 }
 
+// unproven is why a restore is not run again over one that may still write.
+func unproven(l *leftover) string {
+	return "restore run " + l.runID + " of " + l.service + " cannot be proven to have stopped, so no other restore of it is run. " +
+		"Once you know it has ended, accept the data with AcceptData; a restore after that saves the current data first like any other"
+}
+
 // unknownCheck is what a plan says of a service whose data is unknown. status
 // is "" for no check: a restore that may run.
 func unknownCheck(request Request, l *leftover) (status CheckStatus, text, remedy string) {
@@ -170,6 +189,12 @@ func unknownCheck(request Request, l *leftover) (status CheckStatus, text, remed
 		return CheckUnknown, "the restore of an acknowledged request is told to stop before the data of " + name + " is accepted", ""
 	case accepting:
 		return CheckUnknown, "the data of " + name + " is accepted as it is, after the restore of " + l.snapshotID, ""
+	// A container still running can be stopped, and so can a command the runner
+	// says is running. One it cannot answer for proves nothing.
+	case restoring && !l.stopped && l.container == "" && l.state != HostRunning:
+		return CheckFail, unproven(l), "Start or Up with AcceptData: " + name
+	case restoring && !l.stopped:
+		return CheckUnknown, "the earlier restore of " + name + " is told to stop first; this one is refused if it cannot be proven stopped", ""
 	case restoring && !(l.restored && l.exists):
 		return "", "", ""
 	case l.restored && l.exists:
@@ -212,8 +237,18 @@ func (r *snapshotRecords) Restoring(service, snapshotID, imageID string) (string
 			f.Restores = map[string]*restoreNote{}
 		}
 		earlier := f.Restores[service]
-		f.Restores[service] = &restoreNote{RunID: id, SnapshotID: snapshotID, RequestID: r.a.req.RequestID,
-			Host: r.a.ev.cfg.Services[service].Snapshot.Host, Marked: earlier != nil && earlier.Marked}
+		note := &restoreNote{RunID: id, SnapshotID: snapshotID, RequestID: r.a.req.RequestID,
+			Host: r.a.ev.cfg.Services[service].Snapshot.Host}
+		if earlier != nil && earlier.Marked {
+			note.Marked, note.Safety = true, earlier.Safety
+		} else {
+			for _, record := range f.Records {
+				if record.Service == service && record.RequestID == note.RequestID && record.Kind == SnapshotSafety && record.State == SnapshotSaved {
+					note.Safety = record.ID
+				}
+			}
+		}
+		f.Restores[service] = note
 		// A service left without a container still has this data.
 		if imageID != "" {
 			if f.Images == nil {

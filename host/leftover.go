@@ -123,19 +123,13 @@ func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, 
 	l.restore, l.marker = true, left.Marker != nil
 	if note != nil {
 		l.runID, l.requestID, l.command, l.snapshotID = note.RunID, note.RequestID, note.Host, note.SnapshotID
-		l.restored = note.Restored
+		l.restored, l.safety = note.Restored, note.Safety
 	} else {
 		l.runID, l.requestID = left.Marker[orchestrator.SnapshotRunLabel], left.Marker[orchestrator.SnapshotRequestLabel]
 		l.command = left.Marker[orchestrator.SnapshotHostLabel]
 	}
 	if left.Container != nil {
 		l.container = left.Container.ID
-	}
-	for i := len(file.Records) - 1; i >= 0; i-- {
-		if r := file.Records[i]; r.Service == l.service && r.RequestID == l.requestID && r.Kind == SnapshotSafety && r.State == SnapshotSaved {
-			l.safety = r.ID
-			break
-		}
 	}
 	if l.requestID != "" {
 		if record, err := h.state.Lookup(ctx, l.requestID); err == nil {
@@ -152,13 +146,33 @@ func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, 
 		}
 	}
 	if l.restored {
-		_, err := engine.InspectConfig(ctx, stack+"_"+l.service)
-		if err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
-			return err
+		var err error
+		if l.exists, err = serviceExists(ctx, engine, stack, l.service); err != nil {
+			return fmt.Errorf("service %q: look for its container: %w", l.service, err)
 		}
-		l.exists = err == nil
 	}
 	return nil
+}
+
+// serviceExists reports a container of the service, whatever its name is or was.
+func serviceExists(ctx context.Context, engine orchestrator.Engine, stack, service string) (bool, error) {
+	names, err := engine.ListStack(ctx, stack)
+	if err != nil {
+		return false, err
+	}
+	for _, name := range names {
+		live, err := engine.InspectConfig(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		if live.SystemLabels["dill.stack"] == stack && live.SystemLabels["dill.service"] == service {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // blocking refuses the first of the services, by name, that is not to be
@@ -236,6 +250,11 @@ func (a *applyRun) clearRestore(ctx context.Context, engine orchestrator.Engine,
 		if byWord, err = a.stopRun(ctx, engine, l); err != nil {
 			return err
 		}
+	}
+	// A second writer needs proof, as a save does: only accepting goes on the
+	// operator's word.
+	if byWord && !c.accepting[l.service] {
+		return fmt.Errorf("%w: %s", orchestrator.ErrDataUnknown, unproven(l))
 	}
 	if !c.accepting[l.service] {
 		return nil

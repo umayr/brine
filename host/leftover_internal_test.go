@@ -22,14 +22,21 @@ type markEngine struct {
 	marker    map[string]string
 	container *orchestrator.JobState
 	stuck     bool
-	service   bool // the service has a container
+	service   string // the name of the service's container, when it has one
+	listErr   error
 }
 
-func (e *markEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
-	if !e.service {
+func (e *markEngine) ListStack(context.Context, string) ([]string, error) {
+	if e.listErr != nil || e.service == "" {
+		return nil, e.listErr
+	}
+	return []string{e.service}, nil
+}
+func (e *markEngine) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
+	if name != e.service {
 		return nil, orchestrator.ErrNotFound
 	}
-	return &orchestrator.LiveConfig{ID: "new"}, nil
+	return &orchestrator.LiveConfig{ID: "new", SystemLabels: map[string]string{"dill.stack": "app", "dill.service": "db"}}, nil
 }
 
 func (e *markEngine) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
