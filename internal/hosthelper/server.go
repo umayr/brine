@@ -418,7 +418,7 @@ func (s *Server) admit(req Request) (command, *job, *os.File, response) {
 		return answer(s.current(rec).response())
 	case !errors.Is(err, fs.ErrNotExist):
 		return answer(response{State: Unknown, Detail: "the record of this run cannot be read"})
-	case s.records >= s.maxRecords:
+	case s.full():
 		return answer(refused("the helper's run records are full"))
 	}
 
@@ -538,7 +538,7 @@ func (s *Server) cancel(id string) response {
 	case errors.Is(err, fs.ErrNotExist):
 		// The run request may still be on its way: record the cancel so that it
 		// cannot start afterwards.
-		if s.records >= s.maxRecords {
+		if s.full() {
 			s.log.Printf("run %s: cannot record the cancel: the run records are full", id)
 			return unrecorded
 		}
@@ -575,9 +575,32 @@ func lockFile(path string) (*os.File, error) {
 
 func (s *Server) recordPath(id string) string { return filepath.Join(s.runs(), id+".json") }
 
-func (s *Server) read(id string) (record, error) {
+func (s *Server) read(id string) (record, error) { return readRecord(s.recordPath(id), id) }
+
+// full reports whether there is no room for another record, with Server.mu
+// held. It counts again before saying so, because prune removes records while
+// the helper runs.
+func (s *Server) full() bool {
+	if s.records < s.maxRecords {
+		return false
+	}
+	entries, err := os.ReadDir(s.runs())
+	if err != nil {
+		s.log.Printf("cannot count the run records: %v", err)
+		return true
+	}
+	s.records = 0
+	for _, e := range entries {
+		if strings.HasSuffix(e.Name(), ".json") {
+			s.records++
+		}
+	}
+	return s.records >= s.maxRecords
+}
+
+func readRecord(path, id string) (record, error) {
 	var rec record
-	f, err := os.OpenFile(s.recordPath(id), os.O_RDONLY|syscall.O_NOFOLLOW, 0)
+	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW, 0)
 	if err != nil {
 		return rec, err
 	}

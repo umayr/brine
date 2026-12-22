@@ -265,14 +265,25 @@ output. It never deletes them, because a forgotten run ID could run again. After
 runs that were turned down (`not_started`) count too, so a nightly save and
 remove for 20 services fills this in about eight months or sooner.
 
-To make room, remove only old records of runs that Brine no longer asks about:
+To make room, prune old records. It is safe while the helper runs, which uses
+the room without a restart. The helper never prunes by itself.
 
 ```sh
-sudo systemctl stop brine-host-helper
-sudo find /var/lib/brine-host-helper/runs -name '*.json' -mtime +90 -delete
-sudo systemctl start brine-host-helper
+sudo brine-host-helper prune --older-than 90d
 ```
 
+Run it as the helper's user; for a rootless helper, without `sudo` and with
+`--config ~/.config/brine/host-helper.json`. The age is in days (`90d`) or hours
+(`36h`), counted from when the record was last written.
+
+It removes only settled runs: `succeeded`, `failed`, `stopped` and
+`not_started`. A `running` or `unknown` record is always kept; an unknown one
+can be removed after a lookup or cancel has turned it into `stopped`. A record
+that can't be read is kept and reported, and the command then exits with 1.
+
 A removed run ID is forgotten: looking it up finds nothing, it can run again,
-and cancelling it answers `not_started` although it may have run. Don't remove
-the `locks` folder.
+and cancelling it answers `not_started` although it may have run. That answer is
+then imprecise but not unsafe, because every process of the run had ended. Brine
+asks again only about a run it never got a settled answer for, so keep records
+long enough for that answer to arrive. Don't delete record files by hand, and
+don't remove the `locks` folder.
