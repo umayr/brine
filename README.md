@@ -22,6 +22,7 @@ Brine talks to the container engine directly for container and image views.
 
 - **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
 - **Update**: pull newer images, review exactly what changes, then recreate, on this machine and on paired hosts. See [Updating a stack](#updating-a-stack).
+- **Snapshots and restore**: save a service's data before an update replaces it, with your own command in a container or a script on the host, and put it back after a review. See [snapshots and restore](docs/snapshots.md).
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
@@ -112,7 +113,8 @@ For operator-managed backups of private Brine state and an isolated restore dril
 - Go 1.26+ to build from source
 - Node.js 22+ and npm to build the web assets (`make build` does this for you)
 - Nothing else for deploying: stacks on this machine deploy through Brine's own
-  agent, which uses the Dill library built into Brine (v0.30.0). Deploying needs
+  agent, which uses the Dill library built into Brine (the version `go.mod` names,
+  newer than the bundled program). Deploying needs
   a local Unix engine socket (`unix://…`); with another engine address the agent
   only reads, and Brine logs why. The image also bundles the `dill` program, for
   a person to run by hand.

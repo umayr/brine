@@ -658,6 +658,9 @@ and run in the background, with the outcome in Activity.
 
 ## Saved data
 
+[Snapshots and restore](snapshots.md) is the short guide. This section has the
+detail.
+
 A service with a `snapshot` block in its recipe has its data saved before an
 update replaces it. This works on Brine's own machine and on paired hosts whose
 agent reports it; with an older agent, nothing about it is offered or sent. A
@@ -676,7 +679,10 @@ container snapshot needs nothing else. A host command needs the
 - **The stack page** lists what the host has stored (History tab): service,
   time, image, state, and which entries are safety copies. Dill reports no
   retention date and not the recipe's keep numbers, so "kept by" names the keep
-  rule in the recipe, and says when an entry is past it and still stored.
+  rule in the recipe, and says when an entry is past it and still stored. An
+  entry whose image is gone from the host offers no restore and says why. An
+  expired one may not be restorable, and is offered only while its image is read
+  as there.
 
 **Restore data** puts one snapshot back. It runs the files of the last
 successful deploy, with that service on the snapshot's image, and saves a safety
@@ -699,13 +705,20 @@ created again, a restore deploys the current source instead, on the images the
 host has for it now and the snapshot's image for the restored service. The
 review says so.
 
+After a restore that worked, whether or not the service came up, Brine says that
+the data is the snapshot's: the next plain deploy or update runs the current
+recipe's image on it, and only "Go back" stays on the older image.
+
 If a restore fails or is interrupted, the data is **unknown** and the service
-stays down. The stack page and Attention offer three ways on, each reviewed:
+stays down. The stack page and Attention offer these ways on, each reviewed:
 
 - **Retry the restore.**
 - **Restore the safety copy.**
 - **Use the data as it is.** This runs the service on whatever is there, which
   may be partly restored. It is not the same as acknowledging a request.
+- **The old data was deleted, start fresh.** For data you deleted yourself, such
+  as its volume: the service starts on what the volume holds now, and nothing is
+  saved first. Not offered once a container of the service may have written.
 
 A request with an unknown outcome is acknowledged first, after you check the
 host. Unless the host proved that the restore command stopped, the stack page,
@@ -722,11 +735,13 @@ names the service.
 
 Over the API, `POST /api/stacks/{name}/accept-data` with
 `{"services":["db"],"confirm":"<stack name>"}` uses the data as it is, and needs
-`"may_be_writing":true` where the command is not known to have stopped. A
+`"may_be_writing":true` where the command is not known to have stopped;
+`"start_fresh":true` also skips the save, for deleted data. A
 `data_unknown` refusal or decline names the services and snapshots.
 
 Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
-and `POST /api/stacks/{name}/restore-data` with
+where `image_missing` says a snapshot's image is gone (absent when the host's
+images were not read), and `POST /api/stacks/{name}/restore-data` with
 `{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`. A restore pauses
 Git auto-deploy unless you untick that on the review or send
 `"pause_auto_deploy":false`.

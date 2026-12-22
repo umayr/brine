@@ -235,14 +235,21 @@ snapshot="$dataset@brine:$BRINE_STACK:$BRINE_SERVICE:$BRINE_SNAPSHOT_ID"
 
 case "$BRINE_OPERATION" in
   save)    zfs snapshot "$snapshot" ;;
-  # Without -r this refuses when newer snapshots exist, instead of destroying them.
-  restore) zfs rollback "$snapshot" ;;
+  # Copy the files back. A restore takes a safety copy first, which is a newer
+  # snapshot, so "zfs rollback" would refuse, or with -r destroy it.
+  restore)
+    dir=$(zfs get -H -o value mountpoint "$dataset")
+    from="$dir/.zfs/snapshot/${snapshot#*@}"
+    test -d "$from"
+    rsync -aHAX --delete "$from/" "$dir/"
+    ;;
   remove)  zfs destroy "$snapshot" ;;
   *)       exit 64 ;;
 esac
 ```
 
-A snapshot of a running database is only crash-consistent. ZFS limits a snapshot
+The restore needs `rsync` and a dataset with a mount point, and covers that
+dataset only, not the ones below it. A snapshot of a running database is only crash-consistent. ZFS limits a snapshot
 name to 255 bytes, so very long stack and service names make the run fail.
 
 ## Results
