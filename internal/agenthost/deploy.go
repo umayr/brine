@@ -116,7 +116,9 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	for _, action := range info.Actions {
 		actions = append(actions, string(action))
 	}
-	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles}
+	// Dill reports no flag for Plan.Images: it came with the Dill this agent is
+	// built with.
+	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true}
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
@@ -230,7 +232,12 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 // failed call, never an answer.
 func applyEnd(ctx context.Context, result host.Result, err error) (*agentapi.ApplyResponse, error) {
 	if result.RequestID != "" {
-		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: resultMessage(result)}}, nil
+		message := resultMessage(result)
+		var declined *host.Error
+		if result.Outcome == host.OutcomeDeclined && errors.As(err, &declined) {
+			message.Detail, message.Checks = declined.Detail, checkMessages(declined.Checks)
+		}
+		return &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: message}}, nil
 	}
 	refusal, callErr := refusalOf(ctx, err)
 	if callErr != nil {
@@ -359,7 +366,7 @@ func refusalOf(ctx context.Context, err error) (*agentapi.Refusal, error) {
 		}
 		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
 	}
-	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID}
+	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, Checks: checkMessages(refusal.Checks)}
 	for _, secret := range refusal.Secrets {
 		out.Secrets = append(out.Secrets, secretStateMessage(secret))
 	}

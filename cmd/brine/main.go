@@ -92,6 +92,7 @@ func run() error {
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	retiredPolicy := flag.String("broker-policy", "", "removed: renamed to --secret-providers")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
+	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	retiredInit := flag.Bool("init-broker-state", false, "removed: the secret broker no longer exists")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
@@ -140,6 +141,9 @@ func run() error {
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
 	flag.Parse()
 
+	if keepImages < 0 {
+		return fmt.Errorf("--keep-images must be 0 or more")
+	}
 	if err := retiredHTTPS.check(); err != nil {
 		return err
 	}

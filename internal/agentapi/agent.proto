@@ -122,6 +122,10 @@ enum Feature {
   // FEATURE_CONSOLE_RESIZE is listed with FEATURE_CONSOLE when the agent accepts
   // ConsoleRequest.size. An agent without it ends a console that is sent one.
   FEATURE_CONSOLE_RESIZE = 7;
+  // FEATURE_PULL_PLATFORM is listed when the agent pulls the platform that
+  // PullImageRequest.platform names. An agent without it ignores the field and
+  // pulls the engine's own, so Brine never sends it one.
+  FEATURE_PULL_PLATFORM = 8;
 }
 
 message DescribeRequest {}
@@ -154,6 +158,11 @@ message DeployInfo {
   // secret_files is whether this engine can run stacks with secret files.
   // Rootless and user-namespace engines cannot.
   bool secret_files = 3;
+  // pinned_images is host.Info.PinnedImages: an up takes DeployRequest.images.
+  // An agent that does not report it ignores them and runs what the tags name.
+  bool pinned_images = 4;
+  // plan_images says a plan of an up has DeployPlan.images.
+  bool plan_images = 5;
 }
 
 message HostInfo {
@@ -312,6 +321,9 @@ message PullImageRequest {
   // credentials are used for this pull only. The agent must not store or log
   // them, and refuses them unless registry matches the one in reference.
   RegistryCredentials credentials = 2;
+  // platform, such as "linux/arm64", is the one to pull. Empty is the engine's
+  // own. Send it only to an agent that lists FEATURE_PULL_PLATFORM.
+  string platform = 3;
 }
 
 message RegistryCredentials {
@@ -562,6 +574,45 @@ message DeployRequest {
   // recover is the choice a recover needs, and no other action takes. There is
   // no default.
   RecoverChoice recover = 16;
+  // images makes an up run recorded images: service name to a whole local image
+  // ID. job_images is the same for jobs. Send them only to an agent whose
+  // DeployInfo.pinned_images is set.
+  map<string, string> images = 17;
+  map<string, string> job_images = 18;
+}
+
+// PlanCheck is host.Check: one thing looked at before a deployment. status is
+// pass, fail, unknown or deferred, as Dill words it; only fail stops an apply,
+// and a status Brine does not know is shown as it came, never as passed.
+message PlanCheck {
+  string id = 1;
+  string status = 2;
+  DeployResource resource = 3;
+  string detail = 4;
+  string remedy = 5;
+}
+
+// PlanChecks and PlanImages are unset on a plan when they were not looked at,
+// which differs from a list that is present and empty.
+message PlanChecks {
+  repeated PlanCheck items = 1;
+}
+
+// PlannedImage is host.PlanImage: one image the recipe runs.
+message PlannedImage {
+  string reference = 1;
+  // platform is empty for the engine's own.
+  string platform = 2;
+  // pull is the policy in effect: always, missing or never.
+  string pull = 3;
+  // id is the local image, empty when it is not there.
+  string id = 4;
+  repeated string services = 5;
+  repeated string jobs = 6;
+}
+
+message PlanImages {
+  repeated PlannedImage items = 1;
 }
 
 message PlanRequest {
@@ -586,6 +637,9 @@ message Refusal {
   // secrets are the files behind "secret_file_unavailable".
   repeated SecretState secrets = 4;
   repeated Diagnostic diagnostics = 5;
+  // checks are those that failed for "check_failed", and what the engine lacks
+  // for a recipe refused with "engine_error".
+  repeated PlanCheck checks = 6;
 }
 
 message Diagnostic {
@@ -611,6 +665,9 @@ message DeployPlan {
   string digest = 3;
   repeated PlannedChange changes = 4;
   repeated PlannedHook hooks = 5;
+  // checks and images are of an up.
+  PlanChecks checks = 6;
+  PlanImages images = 7;
 }
 
 message DeployResource {
@@ -721,6 +778,10 @@ message DeployResult {
   // acknowledged means an operator accepted an unknown outcome. The outcome
   // stays unknown.
   bool acknowledged = 9;
+  // checks and detail are those of the error Apply returned with this record,
+  // for a declined request. A later Status has neither: Dill does not keep them.
+  repeated PlanCheck checks = 10;
+  string detail = 11;
 }
 
 message ResourceResult {

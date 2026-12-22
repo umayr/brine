@@ -232,6 +232,20 @@ func (e *Engine) PullImageWithRegistryCredentials(ctx context.Context, ref strin
 	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref, Credentials: &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password}})
 }
 
+// PullImagePlatform pulls one platform of ref. An agent without
+// FEATURE_PULL_PLATFORM ignores the platform and pulls the engine's own, so the
+// caller asks only one that lists it.
+func (e *Engine) PullImagePlatform(ctx context.Context, ref, platform string, c *engine.RegistryPullCredentials) (io.ReadCloser, error) {
+	request := &agentapi.PullImageRequest{Reference: ref, Platform: platform}
+	if c != nil {
+		if !engine.ValidRegistryPull(ref, *c) {
+			return nil, fmt.Errorf("%w: the credentials are not for this image's registry", cerrdefs.ErrInvalidArgument)
+		}
+		request.Credentials = &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password}
+	}
+	return e.pull(ctx, request)
+}
+
 func (e *Engine) pull(ctx context.Context, request *agentapi.PullImageRequest) (io.ReadCloser, error) {
 	client, err := e.client()
 	if err != nil {

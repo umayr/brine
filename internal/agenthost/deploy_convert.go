@@ -57,6 +57,13 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 	if in.GetTimeout() != nil {
 		request.Timeout = in.GetTimeout().AsDuration()
 	}
+	// Dill refuses them on every action but up, and one that is not an image ID.
+	if len(in.GetImages()) > 0 {
+		request.Images = in.GetImages()
+	}
+	if len(in.GetJobImages()) > 0 {
+		request.JobImages = in.GetJobImages()
+	}
 	if in.GetRecipe() != nil {
 		recipe, err := d.recipe(in.GetStack(), in.GetRecipe())
 		if err != nil {
@@ -107,6 +114,26 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 	}
 	for _, h := range p.Hooks {
 		out.Hooks = append(out.Hooks, &agentapi.PlannedHook{Phase: h.Phase, Job: h.Job, Services: h.Services, Manual: h.Manual})
+	}
+	// Dill leaves both nil on every action but up.
+	if p.Checks != nil {
+		out.Checks = &agentapi.PlanChecks{Items: checkMessages(p.Checks)}
+	}
+	if p.Images != nil {
+		out.Images = &agentapi.PlanImages{}
+		for _, i := range p.Images {
+			out.Images.Items = append(out.Images.Items, &agentapi.PlannedImage{
+				Reference: i.Reference, Platform: i.Platform, Pull: string(i.Pull), Id: i.ID, Services: i.Services, Jobs: i.Jobs,
+			})
+		}
+	}
+	return out
+}
+
+func checkMessages(checks []host.Check) []*agentapi.PlanCheck {
+	var out []*agentapi.PlanCheck
+	for _, c := range checks {
+		out = append(out, &agentapi.PlanCheck{Id: c.ID, Status: string(c.Status), Resource: resourceMessage(c.Resource), Detail: c.Detail, Remedy: c.Remedy})
 	}
 	return out
 }

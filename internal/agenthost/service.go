@@ -119,6 +119,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	if s.Engine == nil {
 		return out, nil
 	}
+	if engine.Offers[engine.PlatformPuller](s.Engine) {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_PULL_PLATFORM)
+	}
 	details, err := s.hostDetails(ctx)
 	if err != nil {
 		return out, nil
