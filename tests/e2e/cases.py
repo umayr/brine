@@ -187,6 +187,78 @@ def snapshot(case):
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone")
 
 
+# The commands of the example in docs/snapshots.md.
+GUIDE_SAVE = ("cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && "
+              "sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
+GUIDE_REMOVE = "rm -f /backups/$DILL_SNAPSHOT_ID.tar /backups/$DILL_SNAPSHOT_ID.tar.sha256"
+
+
+def guide_snapshot(remove=False):
+    """the guide's example, keeping one; its remove fails while /ctl/fail is there"""
+    line = f'remove = List("sh", "-c", "test ! -f /ctl/fail && {GUIDE_REMOVE}")' if remove else ""
+    return f'''snapshot = new ContainerSnapshot {{
+        image = "{BUSYBOX}"
+        save = List("sh", "-c", "{GUIDE_SAVE}")
+        {line}
+        keep {{ count = 1 }}
+        mounts {{ {mount("data")} {mount("bak", "/backups")} {mount("ctl")} }}
+      }}'''
+
+
+def remove(case):
+    """expired snapshots: kept without a remove command, after a failed remove and
+    after a rollback, and deleted by the next deploy that succeeds"""
+    health = ("test ! -f /tmp/bad", "interval = 1.s retries = 2")
+    s, _ = deployed(case, brine_of(case), snapshot=guide_snapshot(), health=health)
+    update_to(s, 2)
+    update_to(s, 3)
+
+    def states():
+        return {x["id"]: x["state"] for x in s.snapshots()}
+
+    def ids(state):
+        return [i for i, was in states().items() if was == state]
+
+    def files():
+        """checksum of each file by its name"""
+        return {name.removeprefix("./"): digest for digest, name in map(str.split, s.checksums("bak").splitlines())}
+
+    ensure(len(ids("expired")) == 1 and len(ids("saved")) == 1, "one is expired and one is kept", states())
+    old, new = ids("expired")[0], ids("saved")[0]
+    before = files()
+    of_new = {f"{new}.tar", f"{new}.tar.sha256"}
+    ensure(set(before) == {f"{old}.tar", f"{old}.tar.sha256"} | of_new, "each has an archive and its checksum", before)
+
+    s.ok("up", {"remove_snapshots": True})
+    ensure(states() == {old: "expired", new: "saved"} and files() == before,
+           "without a remove command nothing is deleted", (states(), files()))
+
+    s.put(snapshot=guide_snapshot(remove=True), health=health)
+    s.ok()
+    ensure(states()[old] == "expired" and files() == before, "nor by a request that does not ask", (states(), files()))
+
+    s.mode("fail", "1")
+    answer = s.ok("up", {"remove_snapshots": True})
+    ensure(f"remove app {old}: remove_failed" in answer["raw"], "the answer reports the failed remove", answer["raw"])
+    ensure("expired snapshot not deleted" in s.history(), "History reports it", s.history()[:600])
+    ensure(states() == {old: "remove_failed", new: "saved"} and files() == before, "it deleted nothing", (states(), files()))
+    s.mode("fail")
+
+    answer = s.ok("up", {"remove_snapshots": True})
+    ensure(f"remove app {old}: removed" in answer["raw"], "the next deploy tries it again", answer["raw"])
+    ensure(states() == {old: "removed", new: "saved"}, "only the expired one is removed", states())
+    ensure(files() == {name: before[name] for name in of_new}, "its files are gone and the newer ones are unchanged", files())
+
+    # This one's save would expire the kept one, had the deploy succeeded.
+    s.build(4, writes=False, extra="touch /tmp/bad; ")
+    answer = s.op("up", {"rollback": True, "remove_snapshots": True})
+    ensure("rolled_back" in answer["raw"], "the unhealthy update was rolled back", answer["raw"])
+    s.expect(3)
+    left = files()
+    ensure(states()[new] == "saved" and {name: left.get(name) for name in of_new} == {name: before[name] for name in of_new},
+           "a rolled-back deploy deletes nothing", (states(), left))
+
+
 def broken_restore(s, saved, mark):
     """write known data, then fail a restore half way"""
     s.write(mark)
@@ -720,6 +792,7 @@ CASES = {
     "paired": paired,
     "recipes": recipes,
     "remade": remade,
+    "remove": remove,
     "snapshot": snapshot,
     "goback": goback,
     "job": job,

@@ -208,6 +208,12 @@ class Running(unittest.TestCase):
 
 
 class Recipes(unittest.TestCase):
+    def test_the_remove_case_runs_the_guides_commands(self):
+        with open(os.path.join(run.ROOT, "docs", "snapshots.md")) as f:
+            guide = f.read()
+        self.assertIn(f'"{cases.GUIDE_SAVE}"', guide)
+        self.assertIn(f'"{cases.GUIDE_REMOVE}"', guide)
+
     @unittest.skipUnless(shutil.which("pkl") and shutil.which("go"), "pkl and go are needed to evaluate recipes")
     def test_recipes_evaluate_against_dill(self):
         health = ("test ! -f /tmp/bad", "interval = 1.s retries = 2")
@@ -215,7 +221,9 @@ class Recipes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copy(run.dill_pkl(), os.path.join(tmp, "dill.pkl"))
             for i, text in enumerate([harness.recipe("a", "docker", "x"),
-                                      harness.recipe("a", "podman", "x", snapshot=True, health=health, jobs=jobs, pull="missing")]):
+                                      harness.recipe("a", "podman", "x", snapshot=True, health=health, jobs=jobs, pull="missing"),
+                                      harness.recipe("a", "docker", "x", snapshot=cases.guide_snapshot()),
+                                      harness.recipe("a", "docker", "x", snapshot=cases.guide_snapshot(remove=True))]):
                 path = os.path.join(tmp, f"{i}.pkl")
                 with open(path, "w") as f:
                     f.write(text)

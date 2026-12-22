@@ -371,7 +371,9 @@ def mount(volume, target=None):
 def recipe(name, engine_kind, image, snapshot=False, health=None, jobs="", pull="never"):
     data, ctl = mount("data"), mount("ctl")
     parts = []
-    if snapshot:
+    if isinstance(snapshot, str):  # a case's own block
+        parts.append(snapshot)
+    elif snapshot:
         parts.append(f'''snapshot = new ContainerSnapshot {{
         image = "{BUSYBOX}"
         save = List("sh", "-c", #"""
