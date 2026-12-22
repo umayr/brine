@@ -55,11 +55,19 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			failed++
 		case "deferred":
 			v.Tone, v.Label = "neutral", "later"
+			// A mount's marker can only be read by the deploy itself.
+			if c.GetId() == "storage.marker" {
+				v.Label = "checked when deploying"
+			}
 		case "unknown":
 			// A data folder that is only on the engine's host, as on a first
 			// deploy, is ordinary: nothing is wrong that Brine can see.
 			if c.GetId() == "bind.source" {
 				v.Tone, v.Label = "neutral", "not checked"
+			}
+			// Dill says what is left, and has no remedy of its own for it.
+			if c.GetId() == "snapshot.ready" && v.Remedy == "" && strings.HasPrefix(v.Detail, "an earlier removal of a stored snapshot") {
+				v.Remedy = "deploy: the host stops what is left of the removal first, and changes nothing if it cannot. If it declines, see on the host that the remove command has ended and deploy again, or leave this save out"
 			}
 		}
 		shown = append(shown, v)

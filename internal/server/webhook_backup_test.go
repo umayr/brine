@@ -1,0 +1,70 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/webhooks"
+)
+
+// A scheduled backup is one job run on the stack's target with the run's ID, and
+// is never reported as more than the host said.
+func TestStackBackupRunsItsJobOnTheHost(t *testing.T) {
+	s, d, host, tr := hostAutomationRig(t)
+	ctx := context.Background()
+	tr.Action, tr.Job = webhooks.ActionBackup, "backup"
+	stack, err := s.store.Get("example")
+	if err != nil || d.BackupTargetID(stack) != tr.TargetID {
+		t.Fatal(err)
+	}
+	if err := d.Validate(ctx, tr); err != nil {
+		t.Fatal(err)
+	}
+	execute := func(id string) webhooks.TriggerResult {
+		return d.Execute(ctx, tr, webhooks.IncomingRequest{ID: "req-" + id, IdempotencyKey: id, BackupID: id})
+	}
+
+	// A host without the job action is sent nothing.
+	if got := execute("unlisted"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.applies != 0 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+	host.actions = []string{"up", "job"}
+	got := execute("20300101T100000Z-abc")
+	req := host.last
+	if got.Status != "completed" || got.Outcome != "success" || host.applies != 1 || req.GetAction() != agentapi.DeployAction_DEPLOY_ACTION_JOB ||
+		req.GetJobName() != "backup" || req.GetRetryJob() || req.GetRecipe().GetVariables()["BRINE_BACKUP_ID"] != "20300101T100000Z-abc" {
+		t.Fatalf("%+v applies=%d last=%v", got, host.applies, req)
+	}
+
+	// No answer is unknown, and that unresolved request is not sent again.
+	host.outcome = ""
+	if got := execute("lost"); got.Status != "unknown" || got.Outcome != "unknown" || host.applies != 2 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+	if got := execute("after"); got.Status != "rejected" || got.Reason != "unresolved_request" || host.applies != 2 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+
+	// The trigger settings can neither make nor change one.
+	body, _ := json.Marshal(tr)
+	r := httptest.NewRequest(http.MethodPost, "/api/webhooks/triggers", strings.NewReader(string(body)))
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.router.ServeHTTP(w, r)
+	if w.Code == http.StatusCreated {
+		t.Fatal(w.Body.String())
+	}
+
+	// A stack that moved is never backed up through the old schedule.
+	if err := s.store.(interface{ SetHost(string, string) error }).SetHost("example", "h2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := execute("moved"); got.Status != "rejected" || got.Reason != HostStackAutomationReason || host.applies != 2 {
+		t.Fatalf("%+v applies=%d", got, host.applies)
+	}
+}

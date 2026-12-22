@@ -5,9 +5,9 @@ import (
 	"errors"
 	"regexp"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/secretbindings"
-	"github.com/umayr/dill/host"
 )
 
 // Runner holds what Brine checks before it touches a stack on this machine:

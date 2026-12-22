@@ -41,6 +41,7 @@ type Handler struct {
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
 	driftCache        driftCache
+	metrics           metricsData
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl

@@ -36,6 +36,9 @@ type command struct {
 	// StartsServices is the owner's word that what the script leaves outside its
 	// process group is a service that is meant to keep running.
 	StartsServices bool `json:"starts_services"`
+	// AllowRemove is the owner's word that the script knows the remove
+	// operation: one that ignores the operation's name would save instead.
+	AllowRemove bool `json:"allow_remove"`
 
 	timeout time.Duration
 }
@@ -49,6 +52,10 @@ func (c command) denial(stack string, op Operation) string {
 	// A service left running on restored data would be a second writer.
 	case c.StartsServices && op == Restore:
 		return "a script marked starts_services cannot restore"
+	case c.StartsServices && op == Remove:
+		return "a script marked starts_services cannot remove"
+	case !c.AllowRemove && op == Remove:
+		return "the script is not marked allow_remove"
 	}
 	return ""
 }

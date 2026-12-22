@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -73,10 +74,14 @@ type engineHost struct {
 	inspect   func(string) error
 	inspected atomic.Int32
 	described atomic.Int32
+	hold      chan struct{} // Describe answers once it is closed
 }
 
 func (e *engineHost) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
 	e.described.Add(1)
+	if e.hold != nil {
+		<-e.hold
+	}
 	d := proto.Clone(e.describe).(*agentapi.DescribeResponse)
 	d.Access = e.access()
 	return d, nil
@@ -215,7 +220,7 @@ func TestAPodmanHostAlikeIsCheckedForBrinesContainer(t *testing.T) {
 		startEngineAgent(t, t.TempDir(), join(t, m, url, "twin", deploy), service)
 		eventually(t, "the host is being checked", func() bool { h, _ := hostNamed(m, "twin"); return h.Checking })
 		h, _ := hostNamed(m, "twin")
-		if _, err := m.Client(h.ID); !errors.Is(err, ErrNotConnected) || h.Refused != "" || !h.Connected {
+		if _, err := m.Client(h.ID); !errors.Is(err, ErrChecking) || !errors.Is(err, ErrNotConnected) || h.Refused != "" || !h.Connected {
 			t.Fatalf("host %+v, client %v", h, err)
 		}
 	})
@@ -249,6 +254,43 @@ func TestACheckThatCannotDecideKeepsAHostInUse(t *testing.T) {
 	if _, err := m.Client(h.ID); err != nil {
 		t.Fatalf("client: %v", err)
 	}
+}
+
+// A host that reconnects is not used before its new connection is checked, and
+// says so instead of looking ready with what the earlier one described.
+func TestAReconnectedHostIsCheckingUntilItsFirstCheck(t *testing.T) {
+	m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
+	nowhere := func(string) error { return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host") }
+	dir := t.TempDir()
+	stop := startEngineAgent(t, dir, join(t, m, url, "edge", deploy), &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: nowhere})
+	eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
+	stop()
+	eventually(t, "the host is gone", func() bool { h, _ := hostNamed(m, "edge"); return !h.Connected })
+	service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: nowhere, hold: make(chan struct{})}
+	release := sync.OnceFunc(func() { close(service.hold) })
+	startEngineAgent(t, dir, "", service)
+	t.Cleanup(release) // before the agent is stopped
+	eventually(t, "the host reconnects", func() bool { h, _ := hostNamed(m, "edge"); return h.Connected && service.described.Load() > 0 })
+	h, _ := hostNamed(m, "edge")
+	if _, err := m.Client(h.ID); !errors.Is(err, ErrChecking) || !h.Checking || h.Description == nil {
+		t.Fatalf("host %+v, client %v", h, err)
+	}
+	release()
+	eventually(t, "the host can be used again", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil && !h.Checking })
+}
+
+// A first check that decides nothing is made again soon, not after describeEvery.
+func TestAnUndecidedHostIsAskedAgainSoon(t *testing.T) {
+	m, _, url := ownManager(t, OwnEngine{ID: podmanID, Container: ownBrine})
+	var looked atomic.Int32
+	service := &engineHost{describe: describing(podman, podmanID, "elsewhere"), inspect: func(string) error {
+		if looked.Add(1) == 1 {
+			return agentapi.NewError(agentapi.ReasonEngineUnavailable, "the container engine is not answering")
+		}
+		return agentapi.NewError(agentapi.ReasonNotFound, "not found on this host")
+	}}
+	startEngineAgent(t, t.TempDir(), join(t, m, url, "edge", deploy), service)
+	eventually(t, "the host can be used", func() bool { h, _ := hostNamed(m, "edge"); _, err := m.Client(h.ID); return err == nil })
 }
 
 // When Brine cannot read its own engine, a new host is not used until it can:

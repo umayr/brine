@@ -28,6 +28,13 @@ func parseRelease(v string) (n [3]int, ok bool) {
 	return n, true
 }
 
+// IsRelease reports whether v names a release, which can be compared; a
+// development build or an unsaid version cannot.
+func IsRelease(v string) bool {
+	_, ok := parseRelease(v)
+	return ok
+}
+
 // refusedAgentVersion says why an agent that reports agent is too old for the
 // Brine running as brine, or is empty. A version that is not a release (a
 // development build, or one that did not say) is not judged: nothing can be

@@ -1,0 +1,116 @@
+package config
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestLifecycleActualPkl(t *testing.T) {
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl unavailable")
+	}
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	source := fmt.Sprintf(`amends "file://%s"
+config {
+  jobs { ["prepare"] { image = "alpine"; command = List("true") } }
+  services { ["web"] { image = "nginx"; hooks { beforeUp { new { job = "prepare" } } } } }
+}
+`, schema)
+	path := filepath.Join(t.TempDir(), "compose.pkl")
+	if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Services["web"].Hooks.BeforeUp; len(got) != 1 || got[0].Job != "prepare" || got[0].OnChange != "createOrReplace" {
+		t.Fatalf("hooks: %#v", got)
+	}
+}
+
+func TestLifecycleCombinedCycle(t *testing.T) {
+	cfg := &DillConfig{Services: map[string]*Service{"web": {Hooks: &LifecycleHooks{BeforeUp: []Hook{{Job: "one"}}}}, "db": {DependsOn: []string{"web"}}}, Jobs: map[string]*Job{"one": {Image: "alpine", Command: []string{"true"}, AfterJobs: []string{"two"}}, "two": {Image: "alpine", Command: []string{"true"}, DependsOn: []string{"db"}}}}
+	if err := validateLifecycle(cfg); err == nil || !strings.Contains(err.Error(), "cycle") {
+		t.Fatalf("expected cycle, got %v", err)
+	}
+}
+
+func TestHookMissingJob(t *testing.T) {
+	var h LifecycleHooks
+	if err := decodeStrict([]byte(`{"beforeUp":[{}]}`), &h); err == nil {
+		t.Fatal("missing job accepted")
+	}
+}
+
+func TestOldBasicExampleActualPkl(t *testing.T) {
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl unavailable")
+	}
+	if _, err := Load(context.Background(), "../../examples/basic/compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestJobFieldsActualPkl(t *testing.T) {
+	if _, err := exec.LookPath("pkl"); err != nil {
+		t.Skip("pkl unavailable")
+	}
+	schema, err := filepath.Abs("../../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(job, hooks string) (*DillConfig, error) {
+		source := fmt.Sprintf(`amends "file://%s"
+config {
+  jobs { ["prepare"] { image = "alpine"; command = List("true"); %s } }
+  services { ["web"] { image = "nginx"; hooks { %s { new { job = "prepare" } } } } }
+}
+`, schema, job, hooks)
+		path := filepath.Join(t.TempDir(), "compose.pkl")
+		if err := os.WriteFile(path, []byte(source), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return Load(context.Background(), path)
+	}
+	// Rendered defaults stay out of the job and down-hook digests.
+	cfg, err := load("", "beforeDown")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(cfg.Jobs["prepare"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"trigger", "timeout", "successExitCodes", "attempts"} {
+		if strings.Contains(string(encoded), field) {
+			t.Fatalf("default %s encoded: %s", field, encoded)
+		}
+	}
+	cfg, err = load(`trigger = "manual"; timeout = 2.min; successExitCodes = new Listing { 2 }; attempts = 5`, "beforeUp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := cfg.Jobs["prepare"]; !j.Manual() || j.Timeout == nil || *j.Timeout != 120 || j.Succeeded(0) || !j.Succeeded(2) || j.Attempts != 5 {
+		t.Fatalf("job: %+v", j)
+	}
+	for _, bad := range []string{`attempts = 0`, `attempts = 6`, `successExitCodes = new Listing {}`, `successExitCodes { 256 }`, `timeout = 0.s`, `timeout = 1500.ms`, `trigger = "never"`} {
+		if _, err := load(bad, "beforeUp"); err == nil {
+			t.Errorf("accepted %s", bad)
+		}
+	}
+	for _, phase := range []string{"afterUp", "beforeDown", "afterDown"} {
+		if _, err := load(`trigger = "manual"`, phase); err == nil || !strings.Contains(err.Error(), "beforeUp prerequisite") {
+			t.Errorf("manual %s: %v", phase, err)
+		}
+	}
+}

@@ -5,6 +5,7 @@ package hosts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -14,6 +15,10 @@ var (
 	// ErrNotConnected means the host has no live connection right now. It says
 	// nothing about the state of the host or its containers.
 	ErrNotConnected = errors.New("host is not connected")
+	// ErrChecking is ErrNotConnected for a host that is connected and not used
+	// yet: its agent has not described itself, or Brine has not told whether its
+	// engine is Brine's own. Asking again a moment later can be answered.
+	ErrChecking = fmt.Errorf("%w: still being checked", ErrNotConnected)
 	// ErrNotFound means no such host is paired.
 	ErrNotFound = errors.New("host not found")
 )

@@ -1,0 +1,864 @@
+module dill
+
+/// An absolute, normalized path: no empty, "." or ".." segments and no
+/// trailing slash (except "/" itself).
+typealias AbsolutePath =
+  String(
+    startsWith("/"),
+    this == "/" || !endsWith("/"),
+    !contains("//"),
+    !split("/").contains(".."),
+    !split("/").contains("."),
+  )
+
+/// A relative host path that starts with "./" or "../", with no trailing slash
+/// or empty segment. It is resolved against the directory of the config file.
+typealias RelativePath =
+  String(startsWith("./") || startsWith("../"), !endsWith("/"), !contains("//"))
+
+/// An absolute container path other than "/".
+typealias MountTarget = AbsolutePath(this != "/")
+
+/// An identifier of a declared resource (volume, service or job): at most 255
+/// characters, starting with a letter or digit, then letters, digits, `_`, `.` or `-`.
+typealias ResourceName = String(length <= 255, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
+/// An engine object name (container or volume): 2 to 255 characters, starting
+/// with a letter or digit, then letters, digits, `_`, `.` or `-`.
+typealias EngineName = String(length <= 255, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]+"#)))
+
+/// An image reference such as `nginx:1.27`, `ghcr.io/org/app@sha256:...`. No
+/// whitespace; the engine parses the full grammar.
+typealias ImageReference = String(matches(Regex(#"[^\s\x00]+"#)))
+
+/// A process user: a name or numeric ID, optionally followed by `:group`.
+typealias ProcessUser = String(matches(Regex(#"[^:\s\x00]+(:[^:\s\x00]+)?"#)))
+
+/// An environment variable name: non-empty, without `=` or NUL. Dots and dashes
+/// are allowed because the engines accept them.
+typealias EnvName = String(!isEmpty, !contains("="), !contains("\u{0}"))
+
+/// A container or volume label key: non-empty, without NUL. Keys starting with
+/// `dill.` are reserved for Dill and rejected at validation (exit code 2).
+typealias LabelKey = String(!isEmpty, !contains("\u{0}"))
+
+/// A command-line argument: any string without NUL.
+typealias Arg = String(!contains("\u{0}"))
+
+/// A secret name: a lowercase letter, then up to 62 lowercase letters, digits or `-`.
+typealias SecretName = String(matches(Regex(#"[a-z][a-z0-9-]{0,62}"#)))
+
+/// A secret file path under /run/secrets/.
+typealias SecretTarget = AbsolutePath(startsWith("/run/secrets/"))
+
+/// A POSIX user or group ID.
+typealias PosixId = Int(isBetween(0, 2147483647))
+
+typealias IPv4 =
+  String(
+    matches(Regex(#"((25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"#)),
+  )
+typealias IPv6 = String(matches(Regex(#"[0-9A-Fa-f:.]+"#)), contains(":"))
+
+/// An IPv4 or IPv6 address.
+typealias IpAddress = IPv4 | IPv6
+
+/// A supplementary group name: at most 32 characters, starting with a letter or
+/// `_`, then letters, digits, `_`, `.` or `-`, with an optional trailing `$`.
+typealias GroupName = String(length <= 32, matches(Regex(#"[A-Za-z_][A-Za-z0-9_.-]*\$?"#)))
+
+/// A supplementary group: a numeric ID or a group name.
+typealias GroupId = UInt32 | GroupName
+
+/// An image platform (`os/arch[/variant]`) that Dill can pull and run.
+typealias Platform =
+  "linux/amd64"
+    | "linux/arm64"
+    | "linux/arm/v7"
+    | "linux/arm/v6"
+    | "linux/386"
+    | "linux/ppc64le"
+    | "linux/s390x"
+    | "linux/riscv64"
+
+/// A DNS-style host name: dot-separated labels of letters, digits and `-`, at
+/// most 63 characters per label and 253 in total.
+typealias Hostname =
+  String(
+    length <= 253,
+    matches(
+      Regex(
+        #"[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*"#,
+      ),
+    ),
+  )
+
+/// A container port, optionally published on the host.
+class Port {
+  /// Container port, 1 to 65535.
+  target: Int(isBetween(1, 65535))
+
+  /// Host port, 0 to 65535. 0 requests a dynamic host port; null leaves the port
+  /// unpublished (container-only).
+  published: Int(isBetween(0, 65535))?
+
+  /// "tcp", "udp" or "sctp".
+  protocol: "tcp" | "udp" | "sctp" = "tcp"
+
+  /// Host address (IPv4 or IPv6) to bind. Requires `published`.
+  hostIp: IpAddress(published != null)?
+}
+
+/// Mounts a volume declared in `DillConfig.volumes`. Ownership and the engine
+/// name come from that declaration: managed volumes are prefixed with the stack
+/// name (`<stack>_<volume>`) unless the declaration sets `name`; external volumes
+/// are used as-is and never created, labelled or removed.
+class VolumeMount {
+  fixed type: "volume" = "volume"
+
+  /// Key of a volume in `DillConfig.volumes`. It must be declared there.
+  volume: ResourceName
+
+  /// Absolute container path other than "/". Must be unique within `mounts`.
+  target: MountTarget
+  readOnly: Boolean = false
+}
+
+/// Bind-mounts a host path.
+class BindMount {
+  fixed type: "bind" = "bind"
+
+  /// An absolute host path, or a relative path starting with "./" or "../",
+  /// resolved against the directory of the config file.
+  source: AbsolutePath | RelativePath
+
+  /// Absolute container path other than "/". Must be unique within `mounts`.
+  target: MountTarget
+  readOnly: Boolean = false
+
+  /// How mounts under the source propagate between host and container.
+  /// Omit for the engine default, which is "rprivate" (no propagation).
+  /// "shared", "rshared", "slave" and "rslave" need the host source to be on a
+  /// shared mount; an engine that cannot provide that rejects the request
+  /// before the container is created. "rslave" lets host mounts appear in the
+  /// container (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern).
+  propagation: BindPropagation?
+
+  /// Refuse to create a container unless this marker file is at the root of the
+  /// source, as proof that the right storage is mounted there. Needs an absolute
+  /// `source`.
+  expect: StorageMarker(source.startsWith("/"))?
+}
+
+/// A file that shows which storage is mounted. Create it once, on the storage
+/// itself: `printf nas-photos > /mnt/nas/photos/.dill-storage`. Dill reads it
+/// before it changes anything, and never writes it.
+class StorageMarker {
+  /// What the file must contain, apart from spaces and newlines around it.
+  id: String(length <= 128, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
+  /// The file's name, at the root of the bind or volume.
+  file: String(length <= 255, matches(Regex(#"[A-Za-z0-9_.-]+"#)), this != ".", this != "..") =
+    ".dill-storage"
+}
+
+/// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
+typealias BindPropagation = "private" | "rprivate" | "shared" | "rshared" | "slave" | "rslave"
+
+/// An in-memory filesystem. Dill always sets the exec, suid and dev flags
+/// explicitly, so both engines mount it identically.
+class TmpfsMount {
+  fixed type: "tmpfs" = "tmpfs"
+
+  /// Absolute container path other than "/". Must be unique within `mounts`.
+  target: MountTarget
+
+  /// Size limit, for example `64.mib`. Omit for the engine default.
+  size: DataSize(isPositive)?
+
+  /// Permission bits of the mount point, for example `0o1777`.
+  mode: Int(isBetween(0, 0o7777))?
+
+  /// Mount with `noexec`: no program can be executed from the filesystem.
+  /// Both engines mount tmpfs this way unless told otherwise; set false to allow execution.
+  noexec: Boolean = true
+
+  /// Mount with `nosuid`: set-user-ID and set-group-ID bits are ignored.
+  nosuid: Boolean = true
+
+  /// Mount with `nodev`: device nodes on the filesystem are not interpreted.
+  nodev: Boolean = true
+}
+
+typealias Mount = VolumeMount | BindMount | TmpfsMount
+
+/// Runs a command directly in the container, without a shell.
+class ExecTest {
+  /// Executable followed by its arguments. The executable must not be empty.
+  argv: Listing<Arg>(!isEmpty, !this[0].isEmpty)
+}
+
+/// Runs a script with the container's shell (`CMD-SHELL`).
+class ShellTest {
+  script: String(!isBlank)
+}
+
+/// Disables a health check inherited from the image (`NONE`).
+class NoTest {}
+
+class HealthCheck {
+  /// `ExecTest`, `ShellTest` or `NoTest`. Rendered for the engine as
+  /// `["CMD", ...argv]`, `["CMD-SHELL", script]` or `["NONE"]`.
+  test: ExecTest | ShellTest | NoTest
+
+  /// Each duration must be at least 1 ms. Engine defaults apply when omitted.
+  interval: Duration(this >= 1.ms)?
+  timeout: Duration(this >= 1.ms)?
+
+  /// At least 1.
+  retries: Int(this >= 1)?
+  startPeriod: Duration(this >= 1.ms)?
+}
+
+class SecretRequirement {
+  name: SecretName
+}
+
+class SecretGrant {
+  /// A name declared in `DillConfig.secrets`.
+  name: SecretName
+  target: SecretTarget
+  uid: PosixId = 0
+  gid: PosixId = 0
+  /// File mode: owner read-only (0o400, the default) or owner and group read (0o440).
+  mode: Int(this == 0o400 || this == 0o440) = 0o400
+}
+
+typealias UpChange = "create" | "replace" | "createOrReplace"
+
+/// A job run before or after a service is stopped and removed.
+class DownHook {
+  /// Key of a job in `DillConfig.jobs`.
+  job: ResourceName
+}
+
+/// A job run before or after a service is started.
+class UpHook {
+  /// Key of a job in `DillConfig.jobs`.
+  job: ResourceName
+
+  /// Run only when the service is created ("create"), replaced ("replace"), or
+  /// either ("createOrReplace").
+  onChange: UpChange = "createOrReplace"
+}
+
+class LifecycleHooks {
+  beforeUp: Listing<UpHook> = new {}
+  afterUp: Listing<UpHook> = new {}
+  beforeDown: Listing<DownHook> = new {}
+  afterDown: Listing<DownHook> = new {}
+}
+
+class Job {
+  image: ImageReference
+  /// Executable followed by its arguments. The executable must not be blank.
+  command: List<Arg>(!isEmpty, !first.isBlank)
+  user: ProcessUser?
+
+  /// Linux capabilities to drop, or "ALL". Distinct.
+  capDrop: Listing<DroppedCapability>(isDistinct)?
+
+  /// Prevent the process from gaining privileges through setuid binaries or
+  /// file capabilities (the `no-new-privileges` security option).
+  noNewPrivileges: Boolean = false
+  pullPolicy: "always" | "missing" | "never" = "missing"
+  environment: Mapping<EnvName, String>?
+  /// Services that must be running first. Names of declared services; distinct.
+  dependsOn: Listing<ResourceName>(isDistinct)?
+
+  /// Jobs that must finish first. Names of declared jobs; distinct.
+  afterJobs: Listing<ResourceName>(isDistinct)?
+
+  /// "eachDeployment": hooks run the job whenever their service is created or
+  /// replaced. "manual": the job runs only through `dill job`. A `beforeUp` hook
+  /// or `afterJobs` entry naming it requires a successful run of the current
+  /// job spec and image.
+  trigger: "eachDeployment" | "manual" = "eachDeployment"
+
+  /// Longest one attempt may run, in whole seconds. A longer attempt is stopped
+  /// and counts as failed. Omit for no limit beyond the command's `--timeout`.
+  timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+
+  /// Exit codes that count as success. Write `successExitCodes = new Listing { 2 }` to
+  /// replace the default; `successExitCodes { 2 }` adds to it.
+  successExitCodes: Listing<Int(isBetween(0, 255))>(!isEmpty, isDistinct) = new { 0 }
+
+  /// Attempts per run. Only a failed attempt is retried, never an unknown one.
+  attempts: Int(isBetween(1, 5)) = 1
+
+  /// Secrets to mount, read-only, as a service's. Each secret may appear once.
+  secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
+
+  /// Volume, bind and tmpfs mounts, as a service's. Targets must be distinct.
+  /// Volume mounts refer to declarations in `DillConfig.volumes`.
+  mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
+}
+
+/// Which of a service's snapshots are kept. At least one of the two is needed;
+/// a snapshot past either is expired.
+class SnapshotKeep {
+  /// The newest this many.
+  count: Int(this >= 1)?
+  /// Those no older than this.
+  age: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+}
+
+/// Saves a service's data before an update changes its image, by a command run
+/// in a container of its own. Dill does not know where the data goes. It saves
+/// only: restoring is by hand.
+///
+/// The command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,
+/// `DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is
+/// attached to the stack network. Exit 0 means saved.
+class ContainerSnapshot {
+  image: ImageReference
+  /// Executable followed by its arguments. The executable must not be blank.
+  save: List<Arg>(!isEmpty, !first.isBlank)
+  /// Puts back the snapshot `DILL_SNAPSHOT_ID` names, run like `save` with
+  /// `DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without
+  /// it the service cannot be restored.
+  restore: List<Arg>((!isEmpty && !first.isBlank))?
+  /// Deletes the stored copy `DILL_SNAPSHOT_ID` names, run like `save` with
+  /// `DILL_SNAPSHOT_OPERATION=remove`, while the service runs on. It runs only
+  /// for an expired snapshot, when the request asks. The service's own volumes
+  /// and binds are mounted read-only, so copies kept there cannot be removed.
+  ///
+  /// Exit 0 only when nothing is left of that ID, also when it was already gone
+  /// or half removed; any other status when that cannot be told. It never
+  /// touches another ID. Give a mount that holds copies `expect`, so that
+  /// storage that is not mounted does not pass for copies already gone. Only
+  /// snapshots saved with the mounts and environment the block has now are
+  /// removed.
+  remove: List<Arg>((!isEmpty && !first.isBlank))?
+  user: ProcessUser?
+  pullPolicy: "always" | "missing" | "never" = "missing"
+  environment: Mapping<EnvName, String>?
+  /// Secrets to mount, read-only, as a service's.
+  secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
+  /// Volume, bind and tmpfs mounts, as a service's. Targets must be distinct.
+  mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
+
+  /// "stopped": the service is stopped while its data is saved. Only the
+  /// service itself: others that mount the same volume keep running.
+  /// "running": it is left running, as for a database dump.
+  saveWhile: "stopped" | "running" = "stopped"
+
+  /// Which saved snapshots stay. An expired one is only marked, unless there
+  /// is a `remove` and a request asks for it.
+  keep: SnapshotKeep((this.count != null) || (this.age != null))
+
+  /// Longest the save may run, in whole seconds; a longer one is stopped and
+  /// counts as failed. The command's `--timeout` bounds it too.
+  timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+}
+
+/// The name of a command the host knows.
+typealias SnapshotRunnerName = String(matches(Regex("[a-z0-9][a-z0-9._-]{0,62}")))
+
+/// Saves a service's data with a command of the host's own, named here. Only a
+/// host that embeds Dill and configures the name can run it.
+class HostSnapshot {
+  host: SnapshotRunnerName
+
+  /// Ask the host to delete the stored copy of an expired snapshot, in a
+  /// request that asks for it, as a ContainerSnapshot's `remove` does. The host
+  /// has to allow the command to remove for the stack. Only snapshots saved
+  /// since Dill notes where they are, under the same name, are removed; a
+  /// change in the host's own configuration of the command is not seen. The
+  /// host's runner has to refuse an operation it does not know: one that takes
+  /// "remove" for a save writes over the copy.
+  remove: Boolean = false
+
+  /// As a ContainerSnapshot's.
+  saveWhile: "stopped" | "running" = "stopped"
+
+  /// As a ContainerSnapshot's.
+  keep: SnapshotKeep((this.count != null) || (this.age != null))
+
+  /// As a ContainerSnapshot's. The host may end the command sooner.
+  timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+}
+
+/// "ready": wait until the service is healthy if it has an enabled healthcheck,
+/// otherwise (including `NoTest`) until it is started. "started": wait until it is
+/// running. "healthy": wait until its healthcheck passes: the declared one, or
+/// without one the image's HEALTHCHECK.
+/// Deployment refuses, before changing containers, if neither is enabled.
+/// "completed": wait until it exits successfully (the service needs `restart = "no"`).
+typealias DependencyCondition = "ready" | "started" | "healthy" | "completed"
+
+class Dependency {
+  /// Key of a service in `DillConfig.services`.
+  service: ResourceName
+
+  /// One of "ready" (default), "started", "healthy" or "completed".
+  condition: DependencyCondition = "ready"
+
+  /// When false, a service missing from the config is ignored.
+  required: Boolean = true
+
+  /// What happens to this service when the dependency is replaced: "none"
+  /// (default), "restart" or "recreate".
+  onReplace: "none" | "restart" | "recreate" = "none"
+}
+
+typealias NetworkOwnership = "managed" | "external"
+
+/// A stack-level network declaration. Managed networks are created by Dill
+/// (bridge driver only), labelled with Dill ownership labels and prefixed with the
+/// stack name: `<stack>_<name>`, or `engineName` when set. External networks (`ownership = "external"`) must
+/// already exist on the target; Dill never creates, modifies or deletes them.
+class Network {
+  /// Declaration name referenced by `Service.networks[].network`. Must be unique.
+  /// "default" is reserved for the implicit per-stack network.
+  name: ResourceName(this != "default")
+
+  ownership: NetworkOwnership = "managed"
+
+  /// Engine network name. Defaults to `name` for external networks and to
+  /// `<stack>_<name>` for managed ones. A managed network with a fixed
+  /// `engineName` is still created and reused only with matching Dill labels.
+  engineName: ResourceName(!List("bridge", "host", "none", "default").contains(this))?
+
+  /// Managed networks support only "bridge" (the default). Not allowed on external networks.
+  driver: "bridge"?
+
+  /// Create the managed network without external connectivity. Not allowed on
+  /// external networks. An existing network that differs is refused, never
+  /// recreated.
+  internal: Boolean = false
+}
+
+/// Attaches a service to a declared network.
+class NetworkAttachment {
+  /// A declared network name, or the reserved name "default" for the implicit
+  /// per-stack network (engine name `<stack>`), which needs no declaration.
+  network: ResourceName
+
+  /// Extra DNS aliases on this network. Managed networks also resolve the
+  /// service name; external networks only resolve the aliases listed here. Distinct.
+  aliases: Listing<ResourceName>(isDistinct) = new {}
+}
+
+/// Linux capability names accepted by `capAdd` and `capDrop`, without the CAP_ prefix.
+typealias Capability =
+  "AUDIT_CONTROL"
+    | "AUDIT_READ"
+    | "AUDIT_WRITE"
+    | "BLOCK_SUSPEND"
+    | "BPF"
+    | "CHECKPOINT_RESTORE"
+    | "CHOWN"
+    | "DAC_OVERRIDE"
+    | "DAC_READ_SEARCH"
+    | "FOWNER"
+    | "FSETID"
+    | "IPC_LOCK"
+    | "IPC_OWNER"
+    | "KILL"
+    | "LEASE"
+    | "LINUX_IMMUTABLE"
+    | "MAC_ADMIN"
+    | "MAC_OVERRIDE"
+    | "MKNOD"
+    | "NET_ADMIN"
+    | "NET_BIND_SERVICE"
+    | "NET_BROADCAST"
+    | "NET_RAW"
+    | "PERFMON"
+    | "SETFCAP"
+    | "SETGID"
+    | "SETPCAP"
+    | "SETUID"
+    | "SYS_ADMIN"
+    | "SYS_BOOT"
+    | "SYS_CHROOT"
+    | "SYS_MODULE"
+    | "SYS_NICE"
+    | "SYS_PACCT"
+    | "SYS_PTRACE"
+    | "SYS_RAWIO"
+    | "SYS_RESOURCE"
+    | "SYS_TIME"
+    | "SYS_TTY_CONFIG"
+    | "SYSLOG"
+    | "WAKE_ALARM"
+
+/// A capability to drop: a `Capability`, or "ALL" to drop every capability
+/// (capabilities in `capAdd` are then added back).
+typealias DroppedCapability = Capability | "ALL"
+
+/// Device cgroup permissions: any of r (read), w (write), m (mknod).
+typealias DevicePermissions = "r" | "w" | "m" | "rw" | "rm" | "wm" | "rwm"
+
+class Device {
+  /// Device node on the host, under /dev/.
+  hostPath: AbsolutePath(startsWith("/dev/"))
+
+  /// Path inside the container. Defaults to `hostPath`.
+  containerPath: AbsolutePath?
+
+  permissions: DevicePermissions = "rwm"
+}
+
+/// An /etc/hosts entry.
+class ExtraHost {
+  hostname: Hostname
+
+  /// An IPv4 or IPv6 address, or "host-gateway" for the host's gateway address.
+  address: IpAddress | "host-gateway"
+}
+
+/// Rotating `json-file` logs. `maxFile` and `compress` need `maxSize`.
+class JsonFileLogging {
+  fixed driver: "json-file" = "json-file"
+
+  /// Size at which the log file rotates, for example `10.mib`.
+  maxSize: DataSize(isPositive)?
+
+  /// Number of log files to keep, 1 to 1000.
+  maxFile: Int(isBetween(1, 1000), maxSize != null)?
+
+  compress: Boolean(maxSize != null)?
+}
+
+/// Rotating `local` logs. `maxFile` and `compress` need `maxSize`.
+class LocalLogging {
+  fixed driver: "local" = "local"
+  maxSize: DataSize(isPositive)?
+  maxFile: Int(isBetween(1, 1000), maxSize != null)?
+  compress: Boolean(maxSize != null)?
+}
+
+class JournaldLogging {
+  fixed driver: "journald" = "journald"
+}
+
+/// Discards container output.
+class NoLogging {
+  fixed driver: "none" = "none"
+}
+
+typealias Logging = JsonFileLogging | LocalLogging | JournaldLogging | NoLogging
+
+/// An inclusive range of CPU numbers.
+class CpuRange {
+  first: UInt
+  last: UInt(this >= first)
+}
+
+/// Signals accepted by `stopSignal`, in their one canonical spelling.
+typealias Signal =
+  "SIGHUP"
+    | "SIGINT"
+    | "SIGQUIT"
+    | "SIGILL"
+    | "SIGTRAP"
+    | "SIGABRT"
+    | "SIGBUS"
+    | "SIGFPE"
+    | "SIGKILL"
+    | "SIGUSR1"
+    | "SIGSEGV"
+    | "SIGUSR2"
+    | "SIGPIPE"
+    | "SIGALRM"
+    | "SIGTERM"
+    | "SIGSTKFLT"
+    | "SIGCHLD"
+    | "SIGCONT"
+    | "SIGSTOP"
+    | "SIGTSTP"
+    | "SIGTTIN"
+    | "SIGTTOU"
+    | "SIGURG"
+    | "SIGXCPU"
+    | "SIGXFSZ"
+    | "SIGVTALRM"
+    | "SIGPROF"
+    | "SIGWINCH"
+    | "SIGIO"
+    | "SIGPWR"
+    | "SIGSYS"
+    | "SIGRTMIN"
+    | "SIGRTMIN+1"
+    | "SIGRTMIN+2"
+    | "SIGRTMIN+3"
+    | "SIGRTMIN+4"
+    | "SIGRTMIN+5"
+    | "SIGRTMIN+6"
+    | "SIGRTMIN+7"
+    | "SIGRTMIN+8"
+    | "SIGRTMIN+9"
+    | "SIGRTMIN+10"
+    | "SIGRTMIN+11"
+    | "SIGRTMIN+12"
+    | "SIGRTMIN+13"
+    | "SIGRTMIN+14"
+    | "SIGRTMIN+15"
+    | "SIGRTMAX-14"
+    | "SIGRTMAX-13"
+    | "SIGRTMAX-12"
+    | "SIGRTMAX-11"
+    | "SIGRTMAX-10"
+    | "SIGRTMAX-9"
+    | "SIGRTMAX-8"
+    | "SIGRTMAX-7"
+    | "SIGRTMAX-6"
+    | "SIGRTMAX-5"
+    | "SIGRTMAX-4"
+    | "SIGRTMAX-3"
+    | "SIGRTMAX-2"
+    | "SIGRTMAX-1"
+    | "SIGRTMAX"
+
+/// Resource limits both engines accept by name.
+typealias UlimitName =
+  "core"
+    | "cpu"
+    | "data"
+    | "fsize"
+    | "locks"
+    | "memlock"
+    | "msgqueue"
+    | "nice"
+    | "nofile"
+    | "nproc"
+    | "rss"
+    | "rtprio"
+    | "rttime"
+    | "sigpending"
+    | "stack"
+
+/// A soft and hard resource limit; -1 is unlimited.
+class Ulimit {
+  soft: Int(this >= -1)
+  hard: Int(this >= -1, this == -1 || (soft != -1 && soft <= this))
+}
+
+/// Namespaced kernel parameters that engines accept for a container:
+/// `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem` and `fs.mqueue.*`.
+typealias SysctlName =
+  String(
+    matches(
+      Regex(#"net(\.[A-Za-z0-9_-]+)+|kernel\.(shm|msg)[a-z_]*|kernel\.sem|fs\.mqueue\.[a-z_]+"#),
+    ),
+  )
+
+/// A resolv.conf option such as "ndots:2".
+typealias DnsOption = String(matches(Regex(#"[^\s\x00]+"#)))
+
+class Service {
+  /// Saves this service's data before an update changes its image.
+  snapshot: (*ContainerSnapshot | HostSnapshot)?
+
+  hooks: LifecycleHooks?
+  image: ImageReference
+  /// Secrets to mount. Each secret may appear once.
+  secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
+  /// Fixed container name. Defaults to `<stack>_<service>`.
+  containerName: EngineName?
+  restart: "no" | "always" | "on-failure" | "unless-stopped" = "no"
+  /// Most times the engine restarts a container that exits non-zero. Requires
+  /// `restart = "on-failure"`. Omitted or 0 means no limit. Delay and backoff
+  /// between attempts are the engine's and differ between Docker and Podman.
+  restartRetries: Int(isBetween(0, 2147483647), restart == "on-failure")?
+  pullPolicy: "always" | "missing" | "never" = "missing"
+  environment: Mapping<EnvName, String>?
+  /// Volume, bind and tmpfs mounts. Targets must be distinct. Volume mounts
+  /// refer to declarations in `DillConfig.volumes`.
+  mounts: Listing<Mount>(isDistinctBy((m) -> m.target))?
+
+  /// Container ports, optionally published on the host.
+  ports: Listing<Port>?
+  labels: Mapping<LabelKey, String>?
+  /// Services this service waits for. Each service may appear once.
+  dependsOn: Listing<Dependency>(isDistinctBy((d) -> d.service))?
+  /// Executable followed by its arguments; replaces the image entrypoint.
+  entrypoint: List<Arg>(!isEmpty, !first.isEmpty)?
+  /// Arguments passed to the entrypoint; replaces the image command.
+  command: List<Arg>(!isEmpty)?
+  /// Container hostname: dot-separated RFC 1123 labels, at most 64 characters
+  /// in total (the Linux limit). Omit to let the engine use the container ID.
+  /// Cannot be combined with `networkMode = "host"` or `networkOwner`, which
+  /// share the host's or another container's hostname.
+  hostname: Hostname(length <= 64, networkMode != "host", networkOwner == null)?
+
+  /// Engine network mode: "bridge", "host" or "none". "host" and "none" cannot be
+  /// combined with `ports`, `networks` or `networkOwner`. Use `networks` to join
+  /// named networks and `networkOwner` to share another service's namespace.
+  networkMode: ("bridge" | "host" | "none")?
+  /// Share the network namespace of this service in the same stack.
+  networkOwner: ResourceName?
+
+  /// Networks to attach to. When omitted, the service joins the implicit
+  /// per-stack network; add the reserved attachment "default" to keep it next
+  /// to declared networks. Cannot be combined with `networkMode` or `networkOwner`.
+  networks: Listing<NetworkAttachment>?
+  /// Container health probe. See `HealthCheck`.
+  healthcheck: HealthCheck?
+  user: ProcessUser?
+  init: Boolean?
+
+  /// Run with full host privileges. Requires `--allow-privileged` and a verified
+  /// local rootful Unix engine, as do the dangerous `capAdd` capabilities.
+  privileged: Boolean = false
+
+  /// Linux capabilities to add. Must be distinct. Adding SYS_ADMIN, SYS_MODULE,
+  /// SYS_RAWIO, SYS_PTRACE, BPF, PERFMON, MAC_ADMIN or DAC_READ_SEARCH requires
+  /// the same authorization as `privileged = true` (`--allow-privileged`).
+  capAdd: Listing<Capability>(isDistinct)?
+
+  /// Linux capabilities to drop, or "ALL" to drop every capability before
+  /// `capAdd` is applied. Distinct, and no capability may also be in `capAdd`.
+  capDrop: Listing<DroppedCapability>(
+    isDistinct,
+    capAdd == null || capAdd!!.toList().toSet().intersect(this.toList().toSet()).isEmpty,
+  )?
+
+  /// Prevent the process from gaining privileges through setuid binaries or
+  /// file capabilities (the `no-new-privileges` security option).
+  noNewPrivileges: Boolean = false
+
+  /// Share the host's PID namespace. This exposes every host process, so it
+  /// requires `--allow-privileged` and a verified local rootful Unix engine,
+  /// like `privileged = true`. Omit for a private PID namespace.
+  pidMode: "host"?
+
+  /// Host devices to map into the container. Host paths must be absolute
+  /// normalized paths under /dev/. Container paths must be distinct.
+  devices: Listing<Device>(isDistinctBy((d) -> d.containerPath ?? d.hostPath))?
+
+  /// CPUs the container may run on: CPU numbers and inclusive ranges, for
+  /// example `new Listing { 0; 2; new CpuRange { first = 4; last = 7 } }`
+  /// renders as "0,2,4-7".
+  cpuset: Listing<UInt | CpuRange>(!isEmpty)?
+
+  /// Hard memory limit of at least 6 MiB, for example `512.mib` or `1.5.gib`.
+  memLimit: DataSize(this >= 6.mib)?
+
+  /// Soft memory reservation: positive, and not above `memLimit` when both are set.
+  memReservation: DataSize(this > 0.b, memLimit == null || this <= memLimit!!)?
+
+  /// CPU limit in cores, at least 0.01 (for example `0.5` or `1.5`).
+  /// Rounded down to 0.00001-core precision for identical engine quotas.
+  cpus: Number(this >= 0.01)?
+
+  /// Relative CPU weight (Docker --cpu-shares), 2 to 262144.
+  cpuShares: Int(isBetween(2, 262144))?
+
+  /// Maximum number of PIDs: a positive number, or -1 for unlimited.
+  pidsLimit: Int(this == -1 || this > 0)?
+
+  /// Mount the container's root filesystem read-only.
+  readOnlyRootFilesystem: Boolean = false
+
+  /// Supplementary groups: numeric IDs or group names. Distinct.
+  groupAdd: Listing<GroupId>(isDistinct)?
+
+  /// Platform of the image to pull and run.
+  platform: Platform?
+
+  /// Working directory for the container process.
+  workingDir: AbsolutePath?
+
+  /// Extra /etc/hosts entries. "host-gateway" maps to the host's gateway address.
+  extraHosts: Listing<ExtraHost>(isDistinctBy((h) -> Pair(h.hostname, h.address)))?
+
+  /// Signal that asks the container to stop. Omit for the image's signal, or SIGTERM.
+  stopSignal: Signal?
+
+  /// How long a stop waits after `stopSignal` before killing the container, in
+  /// whole seconds. Omit for the engine default (10 seconds).
+  stopGracePeriod: Duration(this >= 0.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
+
+  /// Resource limits by name. A single number sets both the soft and hard limit.
+  ulimits: Mapping<UlimitName, Int(this >= -1) | Ulimit>?
+
+  /// Namespaced kernel parameters. `net.*` cannot be set with
+  /// `networkMode = "host"` or `networkOwner`, which share another network namespace.
+  sysctls: Mapping<SysctlName, Arg(!isEmpty)>(
+    (networkMode != "host" && networkOwner == null)
+      || toMap().keys.every((k) -> !k.startsWith("net.")),
+  )?
+
+  /// Allocate a pseudo-terminal.
+  tty: Boolean?
+
+  /// Keep standard input open.
+  stdinOpen: Boolean?
+
+  /// Size of /dev/shm, for example `256.mib`.
+  shmSize: DataSize(this >= 1.b)?
+
+  /// DNS servers. Like `dnsSearch` and `dnsOptions`, cannot be combined with
+  /// `networkMode = "host"` or `networkOwner`.
+  dns: Listing<IpAddress>(isDistinct, networkMode != "host", networkOwner == null)?
+
+  /// DNS search domains.
+  dnsSearch: Listing<Hostname>(isDistinct, networkMode != "host", networkOwner == null)?
+
+  /// resolv.conf options.
+  dnsOptions: Listing<DnsOption>(isDistinct, networkMode != "host", networkOwner == null)?
+
+  /// Container log driver and rotation. Omit for the engine default.
+  logging: Logging?
+}
+
+typealias VolumeOwnership = "managed" | "external"
+class Volume {
+  ownership: VolumeOwnership = "managed"
+  /// Engine volume name. Required for external volumes.
+  name: EngineName?
+  /// Volume driver (a plugin name for non-local drivers). Managed volumes only.
+  driver: String(!isBlank)?
+  driverOptions: Mapping<String(!isEmpty), String>?
+  labels: Mapping<LabelKey, String>?
+
+  /// Refuse to create a container that mounts the volume unless this marker file
+  /// is at its root. A volume that does not exist yet has none, so it is
+  /// refused too.
+  expect: StorageMarker?
+}
+
+class DillConfig {
+  volumes: Mapping<ResourceName, Volume> = new {}
+  networks: Listing<Network> = new {}
+  /// Stack name used for container labels and network naming.
+  /// When omitted, a deterministic adjective-animal name is derived from the config file path.
+  name: ResourceName?
+  secrets: Listing<SecretRequirement>(isDistinctBy((r) -> r.name)) = new {}
+  jobs: Mapping<ResourceName, Job> = new {}
+  services: Mapping<ResourceName, Service>
+  /// Specify the container engine to use for this deployment
+  engine: "podman" | "docker" = "podman"
+}
+
+config: DillConfig
+
+output {
+  // Pkl's JSON renderer cannot serialise Duration natively.
+  // Convert to {value, unit} so the Go side can reconstruct time.Duration.
+  renderer = new JsonRenderer {
+    converters {
+      [Duration] = (d) -> new Dynamic { ["value"] = d.value; ["unit"] = d.unit }
+      // Memory sizes are rendered as an integer number of bytes.
+      [DataSize] = (s) -> s.toUnit("b").value.toInt()
+      [CpuRange] = (r) -> "\(r.first)-\(r.last)"
+      // Health tests are rendered in the engine's list form.
+      [ExecTest] = (t) -> List("CMD") + t.argv.toList()
+      [ShellTest] = (t) -> List("CMD-SHELL", t.script)
+      [NoTest] = (_) -> List("NONE")
+    }
+  }
+}

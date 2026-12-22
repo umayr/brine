@@ -1,0 +1,510 @@
+package host
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"regexp"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
+)
+
+// defaultTimeout bounds waiting for health and jobs when the request sets none,
+// as the CLI's default does.
+const defaultTimeout = 5 * time.Minute
+
+// applyHook lets a test stop Apply at a named point.
+var applyHook func(point string)
+
+var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
+
+// Apply runs a reviewed request and returns when it has ended.
+//
+// The error is nil only when the outcome is succeeded. Otherwise it is an
+// [*Error] with the same reason as the Result, and the Result is still filled
+// in. If the request could not be journaled, the reason is
+// [ReasonStateUnavailable] and nothing ran.
+//
+// Repeating a recorded RequestID with the same request runs nothing and returns
+// its current record, which may still be [OutcomeRunning].
+//
+// events may be nil. It is called from one goroutine, in Seq order. It never
+// holds up the operation: a callback that falls behind misses events, which
+// shows as a gap in Seq. A panic in it is recovered and ignored. Apply waits
+// for the last call to return.
+func (h *Host) Apply(ctx context.Context, request ApplyRequest, events func(Event)) (result Result, err error) {
+	return h.apply(ctx, request, events)
+}
+
+// apply is Apply, held back until the whole of it is there.
+func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Event)) (res Result, err error) {
+	r := request.Request
+	switch {
+	case !requestIDPattern.MatchString(request.RequestID):
+		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "RequestID is 32 lowercase hexadecimal characters"}
+	case r.Action != Up && !removes(r.Action) && !starts(r.Action) && r.Action != Job && r.Action != Recover:
+		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart, job and recover only"}
+	case r.Stack == "" || request.Digest == "":
+		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
+	}
+	if err := checkShip(r); err != nil {
+		return Result{}, err
+	}
+	fingerprint := marshal(struct {
+		Request Request
+		Digest  string
+	}{r, request.Digest})
+	if fingerprint == nil {
+		return Result{}, &Error{Reason: ReasonInternal}
+	}
+	pending, record, err := h.state.Admit(ctx, request.RequestID, h.state.Sign(fingerprint), "", r.Stack, string(r.Action))
+	if err != nil {
+		return Result{}, journalError(err)
+	}
+	if pending == nil {
+		res, err := result(record, nil)
+		if err != nil {
+			return res, err
+		}
+		return res, recordedError(res)
+	}
+	defer pending.Close()
+	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
+	defer a.out.close()
+	defer func() {
+		// A panic in run unwinds run's own defers first, so the qualified
+		// journal's lock and the secrets lock are already released when it is
+		// recorded here; the request's own lock and the stack's are held until
+		// Close. That is harmless: Deploy recovers the panics of its goroutines,
+		// and a panic in run itself comes before Start, so the outcome is
+		// declined. Its value is never kept: it can hold configuration.
+		if recover() != nil {
+			res, err = a.finish(ctx, &dag.PanicError{})
+		}
+	}()
+	return a.run(ctx)
+}
+
+// recordedError is the error a recorded result is returned with.
+func recordedError(res Result) error {
+	if res.Outcome == OutcomeSucceeded || res.Outcome == OutcomeRunning {
+		return nil
+	}
+	return &Error{Reason: res.Reason, Detail: firstDetail(res)}
+}
+
+func firstDetail(res Result) string {
+	// Both are of declined requests, whose resources are the failed checks.
+	if res.Reason == ReasonCheckFailed || res.Reason == ReasonDataUnknown {
+		var failed []string
+		for _, item := range res.Resources {
+			failed = append(failed, item.Detail)
+		}
+		return cut(strings.Join(failed, "; "), MaxDetailBytes)
+	}
+	for _, item := range res.Resources {
+		if item.Detail != "" && (item.State == ResourceFailed || item.State == ResourceUnknown || item.State == ResourceRestored) {
+			return item.Detail
+		}
+	}
+	return ""
+}
+
+// applyRun is one Apply: what it has learned and what it has done.
+type applyRun struct {
+	h       *Host
+	req     ApplyRequest
+	stack   string
+	pending *coordination.PendingRequest
+	out     *emitter
+
+	ev       *evaluated
+	files    config.SecretFiles
+	engine   orchestrator.Engine // as Deploy opened it, not recorded
+	engineID string
+	removal  *removing // a stop or down
+	starting *starting // a start or restart
+	jobbing  *jobbing  // a job
+	unhold   func()
+
+	// What the second plan found, and what step 6 read last.
+	found observed
+	final *core.Plan
+	live  []liveState
+	// failed are the checks the request was declined for.
+	failed []Check
+	// kept are the tags made of the images this request replaces.
+	kept []keptTag
+	// steps are the saves of the plan the gate compared.
+	steps []SnapshotStep
+	// removals are what that plan listed to be removed.
+	removals []SnapshotRemoval
+	// notes are added to the result's detail of a service's container.
+	notes map[string]string
+
+	mu            sync.Mutex
+	started       bool // the journal says running: the first change may be made
+	stop          context.CancelFunc
+	saveErr       error
+	items         []*item
+	byKey         map[string]*item
+	byService     map[string]*item
+	known         map[string]string // container ID to name: what step 6 read and what Apply created
+	jobIDs        map[string]string // job container ID to job name
+	pulled        map[string]error  // before the items exist
+	resolved      map[string]string // image reference to the ID it had after the pulls
+	failure       error             // the first failure of an engine call
+	jobFailed     bool
+	readUntil     time.Time // reads are repeated until then
+	timeout       time.Duration
+	unknown       bool // a step ended in a way the engine did not answer
+	unknownReason Reason
+	reason        Reason // overrides the reason of a failed outcome
+	created       map[string]bool
+	wrapErr       error
+}
+
+// with runs f holding the lock. It is the only way to hold it, so that a panic
+// can never leave it held.
+func (a *applyRun) with(f func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	f()
+}
+
+func (a *applyRun) text(err error) string {
+	if a.ev == nil {
+		return detail(err.Error(), nil)
+	}
+	return detail(err.Error(), a.ev.values)
+}
+
+// run is steps 2 to 14.
+func (a *applyRun) run(ctx context.Context) (Result, error) {
+	h, r := a.h, a.req.Request
+	if starts(r.Action) {
+		return a.runStart(ctx)
+	}
+	if r.Action == Recover {
+		return a.runRecover(ctx)
+	}
+	if r.Action == Job {
+		return a.runJob(ctx)
+	}
+	if r.Action != Up {
+		return a.runRemoval(ctx)
+	}
+	ev, err := h.evaluate(ctx, r)
+	if err != nil {
+		return a.finish(ctx, err)
+	}
+	a.ev = ev
+	if applyHook != nil {
+		applyHook("evaluated")
+	}
+	engine, err := h.connect(ctx)
+	if err != nil {
+		return a.finish(ctx, err)
+	}
+	engineID, daemonID, err := h.identifyDaemon(ctx, engine)
+	if err == nil {
+		// Before the stack's lock: a marker someone removed comes back, so a dill
+		// command started from now on waits for this request.
+		err = h.markOn(ctx, engine)
+	}
+	engine.Close()
+	if err != nil {
+		return a.finish(ctx, err)
+	}
+	if err := a.pending.SetEngine(engineID); err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	// Step 3: the locks, none of them waited for. The secrets lock is last.
+	if err := a.pending.Lock(ctx); err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	if err := a.holdQualified(ctx, daemonID); err != nil {
+		return a.finish(ctx, err)
+	}
+	defer a.release()
+	unlock, err := h.state.LockSecrets(a.stack)
+	if err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	defer unlock()
+	if applyHook != nil {
+		applyHook("locked")
+	}
+
+	// Step 4 on: the second plan, under the locks.
+	if a.files, err = h.secretFiles(ctx, ev); err != nil {
+		return a.finish(ctx, err)
+	}
+	ctx = config.WithSecretFiles(ctx, a.files)
+	// What would be shipped is read again under the locks, and is part of what
+	// the gate compares with the review.
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return a.finish(ctx, err)
+	}
+	if err := ev.checkRollback(); err != nil {
+		return a.finish(ctx, err)
+	}
+	ctx, a.stop = context.WithCancel(ctx)
+	defer a.stop()
+	timeout := r.Timeout
+	if timeout == 0 {
+		timeout = defaultTimeout
+	}
+	a.timeout = timeout
+	var recorder core.SnapshotRecorder
+	var restoreNotes core.RestoreRecorder
+	if len(ev.cfg.SnapshotServices()) > 0 {
+		records := &snapshotRecords{a: a}
+		recorder, restoreNotes = records, records
+	}
+	err = core.Deploy(ctx, ev.cfg, core.DeployOptions{
+		Stack:           a.stack,
+		Services:        r.Services,
+		NoDeps:          r.NoDeps,
+		NoPrune:         !r.Prune,
+		ForceRecreate:   r.ForceRecreate,
+		Restart:         ev.ship.restarts(),
+		PullPolicy:      pullPolicy(r),
+		AllowPrivileged: r.AllowPrivileged,
+		Rollback:        r.Rollback,
+		Snapshots:       recorder,
+		SkipSnapshots:   r.SkipSnapshots,
+		SnapshotRunner:  h.snapshots,
+		RequestID:       a.req.RequestID,
+		Restore:         restores(r),
+		Restores:        restoreNotes,
+		Step: func(point string) {
+			if applyHook != nil {
+				applyHook(point)
+			}
+		},
+		Timeout:       timeout,
+		Open:          h.opener(ev, a.files, &a.engine, &a.engineID),
+		Gate:          a.gate,
+		Planned:       func(p *core.Plan) { a.final = p },
+		BeforeChange:  a.beforeChange,
+		Wrap:          a.wrap,
+		Progress:      a.progress,
+		RecoverPanics: true,
+		// A cancelled deployment removes nothing, which is not what an
+		// ordinary failure does.
+		KeepOnCancel: true,
+	})
+	if errors.Is(err, orchestrator.ErrStillWriting) {
+		// Something may still be writing data: the stack is blocked until it
+		// has been looked at.
+		a.with(func() { a.unsure(nil, ReasonSnapshotFailed, err) })
+	}
+	var storage *orchestrator.StorageError
+	if errors.As(err, &storage) && !a.started {
+		refusal := ev.storageFailure(storage)
+		a.failed, err = refusal.Checks, refusal
+	}
+	a.tidyKept(ctx, err)
+	return a.finish(ctx, err)
+}
+
+// holdQualified takes the qualified journal's lock on Docker, where the old
+// records may block the stack. release gives it back.
+func (a *applyRun) holdQualified(ctx context.Context, daemonID string) error {
+	if a.h.kind != Docker {
+		return nil
+	}
+	release, err := a.h.state.HoldQualified(ctx, daemonID, a.stack, nil)
+	if err != nil {
+		var inspect *coordination.InspectionRequired
+		if errors.As(err, &inspect) {
+			return &Error{Reason: ReasonStackBlocked}
+		}
+		return journalError(err)
+	}
+	a.unhold = release
+	return nil
+}
+
+func (a *applyRun) release() {
+	if a.unhold != nil {
+		a.unhold()
+	}
+}
+
+// gate is step 4: the plan under the locks must be the one reviewed. It is
+// compared before anything is pulled, so a review that changed costs nothing.
+func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
+	if a.wrapErr != nil {
+		return a.wrapErr
+	}
+	var found observed
+	var reviewed Plan
+	err := a.bounded(ctx, func(ctx context.Context) (err error) {
+		if found, err = observe(ctx, a.engine, a.ev, p); err != nil {
+			return err
+		}
+		if err = a.h.observeSnapshots(ctx, a.engine, a.engineID, a.ev, p, &found); err != nil {
+			return err
+		}
+		reviewed, err = a.h.review(a.ev, a.files, a.engineID, p, found)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	a.steps, a.removals = reviewed.Snapshots, reviewed.Removals
+	if reviewed.Digest != a.req.Digest {
+		return &Error{Reason: ReasonReviewChanged}
+	}
+	// Before the pulls, so that a refusal changes nothing at all.
+	if failed := checkFailure(reviewed.Checks); failed != nil {
+		for _, c := range failed.Checks {
+			if l := found.left[c.Resource.Service]; c.ID == CheckSnapshot && l != nil && l.restore {
+				failed.Reason, failed.DataUnknown = ReasonDataUnknown, dataUnknown(found.left)
+			}
+		}
+		a.failed = failed.Checks
+		return failed
+	}
+	// Before anything is changed, and after every reason not to go on.
+	clear := clearing{saving: map[string]bool{}, restoring: map[string]bool{}, accepting: accepting(a.req.Request)}
+	for _, step := range a.steps {
+		switch step.Action {
+		case SnapshotSave:
+			clear.saving[step.Service] = true
+		case SnapshotRestore:
+			clear.restoring[step.Service] = true
+		}
+	}
+	// Also before anything is changed: a save or restore that an earlier
+	// removal holds back declines the request.
+	for _, step := range a.steps {
+		if step.Action != SnapshotSave && step.Action != SnapshotRestore {
+			continue
+		}
+		if err := core.SettleRemoval(ctx, a.engine, a.h.snapshots, &snapshotRecords{a: a}, a.stack, step.Service); err != nil {
+			return &Error{Reason: ReasonSnapshotFailed, Detail: a.text(fmt.Errorf("service %q: an earlier removal of its stored snapshots is not settled: %w", step.Service, err))}
+		}
+	}
+	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), clear); err != nil {
+		return err
+	}
+	a.found = found
+	if applyHook != nil {
+		applyHook("gated")
+	}
+	return nil
+}
+
+// beforeChange is steps 6 and 7, after every pull and check: the containers
+// must be as they were reviewed, and then the journal says running.
+func (a *applyRun) beforeChange(ctx context.Context) error {
+	if a.final == nil || len(a.final.Changes) != len(a.found.live) {
+		return &Error{Reason: ReasonReviewChanged}
+	}
+	var live []liveState
+	var resolved map[string]string
+	err := a.bounded(ctx, func(ctx context.Context) (err error) {
+		if live, err = containers(ctx, a.engine, a.ev.cfg, a.stack, a.final); err != nil {
+			return err
+		}
+		if !sameLive(live, a.found.live) {
+			return &Error{Reason: ReasonReviewChanged}
+		}
+		resolved, err = a.resolveImages(ctx)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	a.live = live
+	a.with(func() {
+		a.resolved = resolved
+		a.build()
+	})
+	if err := a.pending.Start(); err != nil {
+		return journalError(err)
+	}
+	a.with(func() {
+		a.started = true
+		a.readUntil = time.Now().Add(a.timeout)
+	})
+	a.out.emit(EventOperationStarted, nil, "", "", "")
+	a.with(a.save)
+	if applyHook != nil {
+		applyHook("started")
+	}
+	// Before any container is changed: what is about to be replaced is named,
+	// so that nothing removes it.
+	if err := a.keepReplaced(ctx); err != nil {
+		return err
+	}
+	// Then the files the containers bind, before any container.
+	return a.shipBinds(ctx)
+}
+
+// bounded runs reads that nothing retries, as those made before the first
+// change are, and gives up when the request's timeout has passed. An engine
+// that accepts a connection and never answers would otherwise keep the locks
+// until the caller cancels.
+func (a *applyRun) bounded(ctx context.Context, f func(context.Context) error) error {
+	c, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	err := f(c)
+	if err != nil && ctx.Err() == nil && c.Err() != nil {
+		return &Error{Reason: ReasonEngineUnavailable, Detail: "the engine did not answer in time"}
+	}
+	return err
+}
+
+// sameLive compares what the engine had with what was reviewed, apart from
+// state that moves by itself. A tag that moved is not a difference: the
+// containers carry their own image IDs.
+func sameLive(now, reviewed []liveState) bool {
+	if len(now) != len(reviewed) {
+		return false
+	}
+	for i := range now {
+		if stopped(now[i]) != stopped(reviewed[i]) || !slices.Equal(marshal(now[i]), marshal(reviewed[i])) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveImages reads the ID each image of a service that is created has now,
+// after the pulls. Before the old container is stopped it must still have it.
+func (a *applyRun) resolveImages(ctx context.Context) (map[string]string, error) {
+	out := map[string]string{}
+	for _, change := range a.final.Changes {
+		if change.Kind != plan.KindCreate && change.Kind != plan.KindRecreate {
+			continue
+		}
+		service := a.ev.cfg.Services[change.Service]
+		k := imageKey(service.ImageRef(), service.Platform)
+		if _, done := out[k]; done {
+			continue
+		}
+		id, err := a.engine.LocalImageID(orchestrator.WithPlatform(ctx, service.Platform), service.ImageRef())
+		if err != nil {
+			return nil, err
+		}
+		if id == "" {
+			return nil, &Error{Reason: ReasonImageUnavailable, Detail: "image " + service.Image + " is not here"}
+		}
+		out[k] = id
+	}
+	return out, nil
+}

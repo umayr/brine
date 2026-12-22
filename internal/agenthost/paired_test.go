@@ -23,7 +23,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
@@ -364,17 +364,14 @@ func tarOf(t *testing.T, files map[string]string) []byte {
 	return out.Bytes()
 }
 
-// dillDir is the folder of the Dill module this build uses.
+// dillDir is the folder of Dill, which holds its schema.
 func dillDir(t *testing.T) string {
 	t.Helper()
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go is not on the path, and it finds Dill's schema")
-	}
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
+	dir, err := filepath.Abs("../../dill")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(out))
+	return dir
 }
 
 // unixProxy serves a unix socket that passes each connection to a TCP address.

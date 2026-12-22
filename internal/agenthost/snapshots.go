@@ -20,7 +20,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"

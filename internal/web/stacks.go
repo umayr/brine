@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/pkl"
+	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -114,6 +115,7 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		Source:             r.URL.Query().Get("source"), // "local" | "git" | "gitops"
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
+		Recipes:            recipes.All(),
 		LocalDeploys:       h.localDeployOn(),
 	})
 }
@@ -122,7 +124,7 @@ func defaultStackPkl(engine string) string {
 	if engine == "" {
 		engine = "docker"
 	}
-	return fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+	return fmt.Sprintf(`amends "%s"
 
 config {
   name = "my-app"
@@ -135,7 +137,7 @@ config {
       }
     }
   }
-}`, engine)
+}`, pkl.SchemaURI, engine)
 }
 
 func (h *Handler) stackDetail(w http.ResponseWriter, r *http.Request) {
@@ -242,6 +244,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		RetiredBinding:   h.retiredBindingFor(r, stack),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
+	detail.AutoRollbackSetting = stack.RemoteGit == nil && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)
@@ -364,6 +367,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.engineAlignmentFor(stack, fileContents),
+		NeededSecrets:      neededSecrets(r),
+		ManagedSecrets:     h.usesManagedSecrets(name),
 	})
 }
 
@@ -926,6 +931,31 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.renderAlert(w, "success", "Git settings saved")
+}
+
+// stackAutoRollback saves whether the stack's automatic deploys roll back. Only
+// the owner, signed in with a browser session, may.
+func (h *Handler) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
+	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+		http.Error(w, "Only the owner, signed in with a browser session, can change this", http.StatusForbidden)
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if r.ParseForm() != nil {
+		h.renderAlert(w, "error", "Invalid form data. Nothing was saved.")
+		return
+	}
+	if err := h.store.SetAutoRollback(name, r.PostFormValue("auto_rollback") == "on"); err != nil {
+		h.renderAlert(w, "error", "The setting could not be saved")
+		return
+	}
+	h.renderAlert(w, "success", "Automatic deploy setting saved")
 }
 
 // renderAlert writes a Brine notice fragment for HTMX swap targets.

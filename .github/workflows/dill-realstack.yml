@@ -1,0 +1,64 @@
+name: Dill real stacks (full set)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  docker:
+    name: Docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Run real stacks
+        env:
+          DILL_REALSTACK: full
+          DILL_REALSTACK_ENGINE_RESTART: sudo systemctl restart docker
+          DILL_TEST_ENGINE: docker
+          DOCKER_HOST: unix:///var/run/docker.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make realstack-test
+
+  podman:
+    name: Podman
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install Pkl and Podman
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          sudo apt-get update
+          sudo apt-get install -y podman
+          podman version
+      # A systemd unit, so that the engine restart case has a service to restart.
+      # KillMode as in the packaged podman.service: a restart must not kill the
+      # port forwarders.
+      - name: Start Podman API socket
+        run: |
+          systemd-run --user --unit dill-realstack-podman --property=KillMode=process podman system service --time=0 unix:///tmp/dill-podman.sock
+          for i in $(seq 1 30); do
+            [ -S /tmp/dill-podman.sock ] && exit 0
+            sleep 1
+          done
+          echo "Podman socket did not appear" >&2
+          exit 1
+      - name: Run real stacks
+        env:
+          DILL_REALSTACK: full
+          DILL_REALSTACK_ENGINE_RESTART: systemctl --user restart dill-realstack-podman
+          DILL_TEST_ENGINE: podman
+          PODMAN_SOCKET: unix:///tmp/dill-podman.sock
+          DILL_TEST_TIMEOUT: 2m
+        run: make realstack-test

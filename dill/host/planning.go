@@ -1,0 +1,830 @@
+package host
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"maps"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/plan"
+	"github.com/umayr/brine/dill/internal/secretfiles"
+)
+
+const redactedValue = "[redacted]"
+
+// Plan evaluates the recipe and compares it with the engine. It changes
+// nothing, takes no lock and records nothing. Failures are an [*Error].
+//
+// It computes what dill up --dry-run would, and never pulls. It refuses what
+// Apply would refuse before its first change: privileged services without
+// AllowPrivileged, secret files that cannot be mounted, an image that is missing
+// and may never be pulled, and a stack a broker manages. A manual job that has
+// not succeeded is not refused here.
+//
+// Changes lists the declared networks and volumes, the images Apply would pull,
+// the containers, and on a whole-stack Up without Prune the containers kept of
+// services the recipe no longer has. Two plans of the same state list the same
+// changes in the same order. An image that always pulls is compared as it is
+// here now, so a service with [VerbNone] is recreated if Apply pulls a newer
+// one.
+//
+// This version plans [Up], [Stop], [Down], [Remove], [Teardown], [Start],
+// [Restart], [Job] and [Recover].
+func (h *Host) Plan(ctx context.Context, request Request) (Plan, error) {
+	if err := checkShip(request); err != nil {
+		return Plan{}, err
+	}
+	if removes(request.Action) {
+		prepared, err := h.prepareRemoval(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
+	if request.Action == Recover {
+		prepared, err := h.prepareRecover(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
+	if request.Action == Job {
+		prepared, err := h.prepareJob(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
+	if starts(request.Action) {
+		prepared, err := h.prepareStart(ctx, request)
+		if err != nil {
+			return Plan{}, err
+		}
+		return prepared.plan, nil
+	}
+	prepared, err := h.prepareUp(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	return prepared.plan, nil
+}
+
+// preparedUp is a reviewed deployment: what to run and what it would do.
+type preparedUp struct {
+	plan     Plan
+	engineID string
+}
+
+// evaluated is a request whose recipe has been evaluated and checked.
+type evaluated struct {
+	request       Request
+	cfg           *config.DillConfig
+	stack         string
+	values        []string // what must not leave in text
+	declaresFiles bool
+	// root and bindRoot are the project's directory with links resolved and the
+	// recipe's BindRoot; ship is what ShipBinds would do, made under the locks
+	// for an Apply.
+	root, bindRoot string
+	ship           *shipPlan
+}
+
+func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return nil, err
+	}
+	return h.dryRun(ctx, ev)
+}
+
+// evaluate checks a request, evaluates its recipe and validates the result.
+// It reads no secret file and does not touch the engine.
+func (h *Host) evaluate(ctx context.Context, request Request) (*evaluated, error) {
+	if err := checkUp(request); err != nil {
+		return nil, err
+	}
+	return h.evaluateRecipe(ctx, request)
+}
+
+// evaluateRecipe evaluates and validates the recipe of a request that has been
+// checked for its action.
+func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated, error) {
+	recipe := *request.Recipe
+	evaluator, path, err := prepare(h.pkl, recipe)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := config.Load(config.WithConfinedEvaluation(ctx, evaluator), path)
+	if err != nil {
+		found, err := invalidity(ctx, err, recipe, evaluator)
+		if err != nil {
+			return nil, err
+		}
+		return nil, &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
+	}
+	// As with --engine, the engine here wins over the recipe's.
+	cfg.Engine = string(h.kind)
+	for _, name := range request.Services {
+		if cfg.Services[name] == nil {
+			return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the recipe has no service " + name}
+		}
+	}
+	stack := request.Stack
+	declaresFiles := config.HasSecretDeclarations(cfg)
+	// As with up, only a service or job that is granted a secret ties the
+	// files to the configuration's own name.
+	granted := false
+	for _, w := range cfg.StorageWorkloads() {
+		granted = granted || w.Workload != nil && len(w.Workload.Secrets) > 0
+	}
+	if granted && cfg.Name != "" && cfg.Name != stack {
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
+	}
+	values := knownValues(recipe.Variables, marshal(cfg))
+	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
+	}
+	if granted && cfg.Name == "" {
+		return nil, &Error{Reason: ReasonInvalidConfig, Detail: "config.name is missing: a recipe with secrets must name its stack"}
+	}
+	if err := config.ValidateSecrets(cfg); err != nil {
+		return nil, &Error{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}
+	}
+	ev := &evaluated{request: request, cfg: cfg, stack: stack, values: values, declaresFiles: declaresFiles,
+		root: evaluator.Root, bindRoot: recipe.BindRoot}
+	if err := h.pin(ev); err != nil {
+		return nil, err
+	}
+	if err := checkSkips(cfg, request); err != nil {
+		return nil, err
+	}
+	if err := checkRestore(cfg, request); err != nil {
+		return nil, err
+	}
+	return ev, nil
+}
+
+// secretFiles resolves the files the recipe mounts. Apply calls it only with
+// the stack's secrets lock held.
+func (h *Host) secretFiles(ctx context.Context, ev *evaluated) (config.SecretFiles, error) {
+	files, err := h.secrets.Resolve(ev.stack, ev.cfg)
+	if err != nil {
+		return files, h.unavailableFiles(ctx, ev.stack, ev.cfg)
+	}
+	return files, nil
+}
+
+// opener opens the engine of a deployment, checks it and remembers it.
+func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestrator.Engine, engineID *string) func(context.Context, *core.Config) (core.DeployEngine, error) {
+	return func(ctx context.Context, _ *core.Config) (core.DeployEngine, error) {
+		opened, err := h.connect(ctx)
+		if err != nil {
+			return nil, err
+		}
+		check := func() error {
+			var err error
+			if *engineID, err = h.identify(ctx, opened); err != nil {
+				return err
+			}
+			if files.Any() {
+				if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
+					return err
+				}
+			}
+			if ev.declaresFiles {
+				return orchestrator.RejectBrokerStack(ctx, opened, ev.stack)
+			}
+			return nil
+		}
+		if err := check(); err != nil {
+			opened.Close()
+			return nil, err
+		}
+		*engine = opened
+		return opened, nil
+	}
+}
+
+// dryRun plans an evaluated request and changes nothing.
+func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
+	request, cfg, stack, values := ev.request, ev.cfg, ev.stack, ev.values
+	files, err := h.secretFiles(ctx, ev)
+	if err != nil {
+		return nil, err
+	}
+	ctx = config.WithSecretFiles(ctx, files)
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return nil, err
+	}
+	if err := ev.checkRollback(); err != nil {
+		return nil, err
+	}
+
+	var (
+		engine   orchestrator.Engine
+		engineID string
+		computed *plan.Plan
+		found    observed
+		foundErr error
+	)
+	err = core.Deploy(ctx, cfg, core.DeployOptions{
+		Stack:           stack,
+		Services:        request.Services,
+		NoDeps:          request.NoDeps,
+		NoPrune:         !request.Prune,
+		ForceRecreate:   request.ForceRecreate,
+		Restart:         ev.ship.restarts(),
+		PullPolicy:      pullPolicy(request),
+		AllowPrivileged: request.AllowPrivileged,
+		Rollback:        request.Rollback,
+		DryRun:          true,
+		Restore:         restores(request),
+		// Deploy closes the engine it is given.
+		Open: h.opener(ev, files, &engine, &engineID),
+		Planned: func(p *core.Plan) {
+			computed = p
+			found, foundErr = observe(ctx, engine, ev, p)
+			if foundErr == nil {
+				foundErr = h.observeSnapshots(ctx, engine, engineID, ev, p, &found)
+			}
+		},
+	})
+	if err = cmp.Or(err, foundErr); err != nil {
+		if errors.Is(err, orchestrator.ErrPrivilegeDenied) && !request.AllowPrivileged {
+			return nil, &Error{Reason: ReasonPrivilegeRequired, Detail: detail(privileged(cfg, request), values)}
+		}
+		return nil, planError(ctx, err, values)
+	}
+	if computed == nil {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+
+	result, err := h.review(ev, files, engineID, computed, found)
+	if err != nil {
+		return nil, err
+	}
+	return &preparedUp{plan: result, engineID: engineID}, nil
+}
+
+// review is the plan of what was found, with its digest.
+func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, computed *plan.Plan, found observed) (Plan, error) {
+	request, cfg, stack := ev.request, ev.cfg, ev.stack
+	found.ship = ev.ship.changes()
+	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
+	result.Snapshots = snapshotSteps(cfg, request, computed, found)
+	result.DataUnknown = dataUnknown(found.left)
+	result.Removals = planRemovals(cfg, request, result.Snapshots, found, time.Now())
+	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, request, result.Snapshots, computed, found)...)
+	for _, hook := range computed.Hooks {
+		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
+	}
+	// Everything a reviewer's answer depends on. The keyed hash keeps the
+	// values in it from being guessed. It holds what Plan would do, not the
+	// state a container is in: a crash-looping one moves between states by
+	// itself. Kept containers are left out: Apply does not touch them.
+	review := marshal(struct {
+		Request Request
+		Stack   string
+		Engine  string
+		Config  json.RawMessage
+		Files   any
+		Jobs    map[string][]config.ResolvedSecret `json:",omitempty"`
+		Plan    *core.Plan
+		Live    []liveState
+		Changes []Change
+		Images  map[string]string `json:",omitempty"`
+		// Nil for a stack that saves nothing, whose digest is as it was.
+		Snapshots []SnapshotStep      `json:",omitempty"`
+		Removals  map[string][]string `json:",omitempty"`
+	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots, removalDigest(result.Removals)})
+	if review == nil {
+		return Plan{}, &Error{Reason: ReasonInternal}
+	}
+	result.Digest = h.state.Sign(review)
+	return result, nil
+}
+
+// checkRollback refuses a rollback of an update that replaces a file a previous
+// container reads: that container would come back with the new content.
+func (ev *evaluated) checkRollback() error {
+	if !ev.request.Rollback || ev.ship == nil {
+		return nil
+	}
+	for _, f := range ev.ship.files {
+		if f.verb == VerbUpdate {
+			return &Error{Reason: ReasonUnsupported, Detail: detail("this update cannot be rolled back: it replaces the bound file "+f.rel, ev.values)}
+		}
+	}
+	return nil
+}
+
+// checkShip refuses ShipBinds on an action other than Up.
+func checkShip(r Request) error {
+	if err := checkPins(r); err != nil {
+		return err
+	}
+	if r.Action != Up && r.Recipe != nil && r.Recipe.ShipBinds {
+		return &Error{Reason: ReasonInvalidRequest, Detail: "ShipBinds applies to up only"}
+	}
+	return nil
+}
+
+// checkUp refuses fields that up does not have.
+func checkUp(r Request) error {
+	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
+	switch {
+	case r.Action != Up:
+		return refuse("unknown action")
+	case r.Recipe == nil:
+		return refuse("up needs a recipe")
+	case r.Stack == "":
+		return refuse("Stack is required")
+	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Recover != "":
+		return refuse("a field does not apply to up")
+	case r.NoDeps && len(r.Services) == 0:
+		return refuse("NoDeps needs Services")
+	case r.Prune && len(r.Services) > 0:
+		return refuse("Prune needs the whole stack")
+	case r.Rollback && r.Prune:
+		return refuse("Rollback cannot bring back what Prune removes")
+	case r.Pull != PullAsConfigured && r.Pull != PullAlways && r.Pull != PullMissing && r.Pull != PullNever:
+		return refuse("unknown pull policy")
+	case r.Timeout < 0:
+		return refuse("negative timeout")
+	case r.Recipe.ShipBinds && r.Recipe.BindRoot == "":
+		return refuse("ShipBinds needs BindRoot")
+	}
+	return nil
+}
+
+// unavailableFiles reports the files a stack needs and cannot use.
+func (h *Host) unavailableFiles(ctx context.Context, stack string, cfg *config.DillConfig) error {
+	failure := &Error{Reason: ReasonSecretFileUnavailable}
+	var grants []SecretGrant
+	for _, need := range secretfiles.Requirements(cfg) {
+		grant := SecretGrant{Name: need.Name, UID: need.Grant.UID, GID: need.Grant.GID, Mode: uint32(need.Grant.Mode)}
+		if need.Conflict {
+			failure.Secrets = append(failure.Secrets, SecretState{SecretGrant: grant, Status: SecretConflictingGrants})
+			continue
+		}
+		grants = append(grants, grant)
+	}
+	states, err := h.SecretStatus(ctx, stack, grants)
+	if err != nil {
+		failure.Detail = "a stack with secrets is named with a lowercase letter followed by up to 62 lowercase letters, digits or '-'"
+		return failure
+	}
+	for _, state := range states {
+		if state.Status != SecretPresent {
+			failure.Secrets = append(failure.Secrets, state)
+		}
+	}
+	return failure
+}
+
+// liveState is what the engine had for one container when the plan was made.
+// Name and Live go into the digest, so nothing that changes when a container
+// restarts may be encoded here or in [orchestrator.LiveConfig].
+type liveState struct {
+	Name  string
+	State string `json:"-"` // decides a verb, which the digest does hold
+	Live  *orchestrator.LiveConfig
+}
+
+// observed is what the plan needs from the engine besides the comparison.
+type observed struct {
+	live  []liveState // one for each change of the comparison, in order
+	pulls []Change
+	kept  []Change
+	ship  []Change // files and folders ShipBinds puts into BindRoot
+	// images are what the recipe runs and created the local image of each
+	// service a container is created for.
+	images  []PlanImage
+	created map[string]string
+	// What a snapshot block needs: the image a service without a container was
+	// last run with, which of them run, and who else writes what they mount.
+	lastImages map[string]string
+	runs       map[string]bool
+	shared     map[string][]string
+	left       map[string]*leftover // what earlier saves and restores left behind
+	stops      map[string][]string  // running containers a restore stops
+	anonymous  map[string]bool      // services with anonymous volumes
+	records    map[string]SnapshotRecord
+	history    []SnapshotRecord // in the order they were made
+	notes      map[string]*restoreNote
+	removals   map[string]removalSeen
+	// removalLeft are the services with the marker of a host command's removal.
+	removalLeft map[string]bool
+	allowed     map[string]runnerAnswer
+	stack       string
+	// published and sight are what holds host ports.
+	published []orchestrator.PublishedPort
+	sight     visibility
+}
+
+func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *plan.Plan) (observed, error) {
+	cfg, stack, request, values := ev.cfg, ev.stack, ev.request, ev.values
+	var out observed
+	var err error
+	if err := checkPinned(ctx, engine, ev, p); err != nil {
+		return out, err
+	}
+	if out.live, err = containers(ctx, engine, cfg, stack, p); err != nil {
+		return out, err
+	}
+	if err := strandedBinds(cfg, stack, out.live, values, ev.reproduces); err != nil {
+		return out, err
+	}
+	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
+		return out, err
+	}
+	if len(request.Services) == 0 && !request.Prune {
+		if out.kept, err = kept(ctx, engine, cfg, stack); err != nil {
+			return out, err
+		}
+	}
+	if out.images, err = images(ctx, engine, cfg, request); err != nil {
+		return out, err
+	}
+	if out.created, err = createdImages(ctx, engine, cfg, p); err != nil {
+		return out, err
+	}
+	ports, ok := engine.(interface {
+		ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error)
+	})
+	if !ok {
+		return out, &Error{Reason: ReasonInternal}
+	}
+	if out.published, err = ports.ListPublishedPorts(ctx); err != nil {
+		return out, err
+	}
+	out.sight = look(ctx, engine)
+	return out, nil
+}
+
+// containers reads every container the plan speaks of.
+func containers(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]liveState, error) {
+	out := make([]liveState, 0, len(p.Changes))
+	for _, change := range p.Changes {
+		item := liveState{Name: containerName(cfg, stack, change)}
+		live, err := engine.InspectConfig(ctx, item.Name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			out = append(out, item)
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		status, err := engine.ServiceStatus(ctx, item.Name)
+		if err != nil {
+			return nil, err
+		}
+		if status != nil {
+			item.State = status.State
+		}
+		item.Live = live
+		out = append(out, item)
+	}
+	return out, nil
+}
+
+// pulls lists the images Apply would pull, as up does: every selected service
+// that always pulls, and the missing images of what is created or run.
+func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, request Request, p *plan.Plan) ([]Change, error) {
+	found := map[string]*Change{}
+	need := func(image, platform, policy string, creates bool, service, job string) error {
+		if policy != "always" {
+			if !creates {
+				return nil
+			}
+			exists, err := engine.ImageExists(orchestrator.WithPlatform(ctx, platform), image)
+			if err != nil {
+				return err
+			}
+			if exists {
+				return nil
+			}
+			if policy == "never" {
+				return &Error{Reason: ReasonImageUnavailable, Detail: "image " + image + " is not here and may not be pulled"}
+			}
+		}
+		change := found[image]
+		if change == nil {
+			change = &Change{Resource: Resource{Kind: Image, Name: image}, Verb: VerbPull}
+			found[image] = change
+		}
+		if service != "" {
+			change.Services = append(change.Services, service)
+		}
+		if job != "" {
+			change.Jobs = append(change.Jobs, job)
+		}
+		return nil
+	}
+	for _, change := range p.Changes {
+		if change.Kind == plan.KindRemove {
+			continue
+		}
+		service := cfg.Services[change.Service]
+		creates := change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate
+		policy := cmp.Or(pullPolicy(request), service.PullPolicy)
+		if err := need(service.ImageRef(), service.Platform, policy, creates, change.Service, ""); err != nil {
+			return nil, err
+		}
+	}
+	for _, hook := range p.Hooks {
+		if job := cfg.Jobs[hook.Job]; job != nil && job.PinnedImage == "" && !hook.Manual {
+			if err := need(job.Image, "", job.PullPolicy, true, "", hook.Job); err != nil {
+				return nil, err
+			}
+		}
+	}
+	out := make([]Change, 0, len(found))
+	for _, image := range slices.Sorted(maps.Keys(found)) {
+		change := *found[image]
+		slices.Sort(change.Services)
+		slices.Sort(change.Jobs)
+		change.Jobs = slices.Compact(change.Jobs)
+		out = append(out, change)
+	}
+	return out, nil
+}
+
+// kept lists the stack's containers of services the recipe does not have.
+func kept(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string) ([]Change, error) {
+	wanted := map[string]bool{}
+	for name, service := range cfg.Services {
+		wanted[service.EffectiveContainerName(stack, name)] = true
+	}
+	names, err := engine.ListStack(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	slices.Sort(names)
+	var out []Change
+	for _, name := range names {
+		if wanted[name] {
+			continue
+		}
+		live, err := engine.InspectConfig(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Change{Resource: Resource{Kind: Container, Name: name, Service: live.SystemLabels["dill.service"]}, Verb: VerbKeep})
+	}
+	return out, nil
+}
+
+// privileged says which of the services up would run need authorization.
+func privileged(cfg *config.DillConfig, request Request) string {
+	chosen := map[string]bool{}
+	var choose func(string)
+	choose = func(name string) {
+		if chosen[name] || cfg.Services[name] == nil {
+			return
+		}
+		chosen[name] = true
+		if !request.NoDeps {
+			for _, dependency := range cfg.Services[name].DependsOn {
+				choose(dependency)
+			}
+		}
+	}
+	for _, name := range request.Services {
+		choose(name)
+	}
+	var out []string
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		if (len(request.Services) == 0 || chosen[name]) && cfg.Services[name].RequiresPrivilege() {
+			out = append(out, name+" ("+cfg.Services[name].PrivilegeReason()+")")
+		}
+	}
+	return "services need AllowPrivileged: " + strings.Join(out, ", ")
+}
+
+// containerName is the engine name of a change. A removal is of a container the
+// recipe no longer has, and names it.
+func containerName(cfg *config.DillConfig, stack string, change plan.Change) string {
+	if change.Kind == plan.KindRemove {
+		return change.Service
+	}
+	return cfg.Services[change.Service].EffectiveContainerName(stack, change.Service)
+}
+
+func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed) []Change {
+	live := found.live
+	out := []Change{}
+	declared := func(kind ResourceKind, name, action string) {
+		verb := VerbNone
+		if strings.HasPrefix(action, "create") {
+			verb = VerbCreate
+		}
+		out = append(out, Change{Resource: Resource{Kind: kind, Name: name}, Verb: verb, External: action == "reuse external"})
+	}
+	for _, network := range p.Networks {
+		declared(Network, network.Name, network.Action)
+	}
+	for _, volume := range p.Volumes {
+		declared(Volume, volume.Name, volume.Action)
+	}
+	out = append(out, found.ship...)
+	out = append(out, found.pulls...)
+	for i, change := range p.Changes {
+		item := Change{Resource: Resource{Kind: Container, Name: live[i].Name, Service: change.Service}, Verb: VerbNone}
+		switch change.Kind {
+		case plan.KindCreate:
+			item.Verb = VerbCreate
+		case plan.KindRecreate:
+			item.Verb = VerbRecreate
+		case plan.KindRestart:
+			item.Verb = VerbRestart
+		case plan.KindRemove:
+			item.Verb, item.Resource.Service = VerbRemove, ""
+			if live[i].Live != nil {
+				item.Resource.Service = live[i].Live.SystemLabels["dill.service"]
+			}
+		case plan.KindNoop:
+			if stopped(live[i]) && !ranToCompletion(cfg, change.Service, live[i].State) {
+				item.Verb = VerbStart
+			}
+		}
+		for _, diff := range change.Diffs {
+			item.Fields = append(item.Fields, Field{Name: diff.Field, Before: diff.Before, After: diff.After,
+				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
+		}
+		out = append(out, item)
+		if item.Verb != VerbRecreate {
+			continue
+		}
+		// The new container mounts the anonymous volumes of the old one.
+		for _, v := range change.Kept {
+			out = append(out, Change{Resource: Resource{Kind: Volume, Name: v.Name, Service: change.Service}, Verb: VerbKeep,
+				Fields: []Field{{Name: "target", Before: v.Target, After: v.Target}}})
+		}
+	}
+	return append(out, found.kept...)
+}
+
+// stopped reports a container up would start. One the engine is about to
+// restart is not, see [orchestrator.RestartPending].
+func stopped(c liveState) bool {
+	policy := ""
+	if c.Live != nil {
+		policy = c.Live.RestartPolicy
+	}
+	return c.State != "" && c.State != "running" && !orchestrator.RestartPending(c.State, policy)
+}
+
+// ranToCompletion reports a one-shot service that up leaves as it is: another
+// waits for it to complete, and it has exited.
+func ranToCompletion(cfg *config.DillConfig, service, state string) bool {
+	if state != "exited" && state != "stopped" {
+		return false
+	}
+	for _, other := range cfg.Services {
+		if slices.Contains(other.DependsOn, service) && other.Conditions[service] == config.Completed {
+			return true
+		}
+	}
+	return false
+}
+
+// planError gives a failure met while planning its reason.
+func planError(ctx context.Context, err error, values []string) error {
+	var failure *Error
+	var lacking *orchestrator.CapabilityError
+	switch {
+	case ctx.Err() != nil:
+		return contextError(ctx)
+	case errors.As(err, &failure):
+		return failure
+	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
+		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrDataUnknown):
+		return &Error{Reason: ReasonDataUnknown, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrSnapshotRunning):
+		return &Error{Reason: ReasonSnapshotFailed, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrOwnershipConflict):
+		return &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), values)}
+	case errors.Is(err, core.ErrRollbackUnsupported):
+		return &Error{Reason: ReasonUnsupported, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrInterruptedUpdate):
+		return &Error{Reason: ReasonUpdateInterrupted, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrSecretFilesUnsupported):
+		return &Error{Reason: ReasonSecretFilesUnsupported}
+	// Compute and the broker check say only this of a stack a broker manages.
+	case errors.Is(err, config.ErrSecretUnavailable):
+		return &Error{Reason: ReasonBrokerManaged}
+	case errors.As(err, &lacking):
+		return &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values), Checks: capabilityChecks(lacking, values)}
+	}
+	return &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values)}
+}
+
+// capabilityChecks are what the engine lacks, as checks.
+func capabilityChecks(lacking *orchestrator.CapabilityError, values []string) []Check {
+	out := make([]Check, 0, len(lacking.Limits))
+	for _, limit := range lacking.Limits {
+		out = append(out, Check{ID: limit.ID, Status: CheckFail, Resource: Resource{Kind: Container, Service: limit.Service},
+			Detail: detail(limit.Message, values)})
+	}
+	return out
+}
+
+// marshal returns nil for what cannot be encoded.
+func marshal(v any) []byte {
+	data, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	return data
+}
+
+// strandedBinds refuses a plan that would leave data behind: a container whose
+// bind source moves from a path that holds something to one that is missing or
+// an empty directory. That is what happens when relative sources resolved
+// against a folder made for one request and now resolve against another, as
+// with a copy of the project per request.
+//
+// A new source Dill itself moves the bind to, inside BindRoot or shipped, is
+// not refused for being empty when ShipBinds is about to fill it, and not for
+// holding data when that data is a copy of the old path's. Either way the old path
+// must hold nothing the new source would not: reproduces says whether the new
+// source holds or is given anything, and the first entry of the old path that it
+// would not keep, which is data a container wrote there. An identical copy
+// passes. A source elsewhere is the operator's own choice, and is refused only
+// when it is missing or empty.
+func strandedBinds(cfg *config.DillConfig, stack string, live []liveState, values []string, reproduces func(want, had string) (shipped bool, left string)) error {
+	byName := map[string]*orchestrator.LiveConfig{}
+	for _, item := range live {
+		if item.Live != nil {
+			byName[item.Name] = item.Live
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		svc := cfg.Services[name]
+		current := byName[svc.EffectiveContainerName(stack, name)]
+		if current == nil {
+			continue
+		}
+		wanted, err := svc.NormalizedVolumes()
+		if err != nil {
+			return &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
+		}
+		for _, want := range wanted {
+			if want.Type != "bind" {
+				continue
+			}
+			for _, had := range current.Volumes {
+				if had.Type != "bind" || had.Target != want.Target || had.Source == want.Source {
+					continue
+				}
+				if !holdsData(had.Source) {
+					continue
+				}
+				shipped, left := reproduces(want.Source, had.Source)
+				switch {
+				case !shipped:
+					return &Error{Reason: ReasonDataLeftBehind, Detail: detail("the bind mount of service "+name+" at "+want.Target+
+						" would move from "+had.Source+" to "+want.Source+", which is missing or empty: move the data first, or move "+had.Source+" aside to leave it behind", values)}
+				case left != "":
+					return &Error{Reason: ReasonDataLeftBehind, Detail: detail("the bind mount of service "+name+" at "+want.Target+
+						" would move from "+had.Source+" to "+want.Source+", which does not keep "+left+" as it is there: move the data first, or move "+had.Source+" aside to leave it behind", values)}
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// holdsData is false for a path that is missing or an empty directory. A path
+// that cannot be read counts as holding data.
+func holdsData(path string) bool {
+	info, err := os.Lstat(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false
+	}
+	if err != nil || !info.IsDir() {
+		return true
+	}
+	dir, err := os.Open(path)
+	if err != nil {
+		return true
+	}
+	defer dir.Close()
+	_, err = dir.Readdirnames(1)
+	return !errors.Is(err, io.EOF)
+}

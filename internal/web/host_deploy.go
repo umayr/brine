@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"path"
@@ -169,6 +170,10 @@ type hostHook struct {
 	Manual     bool
 }
 
+// hostOtherVolume is a volume Dill did not make, and the Compose project that
+// labelled it, if one did.
+type hostOtherVolume struct{ Name, Project string }
+
 type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
@@ -185,8 +190,11 @@ type hostReviewData struct {
 	TakeOverResources bool
 	Volumes           []string
 	VolumesUnknown    bool
-	CSRF              string
-	Hint              string
+	// Volumes split by who made them: Dill, for an earlier stack, or not.
+	EarlierVolumes []string
+	OtherVolumes   []hostOtherVolume
+	CSRF           string
+	Hint           string
 	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
 	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
@@ -295,6 +303,8 @@ type hostRecordView struct {
 	// the acknowledgement as a command that no longer runs.
 	SaveNotes      []string
 	ConfirmStopped bool
+	// RemovalNotes say which expired snapshots were not, or perhaps not, deleted.
+	RemovalNotes []string
 	// Restored says what a restore that worked leaves behind.
 	Restored string
 }
@@ -306,8 +316,9 @@ type hostNoticeData struct {
 	RetryJob    string
 	Diagnostics []string
 	Detail      string
-	// GoBack keeps a review offered from a refusal on the same earlier version.
-	GoBack string
+	// GoBack keeps a review offered from a refusal on the same earlier version,
+	// and Remove on the same choice about expired snapshots.
+	GoBack, Remove string
 	// WithoutRollback is the deploy or update to offer a review of without
 	// rollback, after a refusal that rollback caused. Recover offers recovery.
 	WithoutRollback string
@@ -341,6 +352,13 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
+	for _, name := range d.Volumes {
+		if project, ok := rec.OtherVolumes[name]; ok {
+			d.OtherVolumes = append(d.OtherVolumes, hostOtherVolume{name, project})
+		} else {
+			d.EarlierVolumes = append(d.EarlierVolumes, name)
+		}
+	}
 	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.HasData = hasData(plan)
@@ -382,7 +400,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
 	d.Data = h.dataReview(ctx, rec, plan)
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing
 	return d, nil
 }
 
@@ -461,6 +479,8 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 				if row.Verb == "keep" && row.State == "kept" {
 					row.Verb, row.State = "expire", "expired"
 					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the recipe keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
+				} else if row.Verb == "remove" {
+					row.Detail = strings.TrimSuffix("Snapshot "+r.GetResource().GetName()+". "+row.Detail, " ")
 				}
 			}
 			v.Resources = append(v.Resources, row)
@@ -484,6 +504,12 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	case rec.Outcome == hostdeploy.OutcomeDeclined:
 		v.Label, v.Tone = "Declined", "warn"
 		v.Note = "The host refused the request before changing anything."
+		if rec.Reason == "check_failed" {
+			v.Note = "A check failed on the host, so nothing was changed. Images may have been pulled."
+		}
+		if hostdeploy.HeldByRemoval(rec) {
+			v.Note = HeldByRemovalNote
+		}
 	case rec.Outcome == hostdeploy.OutcomeCancelled:
 		v.Label, v.Tone = "Cancelled", "warn"
 	case rec.Outcome == hostdeploy.OutcomeFailed:
@@ -501,6 +527,12 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Note = rolledBackNote(rec)
 	case hostdeploy.RollbackUncertain:
 		v.Note = rollbackUncertainNote + " The stack stays blocked until someone inspects it and acknowledges."
+	}
+	if v.RemovalNotes = RemovalNotes(rec); len(v.RemovalNotes) > 0 && rec.Outcome == hostdeploy.OutcomeSucceeded {
+		v.Label, v.Tone = "Succeeded · expired snapshot not deleted", "warn"
+		if slices.ContainsFunc(hostdeploy.SnapshotResults(rec), func(x hostdeploy.SnapshotResult) bool { return x.State == "remove_unknown" }) {
+			v.Label = "Succeeded · snapshot removal unknown"
+		}
 	}
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
 	v.Restored = RestoredNote(rec)
@@ -539,6 +571,15 @@ func refusedSecretFiles(r *agentapi.Refusal) string {
 	return strings.Join(names, ", ")
 }
 
+// removeUnsupported reports whether a refusal is that of an agent from before
+// snapshot removal: its Dill refuses a snapshot block that has a remove command
+// as a recipe with an unknown property, in these words.
+func removeUnsupported(r *agentapi.Refusal) bool {
+	const words = `unknown property "remove"`
+	return hostdeploy.BaseReason(r.GetReason()) == "invalid_config" && (strings.Contains(r.GetDetail(), words) ||
+		slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }))
+}
+
 // stackMessage is hostMessage for an error about stack. Pkl's refusal of a
 // file outside the stack's folder is put in Brine's words, naming the folder
 // and the import instead of the path the host copied the folder to.
@@ -550,6 +591,10 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	}
 	if refused.Refusal.GetReason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)
+	}
+	if removeUnsupported(refused.Refusal) {
+		n.Title = "Update this host's agent"
+		n.Text = "The recipe has a remove command for expired snapshots, which the agent on this host is too old for. Update the agent, or take the command out of the recipe. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
@@ -581,7 +626,7 @@ var refusalSentences = map[string]string{
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
-	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page: retry the restore, restore the safety copy or use the data as it is.",
+	"data_unknown":             "A restore left the data of a service unknown, so it is not started. Choose a way on, here or at the top of the stack page.",
 	"snapshot_failed":          "A save did not succeed or an earlier one may still be running, so the service was not replaced. If there is nothing worth saving, as after its volume was deleted, the review can skip the save.",
 }
 
@@ -662,9 +707,15 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refusedHost):
 		n.Title, n.Tone = "Host refused", "err"
 		n.Text = refusedHost.Reason + " Nothing was sent."
+	case errors.Is(err, hosts.ErrChecking):
+		n.Title, n.Tone = "This host is not ready yet", "unknown"
+		n.Text = "It has connected and is still being checked. Nothing was sent; try again."
 	case errors.Is(err, hosts.ErrNotConnected):
 		n.Title, n.Tone = "Host unavailable", "unknown"
 		n.Text = "The host is not connected right now. Nothing is known about it from here."
+	case errors.Is(err, hostdeploy.ErrNotReady):
+		n.Title, n.Tone = "This host is not ready to deploy yet", "unknown"
+		n.Text = "Its agent has not yet said that it can. It may still be starting, or its engine did not answer in time. Nothing was sent; try again."
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		n.Title = "This host cannot deploy right now"
 		n.Text = "It has read-only access, its engine is unreachable, or its agent does not support this version of deploying."
@@ -684,7 +735,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
-		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy):
+		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
+		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -877,6 +929,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	if len(in.Restore)+len(in.AcceptData) > 0 {
 		in.Rollback, in.RollbackIfSupported = false, false
 	}
+	chooseRemoval(&in, r.PostFormValue("remove"))
 	rec, err := h.hostDeploy.Plan(r.Context(), in)
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
@@ -891,7 +944,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		if isDeploy && rollback != "off" {
 			offerWithoutRollback(&n, action, err)
 		}
-		n.GoBack = goBack
+		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
 		h.hostNotice(w, r, n)
 		return
 	}
@@ -1230,6 +1283,31 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
 }
 
+// AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
+// triggers and schedules, which have no person to choose rollback: the stack's
+// setting chooses. A host that cannot roll back, or a Dill that refuses to for
+// this recipe, gets nothing sent, never a deploy without it. before is run once
+// the plan is made, as in AutomateHostDeploy.
+func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Rollback = stack.AutoRollback
+	// It deletes expired snapshots too, which takes the recipe's own remove
+	// command; the setting says so.
+	in.RemoveSnapshotsIfSupported = true
+	out, err := h.hostDeploy.Automate(ctx, in, before)
+	if refused := (*hostdeploy.Refused)(nil); in.Rollback && !out.Sent && errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported {
+		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
+	}
+	return out, err
+}
+
 // AutomateHostRestore plans and applies the restore of one snapshot, for the
 // API's call, which carries the stack's name. Nothing else calls it: no trigger
 // or Git deploy restores.
@@ -1288,6 +1366,27 @@ func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, 
 	return h.hostDeploy.Automate(ctx, in, nil)
 }
 
+// backupIDVariable is what a backup job reads its run's ID from. Stack variables
+// are all prefixed BRINE_VAR_, so none can stand in for it.
+const backupIDVariable = "BRINE_BACKUP_ID"
+
+// backupActor is who a scheduled or asked-for backup's records say ran it.
+const backupActor = "stack backup"
+
+// AutomateHostBackup runs a stack's backup job, as AutomateHostJob does, with the
+// run's ID. It never retries a job whose last attempt has no known exit. before
+// runs once the plan is accepted and before anything is sent.
+func (h *Handler) AutomateHostBackup(ctx context.Context, name, job, backupID string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, backupActor, hostdeploy.ActionJob, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	vars := map[string]string{backupIDVariable: backupID}
+	maps.Copy(vars, in.Variables)
+	in.Job, in.Variables = job, vars
+	return h.hostDeploy.Automate(ctx, in, before)
+}
+
 // ownRecords are the deploy records of the stack Brine has now by this name,
 // not of a deleted one before it.
 func (h *Handler) ownRecords(name string) ([]*hostdeploy.Record, error) {
@@ -1341,14 +1440,15 @@ func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm stri
 	return h.automate(ctx, name, actor, hostdeploy.ActionDown, confirm, nil, true, nil)
 }
 
-// AutomateHostRollback is AutomateHostDeploy for a deploy that puts
-// the previous containers back if it fails. A host that cannot is refused.
-func (h *Handler) AutomateHostRollback(ctx context.Context, name, actor string) (hostdeploy.AutomateResult, error) {
+// AutomateHostUp is AutomateHostDeploy for a deploy that puts the previous
+// containers back if it fails, or deletes the expired snapshots its plan lists
+// once it succeeds, or both. A host that cannot is refused.
+func (h *Handler) AutomateHostUp(ctx context.Context, name, actor string, rollback, removeSnapshots bool) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	in.Rollback = true
+	in.Rollback, in.RemoveSnapshots = rollback, removeSnapshots
 	return h.hostDeploy.Automate(ctx, in, nil)
 }
 

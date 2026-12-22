@@ -12,6 +12,7 @@
   <div class="ui-seg" role="group" aria-labelledby="source-label">
     <button type="button" onclick="setSource('local')" id="tab-local" aria-pressed="true" data-source="local">Local</button>
     <button type="button" onclick="setSource('git')" id="tab-git" aria-pressed="false" data-source="git">Git</button>
+    <button type="button" onclick="setSource('recipe')" id="tab-recipe" aria-pressed="false" data-source="recipe">From a recipe</button>
   </div>
   <p class="ui-form-hint" id="source-hint">Local files are written to a new workspace. Git clones a repository and keeps its files with the repository.</p>
 </div>
@@ -55,7 +56,7 @@
           <div id="nf-panel-0" class="nf-panel" data-idx="0">
             <input type="hidden" name="filename" value="compose.pkl">
             <textarea aria-label="Contents of compose.pkl" name="filecontent" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-new-min-height);"
-              placeholder='amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+              placeholder='amends "{{dillSchema}}"
 
 config {
   name   = "my-app"
@@ -79,10 +80,10 @@ config {
         </div>
       </div>
 
-      <aside class="nf-snippets" aria-label="Snippets">
+      <aside class="nf-snippets" aria-label="Building blocks">
         <div class="nf-snippets-head">
-          <h2 class="ui-section-title">Snippets</h2>
-          <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New snippet" aria-label="New snippet">{{icon "plus"}}</a>
+          <h2 class="ui-section-title">Building blocks</h2>
+          <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New building block" aria-label="New building block">{{icon "plus"}}</a>
         </div>
         <div class="nf-snippets-list">
           {{if .Snippets}}
@@ -102,7 +103,7 @@ config {
           {{end}}
           {{else}}
           <div class="nf-snippet-empty">
-            <p class="set-note">No snippets yet.</p>
+            <p class="set-note">No building blocks yet.</p>
             <a href="/recipes/new">Create one</a>
           </div>
           {{end}}
@@ -110,6 +111,10 @@ config {
       </aside>
     </div>
   </form>
+</div>
+
+<div id="form-recipe" hidden>
+  {{template "ui/recipe-stacks" .Recipes}}
 </div>
 
 <!-- Git form -->
@@ -142,7 +147,7 @@ config {
         <input type="checkbox" id="git-read-only" name="git_read_only" class="ui-switch">
       </div>
       <div class="ui-field-row">
-        <div><label for="git-auto-deploy" class="ui-field-row-label">Auto-deploy</label><div class="ui-field-row-desc">{{if .LocalDeploys}}Pull on the interval and deploy each new commit once, unattended, like a webhook's deploy.{{else}}Save this preference for later. Local Git auto-deploy is paused; pull, review, and deploy manually.{{end}}</div></div>
+        <div><label for="git-auto-deploy" class="ui-field-row-label">Auto-deploy</label><div class="ui-field-row-desc">{{if .LocalDeploys}}Pull on the interval and deploy each new commit once, unattended, like a webhook's deploy. It also deletes expired snapshots, for good, where the recipe has a remove command.{{else}}Save this preference for later. Local Git auto-deploy is paused; pull, review, and deploy manually.{{end}}</div></div>
         <input type="checkbox" id="git-auto-deploy" name="git_auto_deploy" class="ui-switch" onchange="document.getElementById('poll-row').hidden = !this.checked">
       </div>
       <div id="poll-row" class="ui-field-row" hidden>
@@ -184,7 +189,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
 <script>
 function setSource(src) {
-  ['local', 'git'].forEach(s => {
+  ['local', 'git', 'recipe'].forEach(s => {
     document.getElementById('form-' + s).hidden = s !== src;
     document.getElementById('tab-' + s).setAttribute('aria-pressed', String(s === src));
   });
@@ -362,7 +367,7 @@ async function nfInsertSnippet(slug) {
   let body = snippetCache[slug];
   if (!body) {
     const res = await fetch('/api/recipes/' + slug);
-    if (!res.ok) { showToast('Failed to load snippet', 'error'); return; }
+    if (!res.ok) { showToast('Failed to load building block', 'error'); return; }
     const data = await res.json();
     body = data.body;
     snippetCache[slug] = body;

@@ -47,9 +47,15 @@ type Trigger struct {
 	Version           int64          `json:"version"`
 	CreatedAt         time.Time      `json:"created_at"`
 	UpdatedAt         time.Time      `json:"updated_at"`
+	// Job and MaxAgeHours are a backup's: the job it runs and how old the last
+	// backup may get.
+	Job         string `json:"job,omitempty"`
+	MaxAgeHours int    `json:"max_age_hours,omitempty"`
 }
 
 type IncomingRequest struct {
+	// BackupID is what a backup run's job reads as BRINE_BACKUP_ID.
+	BackupID       string    `json:"backup_id,omitempty"`
 	Binding        Trigger   `json:"binding"`
 	ID             string    `json:"id"`
 	TriggerID      string    `json:"trigger_id"`
@@ -116,7 +122,17 @@ func validID(v string) bool {
 }
 
 func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
-	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Action == "procedure" && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
+	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || ((t.Action == "procedure" || t.Action == ActionBackup) && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
+		return Trigger{}, "", ErrInvalid
+	}
+	if t.Action == ActionBackup {
+		if t.MaxAgeHours == 0 {
+			t.MaxAgeHours = DefaultBackupMaxAgeHours
+		}
+		if t.Job == "" || len(t.Job) > 256 || t.MaxAgeHours < 1 || t.MaxAgeHours > maxBackupAgeHours {
+			return Trigger{}, "", ErrInvalid
+		}
+	} else if t.Job != "" || t.MaxAgeHours != 0 {
 		return Trigger{}, "", ErrInvalid
 	}
 	if retiredTarget(t.TargetID) {
@@ -128,11 +144,15 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 	}
 	now := s.now()
-	if t.ExpiresAt.IsZero() {
-		t.ExpiresAt = now.Add(30 * 24 * time.Hour)
-	}
-	if !t.ExpiresAt.After(now) || t.ExpiresAt.After(now.Add(90*24*time.Hour)) {
-		return Trigger{}, "", ErrInvalid
+	if t.Action == ActionBackup {
+		t.ExpiresAt = time.Time{}
+	} else {
+		if t.ExpiresAt.IsZero() {
+			t.ExpiresAt = now.Add(30 * 24 * time.Hour)
+		}
+		if !t.ExpiresAt.After(now) || t.ExpiresAt.After(now.Add(90*24*time.Hour)) {
+			return Trigger{}, "", ErrInvalid
+		}
 	}
 	if t.RequestsPerMinute == 0 {
 		t.RequestsPerMinute = 5
@@ -199,6 +219,15 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 		t.Version++
 		t.CreatedAt = old.CreatedAt
+	}
+	if t.Action == ActionBackup { // one for each stack
+		var others int
+		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, ActionBackup, t.StackID).Scan(&others) != nil {
+			return Trigger{}, "", errStorage
+		}
+		if others > 0 {
+			return Trigger{}, "", ErrConflict
+		}
 	}
 	t.UpdatedAt = now
 	if _, e = tx.ExecContext(ctx, "INSERT INTO triggers(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", t.ID, marshal(t), sealed); e != nil {

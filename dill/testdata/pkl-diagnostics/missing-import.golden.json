@@ -1,0 +1,12 @@
+[
+  {
+    "file": "missing-import.pkl",
+    "line": 2,
+    "message": "Cannot find module `missing.pkl`."
+  },
+  {
+    "file": "missing-import.pkl",
+    "line": 7,
+    "message": "referenced from here: Cannot find module `missing.pkl`."
+  }
+]

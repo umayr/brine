@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/http"
 	"slices"
@@ -46,7 +47,31 @@ type restoreOffer struct {
 	List string
 }
 
+// hostRemoval is what a plan deletes of one service's expired snapshots.
+type hostRemoval struct {
+	Service string
+	// Snapshots are exactly those the request may delete. Waiting counts others
+	// that could be deleted now, and Why says why some or all are left alone.
+	Snapshots []removalRow
+	Waiting   int
+	Why       string
+}
+
+type removalRow struct {
+	ID, ImageID   string
+	Safety, Retry bool
+	Created       time.Time
+}
+
 type hostDataReview struct {
+	// Removals are the services with expired snapshots the recipe can delete.
+	// Removing is that this request deletes some, RemoveAsked that it may, and
+	// RemoveChoice carries that to the review's next plan: empty where the host
+	// cannot, else on or off.
+	Removals              []hostRemoval
+	Removing, RemoveAsked bool
+	RemoveChoice          string
+
 	Steps []hostStep
 	// Wait is the longest a save can take, and so a service can stay stopped.
 	Wait string
@@ -60,6 +85,9 @@ type hostDataReview struct {
 	// restores nor accepts, so the host will refuse it.
 	Unknown []unknownView
 	Offers  []restoreOffer
+	// OffersUnread says a go back could not read what is saved, so no offer
+	// does not mean that nothing is.
+	OffersUnread bool
 	// Unrecorded are restored snapshots this stack did not save, each
 	// confirmed on its own.
 	Unrecorded    []hostdeploy.Unrecorded
@@ -108,11 +136,39 @@ func dataChoices(r *http.Request, in *hostdeploy.PlanInput) error {
 	return nil
 }
 
+// chooseRemoval applies the page's choice about expired snapshots: "" is on
+// where the host and the action can, and anything but "on" is off.
+func chooseRemoval(in *hostdeploy.PlanInput, choice string) {
+	in.RemoveSnapshots, in.RemoveSnapshotsIfSupported = choice == "on", choice == ""
+}
+
+// removalReview fills what a review says of expired snapshots.
+func (d *hostDataReview) removalReview(rec *hostdeploy.Record, plan *agentapi.DeployPlan) {
+	if d.RemoveAsked = rec.RemovesSnapshots(); d.RemoveAsked {
+		d.RemoveChoice = "on"
+	} else if rec.RemovalSupported {
+		d.RemoveChoice = "off"
+	}
+	for _, r := range plan.GetRemovals() {
+		one := hostRemoval{Service: r.GetService(), Waiting: int(r.GetWaiting()), Why: r.GetWhy()}
+		for _, s := range r.GetSnapshots() {
+			row := removalRow{ID: s.GetId(), ImageID: s.GetImageId(), Safety: s.GetKind() == "safety", Retry: s.GetRetry()}
+			if s.GetCreated() != nil {
+				row.Created = s.GetCreated().AsTime()
+			}
+			one.Snapshots = append(one.Snapshots, row)
+		}
+		d.Removing = d.Removing || len(one.Snapshots) > 0
+		d.Removals = append(d.Removals, one)
+	}
+}
+
 // dataReview fills what a review says about saved data.
 func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
 		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName(), Unrecorded: rec.Unrecorded}
+	d.removalReview(rec, plan)
 	for _, service := range d.Accepting {
 		if slices.Contains(d.Skipped, service) {
 			d.Fresh = append(d.Fresh, service)
@@ -156,23 +212,27 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		d.MayBeWriting = slices.ContainsFunc(d.Accepting, func(service string) bool { return !stopped[service] })
 	}
 	if rec.GoBack != "" {
-		d.Offers = h.restoreOffers(ctx, rec)
+		offers, err := h.restoreOffers(ctx, rec)
+		if err != nil {
+			log.Printf("host deploy: stack %q: the saved data a go back could restore was not read: %v", rec.Stack, err)
+		}
+		d.Offers, d.OffersUnread = offers, err != nil
 	}
 	return d
 }
 
 // restoreOffers are the snapshots that match the images a go back returns to,
 // newest first, one for each service.
-func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []restoreOffer {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	list, _, restores, err := h.hostDeploy.Snapshots(ctx, rec.Stack, rec.Host)
 	if err != nil || !restores {
-		return nil
+		return nil, err
 	}
 	records, err := h.ownRecords(rec.Stack)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	req := rec.Images()
 	chosen := rec.Restores()
@@ -199,7 +259,7 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []r
 		offer.List = restoreList(next)
 		out = append(out, offer)
 	}
-	return out
+	return out, nil
 }
 
 // redeployView is which earlier deploy a restore or an accept runs again, and
@@ -404,6 +464,17 @@ type snapshotRow struct {
 	// Origin is empty for one this stack saved, and otherwise says whose it is
 	// as far as Brine can tell: a hostdeploy origin, or "unreadable".
 	Origin string
+	// Removal says what became of its removal, once one was started.
+	Removal string
+}
+
+// removalTexts say what a snapshot's state means once its removal was started.
+// None of them can be restored.
+var removalTexts = map[string]string{
+	"removing":       "Its data is being deleted, so it can no longer be restored.",
+	"removed":        "Its data was deleted by the remove command in the recipe. It cannot be restored.",
+	"remove_failed":  "Deleting its data failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
+	"remove_unknown": "Whether its data was deleted is unknown, and the remove command may still be running. It can no longer be restored. The next deploy that saves, restores or removes for this service first stops what is left of the command.",
 }
 
 type snapshotList struct {
@@ -455,7 +526,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
-			Safety: x.GetKind() == "safety", Origin: "unreadable"}
+			Safety: x.GetKind() == "safety", Origin: "unreadable", Removal: removalTexts[x.GetState()]}
 		if readable {
 			row.Origin = hostdeploy.SnapshotOrigin(records, all, host, x)
 		}
@@ -472,9 +543,9 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		switch x.GetState() {
 		case "saved":
-			row.Kept = "the keep rule in the recipe, which deletes no data"
+			row.Kept = "by the keep rule in the recipe"
 		case "expired":
-			row.Kept = "expired: past the keep rule in the recipe, still stored"
+			row.Kept = "still stored, past the keep rule in the recipe"
 		}
 		data.Rows = append(data.Rows, row)
 	}
@@ -559,6 +630,29 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 	return notes, mayRun
 }
 
+// RemovalNotes say which expired snapshots a request did not delete, or cannot
+// say it did. The request itself is not failed by them. An acknowledgement does
+// not settle an unknown one, so none is offered for it.
+func RemovalNotes(rec *hostdeploy.Record) []string {
+	var notes []string
+	for _, x := range hostdeploy.SnapshotResults(rec) {
+		if x.Operation != "remove" {
+			continue
+		}
+		switch x.State {
+		case "remove_failed":
+			notes = append(notes, "Deleting the expired snapshot "+x.ID+" of "+x.Service+" failed. It may be partly deleted, so it can no longer be restored. A later deploy that deletes expired snapshots tries again.")
+		case "remove_unknown":
+			notes = append(notes, "Whether the expired snapshot "+x.ID+" of "+x.Service+" was deleted is unknown, and its remove command may still be running. It can no longer be restored. The next deploy that saves, restores or removes for "+x.Service+" first stops what is left of the command, and goes no further if it cannot.")
+		}
+	}
+	return notes
+}
+
+// HeldByRemovalNote is what to do about a decline that hostdeploy.HeldByRemoval
+// names. The host's own words are shown with it and say which command is left.
+const HeldByRemovalNote = "Nothing was changed: the remove command of an earlier deploy may still be running, and data is not saved or restored beside it. See on the host that the command has ended (a dill-snapshot- container or a host command), then try again; the host asks again each time. If the host names a marker volume, remove it only once the command has ended. Updating the service without saving it is not held back."
+
 // RestoredNote says what a restore that worked leaves behind, whether or not
 // its service came up: whose the data is now, and which image the next deploy
 // runs on it. It is empty when nothing was restored.
@@ -584,7 +678,8 @@ func RestoredNote(rec *hostdeploy.Record) string {
 	return note + " The next plain deploy or update runs the current recipe's image on this data, saving it first where the service has a snapshot block. To stay on the older image, use “Go back” instead."
 }
 
-// snapshotFields are the Activity fields of a record's saves and restores.
+// snapshotFields are the Activity fields of a record's saves, restores and
+// removals.
 func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 	for _, x := range hostdeploy.SnapshotResults(rec) {
 		label, value := "Snapshot "+x.Service, x.State
@@ -594,6 +689,8 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 		case "expire":
 			label = "Old snapshot of " + x.Service
 			value = fmt.Sprintf("%.8s expired; its data is still stored", x.ID)
+		case "remove":
+			label, value = "Remove snapshot of "+x.Service, x.ID+" "+x.State
 		}
 		add(label, value)
 	}
@@ -622,7 +719,17 @@ func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, se
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	for _, v := range h.unknownData(stack, nil, nil, nil) {
+	known := h.unknownData(stack, nil, nil, nil)
+	// Of a stack made again, Brine knows nothing until the host says it.
+	if slices.ContainsFunc(services, func(s string) bool {
+		return !slices.ContainsFunc(known, func(u unknownView) bool { return u.Service == s })
+	}) {
+		if err := h.hostDeploy.AskUnknown(ctx, in); err != nil {
+			return hostdeploy.AutomateResult{}, err
+		}
+		known = h.unknownData(stack, nil, nil, nil)
+	}
+	for _, v := range known {
 		if v.MayBeWriting && !mayBeWriting && slices.Contains(services, v.Service) {
 			return hostdeploy.AutomateResult{}, ErrMayBeWriting
 		}

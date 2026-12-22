@@ -1,7 +1,7 @@
 package agenthost
 
 import (
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -54,7 +54,7 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		AllowBrokerRemoval: in.GetAllowBrokerRemoval(),
 		Rollback:           in.GetRollback(), Recover: choice,
 		// Dill refuses each on an action that does not take it.
-		SkipSnapshots: in.GetSkipSnapshots(), AcceptData: in.GetAcceptData(),
+		SkipSnapshots: in.GetSkipSnapshots(), AcceptData: in.GetAcceptData(), RemoveSnapshots: in.GetRemoveSnapshots(),
 	}
 	if len(in.GetRestore()) > 0 {
 		request.Restore = in.GetRestore()
@@ -142,6 +142,17 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 		out.Snapshots = append(out.Snapshots, m)
 	}
 	out.DataUnknown = unknownMessages(p.DataUnknown)
+	for _, r := range p.Removals {
+		m := &agentapi.PlannedRemoval{Service: r.Service, Waiting: uint32(r.Waiting), Why: r.Why}
+		for _, s := range r.Snapshots {
+			one := &agentapi.RemovableSnapshot{Id: s.ID, Kind: string(s.Kind), ImageId: s.ImageID, Retry: s.Retry}
+			if !s.Created.IsZero() {
+				one.Created = timestamppb.New(s.Created)
+			}
+			m.Snapshots = append(m.Snapshots, one)
+		}
+		out.Removals = append(out.Removals, m)
+	}
 	return out
 }
 

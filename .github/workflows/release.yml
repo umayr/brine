@@ -8,17 +8,72 @@ permissions:
   contents: write
   packages: write
 
+# One release at a time: they write to the same schema registry.
 concurrency:
-  group: brine-release-${{ github.ref }}
+  group: brine-release
   cancel-in-progress: false
 
+env:
+  VERSION: ${{ github.ref_name }}
+
+# Brine and Dill share the tag. Everything is built and checked before anything
+# is published. After a failure, rerun the failed jobs: what is already
+# published is compared, never replaced.
 jobs:
+  dill:
+    name: Build Dill's programs and schema
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate release ref
+        run: |
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          # Dill's schema was published up to 0.31.0 from its old repository.
+          test "$(printf 'v0.32.0\n%s\n' "$VERSION" | sort -V | head -n 1)" = v0.32.0
+      - name: Require the registry's deploy key
+        env:
+          PRESENT: ${{ secrets.PKL_REGISTRY_DEPLOY_KEY != '' }}
+        run: test "$PRESENT" = true
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Install verified pinned Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Test and package the schema and build the programs
+        run: |
+          make validate
+          python3 dill/scripts/package-schema.py --version "${VERSION#v}" --output release/schema
+          make dist
+          mv bin/dist release/programs
+      - name: Check the programs' version and toolchain
+        run: |
+          test "$(release/programs/dill-linux-amd64 version)" = "$VERSION"
+          want=$(awk '$1 == "toolchain" {print $2}' go.mod)
+          test -n "$want"
+          for program in release/programs/*; do
+            got=$(go version "$program" | awk '{print $2}')
+            echo "$program: $got (want $want)"
+            test "$got" = "$want"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dill-release
+          path: release
+          if-no-files-found: error
+
   image:
     name: Publish tagged image
+    needs: dill
     runs-on: ubuntu-24.04
     env:
       IMAGE: ghcr.io/umayr/brine
-      VERSION: ${{ github.ref_name }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -69,9 +124,8 @@ jobs:
           # Resolve each platform from the exact candidate index. Pulling the
           # index itself twice can collide in Docker's local image store.
           index=$(docker buildx imagetools inspect --raw "$IMAGE@$DIGEST")
-          dill_version=$(awk -F= '$1 == "ARG DILL_VERSION" {print $2}' Dockerfile)
           pkl_version=$(awk -F= '$1 == "ARG PKL_VERSION" {print $2}' Dockerfile)
-          test -n "$dill_version" && test -n "$pkl_version"
+          test -n "$pkl_version"
           for arch in amd64 arm64; do
             platform="linux/$arch"
             echo "Resolving $platform from $DIGEST"
@@ -89,8 +143,10 @@ jobs:
             test "$revision" = "$(git rev-parse HEAD)"
             echo "Checking $platform Brine $VERSION"
             test "$(docker run --rm --platform "$platform" "$image" --version)" = "$VERSION"
-            echo "Checking $platform Dill v$dill_version"
-            test "$(docker run --rm --platform "$platform" --entrypoint dill "$image" version)" = "v$dill_version"
+            echo "Checking $platform Dill $VERSION"
+            test "$(docker run --rm --platform "$platform" --entrypoint dill "$image" version)" = "$VERSION"
+            echo "Checking $platform writes the schema that this release publishes"
+            test "$(docker run --rm --platform "$platform" "$image" --print-schema)" = "package://pkg.ushd.ca/dill@${VERSION#v}#/dill.pkl"
             echo "Checking $platform Pkl $pkl_version"
             output=$(docker run --rm --platform "$platform" --entrypoint pkl "$image" --version)
             [[ "$output" == "Pkl $pkl_version "* ]]
@@ -117,3 +173,52 @@ jobs:
           else
             gh release create "$VERSION" --verify-tag --generate-notes --notes "$notes"
           fi
+
+  publish-dill:
+    name: Publish Dill's programs and schema
+    needs: [dill, image]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: dill-release
+          path: release
+      - name: Install verified pinned Pkl
+        run: |
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Clone the registry with its deploy key
+        env:
+          DEPLOY_KEY: ${{ secrets.PKL_REGISTRY_DEPLOY_KEY }}
+        run: |
+          umask 077
+          ssh_dir=$(mktemp -d "$RUNNER_TEMP/registry-ssh.XXXXXXXX")
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          # GitHub's published host key: https://api.github.com/meta
+          echo 'github.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl' > "$ssh_dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -F none -i $ssh_dir/key -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$ssh_dir/known_hosts -o GlobalKnownHostsFile=/dev/null"
+          echo "GIT_SSH_COMMAND=$GIT_SSH_COMMAND" >> "$GITHUB_ENV"
+          git clone git@github.com:umayr/pkl-registry.git .registry
+          git -C .registry config user.name 'github-actions[bot]'
+          git -C .registry config user.email 'github-actions[bot]@users.noreply.github.com'
+      - name: Publish immutable artifacts and SHA256SUMS before registry discovery
+        # The publisher builds SHA256SUMS from the same --binary paths it uploads.
+        run: |
+          python3 dill/scripts/publish-schema.py --tag "$VERSION" --artifacts release/schema --registry .registry \
+            --binary release/programs/dill-darwin-arm64 --binary release/programs/dill-darwin-amd64 \
+            --binary release/programs/dill-linux-arm64 --binary release/programs/dill-linux-amd64
+      - name: Verify real HTTPS publication from empty cache
+        run: |
+          for attempt in $(seq 1 12); do
+            if python3 dill/scripts/smoke-schema.py "${VERSION#v}"; then exit 0; fi
+            sleep 10
+          done
+          echo 'Published package did not pass clean-cache smoke' >&2
+          exit 1

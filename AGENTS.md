@@ -1,13 +1,18 @@
-# Brine
+# Brine and Dill
 
-- Brine owns the operator UI/API, workspaces, Git integration, target enrollment and display of deployment results. Dill owns the Pkl schema, planning and execution. Do not reimplement Dill operations or infer success when the target reports an unknown outcome.
-- Document the Dill version actually bundled in `Dockerfile`. Do not claim support for newer features without testing the pair.
+One repository, one Go module, one version. Dill is in `dill/`; the rest is Brine.
+
+- Brine owns the operator UI/API, workspaces, Git integration, target enrollment and display of deployment results. Dill owns the Pkl schema, CLI, planning, execution, engine adapters and target-side evidence. Do not reimplement Dill operations in Brine or infer success when the target reports an unknown outcome.
+- Brine imports only `dill/host`; Dill imports nothing of Brine and must work without it. A change to that contract and its use in Brine belong in one PR. A paired host can run an older version, so Brine must still handle one that lacks a new feature.
 - Keep authentication, CSRF, ownership checks and protected-state classification on every affected path. Missing or unreadable state must not enable a legacy mutation. Retired local Alpha and strict-secret execution are not fallbacks.
 - Keep the released shell, type, tokens, buttons, panels and Dill diff. Stack actions stay visible on narrow screens. Use the history-arrow icon and the word **Restore**, without an ellipsis. Compose is the default tab; Containers, Variables and History are secondary. Plan opens and focuses its result tab. Preserve raw reported values and distinguish unavailable, unknown and stale from empty or successful.
 - Identify **Source** (Workspace / Git) independently of the actual execution **Target**; a Git checkout can run locally. Keep repository details with the files. Do not surface internal compatibility profile names. Use relative stack timestamps with exact times on hover, focus and tap. Align labels, controls and loading rows in both themes and on mobile.
 - Appearance and Live Updates are siblings in Settings. Refresh preferences belong to the browser, not a stack: default on at 5s, interval visible only when on, manual refresh always available. Poll only the visible inventory; suspend while hidden or reviewing a dialog.
 - Restore is an authenticated, reviewed, stack-scoped **source** operation. Never infer restorable files from a receipt. Preserve the previous source, append a new revision, and never deploy, push to Git or restore volumes, databases, variables or secret stores.
+- Dill validates before it mutates, checks ownership, preserves data on uncertainty and distinguishes failed, partial and unknown outcomes. Never bypass its secret-history checks.
+- Keep Docker and Podman behavior aligned. Schema changes need Pkl validation, Go decoding and normalization, plan/drift handling, both adapters where relevant, and tests.
+- Never change published schema versions or release assets, here or in `umayr/dill`. Container labels, marker volumes, kept image names and on-disk formats are a contract with running stacks.
 - Remove obsolete implementations and instructions; Git history is the archive. Preserve denial tests and live recovery contracts.
-- Work in an isolated Git worktree. Run `make build test vet`; for UI changes, exercise the affected browser flow. Use synthetic data and disposable targets, never live homelab stacks.
+- Work in an isolated Git worktree. Run `make build test vet`, and for Dill changes `make validate` with the pinned Pkl and `make integration-test` on disposable engines; for UI changes, exercise the affected browser flow. Plain Go commands need the build tags in the `Makefile`. Use synthetic data and disposable targets, never live homelab stacks.
 - Before dispatch or resuming a worktree, verify the intended base and current project instructions. Give each worker the exact files and acceptance check; use global roles, not project model overrides.
-- The lead integrates and verifies the operator flow on the pinned Brine/Dill pair. Record passed with evidence, blocked with an owner and next action, or not run. PR counts and iteration limits are not acceptance.
+- The lead integrates and verifies the operator flow, and the CLI or runtime behavior for Dill changes, on the specified target. Record passed with evidence, blocked with an owner and next action, or not run. PR counts and iteration limits are not acceptance.

@@ -49,7 +49,7 @@ func (d *webhookDispatcher) localViaAgent() bool {
 
 // agentActions are what a trigger for this machine runs through its own agent
 // when it deploys that way. Git sync stays where it was.
-var agentActions = []string{"plan", "deploy", "start", "stop", "restart"}
+var agentActions = []string{"plan", "deploy", "start", "stop", "restart", webhooks.ActionBackup}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -136,7 +136,8 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string, manual map[string]bool) error {
-	if !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
+	// A backup is offered on the stack's page, not among a trigger's actions.
+	if action != webhooks.ActionBackup && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
 	if st.RemoteGit != nil || manual[st.Name] {
@@ -307,12 +308,23 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	// The operation is already open, so the deploy it sends does not open another.
 	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
-	out, err := d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
+	actor := "webhook: " + t.Name
+	before := func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
 		}
 		return nil
-	})
+	}
+	var out hostdeploy.AutomateResult
+	switch t.Action {
+	case webhooks.ActionBackup:
+		// A backup is a job run: it has no update to roll back.
+		out, err = d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
+	case "deploy":
+		out, err = d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+	default:
+		out, err = d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
+	}
 	if errors.Is(err, errHostHistory) {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
@@ -325,6 +337,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		return result
 	}
 	if !out.Sent && err != nil {
+		if t.Action == webhooks.ActionBackup {
+			return refuse(d.backupRefusal(err, t.Job))
+		}
 		return refuse(d.hostRefusal(err))
 	}
 	kind, outcome, effects, reason := hostOutcome(out)
@@ -342,17 +357,45 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	return result
 }
 
+// backupRefusal is hostRefusal with the two refusals of a job that say what to
+// do next, as the job route words them.
+func (d *webhookDispatcher) backupRefusal(err error, job string) string {
+	var refused *hostdeploy.Refused
+	switch {
+	case hostdeploy.NeedsRetry(err, job):
+		return "job_retry_required"
+	case errors.As(err, &refused) && refused.Refusal.GetDetail() == "unknown job":
+		return "unknown_job"
+	}
+	return d.hostRefusal(err)
+}
+
+// BackupTargetID is the target a stack's backup schedule is bound to: where the
+// stack deploys now.
+func (d *webhookDispatcher) BackupTargetID(st *store.Stack) string {
+	if st.Host != "" {
+		return hostTargetID(st.Host)
+	}
+	return d.localTargetID()
+}
+
 // eventSnapshots is what an operation's event says of its saves and restores.
 // An unanswered request says nothing of them.
 func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
 	if rec == nil {
 		return nil
 	}
-	var out []webhooks.EventSnapshot
+	var out, expired []webhooks.EventSnapshot
 	for _, x := range hostdeploy.SnapshotResults(rec) {
-		out = append(out, webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State})
+		e := webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State, ID: x.ID}
+		if x.Operation == "expire" {
+			expired = append(expired, e)
+		} else {
+			out = append(out, e)
+		}
 	}
-	return out
+	// An event holds only so many: those only marked expired go last.
+	return append(out, expired...)
 }
 
 var errHostHistory = errors.New("operation history unavailable")
@@ -395,6 +438,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
 		// The dill program's gate and its quarantine refused these as admission.
 		return "admission_denied"
+	case errors.Is(err, hostdeploy.ErrRollbackRefused):
+		return "rollback_unsupported"
 	case errors.As(err, &refused):
 		return "plan_refused"
 	case errors.As(err, &secret):

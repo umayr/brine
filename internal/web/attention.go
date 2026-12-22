@@ -2,8 +2,10 @@ package web
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -146,7 +148,11 @@ type attentionInput struct {
 	Deploys            []stackDeploy
 	DeploysUnavailable bool
 	Noted              []stackNoted
-	PendingAfter       time.Duration // an unfinished attempt older than this is an unknown outcome
+	// StackBackups are the stacks' scheduled backup jobs, which are not
+	// Brine's backup of itself (Backups below).
+	StackBackups            []stackBackup
+	StackBackupsUnavailable bool
+	PendingAfter            time.Duration // an unfinished attempt older than this is an unknown outcome
 
 	Hooks            []hookOutcome
 	HooksUnavailable bool
@@ -209,7 +215,18 @@ func buildAttention(in attentionInput) []attentionItem {
 			latestDeploy[key] = d
 		}
 	}
-	for _, d := range latestDeploy {
+	// A backup's own item stands for the record of the job it ran.
+	backupItems := stackBackupAttention(in)
+	covered := map[string]bool{}
+	for _, b := range in.StackBackups {
+		if _, _, _, _, ok := stackBackupConcern(b, in.Now); ok {
+			covered[b.Stack+"\x00"+b.Schedule.Job] = true
+		}
+	}
+	for key, d := range latestDeploy {
+		if covered[key] && d.Record.Actor == backupActor {
+			continue
+		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
 			add(item)
 		}
@@ -266,8 +283,10 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	items = append(items, unknownDataAttention(in.Deploys, in.Noted)...)
+	items = append(items, stuckRemovalAttention(in.Deploys)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
 	items = append(items, backupAttention(in)...)
+	items = append(items, backupItems...)
 	items = append(items, hostAttention(in)...)
 
 	// Most severe first, then newest. Items without a reported time follow the dated
@@ -475,8 +494,34 @@ func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attention
 				cause += " The restore command may still be writing."
 			}
 			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
-				Reason: cause + " Open the stack to retry, restore the safety copy or use the data as it is.",
+				Reason: cause + " Open the stack to choose a way on.",
 				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: at, AtLabel: "restore"})
+		}
+	}
+	return items
+}
+
+// stuckRemovalAttention is an item for each expired snapshot whose removal
+// failed or has no known end. The deploy it ran with is not failed by it, so
+// nothing else would say so.
+func stuckRemovalAttention(deploys []stackDeploy) []attentionItem {
+	records := map[string][]*hostdeploy.Record{}
+	hostNames := map[string]string{}
+	for _, d := range deploys {
+		records[d.Stack] = append(records[d.Stack], d.Record)
+		hostNames[d.Stack] = d.HostName
+	}
+	var items []attentionItem
+	for _, stack := range slices.Sorted(maps.Keys(records)) {
+		for _, x := range hostdeploy.StuckRemovals(records[stack], records[stack][0].Host) {
+			item := attentionItem{Sev: attentionWarn, Title: stack, Kind: "Expired snapshot of " + x.Service + " not deleted",
+				Reason: "Deleting snapshot " + x.ID + " failed, and it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
+				Meta:   hostNames[stack], Href: stackHref(stack) + "?tab=history", Action: "Open", At: x.At, AtLabel: "deploy"}
+			if x.State == "remove_unknown" {
+				item.Sev, item.Kind = attentionUnknown, "Snapshot removal of "+x.Service+" unknown"
+				item.Reason = "Whether snapshot " + x.ID + " was deleted is unknown, and its remove command may still be running. The next deploy that saves, restores or removes for " + x.Service + " first stops what is left of it."
+			}
+			items = append(items, item)
 		}
 	}
 	return items
@@ -643,6 +688,9 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
+			if h.webhooks != nil && auth.IsOwner(r) && !in.StacksUnavailable {
+				in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks)
+			}
 		}
 	}
 	if h.backup != nil {
@@ -747,6 +795,21 @@ func backupAttention(in attentionInput) []attentionItem {
 		items = append(items, attentionItem{Sev: attentionWarn, Title: "Backups", Kind: "Backup overdue",
 			Reason: "The newest successful snapshot is older than twice the schedule interval.", Meta: scheduleLabel(in.BackupInterval),
 			Href: href, Action: "Open", At: newestOK.At, AtLabel: "last success"})
+	}
+	return items
+}
+
+// stackBackupAttention is an item for each scheduled backup job whose last run
+// did not succeed, is unknown, or is too old.
+func stackBackupAttention(in attentionInput) []attentionItem {
+	var items []attentionItem
+	if in.StackBackupsUnavailable {
+		items = append(items, attentionItem{Sev: attentionUnknown, Title: "Stack backups", Kind: "Unavailable", Reason: "Backup schedules and their runs could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
+	}
+	for _, b := range in.StackBackups {
+		if sev, kind, why, at, ok := stackBackupConcern(b, in.Now); ok {
+			items = append(items, attentionItem{Sev: sev, Title: b.Stack, Kind: kind, Reason: why, Meta: "Job " + b.Schedule.Job, Href: stackHref(b.Stack) + "?tab=backups", Action: "Open", At: at})
+		}
 	}
 	return items
 }

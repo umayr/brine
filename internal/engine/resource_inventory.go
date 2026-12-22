@@ -46,6 +46,8 @@ type VolumeResource struct {
 	UnusedCandidate *bool `json:"unused_candidate"`
 	// Stack is the stack Dill made the volume for, by its labels.
 	Stack string `json:"-"`
+	// ComposeProject is the Compose project that labelled the volume.
+	ComposeProject string `json:"-"`
 }
 
 func (r NetworkResource) UsageSignal() string { return usageSignal(r.UnusedCandidate) }
@@ -177,7 +179,7 @@ func (e *DockerEngine) ReadResourceInventory(ctx context.Context) ResourceInvent
 				out.Volumes, out.StacksReported = nil, false
 				break
 			}
-			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name])}
+			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name]), ComposeProject: v.Labels["com.docker.compose.project"]}
 			if v.Labels["dill.managed"] == "true" {
 				r.Stack = v.Labels["dill.stack"]
 			}

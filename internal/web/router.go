@@ -17,6 +17,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	h.mountWebhooks(r)
 	h.mountHosts(r, timeouts)
 	h.mountHostDeploys(r)
+	h.mountStackBackups(r)
 	// Static assets use the same source tree as templates in dev mode.
 	var source fs.FS = staticFS
 	if h.dev {
@@ -111,6 +112,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/recipes", h.recipeList)
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
+		r.Get("/recipe-stacks/{id}", h.recipeStackForm)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {
@@ -144,6 +146,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Git partials (pull is mounted in the lifecycle group)
 			r.Put("/stacks/{name}/git", h.stackGitUpdateSource)
+			r.Post("/stacks/{name}/auto-rollback", h.stackAutoRollback)
 
 			// Container partials
 			r.Get("/containers", h.containerRows)
@@ -158,6 +161,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Put("/recipes/{slug}", h.recipeUpdate)
 			r.Delete("/recipes/{slug}", h.recipeDelete)
 			r.Get("/recipes", h.recipeRows)
+			r.Post("/recipe-stacks/{id}", h.recipeStackCreate)
 		})
 	})
 }

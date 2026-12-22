@@ -47,6 +47,7 @@ type CredentialChange struct {
 	Scopes          []string          `json:"scopes,omitempty"`
 	KeyID           string            `json:"key_id,omitempty"`
 	TTLDays         int               `json:"ttl_days,omitempty"`
+	NoExpiry        bool              `json:"no_expiry,omitempty"`
 	Action          CredentialAction  `json:"action"`
 	CurrentPassword string            `json:"current_password"`
 	Username        *string           `json:"username,omitempty"`
@@ -91,7 +92,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 	if change.CurrentPassword == "" {
 		return result, ErrCredentialInput
 	}
-	if change.Action != CreateScopedKey && (change.Subject != nil || change.Scopes != nil || change.TTLDays != 0) || change.Action != RevokeScopedKey && change.KeyID != "" {
+	if change.Action != CreateScopedKey && (change.Subject != nil || change.Scopes != nil || change.TTLDays != 0 || change.NoExpiry) || change.Action != RevokeScopedKey && change.KeyID != "" {
 		return result, ErrCredentialInput
 	}
 	memberAction := change.Action == "invite_member" || change.Action == "list_members" || change.Action == "remove_member"
@@ -110,7 +111,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		if m.fields != (ManagedFields{true, true, true}) {
 			return result, ErrCredentialManaged
 		}
-		if change.Username != nil || change.NewPassword != "" || (change.Action == CreateScopedKey && (!validKeyGrant(change.Subject, change.Scopes) || change.TTLDays < 1 || change.TTLDays > 90)) || (change.Action == RevokeScopedKey && change.KeyID == "") {
+		if change.Username != nil || change.NewPassword != "" || (change.Action == CreateScopedKey && (!validKeyGrant(change.Subject, change.Scopes) || !validKeyLifetime(change))) || (change.Action == RevokeScopedKey && change.KeyID == "") {
 			return result, ErrCredentialInput
 		}
 	case UpdateSignIn:

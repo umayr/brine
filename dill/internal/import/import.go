@@ -1,0 +1,753 @@
+// Package importer translates a deliberately narrow Compose subset to Pkl.
+// It does not evaluate configuration, inspect an engine or create files.
+package importer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"path"
+	"regexp"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/umayr/brine/dill/internal/config"
+	"gopkg.in/yaml.v3"
+)
+
+const MaxInputBytes = 1 << 20
+
+var serviceName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]*$`)
+var envName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)
+
+type service struct {
+	containerName string
+	networkOwner  string
+	modeNode      *yaml.Node // the network_mode value, for diagnostics
+	networkMode   string     // "host" or "none"
+	networks      []attachment
+	deps          []dependencyEdge
+	health        *importedHealthcheck
+	image         string
+	env           map[string]string
+	ports         []string
+	mounts        []mount
+	fields        serviceFields
+}
+type mount struct {
+	source, target string
+	readOnly       bool
+	propagation    string               // bind mounts only; empty is the engine default
+	tmpfs          *config.TmpfsOptions // set for tmpfs mounts, which have no source
+}
+
+// Convert reads a single Compose YAML document and generates a Pkl module.
+// Unsupported or ambiguous features fail rather than being silently omitted.
+// schema is the explicitly selected Pkl amends URI/path. No imports are fetched.
+func Convert(r io.Reader, schema string) ([]byte, error) {
+	return ConvertWithOptions(r, schema, Options{})
+}
+
+// Options tune the translation.
+type Options struct {
+	// Project is the Compose project name the stack was deployed under. It
+	// defaults to the document's top-level name.
+	Project string
+	// PinVolumes emits every Compose-managed named volume as an external
+	// reference to the existing engine volume, so Dill retains it and never
+	// replaces it with an empty one.
+	PinVolumes bool
+}
+
+// ComposeProjectName matches the names Compose accepts for a project.
+var ComposeProjectName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
+
+// ErrProjectRequired reports --pin-volumes without a project name.
+var ErrProjectRequired = errors.New("pinning volumes requires the Compose project name: pass --compose-project or set a top-level name")
+
+// ConvertWithOptions is Convert with explicit options. Nothing here touches an
+// engine: pinned names are computed with Compose's naming rule, not inspected.
+func ConvertWithOptions(r io.Reader, schema string, opts Options) ([]byte, error) {
+	if opts.Project != "" && !ComposeProjectName.MatchString(opts.Project) {
+		return nil, fmt.Errorf("invalid Compose project name")
+	}
+	if schema == "" || !utf8.ValidString(schema) || strings.ContainsAny(schema, "\r\n\x00") {
+		return nil, fmt.Errorf("invalid schema path")
+	}
+	data, err := io.ReadAll(io.LimitReader(r, MaxInputBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read compose: input read failed")
+	}
+	if len(data) > MaxInputBytes {
+		return nil, fmt.Errorf("compose input exceeds size limit")
+	}
+	if !utf8.Valid(data) {
+		return nil, fmt.Errorf("compose input is not UTF-8")
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("invalid compose YAML")
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		return nil, fmt.Errorf("compose must contain exactly one YAML document")
+	}
+	if len(doc.Content) != 1 {
+		return nil, fmt.Errorf("compose document must be a mapping")
+	}
+	if err := checkNode(doc.Content[0], 0, new(int)); err != nil {
+		return nil, err
+	}
+	root, err := mapping(doc.Content[0], "compose", "services", "version", "volumes", "networks", "name")
+	if err != nil {
+		return nil, err
+	}
+	if v := root["version"]; v != nil && (v.Kind != yaml.ScalarNode || v.Tag != "!!str") {
+		return nil, problem(v, "version must be a string")
+	}
+	var stack string
+	if n := root["name"]; n != nil {
+		if stack, err = literal(n, "name"); err != nil {
+			return nil, err
+		}
+		if !serviceName.MatchString(stack) {
+			return nil, problem(n, "invalid project name")
+		}
+	}
+	declarations, err := parseVolumes(root["volumes"])
+	if err != nil {
+		return nil, err
+	}
+	var pinned map[string]pinNote
+	if opts.PinVolumes {
+		project := opts.Project
+		if project == "" {
+			project = stack
+		}
+		if project == "" {
+			return nil, ErrProjectRequired
+		}
+		if !ComposeProjectName.MatchString(project) {
+			return nil, fmt.Errorf("invalid Compose project name")
+		}
+		if pinned, err = pinVolumes(declarations, project); err != nil {
+			return nil, err
+		}
+	}
+	networks, err := parseNetworks(root["networks"])
+	if err != nil {
+		return nil, err
+	}
+	svcs := root["services"]
+	if svcs == nil || svcs.Kind != yaml.MappingNode || len(svcs.Content) == 0 {
+		return nil, problem(svcs, "services must be a non-empty mapping")
+	}
+	services := make(map[string]service)
+	for i := 0; i < len(svcs.Content); i += 2 {
+		key, node := svcs.Content[i], svcs.Content[i+1]
+		if key.Tag != "!!str" || !serviceName.MatchString(key.Value) {
+			return nil, problem(key, "invalid service name")
+		}
+		if _, exists := services[key.Value]; exists {
+			return nil, problem(key, "duplicate service")
+		}
+		s, err := parseService(node, declarations, networks)
+		if err != nil {
+			return nil, err
+		}
+		services[key.Value] = s
+	}
+	if err := checkReferences(services); err != nil {
+		return nil, err
+	}
+	if err := validateConverted(stack, services, declarations, networks); err != nil {
+		return nil, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
+	}
+	return render(schema, stack, services, declarations, networks, pinned), nil
+}
+
+// Validate the translated values using the same normalizers as Dill. This does
+// not evaluate the output schema or prove equivalence with Compose behavior.
+func validateConverted(stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) error {
+	cfg := &config.DillConfig{Name: stack, Services: make(map[string]*config.Service, len(services)), Volumes: declarations, Networks: networks}
+	for name, s := range services {
+		env := make(map[string]string, len(s.env))
+		for k, v := range s.env {
+			env[k] = sampleValue(v)
+		}
+		svc := &config.Service{Image: sampleValue(s.image), Environment: env, HealthCheck: s.health.runtimeConfig(), ContainerName: s.containerName, Conditions: map[string]config.DependencyCondition{}}
+		s.fields.apply(svc)
+		svc.Command, svc.Entrypoint, svc.User = samples(svc.Command), samples(svc.Entrypoint), sampleValue(svc.User)
+		if svc.Labels != nil {
+			labels := make(map[string]string, len(svc.Labels))
+			for k, v := range svc.Labels {
+				labels[k] = sampleValue(v)
+			}
+			svc.Labels = labels
+		}
+		svc.NetworkOwner = s.networkOwner
+		svc.NetworkMode = s.networkMode
+		svc.Networks = s.configNetworks()
+		for _, edge := range s.deps {
+			svc.DependsOn = append(svc.DependsOn, edge.service)
+			svc.Conditions[edge.service] = edge.condition
+			if edge.policy != (config.DependencyPolicy{}) {
+				if svc.Policies == nil {
+					svc.Policies = map[string]config.DependencyPolicy{}
+				}
+				svc.Policies[edge.service] = edge.policy
+			}
+		}
+		for _, p := range s.ports {
+			raw, err := json.Marshal(portObject(p))
+			if err != nil {
+				return err
+			}
+			svc.Ports = append(svc.Ports, raw)
+		}
+		for _, m := range s.mounts {
+			source := m.source
+			cm := config.Mount{Type: "bind", Source: &source, Target: m.target, ReadOnly: m.readOnly, Propagation: m.propagation}
+			if _, ok := declarations[source]; ok {
+				cm = config.Mount{Type: "volume", Volume: &source, Target: m.target, ReadOnly: m.readOnly}
+			}
+			if m.tmpfs != nil {
+				o := m.tmpfs
+				cm = config.Mount{Type: "tmpfs", Target: m.target, Mode: o.Mode, Noexec: &o.NoExec, Nosuid: &o.NoSuid, Nodev: &o.NoDev}
+				if o.Size > 0 {
+					cm.Size = &o.Size
+				}
+			}
+			raw, err := json.Marshal(cm)
+			if err != nil {
+				return err
+			}
+			svc.Mounts = append(svc.Mounts, raw)
+		}
+		cfg.Services[name] = svc
+	}
+	if err := config.BindVolumes(cfg); err != nil {
+		return err
+	}
+	if err := config.BindNetworks(cfg); err != nil {
+		return err
+	}
+	if err := config.BindNetworkOwners(cfg); err != nil {
+		return err
+	}
+	return config.ValidateRuntime(cfg)
+}
+
+func problem(n *yaml.Node, message string) error {
+	if n == nil {
+		return fmt.Errorf("compose: %s", message)
+	}
+	return fmt.Errorf("compose line %d: %s", n.Line, message)
+}
+
+// Reject aliases, merges, duplicate keys and deep/large node trees before parsing.
+func checkNode(n *yaml.Node, depth int, count *int) error {
+	*count++
+	if *count > 20000 || depth > 32 {
+		return problem(n, "YAML structure exceeds limits")
+	}
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return problem(n, "YAML aliases and anchors are unsupported")
+	}
+	if n.Kind == yaml.MappingNode {
+		seen := make(map[string]bool)
+		for i := 0; i < len(n.Content); i += 2 {
+			k := n.Content[i]
+			if k.Kind == yaml.ScalarNode && strings.Contains(k.Value, "$") {
+				return problem(k, "interpolation is not supported in mapping keys")
+			}
+			if k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Value == "<<" {
+				return problem(k, "mapping keys must be strings; merges are unsupported")
+			}
+			if seen[k.Value] {
+				return problem(k, "duplicate mapping key")
+			}
+			seen[k.Value] = true
+		}
+	}
+	for _, c := range n.Content {
+		if err := checkNode(c, depth+1, count); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mapping(n *yaml.Node, label string, allowed ...string) (map[string]*yaml.Node, error) {
+	if n == nil || n.Kind != yaml.MappingNode {
+		return nil, problem(n, label+" must be a mapping")
+	}
+	accept := map[string]bool{}
+	for _, k := range allowed {
+		accept[k] = true
+	}
+	out := map[string]*yaml.Node{}
+	for i := 0; i < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		if !accept[k.Value] {
+			return nil, problem(k, "unsupported "+label+" field")
+		}
+		out[k.Value] = v
+	}
+	return out, nil
+}
+func literal(n *yaml.Node, label string) (string, error) {
+	if n == nil || n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return "", problem(n, label+" must be an explicit string")
+	}
+	if strings.Contains(n.Value, "$") {
+		return "", problem(n, label+" does not support $ or interpolation")
+	}
+	return n.Value, nil
+}
+
+// interpolated is literal for fields emitted as Pkl string expressions: Compose
+// $$ escapes and ${VAR} forms are accepted (see interpolate.go) and the raw
+// Compose text is kept for rendering.
+func interpolated(n *yaml.Node, label string) (string, error) {
+	if n == nil || n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return "", problem(n, label+" must be an explicit string")
+	}
+	if err := checkTemplate(n.Value); err != nil {
+		return "", problem(n, label+": "+strings.TrimPrefix(err.Error(), "invalid interpolation: "))
+	}
+	return n.Value, nil
+}
+func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration) (service, error) {
+	var s service
+	m, err := mapping(n, "service", "image", "environment", "ports", "volumes", "depends_on", "healthcheck", "restart", "command", "entrypoint", "labels", "user", "network_mode", "networks", "container_name",
+		"mem_limit", "mem_reservation", "cpus", "cpu_shares", "cpuset", "pids_limit", "init", "privileged", "cap_add", "devices",
+		"read_only", "group_add", "platform", "working_dir", "extra_hosts", "logging", "tmpfs", "cap_drop", "security_opt", "pid", "hostname",
+		"stop_signal", "stop_grace_period", "ulimits", "sysctls", "tty", "stdin_open", "shm_size", "dns", "dns_search", "dns_opt")
+	if err != nil {
+		return s, err
+	}
+	s.image, err = interpolated(m["image"], "image")
+	if err != nil {
+		return s, err
+	}
+	if strings.TrimSpace(s.image) == "" {
+		return s, problem(m["image"], "image must not be empty")
+	}
+	if v := m["container_name"]; v != nil {
+		if s.containerName, err = literal(v, "container_name"); err != nil {
+			return s, err
+		}
+		if !serviceName.MatchString(s.containerName) {
+			return s, problem(v, "invalid container_name")
+		}
+	}
+	if v := m["network_mode"]; v != nil {
+		mode, e := literal(v, "network mode")
+		owner, ok := strings.CutPrefix(mode, "service:")
+		switch {
+		case e == nil && (mode == "host" || mode == "none"):
+			s.networkMode = mode
+		case e != nil || !ok || !serviceName.MatchString(owner):
+			return s, problem(v, "network_mode: only host, none and service:<name> of a service in this file are supported")
+		default:
+			s.networkOwner = owner
+		}
+		s.modeNode = v
+	}
+	if s.networks, err = parseServiceNetworks(m["networks"], networks); err != nil {
+		return s, err
+	}
+	// The engine refuses these on a container that joins another's namespace.
+	for _, key := range []string{"hostname", "extra_hosts"} {
+		if m[key] != nil && s.networkOwner != "" {
+			return s, problem(m[key], key+" cannot be combined with a service network_mode")
+		}
+	}
+	s.fields, err = parseServiceFields(m)
+	if err != nil {
+		return s, err
+	}
+	s.deps, err = parseDependencies(m["depends_on"])
+	if err != nil {
+		return s, err
+	}
+	// A consumer of a network is always recreated with its owner.
+	for i, edge := range s.deps {
+		if edge.restart && edge.service == s.networkOwner {
+			s.deps[i].policy.OnReplace = "recreate"
+		}
+	}
+	s.health, err = parseHealthcheck(m["healthcheck"])
+	if err != nil {
+		return s, err
+	}
+	if e := m["environment"]; e != nil {
+		s.env = map[string]string{}
+		switch e.Kind {
+		case yaml.MappingNode:
+			for i := 0; i < len(e.Content); i += 2 {
+				k, v := e.Content[i], e.Content[i+1]
+				if !envName.MatchString(k.Value) {
+					return s, problem(k, "invalid environment variable name")
+				}
+				value, err := interpolated(v, "environment value")
+				if err != nil {
+					return s, err
+				}
+				s.env[k.Value] = value
+			}
+		case yaml.SequenceNode:
+			for _, item := range e.Content {
+				k, v, err := splitPair(item, "environment entry")
+				if err != nil {
+					return s, err
+				}
+				if !envName.MatchString(k) {
+					return s, problem(item, "invalid environment variable name")
+				}
+				if _, dup := s.env[k]; dup {
+					return s, problem(item, "duplicate environment variable")
+				}
+				value, err := interpolated(v, "environment value")
+				if err != nil {
+					return s, err
+				}
+				s.env[k] = value
+			}
+		default:
+			return s, problem(e, "environment must be a mapping of strings or a list of KEY=value strings")
+		}
+	}
+	if ports := m["ports"]; ports != nil {
+		if ports.Kind != yaml.SequenceNode {
+			return s, problem(ports, "ports must be a list of quoted mappings")
+		}
+		for _, p := range ports.Content {
+			v, err := literal(p, "port")
+			if err != nil {
+				return s, err
+			}
+			if err = validatePort(v); err != nil {
+				return s, problem(p, "unsupported port mapping")
+			}
+			s.ports = append(s.ports, v)
+		}
+	}
+	if s.networkOwner != "" {
+		for _, key := range []string{"ports", "networks"} {
+			if m[key] != nil {
+				return s, problem(m[key], key+" cannot be combined with a service network_mode: the namespace belongs to the owner")
+			}
+		}
+	}
+	if s.networkMode != "" {
+		if m["ports"] != nil {
+			return s, problem(m["ports"], "ports cannot be published with network_mode "+s.networkMode)
+		}
+		if m["networks"] != nil {
+			return s, problem(m["networks"], "networks cannot be combined with network_mode "+s.networkMode)
+		}
+		if m["hostname"] != nil && s.networkMode == "host" {
+			return s, problem(m["hostname"], "hostname cannot be combined with network_mode host")
+		}
+	}
+	if s.networkMode == "host" || s.networkOwner != "" {
+		for _, key := range []string{"dns", "dns_search", "dns_opt"} {
+			if m[key] != nil {
+				return s, problem(m[key], key+" cannot be combined with a host or service network_mode")
+			}
+		}
+		for name := range s.fields.runtime.sysctls {
+			if strings.HasPrefix(name, "net.") {
+				return s, problem(m["sysctls"], "net.* sysctls cannot be combined with a host or service network_mode")
+			}
+		}
+	}
+	if volumes := m["volumes"]; volumes != nil {
+		if volumes.Kind != yaml.SequenceNode {
+			return s, problem(volumes, "volumes must be a list of explicit bind mounts")
+		}
+		for _, v := range volumes.Content {
+			if external, ok, err := parseVolumeMount(v, declarations); err != nil {
+				return s, err
+			} else if ok {
+				s.mounts = append(s.mounts, external)
+				continue
+			}
+			if v.Kind == yaml.ScalarNode {
+				m, err := parseShortBind(v)
+				if err != nil {
+					return s, err
+				}
+				s.mounts = append(s.mounts, m)
+				continue
+			}
+			fields, err := mapping(v, "mount", "type", "source", "target", "read_only", "bind")
+			if err != nil {
+				return s, err
+			}
+			kind, err := literal(fields["type"], "mount type")
+			if err != nil || kind != "bind" {
+				return s, problem(v, "only explicit bind mounts are supported")
+			}
+			// Compose defaults create_host_path to true, whereas Dill's engine
+			// bind mounts do not create missing source directories. The long
+			// form requires the explicit Compose setting that matches Dill's
+			// behavior. The short form is accepted without it: a missing host
+			// path makes Dill fail instead of creating an empty directory,
+			// which is the safe direction.
+			bind, err := mapping(fields["bind"], "bind options", "create_host_path", "propagation")
+			if err != nil {
+				return s, problem(v, "bind mounts require bind.create_host_path: false")
+			}
+			create := bind["create_host_path"]
+			if create == nil || create.Kind != yaml.ScalarNode || create.Tag != "!!bool" || create.Value != "false" {
+				return s, problem(create, "bind.create_host_path must be false")
+			}
+			src, err := literal(fields["source"], "mount source")
+			if err != nil {
+				return s, err
+			}
+			dst, err := literal(fields["target"], "mount target")
+			if err != nil {
+				return s, err
+			}
+			src, dst = trimTrailingSlashes(src), trimTrailingSlashes(dst)
+			if !path.IsAbs(src) || path.Clean(src) != src || !path.IsAbs(dst) || path.Clean(dst) != dst {
+				return s, problem(v, "bind paths must be canonical absolute paths")
+			}
+			ro := false
+			if node := fields["read_only"]; node != nil {
+				if node.Kind != yaml.ScalarNode || node.Tag != "!!bool" {
+					return s, problem(node, "read_only must be a boolean")
+				}
+				ro, err = strconv.ParseBool(node.Value)
+				if err != nil {
+					return s, problem(node, "invalid boolean")
+				}
+			}
+			propagation := ""
+			if node := bind["propagation"]; node != nil {
+				if propagation, err = parsePropagation(node); err != nil {
+					return s, err
+				}
+			}
+			s.mounts = append(s.mounts, mount{source: src, target: dst, readOnly: ro, propagation: propagation})
+		}
+	}
+	if t := m["tmpfs"]; t != nil {
+		entries, err := parseTmpfs(t)
+		if err != nil {
+			return s, err
+		}
+		for _, e := range entries {
+			if slices.ContainsFunc(s.mounts, func(x mount) bool { return x.target == e.target }) {
+				return s, problem(t, "tmpfs target collides with another mount")
+			}
+			opts := e.opts
+			s.mounts = append(s.mounts, mount{target: e.target, tmpfs: &opts})
+		}
+	}
+	return s, nil
+}
+func validatePort(p string) error {
+	base := p
+	if slash := strings.LastIndexByte(p, '/'); slash >= 0 {
+		if p[slash+1:] != "tcp" && p[slash+1:] != "udp" {
+			return fmt.Errorf("protocol")
+		}
+		base = p[:slash]
+	}
+	parts := strings.Split(base, ":")
+	if len(parts) != 2 && len(parts) != 3 {
+		return fmt.Errorf("parts")
+	}
+	if len(parts) == 3 {
+		ip := net.ParseIP(parts[0])
+		if ip == nil || ip.To4() == nil {
+			return fmt.Errorf("host")
+		}
+		parts = parts[1:]
+	}
+	for _, part := range parts {
+		n, err := strconv.Atoi(part)
+		if err != nil || n < 1 || n > 65535 || strconv.Itoa(n) != part {
+			return fmt.Errorf("port")
+		}
+	}
+	raw, _ := json.Marshal(portObject(p))
+	_, err := config.NormalizePorts([]json.RawMessage{raw})
+	return err
+}
+
+// portObject converts a validated Compose short port, [host_ip:]published:target[/protocol].
+func portObject(spec string) config.Port {
+	port := config.Port{Protocol: "tcp"}
+	base := spec
+	if slash := strings.LastIndexByte(spec, '/'); slash >= 0 {
+		port.Protocol = spec[slash+1:]
+		base = spec[:slash]
+	}
+	parts := strings.Split(base, ":")
+	if len(parts) == 3 {
+		port.HostIP = &parts[0]
+		parts = parts[1:]
+	}
+	published, _ := strconv.Atoi(parts[0])
+	target, _ := strconv.Atoi(parts[1])
+	port.Published, port.Target = &published, target
+	return port
+}
+func pklString(s string) string { return `"` + pklEscape(s) + `"` }
+func render(schema, stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote) []byte {
+	var b strings.Builder
+	fmt.Fprintf(&b, "amends %s\n\nconfig {\n", pklString(schema))
+	if stack != "" {
+		fmt.Fprintf(&b, "  name = %s\n", pklString(stack))
+	}
+	b.WriteString("  services {\n")
+	names := make([]string, 0, len(services))
+	for n := range services {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		s := services[name]
+		fmt.Fprintf(&b, "    [%s] {\n      image = %s\n", pklString(name), pklValue(s.image))
+		if s.containerName != "" {
+			fmt.Fprintf(&b, "      containerName = %s\n", pklString(s.containerName))
+		}
+		if len(s.deps) > 0 {
+			b.WriteString("      dependsOn {\n")
+			for _, edge := range s.deps {
+				if edge.restart {
+					b.WriteString("        // Compose restart: true also restarts this service on `docker compose restart` of\n" +
+						"        // the dependency; Dill only acts when up replaces the dependency.\n")
+				}
+				fmt.Fprintf(&b, "        new Dependency { service = %s; condition = %s", pklString(edge.service), pklString(string(edge.condition)))
+				if edge.policy.Optional {
+					b.WriteString("; required = false")
+				}
+				if edge.policy.OnReplace != "" {
+					fmt.Fprintf(&b, "; onReplace = %s", pklString(edge.policy.OnReplace))
+				}
+				b.WriteString(" }\n")
+			}
+			b.WriteString("      }\n")
+		}
+		s.health.render(&b)
+		s.fields.render(&b)
+		renderNetworkAttachments(&b, s.networks)
+		if s.networkMode != "" {
+			fmt.Fprintf(&b, "      networkMode = %s\n", pklString(s.networkMode))
+		}
+		if s.networkOwner != "" {
+			fmt.Fprintf(&b, "      networkOwner = %s\n", pklString(s.networkOwner))
+		}
+		if len(s.env) > 0 {
+			b.WriteString("      environment {\n")
+			keys := make([]string, 0, len(s.env))
+			for k := range s.env {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				fmt.Fprintf(&b, "        [%s] = %s\n", pklString(k), pklValue(s.env[k]))
+			}
+			b.WriteString("      }\n")
+		}
+		if len(s.ports) > 0 {
+			b.WriteString("      ports {\n")
+			for _, p := range s.ports {
+				port := portObject(p)
+				fmt.Fprintf(&b, "        new Port { target = %d; published = %d", port.Target, *port.Published)
+				if port.HostIP != nil {
+					fmt.Fprintf(&b, "; hostIp = %s", pklString(*port.HostIP))
+				}
+				if port.Protocol != "tcp" {
+					fmt.Fprintf(&b, "; protocol = %s", pklString(port.Protocol))
+				}
+				b.WriteString(" }\n")
+			}
+			b.WriteString("      }\n")
+		}
+		if len(s.mounts) > 0 {
+			b.WriteString("      mounts {\n")
+			for _, m := range s.mounts {
+				if m.tmpfs != nil {
+					renderTmpfsMount(&b, m.target, *m.tmpfs)
+				} else if _, ok := declarations[m.source]; ok {
+					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
+				} else {
+					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t%s }\n", pklString(m.source), pklString(m.target), m.readOnly, propagationPkl(m.propagation))
+				}
+			}
+			b.WriteString("      }\n")
+		}
+		b.WriteString("    }\n")
+	}
+	b.WriteString("  }\n")
+	renderNetworkDeclarations(&b, networks)
+	if len(declarations) > 0 {
+		b.WriteString("  volumes {\n")
+		volumeNames := make([]string, 0, len(declarations))
+		for n := range declarations {
+			volumeNames = append(volumeNames, n)
+		}
+		sort.Strings(volumeNames)
+		for _, n := range volumeNames {
+			d := declarations[n]
+			if note, ok := pinned[n]; ok {
+				note.render(&b)
+			}
+			renderVolume(&b, n, d)
+		}
+		b.WriteString("  }\n")
+	}
+	b.WriteString("}\n")
+	return []byte(b.String())
+}
+
+func renderVolume(b *strings.Builder, key string, d config.VolumeDeclaration) {
+	if d.Ownership == config.VolumeManaged && d.Name == "" && d.Driver == "" && len(d.DriverOptions)+len(d.Labels) == 0 {
+		fmt.Fprintf(b, "    [%s] {}\n", pklString(key))
+		return
+	}
+	fmt.Fprintf(b, "    [%s] {\n", pklString(key))
+	if d.Ownership == config.VolumeExternal {
+		b.WriteString("      ownership = \"external\"\n")
+	}
+	if d.Name != "" {
+		fmt.Fprintf(b, "      name = %s\n", pklString(d.Name))
+	}
+	if d.Driver != "" {
+		fmt.Fprintf(b, "      driver = %s\n", pklString(d.Driver))
+	}
+	for _, m := range []struct {
+		name string
+		vals map[string]string
+	}{{"driverOptions", d.DriverOptions}, {"labels", d.Labels}} {
+		if len(m.vals) == 0 {
+			continue
+		}
+		fmt.Fprintf(b, "      %s {\n", m.name)
+		keys := make([]string, 0, len(m.vals))
+		for k := range m.vals {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			fmt.Fprintf(b, "        [%s] = %s\n", pklString(k), pklString(m.vals[k]))
+		}
+		b.WriteString("      }\n")
+	}
+	b.WriteString("    }\n")
+}

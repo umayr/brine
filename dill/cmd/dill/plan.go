@@ -1,0 +1,149 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"os"
+
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
+	"github.com/umayr/brine/dill/internal/plan"
+)
+
+func runPlan(ctx context.Context, opts commandOptions, args []string) error {
+	return runPlanNamed(ctx, opts, args, "plan")
+}
+
+func runDiff(ctx context.Context, opts commandOptions, args []string) error {
+	return runPlanNamed(ctx, opts, args, "diff")
+}
+
+func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name string) (retErr error) {
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
+	addConfigFlags(fs, &opts)
+	addSecretsDirFlag(fs, &opts)
+	prune := fs.Bool("prune", false, "include owned containers for omitted services in the removal plan")
+	format := fs.String("format", "text", "output format: text or json")
+	// Once JSON mode is selected, failures before rendering still produce one
+	// JSON document. Successful plan output and drift exits remain unchanged.
+	defer func() {
+		if opts.secretMode() {
+			retErr = fixedSecretError(retErr)
+		}
+		if *format == "json" && retErr != nil && !errors.Is(retErr, errPlanHasChanges) {
+			if err := json.NewEncoder(os.Stdout).Encode(failureObject(retErr, nil)); err != nil {
+				retErr = fmt.Errorf("rendering failure: %w", err)
+			}
+		}
+	}()
+	if err := fs.Parse(args); err != nil {
+		return usageError{err.Error()}
+	}
+	if err := validateFormat(*format, "text", "json"); err != nil {
+		return err
+	}
+
+	if err := ensureNoArgs(fs.Args(), name); err != nil {
+		return err
+	}
+
+	if opts.secretMode() {
+		return config.ErrSecretUnavailable
+	}
+	cfg, err := loadConfig(ctx, opts)
+	if err != nil {
+		return err
+	}
+
+	if hasSecretGrants(cfg) && !opts.acceptsSecretFiles() {
+		return config.ErrSecretUnavailable
+	}
+	if ctx, err = resolveSecretFiles(ctx, opts, cfg); err != nil {
+		return err
+	}
+	engine, err := openEngine(ctx, cfg, opts)
+	if err != nil {
+		return fmt.Errorf("initialising engine: %w", err)
+	}
+	defer engine.Close()
+
+	sn := resolveStackNameWithOptions(cfg, opts)
+	result, err := core.ComputePlan(ctx, cfg, engine, sn)
+	if err != nil {
+		return fmt.Errorf("computing plan: %w", err)
+	}
+
+	// Without --prune, up keeps the containers of omitted services: name them,
+	// without counting them as changes.
+	var orphans []string
+	if !*prune && name == "plan" && opts.operation == nil {
+		changes := result.Changes[:0]
+		for _, change := range result.Changes {
+			if change.Kind != plan.KindRemove {
+				changes = append(changes, change)
+			} else {
+				orphans = append(orphans, change.Service)
+			}
+		}
+		result.Changes = changes
+	}
+	if opts.operation != nil {
+		opts.operation.planned(result, sn)
+	} else {
+		switch *format {
+		case "json":
+			if err := plan.RenderJSON(result, os.Stdout, orphans...); err != nil {
+				return fmt.Errorf("rendering plan: %w", err)
+			}
+		default:
+			if err := plan.Render(result, os.Stdout, orphans...); err != nil {
+				return fmt.Errorf("rendering plan: %w", err)
+			}
+		}
+	}
+
+	for _, ch := range result.Changes {
+		if ch.Kind != plan.KindNoop {
+			return errPlanHasChanges
+		}
+	}
+	return nil
+}
+
+// failureObject is the JSON failure document: error and kind always, valid when
+// given, and diagnostics only for evaluator failures that yielded locations.
+func failureObject(err error, valid *bool) map[string]any {
+	out := map[string]any{"error": err.Error(), "kind": failureKind(err)}
+	if valid != nil {
+		out["valid"] = *valid
+	}
+	var evaluator *config.EvaluatorError
+	if errors.As(err, &evaluator) && len(evaluator.Diagnostics) > 0 {
+		out["diagnostics"] = evaluator.Diagnostics
+	}
+	return out
+}
+
+func failureKind(err error) string {
+	var usage usageError
+	if errors.As(err, &usage) {
+		return "invalid_input"
+	}
+	var evaluator *config.EvaluatorError
+	if errors.As(err, &evaluator) {
+		return "evaluator_failure"
+	}
+	var invalid *config.InvalidError
+	if errors.As(err, &invalid) {
+		return "invalid_input"
+	}
+	return "operational_failure"
+}
+
+// errPlanHasChanges is returned by runPlan when drift is detected.
+// The caller exits with code 1 without printing an error message —
+// the rendered plan output already communicates the situation.
+var errPlanHasChanges = errors.New("plan has changes")

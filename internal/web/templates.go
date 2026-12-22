@@ -9,6 +9,9 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"sync"
+
+	"github.com/umayr/brine/internal/pkl"
 )
 
 //go:embed templates
@@ -37,6 +40,7 @@ var funcMap = template.FuncMap{
 	"toJSON":            toJSON,
 	"imageName":         imageName,
 	"hostsNotAnswering": hostsNotAnswering,
+	"dillSchema":        func() string { return pkl.SchemaURI },
 }
 
 // imageName is what an image is called in a list: its first tag, else its ID.
@@ -88,10 +92,11 @@ func formatBytes(b int64) string {
 	return fmt.Sprintf("%.1f %cB", float64(b)/float64(div), "KMGTPE"[exp])
 }
 
-// parseTemplates parses the production embedded templates.
-func parseTemplates() (*templateSet, error) {
+// parseTemplates returns the production embedded templates. They never change, so
+// a process parses them once, however many handlers its tests make.
+var parseTemplates = sync.OnceValues(func() (*templateSet, error) {
 	return parseTemplatesFS(templateFS)
-}
+})
 
 // parseTemplatesFS parses templates from the supplied source filesystem.
 func parseTemplatesFS(source fs.FS) (*templateSet, error) {

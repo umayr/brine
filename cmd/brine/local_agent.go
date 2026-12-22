@@ -12,12 +12,12 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
-	"github.com/umayr/dill/host"
 )
 
 // The budget of a stopping Brine, inside a container's --stop-timeout of 200s:
@@ -77,7 +77,7 @@ func startLocalAgent(dataDir, secretsDir, helperSocket, engineName, engineHost s
 		deployOff = localDeploysOffReason(err)
 	}
 	a, err := serveLocalAgent(&agenthost.Service{
-		Version: version, DillVersion: dillLibraryVersion(), Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
+		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
 	}, open, closeDeploy, logf)
 	if a != nil {

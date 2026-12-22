@@ -1,0 +1,70 @@
+const { test, expect } = require('@playwright/test');
+
+// The fixture saves and queues a backup; nothing runs it.
+const root = process.env.BRINE_STACK_BACKUPS_BASE_URL;
+test.skip(!root, 'Requires the disposable authenticated webhook fixture');
+
+let state;
+test.beforeAll(async ({ browser }) => {
+  if (!root) return;
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(root + '/login');
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Password').fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: /sign in|log in/i }).click();
+  await expect(page).toHaveURL(root + '/');
+  state = await context.storageState();
+  await context.close();
+});
+test.beforeEach(async ({ context }) => { if (state) await context.addCookies(state.cookies); });
+
+for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 900 }], ['light', 'mobile', { width: 390, height: 850 }]]) {
+  test(`a stack's backup is scheduled, asked for and removed: ${theme} ${label}`, async ({ page }, testInfo) => {
+    const errors = [];
+    page.on('pageerror', error => errors.push(error.message));
+    await page.emulateMedia({ colorScheme: theme });
+    await page.setViewportSize(size);
+    await page.goto(root + '/stacks/homepage');
+    await page.getByRole('tab', { name: 'Backups' }).click();
+    const panel = page.locator('[data-stack-backups]');
+    const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
+    await expect(panel.locator('[data-backup-unproven]')).toHaveText('Not proven: no restore has been tested.');
+    await expect(panel).toContainText('No backup is scheduled.');
+    await expect(panel.locator('[data-backup-now]')).toHaveCount(0);
+    await fits();
+
+    await panel.getByLabel('Job').fill('backup');
+    await panel.getByLabel('Time zone').fill('Nowhere/Town');
+    await panel.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(panel.getByRole('alert')).toContainText('Nothing was saved.');
+
+    await panel.getByLabel('Time zone').fill('Europe/London');
+    await panel.getByRole('button', { name: 'Save schedule' }).click();
+    await expect(panel).toContainText('Schedule saved.');
+    await expect(panel.locator('[data-backup-schedule]')).toContainText('daily at 03:00 (Europe/London)');
+    await expect(panel).toContainText('No run is recorded.');
+
+    await panel.locator('[data-backup-now]').click();
+    await expect(panel.locator('[data-backup-last]')).toContainText('Queued');
+    await expect(panel.locator('[data-backup-last] time')).toHaveText(/just now|ago/);
+    await panel.locator('[data-backup-now]').click();
+    await expect(panel.getByRole('alert')).toContainText('queued, running or unresolved');
+    await expect(panel.locator('[data-backup-unproven]')).toBeVisible();
+    await fits();
+    await page.screenshot({ path: testInfo.outputPath(`backups-${theme}-${label}.png`), fullPage: true });
+
+    await page.goto(root + '/settings/webhooks#incoming');
+    const row = page.getByRole('table', { name: 'Incoming webhook triggers' }).or(page.getByRole('region', { name: 'Incoming webhook triggers' })).getByRole('row').filter({ hasText: 'Backup of homepage' });
+    await expect(row).toContainText('Never');
+    await expect(row.getByRole('button', { name: 'Edit' })).toHaveCount(0);
+    await row.getByRole('link', { name: 'Backups' }).click();
+    await expect(page).toHaveURL(root + '/stacks/homepage?tab=backups');
+
+    page.on('dialog', dialog => dialog.accept());
+    await panel.getByRole('button', { name: 'Remove' }).click();
+    await expect(panel).toContainText('Schedule removed.');
+    await expect(panel).toContainText('No backup is scheduled.');
+    expect(errors).toEqual([]);
+  });
+}

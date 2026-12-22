@@ -5,7 +5,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/hosthelper"
 )
@@ -28,15 +28,18 @@ func NewHostCommands(socket string, logf func(format string, args ...any)) host.
 	return HostCommands{Client: hosthelper.Client{Socket: socket}, Logf: logf}
 }
 
-// helperOperation is the helper's word for what Dill asks. Dill never sends
-// remove, so it is refused even though the helper can run it: when Dill does,
-// its case belongs here.
+// helperOperation is the helper's word for what Dill asks, and an error for
+// anything this does not know. The helper itself refuses a removal by a command
+// its owner has not marked for it, and one too old for that mark refuses every
+// removal: see hosthelper.Remove.
 func helperOperation(op host.SnapshotOperation) (hosthelper.Operation, error) {
 	switch op {
 	case host.SnapshotOperationSave:
 		return hosthelper.Save, nil
 	case host.SnapshotOperationRestore:
 		return hosthelper.Restore, nil
+	case host.SnapshotOperationRemove:
+		return hosthelper.Remove, nil
 	}
 	return "", fmt.Errorf("the operation %q is not supported", op)
 }

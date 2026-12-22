@@ -15,7 +15,7 @@ import (
 // A dill serve endpoint answering with a dill.operation result, as health or
 // status, must be refused.
 func TestGoldenOperationResultsRefusedFromDillServe(t *testing.T) {
-	paths, err := filepath.Glob("../dill/testdata/dill-0.31.0/operation/*.json")
+	paths, err := filepath.Glob("../../dill/internal/operation/testdata/*.json")
 	if err != nil || len(paths) == 0 {
 		t.Fatal("no goldens", err)
 	}
@@ -50,7 +50,7 @@ func TestGoldenOperationResultsRefusedFromDillServe(t *testing.T) {
 // Every dill serve reply Dill publishes, including its errors.
 func TestGoldenServe(t *testing.T) {
 	ctx := context.Background()
-	paths, err := filepath.Glob("../dill/testdata/dill-0.31.0/serve/*.json")
+	paths, err := filepath.Glob("../../dill/testdata/golden/serve/*.json")
 	if err != nil || len(paths) == 0 {
 		t.Fatal("no goldens", err)
 	}

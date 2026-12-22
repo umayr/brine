@@ -1,0 +1,5 @@
+{"recipe": "redis", "version": 1, "title": "Redis", "summary": "Redis 7 with a password and append-only data in a volume, reachable from the stack's own machine.", "fields": [
+  {"name": "port", "label": "Local port", "help": "Published on 127.0.0.1 of the machine that runs the stack.", "type": "port", "default": 6379},
+  {"name": "dataVolume", "label": "Data volume", "help": "Up to 64 letters, digits, '_', '.' or '-', starting with a letter or digit.", "type": "string", "pattern": "[A-Za-z0-9][A-Za-z0-9_.-]{0,63}", "default": "redisdata"},
+  {"name": "password", "label": "Password secret name", "help": "The name of a secret, never the password itself.", "type": "secretName", "default": "redis-password"}
+]}

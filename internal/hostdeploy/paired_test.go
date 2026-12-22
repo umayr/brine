@@ -20,7 +20,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
@@ -283,19 +283,16 @@ func mustDigest(t *testing.T, r *hostdeploy.Record) string {
 
 func dillDir(t *testing.T) string {
 	t.Helper()
-	// Where the module cache is not available (the test runs on the engine's own
+	// Where this repository is not available (the test runs on the engine's own
 	// machine), BRINE_DEPLOY_TEST_DILL_DIR holds a copy of dill.pkl.
 	if dir := os.Getenv("BRINE_DEPLOY_TEST_DILL_DIR"); dir != "" {
 		return dir
 	}
-	if _, err := exec.LookPath("go"); err != nil {
-		t.Skip("go is not on the path, and it finds Dill's schema")
-	}
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/umayr/dill").Output()
+	dir, err := filepath.Abs("../../dill")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return strings.TrimSpace(string(out))
+	return dir
 }
 
 func unixProxy(t *testing.T, socket, to string) string {

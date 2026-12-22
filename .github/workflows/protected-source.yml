@@ -7,6 +7,7 @@ on:
       - 'scripts/check-protected-source.sh'
       - 'scripts/protected-source-capture/**'
       - 'internal/projectsnapshot/**'
+      - 'dill/**'
       - 'go.mod'
       - 'go.sum'
       - 'Dockerfile'
@@ -17,6 +18,7 @@ on:
       - 'scripts/check-protected-source.sh'
       - 'scripts/protected-source-capture/**'
       - 'internal/projectsnapshot/**'
+      - 'dill/**'
       - 'go.mod'
       - 'go.sum'
       - 'Dockerfile'
@@ -37,7 +39,9 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Build the synthetic capture helper
-        run: go build -o "$RUNNER_TEMP/protected-source-capture" ./scripts/protected-source-capture
+      - name: Build the synthetic capture helper and dill
+        run: |
+          go build -o "$RUNNER_TEMP/protected-source-capture" ./scripts/protected-source-capture
+          make dill
       - name: Validate a protected synthetic capture without an engine
-        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash scripts/check-protected-source.sh "$RUNNER_TEMP/protected-source-capture"
+        run: sudo --preserve-env=GITHUB_ACTIONS,RUNNER_ENVIRONMENT bash scripts/check-protected-source.sh "$RUNNER_TEMP/protected-source-capture" "$PWD/bin/dill"

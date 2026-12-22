@@ -1,0 +1,14 @@
+amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+
+config {
+  name = "remote"
+  engine = "docker"
+  services {
+    ["web"] {
+      image = "nginx:alpine"
+      ports {
+        new Port { target = 80; published = 8080 }
+      }
+    }
+  }
+}

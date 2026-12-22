@@ -8,6 +8,7 @@
 .stack-pad { padding: var(--space-4) var(--space-5); }
 .stack-rule { border-top: var(--border-width) solid var(--line-default); }
 .stack-inset { margin: 0 var(--space-5) var(--space-4); }
+.stack-backups { display: grid; gap: var(--space-3); }
 .stack-help { color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-help p, p.stack-help { margin: 0; }
 .stack-mono { font-family: var(--font-family-code); font-size: var(--font-size-sm); }
@@ -101,8 +102,9 @@
 .stack-job-form .ui-field { flex: 1 1 14rem; max-width: 24rem; min-width: 0; }
 .stack-job-form > p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
 .stack-job-form:not([hidden]) { margin-bottom: var(--space-3); }
-.stack-host-notice:has([data-host-retry-offer]) { flex-wrap: wrap; }
-.stack-host-notice > [data-host-retry-offer] { flex-basis: 100%; margin: 0; }
+/* a host's notice reads top to bottom beside its symbol: title, text, then what to do */
+.stack-host-notice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-2) var(--space-3); }
+.stack-host-notice > * { grid-column: 2; margin: 0; }
 .stack-files { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-2); overflow-wrap: anywhere; }
 .stack-files > li { border-top: var(--border-width) solid var(--line-default); padding: var(--space-2) 0; }
 .stack-evidence { margin: var(--space-2) 0 0; background: none; padding: var(--space-2) 0; }
@@ -175,3 +177,14 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .stack-snapshot-row .stack-mono { overflow-wrap: anywhere; }
 #stack-snapshots { min-block-size: 1px; }
 #stack-snapshots:not(:empty) { margin-block-start: var(--space-4); }
+
+/* deploy reviews and records */
+.stack-host-history { display: grid; gap: var(--space-3); }
+.stack-host-record { display: grid; gap: var(--space-2); padding: var(--space-3); }
+.stack-host-record > p { margin: 0; }
+.stack-host-apply { display: grid; gap: var(--space-3); }
+.stack-host-confirm .ui-label { flex-direction: column; align-items: flex-start; gap: var(--space-0-5); }
+.stack-snapshot-steps li > .stack-check { margin-block-start: var(--space-1-5); }
+[data-host-check] { grid-template-columns: minmax(0, 1fr); }
+/* three or four choices do not fit beside the explanation */
+[data-data-unknown] > * { flex-basis: 100%; }

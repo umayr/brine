@@ -1,0 +1,117 @@
+package host
+
+import (
+	"context"
+	"encoding/json"
+
+	"github.com/umayr/brine/dill/internal/orchestrator"
+)
+
+// SetApplyHook makes Apply call f at its named points, for tests.
+func SetApplyHook(f func(point string)) { applyHook = f }
+
+// HoldSecrets takes a stack's secrets lock as a file writer does.
+func (h *Host) HoldSecrets(stack string) (func(), error) { return h.state.LockSecrets(stack) }
+
+// HoldQualified takes the locks of the qualified operation journal.
+func (h *Host) HoldQualified(ctx context.Context, daemonID, stack string) (func(), error) {
+	return h.state.HoldQualified(ctx, daemonID, stack, nil)
+}
+
+// RemovalDigest plans a stop, down or teardown against engine, as Plan and
+// Apply read it, and returns the plan's digest.
+func (h *Host) RemovalDigest(ctx context.Context, request Request, engine orchestrator.Engine) (string, error) {
+	ev, err := h.evaluateRemoval(ctx, request)
+	if err != nil {
+		return "", err
+	}
+	found, err := h.observeRemoval(ctx, ev, engine, "DAEMON:ONE")
+	if err != nil {
+		return "", err
+	}
+	return found.plan.Digest, nil
+}
+
+// Ship plans what ShipBinds would do for the request and, when apply is set,
+// does it, as the first change of an Apply does. It returns the plan's changes
+// and the services it would restart.
+func (h *Host) Ship(ctx context.Context, request Request, apply bool) ([]Change, map[string]string, error) {
+	return h.ShipBetween(ctx, request, apply, nil)
+}
+
+// ShipBetween is Ship with between called after the plan is made and before
+// anything is written, as a change on the host would land between the apply
+// gate and the write.
+func (h *Host) ShipBetween(ctx context.Context, request Request, apply bool, between func()) ([]Change, map[string]string, error) {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ev.ship, err = h.shipping(ev); err != nil {
+		return nil, nil, err
+	}
+	if between != nil {
+		between()
+	}
+	if apply {
+		if err := h.shipOut(ctx, ev.ship, shipStep{}); err != nil {
+			return ev.ship.changes(), ev.ship.restarts(), err
+		}
+	}
+	return ev.ship.changes(), ev.ship.restarts(), nil
+}
+
+// StateDirForTest is where the host keeps its state.
+func (h *Host) StateDirForTest() string { return h.stateDir }
+
+// RemovalPlan is RemovalDigest with the whole plan.
+func (h *Host) RemovalPlan(ctx context.Context, request Request, engine orchestrator.Engine) (Plan, error) {
+	ev, err := h.evaluateRemoval(ctx, request)
+	if err != nil {
+		return Plan{}, err
+	}
+	found, err := h.observeRemoval(ctx, ev, engine, "DAEMON:ONE")
+	if err != nil {
+		return Plan{}, err
+	}
+	return found.plan, nil
+}
+
+// SetEngine gives the Host an engine in place of the one at its socket.
+func (h *Host) SetEngine(engine orchestrator.Engine) {
+	h.engines = func(context.Context) (orchestrator.Engine, error) { return engine, nil }
+}
+
+// SeedLastImage notes the image a service without a container last ran.
+func (h *Host) SeedLastImage(ctx context.Context, request Request, engineID, service, image string) error {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return err
+	}
+	file, err := h.readSnapshots(engineID, ev.stack)
+	if err != nil {
+		return err
+	}
+	file.Images = map[string]string{service: image}
+	data, err := json.Marshal(file)
+	if err != nil {
+		return err
+	}
+	return h.state.WriteSnapshots(engineID, ev.stack, data)
+}
+
+// SeedSnapshots records snapshots of a request's stack as saved by its recipe.
+func (h *Host) SeedSnapshots(ctx context.Context, request Request, engineID string, records []SnapshotRecord) error {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return err
+	}
+	for i := range records {
+		records[i].Place = h.place(ev.cfg, ev.stack, records[i].Service)
+	}
+	data, err := json.Marshal(snapshotFile{Records: records})
+	if err != nil {
+		return err
+	}
+	return h.state.WriteSnapshots(engineID, ev.stack, data)
+}

@@ -5,13 +5,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"runtime/debug"
 	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/umayr/dill/host"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
@@ -182,24 +181,6 @@ func TestBrinesOwnAgentWithoutAUnixSocketOnlyReads(t *testing.T) {
 	d := describe(t, a.Client())
 	if d.GetAccess() != agentapi.Access_ACCESS_DEPLOY || d.GetDeploy() != nil {
 		t.Fatalf("describe: %v", d)
-	}
-}
-
-// The agents report the Dill that deploys for them: the host package built in,
-// not a dill program beside them.
-func TestDillVersionIsTheBuiltInHostPackage(t *testing.T) {
-	for name, tc := range map[string]struct {
-		deps []*debug.Module
-		want string
-	}{
-		"tagged":  {[]*debug.Module{{Path: "example.com/other", Version: "v9.9.9"}, {Path: dillModule, Version: "v0.26.0"}}, "v0.26.0"},
-		"pseudo":  {[]*debug.Module{{Path: dillModule, Version: "v0.25.1-0.20261218151459-cdb089d5dada"}}, "v0.25.1-0.20261218151459-cdb089d5dada"},
-		"replace": {[]*debug.Module{{Path: dillModule, Version: "v0.25.0", Replace: &debug.Module{Path: "../dill", Version: "(devel)"}}}, ""},
-		"missing": {[]*debug.Module{{Path: "example.com/other", Version: "v1.0.0"}}, ""},
-	} {
-		if got := moduleVersion(&debug.BuildInfo{Deps: tc.deps}, dillModule); got != tc.want {
-			t.Errorf("%s: %q, want %q", name, got, tc.want)
-		}
 	}
 }
 

@@ -50,7 +50,7 @@ func (s *Server) execute(j *job, c command, rec *record, lock *os.File) (ended b
 		"PATH=" + scriptPath,
 		"BRINE_RUN_ID=" + req.RunID,
 		"BRINE_NAME=" + req.Name,
-		"BRINE_OPERATION=" + string(req.Operation),
+		"BRINE_OPERATION=" + req.Operation.String(),
 		"BRINE_SNAPSHOT_ID=" + req.SnapshotID,
 		"BRINE_STACK=" + req.Stack,
 		"BRINE_SERVICE=" + req.Service,

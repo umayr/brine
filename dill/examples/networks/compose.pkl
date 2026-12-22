@@ -1,0 +1,38 @@
+amends "../../dill.pkl"
+
+// The external network must already exist: docker network create lab-shared
+config {
+  name = "networks"
+  engine = "docker"
+  networks {
+    new Network { name = "backend" }
+    // Fixed engine name; reused only when it carries this stack's Dill labels.
+    new Network { name = "metrics"; engineName = "lab-metrics" }
+    // No external connectivity.
+    new Network { name = "private"; internal = true }
+    new Network { name = "shared"; ownership = "external"; engineName = "lab-shared" }
+  }
+  services {
+    ["db"] {
+      image = "postgres:16-alpine"
+      networks = new Listing {
+        new NetworkAttachment { network = "private"; aliases { "database" } }
+      }
+    }
+    ["api"] {
+      image = "nginx:alpine"
+      networks = new Listing {
+        // "default" is the implicit per-stack network; no declaration needed.
+        new NetworkAttachment { network = "default" }
+        new NetworkAttachment { network = "backend" }
+        new NetworkAttachment { network = "private" }
+        new NetworkAttachment { network = "shared"; aliases { "api" } }
+      }
+    }
+    ["exporter"] {
+      image = "prom/node-exporter:latest"
+      // host and none take no ports, networks or networkOwner.
+      networkMode = "host"
+    }
+  }
+}

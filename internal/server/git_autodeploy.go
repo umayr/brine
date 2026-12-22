@@ -213,6 +213,9 @@ func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
 	if reason == "" {
 		reason = r.Outcome
 	}
+	if r.RollbackState() == hostdeploy.RolledBack {
+		reason = "rolled_back"
+	}
 	return web.GitAutoDeployStatus{State: "failed", Reason: reason}
 }
 

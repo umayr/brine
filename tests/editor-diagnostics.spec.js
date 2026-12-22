@@ -114,3 +114,54 @@ test('a disconnected save announces an unconfirmed outcome and keeps the focused
   await expect(page.locator('#pkl-editor')).toHaveValue(draft);
   await expect(page.locator('#editor-dirty')).toBeVisible();
 });
+
+for (const [button, request] of [['#validate-btn', 'validate'], ['#fmt-btn', 'fmt']]) {
+  test(`a keyboard save during ${request} is sent at once and stops it`, async ({ page }) => {
+    await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
+    const editor = page.locator('.cm-content');
+    await editor.click(); await page.keyboard.type('draft');
+    const draft = await page.locator('#pkl-editor').inputValue();
+    let started = false;
+    const saves = [];
+    // Never answered: only the save can end it.
+    await page.route(`**/web/stacks/observability/${request}`, () => { started = true; });
+    await page.route('**/web/stacks/observability', route => {
+      if (route.request().method() !== 'PUT') return route.continue();
+      saves.push(new URLSearchParams(route.request().postData()));
+      return route.abort('failed');
+    });
+    await page.locator(button).click();
+    await expect.poll(() => started).toBe(true);
+    await editor.focus();
+    await page.keyboard.press('Control+s');
+    await expect.poll(() => saves.length).toBe(1);
+    expect(saves[0].get('pkl_content')).toBe(draft);
+    await expect(page.locator('#edit-result')).toHaveText('Save outcome not confirmed. Your draft is still in the editor.');
+    await expect(page.locator(button)).toBeEnabled();
+  });
+}
+
+test('a keyboard save before the editor has loaded is sent once it has', async ({ page }) => {
+  let load;
+  await page.route('**/static/vendor/editor.js', async route => {
+    await new Promise(resolve => { load = resolve; });
+    await route.continue();
+  });
+  const saves = [];
+  await page.route('**/web/stacks/observability', route => {
+    if (route.request().method() !== 'PUT') return route.continue();
+    saves.push(new URLSearchParams(route.request().postData()));
+    return route.abort('failed');
+  });
+  await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href, { waitUntil: 'commit' });
+  await expect.poll(() => Boolean(load)).toBe(true);
+  const source = page.locator('#pkl-editor');
+  await source.click(); await page.keyboard.type('early');
+  const draft = await source.inputValue();
+  await page.keyboard.press('Control+s');
+  expect(saves).toHaveLength(0);
+  load();
+  await expect.poll(() => saves.length).toBe(1);
+  expect(saves[0].get('pkl_content')).toBe(draft);
+  await expect(page.locator('.cm-content')).toContainText('early');
+});

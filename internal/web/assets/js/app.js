@@ -396,7 +396,7 @@ document.addEventListener('keydown', event => {
     }
   }
 
-  if (/^[1-5]$/.test(key)) {
+  if (/^[1-6]$/.test(key)) {
     const tabs = $$('[role="tab"]', $('[role="tablist"]') || document.createElement('div')).filter(tab => !tab.hidden);
     const tab = tabs[Number(key) - 1];
     if (tab) { event.preventDefault(); tab.click(); }

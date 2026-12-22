@@ -306,6 +306,11 @@ func (h *Handler) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
 		hooksError(w, webhooks.ErrInvalid)
 		return
 	}
+	// A backup is checked and saved on its stack's page.
+	if t.Action == webhooks.ActionBackup {
+		hooksError(w, webhooks.ErrUnsupported)
+		return
+	}
 	if t.Enabled {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()

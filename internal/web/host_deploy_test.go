@@ -152,6 +152,25 @@ type deployHost struct {
 	dataUnknown      []*agentapi.UnknownData
 	// engineImages are the image IDs the host lists; nil is a listing that fails.
 	engineImages []string
+	// removal says the agent deletes expired snapshots, and removals what a plan
+	// that asks for it lists: without it they all wait, as Dill reports them.
+	removal  bool
+	removals []*agentapi.PlannedRemoval
+	// reason, detail and resultChecks are what Apply's result says of its
+	// outcome.
+	reason, detail string
+	resultChecks   []*agentapi.PlanCheck
+}
+
+func (d *deployHost) plannedRemovals(asked bool) []*agentapi.PlannedRemoval {
+	if asked || !d.removal {
+		return d.removals
+	}
+	var out []*agentapi.PlannedRemoval
+	for _, r := range d.removals {
+		out = append(out, &agentapi.PlannedRemoval{Service: r.GetService(), Waiting: r.GetWaiting() + uint32(len(r.GetSnapshots())), Why: r.GetWhy()})
+	}
+	return out
 }
 
 func (d *deployHost) ListImages(context.Context, *agentapi.ListImagesRequest, ...grpc.CallOption) (*agentapi.ListImagesResponse, error) {
@@ -201,7 +220,7 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features, AgentVersion: d.agentVersion,
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring}}, nil
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring, SnapshotRemoval: d.removal}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
@@ -265,7 +284,7 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.steps, DataUnknown: d.dataUnknown}
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes, Snapshots: d.steps, DataUnknown: d.dataUnknown, Removals: d.plannedRemovals(in.GetRequest().GetRemoveSnapshots())}
 	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Checks = d.checks
 		if !d.noImages {
@@ -289,7 +308,7 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome, Resources: d.resources}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome, Reason: d.reason, Detail: d.detail, Checks: d.resultChecks, Resources: d.resources}}},
 	}
 	if d.noResult {
 		msgs = msgs[:1]

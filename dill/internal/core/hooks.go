@@ -1,0 +1,496 @@
+package core
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/orchestrator"
+	"io"
+	"slices"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// RunHookJobs executes a hook's deduplicated job set on an authorized engine.
+// Manual jobs are not run: each must already have succeeded. On an ambiguous
+// start or wait, the exact container is retained and never retried.
+func RunHookJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, names []string) error {
+	return runJobs(ctx, engine, stack, cfg, names, "", false)
+}
+
+// RunJob runs the job the operator named, manual or not. retry allows a new
+// attempt when the last one never reached a known exit and is not running.
+func RunJob(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, name string, retry bool) error {
+	return runJobs(ctx, engine, stack, cfg, []string{name}, name, retry)
+}
+
+func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, names []string, named string, retry bool) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if engine == nil || cfg == nil || stack == "" {
+		return errors.New("missing job execution context")
+	}
+	if err := config.ValidateRuntime(cfg); err != nil {
+		return err
+	}
+	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
+		return ErrSecretDeployUnsupported
+	}
+	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
+	if err := r.probe(ctx, names); err != nil {
+		return err
+	}
+	if err := engine.EnsureNetwork(ctx, stack); err != nil {
+		return err
+	}
+	return r.run(ctx, names)
+}
+
+func hookChange(a dag.Action) string {
+	if a == dag.ActionCreate {
+		return "create"
+	}
+	return "replace"
+}
+func hookPrerequisites(c *config.DillConfig, h *config.LifecycleHooks) []string {
+	seen := map[string]bool{}
+	deps := map[string]bool{}
+	var visit func(string)
+	visit = func(n string) {
+		if seen[n] {
+			return
+		}
+		seen[n] = true
+		// A manual job is only checked, so deployment does not need what it runs against.
+		if j := c.Jobs[n]; j != nil && !j.Manual() {
+			for _, d := range j.DependsOn {
+				deps[d] = true
+			}
+			for _, d := range j.AfterJobs {
+				visit(d)
+			}
+		}
+	}
+	for _, ev := range []string{"beforeUp"} {
+		for _, ch := range []string{"create", "replace"} {
+			for _, n := range config.MatchedJobs(h, ev, ch) {
+				visit(n)
+			}
+		}
+	}
+	var out []string
+	for n := range deps {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+type jobRun struct {
+	mu        sync.Mutex
+	engine    orchestrator.Engine
+	stack     string
+	cfg       *config.DillConfig
+	completed map[string]error
+
+	named string // the job `dill job` named: it runs even if manual
+	retry bool   // applies to the named job only
+}
+
+func (r *jobRun) run(ctx context.Context, names []string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.completed == nil {
+		r.completed = map[string]error{}
+	}
+	for _, n := range names {
+		if err := r.visit(ctx, n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func (r *jobRun) visit(ctx context.Context, n string) error {
+	if err, ok := r.completed[n]; ok {
+		return err
+	}
+	r.completed[n] = errors.New("cyclic job dependency")
+	j := r.cfg.Jobs[n]
+	if j == nil {
+		return fmt.Errorf("unknown job %q", n)
+	}
+	var err error
+	if j.Manual() && n != r.named {
+		err = r.requireSuccess(ctx, n, j)
+	} else {
+		for _, d := range j.AfterJobs {
+			if err := r.visit(ctx, d); err != nil {
+				return err
+			}
+		}
+		err = r.execute(ctx, n, j)
+	}
+	r.completed[n] = err
+	return err
+}
+
+// preflight refuses, before anything changes, when a hook's job cannot run:
+// a manual job has no success for its current revision, or a job's last attempt
+// is running or never reached a known exit.
+func (r *jobRun) preflight(ctx context.Context, names []string) error {
+	seen := map[string]bool{}
+	var visit func(string) error
+	visit = func(n string) error {
+		if seen[n] {
+			return nil
+		}
+		seen[n] = true
+		j := r.cfg.Jobs[n]
+		if j == nil {
+			return fmt.Errorf("unknown job %q", n)
+		}
+		if j.Manual() {
+			return r.requireSuccess(ctx, n, j)
+		}
+		for _, d := range j.AfterJobs {
+			if err := visit(d); err != nil {
+				return err
+			}
+		}
+		e, err := r.jobEngine()
+		if err != nil {
+			return err
+		}
+		last, err := r.read(ctx, e, n, j, "")
+		if err != nil {
+			return err
+		}
+		return r.blocked(n, last, false)
+	}
+	for _, n := range names {
+		if err := visit(n); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *jobRun) jobEngine() (orchestrator.JobEngine, error) {
+	e, ok := r.engine.(orchestrator.JobEngine)
+	if !ok {
+		return nil, errors.New("engine does not support one-shot jobs")
+	}
+	return e, nil
+}
+
+func (r *jobRun) requireSuccess(ctx context.Context, n string, j *config.Job) error {
+	e, err := r.jobEngine()
+	if err != nil {
+		return err
+	}
+	// Without the image there is no current revision to compare, and an older
+	// success must not count.
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return &manualJobError{fmt.Sprintf("manual job %q: image %s is not present, so its current revision cannot be checked: run `dill job %s` first", n, j.Image, n)}
+	}
+	revision, err := r.revision(ctx, j)
+	if err != nil {
+		return err
+	}
+	last, err := r.read(ctx, e, n, j, revision)
+	if err != nil {
+		return err
+	}
+	if last.outcome == jobSucceeded {
+		return nil
+	}
+	hint := "dill job " + n
+	if last.outcome == jobCreated || last.outcome == jobUnknown {
+		hint += " --retry"
+	}
+	return &manualJobError{fmt.Sprintf("manual job %q has no successful run of its current revision (last: %s, container %s): run `%s` first", n, last.outcome, jobContainerName(r.stack, n), hint)}
+}
+
+// ErrManualJobRequired is matched by the error of a deployment refused because
+// a manual job it needs has not succeeded.
+var ErrManualJobRequired = errors.New("manual job has not succeeded")
+
+type manualJobError struct{ text string }
+
+func (e *manualJobError) Error() string        { return e.text }
+func (e *manualJobError) Is(target error) bool { return target == ErrManualJobRequired }
+
+func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
+	e, err := r.jobEngine()
+	if err != nil {
+		return err
+	}
+	last, err := r.read(ctx, e, n, j, "")
+	if err != nil {
+		return err
+	}
+	retry := r.retry && n == r.named
+	if err := r.blocked(n, last, retry); err != nil {
+		return err
+	}
+	for _, d := range j.DependsOn {
+		s := r.cfg.Services[d]
+		if s == nil {
+			return fmt.Errorf("unknown job dependency %q", d)
+		}
+		name := s.EffectiveContainerName(r.stack, d)
+		live, err := r.engine.InspectConfig(ctx, name)
+		if err != nil {
+			return err
+		}
+		if err = orchestrator.CheckOwnership(name, r.stack, d, live); err != nil {
+			return err
+		}
+		ready, err := r.engine.IsReady(ctx, live.ID, s.HasHealthCheck())
+		if err != nil {
+			return err
+		}
+		if !ready {
+			return fmt.Errorf("job prerequisite %q not ready", d)
+		}
+	}
+	exists, err := r.engine.ImageExists(ctx, j.ImageRef())
+	if err != nil {
+		return err
+	}
+	if pullsJob(j, exists) {
+		if err = r.engine.PullImage(ctx, j.Image, io.Discard); err != nil {
+			return fmt.Errorf("pull job %q image failed", n)
+		}
+	}
+	revision, err := r.revision(ctx, j)
+	if err != nil {
+		return err
+	}
+	mounts, secrets, err := jobStorage(ctx, n, j)
+	if err != nil {
+		return fmt.Errorf("job %q: %w", n, err)
+	}
+	env := make([]string, 0, len(j.Environment))
+	for k, v := range j.Environment {
+		env = append(env, k+"="+v)
+	}
+	sort.Strings(env)
+	name := jobContainerName(r.stack, n)
+	previous := last.id
+	timeout := ""
+	if j.Timeout != nil {
+		timeout = strconv.FormatInt(int64(*j.Timeout), 10)
+	}
+	for attempt := 1; ; attempt++ {
+		if previous != "" {
+			// Not forced: the engine refuses if the container started meanwhile.
+			if err := e.RemoveJob(ctx, previous); err != nil {
+				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
+			}
+		}
+		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+			orchestrator.JobStackLabel:    r.stack,
+			orchestrator.JobNameLabel:     n,
+			orchestrator.JobRevisionLabel: revision,
+			orchestrator.JobStartedLabel:  time.Now().UTC().Format(time.RFC3339Nano),
+			orchestrator.JobTimeoutLabel:  timeout,
+		}})
+		if err != nil {
+			return fmt.Errorf("create job %q: outcome unknown; inspect container name %s before retry: %w", n, name, err)
+		}
+		done, err := r.attempt(ctx, e, n, j, id, revision)
+		if err != nil {
+			return err
+		}
+		if done.outcome == jobSucceeded {
+			return nil
+		}
+		reason := fmt.Sprintf("exited %d", done.exit)
+		if done.timedOut {
+			reason = "timed out"
+		}
+		if attempt >= j.Attempts {
+			return fmt.Errorf("job %q %s; container %s retained", n, reason, name)
+		}
+		logger.Warn("job attempt failed; retrying", "name", name)
+		previous = id
+	}
+}
+
+// attempt starts a created job container and waits for it. It returns an error
+// unless the engine shows a known success or failure.
+func (r *jobRun) attempt(ctx context.Context, e orchestrator.JobEngine, n string, j *config.Job, id, revision string) (jobRecord, error) {
+	unknown := fmt.Errorf("job %q outcome unknown; inspect container %s (%s)", n, jobContainerName(r.stack, n), id)
+	if err := e.StartJob(ctx, id); err != nil {
+		return jobRecord{}, fmt.Errorf("%w: %w", unknown, err)
+	}
+	waitCtx := ctx
+	if j.Timeout != nil {
+		var cancel context.CancelFunc
+		waitCtx, cancel = context.WithTimeout(ctx, time.Duration(*j.Timeout)*time.Second)
+		defer cancel()
+	}
+	result, err := e.WaitJob(waitCtx, id)
+	if err != nil || !result.Known {
+		// Only the job's own deadline stops it. Cancellation leaves it alone.
+		if j.Timeout == nil || ctx.Err() != nil || !errors.Is(waitCtx.Err(), context.DeadlineExceeded) {
+			return jobRecord{}, unknown
+		}
+		stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobStopTimeout)
+		defer cancel()
+		if err := r.engine.StopService(stopCtx, id); err != nil {
+			return jobRecord{}, fmt.Errorf("%w: timed out and stop failed: %w", unknown, err)
+		}
+		if result, err = e.WaitJob(stopCtx, id); err != nil || !result.Known {
+			return jobRecord{}, unknown
+		}
+	}
+	done, err := r.read(context.WithoutCancel(ctx), e, n, j, revision)
+	if err != nil || done.id != id || (done.outcome != jobSucceeded && done.outcome != jobFailed) {
+		return jobRecord{}, unknown
+	}
+	return done, nil
+}
+
+const jobStopTimeout = time.Minute
+
+type jobOutcome int
+
+const (
+	jobAbsent  jobOutcome = iota
+	jobRunning            // still running, paused or stopping
+	jobCreated            // never started
+	jobUnknown            // no known exit, or no record labels
+	jobStale              // finished, but for another revision
+	jobFailed
+	jobSucceeded
+)
+
+func (o jobOutcome) String() string {
+	return [...]string{"never run", "running", "created, not started", "unknown", "stale", "failed", "succeeded"}[o]
+}
+
+type jobRecord struct {
+	id       string
+	outcome  jobOutcome
+	exit     int
+	timedOut bool
+}
+
+func jobContainerName(stack, job string) string {
+	return fmt.Sprintf("dill-job-%x", sha256.Sum256([]byte(stack+"\x00"+job)))
+}
+
+// jobExecution is what an attempt runs, and so what its revision covers. Policy
+// and ordering fields (trigger, timeout, attempts, successExitCodes, pullPolicy,
+// dependsOn, afterJobs) are left out: changing them must not force a rerun.
+// Field order and omitempty are part of the digest.
+type jobExecution struct {
+	Image           string            `json:"image"` // engine image ID
+	Command         []string          `json:"command"`
+	Env             map[string]string `json:"env,omitempty"`
+	User            string            `json:"user,omitempty"`
+	Network         string            `json:"network"`
+	CapDrop         []string          `json:"capDrop,omitempty"`
+	NoNewPrivileges bool              `json:"noNewPrivileges,omitempty"`
+	// The grants, never a secret's content or a digest of it.
+	Mounts  []config.HashedMount `json:"mounts,omitempty"`
+	Secrets []config.SecretGrant `json:"secrets,omitempty"`
+}
+
+// revision identifies what a run executed. Unkeyed like the dill.config-hash
+// label, which the same readers can see.
+func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
+	image, err := r.engine.LocalImageID(ctx, j.ImageRef())
+	if err != nil || image == "" {
+		return "", fmt.Errorf("resolve job image %s: %w", j.Image, errors.Join(err, orchestrator.ErrNotFound))
+	}
+	volumes, err := j.Workload().NormalizedVolumes()
+	if err != nil {
+		return "", err
+	}
+	var mounts []config.HashedMount
+	if len(volumes) > 0 {
+		mounts = config.HashedMounts(config.ResolveVolumes(volumes, r.stack))
+		slices.SortFunc(mounts, func(a, b config.HashedMount) int { return strings.Compare(a.Target, b.Target) })
+	}
+	secrets := slices.Clone(j.Secrets)
+	slices.SortFunc(secrets, func(a, b config.SecretGrant) int { return strings.Compare(a.Name, b.Name) })
+	data, err := json.Marshal(jobExecution{image, j.Command, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges, mounts, secrets})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(data)), nil
+}
+
+// read derives the last outcome from the retained job container. With an empty
+// revision, any finished attempt counts, whatever it ran.
+func (r *jobRun) read(ctx context.Context, e orchestrator.JobEngine, n string, j *config.Job, revision string) (jobRecord, error) {
+	name := jobContainerName(r.stack, n)
+	state, err := e.InspectJob(ctx, name)
+	if errors.Is(err, orchestrator.ErrNotFound) {
+		return jobRecord{}, nil
+	}
+	if err != nil {
+		return jobRecord{}, fmt.Errorf("job %q: inspect container %s: %w", n, name, err)
+	}
+	stack, job := state.Labels[orchestrator.JobStackLabel], state.Labels[orchestrator.JobNameLabel]
+	if state.Labels["dill.managed"] != "" || (stack != "" && stack != r.stack) || (job != "" && job != n) {
+		return jobRecord{}, fmt.Errorf("job %q: %w: container %s is not this job's", n, orchestrator.ErrOwnershipConflict, name)
+	}
+	record := jobRecord{id: state.ID, outcome: jobUnknown, exit: state.ExitCode}
+	ran := state.Labels[orchestrator.JobRevisionLabel]
+	switch {
+	case state.Running:
+		record.outcome = jobRunning
+	case state.Created:
+		record.outcome = jobCreated
+	case !state.Exited || state.ExitCode < 0 || stack == "" || job == "" || ran == "" || state.Labels[orchestrator.JobStartedLabel] == "":
+	case revision != "" && ran != revision:
+		record.outcome = jobStale
+	default:
+		// The engine's own times decide, so an overrun stays a failure even if
+		// the job exited zero on the stop signal or Dill never enforced it.
+		// The timeout is the attempt's own, so raising it later cannot turn an
+		// overrun into success. Empty means it had none.
+		if limit := state.Labels[orchestrator.JobTimeoutLabel]; limit != "" {
+			seconds, err := strconv.ParseInt(limit, 10, 64)
+			if err != nil {
+				record.outcome = jobUnknown
+				break
+			}
+			record.timedOut = !state.StartedAt.IsZero() && state.FinishedAt.Sub(state.StartedAt) >= time.Duration(seconds)*time.Second
+		}
+		record.outcome = jobFailed
+		if !record.timedOut && j.Succeeded(state.ExitCode) {
+			record.outcome = jobSucceeded
+		}
+	}
+	return record, nil
+}
+
+// blocked reports why a new attempt must not start.
+func (r *jobRun) blocked(n string, last jobRecord, retry bool) error {
+	name := jobContainerName(r.stack, n)
+	switch {
+	case last.outcome == jobRunning:
+		return blockedError{fmt.Errorf("job %q is still running in container %s: wait for it, or stop it yourself", n, name)}
+	case !retry && (last.outcome == jobCreated || last.outcome == jobUnknown):
+		return blockedError{fmt.Errorf("job %q last outcome is %s (container %s): check what it changed, then run `dill job %s --retry`", n, last.outcome, name, n)}
+	}
+	return nil
+}

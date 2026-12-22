@@ -1,0 +1,16 @@
+{{define "ui/recipe-stacks"}}
+<table class="ui-table ui-table-cards" aria-label="Ready-made stacks">
+  <thead>
+    <tr><th scope="col">Name</th><th scope="col">Description</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {{range .}}
+    <tr class="ui-row">
+      <td class="ui-cell-name">{{.Title}}</td>
+      <td class="ui-cell-muted" data-l="">{{.Summary}}</td>
+      <td class="ui-cell-right ui-cell-act"><a href="/recipe-stacks/{{.ID}}" aria-label="Use {{.Title}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "plus"}}<span>Use</span></a></td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{end}}

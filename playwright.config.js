@@ -13,6 +13,7 @@ if (managedAuth) {
   process.env.BRINE_STAGING_BASE_URL = testURL(84);
   process.env.BRINE_WEBHOOK_FIXTURE_BASE_URL = testURL(86);
   process.env.BRINE_RETIRED_FIXTURE_BASE_URL = testURL(131);
+  process.env.BRINE_STACK_BACKUPS_BASE_URL = testURL(98);
   process.env.BRINE_BACKUP_OK_BASE_URL = testURL(91);
   process.env.BRINE_BACKUP_FAILING_BASE_URL = testURL(92);
   process.env.BRINE_BACKUP_UNREADABLE_BASE_URL = testURL(93);
@@ -34,6 +35,7 @@ process.env.BRINE_DOWN_FIXTURE_BASE_URL ||= testURL(88);
 process.env.BRINE_LOCAL_DEPLOY_BASE_URL ||= testURL(94);
 process.env.BRINE_UPDATE_BASE_URL ||= testURL(95);
 process.env.BRINE_ROLLBACK_BASE_URL ||= testURL(96);
+process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
 const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path), reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 });
@@ -48,6 +50,7 @@ module.exports = defineConfig({
     fixture('--synthetic-local-deploys', 94, ''),
     fixture('--auth --synthetic-local-deploys', 95),
     fixture('--synthetic-rollback', 96),
+    fixture('--synthetic-recipes', 97, ''),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state near-full', 89),
     fixture('--auth --audit-state unavailable', 90),
@@ -67,6 +70,8 @@ module.exports = defineConfig({
       fixture('--synthetic-deployed --scenario busy', 141),
       fixture('--synthetic-retired', 131),
       fixture('--synthetic-webhooks', 86),
+      // Its own, so its schedules do not appear in the webhook checks.
+      fixture('--synthetic-webhooks', 98),
       fixture('--auth', 83),
       fixture('--synthetic-staging', 84),
     ] : []),

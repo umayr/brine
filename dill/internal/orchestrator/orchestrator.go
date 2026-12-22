@@ -1,0 +1,243 @@
+package orchestrator
+
+import (
+	"context"
+	"errors"
+	"io"
+	"time"
+
+	"github.com/umayr/brine/dill/internal/config"
+)
+
+// ErrNotFound is returned by InspectConfig when the named container does not exist.
+var ErrNotFound = errors.New("container not found")
+
+// Dill attaches the following labels to every container it manages.
+// These are stable API — external tools (e.g. UIs) may rely on them.
+//
+//	dill.managed=true          present on every dill-managed container
+//	dill.stack=<stackName>     associates the container with a named stack
+//	dill.service=<name>        logical service name within the stack
+//	dill.config-hash=<sha256>  desired service configuration fingerprint
+
+// LiveConfig holds the effective configuration of a running or stopped container,
+// extracted from the engine for comparison against desired state.
+type LiveConfig struct {
+	// Actual inspect facts, never inferred from desired config or ownership labels.
+	HostConfigKnown bool
+	HasDevices      bool // native host device mappings/requests/grants
+	HasTmpfs        bool // explicit user tmpfs mounts, not engine-internal filesystems
+	Privileged      bool
+	PIDMode         string
+	IPCMode         string
+	UTSMode         string
+	CgroupNSMode    string
+
+	UserNSMode      string
+	UIDMap, GIDMap  []string
+	MountsKnown     bool      // adapter exposes ordinary mount type/source/destination/RW metadata
+	ID              string    // immutable engine container ID; use for mutations after ownership checks
+	Created         time.Time `json:"-"` // zero when the engine gave none
+	Image           string
+	ImageID         string            // engine image ID the container was created from
+	Env             map[string]string // KEY → value; only user-set vars
+	Ports           []config.PortBinding
+	Volumes         []config.VolumeMount
+	RestartPolicy   string
+	RestartRetries  int               // on-failure retry limit; 0 is unlimited
+	UserLabels      map[string]string // excludes dill.* system labels
+	SystemLabels    map[string]string // dill.* system labels
+	NetworkMode     string
+	NetworksKnown   bool                // adapter exposed attached-network metadata (not inferred from mode)
+	Networks        []string            // sorted exact engine network names; qualified callers reject unknown/extra attachments
+	Attachments     []NetworkAttachment `json:"-"` // per-network aliases sorted by network name; not part of serialized previews
+	User            string
+	HealthTest      []string
+	ImageHealthTest []string // the HEALTHCHECK of the image the container was created from; nil when unknown or none
+	Entrypoint      []string
+	Command         []string
+	CapAdd          []string
+	Init            bool
+	Cpuset          string
+	Resources       config.ResourceLimits
+
+	// Process fields, as inspected. Zero values mean unset or unknown; the plan
+	// compares only the fields the desired service sets.
+	ReadOnlyRootFS bool              `json:",omitempty"`
+	GroupAdd       []string          `json:",omitempty"`
+	Platform       string            `json:",omitempty"` // os/arch[/variant] of the image the container runs
+	WorkingDir     string            `json:",omitempty"`
+	ExtraHosts     []string          `json:",omitempty"` // "host:address", as configured
+	LogDriver      string            `json:",omitempty"`
+	LogOptions     map[string]string `json:",omitempty"` // Docker: configured log options, max-size as written
+	LogSizeText    string            `json:",omitempty"` // Podman: the rounded max log size it reports
+	Tmpfs          []LiveTmpfs       `json:",omitempty"` // explicit tmpfs mounts
+	CapDrop        []string          `json:",omitempty"` // capability names without the CAP_ prefix
+	CapDropKnown   bool              `json:",omitempty"` // CapDrop can be compared: as configured (Docker), or through CapSets (Podman)
+	CapSets        *CapabilitySets   `json:",omitempty"` // Podman only: CapAdd and CapDrop are differences between these
+
+	// AnonymousVolumes are the volume mounts, also in Volumes, that the engine
+	// made without a name. VolumesUnread means it did not say which are.
+	AnonymousVolumes []config.VolumeMount `json:",omitempty"`
+	VolumesUnread    bool                 `json:",omitempty"`
+	NoNewPrivileges  bool                 `json:",omitempty"` // no-new-privileges security option
+	Hostname         string               `json:",omitempty"` // as configured; engines report the ID prefix when none was set
+
+	// Runtime fields, as inspected. The plan compares them when the desired
+	// service sets them.
+	StopSignal   string                   `json:",omitempty"` // as reported; may come from the image
+	StopTimeout  *int                     `json:",omitempty"` // seconds
+	Ulimits      map[string]config.Ulimit `json:",omitempty"` // by lower-case name without RLIMIT_
+	Sysctls      map[string]string        `json:",omitempty"`
+	SysctlsKnown bool                     `json:",omitempty"` // Docker only: Podman's inspect does not report sysctls
+	TTY          bool                     `json:",omitempty"`
+	StdinOpen    bool                     `json:",omitempty"`
+	ShmSize      int64                    `json:",omitempty"` // bytes
+	DNS          []string                 `json:",omitempty"`
+	DNSSearch    []string                 `json:",omitempty"`
+	DNSOptions   []string                 `json:",omitempty"`
+
+	// InspectedName is authoritative SDK evidence, never the requested lookup.
+	// Keep legacy serialized preview/hash representations unchanged.
+	InspectedName string `json:"-"`
+}
+
+// CapabilitySets are a Podman container's capability bounding set and the
+// engine's default set. Podman reports CapAdd and CapDrop as the differences
+// between the two, not as requested.
+type CapabilitySets struct {
+	Bounding, Default []string
+}
+
+// LiveTmpfs is an inspected tmpfs mount.
+type LiveTmpfs struct {
+	Target  string
+	Options config.TmpfsOptions
+}
+
+// ContainerStatus holds runtime information about a running or stopped container.
+type ContainerStatus struct {
+	Name   string   `json:"name"`   // container name (without leading /)
+	ID     string   `json:"id"`     // short ID (12 chars)
+	State  string   `json:"state"`  // "running", "exited", "paused", ...
+	Status string   `json:"status"` // human-readable, e.g. "Up 2 hours"
+	Image  string   `json:"image"`  // image name
+	Ports  []string `json:"ports"`  // e.g. ["0.0.0.0:8080->80/tcp"]
+	// StartedAt changes each time the container starts. It is only for telling
+	// whether it stayed up, and is not part of any output.
+	StartedAt string `json:"-"`
+}
+
+// StackStatus summarises a Dill-managed stack discovered from container labels.
+type StackStatus struct {
+	Name       string `json:"name"`
+	Engine     string `json:"engine"`
+	Containers int    `json:"containers"`
+	Running    int    `json:"running"`
+	Stopped    int    `json:"stopped"`
+}
+
+// LogOptions controls container log retrieval.
+type LogOptions struct {
+	Follow     bool
+	Tail       int
+	Since      string
+	Timestamps bool
+}
+
+// Engine defines the methods required by Dill to manage containers.
+// Requests must honor their operation context, not the engine initialization
+// context: failure cleanup can use a fresh context after deployment cancellation.
+type Engine interface {
+	// PullImage pulls the named image from its registry, writing download
+	// progress to w. Implementations write one line per progress update.
+	PullImage(ctx context.Context, image string, w io.Writer) error
+
+	// ImageExists reports whether the image is already present locally.
+	ImageExists(ctx context.Context, image string) (bool, error)
+
+	// LocalImageID returns the ID of the locally available image, or "" when
+	// the image is not present locally. It never pulls.
+	LocalImageID(ctx context.Context, image string) (string, error)
+
+	// ImageHealthTest returns the HEALTHCHECK test of a local image, or nil when
+	// the image defines none. It never pulls.
+	ImageHealthTest(ctx context.Context, image string) ([]string, error)
+
+	// StartService creates and starts the container for svc.
+	// stackName is used as the dill.stack label value for later teardown scoping.
+	// Returns the container ID on success.
+	StartService(ctx context.Context, name string, svc *config.Service, stackName string) (string, error)
+
+	// ProbeService creates, without starting, a throwaway container with svc's
+	// mounts, devices, image and options and no network, then removes it with its
+	// anonymous volumes. It creates and fills no named volume: a missing one
+	// is stood in for by an anonymous volume. A rejected create returns a
+	// *ProbeError, and a mount without the storage marker it expects a
+	// *StorageError.
+	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string) error
+
+	// RemoveProbes removes probe containers an earlier run of the stack left.
+	RemoveProbes(ctx context.Context, stackName string) error
+
+	// StopService stops the running container identified by name or ID.
+	StopService(ctx context.Context, name string) error
+
+	// StartExisting starts a previously stopped container by name or ID.
+	StartExisting(ctx context.Context, name string) error
+
+	// RemoveService removes the stopped container identified by name or ID.
+	RemoveService(ctx context.Context, name string) error
+
+	// IsReady looks up a container by name or ID and reports whether it is usable.
+	// If hasHealthCheck is true, the container must reach "healthy" status;
+	// otherwise running state is sufficient.
+	IsReady(ctx context.Context, name string, hasHealthCheck bool) (bool, error)
+
+	// ServiceStatus returns runtime status information for the named container.
+	ServiceStatus(ctx context.Context, name string) (*ContainerStatus, error)
+
+	// Logs streams container output to w. If Follow is true, it blocks until
+	// the context is cancelled. Tail limits output to the last N lines (0 = all).
+	Logs(ctx context.Context, name string, opts LogOptions, w io.Writer) error
+
+	// InspectConfig returns the live configuration of the named container.
+	// Returns ErrNotFound (unwrappable via errors.Is) when the container does not exist.
+	InspectConfig(ctx context.Context, name string) (*LiveConfig, error)
+
+	// ListStack returns the names of all containers bearing both
+	// dill.managed=true and dill.stack=stackName labels.
+	ListStack(ctx context.Context, stackName string) ([]string, error)
+
+	// ListStacks returns all Dill-managed stacks visible to this engine.
+	ListStacks(ctx context.Context) ([]StackStatus, error)
+
+	// EnsureNetwork creates a bridge network with the given name if it does
+	// not already exist. Idempotent.
+	EnsureNetwork(ctx context.Context, name string) error
+
+	// RemoveNetwork reports existing networks as retained; absent networks are idempotent.
+	// The engines resolve deletion targets by either name or ID, so deletion is unsafe.
+	RemoveNetwork(ctx context.Context, name string) error
+
+	// RemoveImage removes a local image by name or ID. Removed by name, only
+	// that name goes while other names keep the image; by ID, the image goes
+	// with every name it has. Force lets the call remove a name while others
+	// remain, and so is meant for a name. It never removes a container: one
+	// that uses the image keeps it, and the call returns ErrImageKept.
+	RemoveImage(ctx context.Context, image string, force bool) error
+
+	// EnsureVolume creates a stack-owned volume with dill labels if it does
+	// not exist. Existing volumes are left untouched and treated as shared.
+	EnsureVolume(ctx context.Context, name, stackName string) error
+
+	// ListStackVolumes returns the volumes labelled as owned by the stack.
+	ListStackVolumes(ctx context.Context, stackName string) ([]string, error)
+
+	// RemoveVolume reports existing volumes as retained; absent volumes are idempotent.
+	// Engines cannot make this check atomic with deletion; names can be reused.
+	RemoveVolume(ctx context.Context, name, stackName string, force bool) error
+
+	// Close releases any resources held by the engine client.
+	Close() error
+}

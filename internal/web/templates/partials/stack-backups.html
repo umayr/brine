@@ -1,0 +1,44 @@
+  <p class="ui-notice ui-notice-warning" data-backup-unproven>Not proven: no restore has been tested.</p>
+  {{if .Error}}<p class="ui-notice ui-notice-error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Notice}}<p class="ui-notice ui-notice-info" role="status">{{.Notice}}</p>{{end}}
+  {{if .Off}}<p class="ui-notice ui-notice-warning" role="status" data-backup-off>{{.Off}}</p>
+  {{else}}
+  <section class="ui-panel variables-panel" aria-labelledby="backup-last-title">
+    <div class="variables-panel-header">
+      <div><h2 id="backup-last-title" class="stack-panel-title">Last backup</h2>
+        {{with .Schedule}}<p class="stack-help" data-backup-schedule>Runs the job <span class="stack-mono stack-break">{{.Job}}</span> daily at {{.Schedule.At}} ({{.Schedule.Zone}}).</p>{{else}}<p class="stack-help" data-backup-schedule>No backup is scheduled.</p>{{end}}
+      </div>
+      <div class="ui-actions">
+        <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">Refresh</button>
+        {{if .Schedule}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
+      </div>
+    </div>
+    {{if .Schedule}}
+    <div class="stack-inset" data-backup-last>
+      {{with .Last}}
+      <div class="ui-meta">
+        <span><span class="ui-meta-l">Result</span>{{template "ui/badge" (dict "Tone" $.Tone "Label" $.Label)}}</span>
+        <span><span class="ui-meta-l">Time</span><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
+        <span><span class="ui-meta-l">Backup ID</span><span class="stack-mono stack-break">{{if .BackupID}}{{.BackupID}}{{else}}none: it did not start{{end}}</span></span>
+      </div>
+      {{if $.Why}}<p class="stack-help">{{$.Why}}</p>{{end}}
+      {{if $.BlockedByUnsure}}<p class="stack-help">An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}
+      {{else}}<p class="stack-help">No run is recorded.</p>{{end}}
+      {{if .ConcernKind}}<p class="ui-notice ui-notice-{{if eq .ConcernTone "err"}}error{{else}}warning{{end}}" role="status" data-backup-attention><span><strong>{{.ConcernKind}}.</strong> {{.ConcernReason}}</span></p>{{end}}
+    </div>
+    {{end}}
+  </section>
+  <section class="ui-panel variables-panel" aria-labelledby="backup-schedule-title">
+    <div class="variables-panel-header"><div><h2 id="backup-schedule-title" class="stack-panel-title">Schedule</h2><p class="stack-help">Name one of the stack's manual jobs. Brine only knows whether it succeeded, not where or how data is kept: the job must write to a temporary name and rename it, and delete its own old backups. The job reads <code>BRINE_BACKUP_ID</code>.</p></div></div>
+    <form class="variables-add-form" hx-post="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">
+      <label class="ui-field"><span class="ui-label-text">Job</span><input class="ui-input ui-mono" name="job" required maxlength="256" value="{{.Job}}" list="backup-jobs" placeholder="backup"></label>
+      <datalist id="backup-jobs">{{range .Jobs}}<option value="{{.}}"></option>{{end}}</datalist>
+      <label class="ui-field"><span class="ui-label-text">Daily at</span><input class="ui-input" type="time" name="at" required value="{{.At}}"></label>
+      <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" required maxlength="100" value="{{.Zone}}" placeholder="Europe/London"></label>
+      <label class="ui-field"><span class="ui-label-text">Attention after (hours)</span><input class="ui-input" type="number" name="max_age_hours" required min="1" max="8784" value="{{.MaxAge}}"></label>
+      <button class="ui-button ui-button-primary">Save schedule</button>
+      {{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
+    </form>
+    <div class="variables-panel-footer stack-help">A run missed while Brine is down, the stack is busy or the host is disconnected is recorded and not made up. A run with an unknown outcome is never sent again.</div>
+  </section>
+  {{end}}

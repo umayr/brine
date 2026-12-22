@@ -5,7 +5,7 @@
 'use strict';
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { randomBytes, createHash } = require('node:crypto');
+const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
 const os = require('node:os');
@@ -64,10 +64,7 @@ function startProxy() {
 }
 
 async function main() {
-  const zip = local('schema.zip');
-  run('curl', ['-fsSL', '--connect-timeout', '15', '--max-time', '120', '--retry', '2', '-o', zip, 'https://github.com/umayr/dill/releases/download/v0.31.0/dill%400.31.0.zip']);
-  assert.equal(createHash('sha256').update(fs.readFileSync(zip)).digest('hex'), '6a93523ff1a9e8ace5796c38dc57ba2ad04aac44f1e6705439f472a198bbca40');
-  const schema = run('unzip', ['-p', zip, 'dill.pkl']);
+  const schema = fs.readFileSync(path.join(__dirname, '../dill/dill.pkl'), 'utf8');
   docker('image', 'inspect', 'brine:ci');
   docker('pull', 'docker.io/library/alpine:3.22');
   fs.mkdirSync(local('data'), { mode: 0o700 });

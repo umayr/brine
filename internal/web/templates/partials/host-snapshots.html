@@ -10,14 +10,15 @@
         <span><span class="ui-meta-l">Saved</span>{{if .Created.IsZero}}not reported{{else}}<span class="relative-time"><time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>
         <span><span class="ui-meta-l">Image</span><span class="stack-mono" title="{{.ImageID}}">{{if .ImageID}}{{printf "%.19s" .ImageID}}{{else}}not reported{{end}}</span></span>
         <span><span class="ui-meta-l">State</span><span data-snapshot-state>{{.State}}</span></span>
-        {{if .Kept}}<span><span class="ui-meta-l">Kept by</span>{{.Kept}}</span>{{end}}
+        {{if .Kept}}<span><span class="ui-meta-l">Kept</span>{{.Kept}}</span>{{end}}
         <span><span class="ui-meta-l">ID</span><span class="stack-mono" title="{{.ID}}">{{printf "%.8s" .ID}}</span></span>
       </div>
+      {{if .Removal}}<p class="stack-help" data-snapshot-removal>{{.Removal}}</p>{{end}}
       {{if .Gone}}<p class="stack-help" data-snapshot-image-gone>It cannot be restored: its image is no longer on the host. Get that exact image back onto {{$.HostName}}, by the digest you deployed or from a saved copy, then reload this page. The saved data stays where the save put it.</p>
       {{else if .Unchecked}}<p class="stack-help" data-snapshot-expired>Expired, so it may not be restorable, and Brine could not read the host's images to check. Reload to try again.</p>
       {{else if .Expired}}<p class="stack-help" data-snapshot-expired>Expired, so it may not be restorable: the host no longer keeps its image for it.</p>{{end}}
       {{if eq .Origin "earlier stack"}}<p class="stack-help" data-snapshot-foreign>Saved by an earlier stack of this name. Restoring it takes its own confirmation.</p>{{else if eq .Origin "no record"}}<p class="stack-help" data-snapshot-foreign>No record in Brine of who saved it. Restoring it takes its own confirmation.</p>{{else if .Origin}}<p class="stack-help" data-snapshot-foreign>Brine cannot read its records of this stack, so it cannot be restored here.</p>{{end}}
-      {{if .CanRestore}}<div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" data-stack-action data-host-plan-button data-snapshot-restore hx-post="/web/stacks/{{$.Stack}}/host/plan" hx-vals='{"action":"up","restore":"{{.Service}}:{{.ID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Restore data</span></button></div>{{end}}
+      {{if .CanRestore}}<div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" data-stack-action data-host-plan-button data-snapshot-restore aria-label="Restore data of {{.Service}}, snapshot {{printf "%.8s" .ID}}" hx-post="/web/stacks/{{$.Stack}}/host/plan" hx-vals='{"action":"up","restore":"{{.Service}}:{{.ID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Restore data</span></button></div>{{end}}
     </li>{{end}}
   </ul>{{end}}
 </div>

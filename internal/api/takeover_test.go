@@ -29,7 +29,7 @@ func (f *namedStacks) saw(r *http.Request) HostRun {
 }
 
 func (f *namedStacks) Run(r *http.Request, _, _, _, _ string) HostRun         { return f.saw(r) }
-func (f *namedStacks) RunRollback(r *http.Request, _, _ string) HostRun       { return f.saw(r) }
+func (f *namedStacks) RunUp(r *http.Request, _, _ string, _, _ bool) HostRun  { return f.saw(r) }
 func (f *namedStacks) RunJob(r *http.Request, _, _, _ string, _ bool) HostRun { return f.saw(r) }
 func (f *namedStacks) UpdateApply(r *http.Request, _, _, _ string) HostRun    { return f.saw(r) }
 func (f *namedStacks) GoBack(r *http.Request, _, _, _ string, _ bool) HostRun {
@@ -41,7 +41,7 @@ func (f *namedStacks) RunRestore(r *http.Request, _, _, _, _, _ string, _, _ boo
 func (f *namedStacks) RunAcceptData(r *http.Request, _, _ string, _ []string, _ string, _, _ bool) HostRun {
 	return f.saw(r)
 }
-func (f *namedStacks) UpdatePull(r *http.Request, _, _ string, _ []engine.RegistryPullCredentials, _ bool) (HostUpdate, string) {
+func (f *namedStacks) UpdatePull(r *http.Request, _, _ string, _ []engine.RegistryPullCredentials, _, _ bool) (HostUpdate, string) {
 	f.saw(r)
 	return HostUpdate{}, ""
 }

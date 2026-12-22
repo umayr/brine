@@ -126,6 +126,9 @@ type Record struct {
 	// RollbackSupported is set for a deploy or update reviewed on a host whose
 	// agent supports rollback, whether or not the request asks for it.
 	RollbackSupported bool `json:"rollback_supported,omitempty"`
+	// RemovalSupported is set for one that could delete expired snapshots, on a
+	// host whose agent supports it, whether or not the request asks for it.
+	RemovalSupported bool `json:"removal_supported,omitempty"`
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.
@@ -134,6 +137,9 @@ type Record struct {
 	TakeOverContainers bool     `json:"take_over_containers,omitempty"`
 	TakeOverVolumes    []string `json:"take_over_volumes,omitempty"`
 	VolumesUnknown     bool     `json:"volumes_unknown,omitempty"`
+	// OtherVolumes are those of TakeOverVolumes that Dill did not make, each
+	// with the Compose project that labelled it, or empty.
+	OtherVolumes map[string]string `json:"other_volumes,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -154,6 +160,9 @@ type Record struct {
 	// it was not asked.
 	AfterSave   map[string]string `json:"after_save,omitempty"`
 	HostUnknown *[]Unknown        `json:"host_unknown,omitempty"`
+	// HostRemovals is how the host listed, after this request, each snapshot
+	// whose removal was failed or unknown by the records, by ID.
+	HostRemovals map[string]string `json:"host_removals,omitempty"`
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
@@ -435,6 +444,23 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 	return &r, nil
 }
 
+// Stamp changes whenever the stack's records do: each is written or removed
+// under its folder. It is fs.ErrNotExist for a stack with none.
+func (s *Store) Stamp(stack string) (time.Time, error) {
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return time.Time{}, err
+	}
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, err
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	return info.ModTime(), nil
+}
+
 // List returns the stack's records, newest first. A record that cannot be read
 // fails the whole call, since it may be the one that blocks the stack.
 func (s *Store) List(stack string) ([]*Record, error) {
@@ -518,6 +544,18 @@ func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// DeployedOrMayHave is Deployed without the requests the host declined, which
+// ran nothing there.
+func (s *Store) DeployedOrMayHave(stack, host string, since time.Time) (bool, error) {
+	all, err := s.ListSince(stack, since)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(all, func(r *Record) bool {
+		return r.Host == host && r.State != StateReviewed && r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName())
+	}), nil
 }
 
 // DeployedLocally reports whether this machine has deployed the stack made at
