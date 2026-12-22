@@ -281,7 +281,7 @@ func TestSnapshotAllowed(t *testing.T) {
 		"allowed":     {named{allowed: true}, ""},
 		"not allowed": {named{}, "is not allowed for this stack"},
 		"an error":    {named{err: errors.New("secret words")}, "could not check"},
-		"no runner":   {nil, "runs no snapshot commands"},
+		"no runner":   {nil, "runs no host commands"},
 	} {
 		a, ctx := leftoverRun(t, test.runner)
 		ev := &evaluated{cfg: a.ev.cfg, stack: "other"}
@@ -298,6 +298,14 @@ func TestSnapshotAllowed(t *testing.T) {
 			!strings.Contains(checks[0].Detail, "secret"):
 		default:
 			t.Error(name, checks)
+		}
+		// A restore says it once, and never to skip the safety save.
+		steps = []SnapshotStep{{Service: "db", Action: SnapshotSave, Kind: SnapshotSafety, Host: "zfs"},
+			{Service: "db", Action: SnapshotRestore, SnapshotID: "snap", Host: "zfs"}}
+		checks = snapshotChecks(ev.cfg, Request{Restore: map[string]string{"db": "snap"}}, steps, computed, found)
+		if test.want == "" && len(checks) != 0 || test.want != "" &&
+			(len(checks) != 1 || !strings.Contains(checks[0].Detail, test.want) || strings.Contains(checks[0].Remedy, "skip")) {
+			t.Error(name, "restore:", checks)
 		}
 	}
 }

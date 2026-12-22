@@ -37,15 +37,26 @@ type SnapshotError struct {
 	Service string
 	State   SnapshotState
 	Detail  string
-	// Writing means the snapshot's container could not be confirmed stopped,
-	// so the service was left stopped.
+	// Writing means the snapshot's container or host command could not be
+	// confirmed stopped, so the service was left stopped.
 	Writing bool
+	// Host is the name of the host command, when one ran it.
+	Host string
+	// Restore means it was a restore that failed, not a save.
+	Restore bool
 }
 
 func (e *SnapshotError) Error() string {
 	out := fmt.Sprintf("service %q was not replaced: saving its data %s: %s", e.Service, e.State, e.Detail)
+	if e.Restore {
+		out = fmt.Sprintf("the restore of service %q %s: %s", e.Service, e.State, e.Detail)
+	}
 	if e.Writing {
-		out += "; its snapshot container may still be running, so a service stopped for it is not started"
+		ran := "its snapshot container"
+		if e.Host != "" {
+			ran = fmt.Sprintf("host command %q", e.Host)
+		}
+		out += "; " + ran + " may still be running, so a service stopped for it is not started"
 	}
 	return out
 }
@@ -289,7 +300,10 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 	}
 	if state, err := r.runner.Lookup(ctx, runID); err != nil || !state.ended() && state != HostNotStarted {
 		if _, stopped := StopHostRun(ctx, r.runner, runID); !stopped {
-			return writing("an earlier host command is not known to have stopped: run %s", runID)
+			command := marker[orchestrator.SnapshotHostLabel]
+			e := saveRefused(name, SnapshotFailed, "earlier host command %q is not known to have stopped: run %s", command, runID)
+			e.Writing, e.Host = true, command
+			return e
 		}
 	}
 	if err := r.removeMarker(ctx, name); err != nil {
@@ -432,11 +446,14 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 func (r *snapshotRun) saveHost(ctx context.Context, need *snapshotNeed) error {
 	name := need.service
 	refuse := func(state SnapshotState, format string, args ...any) *SnapshotError {
-		return saveRefused(name, state, format, args...)
+		e := saveRefused(name, state, format, args...)
+		e.Host = need.spec.Host
+		return e
 	}
+	command := need.spec.Host
 	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
 	if r.runner == nil || !ok {
-		return refuse(SnapshotFailed, "nothing here can run the host command")
+		return refuse(SnapshotFailed, "nothing here can run host command %q", command)
 	}
 	id, err := r.recorder.Saving(name, need.current)
 	if err != nil {
@@ -470,19 +487,21 @@ func (r *snapshotRun) saveHost(ctx context.Context, need *snapshotNeed) error {
 	switch {
 	case err == nil && state == HostSucceeded:
 	case err == nil && state == HostFailed:
-		failure = refuse(SnapshotFailed, "the command failed")
+		failure = refuse(SnapshotFailed, "host command %q failed", command)
 	case err == nil && state == HostStopped:
-		failure = refuse(SnapshotFailed, "the command ended without a result")
+		failure = refuse(SnapshotFailed, "host command %q ended without a result", command)
+	case err == nil && state == HostNotStarted:
+		failure = refuse(SnapshotFailed, "host command %q never started", command)
 	default:
 		timedOut := errors.Is(wait.Err(), context.DeadlineExceeded)
 		switch {
 		case timedOut:
-			failure = refuse(SnapshotFailed, "the command timed out")
+			failure = refuse(SnapshotFailed, "host command %q timed out", command)
 		case ctx.Err() != nil:
 			failure = refuse(SnapshotFailed, "the save was cancelled")
 		default:
 			// The runner's own error is not copied: it may hold anything.
-			failure = refuse(SnapshotUnknown, "how the command ended is not known")
+			failure = refuse(SnapshotUnknown, "how host command %q ended is not known", command)
 		}
 		last, stopped := StopHostRun(ctx, r.runner, id)
 		if !stopped {

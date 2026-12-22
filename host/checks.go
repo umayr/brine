@@ -79,9 +79,11 @@ type PlanImage struct {
 	Pull PullPolicy
 	// ID is the local image, empty when it is not there.
 	ID string
-	// Services and Jobs are those that run it.
-	Services []string
-	Jobs     []string
+	// Services and Jobs are those that run it, and Snapshots the services whose
+	// snapshot block runs its container from it.
+	Services  []string
+	Jobs      []string
+	Snapshots []string `json:",omitempty"`
 }
 
 // The mounts of the engine's kernel that tell what this process can see.
@@ -558,7 +560,7 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 			continue
 		}
 		image := use(key{s.Image, "", cmp.Or(s.PullPolicy, string(PullMissing)), ""})
-		image.Services = append(image.Services, name)
+		image.Snapshots = append(image.Snapshots, name)
 	}
 	out := make([]PlanImage, 0, len(found))
 	for k, image := range found {
@@ -570,6 +572,7 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 		slices.Sort(image.Services)
 		image.Services = slices.Compact(image.Services)
 		slices.Sort(image.Jobs)
+		slices.Sort(image.Snapshots)
 		out = append(out, *image)
 	}
 	slices.SortFunc(out, func(a, b PlanImage) int {

@@ -57,6 +57,8 @@ type JobState struct {
 	Created, Running, Exited bool
 	ExitCode                 int
 	StartedAt, FinishedAt    time.Time
+	// ImageID is the image the container runs, as the engine writes it.
+	ImageID string
 }
 
 // JobResult is unknown unless Known is true. A known zero exit is success.
@@ -190,7 +192,7 @@ func (d *DockerEngine) InspectJob(ctx context.Context, name string) (JobState, e
 	if err != nil || info.ContainerJSONBase == nil || info.State == nil || info.Config == nil || !validJobID(info.ID) {
 		return JobState{}, errJob
 	}
-	state := JobState{ID: info.ID, Labels: info.Config.Labels, ExitCode: info.State.ExitCode}
+	state := JobState{ID: info.ID, Labels: info.Config.Labels, ExitCode: info.State.ExitCode, ImageID: info.Image}
 	switch info.State.Status {
 	case "created":
 		state.Created = true
@@ -226,7 +228,7 @@ func (p *PodmanEngine) InspectJob(ctx context.Context, name string) (JobState, e
 	if err != nil || data == nil || data.State == nil || data.Config == nil || !validJobID(data.ID) {
 		return JobState{}, errJob
 	}
-	state := JobState{ID: data.ID, Labels: data.Config.Labels, ExitCode: int(data.State.ExitCode), StartedAt: data.State.StartedAt, FinishedAt: data.State.FinishedAt}
+	state := JobState{ID: data.ID, Labels: data.Config.Labels, ExitCode: int(data.State.ExitCode), StartedAt: data.State.StartedAt, FinishedAt: data.State.FinishedAt, ImageID: data.Image}
 	switch data.State.Status {
 	case "created", "configured", "initialized":
 		state.Created = true

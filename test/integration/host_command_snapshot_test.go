@@ -145,13 +145,25 @@ snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 }; %s }`, image, ex
 		t.Fatal("a marker is left")
 	}
 
+	// A run the runner refused to start fails the save: the old service runs
+	// again, nothing is cancelled or looked up, and nothing is left.
+	runner.answer(says(host.HostNotStarted), "", "")
+	kept, _ := f.container()
+	_, res, err := apply(use(applyImage, ""))
+	if err == nil || res.Outcome != host.OutcomeFailed || res.Reason != host.ReasonSnapshotFailed || runner.cancelled {
+		t.Fatal(err, failureDetail(err), res, runner.cancelled)
+	}
+	if after, running := f.container(); after != kept || !running || marker() != "" || f.records()[0].State != host.SnapshotFailed {
+		t.Fatal(kept, after, running, marker(), f.records()[0])
+	}
+
 	// A timeout that ends in a run proven stopped leaves the old service running.
 	runner.answer(func(ctx context.Context, _ host.HostRun) (host.HostRunState, error) {
 		<-ctx.Done()
 		return "", ctx.Err()
 	}, host.HostRunning, host.HostStopped)
 	before, _ := f.container()
-	_, res, err := apply(use(applyImage, "timeout = 3.s"))
+	_, res, err = apply(use(applyImage, "timeout = 3.s"))
 	if err == nil || res.Outcome != host.OutcomeFailed || res.Reason != host.ReasonSnapshotFailed {
 		t.Fatal(err, failureDetail(err), res)
 	}

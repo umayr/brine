@@ -103,7 +103,8 @@ func recordedError(res Result) error {
 }
 
 func firstDetail(res Result) string {
-	if res.Reason == ReasonCheckFailed {
+	// Both are of declined requests, whose resources are the failed checks.
+	if res.Reason == ReasonCheckFailed || res.Reason == ReasonDataUnknown {
 		var failed []string
 		for _, item := range res.Resources {
 			failed = append(failed, item.Detail)

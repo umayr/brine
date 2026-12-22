@@ -160,7 +160,9 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 	}
 	r.at("restore-saved")
 	refuse := func(state SnapshotState, format string, args ...any) *SnapshotError {
-		return saveRefused(name, state, "restore: "+format, args...)
+		e := saveRefused(name, state, format, args...)
+		e.Restore, e.Host = true, need.spec.Host
+		return e
 	}
 	markers, ok := r.engine.(orchestrator.SnapshotMarkerEngine)
 	jobs, isJobs := r.engine.(orchestrator.JobEngine)
@@ -373,10 +375,11 @@ func (r *snapshotRun) restoreHost(ctx context.Context, need *restoreNeed, runID 
 		return abandon("cannot remove the service's container: %v", err)
 	}
 	r.at("restore-removed")
+	command := need.spec.Host
 	wait, cancel := r.within(ctx, need.spec)
 	defer cancel()
 	if wait.Err() != nil {
-		return abandon("it was cancelled before the command ran")
+		return abandon("it was cancelled before host command %q ran", command)
 	}
 	state, err := r.runner.Run(wait, HostRun{ID: runID, SnapshotID: need.restore.SnapshotID, RequestID: r.request,
 		Name: need.spec.Host, Stack: r.stack, Service: need.service, Operation: SnapshotOperationRestore})
@@ -384,20 +387,22 @@ func (r *snapshotRun) restoreHost(ctx context.Context, need *restoreNeed, runID 
 	case err == nil && state == HostSucceeded:
 		return nil
 	case err == nil && state == HostFailed:
-		return r.lost(need, refuse(SnapshotFailed, "the command failed"))
+		return r.lost(need, refuse(SnapshotFailed, "host command %q failed", command))
 	case err == nil && state == HostStopped:
-		return r.lost(need, refuse(SnapshotUnknown, "the command ended without a result"))
+		return r.lost(need, refuse(SnapshotUnknown, "host command %q ended without a result", command))
+	case err == nil && state == HostNotStarted:
+		return abandon("host command %q never started", command)
 	}
-	failure := refuse(SnapshotUnknown, "how the command ended is not known")
+	failure := refuse(SnapshotUnknown, "how host command %q ended is not known", command)
 	if errors.Is(wait.Err(), context.DeadlineExceeded) {
-		failure = refuse(SnapshotFailed, "the command timed out")
+		failure = refuse(SnapshotFailed, "host command %q timed out", command)
 	}
 	last, stopped := StopHostRun(ctx, r.runner, runID)
 	switch {
 	case !stopped:
 		failure.State, failure.Writing = SnapshotUnknown, true
 	case last == HostNotStarted:
-		return abandon("the command never started")
+		return abandon("host command %q never started", command)
 	case last == HostFailed:
 		failure.State = SnapshotFailed
 	}

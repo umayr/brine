@@ -181,7 +181,7 @@ func checkSkips(cfg *config.DillConfig, r Request) error {
 // Why a safety save is left out.
 const (
 	unknownData      = "the current data is unknown after an earlier restore"
-	skippedByRequest = "named in SkipSnapshots"
+	skippedByRequest = "skipped for this request"
 )
 
 // snapshotSteps is what an Up does about the services it creates or replaces
@@ -263,22 +263,27 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 		saving[step.Service] = true
 		if step.Action == SnapshotSave && step.WhileRunning && !found.runs[step.Service] {
 			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
-				"start it first, or name it in SkipSnapshots")
+				"start it first, or skip this service's snapshot")
 		}
-		if step.Host != "" {
+		// The answer covers a restore and its safety save, so it is given once.
+		// Skipping would only leave out the safety save.
+		if step.Host != "" && step.Kind != SnapshotSafety {
+			skip, allow := "skip this service's snapshot", "configure it on the host, or skip this service's snapshot"
+			if step.Action == SnapshotRestore {
+				skip, allow = "see that the host can run it", "allow it on the host, to save and to restore"
+			}
 			switch allowed, asked := found.allowed[step.Service]; {
 			case !asked:
-				add(step.Service, CheckFail, "this host runs no snapshot commands", "name the service in SkipSnapshots")
+				add(step.Service, CheckFail, fmt.Sprintf("this host runs no host commands, so %q cannot run", step.Host), skip)
 			case allowed == runnerFailed:
-				add(step.Service, CheckFail, "could not check the snapshot command "+step.Host, "name the service in SkipSnapshots")
+				add(step.Service, CheckFail, fmt.Sprintf("could not check host command %q", step.Host), skip)
 			case allowed == runnerRefused:
-				add(step.Service, CheckFail, "snapshot command "+step.Host+" is not allowed for this stack",
-					"configure it on the host, or name the service in SkipSnapshots")
+				add(step.Service, CheckFail, fmt.Sprintf("host command %q is not allowed for this stack", step.Host), allow)
 			}
 		}
 		if t := cfg.Services[step.Service].Snapshot.Timeout; t != nil && time.Duration(*t)*time.Second > bound {
-			add(step.Service, CheckUnknown, fmt.Sprintf("the save of service %s may take %s, but the request's Timeout of %s ends it first",
-				step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
+			add(step.Service, CheckUnknown, fmt.Sprintf("the %s of service %s may take %s, but the request's Timeout of %s ends it first",
+				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
 		}
 	}
 	// A save stops what was left behind before it runs.
@@ -291,9 +296,9 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 			}
 		case l == nil || change.Kind == plan.KindRemove || l.stopped:
 		case l.acknowledged:
-			add(change.Service, CheckUnknown, "the snapshot command of an acknowledged request is told to stop before service "+change.Service+" is started", "")
+			add(change.Service, CheckUnknown, "the "+l.ran()+" of an acknowledged request is told to stop before service "+change.Service+" is started", "")
 		case !saving[change.Service]:
-			add(change.Service, CheckFail, l.refusal(found.stack).Error(), "see that the command has ended")
+			add(change.Service, CheckFail, l.refusal(found.stack).Error(), "see that the "+l.ran()+" has ended")
 		}
 	}
 	return out
