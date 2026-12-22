@@ -195,6 +195,9 @@ func TestRestore(t *testing.T) {
 			if slices.Contains(engine.log, "start old") != test.started {
 				t.Error("after it:", engine.log)
 			}
+			if got := run.recorder.(*saveRecords).restarted; (len(got) == 1) != test.started {
+				t.Error("reported:", got)
+			}
 		})
 	}
 }

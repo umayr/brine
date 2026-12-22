@@ -156,6 +156,7 @@ snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 }; %s }`, image, ex
 	if after, running := f.container(); after != kept || !running || marker() != "" || f.records()[0].State != host.SnapshotFailed {
 		t.Fatal(kept, after, running, marker(), f.records()[0])
 	}
+	proven(t, res, host.VerbSave, true, true)
 
 	// A timeout that ends in a run proven stopped leaves the old service running.
 	runner.answer(func(ctx context.Context, _ host.HostRun) (host.HostRunState, error) {
@@ -170,6 +171,7 @@ snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 }; %s }`, image, ex
 	if after, running := f.container(); after != before || !running || marker() != "" || f.records()[0].State != host.SnapshotFailed {
 		t.Fatal(before, after, running, marker(), f.records()[0])
 	}
+	proven(t, res, host.VerbSave, true, true)
 
 	// Not confirmed stopped, then started on the operator's word.
 	runner.answer(says(host.HostUnknown), host.HostUnknown, host.HostUnknown)
@@ -177,6 +179,7 @@ snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 }; %s }`, image, ex
 	if err == nil || res.Outcome != host.OutcomeUnknown {
 		t.Fatal(err, failureDetail(err), res)
 	}
+	proven(t, res, host.VerbSave, false, false)
 	refused()
 	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
 		t.Fatal(err)
@@ -211,9 +214,11 @@ snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 }; %s }`, image, ex
 	}
 	child.Wait()
 	runner.answer(says(host.HostSucceeded), host.HostRunning, host.HostStopped)
-	if got, err := f.h.Status(f.ctx, id); err != nil || got.Outcome != host.OutcomeUnknown {
+	got, err := f.h.Status(f.ctx, id)
+	if err != nil || got.Outcome != host.OutcomeUnknown {
 		t.Fatal(got, err)
 	}
+	proven(t, got, host.VerbSave, false, false)
 	refused()
 	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
 		t.Fatal(err)

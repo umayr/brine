@@ -213,7 +213,7 @@ func (a *applyRun) records() []coordination.RequestResource {
 		out = append(out, coordination.RequestResource{
 			Kind: string(r.Resource.Kind), Name: r.Resource.Name, Service: r.Resource.Service,
 			Verb: string(r.Verb), State: string(r.State), Reason: string(r.Reason), Detail: r.Detail,
-			ContainerID: r.ContainerID, ImageID: r.ImageID,
+			ContainerID: r.ContainerID, ImageID: r.ImageID, Stopped: r.Stopped, Restarted: r.Restarted,
 		})
 	}
 	return out

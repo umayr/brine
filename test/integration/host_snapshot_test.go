@@ -82,6 +82,17 @@ func (f snapshotFixture) removeVolumes() {
 
 // An update saves before it changes the image; a save that fails or times out
 // leaves the old service running.
+// proven checks what a result says of the save or the restore it has.
+func proven(t *testing.T, res host.Result, verb host.Verb, stopped, restarted bool) {
+	t.Helper()
+	i := slices.IndexFunc(res.Resources, func(r host.ResourceResult) bool {
+		return r.Resource.Kind == host.Snapshot && r.Verb == verb
+	})
+	if i < 0 || res.Resources[i].Stopped != stopped || res.Resources[i].Restarted != restarted {
+		t.Fatalf("%s: want stopped %v, restarted %v: %+v", verb, stopped, restarted, res.Resources)
+	}
+}
+
 func TestHostApplySnapshot(t *testing.T) {
 	f := snapshotFixture{applyFixture: newApplyFixture(t)}
 	f.removeVolumes()
@@ -132,6 +143,7 @@ func TestHostApplySnapshot(t *testing.T) {
 	if step := item(res); step == nil || step.State != host.ResourceDone || step.Resource.Name != first {
 		t.Fatal(res.Resources)
 	}
+	proven(t, res, host.VerbSave, true, false)
 	if got := f.saved(first); got != "before" {
 		t.Fatal("saved", got)
 	}
@@ -166,6 +178,12 @@ func TestHostApplySnapshot(t *testing.T) {
 		if newest := f.records()[0]; newest.State != host.SnapshotFailed {
 			t.Fatal(snapshot, newest)
 		}
+		proven(t, res, host.VerbSave, true, true)
+		got, err := f.h.Status(f.ctx, res.RequestID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		proven(t, got, host.VerbSave, true, true)
 	}
 
 	// Skipped, it is replaced with nothing saved.
@@ -224,6 +242,7 @@ func killedSave(t *testing.T) (f snapshotFixture, id string) {
 	if err != nil || got.Outcome != host.OutcomeUnknown || got.Reason != host.ReasonInterrupted {
 		t.Fatal(got, err)
 	}
+	proven(t, got, host.VerbSave, false, false)
 	if records := f.records(); len(records) != 1 || records[0].State != host.SnapshotUnknown {
 		t.Fatal(records)
 	}
