@@ -222,6 +222,28 @@ func TestUnknownSaveAsksForTheCommandToBeConfirmedStopped(t *testing.T) {
 	}
 }
 
+// A lost answer can leave a record with no restore step. Acknowledging it is not
+// worded as inspecting the host and going on, and the page warns before the
+// choice.
+func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
+	r := dataRig(t, "paired")
+	id := requestID(t, r.plan(restorePlan()))
+	r.host.outcome, r.host.resources = hostdeploy.OutcomeUnknown, nil
+	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: id}}
+	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}})
+	history := r.historyPage()
+	for _, want := range []string{"The restore of web may still be writing", "The command is no longer running"} {
+		if !strings.Contains(history, want) {
+			t.Fatalf("history lacks %q: %s", want, history)
+		}
+	}
+	for _, path := range []string{"/stacks/web", "/attention"} {
+		if page := r.do("GET", path, r.session, nil).Body.String(); !strings.Contains(page, "may still be writing") {
+			t.Fatalf("%s: %s", path, page)
+		}
+	}
+}
+
 // Data can only be accepted where Brine knows it is unknown.
 func TestAcceptNeedsUnknownData(t *testing.T) {
 	r := dataRig(t, "paired")

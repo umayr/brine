@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -119,11 +120,13 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		}
 	}
 	if len(d.Accepting) > 0 {
+		stopped := map[string]bool{}
 		if records, err := h.hostDeploy.Store.List(rec.Stack); err == nil {
 			for _, u := range hostdeploy.DataUnknown(records, rec.Host) {
-				d.MayBeWriting = d.MayBeWriting || (u.MayBeWriting && slices.Contains(d.Accepting, u.Service))
+				stopped[u.Service] = !u.MayBeWriting
 			}
 		}
+		d.MayBeWriting = slices.ContainsFunc(d.Accepting, func(service string) bool { return !stopped[service] })
 	}
 	if rec.GoBack != "" {
 		d.Offers = h.restoreOffers(ctx, rec)
@@ -310,12 +313,23 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 		}
 		notes = append(notes, note)
 	}
+	if rec.Outcome != hostdeploy.OutcomeUnknown {
+		return notes, mayRun
+	}
+	// A request with no known outcome may have no restore step to report at all.
+	ended := map[string]bool{}
 	for _, x := range hostdeploy.SnapshotResults(rec) {
-		if x.Operation == "restore" && x.State == "unknown" && rec.Outcome == hostdeploy.OutcomeUnknown {
-			mayRun = true
-			if !rec.Acknowledged {
-				notes = append(notes, "The restore of "+x.Service+" may still be writing. Check on the host that the command is no longer running, then confirm below. This does not accept the data.")
-			}
+		if x.Operation == "restore" {
+			ended[x.Service] = hostdeploy.Stopped(x.State)
+		}
+	}
+	for _, service := range slices.Sorted(maps.Keys(rec.Restores())) {
+		if ended[service] {
+			continue
+		}
+		mayRun = true
+		if !rec.Acknowledged {
+			notes = append(notes, "The restore of "+service+" may still be writing. Check on the host that the command is no longer running, then confirm below. This does not accept the data.")
 		}
 	}
 	return notes, mayRun

@@ -165,9 +165,15 @@ type Unknown struct {
 	// on the data as it is.
 	Restored       bool `json:"restored,omitempty"`
 	ServiceCreated bool `json:"service_created,omitempty"`
-	// MayBeWriting means the host could not tell whether the restore command
-	// has stopped.
+	// MayBeWriting means the restore command is not known to have stopped.
+	// Dill reports that only as a restore that succeeded or failed.
 	MayBeWriting bool `json:"may_be_writing,omitempty"`
+}
+
+// Stopped reports whether a restore's reported state says that its command has
+// ended.
+func Stopped(restoreState string) bool {
+	return restoreState == "restored" || restoreState == "failed"
 }
 
 // DataUnknown says whose data is unknown now, from a stack's records on one
@@ -218,7 +224,7 @@ func DataUnknown(records []*Record, host string) []Unknown {
 				continue
 			}
 			u := Unknown{Service: service, SnapshotID: restores[service], RequestID: r.RequestID, SafetyID: safety, Base: r.Base,
-				Restored: state == "restored", MayBeWriting: r.Outcome == OutcomeUnknown}
+				Restored: state == "restored", MayBeWriting: !Stopped(state)}
 			if was && before.SafetyID != "" {
 				u.SafetyID = before.SafetyID
 			}
@@ -227,8 +233,12 @@ func DataUnknown(records []*Record, host string) []Unknown {
 		if r.HostUnknown != nil {
 			answered := map[string]Unknown{}
 			for _, h := range *r.HostUnknown {
-				u := next[h.Service]
-				u.Service, u.Restored, u.ServiceCreated = h.Service, h.Restored, h.ServiceCreated
+				u, ok := next[h.Service]
+				// Of a restore these records say nothing about.
+				if !ok || h.RequestID != "" && h.RequestID != u.RequestID {
+					u.MayBeWriting = true
+				}
+				u.Service,u.Restored, u.ServiceCreated = h.Service, h.Restored, h.ServiceCreated
 				if h.SnapshotID != "" {
 					u.SnapshotID, u.RequestID = h.SnapshotID, h.RequestID
 				}

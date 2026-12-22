@@ -450,8 +450,12 @@ func unknownDataAttention(deploys []stackDeploy) []attentionItem {
 	var items []attentionItem
 	for stack, list := range records {
 		for _, u := range hostdeploy.DataUnknown(list, list[0].Host) {
+			cause := unknownCause(u)
+			if u.MayBeWriting {
+				cause += " The restore command may still be writing."
+			}
 			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
-				Reason: unknownCause(u) + " Open the stack to retry, restore the safety copy or use the data as it is.",
+				Reason: cause + " Open the stack to retry, restore the safety copy or use the data as it is.",
 				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: unknownSince(list, u), AtLabel: "restore"})
 		}
 	}
