@@ -1,9 +1,9 @@
 # Host helper
 
-The helper runs a service's save command on the host, for owners who need the
-host itself (ZFS or LVM snapshots, an existing backup script) rather than a
-container. It can also run restore and remove commands, but **Brine only
-saves**: Dill does not send the other two yet.
+The helper runs a service's save and restore commands on the host, for owners
+who need the host itself (ZFS or LVM snapshots, an existing backup script)
+rather than a container. It can also run remove commands, but Brine and Dill
+never send one.
 
 The helper is a small program that runs on the host, outside Brine's container.
 It runs only the scripts you list in its configuration file. It can't be sent a
@@ -120,8 +120,9 @@ gone, the service stays down, the outcome is unknown and the stack is blocked
 until you check the host and acknowledge the request. The agent's log says why a
 name was not allowed.
 
-The review in Brine does not list the saves that an update will make, and Brine
-has no way to skip one: to update without it, take the block out of the recipe.
+The review lists each save before you approve it, and lets you leave one out for
+that request only. See [saved data](hosts.md#saved-data) for that and for
+restoring.
 
 ### Rootless
 

@@ -540,6 +540,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
 | `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
 | `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
+| `GET/POST` | `/api/stacks/{name}/snapshots`, `/restore-data` | List [saved data](docs/hosts.md#saved-data) and restore one snapshot |
 | `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
 | `POST` | `/api/stacks/{name}/recover` | Settle an interrupted update: `{"choice":"previous"}` or `"current"` |
 | `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |

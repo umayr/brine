@@ -656,6 +656,50 @@ and run in the background, with the outcome in Activity.
   schedules keep firing and go where this machine's stacks deploy. A stack with
   the broker's or secret-enabled labels is still refused.
 
+## Saved data
+
+A service with a `snapshot` block in its recipe has its data saved before an
+update replaces it. This works on Brine's own machine and on paired hosts whose
+agent reports it; with an older agent, nothing about it is offered or sent. A
+container snapshot needs nothing else. A host command needs the
+[host helper](host-helper.md).
+
+- **The review** lists each save: the service, whether it stops and for how long
+  at most, the host command's name if there is one, and why a save is skipped or
+  not needed. Ticking "without saving it" plans again, and applies to that
+  request only.
+- **Results** in History, Activity, the API and events say saved, skipped, not
+  needed or failed. A failed save stops the update, and Brine says whether the
+  service is running again. After an unknown save the service stays stopped
+  until you confirm that the command is no longer running.
+- **The stack page** lists what the host has stored (History tab): service,
+  time, image, state, and which entries are safety copies. Dill reports no
+  retention date, so an entry is "kept" or "past what the service keeps, still
+  stored".
+
+**Restore data** puts one snapshot back. It runs the files of the last
+successful deploy, with that service on the snapshot's image, and saves a safety
+copy of the current data first. Everything written after the snapshot's time is
+lost. You type the stack's name to confirm. "Go back to this version" offers the
+matching snapshot, unticked. No trigger, Git deploy, retry or failed update
+restores.
+
+If a restore fails or is interrupted, the data is **unknown** and the service
+stays down. The stack page and Attention offer three ways on, each reviewed:
+
+- **Retry the restore.**
+- **Restore the safety copy.**
+- **Use the data as it is.** This runs the service on whatever is there, which
+  may be partly restored. It is not the same as acknowledging a request.
+
+A request with an unknown outcome is acknowledged first, after you check the
+host. If Brine could not tell that the restore command stopped, the review for
+"Use the data as it is" says that it may still be writing.
+
+Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
+and `POST /api/stacks/{name}/restore-data` with
+`{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`.
+
 ## Removing a stack that uses the secret broker's labels
 
 Dill refuses to stop, take down or tear down a stack whose containers carry
