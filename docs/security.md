@@ -17,7 +17,7 @@ explicit list, and anything not on it is the owner's:
 | A **viewer** member | `GET /api/stacks/{stack}/containers` for the stacks granted to them |
 | An **operator** member | That, and `POST /api/stacks/{stack}/{start,stop,restart}` for those stacks |
 | An **admin** member | Those for every stack, and `GET /api/stacks` |
-| A scoped key | `GET /api/stacks` (`stacks:list`), `GET /api/recipes` (`recipes:list`), or one member's `GET /api/stacks/{stack}/containers` (a member key) |
+| A scoped key | `GET /api/stacks` (`stacks:list`), `GET /api/recipes` (`recipes:list`), one member's `GET /api/stacks/{stack}/containers` (a member key), or `GET /metrics` alone (`metrics:read`, see [metrics](metrics.md)) |
 | The owner | Everything, with a browser session or the owner API token |
 
 A member or key request with a query string or an encoded path is refused, so
