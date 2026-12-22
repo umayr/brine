@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
+	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
 func fileSecretConfig() *config.DillConfig {
@@ -35,8 +36,8 @@ func TestRemovalNeedsNoSecretFiles(t *testing.T) {
 		s.owned("demo_app", "app")
 		s.live["demo_app"].SystemLabels[orchestrator.SecretFilesLabel] = "1"
 		err := runSecretStack(t, s, command)
-		var unavailable = secretFilesUnavailable(err) || errors.Is(err, config.ErrSecretUnavailable)
-		if unavailable || command != "rm" && len(s.mutations()) == 0 {
+		var missing *secretfiles.UnavailableError
+		if errors.As(err, &missing) || errors.Is(err, config.ErrSecretUnavailable) || command != "rm" && len(s.mutations()) == 0 {
 			t.Fatalf("%s: %v %v", command, err, s.events)
 		}
 	}

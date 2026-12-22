@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"maps"
-	"net/http"
 	"os"
 	"slices"
 	"sort"
@@ -52,20 +51,6 @@ func NewDockerEngine() (*DockerEngine, error) {
 // before reaching this constructor.
 func NewDockerEngineAt(endpoint string) (*DockerEngine, error) {
 	cli, err := client.NewClientWithOpts(client.WithHost(endpoint), client.WithAPIVersionNegotiation())
-	if err != nil {
-		return nil, err
-	}
-	return &DockerEngine{cli: cli}, nil
-}
-
-// NewDockerEngineWithClient uses an invocation-owned qualified HTTP client.
-// No environment/socket fallback is imported. The caller retains transport
-// ownership and must close it after the engine and operation are finished.
-func NewDockerEngineWithClient(endpoint string, httpClient *http.Client) (*DockerEngine, error) {
-	if httpClient == nil {
-		return nil, fmt.Errorf("qualified client required")
-	}
-	cli, err := client.NewClientWithOpts(client.WithHost(endpoint), client.WithHTTPClient(httpClient), client.WithAPIVersionNegotiation())
 	if err != nil {
 		return nil, err
 	}
@@ -1131,45 +1116,4 @@ func toDockerHealthCheck(hc *config.HealthCheck) *container.HealthConfig {
 		cfg.StartPeriod = d
 	}
 	return cfg
-}
-
-func (d *DockerEngine) PreviewResources(ctx context.Context, stack string, names []string) ([]PreviewResource, error) {
-	out := []PreviewResource{}
-	n, err := d.cli.NetworkInspect(ctx, stack, network.InspectOptions{})
-	if err != nil && !client.IsErrNotFound(err) {
-		return nil, err
-	}
-	fact := PreviewResource{Kind: "network", Name: stack, Exists: err == nil, ID: n.ID}
-	if err == nil {
-		fact.ActualName = n.Name
-		fact.Settings, err = json.Marshal(struct {
-			Driver, Scope                       string
-			Internal, IPv6, Attachable, Ingress bool
-			IPAM                                network.IPAM
-			Options, Labels                     map[string]string
-		}{n.Driver, n.Scope, n.Internal, n.EnableIPv6, n.Attachable, n.Ingress, n.IPAM, n.Options, n.Labels})
-		if err != nil {
-			return nil, err
-		}
-	}
-	out = append(out, fact)
-	for _, name := range previewNames(names) {
-		v, err := d.cli.VolumeInspect(ctx, name)
-		if err != nil && !client.IsErrNotFound(err) {
-			return nil, err
-		}
-		f := PreviewResource{Kind: "volume", Name: name, Exists: err == nil}
-		if err == nil {
-			f.ActualName = v.Name
-			f.Settings, err = json.Marshal(struct {
-				Name, Driver, Scope, CreatedAt, Mountpoint string
-				Options, Labels                            map[string]string
-			}{v.Name, v.Driver, v.Scope, v.CreatedAt, v.Mountpoint, v.Options, v.Labels})
-			if err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, f)
-	}
-	return out, nil
 }

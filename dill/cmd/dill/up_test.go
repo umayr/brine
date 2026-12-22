@@ -14,12 +14,6 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-type noopPullSink struct{}
-
-func (noopPullSink) Write(p []byte) (int, error) { return len(p), nil }
-func (noopPullSink) Begin()                      {}
-func (noopPullSink) Done()                       {}
-
 func TestUpCapabilityRejectionBeforeEngineOpen(t *testing.T) {
 	cases := []struct {
 		name    string

@@ -73,27 +73,6 @@ func secretMounts(ctx context.Context, name string, svc *config.Service) ([]conf
 	return files.Mounts[name], config.SecretFileTarget, nil
 }
 
-// withoutSecretFiles hides resolved secret files from profile checks that only
-// know ordinary storage.
-func withoutSecretFiles(ctx context.Context, cfg *config.DillConfig) *config.DillConfig {
-	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || cfg == nil {
-		return cfg
-	}
-	out := *cfg
-	out.Secrets = nil
-	out.Services = make(map[string]*config.Service, len(cfg.Services))
-	for name, svc := range cfg.Services {
-		if svc != nil && len(files.Mounts[name]) == len(svc.Secrets) {
-			cp := *svc
-			cp.Secrets = nil
-			svc = &cp
-		}
-		out.Services[name] = svc
-	}
-	return &out
-}
-
 func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {
 	info, err := d.cli.Info(ctx)
 	if err != nil {

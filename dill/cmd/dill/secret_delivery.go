@@ -2,13 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"maps"
 	"os"
 	"slices"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/secretfiles"
 )
 
@@ -111,20 +109,4 @@ func resolveSecretFiles(ctx context.Context, opts commandOptions, cfg *config.Di
 		return ctx, err
 	}
 	return config.WithSecretFiles(ctx, files), nil
-}
-
-func secretFilesUnavailable(err error) bool {
-	var unavailable *secretfiles.UnavailableError
-	return errors.As(err, &unavailable)
-}
-
-// ownSecretFile reports whether a live mount is a secret file mounted by an
-// earlier file-secret deployment, which the checked profile otherwise refuses.
-func ownSecretFile(ctx context.Context, live *orchestrator.LiveConfig, mount config.VolumeMount) bool {
-	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || live == nil {
-		return false
-	}
-	_, labelled := live.SystemLabels[orchestrator.SecretFilesLabel]
-	return labelled && files.Owns(mount)
 }

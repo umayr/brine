@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/digestkey"
 	"github.com/umayr/brine/dill/internal/log"
 )
 
@@ -46,11 +45,6 @@ type protocolExit struct{ code int }
 func (protocolExit) Error() string { return "command failed" }
 
 func main() {
-	// Before any dispatch: the key must be out of the environment before Pkl runs.
-	if err := digestkey.FromEnv(); err != nil {
-		fmt.Fprintln(os.Stderr, "dill:", err)
-		os.Exit(2)
-	}
 	// External commands receive their arguments unchanged, including flags
 	// that Dill would otherwise interpret as global verbosity options.
 	if code, handled := runExternalCommand(os.Args[1:]); handled {

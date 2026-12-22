@@ -3,7 +3,6 @@ package orchestrator
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -1200,47 +1199,6 @@ func volumeOptions(vm config.VolumeMount) []string {
 		opts = append(opts, vm.Propagation)
 	}
 	return opts
-}
-
-func (p *PodmanEngine) PreviewResources(ctx context.Context, stack string, names []string) ([]PreviewResource, error) {
-	out := []PreviewResource{}
-	n, err := podmannetwork.Inspect(p.operationContext(ctx), stack, nil)
-	if err != nil && !podmanNotFound(err) {
-		return nil, err
-	}
-	fact := PreviewResource{Kind: "network", Name: stack, Exists: err == nil}
-	if err == nil {
-		fact.ID = n.ID
-		fact.ActualName = n.Name
-		// The inspect report also contains runtime container/IP/MAC attachments.
-		// Bind the complete network configuration, not that endpoint census.
-		settings := n.Network
-		settings.Created = time.Time{}
-		fact.Settings, err = json.Marshal(settings)
-		if err != nil {
-			return nil, err
-		}
-	}
-	out = append(out, fact)
-	for _, name := range previewNames(names) {
-		v, err := podmanvolumes.Inspect(p.operationContext(ctx), name, nil)
-		if err != nil && !podmanNotFound(err) {
-			return nil, err
-		}
-		f := PreviewResource{Kind: "volume", Name: name, Exists: err == nil}
-		if err == nil {
-			f.ActualName = v.Name
-			f.Settings, err = json.Marshal(struct {
-				Name, Driver, CreatedAt, Mountpoint string
-				Options, Labels                     map[string]string
-			}{v.Name, v.Driver, v.CreatedAt.UTC().Format(time.RFC3339Nano), v.Mountpoint, v.Options, v.Labels})
-			if err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, f)
-	}
-	return out, nil
 }
 
 // podmanHealth is a declared health check as Podman takes it. Docker gives what

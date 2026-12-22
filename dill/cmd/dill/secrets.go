@@ -6,7 +6,6 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/log"
 )
 
@@ -63,10 +62,3 @@ func validateTrustedStack(o commandOptions, c *config.DillConfig) error {
 	}
 	return nil
 }
-
-type discardPullSink struct{}
-
-func (discardPullSink) Write(p []byte) (int, error) { return len(p), nil }
-func (discardPullSink) Begin()                      {}
-func (discardPullSink) Done()                       {}
-func secretPullSink(string) dag.PullSink            { return discardPullSink{} }
