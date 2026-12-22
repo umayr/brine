@@ -386,17 +386,24 @@ func missingAsShown(base, rel string) bool {
 	return false
 }
 
-// shipped reports a source ShipBinds makes or fills.
-func (p bindPaths) shipped(source string) bool {
+// shipped reports a source ShipBinds makes or fills, and whether that is an
+// empty folder which is not there yet.
+func (p bindPaths) shipped(source string) (shipped, empty bool) {
 	if p.ship == nil {
-		return false
+		return false, false
 	}
 	makes := func(rel string) bool {
 		abs := filepath.Join(p.bindRoot, filepath.FromSlash(rel))
 		return abs == source || strings.HasPrefix(abs, source+string(filepath.Separator))
 	}
-	return slices.ContainsFunc(p.ship.files, func(f shipFile) bool { return makes(f.rel) }) ||
-		slices.ContainsFunc(p.ship.folders, func(f shipFolder) bool { return makes(f.rel) })
+	if slices.ContainsFunc(p.ship.files, func(f shipFile) bool { return makes(f.rel) }) {
+		return true, false
+	}
+	if !slices.ContainsFunc(p.ship.folders, func(f shipFolder) bool { return makes(f.rel) }) {
+		return false, false
+	}
+	_, err := os.Lstat(source)
+	return true, errors.Is(err, fs.ErrNotExist)
 }
 
 // check looks at one bind source. The engine sees the folder relative sources
@@ -404,7 +411,11 @@ func (p bindPaths) shipped(source string) bool {
 // other path nothing is known.
 func (p bindPaths) check(source string) (CheckStatus, string, string) {
 	source = filepath.Clean(source)
-	if p.shipped(source) {
+	switch shipped, empty := p.shipped(source); {
+	case empty:
+		return CheckUnknown, "neither the project nor the engine's host has it; Dill makes an empty folder there",
+			"check the path if it should not be a new, empty folder"
+	case shipped:
 		return CheckPass, "Dill puts it there before it starts containers", ""
 	}
 	base := cmp.Or(p.bindRoot, p.root)
