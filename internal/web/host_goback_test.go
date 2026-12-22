@@ -10,7 +10,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -272,5 +275,24 @@ func TestAutoDeployPausedWhilePlanningSendsNothing(t *testing.T) {
 	}
 	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 {
 		t.Fatalf("%v, %d applies", err, r.host.applies)
+	}
+}
+
+// Changed variables are named as the Variables pages name them, without values.
+func TestGoBackNamesChangedVariables(t *testing.T) {
+	r, first, _ := goBackRig(t, "paired")
+	vars, err := configvars.New(t.TempDir(), r.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dill.New()
+	d.Variables = vars
+	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	review := r.plan(goBackForm(first))
+	if !strings.Contains(review, "data-host-changed-variables>ADDED</span>") || strings.Contains(review, "synthetic-value") {
+		t.Fatalf("review: %s", review)
 	}
 }

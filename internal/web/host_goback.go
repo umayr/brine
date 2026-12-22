@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
@@ -172,7 +174,12 @@ func (h *Handler) changedSince(rec *hostdeploy.Record) ([]string, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return h.hostDeploy.Store.ChangedVariables(earlier, rec)
+	names, known := h.hostDeploy.Store.ChangedVariables(earlier, rec)
+	// As the Variables pages name them.
+	for i, name := range names {
+		names[i] = strings.TrimPrefix(name, configvars.Prefix)
+	}
+	return names, known
 }
 
 // ErrPauseAutoDeploy means Git auto-deploy could not be turned off, so the go
