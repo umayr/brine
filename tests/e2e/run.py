@@ -33,6 +33,7 @@ def parse(argv):
     p.add_argument("cases", nargs="*", metavar="case", help="default: all. One of: " + ", ".join(CASES))
     p.add_argument("--docker-context")
     p.add_argument("--podman-socket")
+    p.add_argument("--paired-podman-socket", help="a second Podman engine for the paired agent, e.g. rootless beside rootful")
     p.add_argument("--image", help="Brine image under test, already on the engine (default: build this checkout)")
     p.add_argument("--previous-image", help="released image to upgrade from (default: the newest v*.*.* tag's)")
     p.add_argument("--dill-pkl", help="dill.pkl of this checkout's Dill (default: asked of go)")
@@ -123,6 +124,14 @@ def main(argv=None):
     try:
         engine = open_engine(args.docker_context, args.podman_socket)
         engine.run("version")
+        args.paired = None
+        if args.paired_podman_socket:
+            if engine.kind != "podman":
+                raise Refused("--paired-podman-socket goes with --podman-socket")
+            args.paired = open_engine(podman_socket=args.paired_podman_socket)
+            if args.paired.host_socket == engine.host_socket:
+                raise Refused("--paired-podman-socket must name another engine")
+            args.paired.run("version")
         args.logs = args.logs or tempfile.mkdtemp(prefix="brine-e2e-logs-")
         os.makedirs(args.logs, exist_ok=True)
         args.dill_pkl = args.dill_pkl or dill_pkl()

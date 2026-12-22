@@ -5,13 +5,12 @@ import html
 import json
 import os
 import re
-import time
 
-from harness import (BUSYBOX, REGISTRY, Brine, Paired, Skip, ensure, in_background, mount, page_text,
+from harness import (BUSYBOX, REGISTRY, Brine, Failure, Paired, Skip,ensure, in_background, mount, page_text,
                      wait_for)
 
 # Ports after the port base that cases publish besides their Brine's. Podman
-# must be told that both are plain HTTP, so they are fixed.
+# must be told that the first is plain HTTP, so they are fixed.
 REGISTRY_PORT, SILENT_PORT = 1, 2
 
 
@@ -368,6 +367,8 @@ def git(case):
     s.expect(1)
     s.seeded()
     s.write("state1")
+    # Committed before auto-deploy is on, so that its first pass finds it.
+    second = commit(f"localhost/{s.name}:c2")
     status, body = brine.api("PATCH", f"/api/stacks/{s.name}/git",
                              {"auto_deploy": True, "poll_interval": "1m", "read_only": True})
     ensure(status in (200, 204), "turned auto-deploy on", (status, body))
@@ -384,21 +385,44 @@ def git(case):
                 found.append(record)
         return found
 
-    second = commit(f"localhost/{s.name}:c2")
     s.expect(2, 200)
     s.seeded(2)
     ensure(len(sends(second)) == 1, "the commit was sent once", sends(second))
 
     # A registry that accepts and never answers: the pull times out, a passing
-    # reason, so the commit is sent three times in all and then no more.
+    # reason, so the commit is sent three times in all and then no more. Podman
+    # must not be told it is plain HTTP: there it waits for a TLS handshake for
+    # seconds, but for a plain answer until Dill's five minutes are up.
     s.write("state2")
     data = s.checksums()
     registry = case.note("container", case.prefix + "-silent")
     case.engine.run("run", "-d", "--name", registry, "-p", f"127.0.0.1:{case.options.port_base + SILENT_PORT}:5000",
                     BUSYBOX, "nc", "-lk", "-p", "5000", "-e", "sleep", "3600")
     third = commit(silent, pull="missing")
-    wait_for(lambda: len(sends(third)) >= 3, 480, "three sends of the commit", every=10)
-    time.sleep(80)  # nothing marks a send that does not happen: watch past the next poll
+
+    def restart():  # a pass runs as Brine starts, without waiting for the interval
+        brine.kill()
+        brine.resume()
+
+    def three_answered():
+        got = sends(third)
+        return len(got) >= 3 and all(r.get("outcome") for r in got)
+
+    restart()
+    try:
+        wait_for(three_answered, 480, "three sends of the commit and their answers", every=5)
+    except Failure as e:
+        # What the host said decides whether a commit is sent again.
+        told = [(r.get("outcome"), r.get("reason"), r.get("result")) for r in sends(third)]
+        raise Failure(f"{e} :: the sends: {json.dumps(told)[:3000]}")
+    # The next pass says on the stack's page what it came to, so once it has,
+    # it has either sent the commit a fourth time or left it alone.
+    restart()
+
+    def passed():
+        page = s.page()
+        return 'id="git-auto-deploy-last"' in page and "None since Brine started" not in page
+    wait_for(passed, 120, "the pass after the third send")
     got = sends(third)
     ensure(len(got) == 3 and all(r.get("outcome") == "declined" for r in got),
            "declined three times and then left alone", [(r.get("outcome"), r.get("reason")) for r in got])
@@ -406,10 +430,9 @@ def git(case):
 
 
 def paired(case):
-    if case.engine.kind != "docker":
-        Paired(case, None)  # raises Skip with the reason
-    brine = brine_of(case, agents=True)
-    host = Paired(case, brine)
+    brine = Brine(case, case.options.image, agents=True)
+    host = Paired(case, brine)  # skips where there is no second engine
+    brine.start()
     host.start()
     host.pair(case.options.image)
     s = case.stack(brine, engine=host.engine, snapshot=True)
@@ -429,11 +452,11 @@ def paired(case):
     s.expect(1)
     ensure(s.checksums() == before, "the restore puts the paired host's data back")
 
-    case.engine.run("kill", host.agent)
+    host.runner.run("kill", host.agent)
     wait_for(lambda: not host.connected(), 120, "the host to show as disconnected", every=2)
     answer = s.op()
     ensure(answer["outcome"] != "success", "a disconnected host is not a success", answer["raw"])
-    case.engine.run("start", host.agent)
+    host.runner.run("start", host.agent)
     wait_for(host.connected, 120, "the agent to reconnect", every=2)
     safety = [x for x in s.snapshots() if x.get("kind") == "safety" and x["state"] == "saved"]
     s.review(restore=f"app:{safety[0]['id']}")
@@ -446,7 +469,7 @@ def upgrade(case):
     if not previous:
         raise Skip("no released image to upgrade from: give --previous-image and --previous-dill-pkl")
     case.engine.pull(previous)
-    dual = case.engine.kind == "docker"
+    dual = case.engine.kind == "docker" or bool(case.options.paired)
     brine = Brine(case, previous, agents=dual)
     brine.start()
     stacks, host = [], None
@@ -464,7 +487,7 @@ def upgrade(case):
         s.write("state1")
         stacks.append((s, s.checksums(), engine.run("inspect", f"{s.name}_app", "--format", "{{.Id}}")))
     if not host:
-        case.say("pairing not covered: it needs Docker-in-Docker, run on Docker only")
+        case.say("pairing not covered: it needs a second engine")
 
     brine.replace(case.options.image)
     if host:
