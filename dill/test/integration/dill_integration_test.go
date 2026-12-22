@@ -966,13 +966,20 @@ func containerState(t *testing.T, engine, name string) string {
 func runEngine(t *testing.T, engine string, args ...string) string {
 	t.Helper()
 	bin := engineBinaryName(engine)
-	cmd := exec.Command(bin, args...)
-	cmd.Env = os.Environ()
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("%s %s failed: %v\n%s", bin, strings.Join(args, " "), err, out)
+	for try := 1; ; try++ {
+		cmd := exec.Command(bin, args...)
+		cmd.Env = os.Environ()
+		out, err := cmd.CombinedOutput()
+		if err == nil {
+			return strings.TrimSpace(string(out))
+		}
+		// A registry that drops one connection must not fail a 45-minute run.
+		if args[0] != "pull" || try == 3 {
+			t.Fatalf("%s %s failed: %v\n%s", bin, strings.Join(args, " "), err, out)
+		}
+		t.Logf("%s %s: trying again: %s", bin, strings.Join(args, " "), out)
+		time.Sleep(time.Duration(try) * 5 * time.Second)
 	}
-	return strings.TrimSpace(string(out))
 }
 
 func dillBinary(t *testing.T, root string) string {
