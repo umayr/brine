@@ -605,6 +605,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			// The reason as reported stays beside the sentence.
 			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 		}
+		if refused.Upgrade != "" {
+			n.Text += ". " + refused.Upgrade
+		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"
@@ -681,7 +684,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
-		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest):
+		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:

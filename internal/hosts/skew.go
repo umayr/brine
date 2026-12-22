@@ -51,6 +51,14 @@ func refusedAgentVersion(brine, agent string) string {
 	return fmt.Sprintf("This host's agent runs Brine %s, but this Brine (%s) needs an agent of %s or later, so it cannot be used; upgrade the agent: replace its container with the image of this Brine version, with the same folders.", agent, brineLabel(brine), MinAgentVersion)
 }
 
+// OlderRelease reports whether both versions are releases and the agent's is
+// the older one.
+func OlderRelease(agent, brine string) bool {
+	have, ok := parseRelease(agent)
+	current, known := parseRelease(brine)
+	return ok && known && less(have, current)
+}
+
 func brineLabel(v string) string {
 	if v == "" {
 		return "version unknown"
