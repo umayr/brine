@@ -1,0 +1,74 @@
+package main
+
+import (
+	"context"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// The rollback fixture's saved data: "library" saves before an update and can
+// restore, and a restore of "reports" failed, which left its data unknown.
+
+var (
+	fixtureSaved  = hexRun("7", 32)
+	fixtureSafety = hexRun("8", 32)
+)
+
+func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDataSnapshotsRequest) (*agentapi.ListDataSnapshotsResponse, error) {
+	if !a.rollback {
+		return a.Service.ListDataSnapshots(ctx, in)
+	}
+	var items []*agentapi.DataSnapshot
+	if in.GetStack() == earlierStack || in.GetStack() == rollbackRefusedStack {
+		at := timestamppb.New(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC))
+		items = []*agentapi.DataSnapshot{
+			{Id: fixtureSaved, Service: "web", State: "saved", Created: at, ImageId: "sha256:" + hexRun("a", 64), Kind: "update"},
+			{Id: fixtureSafety, Service: "web", State: "expired", Created: at, ImageId: "sha256:" + hexRun("e", 64), Kind: "safety"},
+		}
+	}
+	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: items}}}, nil
+}
+
+// savedDataSteps are the saved-data steps of a plan of the earlier stack.
+func savedDataSteps(req *agentapi.DeployRequest) []*agentapi.PlannedSnapshot {
+	save := &agentapi.PlannedSnapshot{Service: "web", Action: "save"}
+	if len(req.GetSkipSnapshots()) > 0 {
+		save = &agentapi.PlannedSnapshot{Service: "web", Action: "skipped", Detail: "left out by this request"}
+	}
+	id := req.GetRestore()["web"]
+	if id == "" {
+		return []*agentapi.PlannedSnapshot{save}
+	}
+	save.Kind = "safety"
+	return []*agentapi.PlannedSnapshot{save, {Service: "web", Action: "restore", SnapshotId: id,
+		Created: timestamppb.New(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)), ImageId: "sha256:" + hexRun("a", 64)}}
+}
+
+// seedUnknownData records a restore of "reports" that failed.
+func seedUnknownData(records *hostdeploy.Store) error {
+	request, err := protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: rollbackRefusedStack,
+		Restore: map[string]string{"web": fixtureSaved}})
+	if err != nil {
+		return err
+	}
+	resource := func(name, verb, state string) *agentapi.ResourceResult {
+		return &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: name, Service: "web"}, Verb: verb, State: state}
+	}
+	result, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "failed", Resources: []*agentapi.ResourceResult{
+		resource(fixtureSafety, "save", "done"), resource(fixtureSaved, "restore", "failed"),
+	}})
+	if err != nil {
+		return err
+	}
+	at := time.Now().UTC()
+	return records.Save(&hostdeploy.Record{
+		Version: 1, RequestID: hexRun("9", 32), Stack: rollbackRefusedStack, Host: hostdeploy.LocalHost, EngineID: "docker:fixture",
+		CreatedAt: at, SentAt: &at, Actor: "admin", Source: "workspace", SnapshotID: hexRun("5", 32), ArchiveDigest: hexRun("d", 64),
+		Request: request, Result: result, State: hostdeploy.StateRecorded, Outcome: "failed",
+	})
+}

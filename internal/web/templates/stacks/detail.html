@@ -404,7 +404,7 @@
     <div id="stack-host-history" hx-get="/web/stacks/{{$name}}/host/history" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'>
       <div class="stack-loading" role="status">Loading host deploys…</div>
     </div>
-    <div id="stack-snapshots" hx-get="/web/stacks/{{$name}}/host/snapshots" hx-trigger="intersect once" hx-swap="innerHTML" hx-history="false" hx-request='{"timeout":20000}'></div>
+    <div id="stack-snapshots" hx-get="/web/stacks/{{$name}}/host/snapshots" hx-trigger="load, load-history from:#stack-history-content" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":20000}'></div>
     {{end}}
     <div id="stack-history-content" hx-get="/web/stacks/{{$name}}/history" hx-trigger="load-history" hx-swap="innerHTML" hx-sync="this:drop" hx-history="false" hx-request='{"timeout":15000}'>
       <div class="stack-loading" role="status"><span class="ui-spinner" aria-hidden="true"></span>Loading history…</div>

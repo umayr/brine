@@ -261,9 +261,9 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 		}
 		switch x.GetState() {
 		case "saved":
-			row.Kept = "kept"
+			row.Kept = "no date reported"
 		case "expired":
-			row.Kept = "past what the service keeps, still stored"
+			row.Kept = "expired: past what the service keeps, still stored"
 		}
 		data.Rows = append(data.Rows, row)
 	}

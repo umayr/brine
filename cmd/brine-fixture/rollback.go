@@ -32,6 +32,7 @@ func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agent
 			{Resource: &agentapi.DeployResource{Kind: "volume", Name: "library-data"}, Verb: "none"},
 		}
 		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
+		plan.Snapshots = savedDataSteps(req)
 		port := &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:8096/tcp", Service: "web"}
 		check := func(status, detail, remedy string) *agentapi.PlanCheck {
 			return &agentapi.PlanCheck{Id: "port.available", Status: status, Resource: port, Detail: detail, Remedy: remedy}

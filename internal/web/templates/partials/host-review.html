@@ -12,7 +12,7 @@
   </div>
   {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>{{if .Pulled}}Pulled images stay on the host even if you cancel.{{else}}Brine cannot pull for the platform set by {{range $i, $n := .PlatformServices}}{{if $i}}, {{end}}{{$n}}{{end}}, so images are pulled when you apply, for every service: the plan cannot show newer images, and a service shown as unchanged may still be recreated.{{end}}</span></p>{{end}}
   {{if and .Pulled .NeverPulled}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .NeverPulled}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
-  {{if .Deploys}}{{if .RollbackSupported}}<div class="stack-host-rollback" data-host-rollback>
+  {{if and .Deploys (not .Data.ConfirmByName)}}{{if .RollbackSupported}}<div class="stack-host-rollback" data-host-rollback>
     <label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" data-replan data-action="{{.ActionName}}"{{if .GoBack}} data-goback="{{.GoBack}}"{{end}}{{if .Pulled}} data-request="{{.RequestID}}"{{end}} data-skip="{{.Data.SkipList}}" data-rollback="{{if .Rollback}}off{{else}}on{{end}}"{{if .Rollback}} checked{{end}} aria-describedby="host-rollback-hint-{{.RequestID}}"><span class="ui-label-text">Put the old containers back if this fails</span></label>
     <p class="ui-label-hint" id="host-rollback-hint-{{.RequestID}}">Changing this plans again. It restores containers, not data: what the new version writes stays.</p>
   </div>{{else}}<p class="ui-action-note" data-host-no-rollback>{{icon "info"}}<span>This host's agent does not support rollback. If this fails, the old containers are not put back.</span></p>{{end}}{{end}}

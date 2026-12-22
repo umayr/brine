@@ -674,8 +674,8 @@ container snapshot needs nothing else. A host command needs the
   until you confirm that the command is no longer running.
 - **The stack page** lists what the host has stored (History tab): service,
   time, image, state, and which entries are safety copies. Dill reports no
-  retention date, so an entry is "kept" or "past what the service keeps, still
-  stored".
+  retention date, so "kept until" reads "no date reported", or says that the
+  entry has expired and is still stored.
 
 **Restore data** puts one snapshot back. It runs the files of the last
 successful deploy, with that service on the snapshot's image, and saves a safety
