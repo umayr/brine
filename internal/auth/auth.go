@@ -525,19 +525,14 @@ func (a *Authenticator) ClearSessionCookie(w http.ResponseWriter) {
 }
 
 func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errMsg string, status int) {
-	a.mu.Lock()
-	user := a.login.user
-	a.mu.Unlock()
 	data := struct {
 		Recovery bool
 		Error    string
 		Next     string
-		User     string
 	}{
 		Recovery: a.recovery != nil,
 		Error:    errMsg,
 		Next:     safeNext(r.URL.Query().Get("next")),
-		User:     user,
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -860,7 +855,7 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
     {{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
     <input type="hidden" name="next" value="{{.Next}}">
     <label for="user">Username</label>
-    <input id="user" name="user" autocomplete="username" autofocus required value="{{.User}}">
+    <input id="user" name="user" autocomplete="username" autofocus required>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button type="submit">Sign in</button>

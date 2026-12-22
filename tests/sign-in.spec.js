@@ -19,13 +19,14 @@ for (const theme of ['light', 'dark']) {
       await expect(page.locator('input[name="next"]')).toHaveValue('/settings');
       await expect(user).toHaveAttribute('autocomplete', 'username');
       await expect(pass).toHaveAttribute('autocomplete', 'current-password');
-      await expect(user).toHaveValue('admin');
+      await expect(user).toHaveValue('');
+      await page.keyboard.type('admin');
       await page.keyboard.press('Tab');
       await expect(pass).toBeFocused();
       await page.keyboard.type('wrong');
       await page.keyboard.press('Enter');
       await expect(page.getByRole('alert')).toHaveText('Invalid username or password.');
-      await expect(user).toHaveValue('admin');
+      await expect(user).toHaveValue('');
       await expect(pass).toHaveValue('');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
       await context.close();

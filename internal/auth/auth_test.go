@@ -392,13 +392,14 @@ func TestLoginUsesSharedThemeAndEscapesInput(t *testing.T) {
 		t.Fatalf("failed login status = %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, want := range []string{`src="/static/theme.js"`, `href="/static/theme.css"`, `href="/static/vendor/brine.css"`, `class="login-card"`, `<h1>Welcome back.</h1>`, `method="post" action="/login"`, `for="user"`, `autocomplete="username"`, `for="password"`, `autocomplete="current-password"`, `role="alert"`, `name="next" value="/settings"`, "&lt;script&gt;"} {
+	for _, want := range []string{`src="/static/theme.js"`, `href="/static/theme.css"`, `href="/static/vendor/brine.css"`, `class="login-card"`, `<h1>Welcome back.</h1>`, `method="post" action="/login"`, `for="user"`, `autocomplete="username"`, `for="password"`, `autocomplete="current-password"`, `role="alert"`, `name="next" value="/settings"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("login missing %q", want)
 		}
 	}
-	if strings.Contains(body, "<script>alert(1)</script>") || strings.Contains(body, `value="wrong"`) {
-		t.Error("login must escape user text and never reflect the password")
+	// Neither the owner's username nor anything typed is filled in.
+	if strings.Contains(body, "alert(1)") || strings.Contains(body, `value="wrong"`) {
+		t.Error("login must not show the owner's username or reflect the password")
 	}
 	if strings.Index(body, "/static/theme.css") > strings.Index(body, "/static/vendor/brine.css") {
 		t.Error("login theme variables must load before component styles")
