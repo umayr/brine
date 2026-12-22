@@ -21,15 +21,14 @@ async function main() {
   assert.ok(!process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT);
   assert.equal(docker('context', 'show'), 'default');
   assert.equal(docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}'), 'unix:///var/run/docker.sock');
-  let target, managed, brine, browser;
+  let target, privileged, brine, browser;
   try {
     const base = `http://127.0.0.1:${await loopbackPort()}`;
-    const fixture = (...labels) => docker('run', '-d', '--network', 'none', '--ipc', 'private', '--cgroupns', 'private',
-      '--label', 'io.brine.console=allowed', ...labels, 'busybox:1.37.0', 'sleep', '180');
-    target = fixture();
-    managed = fixture('--label', 'dill.stack=synthetic-protected');
+    const fixture = (...flags) => docker('run', '-d', '--network', 'none', ...flags, 'busybox:1.37.0', 'sleep', '180');
+    target = fixture('--label', 'dill.stack=synthetic-console');
+    privileged = fixture('--privileged');
     brine = docker('run', '-d', '-p', `${new URL(base).host}:8080`, '-v', '/var/run/docker.sock:/var/run/docker.sock',
-      'brine:ci', '--bind', '0.0.0.0', '--engine-socket', 'unix:///var/run/docker.sock', '--local-console-origin', base,
+      'brine:ci', '--bind', '0.0.0.0', '--console',
       '--auth-user', 'operator', '--auth-password', 'synthetic-browser-only', '--api-token', 'synthetic-api-only');
     await expect.poll(async () => {
       try { return (await fetch(`${base}/api/health`, { signal: AbortSignal.timeout(2000) })).status; } catch { return 0; }
@@ -42,8 +41,7 @@ async function main() {
     await page.getByRole('button', { name: /sign in/i }).click();
     await expect(page).not.toHaveURL(/\/login/);
 
-    await page.goto(`${base}/containers/${managed}`);
-    await expect(page.getByRole('button', { name: 'Console', exact: true })).toHaveCount(0);
+    await page.goto(`${base}/containers/${privileged}`);
     const rejected = await page.evaluate(async id => {
       const path = `/web/containers/${id}/console`;
       const csrf = document.querySelector('meta[name="csrf-token"]').content;
@@ -57,10 +55,10 @@ async function main() {
         const timeout = setTimeout(() => { ws.close(); reject(new Error('Expected a bounded denial')); }, 10000);
         let receivedFrames = 0;
         ws.onmessage = () => receivedFrames++;
-        ws.onclose = e => { clearTimeout(timeout); resolve({ code: e.code, receivedFrames }); };
+        ws.onclose = e => { clearTimeout(timeout); resolve({ code: e.code, reason: e.reason, receivedFrames }); };
       });
-    }, managed);
-    assert.deepEqual(rejected, { code: 1008, receivedFrames: 0 });
+    }, privileged);
+    assert.deepEqual(rejected, { code: 1008, reason: 'No console: the container is privileged.', receivedFrames: 0 });
 
     await page.goto(`${base}/containers/${target}`);
     let launches = 0;
@@ -68,7 +66,7 @@ async function main() {
     const open = page.getByRole('button', { name: 'Console', exact: true });
     await open.click();
     const dialog = page.getByRole('dialog', { name: /^Console:/ });
-    await expect(dialog.getByText('Closing the attachment does not stop commands already running.', { exact: false })).toBeVisible();
+    await expect(dialog.getByText('Closing the console does not stop commands already running.', { exact: false })).toBeVisible();
     assert.equal(launches, 0, 'opening the review must not launch an exec');
     await dialog.getByRole('button', { name: 'Start console' }).click();
     await expect(dialog.getByRole('status')).toContainText('Console connected.', { timeout: 15000 });
@@ -101,12 +99,12 @@ async function main() {
     await expect(open).toBeFocused();
     await expect(page.locator('[data-console-terminal] .xterm')).toHaveCount(0);
     assert.equal(docker('inspect', '--format', '{{.State.Status}}', target), 'running');
-    console.log(`Packaged local console: managed target denied; explicitly reviewed login-bound Docker attachment accepted keyboard input, returned actual shell output, followed the browser's size (${narrow.columns}x${narrow.rows} at 390 px, ${wide.columns}x${wide.rows} at 1280 px) and cleared the terminal on close.`);
+    console.log(`Packaged local console: privileged target denied with its reason; explicitly reviewed login-bound Docker attachment accepted keyboard input, returned actual shell output, followed the browser's size (${narrow.columns}x${narrow.rows} at 390 px, ${wide.columns}x${wide.rows} at 1280 px) and cleared the terminal on close.`);
   } finally {
     const errors = [];
     const clean = async action => { try { await action(); } catch (err) { errors.push(err); } };
     if (browser) await clean(() => browser.close());
-    for (const cid of [brine, managed, target]) if (cid) await clean(() => docker('rm', '-fv', cid));
+    for (const cid of [brine, privileged, target]) if (cid) await clean(() => docker('rm', '-fv', cid));
     if (errors.length) throw new AggregateError(errors, 'failed to clean up console fixtures');
   }
 }
