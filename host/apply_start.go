@@ -81,6 +81,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("gated")
 	}
+	if err := a.clearLeftovers(ctx, engine, found.saves, nil); err != nil {
+		return a.finish(ctx, err)
+	}
 	a.with(a.buildStart)
 	if err := a.pending.Start(); err != nil {
 		return a.finish(ctx, journalError(err))

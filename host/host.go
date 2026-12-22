@@ -46,6 +46,9 @@ type Options struct {
 	// a tag of Dill's. Zero makes none and removes none: tags made before it
 	// was set back to zero stay until a teardown.
 	KeepImages int
+	// Snapshots runs the host commands that snapshot blocks name. Nil means no
+	// name is allowed.
+	Snapshots SnapshotRunner
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.
@@ -57,6 +60,7 @@ type Host struct {
 	pkl      ValidateOptions
 	secrets  secretfiles.Root
 
+	snapshots  SnapshotRunner // nil: no host command is run
 	keepImages int
 }
 
@@ -94,7 +98,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	h := &Host{keepImages: options.KeepImages, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
+	h := &Host{snapshots: options.Snapshots, keepImages: options.KeepImages, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
 		pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}
 	if _, err := h.Info(ctx); err != nil {
 		state.Close()
@@ -142,4 +146,7 @@ type Info struct {
 	// Snapshots reports that an Up saves what a snapshot block says, and that
 	// [Request.SkipSnapshots] and [Host.Snapshots] are there.
 	Snapshots bool
+	// HostSnapshots reports that a snapshot block may name a host command and
+	// that [Options.Snapshots] runs it.
+	HostSnapshots bool
 }

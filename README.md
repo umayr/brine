@@ -218,7 +218,17 @@ snapshot {
 
 The host agent's library runs it and records each save. **It saves only:
 restoring is by hand**, and Dill removes no saved data. `dill up` has nowhere to
-record one, so it refuses to replace such a service on another image unless
+The block can instead name a command of the host's own, which the program that
+embeds the library configures:
+
+```pkl
+snapshot = new HostSnapshot { host = "zfs"; keep { count = 5 } }
+```
+
+While such a command may still be running, nothing starts the service: an empty
+`dill-snapshot-…` volume marks it. A host agent settles it, or once you know the
+command has ended, remove the volume the refusal names. `dill up` has nowhere to
+record a save, so it refuses to replace such a service on another image unless
 `--skip-snapshots NAME` says to do so without saving. After `dill down`, `dill
 up` has no container to compare with and replaces without a save. The package
 documentation of `host` says what a failed save leaves.

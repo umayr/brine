@@ -24,6 +24,7 @@ type starting struct {
 	names    []string          // of the services, in start order
 	asked    map[string]bool   // services the request names, or all
 	order    *dag.RemovalOrder
+	saves    []string // the services with a snapshot block
 }
 
 func starts(action Action) bool { return action == Start || action == Restart }
@@ -164,9 +165,14 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		if selected[name].Snapshot == nil {
 			continue
 		}
-		if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, name); err != nil {
+		l, err := h.leftover(ctx, engine, engineID, stack, name)
+		if err != nil {
 			return fail(err)
 		}
+		if l.blocks() {
+			return fail(l.refusal(stack))
+		}
+		out.saves = append(out.saves, name)
 	}
 	if out.graph, err = dag.Build(selected); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}

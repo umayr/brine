@@ -72,8 +72,12 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 	// services save their data.
 	if request.Recover != RecoverCurrent {
 		for _, p := range out.found {
-			if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, p.Service); err != nil {
+			l, err := h.leftover(ctx, engine, engineID, stack, p.Service)
+			if err != nil {
 				return fail(err)
+			}
+			if l.blocks() {
+				return fail(l.refusal(stack))
 			}
 		}
 	}
@@ -193,6 +197,16 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 	}
 	if applyHook != nil {
 		applyHook("gated")
+	}
+	// Putting a container back starts it.
+	if r.Recover != RecoverCurrent {
+		var services []string
+		for _, p := range found.found {
+			services = append(services, p.Service)
+		}
+		if err := a.clearLeftovers(ctx, engine, services, nil); err != nil {
+			return a.finish(ctx, err)
+		}
 	}
 	a.with(func() { a.buildRecover(found) })
 	if err := a.pending.Start(); err != nil {

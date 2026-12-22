@@ -24,6 +24,27 @@ type saveEngine struct {
 	block   bool   // WaitJob waits for its context
 	stuck   bool   // the helper does not stop
 	named   string // the container under the service's name
+
+	marker   map[string]string // the labels of the service's marker
+	unmarked bool              // a marker cannot be created
+}
+
+func (e *saveEngine) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
+	if e.marker == nil {
+		return nil, nil
+	}
+	return &orchestrator.VolumeInfo{Name: name, Labels: e.marker}, nil
+}
+func (e *saveEngine) CreateSnapshotMarker(_ context.Context, _ string, labels map[string]string) error {
+	if e.unmarked {
+		return errors.New("no volumes")
+	}
+	e.log, e.marker = append(e.log, "mark"), labels
+	return nil
+}
+func (e *saveEngine) RemoveSnapshotMarker(context.Context, string) error {
+	e.log, e.marker = append(e.log, "unmark"), nil
+	return nil
 }
 
 func (e *saveEngine) StopService(_ context.Context, id string) error {

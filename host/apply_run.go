@@ -144,6 +144,8 @@ type applyRun struct {
 	kept []keptTag
 	// steps are the saves of the plan the gate compared.
 	steps []SnapshotStep
+	// notes are added to the result's detail of a service's container.
+	notes map[string]string
 
 	mu            sync.Mutex
 	started       bool // the journal says running: the first change may be made
@@ -275,6 +277,8 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		Rollback:        r.Rollback,
 		Snapshots:       recorder,
 		SkipSnapshots:   r.SkipSnapshots,
+		SnapshotRunner:  h.snapshots,
+		RequestID:       a.req.RequestID,
 		Timeout:         timeout,
 		Open:            h.opener(ev, a.files, &a.engine, &a.engineID),
 		Gate:            a.gate,
@@ -349,6 +353,20 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if failed := checkFailure(reviewed.Checks); failed != nil {
 		a.failed = failed.Checks
 		return failed
+	}
+	// Before anything is changed, and after every reason not to go on.
+	var blocks []string
+	for _, change := range p.Changes {
+		if s := a.ev.cfg.Services[change.Service]; s != nil && s.Snapshot != nil && change.Kind != plan.KindRemove {
+			blocks = append(blocks, change.Service)
+		}
+	}
+	saving := map[string]bool{}
+	for _, step := range a.steps {
+		saving[step.Service] = step.Action == SnapshotSave
+	}
+	if err := a.clearLeftovers(ctx, a.engine, blocks, saving); err != nil {
+		return err
 	}
 	a.found = found
 	if applyHook != nil {

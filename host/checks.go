@@ -554,6 +554,9 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 	}
 	for _, name := range cfg.SnapshotServices() {
 		s := cfg.Services[name].Snapshot
+		if s.Host != "" {
+			continue
+		}
 		image := use(key{s.Image, "", cmp.Or(s.PullPolicy, string(PullMissing)), ""})
 		image.Services = append(image.Services, name)
 	}

@@ -408,7 +408,9 @@ type observed struct {
 	lastImages map[string]string
 	runs       map[string]bool
 	shared     map[string][]string
-	left       map[string]string // why a service with a command left running is not started
+	left       map[string]*leftover // what earlier saves left behind
+	allowed    map[string]runnerAnswer
+	stack      string
 	// published and sight are what holds host ports.
 	published []orchestrator.PublishedPort
 	sight     visibility

@@ -64,7 +64,8 @@ func TestSnapshotRecords(t *testing.T) {
 	defer state.Close()
 	h := &Host{state: state}
 	a := &applyRun{h: h, stack: "app", engineID: "DAEMON", out: newEmitter("id", nil), byKey: map[string]*item{},
-		req: ApplyRequest{RequestID: strings.Repeat("a", 32)}, ev: &evaluated{}}
+		req: ApplyRequest{RequestID: strings.Repeat("a", 32)}, ev: &evaluated{cfg: &config.DillConfig{Services: map[string]*config.Service{
+			"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool"}}}}}}
 	records := &snapshotRecords{a: a}
 	first, err := records.Saving("db", "sha256:one")
 	if err != nil || len(first) != 32 {
@@ -195,7 +196,7 @@ func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool", Timeout: &long}}}}
 	steps := []SnapshotStep{{Service: "db", Action: SnapshotSave}}
-	found := observed{left: map[string]string{"db": "left running"}}
+	found := observed{stack: "s", left: map[string]*leftover{"db": {service: "db", container: "x"}}}
 	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindNoop}}}
 	// The default bounds a request that names none.
 	for timeout, want := range map[time.Duration]string{0: defaultTimeout.String(), time.Minute: "1m0s"} {

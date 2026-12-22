@@ -1126,6 +1126,35 @@ func (d *DockerEngine) EnsureVolume(ctx context.Context, name, stackName string)
 	return nil
 }
 
+// CreateSnapshotMarker creates a marker. One that is there already is an
+// error: the create would leave its labels, which name another run.
+func (d *DockerEngine) CreateSnapshotMarker(ctx context.Context, name string, labels map[string]string) error {
+	v, err := d.InspectVolume(ctx, name)
+	if err != nil {
+		return err
+	}
+	if v != nil {
+		return fmt.Errorf("volume %s is there already", name)
+	}
+	_, err = d.cli.VolumeCreate(ctx, volumetypes.CreateOptions{Name: name, Labels: labels})
+	return err
+}
+
+// RemoveSnapshotMarker removes a marker, and no other volume.
+func (d *DockerEngine) RemoveSnapshotMarker(ctx context.Context, name string) error {
+	v, err := d.InspectVolume(ctx, name)
+	if err != nil || v == nil {
+		return err
+	}
+	if v.Labels[SnapshotRunLabel] == "" {
+		return fmt.Errorf("volume %s is not a snapshot marker; retained", name)
+	}
+	if err := d.cli.VolumeRemove(ctx, name, false); err != nil && !client.IsErrNotFound(err) {
+		return fmt.Errorf("removing snapshot marker %s: %w", name, err)
+	}
+	return nil
+}
+
 // ListStackVolumes returns volumes labelled as owned by the stack.
 func (d *DockerEngine) ListStackVolumes(ctx context.Context, stackName string) ([]string, error) {
 	f := filters.NewArgs(filters.Arg("label", "dill.stack="+stackName), filters.Arg("label", "dill.managed=true"))
