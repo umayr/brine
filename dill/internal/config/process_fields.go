@@ -329,13 +329,6 @@ func validateCapDrop(capAdd, capDrop []string) error {
 	return nil
 }
 
-// HasProcessFields reports whether the service sets any of readOnlyRootFilesystem,
-// groupAdd, platform, workingDir, extraHosts, logging, capDrop, noNewPrivileges,
-// pidMode, hostname or one of the runtime fields.
-func (s *Service) HasProcessFields() bool {
-	return s.hasRuntimeFields() || s.Hostname != "" || len(s.CapDrop) > 0 || s.NoNewPrivileges || s.PidMode != "" || s.ReadOnlyRootFilesystem || len(s.GroupAdd) > 0 || s.Platform != "" || s.WorkingDir != "" || len(s.ExtraHosts) > 0 || s.Logging != nil
-}
-
 // validateProcessFields mirrors the Pkl constraints on the process fields for
 // configurations that did not come through Pkl.
 func validateProcessFields(svc *Service) error {

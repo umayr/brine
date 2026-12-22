@@ -291,10 +291,6 @@ config {
 			}
 		})
 	}
-	t.Run("stale-reviewed-selection", func(t *testing.T) {
-		t.Skip("needs qualified coordination, which only Docker offers; covered by the Docker job's TestAlphaQualified tests (PREFLIGHT_MISMATCH)")
-	})
-
 	// Control: without a fault the same pending change does mutate.
 	before := engineSnapshot(t, env.engine)
 	write(preflightConfig(root, env.engine, stack, "always", preflightCase{}))

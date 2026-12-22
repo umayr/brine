@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sort"
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -37,13 +36,6 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		return err
 	}
 	sn := st.Name
-	capture, captureErr := opts.checkedCapture("stop", sn)
-	if captureErr != nil {
-		return captureErr
-	}
-	if capture != nil && (len(services) != 0 || opts.DryRun || capture.stopIDs == nil) {
-		return errNamedCaptureUnavailable
-	}
 	engine, err := newEngine(ctx, st.Engine, opts)
 	if err != nil {
 		return err
@@ -57,15 +49,7 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	defer release()
 
 	var names []string
-	if capture != nil {
-		for name, id := range capture.stopIDs {
-			if id == "" {
-				return errNamedCaptureUnavailable
-			}
-			names = append(names, name)
-		}
-		sort.Strings(names)
-	} else if len(services) > 0 {
+	if len(services) > 0 {
 		cfg := st.Config
 		if _, err := selectServices(cfg.Services, services, false); err != nil {
 			return err
@@ -99,24 +83,6 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 		}
 		return ""
 	}
-	// Operation receipts require a whole-target ownership census before the
-	// first stop. Bind the intent to immutable IDs so a later name reuse cannot
-	// redirect it. Legacy stop retains independent best-effort behavior.
-	captured := map[string]string{}
-	if capture != nil {
-		for name, id := range capture.stopIDs {
-			captured[name] = id
-		}
-	} else if opts.operation != nil {
-		for _, name := range names {
-			id, err := orchestrator.OwnedID(ctx, engine, name, sn, serviceForName(name))
-			if err != nil {
-				return err
-			}
-			captured[name] = id
-		}
-	}
-
 	var errs []error
 	for _, name := range names {
 		if err := order.Check(order.DeclaredService(name)); err != nil {
@@ -131,15 +97,11 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 			display := strings.TrimPrefix(name, sn+"_")
 			printProgress(display, "stopping")
 		}
-		id := captured[name]
-		if opts.operation == nil {
-			var err error
-			id, err = orchestrator.OwnedID(ctx, engine, name, sn, serviceForName(name))
-			if err != nil {
-				order.KeepPrerequisites(order.DeclaredService(name))
-				errs = append(errs, err)
-				continue
-			}
+		id, err := orchestrator.OwnedID(ctx, engine, name, sn, serviceForName(name))
+		if err != nil {
+			order.KeepPrerequisites(order.DeclaredService(name))
+			errs = append(errs, err)
+			continue
 		}
 		if id == "" {
 			continue
@@ -152,7 +114,6 @@ func runStop(ctx context.Context, opts commandOptions, services []string) error 
 	return errors.Join(errs...)
 }
 
-// Direct start/restart never substitutes a prior plan for checked up.
 func runStart(ctx context.Context, opts commandOptions, args []string) error {
 	return runDirectStart(ctx, opts, args, false)
 }
@@ -206,13 +167,6 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		return err
 	}
 	stack := resolveStackNameWithOptions(cfg, opts)
-	capture, captureErr := opts.checkedCapture(name, stack)
-	if captureErr != nil {
-		return captureErr
-	}
-	if capture != nil && (len(fs.Args()) != 0 || *noDeps || opts.DryRun || capture.serviceIDs == nil || len(capture.serviceIDs) != len(selected)) {
-		return errNamedCaptureUnavailable
-	}
 	engine, err := openEngine(ctx, cfg, opts)
 	if err != nil {
 		return err
@@ -223,20 +177,9 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		return err
 	}
 	defer release()
-	ids := map[string]string{}
-	if capture != nil {
-		for service, svc := range selected {
-			id, ok := capture.serviceIDs[service]
-			if !ok || id == "" {
-				return errNamedCaptureUnavailable
-			}
-			ids[svc.EffectiveContainerName(stack, service)] = id
-		}
-	} else {
-		ids, err = orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(fs.Args()) == 0)
-		if err != nil {
-			return config.ErrSecretUnavailable
-		}
+	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(fs.Args()) == 0)
+	if err != nil {
+		return config.ErrSecretUnavailable
 	}
 	if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, slices.Collect(maps.Keys(selected))...); err != nil {
 		return err
@@ -291,9 +234,6 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		if err := errors.Join(failures...); err != nil {
 			return err
 		}
-	}
-	if capture != nil {
-		return g.RunCaptured(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink, capture.serviceIDs)
 	}
 	return g.Run(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink)
 }

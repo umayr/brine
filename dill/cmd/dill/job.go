@@ -22,7 +22,7 @@ func runJob(ctx context.Context, o commandOptions, args []string) error {
 			return usageError{err.Error()}
 		}
 	}
-	if name == "" || fs.NArg() != 0 || o.DryRun || o.operation != nil || o.secretMode() {
+	if name == "" || fs.NArg() != 0 || o.DryRun || o.secretMode() {
 		return usageError{"job requires exactly one job name and ordinary execution"}
 	}
 	cfg, err := loadConfig(ctx, o)

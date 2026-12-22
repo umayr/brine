@@ -10,12 +10,6 @@ No commands here read, copy, or restore data.
   validation checks mount shape, not host mount identity or data safety. See
   [validation acceptance](validation-acceptance.md) and
   [capabilities](../capabilities.md).
-- The narrow `dill.preflight/1` Docker profile inspects declared attached named
-  volumes as part of a read-only engine review. Preview does write coordination
-  metadata. Its name/settings evidence does not establish volume contents or
-  distinguish identical same-name replacements; detached volumes and bind
-  mounts are outside that profile. See [named preflight](../named-preflight-v1.md)
-  for qualification and race limitations.
 - Lifecycle volume removal currently performs a read-only retention check and
   retains existing volumes; this is not a backup or recovery guarantee. See
   [lifecycle failures](../lifecycle-failures.md).

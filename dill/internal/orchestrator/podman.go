@@ -3,7 +3,6 @@ package orchestrator
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -28,7 +27,6 @@ import (
 	"github.com/containers/podman/v5/pkg/specgen"
 	specs "github.com/opencontainers/runtime-spec/specs-go"
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/log"
 	nettypes "go.podman.io/common/libnetwork/types"
 	"go.podman.io/image/v5/manifest"
@@ -40,33 +38,12 @@ func podmanNotFound(err error) bool {
 }
 
 type PodmanEngine struct {
-	conn            context.Context
-	socket          string
-	disposable      bool
-	broker          bool
-	brokerEndpoint  string
-	qualifiedBroker *coordination.PodmanTarget
-	preparedImages  preparedImageConstraint
-	networkMu       sync.Mutex // serialises declared-network creation across services
+	conn      context.Context
+	socket    string
+	networkMu sync.Mutex // serialises declared-network creation across services
 }
 
 func (p *PodmanEngine) EngineName() string { return "podman" }
-
-// EnforceDisposableVolumes is configured before concurrent deployment begins.
-func (p *PodmanEngine) EnforceDisposableVolumes() error {
-	if p.broker {
-		return ErrDisposableUnsupported
-	}
-	p.disposable = true
-	return nil
-}
-
-func (p *PodmanEngine) EnforcePreparedImages(images map[string]PreparedImage) error {
-	if !p.disposable && !p.broker {
-		return ErrDisposableUnavailable
-	}
-	return p.preparedImages.install(images)
-}
 
 func NewPodmanEngine(ctx context.Context, socket string) (*PodmanEngine, error) {
 	if socket == "" {
@@ -107,9 +84,6 @@ func (p *PodmanEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 		return err
 	}
 	defer pullSlots.Release(1)
-	if p.disposable {
-		return ErrDisposableUnsupported
-	}
 	logger.Debug("pulling image", "image", img)
 	var pullOptions *images.PullOptions
 	if platform := PlatformFrom(ctx); platform != "" {
@@ -156,23 +130,6 @@ func (p *PodmanEngine) LocalImageID(ctx context.Context, img string) (string, er
 		return "", nil
 	}
 	return data.ID, nil
-}
-
-// DisposableImage rejects missing metadata instead of assuming no implicit volumes.
-func (p *PodmanEngine) DisposableImage(ctx context.Context, image string) (string, []string, error) {
-	data, err := images.GetImage(p.operationContext(ctx), image, nil)
-	if err != nil || data == nil || data.ImageData == nil || data.ID == "" || data.Config == nil {
-		if err != nil && ctx.Err() != nil {
-			return "", nil, ctx.Err()
-		}
-		return "", nil, ErrDisposableUnavailable
-	}
-	volumes := make([]string, 0, len(data.Config.Volumes))
-	for target := range data.Config.Volumes {
-		volumes = append(volumes, target)
-	}
-	sort.Strings(volumes)
-	return data.ID, volumes, nil
 }
 
 // addMounts puts a container's mounts on its spec. A probe creates nothing.
@@ -250,34 +207,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if svc.RequiresPrivilege() && !privilegeAuthorized(ctx, p) {
 		return "", privilegeError(svc)
 	}
-	image, constrained, err := p.preparedImages.resolve(name, svc.Image)
-	if err != nil || (constrained && !p.disposable && !p.broker) {
-		return "", ErrDisposableUnavailable
-	}
-	if p.disposable || p.broker {
-		var profileErr error
-		if p.broker {
-			profileErr = validateBrokerService(svc)
-		} else {
-			profileErr = ValidateDisposableProfile(ctx, &config.DillConfig{Services: map[string]*config.Service{name: svc}})
-		}
-		if err := profileErr; err != nil {
-			return "", err
-		}
-		id, volumes, err := p.DisposableImage(ctx, image)
-		if err != nil {
-			return "", err
-		}
-		if len(volumes) > 0 {
-			return "", ErrDisposableUnsupported
-		}
-		if constrained && !preparedImageMatches(id, image) {
-			return "", ErrDisposableUnavailable
-		}
-		if !constrained {
-			image = id
-		} // otherwise preserve the compared canonical ID
-	}
 	for key := range svc.Labels {
 		if strings.HasPrefix(key, config.SystemLabelPrefix) {
 			return "", config.ErrSecretUnavailable
@@ -287,7 +216,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	if err := ValidateCapabilities("podman", map[string]*config.Service{name: svc}); err != nil {
 		return "", err
 	}
-	image = cmp.Or(svc.PinnedImage, image)
+	image := cmp.Or(svc.PinnedImage, svc.Image)
 	logger.Debug("starting service", "service", name, "image", svc.Image)
 
 	ports, err := config.NormalizePorts(svc.Ports)
@@ -304,7 +233,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	}
 
 	s := specgen.NewSpecGenerator(image, false)
-	applyBrokerPodmanNamespace(ctx, s)
 	if svc.Privileged {
 		yes := true
 		s.Privileged = &yes
@@ -334,7 +262,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	} else if len(secrets) > 0 {
 		s.Labels[SecretEnabledLabel] = "true"
 	}
-	applyBrokerLabels(ctx, s.Labels)
 	if len(svc.CarriedVolumes) > 0 {
 		s.Labels[CarriedVolumesLabel] = "1"
 	}
@@ -404,9 +331,6 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		return "", fmt.Errorf("service %s: %w", name, err)
 	}
 	if len(resolvedNets) > 0 {
-		if p.disposable || p.broker {
-			return "", ErrDisposableUnsupported
-		}
 		if err := p.CheckNetworkAttachments(name, len(resolvedNets)); err != nil {
 			return "", err
 		}
@@ -740,7 +664,7 @@ func (p *PodmanEngine) Logs(ctx context.Context, name string, logOpts LogOptions
 }
 
 func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveConfig, error) {
-	data, err := p.inspectConfigData(ctx, name)
+	data, err := containers.Inspect(p.operationContext(ctx), name, nil)
 	if err != nil {
 		if podmanNotFound(err) {
 			return nil, fmt.Errorf("%w: %s", ErrNotFound, name)
@@ -1141,30 +1065,6 @@ func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool
 // EnsureVolume creates a stack-owned volume with dill labels if it does not
 // exist. Existing volumes (including Compose-created ones) are left untouched.
 func (p *PodmanEngine) EnsureVolume(ctx context.Context, name, stackName string) error {
-	if p.disposable || p.broker {
-		if stackName == "" || name == "" {
-			return ErrDisposableOwnership
-		}
-		live, err := podmanvolumes.Inspect(p.operationContext(ctx), name, nil)
-		if err == nil {
-			if live == nil || live.Name != name {
-				return ErrDisposableUnavailable
-			}
-			return checkDisposableSettings(stackName, "local", disposableSettings{live.Driver, live.Options, live.Labels})
-		}
-		if !podmanNotFound(err) {
-			return ErrDisposableUnavailable
-		}
-		created, err := podmanvolumes.Create(p.operationContext(ctx), entitiesTypes.VolumeCreateOptions{
-			Name:           name,
-			Labels:         map[string]string{"dill.managed": "true", "dill.stack": stackName},
-			IgnoreIfExists: false,
-		}, nil)
-		if err != nil || created == nil || created.Name != name {
-			return ErrDisposableUnavailable
-		}
-		return checkDisposableSettings(stackName, "local", disposableSettings{created.Driver, created.Options, created.Labels})
-	}
 	exists, err := podmanvolumes.Exists(p.operationContext(ctx), name, nil)
 	if err != nil {
 		return err
@@ -1299,47 +1199,6 @@ func volumeOptions(vm config.VolumeMount) []string {
 		opts = append(opts, vm.Propagation)
 	}
 	return opts
-}
-
-func (p *PodmanEngine) PreviewResources(ctx context.Context, stack string, names []string) ([]PreviewResource, error) {
-	out := []PreviewResource{}
-	n, err := podmannetwork.Inspect(p.operationContext(ctx), stack, nil)
-	if err != nil && !podmanNotFound(err) {
-		return nil, err
-	}
-	fact := PreviewResource{Kind: "network", Name: stack, Exists: err == nil}
-	if err == nil {
-		fact.ID = n.ID
-		fact.ActualName = n.Name
-		// The inspect report also contains runtime container/IP/MAC attachments.
-		// Bind the complete network configuration, not that endpoint census.
-		settings := n.Network
-		settings.Created = time.Time{}
-		fact.Settings, err = json.Marshal(settings)
-		if err != nil {
-			return nil, err
-		}
-	}
-	out = append(out, fact)
-	for _, name := range previewNames(names) {
-		v, err := podmanvolumes.Inspect(p.operationContext(ctx), name, nil)
-		if err != nil && !podmanNotFound(err) {
-			return nil, err
-		}
-		f := PreviewResource{Kind: "volume", Name: name, Exists: err == nil}
-		if err == nil {
-			f.ActualName = v.Name
-			f.Settings, err = json.Marshal(struct {
-				Name, Driver, CreatedAt, Mountpoint string
-				Options, Labels                     map[string]string
-			}{v.Name, v.Driver, v.CreatedAt.UTC().Format(time.RFC3339Nano), v.Mountpoint, v.Options, v.Labels})
-			if err != nil {
-				return nil, err
-			}
-		}
-		out = append(out, f)
-	}
-	return out, nil
 }
 
 // podmanHealth is a declared health check as Podman takes it. Docker gives what

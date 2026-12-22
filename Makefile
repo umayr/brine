@@ -86,8 +86,7 @@ integration-test:
 ## integration-test-offline: run the engine tests that need no engine
 # It must not inherit opt-ins for destructive engine fixtures.
 integration-test-offline:
-	DILL_TEST_ENGINE= DILL_ENGINE= DILL_TEST_ALPHA_COORDINATION= DILL_TEST_ALPHA_OPERATIONS= \
-	DILL_TEST_ALPHA_GUARDRAILS= $(INTEGRATION_TEST)
+	DILL_TEST_ENGINE= DILL_ENGINE= $(INTEGRATION_TEST)
 
 ## realstack-test: run whole stacks on a throwaway engine (DILL_REALSTACK=full runs all of them)
 # They have their own CI jobs, to keep them out of the time limit of the engine tests.

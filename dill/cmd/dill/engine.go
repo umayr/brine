@@ -6,9 +6,7 @@ import (
 	"os"
 
 	"github.com/umayr/brine/dill/internal/config"
-	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/log"
-	"github.com/umayr/brine/dill/internal/operation"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -17,69 +15,21 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 	if err != nil {
 		return nil, err
 	}
-	if opts.operation != nil && opts.operation.engine != nil {
-		if opts.operation.engine.Adapter != engineName || opts.operation.endpoint != endpoint {
-			return nil, usageError{"operation target changed"}
-		}
-		return opts.operation.engine, nil
-	}
-	var engine orchestrator.Engine
-	// Checked before the engine is wrapped, which hides the adapter.
-	checkFiles := func(engine orchestrator.Engine) error {
-		if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && files.Any() {
-			return orchestrator.CheckSecretFilesSupported(ctx, engine)
-		}
-		return nil
-	}
-	if opts.operation != nil && opts.operation.coordination != nil {
-		coord := opts.operation.coordination
-		if coord.target == nil || coord.guard == nil || engineName != coord.target.Engine() || (coord.broker == nil && engineName != "docker") {
-			return nil, usageError{"qualified target is not initialized"}
-		}
-		if coord.broker == nil {
-			engine, err = orchestrator.NewDockerEngineWithClient(coordination.Endpoint, coord.target.Client())
-		} else if engineName == "podman" {
-			engine, err = orchestrator.NewBrokerPodmanEngine(ctx, coord.podman, opts.operation.config, coord.broker)
-		} else {
-			engine, err = orchestrator.NewBrokerDockerEngine(coord.target, opts.operation.config, coord.broker)
-		}
-		if err == nil {
-			if err = checkFiles(engine); err != nil {
-				return nil, err
-			}
-			if coord.broker == nil {
-				// What a restore marks is looked for past the guardrails.
-				coord.guard.adapter = engine
-			}
-			if coord.namedReadOnly {
-				engine = orchestrator.DenyMutations(engine)
-			}
-			coord.guard.Engine = engine
-			engine = coord.guard
-		}
-	} else {
-		engine, err = engineFactory(ctx, engineName, endpoint)
-		if err == nil {
-			if err = checkFiles(engine); err != nil {
-				_ = engine.Close()
-			}
-		}
-	}
+	engine, err := engineFactory(ctx, engineName, endpoint)
 	if err != nil {
 		return nil, err
 	}
-	if s := opts.secretFiles; s != nil && s.stack != "" {
-		if err := orchestrator.RejectBrokerStack(ctx, engine, s.stack); err != nil {
-			if opts.operation == nil {
-				_ = engine.Close()
-			}
+	if files, ok := config.SecretFilesFrom(ctx); ok && !files.Unread && files.Any() {
+		if err := orchestrator.CheckSecretFilesSupported(ctx, engine); err != nil {
+			_ = engine.Close()
 			return nil, err
 		}
 	}
-	if opts.operation != nil {
-		opts.operation.engine = &operation.Engine{Engine: engine, Recorder: opts.operation.recorder, Adapter: engineName, Borrowed: true}
-		opts.operation.endpoint = endpoint
-		return opts.operation.engine, nil
+	if s := opts.secretFiles; s != nil && s.stack != "" {
+		if err := orchestrator.RejectBrokerStack(ctx, engine, s.stack); err != nil {
+			_ = engine.Close()
+			return nil, err
+		}
 	}
 	return engine, nil
 }

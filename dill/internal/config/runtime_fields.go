@@ -152,11 +152,6 @@ func (s *Service) NormalizedDNS() []string {
 	return out
 }
 
-func (s *Service) hasRuntimeFields() bool {
-	return s.StopSignal != "" || s.StopGracePeriod != nil || len(s.Ulimits) > 0 || len(s.Sysctls) > 0 || s.TTY || s.StdinOpen ||
-		s.ShmSize != nil || len(s.DNS) > 0 || len(s.DNSSearch) > 0 || len(s.DNSOptions) > 0
-}
-
 // validateRuntimeFields mirrors the Pkl constraints on the stop, ulimit, sysctl,
 // shared memory and DNS fields.
 func validateRuntimeFields(svc *Service) error {

@@ -119,13 +119,3 @@ func TestPropagationRejectedIsExplicit(t *testing.T) {
 		t.Error("nil error rewritten")
 	}
 }
-
-func TestDisposableAndBrokerRejectHostname(t *testing.T) {
-	svc := &config.Service{Hostname: "web", Image: "synthetic", PullPolicy: "never"}
-	if err := ValidateDisposableConfig(&config.DillConfig{Services: map[string]*config.Service{"app": svc}}); err == nil {
-		t.Error("disposable accepted hostname")
-	}
-	if err := validateBrokerService(svc); err == nil {
-		t.Error("broker accepted hostname")
-	}
-}

@@ -26,20 +26,9 @@ type VolumeDeclaration struct {
 
 // IsPlain reports a managed volume with no fixed name, driver, options or labels.
 // It behaves exactly like the stack-scoped volume Dill created before volumes
-// had to be declared, so the checked profiles that refuse customised volumes
-// accept it.
+// had to be declared.
 func (d VolumeDeclaration) IsPlain() bool {
 	return d.Ownership == VolumeManaged && d.Name == "" && d.Driver == "" && len(d.DriverOptions)+len(d.Labels) == 0
-}
-
-// HasCustomVolumes reports whether any declaration is not plain.
-func HasCustomVolumes(declared map[string]VolumeDeclaration) bool {
-	for _, d := range declared {
-		if !d.IsPlain() {
-			return true
-		}
-	}
-	return false
 }
 
 var volumeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)

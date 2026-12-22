@@ -23,10 +23,6 @@ func runExternalCommand(args []string) (int, bool) {
 			return 0, false
 		}
 	}
-	// These namespaces are handled before the ordinary command switch.
-	if args[0] == "preflight" || args[0] == "preflight-capabilities" {
-		return 0, false
-	}
 	path, err := exec.LookPath("dill-" + args[0])
 	if errors.Is(err, exec.ErrNotFound) {
 		return 0, false

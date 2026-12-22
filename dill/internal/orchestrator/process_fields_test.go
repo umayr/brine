@@ -201,21 +201,6 @@ func TestLoggingCapabilities(t *testing.T) {
 	}
 }
 
-func TestDisposableAndBrokerRejectProcessFields(t *testing.T) {
-	for _, svc := range []*config.Service{
-		{ReadOnlyRootFilesystem: true}, {GroupAdd: []config.GroupID{"1"}}, {Platform: "linux/amd64"}, {WorkingDir: "/x"},
-		{ExtraHosts: []config.ExtraHost{{Hostname: "a", Address: "::1"}}}, {Logging: &config.Logging{Driver: "none"}},
-	} {
-		svc.Image, svc.PullPolicy = "synthetic", "never"
-		if err := ValidateDisposableConfig(&config.DillConfig{Services: map[string]*config.Service{"app": svc}}); err == nil {
-			t.Errorf("disposable accepted %+v", svc)
-		}
-		if err := validateBrokerService(svc); err == nil {
-			t.Errorf("broker accepted %+v", svc)
-		}
-	}
-}
-
 func TestPlatformImageLookups(t *testing.T) {
 	for _, adapter := range []string{"docker", "podman"} {
 		t.Run(adapter, func(t *testing.T) {

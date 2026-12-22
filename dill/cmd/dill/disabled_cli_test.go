@@ -11,25 +11,6 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
-func TestRemovedOperationOptionsAreInvalidBeforeEngine(t *testing.T) {
-	oldLoader, oldFactory := configLoader, engineFactory
-	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()
-	configLoader = func(context.Context, string) (*config.DillConfig, error) {
-		t.Fatal("operation evaluated config")
-		return nil, nil
-	}
-	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) {
-		t.Fatal("operation opened engine")
-		return nil, nil
-	}
-	for _, flag := range []string{"--alpha-disposable", "--alpha-disposable=false", "--secret-target=synthetic", "--secret-bindings=/synthetic", "--proof-file=/synthetic"} {
-		result, code, stderr := captureOperation(t, "", operationArgs("up", "docker", "-p", "test", flag))
-		if code != 2 || result.Outcome != "invalid_input" || result.Effects != "none" || len(result.Errors) != 1 || result.Errors[0].Code != "INVALID_ARGUMENTS" || stderr != "" {
-			t.Fatalf("%s: result=%+v code=%d stderr=%q", flag, result, code, stderr)
-		}
-	}
-}
-
 func TestDisabledDeclaredSecretsBeforeEngine(t *testing.T) {
 	for _, mode := range []string{"disabled-grants", "disabled-requirement"} {
 		// The helper evaluates a declaration and panics if an engine is opened.

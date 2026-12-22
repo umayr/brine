@@ -1,7 +1,6 @@
 package orchestrator
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -40,13 +39,5 @@ func TestOnlyUnmanagedProbesAreRemoved(t *testing.T) {
 		if got := isProbe([]string{tc.name}, map[string]string{"dill.managed": tc.managed}); got != tc.want {
 			t.Errorf("isProbe(%q, managed=%q) = %v", tc.name, tc.managed, got)
 		}
-	}
-}
-
-// A decorator that checks StartService must not let a probe past the same check.
-func TestDisposableGuardrailsCoverProbes(t *testing.T) {
-	e := &disposableEngine{cfg: &config.DillConfig{}, stack: "mine"}
-	if err := e.ProbeService(context.Background(), "app", &config.Service{}, "other"); !errors.Is(err, ErrDisposableOwnership) {
-		t.Fatalf("err = %v", err)
 	}
 }

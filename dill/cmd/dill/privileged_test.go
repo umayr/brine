@@ -14,7 +14,7 @@ func TestPrivilegeDeniedBeforeOpen(t *testing.T) {
 	for _, svc := range cfg.Services {
 		svc.Privileged = true
 	}
-	for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}, {allowPrivileged: true, EngineSocketSet: true, operation: &operationState{}}} {
+	for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}} {
 		err := runUpConfig(context.Background(), opts, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) {
 			t.Fatal("opened engine")
 			return nil, nil
@@ -31,7 +31,7 @@ func TestDangerousCapabilityDeniedBeforeOpen(t *testing.T) {
 		for _, svc := range cfg.Services {
 			svc.CapAdd = []string{"CHOWN", c}
 		}
-		for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}, {allowPrivileged: true, EngineSocketSet: true, operation: &operationState{}}} {
+		for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}} {
 			err := runUpConfig(context.Background(), opts, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) {
 				t.Fatal("opened engine")
 				return nil, nil
@@ -48,7 +48,7 @@ func TestHostPidModeDeniedBeforeOpen(t *testing.T) {
 	for _, svc := range cfg.Services {
 		svc.PidMode = "host"
 	}
-	for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}, {allowPrivileged: true, EngineSocketSet: true, operation: &operationState{}}} {
+	for _, opts := range []commandOptions{{}, {allowPrivileged: true}, {EngineSocketSet: true}} {
 		err := runUpConfig(context.Background(), opts, cfg, nil, false, "", func(context.Context, *config.DillConfig) (orchestrator.Engine, error) {
 			t.Fatal("opened engine")
 			return nil, nil

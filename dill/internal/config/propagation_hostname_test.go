@@ -102,9 +102,6 @@ func TestValidateHostname(t *testing.T) {
 			t.Errorf("%s: err = %v", tc.name, err)
 		}
 	}
-	if !(&Service{Hostname: "h"}).HasProcessFields() {
-		t.Error("hostname is not a process field")
-	}
 	if (&Service{Hostname: "h"}).RequiresPrivilege() {
 		t.Error("hostname must not need privilege")
 	}

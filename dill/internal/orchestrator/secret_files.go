@@ -12,6 +12,14 @@ import (
 // deliberately not SecretEnabledLabel, which keeps meaning broker delivery.
 const SecretFilesLabel = "dill.secret-files"
 
+// The labels a secret broker put on the containers it created. Nothing writes
+// them any more; a container that carries one is still refused.
+const (
+	BrokerRegistrationLabel = "dill.broker-registration"
+	BrokerGenerationLabel   = "dill.broker-generation"
+	BrokerHandleLabel       = "dill.broker-handle"
+)
+
 // ErrSecretFilesUnsupported: file ownership means nothing to the container
 // unless the engine is rootful and does not remap users.
 var ErrSecretFilesUnsupported = errors.New("SECRET_FILES_UNSUPPORTED: secret files need a rootful engine without user namespace remapping")
@@ -63,33 +71,6 @@ func secretMounts(ctx context.Context, name string, svc *config.Service) ([]conf
 		return nil, "", config.ErrSecretUnavailable
 	}
 	return files.Mounts[name], config.SecretFileTarget, nil
-}
-
-// withoutSecretFiles hides resolved secret files from profile checks that only
-// know ordinary storage.
-func withoutSecretFiles(ctx context.Context, cfg *config.DillConfig) *config.DillConfig {
-	files, ok := config.SecretFilesFrom(ctx)
-	if !ok || cfg == nil {
-		return cfg
-	}
-	out := *cfg
-	out.Secrets = nil
-	out.Services = make(map[string]*config.Service, len(cfg.Services))
-	for name, svc := range cfg.Services {
-		if svc != nil && len(files.Mounts[name]) == len(svc.Secrets) {
-			cp := *svc
-			cp.Secrets = nil
-			svc = &cp
-		}
-		out.Services[name] = svc
-	}
-	return &out
-}
-
-// ValidateDisposableProfile is ValidateDisposableConfig allowing the secret
-// files resolved on ctx.
-func ValidateDisposableProfile(ctx context.Context, cfg *config.DillConfig) error {
-	return ValidateDisposableConfig(withoutSecretFiles(ctx, cfg))
 }
 
 func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {

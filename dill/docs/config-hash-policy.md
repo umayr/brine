@@ -103,23 +103,17 @@ What can leave Dill, by surface, and whether it can carry (a) a plaintext secret
 value or (b) an unkeyed hash over inputs that include environment or secret
 values. Sentinel tests: `cmd/dill/secret_sentinel_test.go`,
 `internal/config/hash_evidence_test.go`,
-`internal/preflight/secret_evidence_test.go`,
-`cmd/dill/named_digest_key_test.go`,
 `internal/log/callsites_test.go`.
 
 | Surface | Where | (a) plaintext | (b) unkeyed hash incl. env/secret |
 | --- | --- | --- | --- |
 | `dill.config-hash` label | `orchestrator/docker.go:395-403`, `podman.go:275-283` | no | **yes**: SHA-256 over the payload, which includes environment values |
-| `dill.down-hooks-sha256`, `dill.secret-enabled`, broker labels | same, `secrets.go:11`, `broker_secrets.go:13-15` | no | hooks digest covers hook commands, not env |
+| `dill.down-hooks-sha256`, `dill.secret-enabled`, broker labels | same, `secrets.go`, `secret_files.go` | no | hooks digest covers hook commands, not env |
 | user `labels` | same (`svc.Labels`) | operator's own values, by design | in the config hash |
 | `plan`/`diff` text and JSON | `plan/plan.go` (`diffConfigs` env loop), `plan/render.go` | no: every env value is `[redacted]` (empty stays empty; a key missing live shows `[unset]`), whatever the key name | `config_hash` diff prints the live label hash and the desired hash |
 | `dill config` | `cmd/dill/config.go` | no: every env value is `[redacted]` unless `--show-env`; other fields are printed as written | no |
-| `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | a local Pkl type error can quote the offending value and source line (`operation` results replace it with fixed text) | no |
+| `validate`, CLI errors | `cmd/dill/misc.go`, `config/loader.go` | a local Pkl type error can quote the offending value and source line | no |
 | debug logs (`-v`..`-vvv`) | `internal/log/log.go`; 36 call sites | only through error text, as above; keys are on a reviewed list | no |
-| preflight input digest | `preflight/config_input.go`, `canonical.go` | no | yes, carries each service's desired config hash, unless keyed |
-| preflight live container digest | `preflight/live.go` | no | never published; covered by the selection digest |
-| selection digest | `preflight/canonical.go` | no | yes, through the input and live digests, unless keyed |
-| broker requirements and review | `brokersecret/requirements.go`, `cmd/dill/broker_cli.go` | no | `configDigest` and the plan's `config_hash`, unless keyed |
 | diagnostics bundle | `cmd/dill/diagnostics.go` | counts and states only; raw application logs only for services named with `--include-logs` | no |
 | rendered artifacts | `plan/render.go`, `config.go` | as `plan` and `config` above | as above |
 | file-secret content | `secretfile`, `config/hash.go:205-250` | never read by the commands above | no: references (name, source, revision) only |
@@ -133,12 +127,9 @@ inspect call. It must also match across every client that deploys to an engine
 (CLI, Brine's agent): a key they did not all share would make them recreate
 each other's containers, and losing it would recreate everything.
 
-**Digests that leave the host should be keyed.** A caller of `dill` that sends
-them elsewhere passes 32 random bytes as hex in `DILL_AGENT_DIGEST_KEY`; Dill
-removes the variable before evaluating Pkl and computes HMAC-SHA256. Without it,
-as on the command line, digests are plain SHA-256 for a caller on the same
-machine who supplies the configuration. The `host` package keys its own digests.
-Keep environment values high-entropy if you pass unkeyed digests, or the label,
-anywhere else.
+**Digests that leave the host are keyed** by the `host` package. The command
+line's are plain SHA-256, for a caller on the same machine who supplies the
+configuration. Keep environment values high-entropy if you pass those, or the
+label, anywhere else.
 
 Keying or unkeying the label changes every hash and is the owner's decision.
