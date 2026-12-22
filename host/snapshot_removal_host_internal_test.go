@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/dill/core"
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
 )
@@ -240,5 +241,48 @@ func TestRemoveHostSnapshotPlace(t *testing.T) {
 	file, err := a.h.readSnapshots("DAEMON", "app")
 	if err != nil || file.Records[2].ID != id || file.Records[2].Place == "" || file.Records[2].Place != a.h.place(a.ev.cfg, "app", "db") {
 		t.Fatal(file.Records, err)
+	}
+}
+
+// The marker can be lost, as to a volume prune: the record names the run, and
+// only one the runner says is running holds anything back.
+func TestSettleHostRemovalWithoutItsMarker(t *testing.T) {
+	quick := strings.Repeat("7", 32)
+	for name, test := range map[string]struct {
+		lookup HostRunState
+		record SnapshotState
+	}{
+		"succeeded":       {lookup: HostSucceeded, record: SnapshotRemoved},
+		"never started":   {lookup: HostNotStarted, record: SnapshotRemoveFailed},
+		"stopped":         {lookup: HostStopped, record: SnapshotRemoveFailed},
+		"unknown":         {lookup: HostUnknown, record: SnapshotRemoveFailed},
+		"no record of it": {record: SnapshotRemoveFailed},
+	} {
+		first := snap("a", 1, SnapshotRemoving)
+		first.RemoveRequestID = quick
+		a, ctx, e := hostRemovingRun(t, first, snap("b", 2, SnapshotSaved))
+		e.lookup = test.lookup
+		if test.lookup == "" {
+			e.lookupErr = errors.New("no")
+		}
+		err := core.SettleRemoval(ctx, e, e, &snapshotRecords{a: a}, "app", "db")
+		if err != nil || states(t, a)["a"] != test.record {
+			t.Error(name, err, states(t, a))
+		}
+		if !slices.Equal(e.cancelled, []string{core.RemovalRunID(quick, "db", "a")}) {
+			t.Error(name, e.cancelled)
+		}
+	}
+}
+
+// One that had succeeded is removed, and is not run again.
+func TestRemoveHostSnapshotAlreadyDone(t *testing.T) {
+	first := snap("a", 1, SnapshotRemoving)
+	first.RemoveRequestID = strings.Repeat("7", 32)
+	a, ctx, e := hostRemovingRun(t, first, snap("b", 2, SnapshotSaved))
+	e.lookup = HostSucceeded
+	hostRemoval(t, a, ctx, e, "1")
+	if r := itemOf(a, "a"); r.State != ResourceDone || !r.Stopped || len(e.ran) != 0 || states(t, a)["a"] != SnapshotRemoved {
+		t.Fatalf("%+v %v %v", r, e.ran, states(t, a))
 	}
 }

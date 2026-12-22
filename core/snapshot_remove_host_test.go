@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,6 +68,56 @@ func TestSaveAfterAHostRemoval(t *testing.T) {
 			if marked.removal == nil || strings.Contains(strings.Join(engine.log, " "), "stop old") {
 				t.Fatal(marked.removal, engine.log)
 			}
+			if text := err.Error(); !strings.HasPrefix(text, `service "db" was not replaced: an earlier removal`) {
+				t.Error(text)
+			}
+			// A restore says what it did not do.
+			err = run.clearEarlier(context.Background(), "db", true)
+			if err == nil || !strings.HasPrefix(err.Error(), `service "db" was not restored: an earlier removal`) {
+				t.Error(err)
+			}
 		})
+	}
+}
+
+// leftRuns is a record that says a host command may still be removing "a".
+type leftRuns struct {
+	SnapshotRecorder
+	told [][]string
+}
+
+func (n *leftRuns) RemovalSent(string, string) (bool, error) { return true, nil }
+func (n *leftRuns) RemovalsLeft(string) (map[string]string, error) {
+	return map[string]string{"a": "run"}, nil
+}
+func (n *leftRuns) RemovalStopped(_ string, removed []string) error {
+	n.told = append(n.told, removed)
+	return nil
+}
+
+// Without a marker, only a run that is said to be running holds a save back.
+func TestSettleRemovalWithoutItsMarker(t *testing.T) {
+	quickRuns(t)
+	for name, test := range map[string]struct {
+		runner  fakeRunner
+		refused bool
+		removed []string
+	}{
+		"running":         {runner: fakeRunner{lookups: []HostRunState{HostRunning}}, refused: true},
+		"running, deaf":   {runner: fakeRunner{cancelErr: errors.New("no"), lookups: []HostRunState{HostRunning}}, refused: true},
+		"succeeded":       {runner: fakeRunner{lookups: []HostRunState{HostSucceeded}}, removed: []string{"a"}},
+		"unknown":         {runner: fakeRunner{lookups: []HostRunState{HostUnknown}}},
+		"no record of it": {runner: fakeRunner{lookupErr: errors.New("no")}},
+	} {
+		_, engine, _ := saveSetup(config.Snapshot{Host: "zfs"})
+		test.runner.engine, engine.marker = engine, nil
+		notes := &leftRuns{}
+		err := SettleRemoval(context.Background(), &removalMarked{saveEngine: engine}, &test.runner, notes, "app", "db")
+		if (err != nil) != test.refused || (len(notes.told) == 0) != test.refused {
+			t.Error(name, err, notes.told)
+		}
+		if !test.refused && !slices.Equal(notes.told[0], test.removed) {
+			t.Error(name, notes.told)
+		}
 	}
 }

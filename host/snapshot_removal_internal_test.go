@@ -549,7 +549,7 @@ func TestRemovalStopped(t *testing.T) {
 	running := snap("b", 2, SnapshotRemoving)
 	running.RemoveRequestID = strings.Repeat("a", 32) // this request's
 	a, _, _ := removingRun(t, snap("a", 1, SnapshotRemoving), running, snap("c", 3, SnapshotExpired))
-	if err := (&snapshotRecords{a: a}).RemovalStopped("db"); err != nil {
+	if err := (&snapshotRecords{a: a}).RemovalStopped("db", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := states(t, a); got["a"] != SnapshotRemoveFailed || got["b"] != SnapshotRemoving || got["c"] != SnapshotExpired {
@@ -588,7 +588,7 @@ func TestRemovalRecordsRewrittenByAnOlderHost(t *testing.T) {
 	if err := a.h.state.WriteSnapshots("DAEMON", "app", data); err != nil {
 		t.Fatal(err)
 	}
-	for id, want := range map[string]string{"a": "did not succeed", "b": "was removed", "c": "did not succeed"} {
+	for id, want := range map[string]string{"a": "may be incomplete", "b": "was removed", "c": "may be incomplete"} {
 		file, err := a.h.readSnapshots("DAEMON", "app")
 		if err != nil {
 			t.Fatal(err)
@@ -618,5 +618,25 @@ func TestCheckRemoveSnapshots(t *testing.T) {
 	}
 	if err := checkPins(Request{Action: Up, RemoveSnapshots: true}); err != nil {
 		t.Error(err)
+	}
+}
+
+// A container that ended by itself with 0 had removed the snapshot: it is not
+// run again.
+func TestRemoveSnapshotAlreadyDone(t *testing.T) {
+	for name, test := range map[string]struct {
+		exit int
+		ran  int
+	}{"succeeded": {ran: 0}, "failed": {exit: 3, ran: 1}} {
+		first := snap("a", 1, SnapshotRemoving)
+		first.RemoveRequestID = strings.Repeat("7", 32)
+		a, ctx, engine := removingRun(t, first, snap("b", 2, SnapshotSaved))
+		engine.container = &orchestrator.JobState{ID: "helper", Exited: true, ExitCode: test.exit, Labels: map[string]string{
+			orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db",
+			orchestrator.SnapshotOperationLabel: "remove", orchestrator.SnapshotIDLabel: "a"}}
+		removal(t, a, ctx, engine, "1")
+		if r := itemOf(a, "a"); r.State != ResourceDone || states(t, a)["a"] != SnapshotRemoved || len(engine.ran) != test.ran {
+			t.Error(name, r, states(t, a), engine.ran)
+		}
 	}
 }

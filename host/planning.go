@@ -423,8 +423,10 @@ type observed struct {
 	history    []SnapshotRecord // in the order they were made
 	notes      map[string]*restoreNote
 	removals   map[string]removalSeen
-	allowed    map[string]runnerAnswer
-	stack      string
+	// removalLeft are the services with the marker of a host command's removal.
+	removalLeft map[string]bool
+	allowed     map[string]runnerAnswer
+	stack       string
 	// published and sight are what holds host ports.
 	published []orchestrator.PublishedPort
 	sight     visibility

@@ -21,11 +21,12 @@ import (
 // removalStack is an engine with no containers but those of remove commands.
 // While stuck, one gives no answer and does not stop.
 type removalStack struct {
-	mu      sync.Mutex
-	stuck   bool
-	helper  *orchestrator.JobState
-	started int
-	markers map[string]map[string]string
+	mu       sync.Mutex
+	stuck    bool
+	helper   *orchestrator.JobState
+	started  int
+	markers  map[string]map[string]string
+	services int // how many were started
 }
 
 func (e *removalStack) Identity(context.Context) (string, string, uint32, error) {
@@ -38,6 +39,7 @@ func (e *removalStack) LocalImageID(context.Context, string) (string, error) {
 }
 func (e *removalStack) ImageHealthTest(context.Context, string) ([]string, error) { return nil, nil }
 func (e *removalStack) StartService(context.Context, string, *config.Service, string) (string, error) {
+	e.services++
 	return "service", nil
 }
 func (e *removalStack) ProbeService(context.Context, string, *config.Service, string) error {
@@ -373,4 +375,72 @@ config { services { ["db"] { image = "app"
 			}
 		})
 	}
+}
+
+// A save that an earlier removal holds back is told in the plan and declined
+// before anything is changed.
+func TestApplyDeclinedByAnUnsettledRemoval(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	schema, err := os.ReadFile("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
+config { services { ["db"] { image = "app"
+  snapshot = new HostSnapshot { host = "zfs"; keep { count = 3 } } } } }
+`})
+	pkl := pklOptions(t)
+	// It says nothing of the earlier run.
+	runner := &removalRunner{sent: map[string]bool{}, cancelled: map[string]bool{}}
+	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
+	options.PklPath, options.PklCacheDir, options.Snapshots = pkl.PklPath, pkl.PklCacheDir, deaf{runner}
+	h, err := host.Open(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	engine := &removalStack{markers: map[string]map[string]string{}}
+	h.SetEngine(engine)
+	info, err := h.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := host.Request{Action: host.Up, Stack: "app", Recipe: &host.Recipe{Root: root, Entrypoint: "main.pkl"}, Timeout: time.Minute}
+	if err := h.SeedSnapshots(ctx, request, info.EngineID, []host.SnapshotRecord{{ID: "a", Service: "db", Host: "zfs",
+		State: host.SnapshotRemoving, Created: time.Now(), RequestID: strings.Repeat("9", 32)}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.SeedLastImage(ctx, request, info.EngineID, "db", "sha256:"+strings.Repeat("2", 64)); err != nil {
+		t.Fatal(err)
+	}
+	marker := orchestrator.RemovalMarkerName("app", "db")
+	engine.markers[marker] = map[string]string{orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db",
+		orchestrator.SnapshotOperationLabel: "remove", orchestrator.SnapshotRunLabel: "old", orchestrator.SnapshotIDLabel: "a",
+		orchestrator.SnapshotHostLabel: "zfs"}
+	p, err := h.Plan(ctx, request)
+	if err != nil {
+		t.Fatal(err, detailOf(err))
+	}
+	if !slices.ContainsFunc(p.Checks, func(c host.Check) bool {
+		return c.ID == host.CheckSnapshot && c.Status == host.CheckUnknown && strings.Contains(c.Detail, "proven ended")
+	}) {
+		t.Fatalf("%+v", p.Checks)
+	}
+	res, err := h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat("1", 32), Request: request, Digest: p.Digest}, nil)
+	var failure *host.Error
+	if !errors.As(err, &failure) || failure.Reason != host.ReasonSnapshotFailed || res.Outcome != host.OutcomeDeclined ||
+		!strings.Contains(failure.Detail, "earlier removal") {
+		t.Fatal(err, detailOf(err), res)
+	}
+	if engine.services != 0 || len(runner.ran) != 0 || engine.markers[marker] == nil {
+		t.Fatal(engine.services, runner.ran, engine.markers)
+	}
+}
+
+// deaf is a runner that cannot answer for a run.
+type deaf struct{ *removalRunner }
+
+func (deaf) Lookup(context.Context, string) (host.HostRunState, error) {
+	return "", errors.New("no record of it")
 }

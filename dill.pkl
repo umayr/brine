@@ -374,7 +374,9 @@ class HostSnapshot {
   /// request that asks for it, as a ContainerSnapshot's `remove` does. The host
   /// has to allow the command to remove for the stack. Only snapshots saved
   /// since Dill notes where they are, under the same name, are removed; a
-  /// change in the host's own configuration of the command is not seen.
+  /// change in the host's own configuration of the command is not seen. The
+  /// host's runner has to refuse an operation it does not know: one that takes
+  /// "remove" for a save writes over the copy.
   remove: Boolean = false
 
   /// As a ContainerSnapshot's.

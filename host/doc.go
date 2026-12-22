@@ -215,6 +215,10 @@
 // while the deployment goes on. The run has a new ID, the removed snapshot in
 // [HostRun].SnapshotID, and succeeds only when nothing of that ID is left.
 //
+// A runner has to refuse an operation it does not know, in Allowed and in Run.
+// One that takes "remove" for a save writes over the copy, and it is recorded
+// as removed.
+//
 // A container's command runs as a save does, with DILL_SNAPSHOT_OPERATION
 // remove, while the service runs on. Each volume the service mounts is mounted read-only, as
 // is each bind at, above or below one of its binds, and each volume Dill can
@@ -252,17 +256,24 @@
 //	failed, timed out or cancelled           [SnapshotRemoveFailed]  [ResourceFailed]
 //	may still be running                     [SnapshotRemoveUnknown] [ResourceUnknown]
 //
-// A snapshot whose removal started and did not succeed cannot be restored. A
-// later request lists it again, as a Retry. A removal that may still be running
-// leaves nothing to acknowledge: the next request that removes, saves or
-// restores the service tells it to stop. It does nothing with the service's
+// A snapshot whose removal was started, or about to start, cannot be restored.
+// Unless it is removed, a later request lists it again, as a Retry. A removal
+// that may still be running leaves nothing to acknowledge: the next request
+// that removes, saves or restores the service settles it, before it changes
+// anything. It tells the command to stop, and does nothing with the service's
 // snapshots until the container is removed, or for a host command until the run
 // is seen to have ended: after Cancel, Lookup has to answer succeeded, failed,
 // stopped or not_started, unless the record shows that the command was never
-// sent. A save or restore that cannot tell is refused. While
-// a host command runs, an empty volume on the engine marks it, named as the
-// snapshot container with "-remove" added. Once the command is known to have
-// ended, removing that volume by hand says so.
+// sent. One then seen to have succeeded is [SnapshotRemoved]. A save or restore
+// that cannot settle it is declined, and a plan of one has an unknown
+// [CheckSnapshot] while the marker is there.
+//
+// While a host command runs, an empty volume on the engine marks it, named as
+// the snapshot container with "-remove" added. Once the command is known to
+// have ended, removing that volume by hand says so. Without the marker, as also
+// after a volume prune, the record still names the run, and a runner that says
+// it is running holds the service's snapshots back; any other answer lets the
+// request go on.
 //
 // A leftover removal does not hold back Start, Restart, or an Up that saves
 // nothing, of either kind. A container's command cannot write the service's
