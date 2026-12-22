@@ -185,7 +185,8 @@ older `dill` ignores the marker and does not wait.
 
   A restore that empties the folder deletes the marker, so leave it out of what
   your command deletes. For a database that wants an empty folder, mount the
-  folder above it and use a subfolder. Needs a Dill schema newer than 0.31.0.
+  folder above it and use a subfolder. Needs `dill@0.32.0` or
+  later on the recipe's first line.
 - **A file a stack binds.** A workspace stack keeps plain files beside its
   Pkl files, text or not (upload a certificate or a keystore from Add file, or put the bytes with `PUT` and `application/octet-stream`; the editor shows a file that is not text by its size, with Download, Replace and Delete, and `GET ...?raw=1` downloads the bytes; the same 128 files and 4 MiB in all apply to bytes; bound files ship as 0644 in 0755 folders under a 0700 stack root, so keys and keystores belong in managed secret files, not bound files; a Git stack's tracked files are shown and downloaded, never replaced here): add `nginx.conf`, or `conf/nginx.conf`, in the editor (plain names;
   folders up to 8 levels and 255 bytes in all, made when the file is saved and

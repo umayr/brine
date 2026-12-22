@@ -11,7 +11,7 @@ puts it, which is often the same disk.
 ## A command in a container
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.31.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
 
 config {
   services {
@@ -129,13 +129,12 @@ remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \
 ```
 
 It deletes the archive and its checksum. Keep the quotes and the `:?`: without
-an ID the command then fails instead of deleting. It needs a Dill schema newer
-than 0.31.0 and an up-to-date agent; an older agent refuses the whole recipe,
-and Brine says to update it. For a
+an ID the command then fails instead of deleting. It needs `dill@0.32.0` or
+later on the recipe's first line and an agent on v0.32.0 or later; an older agent
+refuses the whole recipe, and Brine says to update it. For a
 [command on the host](#a-command-on-the-host), write `remove = true` in the
 `HostSnapshot` instead, and allow it in the
-[host helper](host-helper.md#removing-saved-data), which must be newer than
-v0.20.0.
+[host helper](host-helper.md#removing-saved-data), v0.32.0 or later.
 
 The command must:
 
