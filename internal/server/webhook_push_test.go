@@ -184,7 +184,7 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 	runGit("-C", origin, "commit", "-am", "next")
 	host.outcome = ""
 	for range 2 {
-		result = d.Execute(ctx, saved, webhooks.IncomingRequest{ID: "req_lost", TriggerID: saved.ID})
+		result = settled(t, d, saved, "req_lost", d.Execute(ctx, saved, webhooks.IncomingRequest{ID: "req_lost", TriggerID: saved.ID}))
 		if result.Status != "unknown" || result.Outcome != "unknown" || host.applies != 2 {
 			t.Fatalf("%+v applies=%d", result, host.applies)
 		}

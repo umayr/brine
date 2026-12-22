@@ -160,6 +160,8 @@ type attentionInput struct {
 	// Triggers are the incoming triggers, for the owner only.
 	Triggers            []webhooks.Trigger
 	TriggersUnavailable bool
+	// Automation is the health of the webhook workers, for the owner only.
+	Automation webhooks.Health
 
 	Hooks            []hookOutcome
 	HooksUnavailable bool
@@ -704,6 +706,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			if h.webhooks != nil && auth.IsOwner(r) {
 				in.Triggers, err = h.webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
+				in.Automation = h.webhooks.Health()
 			}
 		}
 	}
@@ -780,10 +783,16 @@ func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
 // triggerAttention is an item for each incoming trigger past its end date.
 func triggerAttention(in attentionInput) []attentionItem {
 	const href = "/settings/webhooks#incoming"
-	if in.TriggersUnavailable {
-		return []attentionItem{{Sev: attentionUnknown, Title: "Incoming triggers", Kind: "Unavailable", Reason: "Triggers could not be read, so none can be assumed to run.", Href: href, Action: "Open", At: in.Now}}
-	}
 	var items []attentionItem
+	if in.Automation.Incoming == "failing" {
+		items = append(items, attentionItem{Sev: attentionErr, Title: "Schedules and triggers", Kind: "Storage error", Reason: "Brine cannot save or read their records. It keeps trying; check disk space on Brine's machine.", Href: href, Action: "Open", At: in.Now})
+	}
+	if in.Automation.Delivery == "failing" {
+		items = append(items, attentionItem{Sev: attentionWarn, Title: "Webhook delivery", Kind: "Storage error", Reason: "Brine cannot save or read its records. It keeps trying; check disk space on Brine's machine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
+	}
+	if in.TriggersUnavailable {
+		return append(items, attentionItem{Sev: attentionUnknown, Title: "Incoming triggers", Kind: "Unavailable", Reason: "Triggers could not be read, so none can be assumed to run.", Href: href, Action: "Open", At: in.Now})
+	}
 	for _, t := range in.Triggers {
 		if t.Expired(in.Now) {
 			items = append(items, attentionItem{Sev: attentionWarn, Title: t.Name, Kind: "Trigger expired", Reason: "It starts nothing until its end date is changed or removed.", Href: href, Action: "Open", At: t.ExpiresAt, AtLabel: "ended"})

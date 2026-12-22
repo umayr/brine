@@ -124,30 +124,3 @@ func (s *Service) BackUpNow(ctx context.Context, triggerID string) (IncomingRequ
 	}
 	return r, nil
 }
-
-// missedBackup records the newest scheduled time that passed with nothing
-// recorded, because Brine was not running or not observing then. It is not run.
-func missedBackup(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
-	loc, e := t.Schedule.location()
-	if e != nil {
-		return errStorage
-	}
-	at, e := time.Parse("15:04", t.Schedule.At)
-	if e != nil {
-		return errStorage
-	}
-	local := now.In(loc)
-	slot := time.Date(local.Year(), local.Month(), local.Day(), at.Hour(), at.Minute(), 0, 0, loc)
-	if !slot.Before(now.Truncate(time.Minute)) {
-		slot = time.Date(local.Year(), local.Month(), local.Day()-1, at.Hour(), at.Minute(), 0, 0, loc)
-	}
-	// A schedule saved since then had no run to miss.
-	if !t.UpdatedAt.Before(slot) {
-		return nil
-	}
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: "daily:" + slot.Format("2006-01-02"), Status: "cancelled", Reason: "schedule_missed", Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
-	if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(trigger_id,idempotency_key) DO NOTHING`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(t), marshal(r), r.Status, encodeTime(slot), encodeTime(now)); e != nil {
-		return errStorage
-	}
-	return nil
-}

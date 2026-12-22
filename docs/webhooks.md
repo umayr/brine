@@ -8,9 +8,15 @@ On a manager configured for webhooks, open **Settings → Webhooks → Incoming 
 
 A trigger of any kind has no end date unless you set one. Past its **End date** it is refused and starts nothing, and it is shown as expired on the page and in **Needs attention** until you change or remove the date, or delete it. Disabling, deleting and rotating the secret take effect at once.
 
-The worker considers only a newly observed minute. It does not backfill missed minutes while stopped or busy, or dispatch late if revalidation crosses the minute boundary. A spring-forward gap is skipped and a repeated fall-back minute shares one local-date idempotency key. **Recent requests** shows observed slots, including conflicts with running or unknown work. A queued schedule cancelled by restart is not replayed. Unobserved slots or a full history store do not produce a new history record, except that a [stack's backup](stack-backups.md) records a missed time. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
+A schedule's time is queued when it comes, and **may start up to one hour late**. A stack runs one request at a time, so a schedule waits while other work on its stack is queued or running, including a deploy or job that a person or Git auto-deploy started. A host that is busy taking other uploads is tried again. Different stacks run side by side, two at a time on each target; backups do not count towards the two. A time that passed while Brine was stopped is queued too if Brine is back within the hour. Any queued request, scheduled or not, that has not started within the hour is recorded as not run and is never sent later. A time runs at most once for each local date.
+
+A request that sent a deploy is **Running** until the deploy's record has a final answer, however long that takes, also across a restart of Brine or a lost link to a host. Brine asks the host what became of it and never sends it again. It reads as unknown when Dill says so, when the host has no record of it, or when the host or record was removed.
+
+A time that is not run is recorded in **Recent requests** with the reason: it was more than an hour past, it waited more than an hour, the stack's last outcome is unknown, or the clocks went forward over it. A repeated fall-back minute runs once. After a long stop only the newest missed time of each schedule is recorded. A disabled or expired trigger, or a full history store, records nothing. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
 
 ## Turning webhooks on
+
+If Brine cannot read or write these records, for example on a full disk, its workers try again with pauses that grow to a minute, and **Needs attention** says so until they succeed. A result that could not be saved is saved then; nothing is run twice.
 
 Start Brine with `--webhooks-enabled`. The first start makes `<data-dir>/webhooks` (owner only) with a new encryption key and an empty database. Later starts open them. If the folder is there and the key, database or lock is missing or readable by others, Brine does not start: it never takes lost state as a first run. Webhooks cannot be enabled with `--no-auth`.
 

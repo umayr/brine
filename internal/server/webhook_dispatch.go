@@ -176,6 +176,7 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	return out, nil
 }
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
+	ctx = context.WithValue(ctx, webhookRequestKey{}, request.ID)
 	if t.Action == webhooks.ActionGitPush {
 		return d.executePush(ctx, t, request)
 	}

@@ -117,10 +117,11 @@ files, variables and secrets. The services it depends on must be running.
 |---|---|
 | Succeeded, Failed | what the host reported for the job |
 | Did not run | refused before anything was sent, such as a host that is not connected or a stack that is busy |
-| Skipped | the stack had a queued, running or unresolved request, or Brine was not running at the time |
+| Skipped | it could not start within an hour of its time, the stack's last outcome was unknown, or Brine was not running within the hour |
 | Unknown | no final answer; it is **never sent again** |
 
-Nothing is retried or caught up. An unknown run holds later runs until you
+A run waits for other work on its stack and may start
+[up to an hour late](webhooks.md#daily-stack-operations). An unknown run holds later runs until you
 inspect the target and mark it in **Settings → Webhooks → unresolved requests**,
 and acknowledge it in the stack's History if it is listed there. A job whose
 last attempt has no known exit is retried only by you, with **Run job**.

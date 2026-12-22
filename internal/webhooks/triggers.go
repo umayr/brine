@@ -63,6 +63,32 @@ type IncomingRequest struct {
 	Reason         string    `json:"reason,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	// Deploy is the deploy the request sent, once it has, whose record says how
+	// the request ended.
+	Deploy *DeployRef `json:"deploy,omitempty"`
+}
+
+// DeployRef names a deploy record.
+type DeployRef struct {
+	Stack string `json:"stack"`
+	ID    string `json:"id"`
+}
+
+// StatusSent is a result's status when the deploy it sent has no final answer
+// yet. The request stays running until Settle says how it ended.
+const StatusSent = "sent"
+
+// Settler is a dispatcher that can settle a sent deploy from its record,
+// without sending anything. It waits as long as the deploy runs, and reports
+// false when ctx ends first.
+type Settler interface {
+	Settle(context.Context, Trigger, IncomingRequest) (TriggerResult, bool)
+}
+
+// BusyChecker is a dispatcher that knows of other work on a trigger's stack.
+// While there is some, a scheduled request stays queued.
+type BusyChecker interface {
+	Busy(context.Context, Trigger) bool
 }
 
 // TriggerDispatcher MUST reapply ownership/protected-state/capability/approval
@@ -73,7 +99,11 @@ type TriggerDispatcher interface {
 	Validate(context.Context, Trigger) error
 	Execute(context.Context, Trigger, IncomingRequest) TriggerResult
 }
-type TriggerResult struct{ Status, OperationID, Outcome, Reason string }
+type TriggerResult struct {
+	Status, OperationID, Outcome, Reason string
+	// Deploy goes with StatusSent.
+	Deploy *DeployRef
+}
 
 const triggerSchema = `
 CREATE TABLE IF NOT EXISTS triggers(id TEXT PRIMARY KEY,config BLOB NOT NULL,secret BLOB NOT NULL);

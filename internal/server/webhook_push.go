@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -82,6 +83,15 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 		return result
 	}
 	out, err := d.s.gitDeployer.runNow(ctx, st.Name)
+	if sent, ok := sentResult(st.Name, out.Deploy); ok {
+		return sent
+	}
+	// An earlier pass sent this commit and its deploy is still unanswered.
+	if err == nil && out.AlreadySent {
+		if sent, ok := sentResult(st.Name, hostdeploy.AutomateResult{Record: out.Sent, Sent: true}); ok {
+			return sent
+		}
+	}
 	switch {
 	case out.Deploy.Sent:
 		kind, outcome, _, reason := hostOutcome(out.Deploy)
