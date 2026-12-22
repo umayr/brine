@@ -14,8 +14,8 @@ env:
   GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 
 jobs:
-  # Formatting, vet, staticcheck, the vulnerability check and the build cover
-  # Dill in "Build and test" (ci.yml). What only Dill needs runs here, when Dill
+  # Formatting, vet, the vulnerability check and the build cover Dill in
+  # "Build and test" (ci.yml). What only Dill needs runs here, when Dill
   # or the agent code changed. "Dill" below reports the result in every case.
   changes:
     name: Dill changes

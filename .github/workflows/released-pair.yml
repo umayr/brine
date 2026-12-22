@@ -62,5 +62,5 @@ jobs:
           BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
             go test ./cmd/brine -run '^TestBrinesOwnAgent' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/agent.log"
           # A skipped test proves nothing.
-          ! grep -q -- '--- SKIP' "$RUNNER_TEMP/agent.log"
+          if grep -- '--- SKIP' "$RUNNER_TEMP/agent.log"; then exit 1; fi
           grep -c -- '--- PASS: TestBrinesOwnAgent' "$RUNNER_TEMP/agent.log"
