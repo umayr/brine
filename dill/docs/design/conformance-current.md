@@ -64,7 +64,7 @@ Target preflight (#40) is partial:
 
 | Area | Evidence | Limit |
 |---|---|---|
-| Ownership and failure | `TestDillForeignContainerOwnership`, `TestDillRealEngineFailedStartCleanup` | Cleanup is not restoration of replaced containers or application data |
+| Ownership and failure | `TestDillForeignContainerOwnership`, `TestDillRealEngineFailedStartKeepsSiblings` | Cleanup is not restoration of replaced containers or application data |
 | Cancellation | `TestDillCancelledUpRollsBack`, `TestDillCancelledCommands` | No durable outcomes or cross-process locking (#42) |
 | Partial and no-op | `TestDillPartialUpKeepsOtherServices`, `TestDillOwnedContainerReconciles`, `TestDillUnchangedStackIsIdempotent` | |
 | Redaction | `TestSensitiveEnvironmentRenderedConformance` and the sentinel tests | Plan-diff redaction is a key-name heuristic. `config --show-env` prints plaintext values, and engine inspection exposes them |
