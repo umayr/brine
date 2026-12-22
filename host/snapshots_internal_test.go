@@ -127,11 +127,11 @@ func TestSnapshotSteps(t *testing.T) {
 	}
 	found := observed{live: live("one"), runs: map[string]bool{}}
 	steps := snapshotSteps(cfg, Request{}, computed(plan.KindRecreate), found)
-	if checks := snapshotChecks(cfg, "s", steps, nil, found); len(checks) != 1 || checks[0].Status != CheckFail {
+	if checks := snapshotChecks(cfg, Request{}, steps, &plan.Plan{}, found); len(checks) != 1 || checks[0].Status != CheckFail {
 		t.Error("a save while running of a stopped service:", checks)
 	}
 	skipped := snapshotSteps(cfg, Request{SkipSnapshots: []string{"db"}}, computed(plan.KindRecreate), found)
-	if len(skipped) != 1 || !skipped[0].Skipped || snapshotChecks(cfg, "s", skipped, nil, found) != nil {
+	if len(skipped) != 1 || !skipped[0].Skipped || snapshotChecks(cfg, Request{}, skipped, &plan.Plan{}, found) != nil {
 		t.Error("skipped:", skipped)
 	}
 	for _, names := range [][]string{{"web"}, {"gone"}} {
@@ -163,5 +163,28 @@ func TestNoSnapshotBlock(t *testing.T) {
 	b, err2 := config.ServiceConfigHash("s", "web", with)
 	if err != nil || err2 != nil || a != b {
 		t.Fatal("the block changes the config hash")
+	}
+}
+
+func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
+	long := config.GracePeriod(3600)
+	cfg := &config.DillConfig{Services: map[string]*config.Service{
+		"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool", Timeout: &long}}}}
+	steps := []SnapshotStep{{Service: "db"}}
+	found := observed{left: map[string]string{"db": "left running"}}
+	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindNoop}}}
+	// The default bounds a request that names none.
+	for timeout, want := range map[time.Duration]string{0: defaultTimeout.String(), time.Minute: "1m0s"} {
+		checks := snapshotChecks(cfg, Request{Timeout: timeout}, steps, computed, found)
+		if len(checks) != 1 || checks[0].Status != CheckUnknown || !strings.Contains(checks[0].Detail, "1h0m0s") || !strings.Contains(checks[0].Detail, want) {
+			t.Error(timeout, checks)
+		}
+	}
+	if checks := snapshotChecks(cfg, Request{Timeout: 2 * time.Hour}, steps, computed, found); checks != nil {
+		t.Error(checks)
+	}
+	// Without a save to stop it, what was left running refuses the start.
+	if checks := snapshotChecks(cfg, Request{}, nil, computed, found); len(checks) != 1 || checks[0].Status != CheckFail {
+		t.Error(checks)
 	}
 }

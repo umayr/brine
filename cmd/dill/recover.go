@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/umayr/dill/core"
+	"github.com/umayr/dill/internal/orchestrator"
 )
 
 // runRecover settles an up --rollback that was killed before it could finish.
@@ -65,6 +66,13 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 	}
 	if opts.DryRun {
 		return nil
+	}
+	if *previous {
+		for _, p := range found {
+			if err := orchestrator.CheckSnapshotIdle(ctx, engine, st.Name, p.Service); err != nil {
+				return err
+			}
+		}
 	}
 	if err := core.Recover(ctx, engine, st.Name, found, *current); err != nil {
 		return err

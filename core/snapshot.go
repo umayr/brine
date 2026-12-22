@@ -2,8 +2,6 @@ package core
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -71,19 +69,13 @@ type SnapshotRecorder interface {
 	NotNeeded(service string)
 }
 
-// The labels and names of a snapshot's container. It carries a job's stack
-// label, so that what removes a stack's job containers removes it too.
-func snapshotContainerName(stack, service string) string {
-	sum := sha256.Sum256([]byte(stack + "\x00" + service))
-	return "dill-snapshot-" + hex.EncodeToString(sum[:8])
-}
-
 const snapshotStopTimeout = time.Minute
 
 // snapshotNeed is one save a deployment has to run.
 type snapshotNeed struct {
 	service     string
 	spec        *config.Snapshot
+	container   string // the service's own name
 	containerID string // "" when the service has none
 	running     bool
 	current     string // the image ID the data was run with
@@ -96,7 +88,7 @@ type snapshotRun struct {
 	needs    map[string]*snapshotNeed
 
 	mu      sync.Mutex
-	stopped map[string]string // service: the container stopped for its save
+	stopped map[string]*snapshotNeed // services stopped for their save
 }
 
 // snapshotCandidates are the services whose replacement may need a save.
@@ -155,14 +147,13 @@ func (r *snapshotRun) find(ctx context.Context, selected map[string]*config.Serv
 	r.needs = map[string]*snapshotNeed{}
 	for _, name := range names {
 		svc := selected[name]
-		need := &snapshotNeed{service: name, spec: svc.Snapshot}
+		need := &snapshotNeed{service: name, spec: svc.Snapshot, container: svc.EffectiveContainerName(r.stack, name)}
 		if actions[name] == dag.ActionRecreate {
-			container := svc.EffectiveContainerName(r.stack, name)
-			live, err := r.engine.InspectConfig(ctx, container)
+			live, err := r.engine.InspectConfig(ctx, need.container)
 			if err != nil {
 				return err
 			}
-			if err := orchestrator.CheckOwnership(container, r.stack, name, live); err != nil {
+			if err := orchestrator.CheckOwnership(need.container, r.stack, name, live); err != nil {
 				return err
 			}
 			need.containerID, need.current = live.ID, live.ImageID
@@ -222,7 +213,7 @@ func (r *snapshotRun) save(ctx context.Context, name string) error {
 	if !ok {
 		return refuse(SnapshotFailed, "the engine cannot run the command")
 	}
-	container := snapshotContainerName(r.stack, name)
+	container := orchestrator.SnapshotContainerName(r.stack, name)
 	workload := config.SnapshotWorkload(name)
 	mounts, secrets, err := jobStorage(ctx, workload, &config.Job{Mounts: need.spec.Mounts, Secrets: need.spec.Secrets,
 		DeclaredVolumes: need.spec.DeclaredVolumes, BaseDir: need.spec.BaseDir})
@@ -266,10 +257,10 @@ func (r *snapshotRun) save(ctx context.Context, name string) error {
 	if !need.spec.WhileRunning() && need.running {
 		r.mu.Lock()
 		if r.stopped == nil {
-			r.stopped = map[string]string{}
+			r.stopped = map[string]*snapshotNeed{}
 		}
 		// Before the stop: one whose answer is lost is put back too.
-		r.stopped[name] = need.containerID
+		r.stopped[name] = need
 		r.mu.Unlock()
 		if err := r.engine.StopService(ctx, need.containerID); err != nil {
 			return record(refuse(SnapshotFailed, "cannot stop the service: %v", err))
@@ -346,10 +337,17 @@ func (r *snapshotRun) restart(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer cancel()
 	var errs []error
-	for name, id := range r.stopped {
-		live, err := r.engine.InspectConfig(ctx, id)
-		if err != nil || live == nil || live.ID != id {
-			continue // replaced
+	for name, need := range r.stopped {
+		id := need.containerID
+		// Only while it is still the service's container. One that was set
+		// aside and not removed stays stopped: its replacement has its data.
+		owner, err := orchestrator.OwnedID(ctx, r.engine, need.container, r.stack, name)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("service %q was stopped for its save and was not started again: %w", name, err))
+			continue
+		}
+		if owner != id {
+			continue
 		}
 		if status, err := r.engine.ServiceStatus(ctx, id); err == nil && status != nil && status.State == "running" {
 			continue

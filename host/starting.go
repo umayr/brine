@@ -160,6 +160,14 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		return nil, &Error{Reason: ReasonBrokerManaged}
 	}
 	out.ids = ids
+	for _, name := range order {
+		if selected[name].Snapshot == nil {
+			continue
+		}
+		if err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, name); err != nil {
+			return fail(err)
+		}
+	}
 	if out.graph, err = dag.Build(selected); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
 	}

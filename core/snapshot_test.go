@@ -21,8 +21,9 @@ type saveEngine struct {
 
 	result  orchestrator.JobResult
 	waitErr error
-	block   bool // WaitJob waits for its context
-	stuck   bool // the helper does not stop
+	block   bool   // WaitJob waits for its context
+	stuck   bool   // the helper does not stop
+	named   string // the container under the service's name
 }
 
 func (e *saveEngine) StopService(_ context.Context, id string) error {
@@ -40,7 +41,11 @@ func (e *saveEngine) StartExisting(_ context.Context, id string) error {
 	return nil
 }
 func (e *saveEngine) InspectConfig(context.Context, string) (*orchestrator.LiveConfig, error) {
-	return &orchestrator.LiveConfig{ID: "old", ImageID: "one"}, nil
+	if e.named == "" {
+		return nil, orchestrator.ErrNotFound
+	}
+	return &orchestrator.LiveConfig{ID: e.named, ImageID: "one", SystemLabels: map[string]string{
+		"dill.managed": "true", "dill.stack": "app", "dill.service": "db"}}, nil
 }
 func (e *saveEngine) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
 	state := "exited"
@@ -106,10 +111,10 @@ func (r *saveRecords) Saved(_, _ string, state SnapshotState, _ string) error {
 }
 
 func saveSetup(spec config.Snapshot) (*snapshotRun, *saveEngine, *saveRecords) {
-	engine := &saveEngine{running: true, result: orchestrator.JobResult{Known: true}}
+	engine := &saveEngine{running: true, named: "old", result: orchestrator.JobResult{Known: true}}
 	records := &saveRecords{log: &engine.log}
 	run := &snapshotRun{engine: engine, stack: "app", recorder: records, needs: map[string]*snapshotNeed{
-		"db": {service: "db", spec: &spec, containerID: "old", running: true, current: "one"}}}
+		"db": {service: "db", spec: &spec, container: "app_db", containerID: "old", running: true, current: "one"}}}
 	return run, engine, records
 }
 
@@ -203,5 +208,45 @@ func TestSnapshotSaveCancelled(t *testing.T) {
 	}
 	if engine.spec.Network != "app" {
 		t.Error(engine.spec.Network)
+	}
+}
+
+// A container that was set aside is not started beside what took its name, nor
+// when nothing holds the name.
+func TestSnapshotRestartOnlyTheServicesContainer(t *testing.T) {
+	for name, named := range map[string]string{
+		"updated, but the previous container was not removed": "new",
+		"not rolled back, the replacement still there":        "new",
+		"not rolled back, the previous one still set aside":   "",
+	} {
+		run, engine, _ := saveSetup(config.Snapshot{Image: "tool", Save: []string{"dump"}})
+		if err := run.save(context.Background(), "db"); err != nil {
+			t.Fatal(err)
+		}
+		engine.named, engine.log = named, nil
+		if err := run.restart(context.Background()); err != nil {
+			t.Fatal(name, err)
+		}
+		if slices.Contains(engine.log, "start old") {
+			t.Error(name, engine.log)
+		}
+	}
+}
+
+func TestCheckSnapshotIdle(t *testing.T) {
+	engine := &saveEngine{}
+	ctx := context.Background()
+	if err := orchestrator.CheckSnapshotIdle(ctx, engine, "app", "db"); err != nil {
+		t.Fatal(err)
+	}
+	engine.helper = &orchestrator.JobState{ID: "left", Running: true, Labels: map[string]string{
+		orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db"}}
+	err := orchestrator.CheckSnapshotIdle(ctx, engine, "app", "db")
+	if !errors.Is(err, orchestrator.ErrSnapshotRunning) || !strings.Contains(err.Error(), orchestrator.SnapshotContainerName("app", "db")) {
+		t.Fatal(err)
+	}
+	engine.helper.Running = false
+	if err := orchestrator.CheckSnapshotIdle(ctx, engine, "app", "db"); err != nil {
+		t.Fatal(err)
 	}
 }

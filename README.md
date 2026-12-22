@@ -219,8 +219,9 @@ snapshot {
 The host agent's library runs it and records each save. **It saves only:
 restoring is by hand**, and Dill removes no saved data. `dill up` has nowhere to
 record one, so it refuses to replace such a service on another image unless
-`--skip-snapshots NAME` says to do so without saving. The package documentation
-of `host` says what a failed save leaves.
+`--skip-snapshots NAME` says to do so without saving. After `dill down`, `dill
+up` has no container to compare with and replaces without a save. The package
+documentation of `host` says what a failed save leaves.
 
 ### Pin images with `dill.lock`
 

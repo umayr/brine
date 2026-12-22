@@ -90,9 +90,16 @@
 // request fails with [ReasonSnapshotFailed], as with a failed job. If the
 // snapshot's container cannot be confirmed stopped, the service stays down, the
 // outcome is unknown and the stack is blocked until [Host.Acknowledge]: stop
-// the dill-snapshot- container before starting the service. The same container
-// can be left by a killed process; the next save stops it, but a start does
-// not.
+// the dill-snapshot- container before starting the service.
+//
+// The same container can be left running by a killed process. The next save of
+// the service stops it. Everything else of Dill's that would start the service,
+// Up, Start, Restart, Recover and the dill command, refuses while it runs and
+// names it: let it finish or stop it with the engine, then try again.
+//
+// The request's Timeout bounds a save too; the block's timeout does not extend
+// it. A plan says so, with an unknown [CheckSnapshot], when the block allows
+// longer.
 //
 // Request.SkipSnapshots replaces the named services without saving. A keep
 // limit only marks older saved snapshots [SnapshotExpired]; the newest saved
@@ -100,8 +107,8 @@
 // engine, and no removal deletes them. They hold no output or values.
 //
 // The dill command has nowhere to record a save: up refuses to replace such a
-// service on another image unless --skip-snapshots names it, and does not know
-// what a removed service last ran.
+// service on another image unless --skip-snapshots names it. It does not know
+// what a removed service last ran: after down, it replaces without a save.
 //
 // # Checks
 //

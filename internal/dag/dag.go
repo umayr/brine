@@ -144,12 +144,12 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 // BeforeAction installs the deployment's pre-mutation job callback before Run.
 func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.before = f }
 
-// BeforeChange installs a callback Preflight calls after its pulls and checks,
-// immediately before its first change to the stack.
 // ObserveFirst names services whose previous container, with rollback, is
 // noted before the BeforeAction function, which may stop it.
 func (g *Graph) ObserveFirst(names map[string]bool) { g.observeFirst = names }
 
+// BeforeChange installs a callback Preflight calls after its pulls and checks,
+// immediately before its first change to the stack.
 func (g *Graph) BeforeChange(f func(context.Context) error) { g.beforeChange = f }
 
 // AlsoProbe installs checks Preflight runs with its service probes, after the

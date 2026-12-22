@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -158,17 +159,36 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 	return out
 }
 
-// snapshotChecks fails a save that needs a running service which is not.
-func snapshotChecks(cfg *config.DillConfig, stack string, steps []SnapshotStep, computed *plan.Plan, found observed) []Check {
+// snapshotChecks fails a save that needs a running service which is not, and
+// a service that would be started beside a command left running. It reports a
+// save the request may end before its own timeout does.
+func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotStep, computed *plan.Plan, found observed) []Check {
 	var out []Check
+	add := func(service string, status CheckStatus, detail, remedy string) {
+		out = append(out, Check{ID: CheckSnapshot, Status: status,
+			Resource: Resource{Kind: Snapshot, Name: service, Service: service}, Detail: detail, Remedy: remedy})
+	}
+	bound := cmp.Or(request.Timeout, defaultTimeout)
+	saving := map[string]bool{}
 	for _, step := range steps {
-		if step.Skipped || !step.WhileRunning || found.runs[step.Service] {
+		if step.Skipped {
 			continue
 		}
-		out = append(out, Check{ID: CheckSnapshot, Status: CheckFail,
-			Resource: Resource{Kind: Snapshot, Name: step.Service, Service: step.Service},
-			Detail:   "service " + step.Service + " saves its data while running and is not running",
-			Remedy:   "start it first, or name it in SkipSnapshots"})
+		saving[step.Service] = true
+		if step.WhileRunning && !found.runs[step.Service] {
+			add(step.Service, CheckFail, "service "+step.Service+" saves its data while running and is not running",
+				"start it first, or name it in SkipSnapshots")
+		}
+		if t := cfg.Services[step.Service].Snapshot.Timeout; t != nil && time.Duration(*t)*time.Second > bound {
+			add(step.Service, CheckUnknown, fmt.Sprintf("the save of service %s may take %s, but the request's Timeout of %s ends it first",
+				step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
+		}
+	}
+	// A save stops what was left behind before it runs.
+	for _, change := range computed.Changes {
+		if text := found.left[change.Service]; text != "" && change.Kind != plan.KindRemove && !saving[change.Service] {
+			add(change.Service, CheckFail, text, "stop the snapshot container")
+		}
 	}
 	return out
 }
@@ -216,10 +236,16 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		running[name] = err == nil && status != nil && status.State == "running"
 		return running[name], nil
 	}
-	out.runs, out.shared = map[string]bool{}, map[string][]string{}
+	out.runs, out.shared, out.left = map[string]bool{}, map[string][]string{}, map[string]string{}
 	for _, name := range names {
 		s := cfg.Services[name]
 		if out.runs[name], err = read(name); err != nil {
+			return err
+		}
+		switch err := orchestrator.CheckSnapshotIdle(ctx, engine, stack, name); {
+		case errors.Is(err, orchestrator.ErrSnapshotRunning):
+			out.left[name] = err.Error()
+		case err != nil:
 			return err
 		}
 		data := append(mounted(s, stack), mounted(s.Snapshot.Workload(), stack)...)

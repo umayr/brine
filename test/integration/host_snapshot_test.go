@@ -5,6 +5,9 @@ package integration
 import (
 	"fmt"
 	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -203,6 +206,21 @@ func TestHostApplySnapshotKilled(t *testing.T) {
 	}
 	if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
 		t.Fatal(err)
+	}
+	// The command still runs, so nothing starts the service beside it.
+	for _, action := range []host.Action{host.Start, host.Restart} {
+		_, err := f.h.Plan(f.ctx, f.removal(action, true))
+		if reasonOf(t, err) != host.ReasonSnapshotFailed || !strings.Contains(failureDetail(err), "dill-snapshot-") {
+			t.Fatal(action, err, failureDetail(err))
+		}
+	}
+	start := exec.Command(f.bin, "--engine", f.env, "-f", filepath.Join(f.root, "main.pkl"), "-p", f.stack, "start")
+	start.Env = append(os.Environ(), "VALUE=x")
+	if out, err := start.CombinedOutput(); err == nil || !strings.Contains(string(out), "dill-snapshot-") {
+		t.Fatal("dill start beside a running save:", err, string(out))
+	}
+	if _, running := f.container(); running {
+		t.Fatal("started beside a running save")
 	}
 	r = f.use(snapshotOtherImage, copyData)
 	if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {

@@ -336,7 +336,7 @@ func (a *applyRun) conclude(ctx context.Context, err error, started bool, saveEr
 			outcome, reason = OutcomeUnknown, cmp.Or(a.unknownReason, ReasonEngineError)
 		case a.reason != "":
 			reason = a.reason
-		case errors.As(err, new(*core.SnapshotError)) && ctx.Err() == nil:
+		case (errors.As(err, new(*core.SnapshotError)) || errors.Is(err, orchestrator.ErrSnapshotRunning)) && ctx.Err() == nil:
 			reason = ReasonSnapshotFailed
 		case a.jobFailed:
 			reason = ReasonJobFailed

@@ -277,7 +277,7 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
 	result.Snapshots = snapshotSteps(cfg, request, computed, found)
-	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, stack, result.Snapshots, computed, found)...)
+	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, request, result.Snapshots, computed, found)...)
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
 	}
@@ -408,6 +408,7 @@ type observed struct {
 	lastImages map[string]string
 	runs       map[string]bool
 	shared     map[string][]string
+	left       map[string]string // why a service with a command left running is not started
 	// published and sight are what holds host ports.
 	published []orchestrator.PublishedPort
 	sight     visibility
@@ -694,6 +695,8 @@ func planError(ctx context.Context, err error, values []string) error {
 		return failure
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
+	case errors.Is(err, orchestrator.ErrSnapshotRunning):
+		return &Error{Reason: ReasonSnapshotFailed, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrOwnershipConflict):
 		return &Error{Reason: ReasonOwnershipConflict, Detail: detail(err.Error(), values)}
 	case errors.Is(err, core.ErrRollbackUnsupported):
