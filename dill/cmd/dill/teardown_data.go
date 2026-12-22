@@ -43,7 +43,11 @@ func ownedSummary(owned []orchestrator.Owned) []string {
 		case o.Keep != "":
 			out = append(out, fmt.Sprintf("keep %s %s: %s", o.Kind, o.Name, o.Keep))
 		case o.Kind == "volume":
-			out = append(out, fmt.Sprintf("DELETE volume %s and its data, which cannot be undone", o.Name))
+			line := fmt.Sprintf("DELETE volume %s and its data, which cannot be undone", o.Name)
+			if o.Note != "" {
+				line += " (" + o.Note + ")"
+			}
+			out = append(out, line)
 		default:
 			out = append(out, "remove network "+o.Name)
 		}
@@ -78,10 +82,19 @@ func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.E
 	if err := note(); err != nil {
 		return fmt.Errorf("record the teardown: %w", err)
 	}
+	if held.state != nil && scope.Data && !opts.Quiet {
+		fmt.Fprintf(hostLockOutput, "This teardown is recorded as request %s.\n", record.ID)
+	}
 	var errs []error
 	outcome := coordination.OutcomeSucceeded
 	for i, o := range owned {
 		state, detail := host.ResourceKept, o.Keep
+		// A cancelled run removes nothing more and has not succeeded.
+		if ctx.Err() != nil && o.Keep == "" {
+			errs = append(errs, ctx.Err())
+			outcome = coordination.OutcomeFailed
+			break
+		}
 		switch {
 		case o.Keep != "":
 		case o.Kind == "volume" && !gone:
@@ -89,6 +102,13 @@ func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.E
 		case outcome == coordination.OutcomeUnknown:
 			detail = "not attempted: an earlier result is unknown"
 		default:
+			// Recorded as unknown before it is tried, so that a process that
+			// dies here leaves no removed volume as not attempted.
+			record.Resources[i].State = string(host.ResourceUnknown)
+			if err := note(); err != nil {
+				record.Resources[i].State = string(host.ResourceNotAttempted)
+				return errors.Join(append(errs, fmt.Errorf("record the teardown: %w", err))...)
+			}
 			kept, err := o.Remove(ctx, engine, scope)
 			switch {
 			case err != nil:
@@ -104,6 +124,9 @@ func removeOwned(ctx context.Context, opts commandOptions, engine orchestrator.E
 			errs = append(errs, &orchestrator.ResourceError{Operation: "volume kept", Resource: o.Name, Err: errors.New(detail)})
 		}
 		record.Resources[i].State, record.Resources[i].Detail = string(state), detail
+		if err := note(); err != nil {
+			errs = append(errs, fmt.Errorf("record the teardown: %w", err))
+		}
 		if !opts.Quiet {
 			word := map[host.ResourceState]string{host.ResourceDone: "removed", host.ResourceKept: "kept", host.ResourceUnknown: "unknown"}[state]
 			printProgress(o.Name, strings.TrimSuffix(o.Kind+" "+word+": "+detail, ": "))
