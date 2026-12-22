@@ -1240,21 +1240,25 @@ func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service,
 	return h.hostDeploy.Automate(ctx, in, nil)
 }
 
-// HostSavedData lists what a stack's host has saved of its data.
-func (h *Handler) HostSavedData(ctx context.Context, name string) ([]*agentapi.DataSnapshot, error) {
+// HostSavedData lists what a stack's host has saved of its data, and which
+// images that host has, nil when they could not be read.
+func (h *Handler) HostSavedData(ctx context.Context, name string) ([]*agentapi.DataSnapshot, hostdeploy.ImagePresence, error) {
 	stack, err := h.store.Get(name)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	host, deploys := h.deployHost(stack)
 	if !deploys {
-		return nil, hostdeploy.ErrNotDeployable
+		return nil, nil, hostdeploy.ErrNotDeployable
 	}
 	items, supported, _, err := h.hostDeploy.Snapshots(ctx, name, host)
 	if err == nil && !supported {
 		err = hostdeploy.ErrSnapshotsUnsupported
 	}
-	return items, err
+	if err != nil || len(items) == 0 {
+		return items, nil, err
+	}
+	return items, h.hostDeploy.HostImages(ctx, host), nil
 }
 
 // AutomateHostDeployService plans and applies start, stop or restart for one

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"io"
 	"net/http/httptest"
 	"net/url"
@@ -139,6 +140,19 @@ type deployHost struct {
 	savedErr         error
 	steps            []*agentapi.PlannedSnapshot
 	dataUnknown      []*agentapi.UnknownData
+	// engineImages are the image IDs the host lists; nil is a listing that fails.
+	engineImages []string
+}
+
+func (d *deployHost) ListImages(context.Context, *agentapi.ListImagesRequest, ...grpc.CallOption) (*agentapi.ListImagesResponse, error) {
+	if d.engineImages == nil {
+		return nil, errors.New("the images could not be listed")
+	}
+	out := &agentapi.ListImagesResponse{}
+	for _, id := range d.engineImages {
+		out.Images = append(out.Images, &agentapi.Image{Id: id})
+	}
+	return out, nil
 }
 
 func (d *deployHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {

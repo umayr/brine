@@ -97,6 +97,9 @@ type HostSnapshot struct {
 	Kind    string     `json:"kind"`
 	Created *time.Time `json:"created,omitempty"`
 	ImageID string     `json:"image_id,omitempty"`
+	// ImageMissing says the host no longer has that image, so the snapshot
+	// cannot be restored. It is absent when the host's images were not read.
+	ImageMissing *bool `json:"image_missing,omitempty"`
 }
 
 // HostCheck is one of Dill's preflight checks, as the host reported it.

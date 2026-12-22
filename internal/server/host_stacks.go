@@ -245,13 +245,17 @@ func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		return nil, "host_not_deployable"
 	}
-	items, err := h.s.web.HostSavedData(r.Context(), stack)
+	items, images, err := h.s.web.HostSavedData(r.Context(), stack)
 	if err != nil {
 		return nil, apiRefusalReason(h.s.web, err)
 	}
 	out := []api.HostSnapshot{}
 	for _, x := range items {
 		s := api.HostSnapshot{ID: x.GetId(), Service: x.GetService(), State: x.GetState(), Kind: x.GetKind(), ImageID: x.GetImageId()}
+		if images != nil && x.GetImageId() != "" {
+			gone := images.Gone(x.GetImageId())
+			s.ImageMissing = &gone
+		}
 		if x.GetCreated() != nil {
 			at := x.GetCreated().AsTime()
 			s.Created = &at

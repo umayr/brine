@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -329,6 +330,33 @@ func listSnapshots(ctx context.Context, c agentapi.HostServiceClient, stack stri
 	}
 	return resp.GetSnapshots().GetItems(), nil
 }
+
+// ImagePresence is which images a host has. A nil one was not read: it says
+// neither that an image is there nor that it is gone.
+type ImagePresence map[string]bool
+
+// HostImages reads which images a host has.
+func (s *Service) HostImages(ctx context.Context, host string) ImagePresence {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return nil
+	}
+	resp, err := c.ListImages(ctx, &agentapi.ListImagesRequest{})
+	if err != nil {
+		return nil
+	}
+	out := ImagePresence{}
+	for _, x := range resp.GetImages() {
+		out[strings.TrimPrefix(x.GetId(), "sha256:")] = true
+	}
+	return out
+}
+
+// Has reports that the image was read as there.
+func (p ImagePresence) Has(id string) bool { return p[strings.TrimPrefix(id, "sha256:")] }
+
+// Gone reports that the images were read and this one is not among them.
+func (p ImagePresence) Gone(id string) bool { return p != nil && id != "" && !p.Has(id) }
 
 // Restorable reports whether a snapshot can be put back.
 func Restorable(x *agentapi.DataSnapshot) bool {

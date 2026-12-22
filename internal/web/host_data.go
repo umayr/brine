@@ -160,11 +160,13 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []r
 	}
 	req := rec.Images()
 	chosen := rec.Restores()
+	images := h.hostDeploy.HostImages(ctx, rec.Host)
 	var out []restoreOffer
 	seen := map[string]bool{}
 	for _, x := range list {
 		service := x.GetService()
-		if seen[service] || x.GetKind() == "safety" || !hostdeploy.Restorable(x) || !hostdeploy.SavedBy(records, rec.Host, x) || x.GetImageId() == "" || req[service] != x.GetImageId() {
+		if seen[service] || x.GetKind() == "safety" || !hostdeploy.Restorable(x) || !hostdeploy.SavedBy(records, rec.Host, x) || x.GetImageId() == "" || req[service] != x.GetImageId() ||
+			images.Gone(x.GetImageId()) || (x.GetState() == "expired" && images == nil) {
 			continue
 		}
 		seen[service] = true
@@ -335,6 +337,10 @@ type snapshotRow struct {
 	Service, ID, ImageID, State, Kept string
 	Created                           time.Time
 	Safety, CanRestore                bool
+	// Gone says the host no longer has the image, so there is no restore.
+	// Expired says it was past the keep rule, and Unchecked that the host's
+	// images could not be read for one, which then is not offered either.
+	Gone, Expired, Unchecked bool
 	// Origin is empty for one this stack saved, and otherwise says whose it is
 	// as far as Brine can tell: a hostdeploy origin, or "unreadable".
 	Origin string
@@ -383,13 +389,24 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	records, ownErr := h.ownRecords(stack.Name)
 	all, allErr := h.hostDeploy.Store.List(stack.Name)
 	readable := ownErr == nil && allErr == nil
+	var images hostdeploy.ImagePresence
+	if len(list) > 0 {
+		images = h.hostDeploy.HostImages(ctx, host)
+	}
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
 			Safety: x.GetKind() == "safety", Origin: "unreadable"}
 		if readable {
 			row.Origin = hostdeploy.SnapshotOrigin(records, all, host, x)
 		}
-		row.CanRestore = restores && readable && hostdeploy.Restorable(x)
+		if hostdeploy.Restorable(x) {
+			row.Gone = images.Gone(x.GetImageId())
+			row.Expired = x.GetState() == "expired"
+			// An expired snapshot's image is no longer kept for it, so it is
+			// offered only when the image was read as there.
+			row.Unchecked = row.Expired && images == nil
+		}
+		row.CanRestore = restores && readable && hostdeploy.Restorable(x) && !row.Gone && !row.Unchecked
 		if x.GetCreated() != nil {
 			row.Created = x.GetCreated().AsTime()
 		}
