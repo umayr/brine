@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/procedure"
@@ -60,9 +61,11 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return false, errStorage
 	}
-	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && s.now().Before(t.ExpiresAt)
+	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && !t.expired(s.now())
 	r.UpdatedAt = s.now()
-	if allowed && t.Schedule != nil && !r.CreatedAt.Truncate(time.Minute).Equal(r.UpdatedAt.Truncate(time.Minute)) {
+	// "Back up now" is not bound to the minute a schedule is.
+	scheduled := t.Schedule != nil && !strings.HasPrefix(r.IdempotencyKey, backupNowPrefix)
+	if allowed && scheduled && !r.CreatedAt.Truncate(time.Minute).Equal(r.UpdatedAt.Truncate(time.Minute)) {
 		allowed = false
 		r.Status = "cancelled"
 		r.Reason = "schedule_window_closed"
