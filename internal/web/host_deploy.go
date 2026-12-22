@@ -98,6 +98,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 	// The output stream must not be cut by a request timeout.
 	r.Post("/web/stacks/{name}/host/apply", h.hostApply)
 	r.Get("/web/stacks/{name}/host/output", h.hostOutput)
+	r.Post("/web/stacks/{name}/host/update-pull", h.hostUpdatePull)
 	r.Group(func(r chi.Router) {
 		r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
 		r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
@@ -151,6 +152,18 @@ type hostChange struct {
 	Verb, Kind, Name, Service string
 	External                  bool
 	Fields                    []hostField
+	// Container is the container as it is now, which only a recover's plan has.
+	Container *hostContainer
+	// TagUnchecked marks a container of an update whose plan holds no image ID:
+	// one being created, or changing its image reference.
+	TagUnchecked bool
+}
+
+// hostContainer tells containers of one service apart. Image is empty and
+// Created zero when the engine did not say.
+type hostContainer struct {
+	Image, ID string
+	Created   time.Time
 }
 
 type hostHook struct {
@@ -171,12 +184,23 @@ type hostReviewData struct {
 	TakeOver bool
 	CSRF     string
 	Hint     string
-	// Action is deploy, start, stop, restart, down or teardown in the words of
+	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
-	// was. Removal is any action but a deploy; Teardown asks for the stack's name.
+	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
 	Action, Fallback string
-	Removal          bool
-	Teardown         bool
+	// Job is the job a job review runs, and Retry that it starts one again whose
+	// last attempt has no known exit.
+	Job      string
+	Retry    bool
+	Removal  bool
+	Teardown bool
+	// Update is a deploy of fresh images. Pulled says they were pulled before
+	// the plan; otherwise applying pulls them and the plan cannot say what that
+	// will bring, so it is always offered to apply.
+	Update, Pulled bool
+	// NeverPulled and PlatformServices name the services an update did not pull
+	// for, and why it pulls at apply.
+	NeverPulled, PlatformServices []string
 	// FileFolders names the folders this plan makes that are named like a file,
 	// such as nginx.conf: a bound config that is not in the project, which the
 	// host makes as an empty folder and the engine then refuses to mount.
@@ -193,6 +217,14 @@ type hostReviewData struct {
 	// Nothing is a plan that would change nothing on the host: no change, no
 	// hook and no take-over. It offers no apply.
 	Nothing bool
+
+	// Deploys is a deploy or update, ActionName its action word. Rollback is
+	// whether it puts the previous containers back if it fails, and
+	// RollbackSupported whether the host can.
+	Deploys, Rollback, RollbackSupported bool
+	ActionName                           string
+	// Recover is "previous" or "current" for a recover's review.
+	Recover string
 }
 
 type hostResourceRow struct {
@@ -202,6 +234,8 @@ type hostResourceRow struct {
 type hostRecordView struct {
 	Stack, HostName, RequestID string
 	Action, Fallback           string
+	Job                        string
+	Retry                      bool
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
@@ -221,12 +255,22 @@ type hostRecordView struct {
 	Note string
 	// Unavailable is set when Dill could not be asked just now.
 	Unavailable string
+	// RolledBack is hostdeploy.RolledBack or RollbackUncertain for a request with
+	// rollback that ended so.
+	RolledBack string
 }
 
 type hostNoticeData struct {
 	Tone, Title, Text string
-	Diagnostics       []string
-	Detail            string
+	// RetryJob names the job whose retry the page may offer: set only when Dill
+	// refused it for having no known exit.
+	RetryJob    string
+	Diagnostics []string
+	Detail      string
+	// WithoutRollback is the deploy or update to offer a review of without
+	// rollback, after a refusal that rollback caused. Recover offers recovery.
+	WithoutRollback string
+	Recover         bool
 }
 
 func (h *Handler) hostName(id string) string {
@@ -248,8 +292,11 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	}
 	d := &hostReviewData{Stack: rec.Stack, HostName: h.hostName(rec.Host), RequestID: rec.RequestID, Engine: rec.EngineID,
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
-		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: rec.ActionName() != hostdeploy.ActionUp,
-		Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
+		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
+		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
+	d.Job, d.Retry = rec.Job()
+	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
+	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -259,8 +306,18 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		for _, f := range c.GetFields() {
 			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
-		// keep is retained on purpose; a removal never removes a network either.
-		if ch.Verb == "keep" || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
+		if info := c.GetContainer(); info != nil {
+			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
+			if info.GetCreated() != nil {
+				ch.Container.Created = info.GetCreated().AsTime()
+			}
+		}
+		if d.Pulled && ch.Kind == "container" {
+			ch.TagUnchecked = ch.Verb == "create" || slices.ContainsFunc(ch.Fields, func(f hostField) bool { return f.Name == "image" })
+		}
+		// keep is retained on purpose; a removal never removes a network either. A
+		// recover's kept containers are its choice, and are listed with the rest.
+		if (ch.Verb == "keep" && d.Recover == "") || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
 			d.Kept = append(d.Kept, ch)
 			continue
 		}
@@ -272,7 +329,9 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver
+	// A plan never pulls, so an empty one says an update has nothing to do only
+	// when the images were pulled first.
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && (!d.Update || d.Pulled)
 	return d, nil
 }
 
@@ -293,6 +352,8 @@ func namedLikeAFile(name string) bool {
 
 func actionLabel(a string) string {
 	switch a {
+	case hostdeploy.ActionUpdate:
+		return "Update"
 	case hostdeploy.ActionStart:
 		return "Start"
 	case hostdeploy.ActionStop:
@@ -303,6 +364,10 @@ func actionLabel(a string) string {
 		return "Down"
 	case hostdeploy.ActionTeardown:
 		return "Teardown"
+	case hostdeploy.ActionJob:
+		return "Run job"
+	case hostdeploy.ActionRecover:
+		return "Recover"
 	}
 	return "Deploy"
 }
@@ -325,6 +390,11 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
 	}
+	v.Job, v.Retry = rec.Job()
+	if choice := rec.Recover(); choice != "" {
+		v.Action = "Recover " + choice + " containers"
+	}
+	v.RolledBack = rec.RollbackState()
 	if res := hostdeploy.ResultOf(rec); res != nil {
 		for _, r := range res.GetResources() {
 			v.Resources = append(v.Resources, hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()})
@@ -359,9 +429,28 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	default:
 		v.Label, v.Tone = rec.Outcome, "unknown"
 	}
+	switch v.RolledBack {
+	case hostdeploy.RolledBack:
+		v.Label, v.Tone = v.Label+" · previous containers restored", "err"
+		v.Note = rolledBackNote(rec)
+	case hostdeploy.RollbackUncertain:
+		v.Note = rollbackUncertainNote + " The stack stays blocked until someone inspects it and acknowledges."
+	}
 	v.Poll = v.Unresolved
 	return v
 }
+
+// rolledBackNote says what a request with rollback left when the previous
+// containers are back.
+func rolledBackNote(rec *hostdeploy.Record) string {
+	what := "failed"
+	if rec.Outcome == hostdeploy.OutcomeCancelled {
+		what = "was cancelled"
+	}
+	return "The update " + what + " and the previous containers are back. Data is not restored: what the new version wrote stays."
+}
+
+const rollbackUncertainNote = "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers. On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
 
 // refusedSecretFiles names the files behind a "secret_file_unavailable"
 // refusal with the status the host reported, such as "db-password (owner_mismatch)".
@@ -415,6 +504,7 @@ var refusalSentences = map[string]string{
 	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Bind each secret in the stack's Secrets panel to a provider connection Brine can reach, or fix each file named on the host as its status says, then plan again.",
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
+	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",
 }
 
 // hostMessage turns an error into words for the page. Dill's refusals are shown
@@ -462,6 +552,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		if refused.Refusal.GetBlockingRequestId() != "" {
 			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
 		}
+		n.Recover = refused.Refusal.GetReason() == hostdeploy.ReasonUpdateInterrupted
 	case errors.As(err, &secret):
 		n.Title = "Secret files were not delivered"
 		n.Text = secret.Error()
@@ -491,7 +582,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
-		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
+		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled), errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName),
+		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -629,29 +721,44 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: alignment.Warning + " Update config.engine before planning. Nothing was sent."})
 		return
 	}
-	vars, err := h.hostVariables(stack.Name)
-	if err != nil {
-		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
+	if action == hostdeploy.ActionUpdate {
+		h.hostUpdatePlan(w, r, stack)
 		return
 	}
+	// A recover takes neither the project nor variables, so it works when the
+	// stack's files are missing or broken.
+	var vars map[string]string
 	var notes []string
-	src, err := h.hostSourceNoted(r.Context(), stack, &notes)
-	if err != nil {
-		if hostdeploy.NeedsProject(action) {
-			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
+	var src hostdeploy.Source
+	if action != hostdeploy.ActionRecover {
+		var err error
+		if vars, err = h.hostVariables(stack.Name); err != nil {
+			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
 			return
 		}
-		// Stop and down can go on without the project; the review says so.
-		src = hostdeploy.Source{}
+		if src, err = h.hostSourceNoted(r.Context(), stack, &notes); err != nil {
+			if hostdeploy.NeedsProject(action) {
+				h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
+				return
+			}
+			// Stop and down can go on without the project; the review says so.
+			src = hostdeploy.Source{}
+		}
 	}
+	// A deploy rolls back unless the review turned it off, or the host cannot.
+	rollback := r.PostFormValue("rollback")
+	isDeploy := hostdeploy.IsDeploy(action)
 	// Each phase of the Plan has its own bound (hostdeploy.PlanAnswerTimeout,
 	// PlanUploadTimeout); the page's request is not bounded again here.
 	rec, err := h.hostDeploy.Plan(r.Context(), hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
+		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		// Only this page sets it: it is a person's review, in a browser session
 		// that passed the CSRF check (hostAccess), and Automate refuses it.
 		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
+		Rollback:           isDeploy && rollback == "on", RollbackIfSupported: isDeploy && rollback == "",
+		Recover: r.PostFormValue("recover"),
 	})
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
@@ -659,7 +766,14 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.hostNotice(w, r, h.stackMessage(stack, err))
+		n := h.stackMessage(stack, err)
+		if job := strings.TrimSpace(r.PostFormValue("job")); hostdeploy.NeedsRetry(err, job) {
+			n.RetryJob = job
+		}
+		if isDeploy && rollback != "off" {
+			offerWithoutRollback(&n, action, err)
+		}
+		h.hostNotice(w, r, n)
 		return
 	}
 	d, err := reviewView(h, rec, h.csrf(r))
@@ -669,6 +783,26 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Notes = notes
 	h.renderPartial(w, r, "host-review", d)
+}
+
+// offerWithoutRollback answers a refusal that rollback caused: Dill refuses some
+// rollbacks. Its reason is shown, and a review without is offered, never made
+// silently.
+func offerWithoutRollback(n *hostNoticeData, action string, err error) {
+	var refused *hostdeploy.Refused
+	unsupported := errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported
+	if !unsupported && !errors.Is(err, hostdeploy.ErrRollbackUnsupported) {
+		return
+	}
+	if n.WithoutRollback = action; action == "" {
+		n.WithoutRollback = hostdeploy.ActionUp
+	}
+	// The offer says that nothing was sent.
+	n.Text = strings.TrimSuffix(n.Text, " Nothing was sent.")
+	if unsupported && refused.Refusal.GetDetail() != "" {
+		n.Text += ". " + sentence(refused.Refusal.GetDetail())
+		n.Detail = ""
+	}
 }
 
 func (h *Handler) csrf(r *http.Request) string {
@@ -703,8 +837,12 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	}
 	vars, err := h.hostVariables(stack.Name)
 	if err != nil {
-		http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
-		return
+		// A recover takes none.
+		rec, lerr := h.hostDeploy.Store.Load(stack.Name, r.PostFormValue("request"))
+		if lerr != nil || rec.ActionName() != hostdeploy.ActionRecover {
+			http.Error(w, "Variables unavailable. Nothing was sent.", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
@@ -907,6 +1045,25 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 // HostDeployReady reports whether stacks can deploy to hosts at all.
 func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() || h.localDeployOn() }
 
+// HoldHostStack keeps any request for the stack from being planned or sent
+// until it is released.
+func (h *Handler) HoldHostStack(ctx context.Context, stack string) (func(), error) {
+	if h.hostDeploy == nil {
+		return func() {}, ctx.Err()
+	}
+	return h.hostDeploy.Hold(ctx, stack)
+}
+
+// HostUnresolved reports whether a request the stack sent to its host is still
+// unresolved. A reviewed record is not one: nothing was sent.
+func (h *Handler) HostUnresolved(stack string) (bool, error) {
+	if h.hostDeploy == nil {
+		return false, nil
+	}
+	rec, err := h.hostDeploy.Store.Unresolved(stack)
+	return rec != nil, err
+}
+
 // HostActions returns what the host offers, or an error when it cannot be asked.
 func (h *Handler) HostActions(ctx context.Context, host string) ([]string, error) {
 	if !h.HostDeployReady() {
@@ -939,6 +1096,55 @@ func (h *Handler) AutomateHostDeployService(ctx context.Context, name, actor, ac
 	return h.automate(ctx, name, actor, action, "", []string{service}, true, nil)
 }
 
+// AutomateHostJob plans and runs one job of a stack, as AutomateHostDeploy does
+// an action. retry is the caller's explicit choice.
+func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, retry bool) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionJob, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Job, in.RetryJob = job, retry
+	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// ownRecords are the deploy records of the stack Brine has now by this name,
+// not of a deleted one before it.
+func (h *Handler) ownRecords(name string) ([]*hostdeploy.Record, error) {
+	st, err := h.store.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	return h.hostDeploy.Store.ListSince(name, st.CreatedAt)
+}
+
+// knownJobs are the job names Brine has seen for a stack: the hooks and image
+// users a plan named, and the jobs it has run. Dill lists no jobs by itself, so
+// this is never the whole list, and unreadable records give none.
+func (h *Handler) knownJobs(stack string) []string {
+	all, err := h.ownRecords(stack)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, rec := range all {
+		plan, err := hostdeploy.PlanOf(rec)
+		if err != nil {
+			continue
+		}
+		for _, hook := range plan.GetHooks() {
+			out = append(out, hook.GetJob())
+		}
+		for _, c := range plan.GetChanges() {
+			out = append(out, c.GetJobs()...)
+			if c.GetResource().GetKind() == "job" {
+				out = append(out, c.GetResource().GetName())
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // RemoveForDelete takes down a stack on this machine before it is deleted, as
 // the dill program's down did. confirm is the stack name the person typed; with
 // it, the down may run by the stack's labels when its project cannot be used,
@@ -952,6 +1158,30 @@ func (h *Handler) RemoveForDelete(ctx context.Context, name, actor, confirm stri
 		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
 	}
 	return h.automate(ctx, name, actor, hostdeploy.ActionDown, confirm, nil, true, nil)
+}
+
+// AutomateHostRollback is AutomateHostDeploy for a deploy that puts
+// the previous containers back if it fails. A host that cannot is refused.
+func (h *Handler) AutomateHostRollback(ctx context.Context, name, actor string) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Rollback = true
+	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// AutomateHostRecover plans and applies a recover with the caller's choice.
+func (h *Handler) AutomateHostRecover(ctx context.Context, name, actor, choice string) (hostdeploy.AutomateResult, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	host, deploys := h.deployHost(stack)
+	if !deploys {
+		return hostdeploy.AutomateResult{}, hostdeploy.ErrNotDeployable
+	}
+	return h.hostDeploy.Automate(ctx, hostdeploy.PlanInput{Stack: name, Host: host, Actor: actor, Action: hostdeploy.ActionRecover, Recover: choice}, nil)
 }
 
 // automate is AutomateHostDeploy, limited to services when it names some.
@@ -1163,6 +1393,8 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	}
 	for _, a := range actions {
 		switch a {
+		case hostdeploy.ActionUpdate:
+			d.HostCanUpdate = true
 		case hostdeploy.ActionStart:
 			d.HostCanStart = true
 		case hostdeploy.ActionStop:
@@ -1173,20 +1405,47 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostCanDown = true
 		case hostdeploy.ActionTeardown:
 			d.HostCanTeardown = true
+		case hostdeploy.ActionJob:
+			// Dill lists no jobs, so a stack is never known to have none.
+			d.HostCanRunJob = true
+			d.KnownJobs = h.knownJobs(stack.Name)
 		}
 	}
-	if d.HostCanStop || d.HostCanDown || d.HostCanTeardown {
-		if all, err := h.hostContainers(ctx, id); err == nil {
+	d.HostCanRecover = slices.Contains(actions, hostdeploy.ActionRecover)
+	if all, err := h.hostContainers(ctx, id); err == nil {
+		if d.HostCanStop || d.HostCanDown || d.HostCanTeardown {
 			d.BrokerLabelled = brokerLabelled(all[stack.Name])
 		}
+		d.SetAside = setAsideNames(all[stack.Name])
 	}
 	rec, err := h.hostDeploy.Store.Unresolved(stack.Name)
+	// While Brine is running a request, set-aside containers are that update
+	// at work. After one that ended unknown, it is acknowledged first.
+	if rec != nil && len(d.SetAside) > 0 {
+		if h.HostRunActive(stack.Name, rec.RequestID) {
+			d.SetAside = nil
+		} else {
+			d.RecoverBlocked = true
+		}
+	}
 	switch {
 	case err != nil:
 		d.HostNote = "Saved host deploy state cannot be read, so this stack cannot be deployed."
 	case rec != nil:
 		d.HostNote = "A deploy request to " + d.HostName + " has no final answer. Open History."
 	}
+}
+
+// setAsideNames are the containers an update set aside.
+func setAsideNames(containers []engine.ContainerInfo) []string {
+	var out []string
+	for _, c := range containers {
+		if engine.SetAside(c) {
+			out = append(out, strings.TrimPrefix(c.Name, "/"))
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 // brokerLabelled names the containers that carry Dill's secret broker or

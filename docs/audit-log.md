@@ -8,7 +8,7 @@ One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via`
 
 - `host` is the paired host's ID, or `local` for this machine. It comes from the route or `?host=`, or, for a stack action, from the stack's target as the deploy service resolves it.
 - `stack` is the stack the route or the deploy names.
-- `revision` is the source a deploy sent: the Git commit when there is one, otherwise `sha256:` and the digest of the uploaded project archive. Plan, deploy, start, stop, restart, down and teardown record it, as do cancel, acknowledge and fence of a host request.
+- `revision` is the source a deploy sent: the Git commit when there is one, otherwise `sha256:` and the digest of the uploaded project archive. Plan, deploy, start, stop, restart, down and teardown record it (an update is recorded as a deploy, and its image pull as `stack.host_update_pull` with no credentials), as do cancel, acknowledge and fence of a host request.
 - `options` lists the consequential options asked for: `emergency` (a stop that bypasses Dill) and `force` (an image removal that also removes images containers use). Only the fixed word is recorded, and only when the handler would act on it (`?emergency=true`, `?force=true`, or the page's emergency field).
 
 The `started` entry is written before the handler runs, so it has the actor, action and route values but not the host or revision the deploy finds; its result entry has them. A request refused before the stack's host was known has no `host` or `revision`.

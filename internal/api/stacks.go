@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/pkl"
@@ -241,9 +242,6 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if refuseHostStack(w, stack) {
-		return
-	}
 	// A stack the retired broker protects leaves through its review on the
 	// Variables tab, never by deleting its record: that would leave the broker's
 	// containers running and an orphaned protected name.
@@ -256,6 +254,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+	}
+	if stack.Host != "" {
+		h.deleteHostStack(w, r, stack)
+		return
 	}
 	byLabels := false
 	if opts.RemoveContainers {
@@ -297,6 +299,76 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	if byLabels {
 		writeJSON(w, http.StatusOK, map[string]string{"deleted": name, "containers": "stopped by labels, recipe unreadable"})
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteHostStack deletes Brine's record of a stack that deploys to a paired
+// host. It runs nothing on the host and never a teardown: the stack's volumes,
+// files and secrets stay there. It deletes only when the host is connected, a
+// fresh read shows none of the stack's containers, and nothing the stack sent is
+// unresolved. Anything else is refused and says what is unknown.
+func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
+	if h.hosts == nil || h.hostReads == nil {
+		refuseHostStack(w, stack)
+		return
+	}
+	// Each refusal is the page's fixed notice, shown as it is (code not_deleted).
+	refuse := func(status int, msg string) {
+		writeJSON(w, status, map[string]string{"error": msg, "code": "not_deleted"})
+	}
+	host, found := h.hostReads.dir.Get(stack.Host)
+	if !found {
+		refuse(http.StatusConflict, "The stack's host is no longer paired, so whether its containers remain is unknown. Nothing was deleted.")
+		return
+	}
+	// Held from before the unresolved check until the record is gone, so no
+	// request can start in between and leave containers with no record.
+	holdCtx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	release, err := h.hosts.Hold(holdCtx, stack.Name)
+	if err != nil {
+		refuse(http.StatusConflict, "A request for this stack on "+host.Name+" is being planned or sent. Nothing was deleted.")
+		return
+	}
+	defer release()
+	unresolved, err := h.hosts.Unresolved(stack.Name)
+	if err != nil {
+		refuse(http.StatusInternalServerError, "The stack's requests on "+host.Name+" could not be read, so whether it can be deleted is unknown. Nothing was deleted.")
+		return
+	}
+	if unresolved {
+		refuse(http.StatusConflict, "A request for this stack on "+host.Name+" is not resolved yet. Open its History first. Nothing was deleted.")
+		return
+	}
+	if !host.Connected || host.Refused != "" {
+		refuse(http.StatusServiceUnavailable, host.Name+" is not connected, so whether its containers for this stack remain is unknown. Nothing was deleted.")
+		return
+	}
+	rm := &remote{host: host, engine: h.hostReads.open(host.ID)}
+	var all []engine.ContainerInfo
+	if err := h.hostReads.read(r.Context(), func(ctx context.Context) (err error) {
+		all, err = rm.engine.ListContainers(ctx)
+		return err
+	}); err != nil {
+		refuse(http.StatusBadGateway, host.Name+"'s containers could not be read, so whether this stack's containers remain is unknown. Nothing was deleted.")
+		return
+	}
+	remaining := 0
+	for _, c := range all {
+		// The same ownership as the stack's container list: the agent's stack and
+		// the stack label, never a container's name.
+		if c.Stack == stack.Name || c.Labels["dill.stack"] == stack.Name {
+			remaining++
+		}
+	}
+	if remaining > 0 {
+		refuse(http.StatusConflict, fmt.Sprintf("%d of this stack's containers remain on %s. Nothing was deleted. Use Teardown on the stack page to remove them through the host's own review.", remaining, host.Name))
+		return
+	}
+	if err := h.store.Delete(stack.Name); err != nil {
+		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -380,7 +452,61 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
-func (h *stackHandler) up(w http.ResponseWriter, r *http.Request)      { h.lifecycle(w, r, "up") }
+// up takes {"rollback": true} to put the previous containers back if the deploy
+// fails. Without it there is no rollback, as before.
+func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
+	rollback, ok := decodeStackActionOption[bool](w, r, "rollback", maxStackActionOptionsBytes)
+	if !ok {
+		privateResponse(w)
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if !rollback {
+		h.lifecycle(w, r, "up")
+		return
+	}
+	h.withStack(w, r, func(stack *store.Stack) {
+		h.hostAnswer(w, r, "up", func(r *http.Request) HostRun {
+			return h.hosts.RunRollback(r, stack.Name, auth.Identity(r))
+		})
+	})
+}
+
+// recover settles an interrupted update with rollback, keeping the previous or
+// the current containers. There is no default. It needs no project.
+func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
+	choice, ok := decodeStackActionOption[string](w, r, "choice", maxStackActionOptionsBytes)
+	if !ok || (choice != hostdeploy.RecoverPrevious && choice != hostdeploy.RecoverCurrent) {
+		privateResponse(w)
+		writeError(w, http.StatusBadRequest, `choice must be "previous" or "current"`)
+		return
+	}
+	h.withStack(w, r, func(stack *store.Stack) {
+		h.hostAnswer(w, r, "recover", func(r *http.Request) HostRun {
+			return h.hosts.RunRecover(r, stack.Name, auth.Identity(r), choice)
+		})
+	})
+}
+
+// withStack admits the request on the stack and runs do when its host can be
+// reached from here.
+func (h *stackHandler) withStack(w http.ResponseWriter, r *http.Request, do func(*store.Stack)) {
+	privateResponse(w)
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if !h.refuseUnreachable(w, stack) {
+		do(stack)
+	}
+}
 func (h *stackHandler) down(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "down") }
 func (h *stackHandler) stop(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "stop") }
 func (h *stackHandler) start(w http.ResponseWriter, r *http.Request)   { h.lifecycle(w, r, "start") }

@@ -81,7 +81,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
-	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Deploys to this machine") {
+	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Requests to this machine") {
 		t.Fatalf("history: %d %s", w.Code, w.Body.String())
 	}
 	// Moving between targets needs paired hosts.
@@ -201,7 +201,9 @@ func TestBrokerProtectedLocalStackRefusesTheAgentsActions(t *testing.T) {
 // own agent and an older one.
 func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
-	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", "", time.Hour, "")
+	// Both are later than the stack was made; earlier ones would be another
+	// stack's.
+	rec := hostRecord(hostdeploy.LocalHost, "up", "failed", "workspace", "", -2*time.Minute, "")
 	rec.Stack = "web"
 	if err := r.svc.Store.Save(rec); err != nil {
 		t.Fatal(err)
@@ -210,7 +212,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if !strings.Contains(page, "<span>last up</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
 		t.Fatalf("the agent's failed deploy is not on the status line: %s", page)
 	}
-	older := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", 2*time.Hour, "")
+	older := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
 	older.Stack = "web"
 	if err := r.svc.Store.Save(older); err != nil {
 		t.Fatal(err)
@@ -218,7 +220,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>last up</span>") {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
-	newer := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", time.Minute, "")
+	newer := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
 	newer.Stack = "web"
 	if err := r.svc.Store.Save(newer); err != nil {
 		t.Fatal(err)

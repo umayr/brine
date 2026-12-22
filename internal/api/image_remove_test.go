@@ -16,7 +16,28 @@ import (
 
 type imageRemoveEngine struct {
 	engine.Engine
-	remove func(string, bool) error
+	remove     func(string, bool) error
+	containers []engine.ContainerInfo
+}
+
+func (e imageRemoveEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	return e.containers, nil
+}
+
+// A forced removal would take an image from under a container an update set
+// aside, so it is refused before the engine is asked.
+func TestForcedImageRemovalKeepsSetAsideImages(t *testing.T) {
+	eng := imageRemoveEngine{
+		containers: []engine.ContainerInfo{{Name: "demo-web.dill-previous", Stack: "demo", ImageID: "sha256:aaaaaaaaaaaabbbb"}},
+		remove:     func(string, bool) error { t.Error("removal was sent"); return nil },
+	}
+	r := chi.NewRouter()
+	Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/aaaaaaaaaaaa?force=true", nil))
+	if w.Code != http.StatusConflict {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
 }
 
 func (e imageRemoveEngine) RemoveImage(_ context.Context, id string, force bool) error {

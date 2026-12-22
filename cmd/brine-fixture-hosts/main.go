@@ -54,10 +54,10 @@ func main() {
 	var (
 		handler *web.Handler
 		control *fixtureControl
+		stacks  *store.FSStore
 	)
 	if *containers {
-		stacks, err := store.NewFSStore(dir)
-		if err != nil {
+		if stacks, err = store.NewFSStore(dir); err != nil {
 			log.Fatal(err)
 		}
 		local := hosttest.NewEngine("local-engine", localContainers()...)
@@ -70,7 +70,7 @@ func main() {
 	web.Mount(r, handler, httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second})
 	var stop func()
 	if *containers {
-		stop, control, err = enableFixtureContainers(handler)
+		stop, control, err = enableFixtureContainers(handler, stacks)
 	} else {
 		stop, err = enableFixtureHosts(handler, *history)
 	}

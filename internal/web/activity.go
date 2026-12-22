@@ -129,6 +129,9 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Host deploy",
 			When: when, Action: r.ActionName(), Stack: r.Stack, Target: hostName(r.Host), Source: "UI", Actor: r.Actor,
 		}
+		if rec.Action == hostdeploy.ActionJob {
+			rec.RecordKind = "Host job"
+		}
 		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>",
 		// "git: <commit>".
 		switch {
@@ -168,9 +171,29 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		default:
 			unknown("No recognised outcome was recorded. Inspect the target before retrying.")
 		}
+		switch r.RollbackState() {
+		case hostdeploy.RolledBack:
+			rec.Label, rec.Note = rec.Label+", restored", rolledBackNote(r)
+		case hostdeploy.RollbackUncertain:
+			rec.Note = rollbackUncertainNote
+		}
+		if choice := r.Recover(); choice != "" {
+			rec.Action = recordAction(r)
+			addField(&rec.Fields, "Containers kept", choice)
+		}
+		if r.Rollback() {
+			addField(&rec.Fields, "Rollback", "yes")
+		}
 		addField(&rec.Fields, "Request ID", r.RequestID)
 		addField(&rec.Fields, "Host", hostName(r.Host))
 		addField(&rec.Fields, "Action", r.ActionName())
+		if job, retry := r.Job(); job != "" {
+			rec.Action = recordAction(r)
+			addField(&rec.Fields, "Job", job)
+			if retry {
+				addField(&rec.Fields, "Retry", "yes")
+			}
+		}
 		// A per-service action names its services, in the row and in a field.
 		if services := r.Services(); len(services) > 0 {
 			rec.Action = r.ActionName() + " (" + strings.Join(services, ", ") + ")"

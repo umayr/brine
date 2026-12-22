@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 )
@@ -41,7 +42,7 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	}
 	a, _ := normalAction(in.Action)
 	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
-	if !NeedsProject(a) && !in.scoped() && !in.Transient {
+	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {
 		// A stop or down that would run by labels is refused. Find that out
 		// without saving anything, so a person's open review is not replaced by a
 		// request that is then thrown away.
@@ -69,6 +70,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNeedsTakeOver
 	}
+	if a == ActionRecover {
+		if plan, err := PlanOf(rec); err != nil || len(plan.GetChanges()) == 0 {
+			_ = s.Discard(in.Stack, rec.RequestID)
+			return out, cmp.Or(err, ErrNothingToRecover)
+		}
+	}
 	// A person sees "without the project" before confirming a stop or down by
 	// labels. A trigger has no one to show it to, so it sends nothing.
 	if rec.Fallback != "" && !labels {
@@ -85,6 +92,25 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 			return out, err
 		}
 	}
+	return s.send(ctx, in, out)
+}
+
+// ApplyReviewedUpdate applies an update that was planned without a review page,
+// by its request ID, and waits for the answer. Only an update is applied this
+// way, and one that needs a take-over confirmation is not.
+func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, requestID string) (AutomateResult, error) {
+	var out AutomateResult
+	rec, err := s.Store.Load(in.Stack, requestID)
+	if err != nil {
+		return out, err
+	}
+	if rec.ActionName() != ActionUpdate || rec.State != StateReviewed {
+		return out, ErrNotReviewed
+	}
+	if rec.TakeOver {
+		return out, ErrNeedsTakeOver
+	}
+	out.Record = rec
 	return s.send(ctx, in, out)
 }
 

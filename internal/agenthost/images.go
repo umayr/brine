@@ -150,6 +150,16 @@ func (s *Service) RemoveImage(ctx context.Context, request *agentapi.RemoveImage
 			return nil, err
 		}
 	}
+	// A forced removal also takes an image from under a stopped container.
+	if request.GetForce() {
+		containers, err := s.Engine.ListContainers(ctx)
+		if err != nil {
+			return nil, engineError(err)
+		}
+		if engine.SetAsideUses(containers, request.GetId()) {
+			return nil, agentapi.NewError(agentapi.ReasonBusy, "a container an update set aside uses this image; recover the stack first")
+		}
+	}
 	if err := s.Engine.RemoveImage(ctx, request.GetId(), request.GetForce()); err != nil {
 		return nil, changeError(err)
 	}

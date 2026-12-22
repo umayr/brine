@@ -37,6 +37,9 @@ func ResolveManagedService(ctx context.Context, ag Agent, st store.StackStore, i
 	if !engine.DillAssociated(c) {
 		return nil, nil
 	}
+	if engine.SetAside(*c) {
+		return nil, refuse("An update set this container aside. Recover the stack from its page; no action was taken")
+	}
 	if _, secret := c.Labels["dill.secret-enabled"]; secret {
 		return nil, refuse(engine.ErrCheckedUpRequired.Error())
 	}

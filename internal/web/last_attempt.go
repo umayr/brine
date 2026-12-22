@@ -15,11 +15,22 @@ type lastAttempt struct {
 	started     time.Time
 }
 
+// recordAction is a record's action as the pages name it, with the job's name.
+func recordAction(rec *hostdeploy.Record) string {
+	if choice := rec.Recover(); choice != "" {
+		return "recover " + choice
+	}
+	if job, _ := rec.Job(); job != "" {
+		return "job " + job
+	}
+	return rec.ActionName()
+}
+
 // lastHostAttempt is the newest deploy record of host for the stack that did not
 // end cleanly, or nil when there is none or the records cannot be read. A
 // request still waiting for Dill's answer counts: its outcome is not known yet.
 func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
-	recs, err := h.hostDeploy.Store.List(stack)
+	recs, err := h.ownRecords(stack)
 	if err != nil {
 		return nil
 	}
@@ -32,7 +43,7 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 		if rec.SentAt != nil {
 			started = *rec.SentAt
 		}
-		row := &lastAttempt{Action: rec.ActionName(), started: started}
+		row := &lastAttempt{Action: recordAction(rec), started: started}
 		switch {
 		case rec.Fenced:
 			row.Tone, row.Label = "err", "fenced"
@@ -40,6 +51,8 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 			row.Tone, row.Label = "unknown", "no outcome yet"
 		case rec.Outcome == hostdeploy.OutcomeUnknown:
 			row.Tone, row.Label = "unknown", "outcome unknown"
+		case rec.RollbackState() == hostdeploy.RolledBack:
+			row.Tone, row.Label = "err", rec.Outcome+", previous containers restored"
 		default: // failed, declined, cancelled: Dill's word
 			row.Tone, row.Label = "err", rec.Outcome
 		}

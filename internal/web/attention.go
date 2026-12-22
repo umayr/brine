@@ -82,7 +82,7 @@ func (d stackDeploy) sentAt() time.Time {
 // within the timeout, a success and a fenced request (nothing ran) are none.
 func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (attentionItem, bool) {
 	r := d.Record
-	action := capitalize(r.ActionName())
+	action := capitalize(recordAction(r))
 	item := attentionItem{Title: d.Stack, Href: stackHref(d.Stack) + "?tab=history", Action: "Inspect", At: r.UpdatedAt,
 		Meta: action + " · " + r.Actor + " · " + d.HostName}
 	switch r.Outcome {
@@ -111,6 +111,12 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 		}
 		item.Reason += " Inspect the stack's history before retrying."
 	}
+	switch r.RollbackState() {
+	case hostdeploy.RolledBack:
+		item.Reason = rolledBackNote(r)
+	case hostdeploy.RollbackUncertain:
+		item.Reason = rollbackUncertainNote
+	}
 	return item, true
 }
 
@@ -132,7 +138,7 @@ type attentionInput struct {
 	// Hosts are the paired hosts, for the owner only, as the directory knows them.
 	Hosts []hosts.Host
 	// HostContainers is Brine's newest read of each host's containers, by host
-	// ID, from reads pages already made.
+	// ID, from reads already made by pages and the background watcher.
 	HostContainers map[string]hostContainers
 
 	// Deploys are the records of the host that deploys each stack, Brine's own
@@ -193,8 +199,13 @@ func buildAttention(in attentionInput) []attentionItem {
 
 	latestDeploy := map[string]stackDeploy{}
 	for _, d := range in.Deploys {
-		if cur, ok := latestDeploy[d.Stack]; !ok || d.sentAt().After(cur.sentAt()) {
-			latestDeploy[d.Stack] = d
+		// A job is not a deploy: neither hides the other's failure.
+		key := d.Stack
+		if job, _ := d.Record.Job(); job != "" {
+			key += "\x00" + job
+		}
+		if cur, ok := latestDeploy[key]; !ok || d.sentAt().After(cur.sentAt()) {
+			latestDeploy[key] = d
 		}
 	}
 	for _, d := range latestDeploy {
@@ -253,6 +264,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
 	}
 
+	items = append(items, interruptedAttention(in, latestDeploy)...)
 	items = append(items, backupAttention(in)...)
 	items = append(items, hostAttention(in)...)
 
@@ -328,6 +340,11 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		items = append(items, item)
 	}
 	for _, c := range containers {
+		// interruptedAttention reports these: they are neither strays nor
+		// stopped services.
+		if engine.SetAside(c) {
+			continue
+		}
 		managedKnown := c.Stack != "" && known[c.Stack]
 		if managedKnown {
 			sp := byStack[c.Stack]
@@ -377,6 +394,49 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 	return items
 }
 
+// interruptedAttention is an item for each stack with containers an update set
+// aside, unless Brine's own request on it is still running: that is the update
+// at work. latest is each stack's newest deploy record.
+func interruptedAttention(in attentionInput, latest map[string]stackDeploy) []attentionItem {
+	var items []attentionItem
+	for _, s := range in.Stacks {
+		containers, host, at := in.Containers, "", in.Now
+		if s.Host != "" {
+			read := in.HostContainers[s.Host]
+			if !read.Read || read.Failed != "" {
+				continue // the host's own item says its containers are not known
+			}
+			containers, at = read.Rows, read.At
+			for _, h := range in.Hosts {
+				if h.ID == s.Host {
+					host = h.Name + " · "
+				}
+			}
+		}
+		aside := 0
+		for _, c := range containers {
+			if c.Stack == s.Name && engine.SetAside(c) {
+				aside++
+			}
+		}
+		if aside == 0 {
+			continue
+		}
+		reason := "Containers it replaced are still set aside. Recover the previous or the current containers."
+		if d, ok := latest[s.Name]; ok {
+			switch r := d.Record; {
+			case (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && !r.Fenced && in.Now.Sub(d.sentAt()) <= in.PendingAfter:
+				continue
+			case r.Unresolved():
+				reason = "Containers it replaced are still set aside. Acknowledge the interrupted request, then recover."
+			}
+		}
+		items = append(items, attentionItem{Sev: attentionErr, Title: s.Name, Kind: "Update interrupted", Reason: reason,
+			Meta: fmt.Sprintf("%s%d set aside", host, aside), Href: stackHref(s.Name), Action: "Recover", At: at, AtLabel: "read"})
+	}
+	return items
+}
+
 // healthNote appends the reported health when Status does not carry it, as
 // Podman's does not: "Up 42 seconds" alone reads as fine for an unhealthy
 // container. Docker's Status already ends with it.
@@ -419,7 +479,7 @@ func recentLifecycle(deploys []stackDeploy, now time.Time, pendingAfter time.Dur
 	var out []recentAttempt
 	for _, d := range deploys {
 		r := d.Record
-		row := recentAttempt{Stack: d.Stack, Action: capitalize(r.ActionName()), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
+		row := recentAttempt{Stack: d.Stack, Action: capitalize(recordAction(r)), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
 		switch {
 		case r.Fenced:
 			row.Tone, row.Outcome = "err", "Fenced"
@@ -433,6 +493,8 @@ func recentLifecycle(deploys []stackDeploy, now time.Time, pendingAfter time.Dur
 			}
 		case r.Outcome == hostdeploy.OutcomeUnknown:
 			row.Tone, row.Outcome = "unknown", "Outcome unknown"
+		case r.RollbackState() == hostdeploy.RolledBack:
+			row.Tone, row.Outcome = "err", capitalize(r.Outcome)+", restored"
 		default: // failed, declined, cancelled, as Dill said
 			row.Tone, row.Outcome = "err", capitalize(r.Outcome)
 		}
@@ -635,7 +697,7 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if !hosted {
 			continue
 		}
-		recs, err := h.hostDeploy.Store.List(st.Name)
+		recs, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}

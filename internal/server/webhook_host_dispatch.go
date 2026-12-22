@@ -305,6 +305,8 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		defer cancel()
 	}
+	// The operation is already open, so the deploy it sends does not open another.
+	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
 	out, err := d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
@@ -391,6 +393,10 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "host_not_deployable"
 	case errors.Is(err, hostdeploy.ErrActionUnavailable):
 		return "action_unavailable"
+	case errors.Is(err, hostdeploy.ErrRollbackUnsupported):
+		return "rollback_unsupported"
+	case errors.Is(err, hostdeploy.ErrNothingToRecover):
+		return "nothing_to_recover"
 	case errors.Is(err, hostdeploy.ErrConfirmStack):
 		return "confirmation_mismatch"
 	case errors.Is(err, hostdeploy.ErrUnreadable):
@@ -414,6 +420,11 @@ func hostOutcome(out hostdeploy.AutomateResult) (kind, outcome, effects, reason 
 	rec := out.Record
 	if rec == nil || !rec.Final() {
 		return unknown()
+	}
+	// A rolled-back update is a failure that says the previous containers are
+	// back.
+	if rec.RollbackState() == hostdeploy.RolledBack {
+		return "operation.completed", "failure", "unknown", "rolled_back"
 	}
 	switch rec.Outcome {
 	case hostdeploy.OutcomeSucceeded:

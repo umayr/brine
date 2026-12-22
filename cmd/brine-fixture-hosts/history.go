@@ -53,6 +53,15 @@ func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) 
 		}
 	}
 	now := time.Now()
+	// A few samples from over a year ago, for the Clear History check: the
+	// charts read only the last 7 days, so these are seen only by a clear.
+	old := now.AddDate(-1, -1, 0)
+	for n := range 3 {
+		v := 0.5
+		for _, host := range []string{hostdeploy.LocalHost, media} {
+			store.Record(host, metricshistory.Sample{At: old.Add(time.Duration(n) * time.Minute), CPU: &v})
+		}
+	}
 	for i := 7 * 24 * 60; i > 0; i-- {
 		at := now.Add(-time.Duration(i) * time.Minute)
 		ago := now.Sub(at)

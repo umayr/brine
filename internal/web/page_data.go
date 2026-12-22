@@ -97,8 +97,17 @@ type stackDetailData struct {
 	HostNote    string
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
-	HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
-	HostActionsUnknown                                                      bool
+	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
+	// HostCanRunJob is set when the host runs jobs; KnownJobs are the names Brine
+	// has seen, never necessarily all of them.
+	HostCanRunJob      bool
+	KnownJobs          []string
+	HostActionsUnknown bool
+	// SetAside names the containers an interrupted update left set aside, which
+	// HostCanRecover says the host can settle. RecoverBlocked is set while an
+	// unresolved request has to be acknowledged first.
+	SetAside                       []string
+	HostCanRecover, RecoverBlocked bool
 	// BrokerLabelled names the stack's containers that carry Dill's secret
 	// broker or secret-enabled labels, with those labels: "web-1 (dill.secret-enabled)".
 	// Only with them is a stop, down or teardown that acknowledges the labels

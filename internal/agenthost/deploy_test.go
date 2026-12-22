@@ -29,6 +29,7 @@ type fakeDeployer struct {
 	info         host.Info
 	infoErr      error
 	planErr      error
+	changes      []host.Change // what Plan answers
 	requests     []host.Request
 	results      map[string]host.Result
 	started      chan string
@@ -56,7 +57,7 @@ func (f *fakeDeployer) Plan(_ context.Context, r host.Request) (host.Plan, error
 	if f.planErr != nil {
 		return host.Plan{}, f.planErr
 	}
-	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1"}, nil
+	return host.Plan{Stack: r.Stack, Action: r.Action, Digest: "digest-1", Changes: f.changes}, nil
 }
 
 func (f *fakeDeployer) Apply(ctx context.Context, r host.ApplyRequest, events func(host.Event)) (host.Result, error) {
@@ -1173,5 +1174,13 @@ func TestHostRequestCarriesTheBrokerRemovalAcknowledgement(t *testing.T) {
 	}
 	if request(agentapi.DeployAction_DEPLOY_ACTION_DOWN, false).AllowBrokerRemoval {
 		t.Error("an acknowledgement was added")
+	}
+}
+
+// An update reaches Dill as an up that always pulls and recreates nothing more.
+func TestHostRequestCarriesTheUpdatesPullPolicy(t *testing.T) {
+	got, err := (&Service{}).hostRequest(&Deploying{}, &agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: "app", Pull: agentapi.PullPolicy_PULL_POLICY_ALWAYS})
+	if err != nil || got.Action != host.Up || got.Pull != host.PullAlways || got.ForceRecreate {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

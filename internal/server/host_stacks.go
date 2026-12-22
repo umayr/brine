@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/api"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -33,6 +36,22 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.Is(err, hostdeploy.ErrLegacySecret) {
 		return "secret_history"
 	}
+	var pull *web.PullError
+	var mixed *web.PlatformNeverError
+	switch {
+	case errors.As(err, &mixed):
+		return "platform_with_pull_never: " + mixed.Error()
+	case errors.As(err, &pull) && pull.Unknown:
+		return "pull_unknown: " + pull.Image
+	case errors.As(err, &pull):
+		return "pull_failed: " + pull.Image
+	case errors.Is(err, web.ErrRegistryLogin):
+		return "registry_credentials_unused"
+	case errors.Is(err, web.ErrProjectImages):
+		return "project_images_unavailable"
+	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
+		return "review_replaced"
+	}
 	var secret *secretfiles.Error
 	if errors.As(err, &secret) {
 		if secret.Name == "" {
@@ -44,6 +63,14 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.As(err, &refusedHost) {
 		return "host_refused: " + refusedHost.Reason
 	}
+	// The two of Dill's refusals that say what to ask for next.
+	var refused *hostdeploy.Refused
+	if errors.As(err, &refused) {
+		switch refused.Refusal.GetReason() {
+		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
+			return refused.Refusal.GetReason()
+		}
+	}
 	return hostRefusalReason(w, err)
 }
 
@@ -51,6 +78,34 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostDeploy(ctx, stack, name, action, confirm, true, nil)
 	})
+}
+
+// RunJob is Run for one job, with what Dill reported for each job it ran.
+func (h hostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool) api.HostRun {
+	var last *hostdeploy.Record
+	var refusal error
+	run := h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		out, err := h.s.web.AutomateHostJob(ctx, stack, name, job, retry)
+		last, refusal = out.Record, err
+		return out, err
+	})
+	// The two refusals a caller can act on have words of their own.
+	var refused *hostdeploy.Refused
+	switch {
+	case run.Refused == "":
+	case hostdeploy.NeedsRetry(refusal, job):
+		run.Refused = "job_retry_required"
+	case errors.As(refusal, &refused) && refused.Refusal.GetDetail() == "unknown job":
+		run.Refused = "unknown_job"
+	}
+	if run.Refused == "" && last != nil {
+		for _, res := range hostdeploy.ResultOf(last).GetResources() {
+			if res.GetResource().GetKind() == "job" {
+				run.Jobs = append(run.Jobs, res.GetResource().GetName()+": "+res.GetState())
+			}
+		}
+	}
+	return run
 }
 
 // RunService is Run for start, stop or restart of one service.
@@ -82,7 +137,66 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	if run.Outcome == "unavailable" { // declined by the host: nothing ran
 		run.Outcome = "failure"
 	}
+	if out.Record != nil {
+		switch out.Record.RollbackState() {
+		case hostdeploy.RolledBack:
+			run.Note = "The update did not succeed and the previous containers are back. Data is not restored."
+		case hostdeploy.RollbackUncertain:
+			run.Note = "The outcome is unknown: the previous containers may not all be back. Data is not restored."
+		}
+	}
 	return run
+}
+
+// RunRollback is Run for up with rollback.
+func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRollback(ctx, stack, name)
+	})
+}
+
+// RunRecover is Run for a recover.
+func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRecover(ctx, stack, name, choice)
+	})
+}
+
+func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (api.HostUpdate, string) {
+	var none api.HostUpdate
+	if h.s.web == nil || !h.s.web.HostDeployReady() {
+		return none, "host_not_deployable"
+	}
+	if actor == "" {
+		actor = "api"
+	}
+	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback)
+	if err != nil {
+		return none, apiRefusalReason(h.s.web, err)
+	}
+	rec := review.Record
+	plan, err := hostdeploy.PlanOf(rec)
+	if err != nil {
+		return none, "plan_refused"
+	}
+	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
+	if out.Pulled {
+		out.Images = review.Pulls.Images
+		out.UpToDate = len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
+			return c.GetVerb() != "none" && c.GetVerb() != "keep"
+		})
+		if out.UpToDate {
+			h.s.web.DiscardUpdate(stack, rec.RequestID)
+			out.RequestID = ""
+		}
+	}
+	return out, ""
+}
+
+func (h hostStacks) UpdateApply(r *http.Request, stack, actor, request string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.ApplyUpdate(ctx, stack, name, request)
+	})
 }
 
 // Remove takes down a stack on this machine before it is deleted, with the name
@@ -111,6 +225,23 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 		run.Outcome = "failure"
 	}
 	return run
+}
+
+// Hold keeps any request for the stack from starting until it is released.
+func (h hostStacks) Hold(ctx context.Context, stack string) (func(), error) {
+	if h.s.web == nil {
+		return func() {}, ctx.Err()
+	}
+	return h.s.web.HoldHostStack(ctx, stack)
+}
+
+// Unresolved reports whether the stack has a request on its host that nothing
+// has resolved yet, from the same records the review page reads.
+func (h hostStacks) Unresolved(stack string) (bool, error) {
+	if h.s.web == nil {
+		return false, nil
+	}
+	return h.s.web.HostUnresolved(stack)
 }
 
 func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage, string) {

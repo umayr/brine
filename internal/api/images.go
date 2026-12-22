@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/engine"
 )
 
 type imageHandler struct {
@@ -35,6 +36,28 @@ func (h *imageHandler) list(w http.ResponseWriter, r *http.Request) {
 
 type pullRequest struct {
 	Ref string `json:"ref"`
+	// Registry credentials are optional and for one pull on a paired host. All
+	// three are given or none, and they are never stored, logged or echoed.
+	Registry         string `json:"registry,omitempty"`
+	RegistryUser     string `json:"registry_user,omitempty"`
+	RegistryPassword string `json:"registry_password,omitempty"`
+}
+
+// pullCredentials reads a pull's registry credentials, or returns nil when it
+// has none. The registry must be the one ref names, as the browser's pull
+// requires; the answer names the problem and never a value.
+func pullCredentials(ref string, req pullRequest) (*engine.RegistryPullCredentials, string) {
+	if req.Registry == "" && req.RegistryUser == "" && req.RegistryPassword == "" {
+		return nil, ""
+	}
+	c := engine.RegistryPullCredentials{Registry: req.Registry, Username: req.RegistryUser, Password: req.RegistryPassword}
+	if c.Registry == "" || c.Username == "" || c.Password == "" {
+		return nil, "Enter the registry host, username and password or token together. Nothing was sent."
+	}
+	if !engine.ValidRegistryPull(ref, c) {
+		return nil, "The registry host must be written as in the image reference, and Docker Hub is not accepted. Nothing was sent."
+	}
+	return &c, ""
 }
 
 // pull streams pull progress as SSE events.
@@ -49,8 +72,17 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	creds, refusal := pullCredentials(req.Ref, req)
+	if refusal != "" {
+		writeError(w, http.StatusBadRequest, refusal)
+		return
+	}
 	if rm != nil {
-		h.hosts.pullImage(w, r, rm, req.Ref)
+		h.hosts.pullImage(w, r, rm, req.Ref, creds)
+		return
+	}
+	if creds != nil {
+		writeError(w, http.StatusBadRequest, "Registry credentials are sent only with a paired host (?host=); this machine's pull takes none. Nothing was pulled.")
 		return
 	}
 	rc, err := h.agent.Engine().PullImage(r.Context(), req.Ref)
@@ -102,6 +134,19 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 	if rm != nil {
 		h.hosts.removeImage(w, r, rm, id, force)
 		return
+	}
+	// A forced removal also takes an image from under a stopped container, which
+	// must not happen to one an update set aside for a recovery.
+	if force {
+		containers, err := h.agent.Engine().ListContainers(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "The containers could not be read, so the image was not removed")
+			return
+		}
+		if engine.SetAsideUses(containers, id) {
+			writeError(w, http.StatusConflict, "A container an update set aside uses this image; recover its stack first. Nothing was removed")
+			return
+		}
 	}
 	if err := h.agent.Engine().RemoveImage(r.Context(), id, force); err != nil {
 		writeError(w, http.StatusInternalServerError, "Image removal failed; check whether the image is in use and whether the local container engine is available")

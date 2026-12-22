@@ -132,24 +132,17 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 // deployState decides the stack's deployed marker from the deploy records of
 // host.
 func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
-	recs, err := h.hostDeploy.Store.List(st.Name)
+	mine, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
 	if err != nil {
 		return deployed{}, err
-	}
-	// Records outlive a deleted stack; one made before this stack was is
-	// another stack's.
-	mine := recs[:0:0]
-	for _, rec := range recs {
-		if !rec.CreatedAt.Before(st.CreatedAt) {
-			mine = append(mine, rec)
-		}
 	}
 	attempts := hostAttempts(mine, host)
 	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
 	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
 	var newest *hostdeploy.Record
 	for _, rec := range mine {
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
+		// A job changes neither what is deployed nor whether it is stopped.
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.ActionName() == hostdeploy.ActionJob {
 			continue
 		}
 		if newest == nil || sentAt(rec).After(sentAt(newest)) {
@@ -172,20 +165,24 @@ func sentAt(rec *hostdeploy.Record) time.Time {
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed
-// decides by. Only up, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
-// is kept only from a workspace record, where it is the retained revision the
-// files were read from; any other success leaves the revision unknown.
+// decides by. Only up, update, down, teardown, recover and their outcomes
+// count. A request Dill declined or fenced changed nothing, and neither did an
+// update whose previous containers it reports back. A revision is kept only
+// from a workspace record, where it is the retained revision the files were
+// read from; any other success leaves the revision unknown.
 func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
 	var out []deployAttempt
 	for _, rec := range recs {
 		action := ""
 		switch rec.ActionName() {
-		case hostdeploy.ActionUp:
+		case hostdeploy.ActionUp, hostdeploy.ActionUpdate:
 			action = "deploy"
 		case hostdeploy.ActionDown:
 			action = "down"
 		case hostdeploy.ActionTeardown:
 			action = "teardown" // a removal
+		case hostdeploy.ActionRecover:
+			action = "recover"
 		}
 		if action == "" || rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Fenced || rec.Outcome == hostdeploy.OutcomeDeclined {
 			continue
@@ -210,9 +207,87 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
 		default: // unknown, acknowledged or not, and any word Dill adds later
 			a.State, a.FinishedAt = attemptUnknown, rec.UpdatedAt
 		}
+		if rec.RollbackState() == hostdeploy.RolledBack {
+			a.State, a.Effects = attemptError, "none"
+		}
 		out = append(out, a)
 	}
+	return settleRecovers(out)
+}
+
+// settleRecovers applies each recover that succeeded to what was before it, and
+// leaves attempts without one as they are.
+func settleRecovers(attempts []deployAttempt) []deployAttempt {
+	succeeded := func(a deployAttempt) bool { return a.Action == "recover" && a.State == attemptOK }
+	if !slices.ContainsFunc(attempts, succeeded) {
+		return attempts
+	}
+	// Oldest first: a recover is about the request before it.
+	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return a.StartedAt.Compare(b.StartedAt) })
+	var out []deployAttempt
+	for _, a := range attempts {
+		if succeeded(a) {
+			out = recovered(out, a)
+		} else {
+			out = append(out, a)
+		}
+	}
 	return out
+}
+
+// recovered applies a recover that succeeded to the attempts before it, oldest
+// first. It can say what runs only when the request just before it is Brine's
+// own update with rollback that did not end cleanly, and that update created no
+// container anew. Keeping the previous containers then leaves what was there
+// before it. Keeping the current ones is that update only if every container it
+// was to replace had been. Anything else leaves the revision unknown.
+func recovered(before []deployAttempt, a deployAttempt) []deployAttempt {
+	unknown := a
+	unknown.State = attemptUnknown
+	n := len(before) - 1
+	if n < 0 {
+		return append(before, unknown)
+	}
+	last := before[n]
+	if last.Action != "deploy" || last.State == attemptOK || !last.Record.Rollback() || last.Record.RollbackState() == hostdeploy.RolledBack {
+		return append(before, unknown)
+	}
+	update, err := hostdeploy.PlanOf(last.Record)
+	if err != nil {
+		return append(before, unknown)
+	}
+	recovery, err := hostdeploy.PlanOf(a.Record)
+	if err != nil {
+		return append(before, unknown)
+	}
+	kept := map[string]bool{}
+	for _, c := range recovery.GetChanges() {
+		if c.GetVerb() == "keep" {
+			kept[c.GetResource().GetService()] = true
+		}
+	}
+	whole := true
+	for _, c := range update.GetChanges() {
+		if c.GetResource().GetKind() != "container" {
+			continue
+		}
+		switch c.GetVerb() {
+		case "create":
+			return append(before, unknown)
+		case "recreate":
+			whole = whole && kept[c.GetResource().GetService()]
+		}
+	}
+	switch a.Record.Recover() {
+	case hostdeploy.RecoverPrevious:
+		return before[:n]
+	case hostdeploy.RecoverCurrent:
+		if whole {
+			before[n].State, before[n].FinishedAt = attemptOK, a.FinishedAt
+			return before
+		}
+	}
+	return append(before, unknown)
 }
 
 // resultEffects reads what a request that did not succeed did to the engine

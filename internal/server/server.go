@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -55,7 +56,8 @@ type Server struct {
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            *backup.Runner
 	backupContext     context.Context
-	Version           string // recorded in backup manifests
+	history           metricshistory.History // nil when metrics history is off or was not opened
+	Version           string                 // recorded in backup manifests
 	secrets           *secretfiles.Manager
 }
 
@@ -114,6 +116,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
 	}
+	r.Get("/api/metrics-history/clear", s.metricsHistoryClear)
+	r.Post("/api/metrics-history/clear", s.metricsHistoryClear)
 	s.base = r
 	if cfg.WebhooksEnabled {
 		s.base = s.withWebhookIngress(r)
@@ -128,6 +132,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 func (s *Server) installAudit() {
 	s.router = audit.Middleware(s.audit, s.mux)(s.base)
 }
+
+// hostWatchInterval is how often each paired host's containers are read in the
+// background.
+const hostWatchInterval = time.Minute
 
 // Run starts HTTP until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
@@ -185,6 +193,13 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}()
 	// Stops before the webhook and broker stores it reads are closed.
 	defer s.startBackups(workerCtx, broker)()
+	// Paired hosts are read in the background, for Attention and webhooks.
+	// Stops before the webhook store it writes to is closed.
+	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
+		watched := make(chan struct{})
+		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
+		defer func() { stopWorkers(); <-watched }()
+	}
 	if s.agent != nil && s.agent.Dill() != nil {
 		rewritten := make(chan struct{})
 		go func() { defer close(rewritten); s.rewriteSecrets(workerCtx) }()

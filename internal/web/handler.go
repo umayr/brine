@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"io/fs"
 	"os"
 	"sync"
@@ -53,6 +54,9 @@ type Handler struct {
 	hostDeploy        *hostdeploy.Service
 	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
 	// localDeploysOff, when set, says why they cannot deploy.
+	// serviceImages, when set, stands in for the project evaluation.
+	serviceImages func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error)
+
 	localDeploys    bool
 	localDeploysOff string
 	// metricsHistory, when set, is what the host pages chart over time.

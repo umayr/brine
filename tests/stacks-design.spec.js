@@ -79,7 +79,7 @@ for (const theme of ['dark', 'light']) {
     test('action bar is visible, Compose is the default tab, disabled controls say why', async ({ page }) => {
       await page.goto(`${base}/stacks/media`);
       const actions = page.getByRole('group', { name: 'Stack actions' });
-      for (const name of ['Plan', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
+      for (const name of ['Plan', 'Update', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
         await expect(actions.getByRole('button', { name: new RegExp(`^${name}( p)?$`) })).toBeVisible();
       }
       await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveAttribute('aria-selected', 'true');

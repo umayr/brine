@@ -38,16 +38,22 @@ func (d fixtureLocalDir) Client(id string) (agentapi.HostServiceClient, error) {
 
 // fixtureAgent is the synthetic agent: it lists the fixture engine's containers as the real agent does, describes itself as able to deploy,
 // takes an upload, and answers a plan, the secret requirements and their status
-// with fixed values. It has no Apply: nothing is ever sent or run on an engine.
+// with fixed values. Only the rollback fixture answers Apply, with a fixed
+// result: nothing is ever run on an engine.
 type fixtureAgent struct {
 	*agenthost.Service
-	access func() agentapi.Access
+	access   func() agentapi.Access
+	rollback bool // also reports recover, and rollback with it
 }
 
 func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
+	actions := []string{"up", "start", "stop", "restart", "down", "teardown", "job"}
+	if a.rollback {
+		actions = append(actions, "recover")
+	}
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up", "start", "stop", "restart", "down", "teardown"}},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions},
 		Access: a.access(),
 	}, nil
 }
@@ -64,10 +70,31 @@ func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.Upl
 	return stream.SendAndClose(&agentapi.UploadProjectResponse{SnapshotId: hexRun("5", 32), Digest: hexRun("d", 64), FileCount: 1, SizeBytes: size})
 }
 
-func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
+func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	req := r.GetRequest()
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
+	if a.rollback {
+		if answer := rollbackPlan(req, plan); answer != nil {
+			return answer, nil
+		}
+	}
 	drift := req.GetRecipe().GetSnapshotId() == driftSnapshot
+	// An update of "homepage": what it would pull, then what the pull changed.
+	if req.GetStack() == "homepage" && req.GetPull() != agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED {
+		web := &agentapi.DeployResource{Kind: "container", Name: "homepage-web", Service: "web"}
+		if req.GetPull() == agentapi.PullPolicy_PULL_POLICY_ALWAYS {
+			plan.Changes = []*agentapi.PlannedChange{
+				{Resource: web, Verb: "none"},
+				{Resource: &agentapi.DeployResource{Kind: "image", Name: fixtureUpdateImage}, Verb: "pull", Services: []string{"web"}},
+			}
+		} else {
+			plan.Changes = []*agentapi.PlannedChange{{Resource: web, Verb: "recreate", Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "1f0c9a7b44de", After: "9be2d1c03a5f"}}}}
+		}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+	}
+	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
+		return fixtureJobPlan(req, plan), nil
+	}
 	switch {
 	case drift && req.GetStack() == "observability":
 		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: "observability-web", Service: "web"}, Verb: "none"}}
@@ -92,6 +119,38 @@ func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 }
 
+const fixtureUpdateImage = "registry.example.com/synthetic/dashboard:stable"
+
+// PullImage answers with a synthetic pull. Nothing is fetched.
+func (fixtureAgent) PullImage(_ *agentapi.PullImageRequest, stream grpc.ServerStreamingServer[agentapi.PullImageResponse]) error {
+	if err := stream.SendHeader(nil); err != nil {
+		return err
+	}
+	for _, line := range []string{`{"status":"Pulling from synthetic"}`, `{"status":"Pull complete","id":"0123456789ab"}`} {
+		if err := stream.Send(&agentapi.PullImageResponse{Progress: []byte(line + "\n")}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fixtureJobPlan answers a job: "migrate" runs, "seed" last ended with no
+// known exit, so it needs the retry, and no other job exists.
+func fixtureJobPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agentapi.PlanResponse {
+	refuse := func(detail string) *agentapi.PlanResponse {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "invalid_request", Detail: detail}}}
+	}
+	switch name := req.GetJobName(); {
+	case name != "migrate" && name != "seed":
+		return refuse("unknown job")
+	case name == "seed" && !req.GetRetryJob():
+		return refuse("job \"seed\" last outcome is unknown (container " + req.GetStack() + "-job-seed): check what it changed, then run `dill job seed --retry`")
+	default:
+		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "job", Name: name}, Verb: "run"}}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}
+	}
+}
+
 func (fixtureAgent) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest) (*agentapi.SecretRequirementsResponse, error) {
 	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: []*agentapi.SecretGrant{
 		{Name: "api-token", Mode: 0o400}, {Name: "db-password", Mode: 0o400},
@@ -113,8 +172,14 @@ func (fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequ
 // enableFixtureLocalDeploys makes this machine's stacks deploy through a
 // synthetic agent served in this process, as Brine's own agent is, so the stack
 // pages render as they do in Brine. It returns the deploy record store, where
-// the fixtures seed history. With gitStacks, two Git stacks are added too.
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
+// the fixtures seed history. With gitStacks, two Git stacks are added too, and
+// with rollback the stack "reports", whose plan cannot roll back.
+func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
+	if rollback {
+		if _, err := st.Create(rollbackRefusedStack, fixturePkl(rollbackRefusedStack)); err != nil {
+			return nil, nil, err
+		}
+	}
 	if gitStacks {
 		for _, name := range []string{localDeployGitStack, localAutoDeployStack} {
 			repo, err := st.RepoDir(name)
@@ -124,7 +189,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 			if err = os.MkdirAll(repo, 0o700); err != nil {
 				return nil, nil, err
 			}
-			pkl := "amends \"package://pkg.ushd.ca/dill@0.23.0#/dill.pkl\"\n\nconfig {\n  name = \"" + name + "\"\n  engine = \"docker\"\n}\n"
+			pkl := fixturePkl(name)
 			if err = os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(pkl), 0o600); err != nil {
 				return nil, nil, err
 			}
@@ -141,7 +206,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
-	service := fixtureAgent{Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	service := fixtureAgent{rollback: rollback, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
 	local, err := agentlink.ServeLocal(service, access, log.Printf)
 	if err != nil {
 		return nil, nil, err
@@ -151,6 +216,9 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	// The fixture's data has no process quarantine record.
 	svc.Quarantine = func(string) error { return nil }
 	h.EnableHostDeploys(svc)
+	h.SetServiceImages(func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
+		return map[string]hostdeploy.ServiceImage{"web": {PullPolicy: "missing"}}, nil
+	})
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
 }

@@ -1,0 +1,37 @@
+{{template "layout.html" .}}
+{{define "title"}}Clear Metrics History — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<div class="ui-settings">{{template "ui/settings-nav" "metrics-history"}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Clear Metrics History</h2>
+  <section class="set-section" aria-labelledby="metrics-history-clear-result" id="metrics-history-clear">
+    {{with .Outcome}}
+      <div class="ui-notice ui-notice-{{.Tone}}" role="status" id="metrics-history-clear-outcome"><div><strong>{{.Title}}</strong><p class="ui-notice-text">{{.Text}}</p></div></div>
+      <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
+    {{else}}
+      <h3 id="metrics-history-clear-result" class="set-subhead">Review</h3>
+      <dl class="bak-facts">
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Host</dt><dd class="ui-field-row-desc">{{.Review.Scope}}</dd></div></div>
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Older than</dt><dd class="ui-field-row-desc">{{.Review.Days}} days: before <time datetime="{{.Review.Before.Format "2006-01-02T15:04:05Z07:00"}}">{{.Review.Before.Format "2006-01-02 15:04 UTC"}}</time></dd></div></div>
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Samples</dt><dd class="ui-field-row-desc" id="metrics-history-clear-samples">{{.Review.Samples}}</dd></div></div>
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Time range</dt><dd class="ui-field-row-desc">{{if .Review.Samples}}{{.Review.From.Format "2006-01-02 15:04 UTC"}} to {{.Review.To.Format "2006-01-02 15:04 UTC"}}{{else}}None{{end}}</dd></div></div>
+        <div class="ui-field-row"><div><dt class="ui-field-row-label">Database size</dt><dd class="ui-field-row-desc">{{.Review.Size}}. The file does not shrink; freed space is reused by new samples.</dd></div></div>
+      </dl>
+      {{if .Review.Samples}}
+        <form class="set-actions" method="post" action="/settings/metrics-history/clear">
+          <input type="hidden" name="_csrf" value="{{.CSRF}}">
+          <input type="hidden" name="host" value="{{.Review.Host}}">
+          <input type="hidden" name="days" value="{{.Review.Days}}">
+          <input type="hidden" name="before" value="{{.Review.Before.Unix}}">
+          <button class="ui-button ui-button-danger" type="submit">Delete {{.Review.Samples}} samples</button>
+          <a class="ui-button ui-button-outline" href="/settings/metrics-history">Cancel</a>
+        </form>
+      {{else}}
+        <p class="set-note">Nothing is older than that, so nothing will be deleted.</p>
+        <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
+      {{end}}
+    {{end}}
+  </section>
+</div></div>
+{{end}}

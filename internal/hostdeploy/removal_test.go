@@ -6,6 +6,7 @@ import (
 	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
@@ -28,7 +29,7 @@ func TestOnlyWhatTheHostListsIsOffered(t *testing.T) {
 	f := removalHost("up", "stop")
 	s, in := setup(t, f)
 	got, err := s.Actions(context.Background(), "h1")
-	if err != nil || len(got) != 2 || got[0] != ActionUp || got[1] != ActionStop {
+	if err != nil || len(got) != 3 || got[0] != ActionUp || got[1] != ActionUpdate || got[2] != ActionStop {
 		t.Fatalf("actions: %v %v", got, err)
 	}
 	in.Action = ActionDown
@@ -41,7 +42,7 @@ func TestOnlyWhatTheHostListsIsOffered(t *testing.T) {
 	// A Dill that lists nothing applies up only.
 	old := removalHost()
 	s, in = setup(t, old)
-	if got, _ := s.Actions(context.Background(), "h1"); len(got) != 1 || got[0] != ActionUp {
+	if got, _ := s.Actions(context.Background(), "h1"); len(got) != 2 || got[0] != ActionUp || got[1] != ActionUpdate {
 		t.Fatalf("an old host: %v", got)
 	}
 	in.Action = ActionStop
@@ -200,7 +201,7 @@ func TestStopAndDownDoNotCountAsDeployingTheStack(t *testing.T) {
 		}
 		from = p.Next
 	}
-	if deployed, err := s.Store.Deployed("web", "h1"); err != nil || deployed {
+	if deployed, err := s.Store.Deployed("web", "h1", time.Time{}); err != nil || deployed {
 		t.Fatalf("deployed=%v err=%v", deployed, err)
 	}
 }

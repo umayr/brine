@@ -3,8 +3,10 @@ const base = process.env.BRINE_FIXTURE_BASE_URL;
 const resource = '/stacks/observability';
 
 const notDeleted = 'The containers were not removed (stack_busy). Nothing was sent and the stack was not deleted.';
+// A host stack's refusal is the same fixed shape, with its own words.
+const hostRemains = '1 of this stack\'s containers remain on alpha. Nothing was deleted. Use Teardown on the stack page to remove them through the host\'s own review.';
 
-for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success', 'confirmed deletion', 'removal by labels', 'coded refusal']) {
+for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success', 'confirmed deletion', 'removal by labels', 'coded refusal', 'host containers remain']) {
   test(`stack detail Delete reports ${scenario} without replay`, async ({ page }) => {
     let posts = 0, started, release;
     const begun = new Promise(resolve => { started = resolve; });
@@ -23,6 +25,7 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
       if (scenario === 'unexpected HTML success') return route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Unexpected HTML</div>' });
       if (scenario === 'removal by labels') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ deleted: 'observability', containers: 'stopped by labels, recipe unreadable' }) });
       if (scenario === 'coded refusal') return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: notDeleted, code: 'not_deleted' }) });
+      if (scenario === 'host containers remain') return route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: hostRemains, code: 'not_deleted' }) });
       return route.fulfill({ status: 204 });
     });
     await page.goto(new URL(resource, base).href);
@@ -49,9 +52,9 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
       await expect(status).toContainText('Deleted. Containers stopped by labels, recipe unreadable.');
       await expect(status.getByRole('link', { name: 'Back to stacks' })).toHaveAttribute('href', '/stacks');
       await expect(page).toHaveURL(new URL(resource, base).href);
-    } else if (scenario === 'coded refusal') {
+    } else if (scenario === 'coded refusal' || scenario === 'host containers remain') {
       // Brine's fixed answer is shown; the stack stays and can be tried again.
-      await expect(status).toHaveText(notDeleted);
+      await expect(status).toHaveText(scenario === 'coded refusal' ? notDeleted : hostRemains);
       await expect(page).toHaveURL(new URL(resource, base).href);
       await expect(remove).toBeEnabled();
       await expect(deploy).toBeEnabled();
