@@ -35,12 +35,12 @@ test:
 	go test -tags $(TAGS) ./...
 
 # Reuse one fresh CLI for all fixtures unless the caller supplied a binary.
-# The engine suites take close to Go's default 10m test timeout, so set one
-# explicitly (override with DILL_TEST_SUITE_TIMEOUT).
+# The engine suites take up to about 45m in CI, far over Go's default 10m test
+# timeout, so set one explicitly (override with DILL_TEST_SUITE_TIMEOUT).
 ifeq ($(DILL_BINARY),)
 integration-test integration-test-offline realstack-test: build
 endif
-INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BINARY)}" go test -tags "$(TAGS),integration" ./test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-45m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
+INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BINARY)}" go test -tags "$(TAGS),integration" ./test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-75m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
 
 integration-test:
 	@case "$${DILL_TEST_ENGINE:-$${DILL_ENGINE:-}}" in docker|podman) ;; *) echo 'Set DILL_TEST_ENGINE=docker or podman for engine integration tests' >&2; exit 1;; esac

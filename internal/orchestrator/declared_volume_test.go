@@ -16,7 +16,7 @@ func (f *declarationFixture) inspectDeclaration(context.Context, string) (*volum
 }
 func (f *declarationFixture) createDeclaration(_ context.Context, n, s string, d config.VolumeDeclaration) error {
 	f.creates++
-	f.v = &volumeEvidence{n, "local", d.DriverOptions, declarationLabels(s, d)}
+	f.v = &volumeEvidence{n, "local", d.DriverOptions, declarationLabels(s, d), ""}
 	return nil
 }
 func TestDeclaredVolumeOwnership(t *testing.T) {

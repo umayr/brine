@@ -44,11 +44,21 @@ type SnapshotError struct {
 	Host string
 	// Restore means it was a restore that failed, not a save.
 	Restore bool
+	// Removal reports that an earlier removal of the service's stored
+	// snapshots could not be got past. Nothing was saved or restored.
+	Removal bool
 }
 
 func (e *SnapshotError) Error() string {
 	out := fmt.Sprintf("service %q was not replaced: saving its data %s: %s", e.Service, e.State, e.Detail)
-	if e.Restore {
+	switch {
+	case e.Removal:
+		what := "replaced"
+		if e.Restore {
+			what = "restored"
+		}
+		return fmt.Sprintf("service %q was not %s: an earlier removal of its stored snapshots is not settled: %s", e.Service, what, e.Detail)
+	case e.Restore:
 		out = fmt.Sprintf("the restore of service %q %s: %s", e.Service, e.State, e.Detail)
 	}
 	if e.Writing {
@@ -275,6 +285,13 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring b
 		return e
 	}
 	refuse := func(format string, args ...any) error { return saveRefused(name, SnapshotFailed, format, args...) }
+	// A removal cannot write the service's data, so one that goes on does not
+	// keep the service down.
+	if err := SettleRemoval(ctx, r.engine, r.runner, r.recorder, r.stack, name); err != nil {
+		e := saveRefused(name, SnapshotFailed, "%v", err)
+		e.Removal, e.Restore = true, restoring
+		return e
+	}
 	container := orchestrator.SnapshotContainerName(r.stack, name)
 	if jobs, ok := r.engine.(orchestrator.JobEngine); ok {
 		switch left, err := jobs.InspectJob(ctx, container); {

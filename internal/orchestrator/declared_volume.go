@@ -19,6 +19,7 @@ type declarationAPI interface {
 type volumeEvidence struct {
 	name, driver string
 	opts, labels map[string]string
+	mountpoint   string
 }
 
 func declarationLabels(stack string, d config.VolumeDeclaration) map[string]string {
@@ -95,7 +96,7 @@ func (d *DockerEngine) inspectDeclaration(ctx context.Context, name string) (*vo
 	if err != nil {
 		return nil, err
 	}
-	return &volumeEvidence{v.Name, v.Driver, v.Options, v.Labels}, nil
+	return &volumeEvidence{v.Name, v.Driver, v.Options, v.Labels, v.Mountpoint}, nil
 }
 func (d *DockerEngine) createDeclaration(ctx context.Context, name, stack string, v config.VolumeDeclaration) error {
 	_, err := d.cli.VolumeCreate(ctx, volume.CreateOptions{Name: name, Driver: v.Driver, DriverOpts: v.DriverOptions, Labels: declarationLabels(stack, v)})
@@ -109,7 +110,7 @@ func (p *PodmanEngine) inspectDeclaration(ctx context.Context, name string) (*vo
 	if err != nil || v == nil {
 		return nil, fmt.Errorf("inspect unavailable")
 	}
-	return &volumeEvidence{v.Name, v.Driver, v.Options, v.Labels}, nil
+	return &volumeEvidence{v.Name, v.Driver, v.Options, v.Labels, v.Mountpoint}, nil
 }
 func (p *PodmanEngine) createDeclaration(ctx context.Context, name, stack string, v config.VolumeDeclaration) error {
 	_, err := pv.Create(p.operationContext(ctx), pt.VolumeCreateOptions{Name: name, Driver: v.Driver, Options: v.DriverOptions, Labels: declarationLabels(stack, v)}, nil)

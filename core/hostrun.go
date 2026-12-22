@@ -14,6 +14,10 @@ const (
 	SnapshotOperationSave SnapshotOperation = "save"
 	// SnapshotOperationRestore puts a snapshot back.
 	SnapshotOperationRestore SnapshotOperation = "restore"
+	// SnapshotOperationRemove deletes a stored snapshot, and nothing else. A
+	// run of it succeeds only when nothing is left of the snapshot, also when
+	// it was already gone.
+	SnapshotOperationRemove SnapshotOperation = "remove"
 )
 
 // HostRunState is what a [SnapshotRunner] says of a run.
@@ -48,7 +52,7 @@ type HostRun struct {
 	// ID is known before the run starts, so that it can be looked up after a
 	// crash.
 	ID string
-	// SnapshotID is what is saved. For a save it is ID.
+	// SnapshotID is what is saved, restored or removed. For a save it is ID.
 	SnapshotID string
 	RequestID  string
 	// Name is the recipe's name for the command.
