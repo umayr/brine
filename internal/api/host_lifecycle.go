@@ -30,6 +30,10 @@ type HostStacks interface {
 	RunRollback(r *http.Request, stack, actor string) HostRun
 	// RunRecover plans and applies a recover with the caller's choice.
 	RunRecover(r *http.Request, stack, actor, choice string) HostRun
+	// GoBack deploys again the earlier successful deploy with that request ID:
+	// its files and images, never its data. pause turns Git auto-deploy off
+	// first.
+	GoBack(r *http.Request, stack, actor, earlier string, pause bool) HostRun
 	// RunJob plans and runs one job of the stack. retry is the caller's explicit
 	// word to start a job again whose last attempt has no known exit.
 	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun

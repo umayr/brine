@@ -41,6 +41,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	var mixed *web.PlatformNeverError
 	var login *web.PlatformLoginError
 	var takeOver *hostdeploy.TakeOverError
+	var missing *hostdeploy.GoBackError
 	switch {
 	case errors.As(err, &takeOver) && len(takeOver.Volumes) > 0:
 		return "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
@@ -60,6 +61,10 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "registry_credentials_unused"
 	case errors.Is(err, hostdeploy.ErrNoImages):
 		return "project_images_unavailable"
+	case errors.As(err, &missing):
+		return "cannot_go_back: " + missing.Missing
+	case errors.Is(err, web.ErrPauseAutoDeploy):
+		return "auto_deploy_not_paused"
 	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
 		return "review_replaced"
 	}
@@ -80,6 +85,8 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		switch refused.Refusal.GetReason() {
 		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
 			return refused.Refusal.GetReason()
+		case "image_unavailable": // which of a go back's images are gone
+			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
 		}
 	}
 	return hostRefusalReason(w, err)
@@ -89,6 +96,31 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostDeploy(ctx, stack, name, action, confirm, true, nil)
 	})
+}
+
+// GoBack is Run for a deploy of the earlier one with that request ID.
+func (h hostStacks) GoBack(r *http.Request, stack, actor, earlier string, pause bool) api.HostRun {
+	var back web.GoBackResult
+	run := h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		var err error
+		back, err = h.s.web.AutomateHostGoBack(ctx, stack, name, earlier, pause)
+		return back.AutomateResult, err
+	})
+	if run.Refused != "" {
+		return run
+	}
+	notes := []string{run.Note, "Containers and configuration are restored, not data."}
+	switch {
+	case len(back.Changed) > 0:
+		notes = append(notes, "Variables changed since that deploy, and the current values were used: "+strings.Join(back.Changed, ", ")+".")
+	case !back.Known:
+		notes = append(notes, "Current variables were used; Brine cannot tell which changed since that deploy.")
+	}
+	if back.Paused {
+		notes = append(notes, "Git auto-deploy is paused.")
+	}
+	run.Note = strings.TrimSpace(strings.Join(notes, " "))
+	return run
 }
 
 // RunJob is Run for one job, with what Dill reported for each job it ran.
