@@ -191,7 +191,8 @@ docker run -d --name brine --stop-timeout 200 \
   brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-Build args: `PKL_VERSION` (default `0.31.1`), `VERSION` (the version string of
+Build args: `PKL_VERSION` (default `0.31.1`; the download must match the digest
+in `dill/internal/loader/pkl-toolchain.json`), `VERSION` (the version string of
 both programs).
 
 To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
