@@ -257,6 +257,11 @@ func TestHostImageRemove(t *testing.T) {
 	if w := rig.post(path, nil); w.Code != http.StatusNotFound {
 		t.Errorf("gone: %d", w.Code)
 	}
+	eng.AddImage(image("localhost/dill-kept/s/w:1-abc", 1<<20))
+	kept := "/web/hosts/" + id + "/images/" + hosttest.ImageID("localhost/dill-kept/s/w:1-abc") + "/remove"
+	if w := rig.post(kept, nil); w.Code != http.StatusConflict || len(eng.Removed()) != 1 {
+		t.Errorf("kept: %d %v", w.Code, eng.Removed())
+	}
 }
 
 const registryRef = "registry.example.com/team/app:1"
