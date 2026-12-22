@@ -1,6 +1,7 @@
 package web
 
 import (
+	"slices"
 	"bufio"
 	"context"
 	"encoding/json"
@@ -33,6 +34,12 @@ func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 type imageRow struct {
 	engine.ImageInfo
 	UsedBy []string
+}
+
+// Kept reports whether Dill tagged the image to keep it for going back to an
+// earlier version. Brine does not offer to remove it.
+func (r imageRow) Kept() bool {
+	return slices.ContainsFunc(r.Tags, func(tag string) bool { return strings.HasPrefix(tag, "localhost/dill-kept/") })
 }
 
 type imageRowsData struct {

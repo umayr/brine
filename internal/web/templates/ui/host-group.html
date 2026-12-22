@@ -103,12 +103,13 @@
         <td class="ui-cell-name" id="img-{{$g.ID}}-{{.ID}}-label">
           {{if .Tags}}{{index .Tags 0}}{{range $i, $tag := .Tags}}{{if $i}}<div class="ui-cell-sub">{{$tag}}</div>{{end}}{{end}}{{else}}<span class="ui-cell-muted">untagged</span>{{end}}
           <div class="ui-cell-sub">{{.ID}}</div>
+          {{if .Kept}}<div class="ui-cell-sub" data-image-kept>Kept for going back</div>{{end}}
         </td>
         <td data-l="Used by">{{if $d.UsedByUnavailable}}<span class="ui-cell-muted" title="The containers could not be read, so this is not known">Unavailable</span>{{else if .UsedBy}}{{range $i, $who := .UsedBy}}{{if $i}}, {{end}}{{$who}}{{end}}{{else}}<span class="ui-cell-muted">unused</span>{{end}}</td>
         <td class="ui-cell-muted ui-cell-num" data-l="">{{formatBytes .Size}}</td>
         <td class="ui-cell-muted" data-l="Created">{{if .Created.IsZero}}<span title="Not reported">—</span>{{else}}<time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>{{end}}</td>
         <td class="ui-cell-right ui-cell-act"><span class="ui-row-actions">
-          {{if $d.Remote}}{{if $d.Why}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-disabled="true" aria-describedby="img-{{$g.ID}}-{{.ID}}-why" title="{{$d.Why}}">Remove</button><span id="img-{{$g.ID}}-{{.ID}}-why" class="sr-only">{{$d.Why}}</span>
+          {{if .Kept}}{{else if $d.Remote}}{{if $d.Why}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-disabled="true" aria-describedby="img-{{$g.ID}}-{{.ID}}-why" title="{{$d.Why}}">Remove</button><span id="img-{{$g.ID}}-{{.ID}}-why" class="sr-only">{{$d.Why}}</span>
           {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs inv-danger" data-image-remove data-url="/web/hosts/{{$g.ID}}/images/{{.ID}}/remove" data-method="POST" data-label="{{$name}}" data-host="{{$g.Name}}" aria-describedby="img-{{$g.ID}}-{{.ID}}-label">Remove</button>{{end}}
           {{else}}<button type="button" class="ui-button ui-button-ghost ui-button-xs inv-danger" data-image-remove data-url="/api/images/{{.ID}}" data-method="DELETE" data-label="{{$name}}" aria-describedby="img-{{$g.ID}}-{{.ID}}-label">Remove</button>{{end}}
         </span></td>
