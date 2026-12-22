@@ -93,6 +93,9 @@ func loginNeeded(ctx context.Context, host *hostengine.Engine, pulls hostdeploy.
 type UpdateReview struct {
 	Record *hostdeploy.Record
 	Pulls  hostdeploy.UpdatePulls
+	// Unsettled: the last deploy did not succeed, so a plan without changes does
+	// not mean the stack is up to date.
+	Unsettled bool
 }
 
 // updateDiscover asks the host, without saving anything, what an update would
@@ -311,7 +314,7 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 		_ = h.hostDeploy.Discard(name, rec.RequestID)
 		return UpdateReview{}, err
 	}
-	return UpdateReview{Record: rec, Pulls: pulls}, nil
+	return UpdateReview{Record: rec, Pulls: pulls, Unsettled: h.unsettled(name)}, nil
 }
 
 // ApplyUpdate is the second step: it applies the update UpdatePull planned.

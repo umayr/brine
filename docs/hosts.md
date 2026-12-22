@@ -498,7 +498,9 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   the engine cannot guarantee identity-safe removal. The review marks the
   network **kept** before you confirm, and the record shows it as kept on
   purpose, not as a failure. A review with nothing to change (no change, no
-  hook and nothing to take over) offers no apply, only Discard.
+  hook and nothing to take over) offers no apply, only Discard. The exception is
+  a deploy or update after a deploy that did not succeed: applying it starts
+  what is stopped and waits until every service is ready.
 - **Deleting a stack** keeps its deploy records, and History still lists them
   for a later stack of the same name. That new stack gets nothing from them: it
   asks for take-over as any stack Brine has not deployed, and a review saved
@@ -621,7 +623,10 @@ old containers are not put back.
   containers are kept until every selected service is ready and put back if one
   fails, the timeout passes or the run is cancelled. Dill refuses it for some
   projects (lifecycle jobs or a shared network, for example) as `unsupported`:
-  Brine shows the reason and offers a separate review without rollback.
+  Brine shows the reason and offers a separate review without rollback. If that
+  one fails, the new containers stay as they are and services not reached yet
+  keep their old ones. An agent with Dill v0.32.0 or older removes the new
+  containers instead.
 - **Ready** means what Dill waits for. It waits on a health check written in the
   recipe, not on one that only the image declares: such an update succeeds once
   its container runs, and is not rolled back if it turns unhealthy later.

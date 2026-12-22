@@ -47,6 +47,14 @@ func RunningNow(records []*Record) *Record {
 	return out
 }
 
+// Unsettled reports whether the request that last changed the containers is a
+// deploy that did not succeed. What it left may not be ready, although a plan
+// finds nothing to change; deploying again starts it and waits for it.
+func Unsettled(records []*Record) bool {
+	r := RunningNow(records)
+	return r != nil && IsDeploy(r.ActionName()) && !r.Succeeded()
+}
+
 // leftNoChange reports whether Dill says a failed or cancelled request left the
 // containers as they were: nothing was attempted, or what was is put back.
 func leftNoChange(r *Record) bool {

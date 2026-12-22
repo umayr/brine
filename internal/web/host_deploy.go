@@ -237,6 +237,9 @@ type hostReviewData struct {
 	// Nothing is a plan that would change nothing on the host: no change, no
 	// hook and no take-over. It offers no apply.
 	Nothing bool
+	// Unsettled is a deploy that would change nothing after one that did not
+	// succeed. It is still offered: it waits for what that one left.
+	Unsettled bool
 
 	// Deploys is a deploy or update, ActionName its action word. Rollback is
 	// whether it puts the previous containers back if it fails, and
@@ -400,8 +403,16 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
 	d.Data = h.dataReview(ctx, rec, plan)
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing
+	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.unsettled(rec.Stack)
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled
 	return d, nil
+}
+
+// unsettled is hostdeploy.Unsettled for a stack. Records that cannot be read do
+// not say that all is well.
+func (h *Handler) unsettled(stack string) bool {
+	records, err := h.ownRecords(stack)
+	return err != nil || hostdeploy.Unsettled(records)
 }
 
 // fileExtensions are the endings of the files a stack commonly binds, which a
