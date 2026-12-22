@@ -43,8 +43,16 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	var takeOver *hostdeploy.TakeOverError
 	var missing *hostdeploy.GoBackError
 	switch {
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy: " + hostdeploy.ErrHostBusy.Error()
+	case errors.Is(err, hostdeploy.ErrNoTakeOver):
+		return "take_over_not_needed"
 	case errors.As(err, &takeOver) && len(takeOver.Volumes) > 0:
-		return "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
+		reason := "take_over_needs_review: existing volumes " + strings.Join(takeOver.Volumes, ", ")
+		if takeOver.Containers {
+			reason += "; the host also has containers of this stack, which confirming takes over"
+		}
+		return reason
 	case errors.As(err, &takeOver) && takeOver.Unknown:
 		return "take_over_needs_review: volumes unknown"
 	case errors.As(err, &login):
@@ -100,6 +108,9 @@ func apiRefusalReason(w *web.Handler, err error) string {
 			return refused.Refusal.GetReason()
 		case "image_unavailable": // which of a go back's images are gone
 			return refused.Refusal.GetReason() + ": " + refused.Refusal.GetDetail()
+		}
+		if refused.Upgrade != "" {
+			return "plan_refused: " + refused.Upgrade
 		}
 	}
 	return hostRefusalReason(w, err)

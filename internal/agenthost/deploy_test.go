@@ -40,8 +40,6 @@ type fakeDeployer struct {
 	slow         bool  // Status waits for its context to end
 	ignoreCancel bool  // Apply keeps going when its context ends
 	saved        []host.SnapshotRecord
-	steps        []host.SnapshotStep
-	unknownData  []host.DataUnknown
 }
 
 func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord, error) {

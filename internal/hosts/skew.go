@@ -28,6 +28,13 @@ func parseRelease(v string) (n [3]int, ok bool) {
 	return n, true
 }
 
+// IsRelease reports whether v names a release, which can be compared; a
+// development build or an unsaid version cannot.
+func IsRelease(v string) bool {
+	_, ok := parseRelease(v)
+	return ok
+}
+
 // refusedAgentVersion says why an agent that reports agent is too old for the
 // Brine running as brine, or is empty. A version that is not a release (a
 // development build, or one that did not say) is not judged: nothing can be
@@ -42,6 +49,14 @@ func refusedAgentVersion(brine, agent string) string {
 		return ""
 	}
 	return fmt.Sprintf("This host's agent runs Brine %s, but this Brine (%s) needs an agent of %s or later, so it cannot be used; upgrade the agent: replace its container with the image of this Brine version, with the same folders.", agent, brineLabel(brine), MinAgentVersion)
+}
+
+// OlderRelease reports whether both versions are releases and the agent's is
+// the older one.
+func OlderRelease(agent, brine string) bool {
+	have, ok := parseRelease(agent)
+	current, known := parseRelease(brine)
+	return ok && known && less(have, current)
 }
 
 func brineLabel(v string) string {

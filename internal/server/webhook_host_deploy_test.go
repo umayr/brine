@@ -58,7 +58,8 @@ type syntheticHost struct {
 	// gate, when set, holds Apply's answer until it is closed.
 	gate chan struct{}
 	mu   sync.Mutex
-	// actions is what Describe lists; up only when empty.
+	// actions is what Describe lists; up, with recover and so rollback, when
+	// empty.
 	actions []string
 	last    *agentapi.DeployRequest
 	// engine, when set, is the engine the host last reported.
@@ -67,6 +68,8 @@ type syntheticHost struct {
 	// evaluate it.
 	unevaluable bool
 	volumes     []*agentapi.Volume
+	// resources are what Apply's result says of each.
+	resources []*agentapi.ResourceResult
 }
 
 func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
@@ -77,7 +80,7 @@ func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); ret
 
 func (h *syntheticHost) listed() []string {
 	if len(h.actions) == 0 {
-		return []string{"up"}
+		return []string{"up", "recover"}
 	}
 	return h.actions
 }
@@ -111,7 +114,7 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
-		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome}}})
+		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Resources: h.resources}}})
 	}
 	return &applyStream{msgs: msgs, gate: h.gate}, nil
 }

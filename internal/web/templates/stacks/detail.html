@@ -2,6 +2,21 @@
 
 {{define "title"}}{{.Stack.Name}} — Brine{{end}}
 
+{{define "auto-rollback"}}
+<form id="auto-rollback" hx-post="/web/stacks/{{.Stack.Name}}/auto-rollback" hx-target="#auto-rollback-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button"
+  hx-on::before-request="document.getElementById('auto-rollback-result').textContent = 'Saving…'"
+  hx-on::send-error="document.getElementById('auto-rollback-result').textContent = 'Whether the setting was saved is unknown. Reload before relying on it.'"
+  hx-on::response-error="document.getElementById('auto-rollback-result').textContent = 'The setting may not be saved. Reload before relying on it.'"
+  class="stack-form">
+  <div class="stack-form-wide stack-flow">
+    <label class="stack-check"><input type="checkbox" name="auto_rollback" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.AutoRollback}}checked{{end}} aria-describedby="auto-rollback-note"><span class="ui-label-text">Put the old containers back if an automatic deploy fails</span></label>
+    <p id="auto-rollback-note" class="ui-action-note">{{icon "info"}}<span>For Git auto-deploy, incoming triggers and schedules. Data is not restored. If the host cannot roll back this deploy, nothing is deployed.</span></p>
+  </div>
+  <div class="stack-form-wide"><button type="submit" class="ui-button ui-button-sm ui-button-primary">Save rollback setting</button></div>
+  <div id="auto-rollback-result" class="stack-form-wide" role="status"></div>
+</form>
+{{end}}
+
 {{define "project-inspection"}}
   <section id="project-preview" class="ui-panel stack-panel" aria-labelledby="project-preview-title">
     <h2 id="project-preview-title" class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="false" aria-controls="project-preview-content">Project transfer {{icon "chevron-down"}}</button></h2>
@@ -283,10 +298,18 @@
               <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
               <div id="git-settings-result" class="stack-form-wide" role="status"></div>
             </form>
+            {{if .AutoRollbackSetting}}{{template "auto-rollback" .}}{{end}}
           </details>
         </div>
       </div>
     </div>
+    {{else if .AutoRollbackSetting}}
+    <div class="ui-panel stack-panel"><div class="stack-pad">
+      <details class="stack-settings">
+        <summary>{{icon "settings"}}Automatic deploys {{icon "chevron-down"}}</summary>
+        {{template "auto-rollback" .}}
+      </details>
+    </div></div>
     {{end}}
     {{with .RetiredBinding}}
     <div class="variables-empty" id="stack-retired-target" role="note">

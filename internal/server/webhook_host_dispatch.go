@@ -308,6 +308,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	// The operation is already open, so the deploy it sends does not open another.
 	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
+	actor := "webhook: " + t.Name
 	before := func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
@@ -315,10 +316,14 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		return nil
 	}
 	var out hostdeploy.AutomateResult
-	if t.Action == webhooks.ActionBackup {
+	switch t.Action {
+	case webhooks.ActionBackup:
+		// A backup is a job run: it has no update to roll back.
 		out, err = d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
-	} else {
-		out, err = d.s.web.AutomateHostDeploy(runCtx, st.Name, "webhook: "+t.Name, action, "", t.Action != "plan", before)
+	case "deploy":
+		out, err = d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+	default:
+		out, err = d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
 	}
 	if errors.Is(err, errHostHistory) {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
@@ -409,6 +414,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "unresolved_request"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy"
 	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):
@@ -425,6 +432,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
 		// The dill program's gate and its quarantine refused these as admission.
 		return "admission_denied"
+	case errors.Is(err, hostdeploy.ErrRollbackRefused):
+		return "rollback_unsupported"
 	case errors.As(err, &refused):
 		return "plan_refused"
 	case errors.As(err, &secret):

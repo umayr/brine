@@ -452,16 +452,79 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
+// upOptions is up's optional body.
+type upOptions struct {
+	Rollback        bool
+	TakeOverVolumes []string
+}
+
+// decodeUpOptions reads it as strictly as the other actions' options: an empty
+// body, or one object with each of these keys at most once, spelled exactly,
+// with a value of its own type.
+func decodeUpOptions(w http.ResponseWriter, r *http.Request) (opts upOptions, ok bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	if err != nil || !utf8.Valid(body) {
+		return upOptions{}, false
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err == io.EOF {
+		return opts, true
+	}
+	if err != nil || tok != json.Delim('{') {
+		return upOptions{}, false
+	}
+	seen := map[string]bool{}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, isKey := tok.(string)
+		if err != nil || !isKey || seen[key] {
+			return upOptions{}, false
+		}
+		seen[key] = true
+		var value json.RawMessage
+		if err := dec.Decode(&value); err != nil || string(value) == "null" {
+			return upOptions{}, false
+		}
+		var target any
+		switch key {
+		case "rollback":
+			target = &opts.Rollback
+		case "take_over_volumes":
+			target = &opts.TakeOverVolumes
+		default:
+			return upOptions{}, false
+		}
+		if json.Unmarshal(value, target) != nil {
+			return upOptions{}, false
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return upOptions{}, false
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return upOptions{}, false
+	}
+	return opts, true
+}
+
+// confirmTakeOver carries the volumes an owner route's request named to the
+// plan it makes. Only these routes call it, after the owner check.
+func confirmTakeOver(r *http.Request, volumes []string) *http.Request {
+	return r.WithContext(hostdeploy.WithTakeOverVolumes(r.Context(), volumes))
+}
+
 // up takes {"rollback": true} to put the previous containers back if the deploy
 // fails. Without it there is no rollback, as before.
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
-	rollback, ok := decodeStackActionOption[bool](w, r, "rollback", maxStackActionOptionsBytes)
+	opts, ok := decodeUpOptions(w, r)
 	if !ok {
 		privateResponse(w)
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if !rollback {
+	r = confirmTakeOver(r, opts.TakeOverVolumes)
+	if !opts.Rollback {
 		h.lifecycle(w, r, "up")
 		return
 	}
@@ -955,6 +1018,41 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, &src)
+}
+
+// setAutoRollback sets whether the stack's automatic deploys put the old
+// containers back if they fail. Only the owner may.
+func (h *stackHandler) setAutoRollback(w http.ResponseWriter, r *http.Request) {
+	if !auth.IsOwner(r) {
+		writeError(w, http.StatusForbidden, "only the owner can change this")
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	var body struct {
+		AutoRollback *bool `json:"auto_rollback"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes)).Decode(&body); err != nil || body.AutoRollback == nil {
+		writeError(w, http.StatusBadRequest, `invalid JSON: {"auto_rollback": true or false} is required`)
+		return
+	}
+	if _, err := h.store.Get(name); err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if err := h.store.SetAutoRollback(name, *body.AutoRollback); err != nil {
+		if errors.Is(err, store.ErrRemoteGit) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "the setting could not be saved")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"auto_rollback": *body.AutoRollback})
 }
 
 // refuseHostStack answers for a stack that deploys to a paired host. This API

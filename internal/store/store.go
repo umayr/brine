@@ -48,6 +48,11 @@ type Stack struct {
 	// Host is the paired host this stack deploys to. Empty means this machine.
 	// It is the stack's target, whatever its source is.
 	Host string `json:"host,omitempty"`
+	// AutoRollback asks an automatic deploy (Git auto-deploy, a trigger or a
+	// schedule) to put the old containers back if it fails. It is on for new
+	// stacks and off for those made before it existed. A person's review and the
+	// API's up make their own choice.
+	AutoRollback bool `json:"auto_rollback,omitempty"`
 }
 
 // EffectiveEntrypoint reports the filename used to read the workspace configuration.
@@ -112,6 +117,9 @@ type StackStore interface {
 	// SetHost sets the paired host the stack deploys to, or "" for this
 	// machine. It changes nothing on either target.
 	SetHost(name, host string) error
+
+	// SetAutoRollback sets whether automatic deploys of the stack roll back.
+	SetAutoRollback(name string, on bool) error
 
 	// Git-backed stack methods
 

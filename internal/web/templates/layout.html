@@ -187,6 +187,8 @@
     });
     window.brineFormatTimes = formatTimes;
     document.addEventListener('htmx:afterSwap', event => formatTimes(event.detail.target));
+    // After an outerHTML swap the target above is the old element; this one is the new content.
+    document.addEventListener('htmx:load', event => formatTimes(event.detail.elt));
     document.addEventListener('DOMContentLoaded', () => formatTimes(document));
   })();
 
