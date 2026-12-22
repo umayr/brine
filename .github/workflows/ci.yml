@@ -8,8 +8,7 @@ on:
 permissions:
   contents: read
 
-# Dill's host package links the engine libraries, which need these build tags
-# on Linux, as Dill builds with them.
+# Dill links the engine libraries, which need these build tags on Linux.
 env:
   GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 
@@ -73,10 +72,9 @@ jobs:
         # release and concerns the daemon's Swarm networking, which Brine does not
         # run; Brine only uses the Docker client. Drop this ID once a fix ships.
         #
-        # Dill's host package, which the agent uses to deploy, links Podman's
-        # client libraries. Three advisories with no fix come with them, reached
-        # only through package initialisation, not through any code Brine runs.
-        # Dill's own binary, which the Brine image ships, has the same exposure.
+        # Dill, with which the agent deploys, links Podman's client libraries.
+        # Three advisories with no fix come with them, reached only through
+        # package initialisation, not through any code Brine or Dill runs.
         # - GO-2026-5932 (x/crypto/openpgp is unmaintained): linked by
         #   containers/image for signature checks. Brine and Dill never verify
         #   image signatures. Drop this ID once containers/image stops using it.
@@ -101,7 +99,8 @@ jobs:
       - name: Build
         run: go build ./...
       - name: Test
-        # Credential fixtures require ACL-free canonical ancestry, not runner HOME.
+        # Dill's own tests run in dill.yml. Credential fixtures require ACL-free
+        # canonical ancestry, not runner HOME.
         run: bash scripts/ci-test-go.sh
 
   docker:
@@ -123,9 +122,7 @@ jobs:
       - name: Smoke test bundled binaries
         run: |
           docker run --rm brine:ci --version
-          dill_version=$(awk -F= '$1 == "ARG DILL_VERSION" {print $2}' Dockerfile)
-          test -n "$dill_version"
-          test "$(docker run --rm --entrypoint /usr/local/bin/dill brine:ci version)" = "v$dill_version"
+          test "$(docker run --rm --entrypoint /usr/local/bin/dill brine:ci version)" = ci
           docker run --rm --entrypoint /usr/local/bin/pkl brine:ci --version
       - uses: actions/setup-node@v4
         with:

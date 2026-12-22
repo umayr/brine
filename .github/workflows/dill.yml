@@ -1,78 +1,64 @@
-name: CI
+name: Dill
 
 on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Dill links the engine libraries, which need these build tags on Linux.
+env:
+  GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 
 jobs:
-
-  fmt:
-    name: Format
+  # Formatting, vet, staticcheck, the vulnerability check and the build cover
+  # Dill in "Build and test" (ci.yml). What only Dill needs runs here, when Dill
+  # or the agent code changed. "Dill" below reports the result in every case.
+  changes:
+    name: Dill changes
     runs-on: ubuntu-latest
+    outputs:
+      dill: ${{ steps.changed.outputs.dill }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
-      - name: Install Pkl
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Look for changes to Dill or the agent
+        id: changed
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Check gofmt
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "The following files are not gofmt-formatted:"
-            echo "$unformatted"
-            exit 1
+          # A pull request is checked out as its merge into main, so its first
+          # parent is main. Anything else, a push to main included, runs all.
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            echo dill=true >> "$GITHUB_OUTPUT"; exit 0
           fi
-      - name: Check pkl fmt
-        run: |
-          find . -name "*.pkl" -not -path "./.git/*" | while read f; do
-            orig=$(cat "$f")
-            pkl format -w "$f"
-            if [ "$(cat "$f")" != "$orig" ]; then
-              echo "$f is not pkl-formatted"
-              exit 1
-            fi
-          done
-
-  vet:
-    name: Vet
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - run: make vet
-
-  build:
-    name: Build
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - run: make build build-import build-serve
+          files=$(git diff --name-only --no-renames HEAD^1 HEAD)
+          if grep -E '^(dill/|go\.(mod|sum)$|Makefile$|internal/(agent|agentapi|agenthost|agentlink|hostdeploy|hostengine)/|cmd/brine/(local_)?agent|\.github/workflows/dill\.yml$)' <<< "$files"; then
+            echo dill=true >> "$GITHUB_OUTPUT"
+          else
+            echo dill=false >> "$GITHUB_OUTPUT"
+          fi
 
   macos-offline:
-    name: Offline build and tests / macOS
+    name: Dill offline build and tests / macOS
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-      - run: make build build-import build-serve
-      - run: make test
+      - run: make dill
+      - run: go test ./dill/...
 
   test:
-    name: Test
+    name: Dill test
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -84,11 +70,13 @@ jobs:
           mount=$(mktemp -d)
           sudo mount -t tmpfs -o "size=2m,mode=0700,uid=$(id -u),gid=$(id -g)" tmpfs "$mount"
           trap 'sudo umount "$mount" && rmdir "$mount"' EXIT
-          DILL_TEST_SMALL_TMPFS="$mount" go test ./internal/projectsnapshot -run '^TestSmallFilesystemAdmissionRecovers$' -count=1 -v
-      - run: make test
+          DILL_TEST_SMALL_TMPFS="$mount" go test ./dill/internal/projectsnapshot -run '^TestSmallFilesystemAdmissionRecovers$' -count=1 -v
+      - run: go test ./dill/...
 
   integration-docker:
-    name: Integration / Docker
+    name: Dill integration / Docker
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Independently provision trusted native Docker identity for functional integration
@@ -141,27 +129,27 @@ jobs:
           go-version-file: go.mod
       - name: Install Pkl
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
       - name: Verify Docker
         run: docker version
       - name: Qualify local privileged approval on rootful Docker
-        run: make build && bash scripts/qualify-privileged.sh docker
+        run: make dill && bash dill/scripts/qualify-privileged.sh docker
       - name: Verify journal recovery after process death following an engine mutation
         env:
           DILL_TEST_DISPOSABLE_CRASH: "1"
-        run: go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs ./internal/agentcmd -run '^TestCrashAfterDockerEffect$' -count=1 -v
+        run: go test ./dill/internal/agentcmd -run '^TestCrashAfterDockerEffect$' -count=1 -v
       - name: Verify locked preview and saved replacement on disposable native Docker
         env:
           DILL_TEST_PREPARED_EVIDENCE: "1"
-        run: go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs ./cmd/dill -run '^TestNativeDockerLockedPreparedCaptureIntegration$' -count=1 -v
+        run: go test ./dill/cmd/dill -run '^TestNativeDockerLockedPreparedCaptureIntegration$' -count=1 -v
       - name: Verify combined prepared HTTPS and exact-request restart recovery
         env:
           DILL_TEST_PREPARED_HTTPS: "1"
         run: |
           set -euo pipefail
-          python3 scripts/qualify-prepared-https.py "$PWD/bin/dill" "$(command -v pkl)" 2>&1 | tee "$RUNNER_TEMP/dill-prepared-https.log"
+          python3 dill/scripts/qualify-prepared-https.py "$PWD/bin/dill" "$(command -v pkl)" 2>&1 | tee "$RUNNER_TEMP/dill-prepared-https.log"
       - name: Preserve prepared HTTPS qualification log
         if: ${{ always() }}
         uses: actions/upload-artifact@v4
@@ -172,11 +160,11 @@ jobs:
       - name: Qualify image lock across tag movement on a disposable engine
         env:
           IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER: "yes"
-        run: make build && bash scripts/image-lock-pilot.sh
+        run: make dill && bash dill/scripts/image-lock-pilot.sh
       - name: Verify explicit private digest preparation
         env:
           DILL_TEST_PRIVATE_PULL: "yes"
-        run: make build && bash scripts/qualify-private-pull.sh docker
+        run: make dill && bash dill/scripts/qualify-private-pull.sh docker
       - name: Run integration tests
         env:
           DILL_TEST_ENGINE: docker
@@ -196,7 +184,7 @@ jobs:
           DILL_TEST_ALPHA_STATE_ROOT: ${{ env.DILL_ALPHA_STATE_ROOT }}
           DILL_PKL_PATH: ${{ runner.temp }}/pkl
         run: |
-          go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs,integration ./test/integration -count=1 -v -timeout 30m -run '^TestAlpha(Qualified(StandalonePreflight|ForeignOwnership|OrphanRejection|PodmanRejected|Handlers|DockerProfile|ActualLivePreflight|SameStackConcurrency|AliasConcurrency|DifferentStackConcurrency|CrashUnknownRecovery|CorruptJournal|NamedPreflight(FiveRoutes|MismatchBeforeEnsure|StoreSelectorBinding|LockCancellation|EmptyAndOrphans|MetadataRefusal))|NoPruneBothEngines|OperationEnvelopeConformance)$'
+          go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs,integration ./dill/test/integration -count=1 -v -timeout 30m -run '^TestAlpha(Qualified(StandalonePreflight|ForeignOwnership|OrphanRejection|PodmanRejected|Handlers|DockerProfile|ActualLivePreflight|SameStackConcurrency|AliasConcurrency|DifferentStackConcurrency|CrashUnknownRecovery|CorruptJournal|NamedPreflight(FiveRoutes|MismatchBeforeEnsure|StoreSelectorBinding|LockCancellation|EmptyAndOrphans|MetadataRefusal))|NoPruneBothEngines|OperationEnvelopeConformance)$'
       - name: Dump Docker state on failure
         if: failure()
         run: |
@@ -208,7 +196,9 @@ jobs:
           docker network ls || true
 
   integration-podman:
-    name: Integration / Podman
+    name: Dill integration / Podman
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     # Keep the verified rootless baseline explicit. Ubuntu 26.04 / Podman 5.7
     # currently fails network-process cleanup with permission denied, including
     # direct podman rm. Do not suppress lifecycle errors to accommodate it.
@@ -220,14 +210,14 @@ jobs:
           go-version-file: go.mod
       - name: Install Pkl and Podman
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
           sudo apt-get update
           sudo apt-get install -y podman
           podman version
       - name: Qualify local privileged approval on rootful Podman
-        run: make build && bash scripts/qualify-privileged.sh podman
+        run: make dill && bash dill/scripts/qualify-privileged.sh podman
       - name: Start Podman API socket
         run: |
           rm -f /tmp/dill-podman.sock
@@ -241,7 +231,7 @@ jobs:
       - name: Verify explicit private digest preparation
         env:
           DILL_TEST_PRIVATE_PULL: "yes"
-        run: make build && bash scripts/qualify-private-pull.sh podman
+        run: make dill && bash dill/scripts/qualify-private-pull.sh podman
       - name: Run integration tests
         env:
           DILL_TEST_ENGINE: podman
@@ -255,7 +245,7 @@ jobs:
           DILL_TEST_ALPHA_OPERATIONS: "1"
           DILL_TEST_ALPHA_GUARDRAILS: "1"
           DILL_PKL_PATH: ${{ runner.temp }}/pkl
-        run: go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs,integration ./test/integration -count=1 -v -run '^TestAlpha(NoPruneBothEngines|OperationEnvelopeConformance)$'
+        run: go test -tags containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs,integration ./dill/test/integration -count=1 -v -run '^TestAlpha(NoPruneBothEngines|OperationEnvelopeConformance)$'
       - name: Dump Podman state on failure
         if: failure()
         run: |
@@ -267,7 +257,9 @@ jobs:
           podman network ls || true
 
   realstack-docker:
-    name: Real stacks / Docker
+    name: Dill real stacks / Docker
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -277,7 +269,7 @@ jobs:
           go-version-file: go.mod
       - name: Install Pkl
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
       - name: Run real stacks
@@ -288,7 +280,9 @@ jobs:
         run: make realstack-test
 
   realstack-podman:
-    name: Real stacks / Podman
+    name: Dill real stacks / Podman
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     # The same rootless baseline as the Podman integration job.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -299,7 +293,7 @@ jobs:
           go-version-file: go.mod
       - name: Install Pkl and Podman
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
           sudo apt-get update
@@ -322,32 +316,74 @@ jobs:
         run: make realstack-test
 
   schema:
-    name: Validate Schema
+    name: Dill schema
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Install Pkl
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
-      - name: Package
+      - name: Check the format of Pkl files
+        run: |
+          find dill -name '*.pkl' -exec pkl format -w {} +
+          git diff --exit-code
+      - name: Validate and package the schema and examples
         run: make validate
 
-  examples:
-    name: Validate Examples
-    runs-on: ubuntu-latest
+  broker-state:
+    name: Dill rootful broker state
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - name: Install Pkl
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Exercise private generation evidence as root
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/pkl" --version
-      - name: Eval examples
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/brokersecret.test" ./dill/internal/brokersecret
+          sudo "$RUNNER_TEMP/brokersecret.test" -test.v -test.timeout 120s
+
+  systemd-agent:
+    name: Dill systemd agent packaging
+    needs: changes
+    if: needs.changes.outputs.dill == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Build the matching combined Linux CLI
+        run: make dill
+      - name: Verify the unit and env example without starting the agent
+        run: python3 -B dill/scripts/check_systemd_agent.py bin/dill
+
+  # The one check to require. It fails unless every job above passed, or was
+  # skipped because nothing it covers changed.
+  dill:
+    name: Dill
+    if: always()
+    needs: [changes, macos-offline, test, integration-docker, integration-podman, realstack-docker, realstack-podman, schema, broker-state, systemd-agent]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
         run: |
-          for f in examples/**/compose.pkl; do
-            [ -f "$f" ] || continue
-            echo "eval $f"
-            pkl eval "$f" > /dev/null
-          done
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e '
+            {"true": "success", "false": "skipped"}[.changes.outputs.dill // ""] as $want
+            | .changes.result == "success" and $want != null
+              and all(del(.changes)[]; .result == $want)' <<< "$NEEDS"

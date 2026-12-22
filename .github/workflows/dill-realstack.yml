@@ -1,4 +1,4 @@
-name: Real stacks (full set)
+name: Dill real stacks (full set)
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ jobs:
           go-version-file: go.mod
       - name: Install Pkl
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Run real stacks
         env:
@@ -37,7 +37,7 @@ jobs:
           go-version-file: go.mod
       - name: Install Pkl and Podman
         run: |
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           sudo apt-get update
           sudo apt-get install -y podman

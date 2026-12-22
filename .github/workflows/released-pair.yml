@@ -1,4 +1,4 @@
-name: Released Dill pair
+name: Brine's agent on real Docker
 
 on:
   pull_request:
@@ -7,13 +7,13 @@ on:
 permissions:
   contents: read
 
-# Dill's host package links the engine libraries, which need these build tags
-# on Linux, as Dill builds with them.
+# Dill links the engine libraries, which need these build tags on Linux.
 env:
   GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 
 jobs:
   released-pair:
+    # Brine and Dill are one commit now; the name stays because main requires it.
     name: Released Dill pair on real Docker
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -34,55 +34,23 @@ jobs:
           echo "::add-mask::$id"
       - uses: actions/checkout@v4
         with:
-          path: brine
-          persist-credentials: false
-      - name: Checkout Dill v0.30.0 toolchain definition (not a binary build)
-        uses: actions/checkout@v4
-        with:
-          repository: umayr/dill
-          ref: 127dc485ca7c736e6c5b9ed27afa48a2bbee8caa
-          path: dill
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
-          go-version-file: brine/go.mod
-          cache-dependency-path: |
-            brine/go.sum
-            dill/go.sum
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
-          cache-dependency-path: brine/package-lock.json
-      - name: Install pinned Pkl and check the released Dill schema
-        working-directory: dill
+      - name: Install pinned Pkl
         run: |
-          grep -qx 'ARG DILL_VERSION=0.30.0' ../brine/Dockerfile
-          python3 scripts/install-pkl.py "$RUNNER_TEMP/pkl"
-          mkdir -p "$RUNNER_TEMP/bin"
-          ln -s "$RUNNER_TEMP/pkl" "$RUNNER_TEMP/bin/pkl"
+          python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/bin/pkl"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
-          curl -fsSL --retry 3 'https://github.com/umayr/dill/releases/download/v0.30.0/dill%400.30.0.zip' -o schema.zip
-          echo '3a60a29621389d10d474723bc9b3e6816bbc38fcc1e88f496d4840d679a1adaf  schema.zip' | sha256sum -c
-          test "$(unzip -Z1 schema.zip)" = dill.pkl
-          unzip -p schema.zip dill.pkl > released-dill.pkl
-          cmp dill.pkl released-dill.pkl
-      - name: Brine links the released Dill
-        working-directory: brine
-        run: |
-          pinned=$(sed -n 's/^ARG DILL_VERSION=//p' Dockerfile)
-          [[ $pinned =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          test "$(go list -m -f '{{.Version}}' github.com/umayr/dill)" = "v$pinned"
-          dir=$(go mod download -json github.com/umayr/dill | jq -r .Dir)
-          test -n "$dir" && test "$dir" != null
-          cmp "$dir/dill.pkl" "$GITHUB_WORKSPACE/dill/released-dill.pkl"
       - name: Build web assets
-        working-directory: brine
         run: |
           npm ci
           npm run build:web
       - name: Brine's own agent plans, deploys and removes on the native Docker engine
-        working-directory: brine
         run: |
           test "${RUNNER_ENVIRONMENT:-}" = github-hosted
           test "$(uname -s)" = Linux
@@ -93,6 +61,6 @@ jobs:
           set -o pipefail
           BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
             go test ./cmd/brine -run '^TestBrinesOwnAgent' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/agent.log"
-          # A skipped test proves nothing about the pair.
+          # A skipped test proves nothing.
           ! grep -q -- '--- SKIP' "$RUNNER_TEMP/agent.log"
           grep -c -- '--- PASS: TestBrinesOwnAgent' "$RUNNER_TEMP/agent.log"
