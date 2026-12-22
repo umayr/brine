@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"context"
 	"flag"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +11,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/umayr/brine/internal/secretbindings"
 )
 
 // A second Brine on the same data folder refuses at once and names the first,
@@ -158,30 +155,6 @@ func TestOfflineCommandsRefuseADataFolderInUse(t *testing.T) {
 		defer f.Close()
 		if err := resetOwnerPassword(fs, dir, "", f); err == nil || err.Error() != want {
 			t.Fatalf("reset: %v", err)
-		}
-	})
-
-	t.Run("process quarantine recover", func(t *testing.T) {
-		q, err := secretbindings.NewQuarantine(dir)
-		if err != nil {
-			t.Fatal(err)
-		}
-		id := secretbindings.DeploymentID("synthetic")
-		token, err := q.Begin(id)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fs := flag.NewFlagSet("brine", flag.ContinueOnError)
-		root := dir
-		act := registerQuarantineFlags(fs, &root, io.Discard, func(d string) (io.Closer, error) { return lockInstance(d, false) })
-		if err := fs.Parse([]string{"--process-quarantine=recover", "--quarantine-stack=synthetic", "--quarantine-token=" + token, "--quarantine-inspected", "--quarantine-same-host"}); err != nil {
-			t.Fatal(err)
-		}
-		if handled, err := act(); !handled || err == nil || err.Error() != want {
-			t.Fatalf("recover: %v %v", handled, err)
-		}
-		if q.Check(id) == nil {
-			t.Fatal("the intent was cleared")
 		}
 	})
 }

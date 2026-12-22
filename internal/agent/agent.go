@@ -48,12 +48,6 @@ func NewLocalAgent(eng engine.Engine, runner *dill.Runner) *LocalAgent {
 	}
 }
 
-// SetSecretRecordLookup configures trusted persisted classification at startup.
-func (a *LocalAgent) SetSecretRecordLookup(lookup func(string) (bool, error)) {
-	if guard, ok := a.eng.(*engine.LifecycleGuard); ok {
-		guard.SecretEnabled = lookup
-	}
-}
 func (a *LocalAgent) ID() string            { return a.id }
 func (a *LocalAgent) Name() string          { return a.name }
 func (a *LocalAgent) Engine() engine.Engine { return a.eng }

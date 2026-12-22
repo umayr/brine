@@ -12,7 +12,6 @@ import (
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -111,11 +110,6 @@ func loadData(inventory Inventory, data string) error {
 		return err
 	}
 	inventory["accounts"] = members
-	if exists(filepath.Join(data, "quarantine.json")) {
-		if _, err := secretbindings.OpenQuarantine(data); err != nil {
-			return err
-		}
-	}
 	if exists(filepath.Join(data, "host-deploys")) {
 		summary, err := hostdeploy.NewStore(filepath.Join(data, "host-deploys")).Summary()
 		if err != nil {

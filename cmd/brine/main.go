@@ -4,7 +4,6 @@ import (
 	"context"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -25,7 +24,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/recoverymail"
-	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -132,7 +130,6 @@ func run() error {
 	restoreDrill := flag.String("restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
 	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
-	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout, func(dir string) (io.Closer, error) { return lockInstance(dir, false) })
 	ver := flag.Bool("version", false, "print version and exit")
 	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
@@ -209,10 +206,6 @@ func run() error {
 		defer instance.Close()
 		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
 	}
-	if handled, err := quarantineAction(); handled {
-		return err
-	}
-
 	var emptyOption bool
 	flag.Visit(func(f *flag.Flag) {
 		if (strings.HasPrefix(f.Name, "staging-")) && f.Value.String() == "" {
@@ -275,42 +268,14 @@ func run() error {
 	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
 	runner.ResolveStack = stackPathResolver(st)
 	runner.CheckSource = stackSourceCheck(st)
-	quarantine, err := secretbindings.NewQuarantine(cfg.DataDir)
-	if err != nil {
-		return fmt.Errorf("local process quarantine unavailable: %w", err)
-	}
-	runner.ConfigureQuarantine(quarantine)
 	variableStore, err := configvars.New(cfg.DataDir, st)
 	if err != nil {
 		return fmt.Errorf("init configuration variables: %w", err)
 	}
 	runner.Variables = variableStore
 
-	// Wire up local agent. Persisted restrictions continue to apply even when
-	// secret support is not configured for new operations.
+	// Wire up local agent.
 	ag := agent.NewLocalAgent(eng, runner)
-	secretState, err := openSecretState(cfg.DataDir, false)
-	if err != nil {
-		return fmt.Errorf("secret state unavailable")
-	}
-	if cfg.SourceHistoryDir != "" {
-		if secretState == nil {
-			return fmt.Errorf("source history requires the existing private protection-state directory; verify it offline")
-		}
-		runner.CheckSourceProtection = func(name string) error {
-			return secretState.RequireNoSourceProtection(secretbindings.DeploymentID(name), filepath.Join(cfg.DataDir, "stacks"))
-		}
-	}
-	if secretState != nil {
-		defer secretState.Close()
-		ag.SetSecretRecordLookup(func(stack string) (bool, error) {
-			return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
-		})
-	}
-	runner.BeforeLegacyAction = legacySecretGate(st, eng, secretState)
-	if secretState != nil {
-		runner.BeforeLegacyValidate = legacySecretRecordGate(st, secretState)
-	}
 	if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
 		log.Printf("the editor cannot validate or format stacks on this machine: %v", err)
 	}
@@ -384,30 +349,6 @@ func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 	}
 	paired.SetBrineVersion(version)
 	return paired, nil
-}
-
-// openSecretState keeps known-secret restrictions even if strict mode is later
-// disabled. Existing unsafe state is never silently ignored.
-func openSecretState(dataDir string, create bool) (*secretbindings.Store, error) {
-	data, err := filepath.Abs(dataDir)
-	if err != nil {
-		return nil, err
-	}
-	root := filepath.Join(data, "secret-state")
-	_, err = os.Lstat(root)
-	if os.IsNotExist(err) {
-		if !create {
-			return nil, nil
-		}
-		if err := os.Mkdir(root, 0700); err != nil {
-			return nil, err
-		}
-		err = nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return secretbindings.Open(root, filepath.Join(data, "stacks"))
 }
 
 // buildAuth resolves credentials and constructs the authenticator. Explicit

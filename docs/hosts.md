@@ -287,11 +287,8 @@ ignored and will be removed. A local stack's containers are Brine's own whoever
 started them: they need no take-over review, and the API's up
 and down keep working without one. Only existing volumes of the stack's name, or
 named under it, are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's
-secret-broker or secret-enabled labels is still refused. So, before a deploy,
-start, restart or teardown, is one with a retired strict-secret record or
-containers whose secret history is unknown, as the retired `dill` gate
-refused it; stop and down are not. Then the agent opens
-Dill's `host` package:
+secret-broker or secret-enabled labels is still refused. The agent opens Dill's
+`host` package:
 
 - Dill's state, Pkl's cache and the uploaded projects are kept in
   `local-agent` inside `--data-dir`, which Brine's

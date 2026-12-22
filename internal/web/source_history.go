@@ -42,7 +42,7 @@ func (h *Handler) EnableSourceHistory(archive *snapshothistory.SourceArchive) er
 		return store.ErrSourceUnavailable
 	}
 	run := h.agent.Dill()
-	if !filepath.IsAbs(run.Socket) || filepath.Clean(run.Socket) != run.Socket || run.BeforeLegacyAction == nil || run.CheckSourceProtection == nil || run.Coordinator.CheckAdmission == nil {
+	if !filepath.IsAbs(run.Socket) || filepath.Clean(run.Socket) != run.Socket {
 		return store.ErrSourceUnavailable
 	}
 	access := &sourceHistoryAccess{vault: archive, workspace: ws}
@@ -110,11 +110,7 @@ type historyPage struct {
 }
 
 func (h *Handler) sourceEligible(r *http.Request, st *store.Stack) bool {
-	if h.sourceHistory == nil || st == nil || st.Git != nil || h.stagingStore != nil || h.variableModeDisabled() {
-		return false
-	}
-	run := h.agent.Dill()
-	return run.CheckSourceProtection != nil && run.CheckSourceProtection(st.Name) == nil && run.BeforeLegacyAction != nil && run.Coordinator.CheckAdmission != nil && run.BeforeLegacyAction(r.Context(), st.PklPath) == nil
+	return h.sourceHistory != nil && st != nil && st.Git == nil && h.stagingStore == nil && !h.variableModeDisabled()
 }
 func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
@@ -494,9 +490,6 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 	}
 	actor := auth.Identity(r)
 	err = s.workspace.CommitSource(r.Context(), name, v.Baseline, func(current store.SourceView) (store.SourceUpdate, error) {
-		if err := h.agent.Dill().CheckSourceProtection(name); err != nil {
-			return store.SourceUpdate{}, store.ErrSourceUnavailable
-		}
 		return s.createUpdate(r.Context(), current, actor, id)
 	})
 	if err != nil {

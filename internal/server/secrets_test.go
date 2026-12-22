@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -309,22 +308,6 @@ func TestStartupRewriteWritesFilesOnly(t *testing.T) {
 	if !strings.Contains(logs.String(), "rewrote managed files for 1 stacks; 0 failed") || strings.Contains(logs.String(), "db-password") || strings.Contains(logs.String(), sentinel) {
 		t.Fatalf("log: %s", logs)
 	}
-}
-
-func TestStartupRewriteSkipsProtectedStacks(t *testing.T) {
-	f := secretsServer(t)
-	captureLog(t)
-	f.bind(t)
-	f.webhook(t, "deploy", "req_written")
-	f.log(t)
-
-	gate := f.runner.BeforeLegacyAction
-	f.runner.BeforeLegacyAction = func(context.Context, string) error { return errors.New("protected deployment") }
-	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); strings.Contains(calls, "secrets write") {
-		t.Fatalf("protected stack written:\n%s", calls)
-	}
-	f.runner.BeforeLegacyAction = gate
 }
 
 func secretsLogin(t *testing.T, s *Server) (cookie, csrf string) {

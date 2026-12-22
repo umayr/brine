@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"slices"
 	"sort"
@@ -203,20 +202,6 @@ type Service struct {
 	// BrineVersion is this Brine's release, to say when an agent is older.
 	// Set at startup.
 	BrineVersion string
-	// LocalGate, when set, admits an action that uses the project (deploy,
-	// start, restart, teardown) on a stack of Brine's own host. It is the gate
-	// the dill program had: a stack with a retired strict-secret record, a
-	// container with Dill's secret-enabled label, or containers whose secret
-	// history is unknown is not deployed. Stop and down are not gated, as
-	// there.
-	// Set at startup.
-	LocalGate func(ctx context.Context, stack string) error
-	// Quarantine refuses every action on a stack of Brine's own host while a
-	// process quarantine record that the dill program left before the upgrade
-	// names it. An error reading the records refuses too: it is never taken for
-	// no record. Set at startup; while it is nil, every local action is refused
-	// with ErrNoQuarantine.
-	Quarantine func(stack string) error
 	// Known, when set, answers when the stack Brine has now was made, and errors
 	// for one it no longer has. Plan and Apply ask it under the stack's lock, so a
 	// delete that holds the lock (Hold) cannot be followed by a request for the
@@ -589,12 +574,6 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 			in.Services = slices.Clone(in.AcceptData)
 		}
 	}
-	_, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (struct{}, error) {
-		return struct{}{}, s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor)
-	})
-	if err != nil {
-		return nil, err
-	}
 	type described struct {
 		client agentapi.HostServiceClient
 		desc   *agentapi.DescribeResponse
@@ -884,88 +863,6 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 		return nil, &Refused{Refusal: ref}
 	}
 	return answer.GetPlan(), nil
-}
-
-// ErrLegacySecret is LocalGate's refusal, in the pages' words.
-var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
-
-// ErrNoQuarantine refuses a local action when the process quarantine was never
-// wired: a missing check must not admit one.
-var ErrNoQuarantine = errors.New("Brine's process quarantine is not configured, so Brine does not plan or run anything on this machine")
-
-// ErrQuarantined is the process quarantine's refusal, in the pages' words.
-var ErrQuarantined = errors.New("a process quarantine record that the dill program left before the upgrade names this stack, so Brine does not plan or run anything on it until the record is recovered offline (see docs/process-quarantine.md)")
-
-// admitLocal applies, on Brine's own host, the process quarantine to every
-// action and LocalGate to an action that uses the project, or is a recover. The page gets the
-// refusal's sentence only; the cause, which can name a path in the data
-// directory, goes to the log.
-func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string) error {
-	return s.admitLocalLogged(ctx, stack, host, action, actor, log.Printf)
-}
-
-// admitLocalLogged is admitLocal with where its refusals are logged: a drift
-// check, asked every 30 seconds while a page is open, logs none.
-func (s *Service) admitLocalLogged(ctx context.Context, stack, host, action, actor string, logf func(string, ...any)) error {
-	if host != LocalHost {
-		return nil
-	}
-	if s.Quarantine == nil {
-		logf("stack %s: %s for %s refused: the process quarantine is not configured", stack, cmp.Or(action, ActionUp), actorSource(actor))
-		return ErrNoQuarantine
-	}
-	if err := s.Quarantine(stack); err != nil {
-		logf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
-		if errors.Is(err, ErrNoQuarantine) {
-			return ErrNoQuarantine
-		}
-		return ErrQuarantined
-	}
-	// A recover takes no project, but can start the containers it puts back.
-	if s.LocalGate == nil || (!NeedsProject(action) && action != ActionRecover) {
-		return nil
-	}
-	if err := s.LocalGate(ctx, stack); err != nil {
-		if action == "" {
-			action = ActionUp
-		}
-		logf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
-		var c interface{ LegacyCause() string }
-		if errors.As(err, &c) {
-			return &LegacySecretError{Cause: c.LegacyCause()}
-		}
-		return &LegacySecretError{}
-	}
-	return nil
-}
-
-// LegacySecretError is LocalGate's refusal, with the cause that applies when
-// the gate gave one in its fixed words. It is ErrLegacySecret to errors.Is.
-type LegacySecretError struct{ Cause string }
-
-func (e *LegacySecretError) Error() string {
-	if e.Cause == "" {
-		return ErrLegacySecret.Error()
-	}
-	return "Brine does not deploy, start, restart or tear down this stack: " + e.Cause
-}
-
-func (e *LegacySecretError) Is(target error) bool { return target == ErrLegacySecret }
-
-// actorSource names where a request came from, for the log, by its actor:
-// a webhook, Git auto-deploy, or a person on the pages or the API.
-func actorSource(actor string) string {
-	switch {
-	case strings.HasPrefix(actor, "webhook: "):
-		return actor
-	case strings.HasPrefix(actor, "git: "):
-		return "Git auto-deploy"
-	case strings.HasPrefix(actor, "brine: "):
-		return strings.TrimPrefix(actor, "brine: ")
-	case actor == "":
-		return "an unnamed request"
-	}
-	return "a person (" + actor + ") on the pages or the API"
 }
 
 // MaxJobName bounds a job name a request can carry.
@@ -1468,11 +1365,6 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if !slices.Contains(in.RestoreUnrecorded, u.ID) {
 			return nil, ErrUnrecordedSnapshot
 		}
-	}
-	// Checked again: the record or the containers may have changed since the
-	// review.
-	if err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor)); err != nil {
-		return nil, err
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {

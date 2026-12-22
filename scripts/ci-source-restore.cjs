@@ -17,7 +17,7 @@ async function main(){
  process.umask(0o077);
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'brine-restore-ci-'));
  const local=n=>path.join(root,n);
- for(const dir of ['data','data/secret-state','archive','keys','engine']) fs.mkdirSync(local(dir),{mode:0o700});
+ for(const dir of ['data','archive','keys','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  fs.writeFileSync(local('keys/source'),randomBytes(32),{mode:0o600,flag:'wx'});
  let reads=0,writes=0,markers=0,refuseReads=false,cid,browser;
  const engine=http.createServer((req,res)=>{
@@ -79,9 +79,6 @@ async function main(){
   const second=await page.locator('form[action$="/history/confirm"]').evaluate(f=>Object.fromEntries(new FormData(f)));
   assert.equal((await confirm(second)).status(),409);assert.equal(fs.readFileSync(slot,'utf8'),edited);
   refuseReads=false;
-  fs.renameSync(local('data/secret-state'),local('data/held-secret-state'));
-  assert.equal((await confirm(second)).status(),409);
-  fs.renameSync(local('data/held-secret-state'),local('data/secret-state'));
   await btn('Restore as new revision').click();
   await expect(page.getByText('r3 ← r1',{exact:true})).toBeVisible();
   assert.equal(fs.readFileSync(slot,'utf8'),original);

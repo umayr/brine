@@ -188,9 +188,6 @@ func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, setOverri
 		commit = s.workspace.CommitAutomaticCheckpoint
 	}
 	return commit(r.Context(), st.Name, v.Baseline, func(current store.SourceView) (store.SourceUpdate, error) {
-		if err := h.agent.Dill().CheckSourceProtection(st.Name); err != nil {
-			return store.SourceUpdate{}, store.ErrSourceUnavailable
-		}
 		update := store.SourceUpdate{SetAutoCheckpoint: setOverride, AutoCheckpoint: override}
 		if !records {
 			return update, nil

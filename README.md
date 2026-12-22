@@ -1,7 +1,5 @@
 # Brine
 
-> Brine rejects retired local Alpha and strict-secret workflows. Never delete protected state or bypass downgrade checks to force a legacy deployment.
-
 See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
 See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
 Dill contracts, and phases. Planned capabilities are explicitly separate from the
@@ -250,8 +248,8 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Run only one Brine process per data directory. Brine holds `brine.lock` in it
   for as long as it runs, and a second Brine started on the same directory
   refuses with "the data folder is in use by another Brine (pid …)". So do
-  the offline commands: `--reset-owner-password`, `--process-quarantine
-  recover`, `--init-webhooks` and `--init-source-history`. Brine v0.15.0 and
+  the offline commands: `--reset-owner-password`, `--init-webhooks` and
+  `--init-source-history`. Brine v0.15.0 and
   older take no lock and cannot be detected: stop them before starting this
   release. If you edit or replace the
   credentials file outside Brine, restart Brine with the verified file before

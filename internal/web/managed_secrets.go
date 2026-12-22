@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"log"
 	"net/http"
 	"slices"
 	"strconv"
@@ -129,12 +128,7 @@ const hostSecretStatusTimeout = 5 * time.Second
 func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
 	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		// The coordinator's only other refusal is the process quarantine.
-		log.Printf("secrets: %s: refused by the process quarantine: %v", name, err)
-		return hostdeploy.ErrQuarantined
+		return err
 	}
 	defer unlock()
 	stack, err := h.store.Get(name)
@@ -160,11 +154,6 @@ func (h *Handler) RewriteSecrets(ctx context.Context, name string) error {
 // machine, which secret files the current source needs. A status is reported
 // only when Dill reports one there; otherwise it stays empty (unknown).
 func (h *Handler) declaredSecrets(ctx context.Context, stack *store.Stack) ([]secretfiles.Status, error) {
-	if run := h.agent.Dill(); run != nil && run.BeforeLegacyValidate != nil {
-		if err := run.BeforeLegacyValidate(ctx, stack.PklPath); err != nil {
-			return nil, err
-		}
-	}
 	host, deploys := h.deployHost(stack)
 	if !deploys {
 		return nil, secretfiles.ErrUnavailable

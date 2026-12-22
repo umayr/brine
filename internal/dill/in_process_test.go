@@ -332,9 +332,8 @@ func TestInProcessValidationKeepsTheChecks(t *testing.T) {
 	}
 	refused := errors.New("refused")
 	for name, configure := range map[string]func(*Runner){
-		"source":        func(r *Runner) { r.CheckSource = func(string) error { return refused } },
-		"secret record": func(r *Runner) { r.BeforeLegacyValidate = func(context.Context, string) error { return refused } },
-		"stack":         func(r *Runner) { r.ResolveStack = nil },
+		"source": func(r *Runner) { r.CheckSource = func(string) error { return refused } },
+		"stack":  func(r *Runner) { r.ResolveStack = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := inProcessRunner(t, pkl)

@@ -167,12 +167,6 @@ func main() {
 		}
 	}
 	runner.Variables = variables
-	if *syntheticDeployed {
-		// Admit source-history reads; nothing here can write.
-		runner.CheckSourceProtection = func(string) error { return nil }
-		runner.BeforeLegacyAction = func(context.Context, string) error { return nil }
-		runner.Coordinator.CheckAdmission = func(string) error { return nil }
-	}
 	if *syntheticStaging || *syntheticWebhooks || *syntheticBackup != "" {
 		*withAuth = true
 	}

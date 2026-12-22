@@ -60,8 +60,8 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 	return nil, webhooks.ErrUnsupported
 }
 
-// Validate grants no browser identity. Source, quarantine, protected-state and
-// engine checks remain the runner's real gates, never a duplicate Dill planner.
+// Validate grants no browser identity. Source and engine checks remain the
+// runner's real gates, never a duplicate Dill planner.
 // HostStackAutomationReason is why a trigger does not act on a stack whose
 // target is no longer the trigger's. A trigger for this machine never deploys,
 // starts, stops or restarts a stack that deploys to a host (it may still sync the
@@ -92,7 +92,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 		return webhooks.ErrUnsupported
 	}
 	runner := d.s.agent.Dill()
-	if runner.CheckSource == nil || runner.BeforeLegacyAction == nil || runner.ResolveStack == nil {
+	if runner.CheckSource == nil || runner.ResolveStack == nil {
 		return webhooks.ErrUnsupported
 	}
 	st, e := d.findStack(ctx, t.StackID)
@@ -107,13 +107,6 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if e != nil || name != st.Name || runner.CheckSource(st.PklPath) != nil {
 		return webhooks.ErrUnsupported
 	}
-	if runner.CheckSourceProtection != nil {
-		if runner.CheckSourceProtection(st.Name) != nil {
-			return webhooks.ErrUnsupported
-		}
-	} else if st.SourceHistory != nil {
-		return webhooks.ErrUnsupported
-	}
 	content, e := d.s.store.ReadPkl(st.Name)
 	if e != nil {
 		return webhooks.ErrUnsupported
@@ -122,21 +115,13 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if declared != "" && declared != runner.Engine {
 		return webhooks.ErrUnsupported
 	}
-	if runner.BeforeLegacyAction(ctx, st.PklPath) != nil {
-		return webhooks.ErrUnsupported
-	}
 	if t.Action == "git-sync" && (st.Git == nil || d.s.git == nil) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
 }
 
-// webhookDiscoveryKey marks a context in which triggers are only being
-// offered, not requested: a stack the gates refuse is left out, not logged.
-type webhookDiscoveryKey struct{}
-
 func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOption, error) {
-	ctx = context.WithValue(ctx, webhookDiscoveryKey{}, true)
 	out := []web.WebhookOption{}
 	if opt, ok := d.procedureOption(); ok {
 		out = append(out, opt)

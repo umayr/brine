@@ -43,11 +43,6 @@ execution have been removed, along with their startup options. Passing one of
 those options stops startup with an unknown-flag error. The retired
 secret-binding API still answers with a denial and changes nothing.
 
-Existing protection state is still opened and validated. Removing the retired
-paths does not remove protected-state classification, unknown-history
-checks or downgrade denials. Never delete or recreate protected state to enable
-ordinary deployment. Missing/unreadable required state remains a denial.
-
 ## Unfinished infrastructure is not a supported feature
 
 Metrics history (`--metrics-history-enabled`, see the README) records host

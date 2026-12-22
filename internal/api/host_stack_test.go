@@ -321,7 +321,7 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		t.Errorf("unknown: %s", w.Body.String())
 	}
 	// A refusal sends nothing and says why, with a status for each kind.
-	for reason, status := range map[string]int{"stack_busy": 409, "unresolved_request": 409, "engine_mismatch": 409, "host_unavailable": 503, "admission_denied": 404, "secret_history": 409} {
+	for reason, status := range map[string]int{"stack_busy": 409, "unresolved_request": 409, "engine_mismatch": 409, "host_unavailable": 503, "admission_denied": 404} {
 		fake.run = HostRun{Refused: reason}
 		if w := do("stop", nil); w.Code != status || !strings.Contains(w.Body.String(), reason) || !strings.Contains(w.Body.String(), "No operation was started") {
 			t.Errorf("%s: %d %s", reason, w.Code, w.Body.String())

@@ -93,36 +93,16 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 		return err
 	}
 	if d.localAgentTrigger(t) {
-		return d.localAdmits(ctx, st, t.Action)
+		return d.localAdmits(st, t.Action)
 	}
 	return nil
 }
 
-// localAdmits applies to a trigger for a stack on this machine the gates the
-// dill program applied: the retired strict-secret record and unknown or
-// secret-enabled container history, and the record's source protection. A stop
-// uses no project, so neither applies to it, as on the stack page.
-func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, action string) error {
-	if action == "stop" {
-		return nil
-	}
-	// The engine check of a run, so a trigger it refuses is not saved.
-	if d.s.web.HostEngineBlocked(st) {
-		return webhooks.ErrUnsupported
-	}
-	if err := d.s.localGate(ctx, st.Name); err != nil {
-		// Offering the choices of the trigger form is not a request.
-		if ctx.Value(webhookDiscoveryKey{}) == nil {
-			log.Printf("webhooks: %s on stack %q refused by the legacy secret gate: %v", action, st.Name, err)
-		}
-		return webhooks.ErrUnsupported
-	}
-	runner := d.s.agent.Dill()
-	if runner.CheckSourceProtection != nil {
-		if runner.CheckSourceProtection(st.Name) != nil {
-			return webhooks.ErrUnsupported
-		}
-	} else if st.SourceHistory != nil {
+// localAdmits applies the engine check of a run to a trigger for a stack on this
+// machine, so a trigger it refuses is not saved. A stop uses no project, so it
+// does not apply to it, as on the stack page.
+func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
+	if action != "stop" && d.s.web.HostEngineBlocked(st) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -404,9 +384,6 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "take_over_needs_review"
 	case errors.Is(err, hostdeploy.ErrTakeOverLabel):
 		return "broker_stack"
-	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
-		// The dill program's gate and its quarantine refused these as admission.
-		return "admission_denied"
 	case errors.Is(err, hostdeploy.ErrRollbackRefused):
 		return "rollback_unsupported"
 	case errors.As(err, &refused):
@@ -493,5 +470,5 @@ func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.T
 	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
-	return d.localAdmits(ctx, st, t.Action)
+	return d.localAdmits(st, t.Action)
 }

@@ -1,15 +1,12 @@
 package server
 
 import (
-	"context"
-	"errors"
 	"path/filepath"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
-	"github.com/umayr/brine/internal/secretbindings"
 )
 
 // EnableHosts turns on the Hosts pages over the paired hosts, and ?host=<id> on
@@ -59,8 +56,6 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 	if s.deploys == nil {
 		s.deploys = hostdeploy.New(s.deployDirectory(), hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
 		s.deploys.BrineVersion = s.Version
-		s.deploys.LocalGate = s.localGate
-		s.deploys.Quarantine = s.quarantined
 		s.deploys.Known = func(stack string) (time.Time, error) {
 			st, err := s.store.Get(stack)
 			if err != nil {
@@ -71,35 +66,6 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 		s.deploys.Journal = webhookDeployJournal{s}
 	}
 	return s.deploys
-}
-
-// quarantined is the process quarantine the runner's coordinator checks: a
-// record the dill program left before the upgrade refuses the stack on every
-// path through Brine's own agent, as it did on the API's.
-func (s *Server) quarantined(stack string) error {
-	if s.agent == nil || s.agent.Dill() == nil || s.agent.Dill().Coordinator.CheckAdmission == nil {
-		return hostdeploy.ErrNoQuarantine
-	}
-	return s.agent.Dill().Coordinator.CheckAdmission(secretbindings.DeploymentID(stack))
-}
-
-// errNoLegacyGate refuses a local deploy when the gate was never wired: a
-// missing gate must not admit a legacy mutation.
-var errNoLegacyGate = errors.New("the legacy secret gate is not configured")
-
-// localGate is the gate the dill program applied to a stack on this machine
-// before a deploy, start, restart or teardown: the runner's legacy secret and
-// broker gate, read when it is called, since Run adds the broker's part.
-// Without it nothing is admitted.
-func (s *Server) localGate(ctx context.Context, stack string) error {
-	if s.agent == nil || s.agent.Dill() == nil || s.agent.Dill().BeforeLegacyAction == nil {
-		return errNoLegacyGate
-	}
-	st, err := s.store.Get(stack)
-	if err != nil {
-		return err
-	}
-	return s.agent.Dill().BeforeLegacyAction(ctx, st.PklPath)
 }
 
 func (s *Server) deployDirectory() *deployDirectory {

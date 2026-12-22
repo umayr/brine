@@ -104,7 +104,6 @@ func testTargetRoutes(t *testing.T, kind string) {
 		t.Fatal(err)
 	}
 	defer eng.Close()
-	runner.BeforeLegacyAction = legacySecretGate(st, eng, nil)
 	ag := agent.NewLocalAgent(eng, runner)
 	authn, err := auth.New(auth.Config{User: "admin", Password: "synthetic-target-password", APIToken: "synthetic-target-token"})
 	if err != nil {

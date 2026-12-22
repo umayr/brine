@@ -1,11 +1,8 @@
 package hostdeploy
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -100,27 +97,5 @@ func TestDriftPlanStandsAsideForADeploy(t *testing.T) {
 	}
 	if len(f.planReqs) != 0 {
 		t.Fatalf("planned %d times", len(f.planReqs))
-	}
-}
-
-// A drift check on Brine's own machine is refused by the process quarantine
-// as any request is, without a log line every time a page asks.
-func TestDriftPlanRefusalIsQuiet(t *testing.T) {
-	f := newFake()
-	s, in := setup(t, f)
-	in.Host = LocalHost
-	rec, err := s.Plan(context.Background(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	s.Quarantine = func(string) error { return errors.New("quarantined") }
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	defer log.SetOutput(os.Stderr)
-	if _, err := s.DriftPlan(context.Background(), rec, in.Variables); !errors.Is(err, ErrQuarantined) {
-		t.Fatalf("refusal: %v", err)
-	}
-	if logged.Len() != 0 {
-		t.Fatalf("logged: %s", logged.String())
 	}
 }

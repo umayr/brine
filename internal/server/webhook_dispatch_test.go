@@ -51,9 +51,6 @@ func dispatcherServerOn(t *testing.T, engine string) (*Server, *store.FSStore, *
 		return current.Name, nil
 	}
 	runner.CheckSource = func(path string) error { _, e := st.ReadFile("example", filepath.Base(path)); return e }
-	runner.BeforeLegacyAction = func(context.Context, string) error { return nil }
-	// No process quarantine record names a stack, as on most machines.
-	runner.Coordinator.CheckAdmission = func(string) error { return nil }
 	s := New(cfg, agent.NewLocalAgent(nil, runner), st, nil, git.New(), original.authn)
 	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: []byte{4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4}})
 	if e != nil {
@@ -117,24 +114,14 @@ func TestSignedRequestUsesRealAdmissionAndRunnerOnce(t *testing.T) {
 		t.Fatalf("plans %d, applies %d", logPath.plans, logPath.applies)
 	}
 }
-func TestDispatcherDeniesChangedAndProtectedBindings(t *testing.T) {
-	s, st, r, logPath := dispatcherServer(t)
+func TestDispatcherDeniesChangedBindings(t *testing.T) {
+	s, st, _, logPath := dispatcherServer(t)
 	d := s.webhookDispatcher.(*webhookDispatcher)
 	stack, _ := st.Get("example")
 	grant := webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "restart"}
 	if e := d.Validate(context.Background(), grant); e != nil {
 		t.Fatal("fixture not admitted", e)
 	}
-	r.BeforeLegacyAction = func(context.Context, string) error { return dill.ErrSecretUnavailable }
-	if d.Validate(context.Background(), grant) == nil {
-		t.Fatal("protected state bypass")
-	}
-	r.BeforeLegacyAction = func(context.Context, string) error { return nil }
-	r.CheckSourceProtection = func(string) error { return dill.ErrSecretUnavailable }
-	if d.Validate(context.Background(), grant) == nil {
-		t.Fatal("source protection bypass")
-	}
-	r.CheckSourceProtection = nil
 	bad := grant
 	bad.TargetID = "another-target"
 	if d.Validate(context.Background(), bad) == nil {

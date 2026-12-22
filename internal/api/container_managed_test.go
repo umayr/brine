@@ -58,7 +58,7 @@ func newManagedFixture(t *testing.T, run HostRun) *managedFixture {
 		if path == stack.PklPath {
 			return "demo", nil
 		}
-		return "", dill.ErrSecretUnavailable
+		return "", dill.ErrStackUnresolved
 	}
 	eng := &managedEngine{info: &engine.ContainerInfo{ID: "cid", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
 	f := &managedFixture{ag: agent.NewLocalAgent(eng, runner), eng: eng, st: st, fake: &fakeHostStacks{run: run}}

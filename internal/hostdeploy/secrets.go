@@ -1,7 +1,6 @@
 package hostdeploy
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"strconv"
@@ -125,12 +124,8 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 
 // RewriteSecrets writes the stack's managed secret files to its host again, as
 // before a deploy, and starts nothing: a reboot clears the files of stacks on
-// this machine while their containers come back. The gate of a deploy on
-// Brine's own host applies, so a stack it refuses has nothing written.
+// this machine while their containers come back.
 func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
-	if err := s.admitLocal(ctx, in.Stack, in.Host, ActionUp, cmp.Or(in.Actor, "brine: the startup secret rewrite")); err != nil {
-		return err
-	}
 	c, desc, err := s.describe(ctx, in.Host, ActionUp)
 	if err != nil {
 		return err

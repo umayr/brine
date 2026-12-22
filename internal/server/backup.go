@@ -100,7 +100,7 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 			release()
 			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")
 		}
-		// A refused admission (quarantine) means no operation can start on it.
+		// A refused admission means no operation can start on it.
 		if err == nil {
 			held = append(held, unlock)
 		}

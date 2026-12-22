@@ -166,8 +166,6 @@ func newFake() *fakeHost {
 func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 	t.Helper()
 	s := New(dir{f}, NewStore(t.TempDir()), nil)
-	// No process quarantine record names a stack, as on most machines.
-	s.Quarantine = func(string) error { return nil }
 	in := PlanInput{
 		Stack: "web", Host: "h1", Entrypoint: "compose.pkl", Actor: "owner",
 		Variables: map[string]string{"BRINE_VAR_A": "1"},
@@ -669,76 +667,6 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 	}
 	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrUnavailable) || f.written != busyRetries+1 {
 		t.Fatalf("write: %v after %d tries", err, f.written)
-	}
-}
-
-// A deploy on Brine's own host passes the dill program's legacy secret gate,
-// at the review and again at apply. Stop and down, and paired hosts, are not
-// gated.
-func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
-	f := newFake()
-	s, in := setup(t, f)
-	in.Host = LocalHost
-	refuse := true
-	s.LocalGate = func(_ context.Context, stack string) error {
-		if stack != "web" {
-			t.Fatalf("gate asked about %q", stack)
-		}
-		if refuse {
-			return errors.New("strict secret functionality is disabled")
-		}
-		return nil
-	}
-	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) || err.Error() != ErrLegacySecret.Error() {
-		// A cause without fixed words goes to the log only.
-		t.Fatalf("plan: %v", err)
-	}
-	if all, _ := s.Store.List("web"); len(all) != 0 {
-		t.Fatal("a refused plan left a record")
-	}
-	refuse = false
-	rec, err := s.Plan(context.Background(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	refuse = true
-	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrLegacySecret) || f.applies != 0 {
-		t.Fatalf("apply: %v, applies %d", err, f.applies)
-	}
-	for _, action := range []string{ActionStop, ActionDown} {
-		if err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator"); err != nil {
-			t.Fatalf("%s gated: %v", action, err)
-		}
-	}
-	if err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator"); err != nil {
-		t.Fatalf("paired host gated: %v", err)
-	}
-	// A recover can start the containers it puts back, so it is gated too.
-	if err := s.admitLocal(context.Background(), "web", LocalHost, ActionRecover, "operator"); !errors.Is(err, ErrLegacySecret) {
-		t.Fatalf("recover not gated: %v", err)
-	}
-}
-
-type causedRefusal string
-
-func (c causedRefusal) Error() string       { return "strict secret functionality is disabled: " + string(c) }
-func (c causedRefusal) LegacyCause() string { return string(c) }
-
-// The gate's cause, when it gives one in its fixed words, is the page's
-// sentence, so a retired record and a labelled container read differently.
-func TestLocalGateRefusalSaysWhichCause(t *testing.T) {
-	f := newFake()
-	s, in := setup(t, f)
-	in.Host = LocalHost
-	s.LocalGate = func(context.Context, string) error {
-		return causedRefusal("its container web-1 carries dill.secret-enabled")
-	}
-	_, err := s.Plan(context.Background(), in)
-	if !errors.Is(err, ErrLegacySecret) || err.Error() != "Brine does not deploy, start, restart or tear down this stack: its container web-1 carries dill.secret-enabled" {
-		t.Fatalf("plan: %v", err)
-	}
-	if all, _ := s.Store.List("web"); len(all) != 0 {
-		t.Fatal("a refused plan left a record")
 	}
 }
 
