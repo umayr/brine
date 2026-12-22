@@ -565,10 +565,12 @@ Named volumes are stack-scoped by default: a managed declaration `["pg-data"] {}
 creates `<stack>_pg-data`. Two stacks declaring the same logical volume get two
 independent volumes. `dill teardown` keeps them, so a stack brought up again
 finds its data. `dill teardown --delete-volumes` deletes it, which cannot be
-undone: it lists each volume by name, asks first, and removes only those Dill
-made for this stack that no container has. External volumes, bind mounts,
-unlabelled volumes and volumes that may hold stored snapshots are kept, and each
-result says why. See [lifecycle failures](docs/lifecycle-failures.md).
+undone: it lists each volume by name, asks first, and removes only those the
+recipe names, that Dill made for this stack and that no container has. External
+volumes, bind mounts, unlabelled volumes and snapshot storage are kept, as is,
+on Podman, a volume whose name begins another volume's name. A volume the
+snapshot commands share with a service is deleted, with a warning beside it.
+Each result says why. See [lifecycle failures](docs/lifecycle-failures.md).
 
 `dill volumes` lists the volumes owned by the stack. Legacy and Compose-created
 volumes are unlabelled and are left untouched by teardown. If the stack name matches

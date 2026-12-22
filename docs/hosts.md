@@ -497,17 +497,22 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   <a id="deleting-a-stacks-data"></a>**Deleting a stack's data.** The teardown
   review has **Also delete this stack's data**, off by default. Ticking it plans
   again, and the review names every volume that will be deleted and every one
-  that stays, with why. This cannot be undone. A volume is deleted only if Dill
-  made it for this stack, no container, running or stopped, uses it, and it
-  still has the labels, creation time and driver that were reviewed. External
-  volumes, bind mounts, unlabelled volumes, volumes with another driver or
-  driver options, Dill's own state, and snapshot storage are always kept, as are
-  volumes no service mounts while snapshots are on record. Snapshots stored in
-  a service's own data volume cannot be told apart and are deleted with it.
-  Nothing is forced. If a container cannot be removed, no volume is. A volume
-  that was to be deleted and was not makes the result failed or unknown, and
-  the result names each one. The audit log records the names. Triggers,
-  schedules, Git auto-deploy and the API cannot ask for it.
+  that stays, with why. This cannot be undone. A volume is deleted only if the
+  recipe names it, Dill made it for this stack, no container, running or
+  stopped, uses it, and it still has the labels, creation time and driver that
+  were reviewed. A stack that is down but shares a volume is not detected.
+  External volumes, bind mounts, unlabelled volumes, volumes with another driver
+  or driver options, Dill's own state, and snapshot storage are always kept, as
+  are volumes no service mounts while snapshots are on record. Snapshots stored
+  in a service's own data volume cannot be told apart and are deleted with it;
+  the review says so beside that volume. On Podman, which can act on a longer
+  name, a volume whose name begins another volume's name is kept. Nothing is
+  forced. If a container cannot be removed, no volume is. Only an engine's
+  refusal means that a volume was kept; after any other error the result is
+  unknown and the data may be partly gone. A volume that was to be deleted and
+  was not makes the result failed or unknown, and the result names each one. The
+  audit log records the names. Triggers, schedules, Git auto-deploy and the API
+  cannot ask for it.
 - Remove is not offered, and nothing is ever run on this machine instead.
 - **Run job** runs one of the stack's jobs, on this machine or a paired host,
   when the host lists the job action. It is planned, reviewed and applied like
