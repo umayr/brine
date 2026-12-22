@@ -28,6 +28,10 @@ var Routes = map[string]Rule{
 	"POST /api/backup":          {"backup.run", nil},
 	"POST /settings/backup/run": {"backup.run", nil},
 
+	// Metrics history: an owner clears samples older than an age.
+	"POST /api/metrics-history/clear":      {"metrics-history.clear", nil},
+	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},
+
 	// Stacks: REST API.
 	"POST /api/stacks":                                {"stack.create", nil},
 	"POST /api/stacks/git":                            {"stack.create.git", nil},
@@ -41,6 +45,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/start":                   {"stack.start", []string{"name"}},
 	"POST /api/stacks/{name}/restart":                 {"stack.restart", []string{"name"}},
 	"POST /api/stacks/{name}/teardown":                {"stack.teardown", []string{"name"}},
+	"POST /api/stacks/{name}/job":                     {"stack.job", []string{"name"}},
 	"POST /api/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{name}/git/push":                {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{name}/git":                    {"stack.git.source", []string{"name"}},

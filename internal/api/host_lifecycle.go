@@ -3,10 +3,12 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 
 	"context"
+	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -23,6 +25,9 @@ type HostStacks interface {
 	Run(r *http.Request, stack, actor, action, confirm string) HostRun
 	// RunService plans and applies start, stop or restart for one service.
 	RunService(r *http.Request, stack, actor, action, service string) HostRun
+	// RunJob plans and runs one job of the stack. retry is the caller's explicit
+	// word to start a job again whose last attempt has no known exit.
+	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun
 	// Plan asks the host what a deploy would change and saves nothing. plan is
 	// the host's answer as it sent it; refused is as for HostRun.
 	Plan(r *http.Request, stack, actor string) (plan json.RawMessage, refused string)
@@ -34,6 +39,12 @@ type HostStacks interface {
 	// applies the plan it saved. refused is as for HostRun.
 	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials) (update HostUpdate, refused string)
 	UpdateApply(r *http.Request, stack, actor, request string) HostRun
+	// Hold keeps any request for the stack from being planned or sent until the
+	// returned func is called.
+	Hold(ctx context.Context, stack string) (func(), error)
+	// Unresolved reports whether a request the stack sent to its host is still
+	// unresolved. An error means the records could not be read.
+	Unresolved(stack string) (bool, error)
 }
 
 // HostRun is the answer to one action. Refused is a fixed reason word and means
@@ -47,6 +58,8 @@ type HostRun struct {
 	// ByLabels means the stack's containers were found by their labels, because
 	// its project could not be used.
 	ByLabels bool
+	// Jobs is what Dill reported for each job of a job run, as "name: state".
+	Jobs []string
 }
 
 // SetHostStacks installs the host stacks. Without it a host stack's lifecycle
@@ -113,6 +126,38 @@ func (h *stackHandler) hostTeardown(w http.ResponseWriter, r *http.Request, stac
 	h.hostRun(w, r, stack, "teardown", confirm)
 }
 
+// job runs one job of a stack, under the same role and grant checks as a deploy.
+func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
+	privateResponse(w)
+	var in struct {
+		Job      string `json:"job"`
+		RetryJob bool   `json:"retry_job"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || in.Job == "" || len(in.Job) > hostdeploy.MaxJobName || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if h.refuseUnreachable(w, stack) {
+		return
+	}
+	h.hostAnswer(w, r, "job", func(r *http.Request) HostRun {
+		return h.hosts.RunJob(r, stack.Name, auth.Identity(r), in.Job, in.RetryJob)
+	})
+}
+
 // planTagHeader carried a displayed plan's tag to the retired local runner. A
 // request that still sends one is refused: no tag can be checked here.
 const planTagHeader = "X-Brine-Plan-Inputs"
@@ -120,13 +165,20 @@ const planTagHeader = "X-Brine-Plan-Inputs"
 // hostRun plans the action on the stack's host and applies it in one call, and
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
+	h.hostAnswer(w, r, action, func(r *http.Request) HostRun {
+		return h.hosts.Run(r, stack.Name, auth.Identity(r), action, confirm)
+	})
+}
+
+// hostAnswer makes one call that plans and applies, and writes its answer.
+func (h *stackHandler) hostAnswer(w http.ResponseWriter, r *http.Request, action string, call func(*http.Request) HostRun) {
 	if r.Header.Get(planTagHeader) != "" {
 		writeError(w, http.StatusConflict, "A plan tag cannot be checked; review a plan on the stack page instead. Nothing was sent.")
 		return
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	writeHostRun(w, action, h.hosts.Run(r.WithContext(ctx), stack.Name, auth.Identity(r), action, confirm))
+	writeHostRun(w, action, call(r.WithContext(ctx)))
 }
 
 func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
@@ -137,6 +189,9 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	fmt.Fprintf(w, "[brine] request %s\n", run.RequestID)
+	for _, job := range run.Jobs {
+		fmt.Fprintf(w, "[brine] job %s\n", job)
+	}
 	switch run.Outcome {
 	case "success":
 		fmt.Fprintf(w, "\n[brine:done] %s complete\n", action)

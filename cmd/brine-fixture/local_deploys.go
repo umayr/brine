@@ -47,7 +47,7 @@ type fixtureAgent struct {
 func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up", "start", "stop", "restart", "down", "teardown"}},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: []string{"up", "start", "stop", "restart", "down", "teardown", "job"}},
 		Access: a.access(),
 	}, nil
 }
@@ -80,6 +80,9 @@ func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.
 			plan.Changes = []*agentapi.PlannedChange{{Resource: web, Verb: "recreate", Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "1f0c9a7b44de", After: "9be2d1c03a5f"}}}}
 		}
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+	}
+	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
+		return fixtureJobPlan(req, plan), nil
 	}
 	switch {
 	case drift && req.GetStack() == "observability":
@@ -118,6 +121,23 @@ func (fixtureAgent) PullImage(_ *agentapi.PullImageRequest, stream grpc.ServerSt
 		}
 	}
 	return nil
+}
+
+// fixtureJobPlan answers a job: "migrate" runs, "seed" last ended with no
+// known exit, so it needs the retry, and no other job exists.
+func fixtureJobPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agentapi.PlanResponse {
+	refuse := func(detail string) *agentapi.PlanResponse {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "invalid_request", Detail: detail}}}
+	}
+	switch name := req.GetJobName(); {
+	case name != "migrate" && name != "seed":
+		return refuse("unknown job")
+	case name == "seed" && !req.GetRetryJob():
+		return refuse("job \"seed\" last outcome is unknown (container " + req.GetStack() + "-job-seed): check what it changed, then run `dill job seed --retry`")
+	default:
+		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "job", Name: name}, Verb: "run"}}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}
+	}
 }
 
 func (fixtureAgent) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest) (*agentapi.SecretRequirementsResponse, error) {

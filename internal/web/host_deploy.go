@@ -179,8 +179,12 @@ type hostReviewData struct {
 	// the page. Fallback says why the project was not used, and is empty when it
 	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
 	Action, Fallback string
-	Removal          bool
-	Teardown         bool
+	// Job is the job a job review runs, and Retry that it starts one again whose
+	// last attempt has no known exit.
+	Job      string
+	Retry    bool
+	Removal  bool
+	Teardown bool
 	// Update is a deploy of fresh images. Pulled says they were pulled before
 	// the plan; otherwise applying pulls them and the plan cannot say what that
 	// will bring, so it is always offered to apply.
@@ -213,6 +217,8 @@ type hostResourceRow struct {
 type hostRecordView struct {
 	Stack, HostName, RequestID string
 	Action, Fallback           string
+	Job                        string
+	Retry                      bool
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
@@ -236,8 +242,11 @@ type hostRecordView struct {
 
 type hostNoticeData struct {
 	Tone, Title, Text string
-	Diagnostics       []string
-	Detail            string
+	// RetryJob names the job whose retry the page may offer: set only when Dill
+	// refused it for having no known exit.
+	RetryJob    string
+	Diagnostics []string
+	Detail      string
 }
 
 func (h *Handler) hostName(id string) string {
@@ -261,6 +270,7 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine, BrokerRemoval: rec.BrokerRemoval()}
+	d.Job, d.Retry = rec.Job()
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -321,6 +331,8 @@ func actionLabel(a string) string {
 		return "Down"
 	case hostdeploy.ActionTeardown:
 		return "Teardown"
+	case hostdeploy.ActionJob:
+		return "Run job"
 	}
 	return "Deploy"
 }
@@ -343,6 +355,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
 	}
+	v.Job, v.Retry = rec.Job()
 	if res := hostdeploy.ResultOf(rec); res != nil {
 		for _, r := range res.GetResources() {
 			v.Resources = append(v.Resources, hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()})
@@ -509,7 +522,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed), errors.Is(err, hostdeploy.ErrBroker),
 		errors.Is(err, hostdeploy.ErrConfirmStack), errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine),
-		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled):
+		errors.Is(err, hostdeploy.ErrBrokerRemoval), errors.Is(err, hostdeploy.ErrNotLabelled), errors.Is(err, hostdeploy.ErrStackGone), errors.Is(err, hostdeploy.ErrJobName):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -671,6 +684,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	rec, err := h.hostDeploy.Plan(r.Context(), hostdeploy.PlanInput{
 		Stack: stack.Name, Host: host, Actor: auth.Identity(r), Entrypoint: stack.EffectiveEntrypoint(),
 		Variables: vars, Source: src, Action: action,
+		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		// Only this page sets it: it is a person's review, in a browser session
 		// that passed the CSRF check (hostAccess), and Automate refuses it.
 		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
@@ -681,7 +695,11 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		h.hostNotice(w, r, h.stackMessage(stack, err))
+		n := h.stackMessage(stack, err)
+		if job := strings.TrimSpace(r.PostFormValue("job")); hostdeploy.NeedsRetry(err, job) {
+			n.RetryJob = job
+		}
+		h.hostNotice(w, r, n)
 		return
 	}
 	d, err := reviewView(h, rec, h.csrf(r))
@@ -929,6 +947,25 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 // HostDeployReady reports whether stacks can deploy to hosts at all.
 func (h *Handler) HostDeployReady() bool { return h.hostDeployOn() || h.localDeployOn() }
 
+// HoldHostStack keeps any request for the stack from being planned or sent
+// until it is released.
+func (h *Handler) HoldHostStack(ctx context.Context, stack string) (func(), error) {
+	if h.hostDeploy == nil {
+		return func() {}, ctx.Err()
+	}
+	return h.hostDeploy.Hold(ctx, stack)
+}
+
+// HostUnresolved reports whether a request the stack sent to its host is still
+// unresolved. A reviewed record is not one: nothing was sent.
+func (h *Handler) HostUnresolved(stack string) (bool, error) {
+	if h.hostDeploy == nil {
+		return false, nil
+	}
+	rec, err := h.hostDeploy.Store.Unresolved(stack)
+	return rec != nil, err
+}
+
 // HostActions returns what the host offers, or an error when it cannot be asked.
 func (h *Handler) HostActions(ctx context.Context, host string) ([]string, error) {
 	if !h.HostDeployReady() {
@@ -959,6 +996,45 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 // service of a stack, as AutomateHostDeploy does for the whole stack.
 func (h *Handler) AutomateHostDeployService(ctx context.Context, name, actor, action, service string) (hostdeploy.AutomateResult, error) {
 	return h.automate(ctx, name, actor, action, "", []string{service}, true, nil)
+}
+
+// AutomateHostJob plans and runs one job of a stack, as AutomateHostDeploy does
+// an action. retry is the caller's explicit choice.
+func (h *Handler) AutomateHostJob(ctx context.Context, name, actor, job string, retry bool) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionJob, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Job, in.RetryJob = job, retry
+	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// knownJobs are the job names Brine has seen for a stack: the hooks and image
+// users a plan named, and the jobs it has run. Dill lists no jobs by itself, so
+// this is never the whole list, and unreadable records give none.
+func (h *Handler) knownJobs(stack string) []string {
+	all, err := h.hostDeploy.Store.List(stack)
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, rec := range all {
+		plan, err := hostdeploy.PlanOf(rec)
+		if err != nil {
+			continue
+		}
+		for _, hook := range plan.GetHooks() {
+			out = append(out, hook.GetJob())
+		}
+		for _, c := range plan.GetChanges() {
+			out = append(out, c.GetJobs()...)
+			if c.GetResource().GetKind() == "job" {
+				out = append(out, c.GetResource().GetName())
+			}
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // RemoveForDelete takes down a stack on this machine before it is deleted, as
@@ -1197,6 +1273,10 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 			d.HostCanDown = true
 		case hostdeploy.ActionTeardown:
 			d.HostCanTeardown = true
+		case hostdeploy.ActionJob:
+			// Dill lists no jobs, so a stack is never known to have none.
+			d.HostCanRunJob = true
+			d.KnownJobs = h.knownJobs(stack.Name)
 		}
 	}
 	if d.HostCanStop || d.HostCanDown || d.HostCanTeardown {

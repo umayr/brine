@@ -62,6 +62,11 @@ var (
 	ErrConfirmStack = errors.New("a teardown, or a removal that acknowledges the secret broker's labels, needs the stack's exact name typed to confirm it")
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = errors.New("only start, stop and restart can be limited to services")
+	// ErrStackGone refuses a plan or an apply of a stack Brine no longer has.
+	ErrStackGone = errors.New("the stack is no longer in Brine")
+	// ErrJobName refuses a job without a name, or a job name or retry on another
+	// action.
+	ErrJobName = errors.New("running a job needs the job's name, which no other action takes")
 )
 
 // Actions Brine can ask a host to run. Up is the default.
@@ -73,6 +78,8 @@ const (
 	ActionRestart  = "restart"
 	ActionDown     = "down"
 	ActionTeardown = "teardown"
+	// ActionJob runs one job of the stack, and the jobs it says run before it.
+	ActionJob = "job"
 )
 
 var protoActions = map[string]agentapi.DeployAction{
@@ -83,10 +90,11 @@ var protoActions = map[string]agentapi.DeployAction{
 	ActionRestart:  agentapi.DeployAction_DEPLOY_ACTION_RESTART,
 	ActionDown:     agentapi.DeployAction_DEPLOY_ACTION_DOWN,
 	ActionTeardown: agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN,
+	ActionJob:      agentapi.DeployAction_DEPLOY_ACTION_JOB,
 }
 
 // offeredActions is the order the actions are offered in.
-var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown}
+var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob}
 
 // IsDeploy reports whether the action deploys the project: up, or an update.
 // Both are Dill's up, so they need the same files, checks and review, and a
@@ -114,16 +122,17 @@ func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
 // and the retired broker's protection gate, as they are for the dill program.
 func NeedsProject(action string) bool {
 	switch action {
-	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown:
+	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown, ActionJob:
 		return true
 	}
 	return false
 }
 
 // writesSecrets reports whether the stack's secret files are written before
-// the action, as the dill program prepares them before up, start and restart.
+// the action, as the dill program prepares them before up, start and restart. A
+// job's containers read them too.
 func writesSecrets(action string) bool {
-	return IsDeploy(action) || action == ActionStart || action == ActionRestart
+	return IsDeploy(action) || action == ActionStart || action == ActionRestart || action == ActionJob
 }
 
 // KnownAction reports whether Brine can ask a host for the action. Empty is up.
@@ -195,6 +204,12 @@ type Service struct {
 	// no record. Set at startup; while it is nil, every local action is refused
 	// with ErrNoQuarantine.
 	Quarantine func(stack string) error
+	// Known, when set, errors for a stack Brine no longer has. Plan and Apply ask
+	// it under the stack's lock, so a delete that holds the lock (Hold) cannot be
+	// followed by a request for the stack it removed. Set at startup.
+	Known func(stack string) error
+	// Journal, when set, hears each request Apply sends. Set at startup.
+	Journal Journal
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -228,6 +243,19 @@ func (s *Service) busy(stack string) bool {
 func (s *Service) lock(stack string) func() {
 	unlock, _ := s.lockCtx(context.Background(), stack)
 	return unlock
+}
+
+// Hold takes the stack's lock, under which every request is planned and saved
+// as sending, so that while it is held none starts. The caller releases it.
+func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
+	return s.lockCtx(ctx, stack)
+}
+
+func (s *Service) known(stack string) error {
+	if s.Known != nil && s.Known(stack) != nil {
+		return ErrStackGone
+	}
+	return nil
 }
 
 // lockCtx takes the stack's lock, or gives up when ctx ends: a Plan behind
@@ -291,6 +319,11 @@ type PlanInput struct {
 	// digest binds it. Brine does not clean up the broker's registrations or any
 	// secret store.
 	AllowBrokerRemoval bool
+	// Job names the job the job action runs. RetryJob lets Dill start it again
+	// when its last attempt has no known exit: a person's explicit choice, never
+	// set by Brine itself.
+	Job      string
+	RetryJob bool
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -375,12 +408,15 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	req.Pull = pullPolicy(action, in.Pulled)
+	if action == ActionJob {
+		req.JobName, req.RetryJob = in.Job, in.RetryJob
+	}
 	if snapshot != "" {
 		req.Recipe = &agentapi.DeployRecipe{SnapshotId: snapshot, Entrypoint: in.Entrypoint}
 	}
 	// Dill waits for health on up, start and restart only, and refuses a timeout
 	// on the others.
-	if in.Timeout > 0 && writesSecrets(action) {
+	if in.Timeout > 0 && (IsDeploy(action) || action == ActionStart || action == ActionRestart) {
 		req.Timeout = durationpb.New(in.Timeout)
 	}
 	return req
@@ -397,6 +433,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.scoped() && action != ActionStart && action != ActionStop && action != ActionRestart {
 		return nil, ErrServices
 	}
+	if (action == ActionJob) != (in.Job != "") || (action != ActionJob && in.RetryJob) || len(in.Job) > MaxJobName {
+		return nil, ErrJobName
+	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
 	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || (in.Transient && !in.brokerMigration)) {
@@ -409,6 +448,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	defer unlock()
+	if err := s.known(in.Stack); err != nil {
+		return nil, err
+	}
 	blocking, err := s.Store.Unresolved(in.Stack)
 	if err != nil {
 		return nil, err
@@ -507,7 +549,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		}
 	}
 	takeOver, foreign := false, false
-	if IsDeploy(action) {
+	// A job makes containers as a deploy does, so on a stack Brine never
+	// deployed it is confirmed as a first deploy is.
+	if IsDeploy(action) || action == ActionJob {
 		if takeOver, err = bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
 			return s.takeOver(ctx, client, in, plan)
 		}); err != nil {
@@ -684,6 +728,20 @@ func actorSource(actor string) string {
 		return "an unnamed request"
 	}
 	return "a person (" + actor + ") on the pages or the API"
+}
+
+// MaxJobName bounds a job name a request can carry.
+const MaxJobName = 256
+
+// NeedsRetry reports whether err is Dill refusing job because its last attempt
+// has no known exit, the one thing RetryJob is for. Dill v0.29.0 gives that no
+// reason of its own, so its wording is what says it; any other wording is not a
+// reason to offer a retry. The refusal of a job that runs before this one names
+// that job, so it does not match.
+func NeedsRetry(err error, job string) bool {
+	var refused *Refused
+	return errors.As(err, &refused) && refused.Refusal.GetReason() == "invalid_request" && job != "" &&
+		strings.Contains(refused.Refusal.GetDetail(), "`dill job "+job+" --retry`")
 }
 
 // ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
@@ -1035,6 +1093,9 @@ type ApplyInput struct {
 func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	unlock := s.lock(in.Stack)
 	defer unlock()
+	if err := s.known(in.Stack); err != nil {
+		return nil, err
+	}
 	rec, err := s.Store.Load(in.Stack, in.RequestID)
 	if err != nil {
 		return nil, err
@@ -1103,7 +1164,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
 			return nil, err
 		}
-	case ActionStart, ActionRestart:
+	case ActionStart, ActionRestart, ActionJob:
 		// The files are written again, as the dill program writes them before a
 		// start or restart. Only a deploy settles what the stack requires.
 		if _, err := s.writeSecrets(ctx, client, desc, rec.Stack, rec.Host, req.GetRecipe()); err != nil {
@@ -1118,6 +1179,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
+	var done func(*Record)
+	if s.Journal != nil {
+		done = s.Journal.Begin(ctx, rec)
+	}
 	run := newRun(rec.Stack, rec.RequestID)
 	s.mu.Lock()
 	s.runs[rec.RequestID] = run
@@ -1126,7 +1191,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
 	go func() {
 		defer cancel()
-		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run)
+		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run, done)
 		s.mu.Lock()
 		delete(s.runs, rec.RequestID)
 		s.mu.Unlock()
@@ -1134,8 +1199,13 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	return run, nil
 }
 
-func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run) {
+func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run, done func(*Record)) {
 	defer run.finish()
+	// final is the record as saved when Dill's answer was kept; nil otherwise.
+	var final *Record
+	if done != nil {
+		defer func() { done(final) }()
+	}
 	stream, err := c.Apply(ctx, &agentapi.ApplyRequest{RequestId: id, Request: req, Digest: digest})
 	if err != nil {
 		run.setError(err)
@@ -1151,7 +1221,9 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 		}
 		if err != nil {
 			run.setError(err)
+			return
 		}
+		final = rec
 	}
 	for {
 		m, err := stream.Recv()
@@ -1184,6 +1256,15 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			return
 		}
 	}
+}
+
+// Journal hears each request Apply sends, whoever sent it. Begin runs once the
+// request is saved as sending and before it is sent; the func it returns runs
+// once when the request's drive ends, with the record as saved, or nil when no
+// final answer was saved (an unknown outcome). Begin must not fail the request,
+// and what it records never reaches Dill or the request's outcome.
+type Journal interface {
+	Begin(ctx context.Context, rec *Record) (done func(final *Record))
 }
 
 // Refresh reads Dill's record of the request and saves it. found is false when
