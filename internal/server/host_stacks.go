@@ -47,7 +47,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "pull_failed: " + pull.Image
 	case errors.Is(err, web.ErrRegistryLogin):
 		return "registry_credentials_unused"
-	case errors.Is(err, web.ErrProjectImages):
+	case errors.Is(err, hostdeploy.ErrNoImages):
 		return "project_images_unavailable"
 	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
 		return "review_replaced"
@@ -138,6 +138,9 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 		run.Outcome = "failure"
 	}
 	if out.Record != nil {
+		for _, c := range hostdeploy.ResultOf(out.Record).GetChecks() {
+			run.Checks = append(run.Checks, api.HostCheck{ID: c.GetId(), Status: c.GetStatus(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Detail: c.GetDetail(), Remedy: c.GetRemedy()})
+		}
 		switch out.Record.RollbackState() {
 		case hostdeploy.RolledBack:
 			run.Note = "The update did not succeed and the previous containers are back. Data is not restored."
@@ -181,7 +184,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	}
 	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
 	if out.Pulled {
-		out.Images = review.Pulls.Images
+		out.Images = review.Pulls.Refs()
 		out.UpToDate = len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
 			return c.GetVerb() != "none" && c.GetVerb() != "keep"
 		})

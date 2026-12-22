@@ -13,6 +13,7 @@
   {{if .Cancelling}}<p class="ui-notice ui-notice-info" role="status">Cancel was requested. The host may still be running; this page keeps reading its record.</p>{{end}}
   {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
   {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
+  {{if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{else if .Detail}}<p class="stack-help stack-break">{{.Detail}}</p>{{end}}
   {{if .TakeOver}}<p class="stack-help">Taken over from outside Brine.</p>{{end}}
   {{if .Fallback}}<p class="stack-help">{{.Fallback}}</p>{{end}}
   {{if .Acknowledged}}<p class="stack-help">Acknowledged: someone inspected the host. The outcome stays unknown.</p>{{end}}

@@ -68,6 +68,19 @@ type HostRun struct {
 	Jobs []string
 	// Note is a fixed sentence about what a failed or unknown update left.
 	Note string
+	// Checks are those the host declined the request over.
+	Checks []HostCheck
+}
+
+// HostCheck is one of Dill's preflight checks, as the host reported it.
+type HostCheck struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Kind    string `json:"kind"`
+	Name    string `json:"name"`
+	Service string `json:"service,omitempty"`
+	Detail  string `json:"detail"`
+	Remedy  string `json:"remedy,omitempty"`
 }
 
 // SetHostStacks installs the host stacks. Without it a host stack's lifecycle
@@ -210,6 +223,11 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	}
 	if run.Note != "" {
 		fmt.Fprintf(w, "[brine] %s\n", run.Note)
+	}
+	for _, c := range run.Checks {
+		if line, err := json.Marshal(c); err == nil {
+			fmt.Fprintf(w, "[brine] check %s\n", line)
+		}
 	}
 	switch run.Outcome {
 	case "success":

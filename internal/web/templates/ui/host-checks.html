@@ -1,0 +1,12 @@
+{{/* ui/host-checks: preflight checks a host did not pass, as []hostCheck. */ -}}
+{{define "ui/host-checks"}}{{range .}}
+<div class="ui-diff-svc" data-host-check="{{.Status}}">
+  <div class="ui-diff-head">
+    <span class="ui-status ui-status-{{.Tone}} ui-status-sm">{{.Label}}</span>
+    <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if .Service}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}
+  </div>
+  <div class="ui-diff-body">
+    <span class="stack-break">{{.Detail}}</span>
+    {{if .Remedy}}<span class="stack-help stack-break">To fix: {{.Remedy}}</span>{{end}}
+  </div>
+</div>{{end}}{{end}}

@@ -128,12 +128,32 @@ func planDigest(t *testing.T, r *Record) string {
 // A never-pull service whose image another service pulls is not listed as
 // left alone, but still counts against overriding never.
 func TestPullsOfAnImageSharedWithANeverService(t *testing.T) {
-	plan := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{
-		{Verb: "pull", Resource: &agentapi.DeployResource{Kind: "image", Name: "shared:1"}, Services: []string{"a", "b"}},
-		{Verb: "pull", Resource: &agentapi.DeployResource{Kind: "image", Name: "local:1"}, Services: []string{"c"}},
-	}}
-	got, err := PullsOf(plan, map[string]ServiceImage{"a": {}, "b": {PullPolicy: "never"}, "c": {PullPolicy: "never"}})
-	if err != nil || !slices.Equal(got.Images, []string{"shared:1"}) || !slices.Equal(got.Kept, []string{"b", "c"}) || !slices.Equal(got.NotPulled, []string{"c"}) {
+	plan := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{
+		{Reference: "shared:1", Pull: "missing", Services: []string{"a"}},
+		{Reference: "shared:1", Pull: "never", Services: []string{"b"}},
+		{Reference: "local:1", Pull: "never", Services: []string{"c"}},
+	}}}
+	got, err := PullsOf(plan, true)
+	if err != nil || !slices.Equal(got.Refs(), []string{"shared:1"}) || !slices.Equal(got.Kept, []string{"b", "c"}) || !slices.Equal(got.NotPulled, []string{"c"}) {
 		t.Fatalf("%+v %v", got, err)
+	}
+}
+
+func TestPullsOfJobsAndPlatforms(t *testing.T) {
+	plan := &agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{
+		{Reference: "app:1", Platform: "linux/arm64", Pull: "missing", Services: []string{"web"}},
+		{Reference: "always:1", Pull: "always", Jobs: []string{"migrate"}},
+		{Reference: "present:1", Pull: "missing", Id: "sha256:1", Jobs: []string{"seed"}},
+		{Reference: "absent:1", Pull: "missing", Jobs: []string{"init"}},
+	}}}
+	got, err := PullsOf(plan, true)
+	if err != nil || !slices.Equal(got.Refs(), []string{"absent:1", "always:1", "app:1"}) || len(got.Platform) != 0 || got.Images[0] != (Pull{"app:1", "linux/arm64"}) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got, err = PullsOf(plan, false); err != nil || !slices.Equal(got.Platform, []string{"web"}) {
+		t.Fatalf("without platform pulls: %+v %v", got, err)
+	}
+	if _, err := PullsOf(&agentapi.DeployPlan{}, true); !errors.Is(err, ErrNoImages) {
+		t.Fatalf("a plan without images: %v", err)
 	}
 }

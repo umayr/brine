@@ -434,6 +434,11 @@ func hostOutcome(out hostdeploy.AutomateResult) (kind, outcome, effects, reason 
 	case hostdeploy.OutcomeCancelled:
 		return "operation.completed", "failure", "unknown", "cancelled"
 	case hostdeploy.OutcomeDeclined:
+		// A failed preflight check is one Dill word worth keeping: it says what
+		// to fix. It is not retried.
+		if rec.Reason == "check_failed" {
+			return "operation.rejected", "unavailable", "none", rec.Reason
+		}
 		return "operation.rejected", "unavailable", "none", "target_declined"
 	}
 	return unknown()

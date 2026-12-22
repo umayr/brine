@@ -154,9 +154,6 @@ type hostChange struct {
 	Fields                    []hostField
 	// Container is the container as it is now, which only a recover's plan has.
 	Container *hostContainer
-	// TagUnchecked marks a container of an update whose plan holds no image ID:
-	// one being created, or changing its image reference.
-	TagUnchecked bool
 }
 
 // hostContainer tells containers of one service apart. Image is empty and
@@ -225,6 +222,11 @@ type hostReviewData struct {
 	ActionName                           string
 	// Recover is "previous" or "current" for a recover's review.
 	Recover string
+	// Checked is that the host's plan of a deploy reports its checks. Checks are
+	// those to read, failures first, and Failed how many of them stop the deploy.
+	Checked        bool
+	Checks, Passed []hostCheck
+	Failed         int
 }
 
 type hostResourceRow struct {
@@ -243,13 +245,16 @@ type hostRecordView struct {
 	Actor                      string
 	CreatedAt, UpdatedAt       time.Time
 	Resources                  []hostResourceRow
-	Unresolved                 bool
-	Poll                       bool
-	CanCancel, CanAcknowledge  bool
-	CanFence                   bool
-	Cancelling                 bool
-	Acknowledged, Fenced       bool
-	TakeOver                   bool
+	// Checks and Detail are what Dill declined the request with.
+	Checks                    []hostCheck
+	Detail                    string
+	Unresolved                bool
+	Poll                      bool
+	CanCancel, CanAcknowledge bool
+	CanFence                  bool
+	Cancelling                bool
+	Acknowledged, Fenced      bool
+	TakeOver                  bool
 	// Note explains what is not known. It is never empty for an unresolved or
 	// unavailable record.
 	Note string
@@ -312,9 +317,6 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 				ch.Container.Created = info.GetCreated().AsTime()
 			}
 		}
-		if d.Pulled && ch.Kind == "container" {
-			ch.TagUnchecked = ch.Verb == "create" || slices.ContainsFunc(ch.Fields, func(f hostField) bool { return f.Name == "image" })
-		}
 		// keep is retained on purpose; a removal never removes a network either. A
 		// recover's kept containers are its choice, and are listed with the rest.
 		if (ch.Verb == "keep" && d.Recover == "") || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
@@ -329,9 +331,13 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
+	if checks := plan.GetChecks(); checks != nil && d.Deploys {
+		d.Checked = true
+		d.Checks, d.Passed, d.Failed = hostChecks(checks.GetItems())
+	}
 	// A plan never pulls, so an empty one says an update has nothing to do only
 	// when the images were pulled first.
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && (!d.Update || d.Pulled)
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled)
 	return d, nil
 }
 
@@ -396,6 +402,10 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	}
 	v.RolledBack = rec.RollbackState()
 	if res := hostdeploy.ResultOf(rec); res != nil {
+		v.Checks, _, _ = hostChecks(res.GetChecks())
+		// Dill's own words for why nothing ran, such as an image that is no
+		// longer on the host.
+		v.Detail = res.GetDetail()
 		for _, r := range res.GetResources() {
 			v.Resources = append(v.Resources, hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()})
 		}
@@ -548,6 +558,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		for _, d := range refused.Refusal.GetDiagnostics() {
 			n.Diagnostics = append(n.Diagnostics, fmt.Sprintf("%s:%d: %s", d.GetFile(), d.GetLine(), d.GetMessage()))
 		}
+		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
 		if refused.Refusal.GetBlockingRequestId() != "" {
 			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
@@ -1412,6 +1423,15 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		}
 	}
 	d.HostCanRecover = slices.Contains(actions, hostdeploy.ActionRecover)
+	if d.HostCanUpdate {
+		// An update pulls what the host's plan lists, so it needs the list.
+		askCtx, cancel = context.WithTimeout(ctx, 3*time.Second)
+		support, err := h.hostDeploy.Supports(askCtx, id)
+		cancel()
+		if err != nil || !support.PlanImages {
+			d.HostCanUpdate, d.HostNoUpdate = false, "Update is not offered: this host's agent does not report the stack's images. Update the agent. "
+		}
+	}
 	if all, err := h.hostContainers(ctx, id); err == nil {
 		if d.HostCanStop || d.HostCanDown || d.HostCanTeardown {
 			d.BrokerLabelled = brokerLabelled(all[stack.Name])

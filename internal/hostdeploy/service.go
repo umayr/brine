@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -416,6 +417,38 @@ func (s *Service) Actions(ctx context.Context, host string) ([]string, error) {
 		}
 	}
 	return out, nil
+}
+
+// Support is what a host's agent reports besides its actions. What it does not
+// report is never offered or sent to it.
+type Support struct {
+	// PlanImages says its plan lists the images, which an update reads.
+	PlanImages bool
+	// PinnedImages says an up takes recorded image IDs, to go back with.
+	PinnedImages bool
+	// PullPlatform says a pull can ask for a platform.
+	PullPlatform bool
+}
+
+// Supports asks the host what its agent supports.
+func (s *Service) Supports(ctx context.Context, host string) (Support, error) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return Support{}, err
+	}
+	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return Support{}, err
+	}
+	return supportOf(d), nil
+}
+
+func supportOf(d *agentapi.DescribeResponse) Support {
+	return Support{
+		PlanImages:   d.GetDeploy().GetPlanImages(),
+		PinnedImages: d.GetDeploy().GetPinnedImages(),
+		PullPlatform: slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
+	}
 }
 
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
@@ -1090,6 +1123,11 @@ func ResultOf(r *Record) *agentapi.DeployResult {
 func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if r.Final() && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
 		return nil
+	}
+	// Dill does not keep why it declined: only the answer of the Apply has it,
+	// and a later Status must not lose it.
+	if before := ResultOf(r); res.GetOutcome() == OutcomeDeclined && len(res.GetChecks()) == 0 && res.GetDetail() == "" {
+		res.Checks, res.Detail = before.GetChecks(), before.GetDetail()
 	}
 	data, err := protojson.Marshal(res)
 	if err != nil {

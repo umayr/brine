@@ -2,67 +2,85 @@ package hostdeploy
 
 import (
 	"errors"
-	"fmt"
 	"slices"
 
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// ServiceImage is what a project says about one service's image that Dill's
-// plan does not.
-type ServiceImage struct {
-	PullPolicy, Platform string
-}
+// Pull is one image an update pulls. Platform is empty for the engine's own.
+type Pull struct{ Ref, Platform string }
 
-// UpdatePulls says what an update does about each image Dill would pull.
+// UpdatePulls says what an update does about each image of the stack.
 type UpdatePulls struct {
-	Images []string // to pull before the plan
+	Images []Pull   // to pull before the plan
 	Kept   []string // services whose pull policy is never
 	// NotPulled are those of Kept whose image no other service or job has
 	// pulled.
 	NotPulled []string
-	// Platform names services whose platform a pull through the agent cannot
-	// ask for. When there is one, nothing is pulled beforehand, so that the
-	// wrong image is never fetched.
+	// Platform names services whose platform the agent cannot be asked to pull.
+	// When there is one, nothing is pulled beforehand, so that the wrong image
+	// is never fetched.
 	Platform []string
 }
 
-// ErrUnknownService means the plan and the project do not name the same
-// services, so what may be pulled is not known.
-var ErrUnknownService = errors.New("the plan names a service the project does not")
+// Refs are the images to pull, each once.
+func (p UpdatePulls) Refs() []string {
+	var out []string
+	for _, pull := range p.Images {
+		out = append(out, pull.Ref)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
 
-// PullsOf reads the images to pull from a plan made with pull policy always.
-func PullsOf(plan *agentapi.DeployPlan, services map[string]ServiceImage) (UpdatePulls, error) {
+// ErrNoImages means the host's plan does not say which images the stack runs,
+// so what may be pulled is not known.
+var ErrNoImages = errors.New("this host's agent does not report the stack's images; update the agent")
+
+// PullsOf reads the images to pull from a plan made with the project's own pull
+// policies. A service's image is pulled unless its policy is never. A job keeps
+// its policy when it runs, so its image is pulled here when that is always, or
+// when the image is not there. platforms says the agent can pull one.
+func PullsOf(plan *agentapi.DeployPlan, platforms bool) (UpdatePulls, error) {
 	var out UpdatePulls
-	for _, c := range plan.GetChanges() {
-		if c.GetVerb() != "pull" {
+	images := plan.GetImages()
+	if images == nil {
+		return out, ErrNoImages
+	}
+	pulled := map[Pull]bool{}
+	var never []*agentapi.PlannedImage
+	for _, image := range images.GetItems() {
+		pull := Pull{image.GetReference(), image.GetPlatform()}
+		kept := image.GetPull() == "never"
+		if kept {
+			out.Kept = append(out.Kept, image.GetServices()...)
+			never = append(never, image)
+		}
+		// The services of an image with policy never are not why it would be
+		// pulled; a job that needs it is.
+		services := !kept && len(image.GetServices()) > 0
+		job := !kept && len(image.GetJobs()) > 0 && (image.GetPull() == "always" || image.GetId() == "")
+		if !services && !job {
 			continue
 		}
-		// A job's image is listed only when the job itself would pull it.
-		pull := len(c.GetJobs()) > 0
-		var never []string
-		for _, name := range c.GetServices() {
-			service, ok := services[name]
-			switch {
-			case !ok:
-				return out, fmt.Errorf("%w: %s", ErrUnknownService, name)
-			case service.PullPolicy == "never":
-				never = append(never, name)
-				continue
-			case service.Platform != "":
-				out.Platform = append(out.Platform, name)
-			}
-			pull = true
+		if pull.Platform != "" && !platforms {
+			out.Platform = append(out.Platform, image.GetServices()...)
 		}
-		out.Kept = append(out.Kept, never...)
-		if pull {
-			out.Images = append(out.Images, c.GetResource().GetName())
-		} else {
-			out.NotPulled = append(out.NotPulled, never...)
+		if !pulled[pull] {
+			pulled[pull] = true
+			out.Images = append(out.Images, pull)
+		}
+	}
+	for _, image := range never {
+		if !pulled[Pull{image.GetReference(), image.GetPlatform()}] {
+			out.NotPulled = append(out.NotPulled, image.GetServices()...)
 		}
 	}
 	slices.Sort(out.Kept)
+	out.Kept = slices.Compact(out.Kept)
 	slices.Sort(out.NotPulled)
+	out.NotPulled = slices.Compact(out.NotPulled)
 	slices.Sort(out.Platform)
+	out.Platform = slices.Compact(out.Platform)
 	return out, nil
 }

@@ -30,6 +30,13 @@
     <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy. {{if .Job}}The job runs against them, such as its volumes.{{else}}{{if .Changes}}Applying this plan changes them as listed below.{{else}}This plan changes nothing; applying it makes Brine manage them from now on.{{end}}{{end}} Restore, volumes and databases are not part of it.</span>
   </div>
   {{end}}
+  {{if .Deploys}}<div class="stack-flow" data-host-checks>
+    {{if not .Checked}}<p class="ui-action-note" data-host-not-checked>{{icon "info"}}<span>Preflight: not checked. This host's agent does not report checks.</span></p>
+    {{else}}{{if .Failed}}<div class="ui-banner" role="alert"><span class="ui-banner-title">{{.Failed}} check{{if ne .Failed 1}}s{{end}} failed</span><span class="ui-banner-text">This cannot be deployed. Fix what is listed and plan again.</span></div>{{end}}
+    {{if .Checks}}<div class="ui-diff">{{template "ui/host-checks" .Checks}}</div>{{end}}
+    {{if .Passed}}<details class="stack-help" data-host-checks-passed><summary>{{len .Passed}} check{{if ne (len .Passed) 1}}s{{end}} passed</summary><ul>{{range .Passed}}<li class="stack-break">{{.Kind}} {{.Name}}: {{.Detail}}</li>{{end}}</ul></details>
+    {{else if not .Checks}}<p class="stack-help">Preflight: the host found nothing to check.</p>{{end}}{{end}}
+  </div>{{end}}
   <div class="ui-diff">
     {{range .Changes}}
     <div class="ui-diff-svc">
@@ -50,7 +57,6 @@
             {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
           </div></div>{{end}}
       </div>{{end}}
-      {{if .TagUnchecked}}<p class="ui-action-note" data-host-tag-unchecked>{{icon "info"}}<span>A tag that moves after this review is not detected for this container.</span></p>{{end}}
     </div>
     {{else}}{{if not (or $.Update $.Recover)}}<div class="ui-cell-sub">The host reports nothing to change.</div>{{end}}{{end}}
     {{range .Kept}}
@@ -77,7 +83,7 @@
     </div>{{end}}
     {{if .TakeOver}}<label class="stack-check"><input type="checkbox" name="take_over" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" required><span class="ui-label-text">I reviewed these changes to resources Brine did not deploy</span></label>{{end}}
     <div class="ui-actions">
-      <button type="submit" class="ui-button {{if or .Teardown .BrokerRemoval}}ui-button-outline ui-button-danger{{else}}ui-button-primary{{end}}" data-host-apply-button>{{icon "play"}}<span>{{if .Job}}{{if .Retry}}Run again{{else}}Run job{{end}} on {{.HostName}}{{else if .Recover}}Recover {{.Recover}} on {{.HostName}}{{else if or .Removal .Update}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}</span></button>
+      <button type="submit" class="ui-button {{if or .Teardown .BrokerRemoval}}ui-button-outline ui-button-danger{{else}}ui-button-primary{{end}}" data-host-apply-button{{if .Failed}} disabled title="A preflight check failed"{{end}}>{{icon "play"}}<span>{{if .Job}}{{if .Retry}}Run again{{else}}Run job{{end}} on {{.HostName}}{{else if .Recover}}Recover {{.Recover}} on {{.HostName}}{{else if or .Removal .Update}}{{.Action}} on {{.HostName}}{{else}}Apply to {{.HostName}}{{end}}</span></button>
       <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/host/discard" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-review]" hx-swap="outerHTML" title="Forget this review. Nothing was sent.">Discard</button>
     </div>
   </form>

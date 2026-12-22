@@ -113,6 +113,12 @@ type deployHost struct {
 	// rollbackRefusal, when set, refuses a plan with rollback as unsupported,
 	// with this detail.
 	rollbackRefusal string
+	// images and checks are what an up plan reports. noImages is an agent that
+	// reports no image list; features are those it lists.
+	images   []*agentapi.PlannedImage
+	checks   *agentapi.PlanChecks
+	noImages bool
+	features []agentapi.Feature
 	// resources are Apply's per-resource results; applyRefusal refuses Apply.
 	resources    []*agentapi.ResourceResult
 	applyRefusal *agentapi.Refusal
@@ -130,7 +136,8 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed()}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features,
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
@@ -194,7 +201,14 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			changes = set
 		}
 	}
-	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: changes}}}, nil
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: changes}
+	if action := in.GetRequest().GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
+		plan.Checks = d.checks
+		if !d.noImages {
+			plan.Images = &agentapi.PlanImages{Items: d.images}
+		}
+	}
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 }
 func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	d.applies++

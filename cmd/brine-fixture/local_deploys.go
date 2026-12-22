@@ -53,7 +53,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true},
 		Access: a.access(),
 	}, nil
 }
@@ -73,6 +73,9 @@ func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.Upl
 func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	req := r.GetRequest()
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
+	if action := req.GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
+		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
+	}
 	if a.rollback {
 		if answer := rollbackPlan(req, plan); answer != nil {
 			return answer, nil
@@ -216,9 +219,6 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	// The fixture's data has no process quarantine record.
 	svc.Quarantine = func(string) error { return nil }
 	h.EnableHostDeploys(svc)
-	h.SetServiceImages(func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
-		return map[string]hostdeploy.ServiceImage{"web": {PullPolicy: "missing"}}, nil
-	})
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
 }

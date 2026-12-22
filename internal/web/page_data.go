@@ -103,6 +103,8 @@ type stackDetailData struct {
 	HostCanRunJob      bool
 	KnownJobs          []string
 	HostActionsUnknown bool
+	// HostNoUpdate says why Update is not offered by a host that lists it.
+	HostNoUpdate string
 	// SetAside names the containers an interrupted update left set aside, which
 	// HostCanRecover says the host can settle. RecoverBlocked is set while an
 	// unresolved request has to be acknowledged first.

@@ -50,11 +50,15 @@ Brine talks to the container engine directly for container and image views.
 A pull that fails, or cannot be confirmed, stops the update before the plan and names the image. Pulled images stay on the host when an update is cancelled or abandoned. A success is a deploy: it advances the deployed revision.
 
 - A service with `pullPolicy = "never"` is not pulled for. A digest-pinned image stays at its digest.
-- A pull through the agent cannot ask for a platform. When a service that would be pulled sets `platform`, nothing is pulled beforehand: the review says so, the images are pulled as it is applied, and the plan cannot show newer images. Pulling at apply applies to every service, so a stack that also has a service set to `pullPolicy = "never"` cannot be updated: Update names both and does nothing.
+- Update reads the images, their pull policy and platform from the host's plan, so it is offered only for an agent that reports them.
+- A service that sets `platform` is pulled for that platform. An agent that cannot do that is not asked to: nothing is pulled beforehand, the review says so, the images are pulled as it is applied, and the plan cannot show newer images. Pulling at apply applies to every service, so such a stack that also has a service set to `pullPolicy = "never"` cannot be updated: Update names both and does nothing.
 - A job with `pullPolicy = "always"` is pulled again by Dill when its hook runs. The review does not show a job's image change.
-- Dill's plan gives no image ID for a container it creates, or one whose image reference changed, so a tag that moves after such a review is not detected. The review says so on each such container.
 
 Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy is refused; review that one on the page.
+
+### Preflight checks
+
+A deploy review shows what Dill checked on the host, such as whether a published port is free or a bind source exists. Failures come first, each with what to fix. A failed check disables **Deploy**, and Dill declines at apply anyway; an unknown result only warns. An agent that does not report checks shows **not checked**. The API returns the checks of a declined run, and a Git auto-deploy or webhook that Dill declines for one records `check_failed` and is not retried.
 
 ### Rollback and recovery
 
