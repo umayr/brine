@@ -17,7 +17,10 @@ type ServiceImage struct {
 // UpdatePulls says what an update does about each image Dill would pull.
 type UpdatePulls struct {
 	Images []string // to pull before the plan
-	Kept   []string // services left alone because their pull policy is never
+	Kept   []string // services whose pull policy is never
+	// NotPulled are those of Kept whose image no other service or job has
+	// pulled.
+	NotPulled []string
 	// Platform names services whose platform a pull through the agent cannot
 	// ask for. When there is one, nothing is pulled beforehand, so that the
 	// wrong image is never fetched.
@@ -37,24 +40,29 @@ func PullsOf(plan *agentapi.DeployPlan, services map[string]ServiceImage) (Updat
 		}
 		// A job's image is listed only when the job itself would pull it.
 		pull := len(c.GetJobs()) > 0
+		var never []string
 		for _, name := range c.GetServices() {
 			service, ok := services[name]
 			switch {
 			case !ok:
 				return out, fmt.Errorf("%w: %s", ErrUnknownService, name)
 			case service.PullPolicy == "never":
-				out.Kept = append(out.Kept, name)
+				never = append(never, name)
 				continue
 			case service.Platform != "":
 				out.Platform = append(out.Platform, name)
 			}
 			pull = true
 		}
+		out.Kept = append(out.Kept, never...)
 		if pull {
 			out.Images = append(out.Images, c.GetResource().GetName())
+		} else {
+			out.NotPulled = append(out.NotPulled, never...)
 		}
 	}
 	slices.Sort(out.Kept)
+	slices.Sort(out.NotPulled)
 	slices.Sort(out.Platform)
 	return out, nil
 }

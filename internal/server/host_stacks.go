@@ -149,7 +149,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if err != nil {
 		return none, "plan_refused"
 	}
-	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.Kept, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
+	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
 	if out.Pulled {
 		out.Images = review.Pulls.Images
 		out.UpToDate = len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
