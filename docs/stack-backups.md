@@ -98,6 +98,9 @@ is unknown, or is older than its limit. Runs that reach the host, and refusals,
 produce the same operation events as other scheduled actions, with the action
 `backup`; skipped runs produce none.
 
+The [metrics page](metrics.md) carries the last backup's result and time and
+the time of the last success.
+
 ## API
 
 For the owner's session or API token:

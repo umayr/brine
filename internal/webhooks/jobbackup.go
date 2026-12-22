@@ -54,9 +54,21 @@ func (s *Service) BackupTrigger(ctx context.Context, stackID string) (*Trigger, 
 // LastBackup is the newest recorded run of a backup schedule, run or not, or
 // nil when none is recorded.
 func (s *Service) LastBackup(ctx context.Context, triggerID string) (*IncomingRequest, error) {
+	return s.newestRun(ctx, "trigger_id=?", triggerID)
+}
+
+// LastBackupSuccess is the newest run that reported success, or nil.
+func (s *Service) LastBackupSuccess(ctx context.Context, triggerID string) (*IncomingRequest, error) {
+	return s.newestRun(ctx, "trigger_id=? AND "+succeededRun, triggerID)
+}
+
+// succeededRun is the SQL test for a request that reported success.
+const succeededRun = "status='completed' AND json_extract(CAST(record AS TEXT),'$.outcome')='success'"
+
+func (s *Service) newestRun(ctx context.Context, where, triggerID string) (*IncomingRequest, error) {
 	var b []byte
 	var r IncomingRequest
-	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE trigger_id=? ORDER BY created DESC,rowid DESC LIMIT 1", triggerID).Scan(&b)
+	e := s.db.QueryRowContext(ctx, "SELECT record FROM incoming_requests WHERE "+where+" ORDER BY created DESC,rowid DESC LIMIT 1", triggerID).Scan(&b)
 	if errors.Is(e, sql.ErrNoRows) {
 		return nil, nil
 	}

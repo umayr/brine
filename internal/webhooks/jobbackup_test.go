@@ -135,7 +135,7 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 		t.Fatal("sent while unresolved", ran, err)
 	}
 
-	// The newest run outlasts the journal's retention.
+	// The newest run and the newest success outlast the journal's retention.
 	now = now.Add(60 * 24 * time.Hour)
 	if err := s.prune(ctx); err != nil {
 		t.Fatal(err)
@@ -143,8 +143,11 @@ func TestBackupRunsAreRecordedAsWhatTheyAre(t *testing.T) {
 	if got := lastBackup(t, s, tr.ID); got.Reason != "schedule_busy" {
 		t.Fatalf("pruned: %+v", got)
 	}
-	if rows, err := s.Requests(ctx, tr.ID); err != nil || len(rows) != 2 {
-		t.Fatal("expected the unresolved and the newest", len(rows), err)
+	if got, err := s.LastBackupSuccess(ctx, tr.ID); err != nil || got == nil || got.ID != first.ID {
+		t.Fatal("the last success was pruned", got, err)
+	}
+	if rows, err := s.Requests(ctx, tr.ID); err != nil || len(rows) != 3 {
+		t.Fatal("expected the success, the unresolved and the newest", len(rows), err)
 	}
 }
 

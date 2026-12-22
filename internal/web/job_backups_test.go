@@ -138,3 +138,67 @@ func TestStackBackupAttention(t *testing.T) {
 		t.Fatal(items)
 	}
 }
+
+type backupOnceDispatcher struct {
+	backupFixtureDispatcher
+	result webhooks.TriggerResult
+	ran    context.CancelFunc
+}
+
+func (d *backupOnceDispatcher) Execute(context.Context, webhooks.Trigger, webhooks.IncomingRequest) webhooks.TriggerResult {
+	defer d.ran()
+	return d.result
+}
+
+func TestStackBackupMetrics(t *testing.T) {
+	r := newDeployRig(t)
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	d := &backupOnceDispatcher{}
+	r.handler.EnableWebhooks(svc, d)
+	r.handler.EnableMetrics(r.svc.Store)
+	lacks(t, r.scrape(), "brine_stack_backup_readable{", "brine_stack_last_backup")
+
+	if w := r.post("/web/stacks/web/backups", url.Values{"job": {"backup"}, "at": {"03:00"}, "zone": {"UTC"}, "max_age_hours": {"36"}}); w.Code != 200 {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	body := r.scrape()
+	hasSamples(t, body, `brine_stack_backup_readable{host="local",stack="web"} 1`)
+	lacks(t, body, "brine_stack_last_backup")
+
+	// run is one "Back up now" answered with result. A worker cancels what was
+	// queued before it started, so it is asked for until one reaches it.
+	run := func(result webhooks.TriggerResult) string {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		d.result, d.ran = result, cancel
+		stopped := make(chan error, 1)
+		go func() { stopped <- svc.RunTriggers(ctx, d) }()
+		for running := true; running; {
+			r.post("/web/stacks/web/backups/run", nil)
+			select {
+			case err := <-stopped:
+				if err != nil {
+					t.Fatal(err)
+				}
+				running = false
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		return r.scrape()
+	}
+	body = run(webhooks.TriggerResult{Status: "rejected", Reason: "host_busy"})
+	hasSamples(t, body, `brine_stack_last_backup_info{host="local",stack="web",result="did_not_run"} 1`, `brine_stack_last_backup_timestamp_seconds{host="local",stack="web"} `)
+	lacks(t, body, "brine_stack_last_backup_success")
+	if page := r.do("GET", "/web/stacks/web/backups", r.session, nil).Body.String(); !strings.Contains(page, "The host was busy with other uploads.") {
+		t.Fatal(page)
+	}
+	body = run(webhooks.TriggerResult{Status: "completed", Outcome: "success"})
+	hasSamples(t, body, `brine_stack_last_backup_info{host="local",stack="web",result="succeeded"} 1`, `brine_stack_last_backup_success_timestamp_seconds{host="local",stack="web"} `)
+	body = run(webhooks.TriggerResult{Status: "completed", Outcome: "failure"})
+	hasSamples(t, body, `brine_stack_last_backup_info{host="local",stack="web",result="failed"} 1`, `brine_stack_last_backup_success_timestamp_seconds{host="local",stack="web"} `)
+}

@@ -67,6 +67,21 @@ var backupReasons = map[string]string{
 	"trigger_target_changed":      "The stack's target changed. Save the schedule again.",
 	"admission_denied":            "The stack or its target did not admit it. Check that the stack can run a job, then save the schedule again.",
 	"host_unavailable":            "The host was not connected.",
+	"host_busy":                   "The host was busy with other uploads.",
+	"host_not_deployable":         "The host does not take deploys. Check its access on the Hosts page.",
+	"engine_mismatch":             "The stack's recipe is for another engine than the host's.",
+	"engine_changed":              "The host's engine changed since the stack was deployed.",
+	"source_unavailable":          "The stack's files could not be read.",
+	"project_does_not_evaluate":   "The stack's recipe does not evaluate.",
+	"variables_unavailable":       "The stack's variables could not be read.",
+	"secrets_unavailable":         "A secret of the stack could not be provided.",
+	"deploy_state_unreadable":     "What was last deployed could not be read.",
+	"not_deployed_by_brine":       "The stack was not deployed by Brine. Deploy it from its page first.",
+	"broker_stack":                "The stack's containers belong to the retired secret broker.",
+	"review_replaced":             "A newer request on this stack took its place.",
+	"plan_refused":                "Dill refused the plan. Run the job from the stack's page to see why.",
+	"deploy_refused":              "It was refused before anything was sent. Run the job from the stack's page to see why.",
+	"operation_journal_capacity":  "The operation journal is full.",
 	"stack_busy":                  "The stack was busy.",
 	"unresolved_request":          "An earlier request on this stack has no confirmed outcome. Inspect it in History.",
 	"job_retry_required":          "The job's last attempt has no known exit. Check what it changed, then retry it once with the stack's Run job action.",
@@ -87,6 +102,52 @@ func backupReason(r *webhooks.IncomingRequest) string {
 		return "No reason was recorded."
 	}
 	return "Reason: " + r.Reason + "."
+}
+
+// backupMetrics reads the backup schedules once for a scrape and returns what
+// adds one stack's samples. A stack with no schedule has none.
+func (h *Handler) backupMetrics() func(e exposition, st *store.Stack, labels ...string) {
+	if h.webhooks == nil {
+		return func(exposition, *store.Stack, ...string) {}
+	}
+	ctx := context.Background()
+	all, listErr := h.webhooks.Triggers(ctx)
+	schedules := map[string]webhooks.Trigger{}
+	for _, t := range all {
+		if t.Action == webhooks.ActionBackup {
+			schedules[t.StackID] = t
+		}
+	}
+	return func(e exposition, st *store.Stack, labels ...string) {
+		if listErr != nil {
+			e.flag("brine_stack_backup_readable", false, labels...)
+			return
+		}
+		t, ok := schedules[webhooks.StackID(st.Name, st.CreatedAt)]
+		if !ok {
+			return
+		}
+		last, lastErr := h.webhooks.LastBackup(ctx, t.ID)
+		success, successErr := h.webhooks.LastBackupSuccess(ctx, t.ID)
+		e.flag("brine_stack_backup_readable", lastErr == nil && successErr == nil, labels...)
+		if lastErr != nil || successErr != nil || last == nil {
+			return
+		}
+		// A success from before the stack moved says nothing of where it is now.
+		here := func(r *webhooks.IncomingRequest) bool {
+			targets, ok := h.webhookDispatcher.(backupTargets)
+			return !ok || r.Binding.TargetID == targets.BackupTargetID(st)
+		}
+		tone, label, _ := backupResult(last)
+		if tone != "ok" || here(last) {
+			result := strings.ReplaceAll(strings.ToLower(label), " ", "_")
+			e.add("brine_stack_last_backup_info", 1, append(slices.Clone(labels), "result", result)...)
+			e.add("brine_stack_last_backup_timestamp_seconds", last.CreatedAt.Unix(), labels...)
+		}
+		if success != nil && here(success) {
+			e.add("brine_stack_last_backup_success_timestamp_seconds", success.CreatedAt.Unix(), labels...)
+		}
+	}
 }
 
 // stackBackupConcern is why a stack's backup needs attention, or ok false.
