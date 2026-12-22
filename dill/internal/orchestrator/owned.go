@@ -26,6 +26,8 @@ type Stored struct {
 	Options, Labels           map[string]string
 	// Users are the containers that mount or join it, stopped ones included.
 	Users []StoredUser
+	// Longer are, on Podman, the volumes whose names start with a volume's.
+	Longer []string
 }
 
 // StoredUser is a container that uses a Stored.
@@ -37,8 +39,9 @@ type OwnedEngine interface {
 	// VolumeState and NetworkState return nil, nil for one that is not there.
 	VolumeState(ctx context.Context, name string) (*Stored, error)
 	NetworkState(ctx context.Context, name string) (*Stored, error)
-	// DeleteVolume and DeleteNetwork never force.
-	DeleteVolume(ctx context.Context, name string) error
+	// DeleteVolume and DeleteNetwork never force. DeleteVolume says why it
+	// left a volume, and returns an error when what happened is not known.
+	DeleteVolume(ctx context.Context, name string) (kept string, err error)
 	DeleteNetwork(ctx context.Context, id string) error
 }
 
@@ -47,7 +50,9 @@ type Owned struct {
 	Kind string // "volume" or "network"
 	Name string
 	// Keep says why it stays. It is empty for one that is removed.
-	Keep                string
+	Keep string
+	// Note warns of what goes with one that is removed.
+	Note                string
 	ID, Driver, Created string
 	Options, Labels     map[string]string
 }
@@ -65,12 +70,15 @@ type OwnedScope struct {
 	Snapshots bool
 }
 
-type recipeUse struct{ external, mounted, snapshot, networks map[string]bool }
+// recipeUse is how the recipe uses names: those it names at all, those external,
+// those a service mounts, those only snapshot commands mount, and those they
+// share with their service.
+type recipeUse struct{ named, external, mounted, snapshot, shared, networks map[string]bool }
 
 // recipeNames are the engine names the recipe gives volumes and networks.
 func recipeNames(cfg *config.DillConfig, stack string) (recipeUse, []string, error) {
-	d := recipeUse{map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
 	all := map[string]bool{}
+	d := recipeUse{all, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}}
 	for key, v := range cfg.Volumes {
 		name := config.VolumeMount{Type: "volume", Source: key, Name: v.Name}.EngineName(stack)
 		all[name] = true
@@ -122,6 +130,8 @@ func recipeNames(cfg *config.DillConfig, stack string) (recipeUse, []string, err
 			for _, name := range used {
 				if !slices.Contains(own, name) {
 					d.snapshot[name] = true
+				} else {
+					d.shared[name] = true
 				}
 			}
 		}
@@ -156,6 +166,10 @@ func (s OwnedScope) keepReason(kind string, v *Stored, d recipeUse) string {
 		return "the recipe's snapshot commands store in it"
 	case kind == "volume" && s.Snapshots && !d.mounted[v.Name]:
 		return "no service mounts it, and it may hold stored snapshots"
+	case kind == "volume" && !d.named[v.Name]:
+		return "not in the recipe; remove it by hand if you do not need it"
+	case len(v.Longer) > 0:
+		return longerReason(v.Longer)
 	}
 	var users []string
 	for _, u := range v.Users {
@@ -202,8 +216,12 @@ func ReviewOwned(ctx context.Context, engine Engine, scope OwnedScope) ([]Owned,
 			if v == nil {
 				continue
 			}
-			out = append(out, Owned{Kind: kind, Name: name, Keep: scope.keepReason(kind, v, d),
-				ID: v.ID, Driver: v.Driver, Created: v.Created, Options: v.Options, Labels: v.Labels})
+			o := Owned{Kind: kind, Name: name, Keep: scope.keepReason(kind, v, d),
+				ID: v.ID, Driver: v.Driver, Created: v.Created, Options: v.Options, Labels: v.Labels}
+			if kind == "volume" && o.Keep == "" && d.shared[name] {
+				o.Note = "may hold this stack's stored snapshots"
+			}
+			out = append(out, o)
 		}
 		return nil
 	}
@@ -251,12 +269,12 @@ func (o Owned) Remove(ctx context.Context, engine Engine, scope OwnedScope) (kep
 	if why := scope.keepReason(o.Kind, now, d); why != "" {
 		return why, nil
 	}
-	if o.Kind == "network" {
-		err = owned.DeleteNetwork(ctx, o.ID)
-	} else {
-		err = owned.DeleteVolume(ctx, o.Name)
+	// A volume's data may be half gone after any failure but a refusal, so
+	// what is listed afterwards says nothing of it.
+	if o.Kind == "volume" {
+		return owned.DeleteVolume(ctx, o.Name)
 	}
-	if err == nil {
+	if err = owned.DeleteNetwork(ctx, o.ID); err == nil {
 		return "", nil
 	}
 	after, afterErr := inspectOwned(ctx, owned, o.Kind, o.Name)

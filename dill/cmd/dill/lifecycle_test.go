@@ -40,9 +40,9 @@ func (f *failingLifecycleEngine) VolumeState(_ context.Context, name string) (*o
 func (f *failingLifecycleEngine) NetworkState(_ context.Context, name string) (*orchestrator.Stored, error) {
 	return &orchestrator.Stored{ID: "net-" + name, Name: name, Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}}, nil
 }
-func (f *failingLifecycleEngine) DeleteVolume(_ context.Context, name string) error {
+func (f *failingLifecycleEngine) DeleteVolume(_ context.Context, name string) (string, error) {
 	f.calls = append(f.calls, "volume "+name)
-	return f.failure
+	return "", f.failure
 }
 func (f *failingLifecycleEngine) DeleteNetwork(_ context.Context, id string) error {
 	f.calls = append(f.calls, "network "+strings.TrimPrefix(id, "net-"))

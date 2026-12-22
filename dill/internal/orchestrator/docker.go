@@ -1041,7 +1041,7 @@ func (d *DockerEngine) RemoveSnapshotMarker(ctx context.Context, name string) er
 	if v.Labels[SnapshotRunLabel] == "" {
 		return fmt.Errorf("volume %s is not a snapshot marker; retained", name)
 	}
-	if err := d.cli.VolumeRemove(ctx, name, false); err != nil && !client.IsErrNotFound(err) {
+	if err := removeMarker(d.DeleteVolume(ctx, name)); err != nil {
 		return fmt.Errorf("removing snapshot marker %s: %w", name, err)
 	}
 	return nil

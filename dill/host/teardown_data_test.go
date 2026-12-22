@@ -108,7 +108,7 @@ config {
 		t.Fatal(err, detailOf(err))
 	}
 	want := map[string]string{
-		"app_data":    "remove ",
+		"app_data":    "remove may hold this stack's stored snapshots",
 		"app_used":    "keep in use by old",
 		"app_backups": "keep the recipe's snapshot commands store in it",
 		"app_ext":     "keep external in the recipe",

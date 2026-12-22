@@ -240,11 +240,11 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 			return fail(err)
 		}
 		for _, o := range out.owned {
-			v := VerbRemove
+			v, why := VerbRemove, o.Note
 			if o.Keep != "" {
-				v = VerbKeep
+				v, why = VerbKeep, o.Keep
 			}
-			changes = append(changes, Change{Resource: Resource{Kind: ResourceKind(o.Kind), Name: o.Name}, Verb: v, Detail: o.Keep})
+			changes = append(changes, Change{Resource: Resource{Kind: ResourceKind(o.Kind), Name: o.Name}, Verb: v, Detail: why})
 		}
 		if !request.DeleteVolumes {
 			if out.volumes, err = engine.ListStackVolumes(ctx, stack); err != nil {
