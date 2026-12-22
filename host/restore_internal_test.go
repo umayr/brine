@@ -22,9 +22,9 @@ func restoring(t *testing.T, runner SnapshotRunner, command string) (*applyRun, 
 	if command == "" {
 		a.ev.cfg.Services["db"].Snapshot = &config.Snapshot{Image: "tool", Restore: []string{"load"}}
 	}
-	earlier := *a
+	earlier := &applyRun{h: a.h, stack: a.stack, engineID: a.engineID, out: newEmitter("earlier", nil), byKey: map[string]*item{}, ev: a.ev}
 	earlier.req = ApplyRequest{RequestID: strings.Repeat("b", 32), Request: Request{Restore: map[string]string{"db": "snap"}}}
-	records := &snapshotRecords{a: &earlier}
+	records := &snapshotRecords{a: earlier}
 	id, err := records.Restoring("db", "snap", "sha256:new")
 	if err != nil {
 		t.Fatal(err)

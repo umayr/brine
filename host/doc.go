@@ -140,12 +140,57 @@
 //
 // Request.SkipSnapshots replaces the named services without saving. A keep
 // limit only marks older saved snapshots [SnapshotExpired]; the newest saved
-// one never is. Records are in the state folder, one file for a stack on an
+// one never is, nor one the request restores. Safety snapshots are counted by
+// themselves. Records are in the state folder, one file for a stack on an
 // engine, and no removal deletes them. They hold no output or values.
 //
 // The dill command has nowhere to record a save: up refuses to replace such a
 // service on another image unless --skip-snapshots names it. It does not know
 // what a removed service last ran: after down, it replaces without a save.
+//
+// # Restoring a snapshot
+//
+// An Up with Request.Restore, naming a service and a [SnapshotRecord.ID], puts a
+// saved or expired snapshot back; [Info.Restore] says a host does that. Nothing
+// else restores, and a run is never repeated. The block needs a restore command,
+// or names a host command whose runner allows [SnapshotOperationRestore].
+// Images must give the service the record's ImageID. Rollback, NoDeps and
+// shared network namespaces are refused, and so is a service with anonymous
+// volumes, or whose volumes a container that keeps running mounts.
+//
+// The current data is saved first, a [SnapshotSafety] snapshot, unless
+// SkipSnapshots names the service: a save that fails changes nothing. Then the
+// service is marked, what depends on it and the service are stopped, its
+// container is removed, and the command runs, with DILL_SNAPSHOT_OPERATION
+// restore. After it succeeds the service is created on the image and the mark
+// removed. [Plan.Snapshots] has the safety save and the restore as two steps,
+// with the snapshot's time and image: what was written after that time is lost.
+//
+// Only a command that succeeded, or one proven never to have started, leaves the
+// data known. After any other end, a timeout, a cancel or a killed process
+// included, the data is unknown: a [HostStopped] run and a success that is only
+// looked up later count so too. Up, Start, Restart, Recover and the dill command
+// then refuse the service, with [ReasonDataUnknown] and [Plan.DataUnknown] or
+// [Error.DataUnknown]. Stop and the removals work. There are three ways on:
+//
+//   - restore the same snapshot again, which saves nothing first;
+//   - restore the safety snapshot of the first attempt;
+//   - name the service in Request.AcceptData, on an Up or a Start, to run it on
+//     the data as it is.
+//
+// Neither is done while the earlier run may still be going: it has to be proven
+// stopped, or its request acknowledged, after which it is told to stop and one
+// still running refuses. A host command the runner cannot answer for is then
+// passed on the operator's word, which the result says. [Host.Acknowledge] never
+// accepts data.
+//
+// If the command succeeded and the service was created before the request was
+// interrupted, the container may have written since: only AcceptData goes on,
+// and a Start is the way, since an Up would run the recipe's image.
+//
+// The mark is the same volume a host command's save makes, so the dill command
+// sees it; the records hold it too, in case the volume is pruned. The dill
+// command cannot restore or accept.
 //
 // # Checks
 //
