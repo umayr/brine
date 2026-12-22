@@ -20,9 +20,10 @@ config {
       mounts { new VolumeMount { volume = "data"; target = "/data" } }
       snapshot {
         image = "docker.io/library/alpine:3.22"
-        save = List("sh", "-c", "tar -cf /backups/$DILL_SNAPSHOT_ID.tar -C /data .")
-        // Read the whole archive before anything is deleted.
-        restore = List("sh", "-c", "tar -tf /backups/$DILL_SNAPSHOT_ID.tar >/dev/null && find /data -mindepth 1 -delete && tar -xf /backups/$DILL_SNAPSHOT_ID.tar -C /data")
+        // The archive gets its name only once it and its checksum are written.
+        save = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f")
+        // Check the whole archive before anything is deleted.
+        restore = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && sha256sum < $f | cmp -s - $f.sha256 && find /data -mindepth 1 -delete && tar -xf $f -C /data")
         mounts {
           new VolumeMount { volume = "data"; target = "/data" }
           new VolumeMount { volume = "backups"; target = "/backups" }
@@ -41,6 +42,11 @@ config {
 The service is stopped while the command runs. `saveWhile = "running"` leaves it
 running, as a database dump needs. Without `restore`, the service is saved but
 cannot be restored.
+
+Keep the checksum: listing an archive with `tar -tf` does not notice every cut,
+so a restore could delete the data and then bring back only part of it. An
+archive without its `.sha256` file is not restored. A failed save may leave a
+`.tmp` file, which you can delete.
 
 ## A command on the host
 
@@ -110,7 +116,7 @@ To delete old data, let `save` do it once its own archive is written. With
 `keep { count = 5 }`, this keeps the 20 newest archives:
 
 ```pkl
-save = List("sh", "-c", "tar -cf /backups/$DILL_SNAPSHOT_ID.tar -C /data . && { ls -1t /backups/*.tar | tail -n +21 | xargs -r rm -f --; true; }")
+save = List("sh", "-c", "cd /backups && f=$DILL_SNAPSHOT_ID.tar && tar -cf $f.tmp -C /data . && sha256sum < $f.tmp > $f.sha256 && mv $f.tmp $f && { ls -1t *.tar | tail -n +21 | while read -r old; do rm -f -- $old $old.sha256; done; true; }")
 ```
 
 Use one folder for each service, and keep well more than `count`: safety copies
