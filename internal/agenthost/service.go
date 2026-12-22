@@ -24,9 +24,10 @@ import (
 )
 
 const (
-	// describeTimeout is well under the time Brine waits for Describe, so a hung
-	// engine is reported as unavailable instead of as no answer at all.
-	describeTimeout = 5 * time.Second
+	// describeTimeout is under the 10s Brine waits for Describe, so a hung engine
+	// is reported as unavailable instead of as no answer at all, and no more
+	// than that under it: a busy Podman is slow to describe itself.
+	describeTimeout = 7 * time.Second
 	readTimeout     = 30 * time.Second
 	changeTimeout   = 2 * time.Minute
 
