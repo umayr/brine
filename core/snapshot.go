@@ -89,8 +89,16 @@ type snapshotRun struct {
 	recorder SnapshotRecorder
 	needs    map[string]*snapshotNeed
 
-	mu      sync.Mutex
-	stopped map[string]*snapshotNeed // services stopped for their save
+	restores map[string]Restore
+	notes    RestoreRecorder
+	step     func(string)
+	// restoring are the restores to run, and restored those that succeeded and
+	// whose service is still to be created.
+	restoring map[string]*restoreNeed
+
+	mu       sync.Mutex
+	restored map[string]bool
+	stopped  map[string]*snapshotNeed // services stopped for their save
 }
 
 // snapshotCandidates are the services whose replacement may need a save.
@@ -214,11 +222,19 @@ func saveRefused(service string, state SnapshotState, format string, args ...any
 // save runs one service's save. The service stays stopped after a successful
 // one, for its replacement; restart puts back what was not replaced.
 func (r *snapshotRun) save(ctx context.Context, name string) error {
+	if r.restoring[name] != nil {
+		return r.restore(ctx, name)
+	}
 	need := r.needs[name]
 	if need == nil {
 		return nil
 	}
-	if err := r.clearEarlier(ctx, name); err != nil {
+	return r.saveNeed(ctx, need)
+}
+
+func (r *snapshotRun) saveNeed(ctx context.Context, need *snapshotNeed) error {
+	name := need.service
+	if err := r.clearEarlier(ctx, name, false); err != nil {
 		return err
 	}
 	if need.spec.Host != "" {
@@ -228,8 +244,9 @@ func (r *snapshotRun) save(ctx context.Context, name string) error {
 }
 
 // clearEarlier stops what an earlier save of the service left behind, so that
-// only one thing writes.
-func (r *snapshotRun) clearEarlier(ctx context.Context, name string) error {
+// only one thing writes. restoring keeps the mark of an earlier restore, which
+// this one takes over.
+func (r *snapshotRun) clearEarlier(ctx context.Context, name string, restoring bool) error {
 	writing := func(format string, args ...any) error {
 		e := saveRefused(name, SnapshotFailed, format, args...)
 		e.Writing = true
@@ -261,6 +278,12 @@ func (r *snapshotRun) clearEarlier(ctx context.Context, name string) error {
 		return nil
 	}
 	runID := marker[orchestrator.SnapshotRunLabel]
+	if marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore) {
+		if restoring {
+			return nil
+		}
+		return refuse("%v", orchestrator.DataUnknownRefusal(name, runID))
+	}
 	if r.runner == nil {
 		return writing("%v", orchestrator.SnapshotMarkerRefusal(r.stack, name, marker[orchestrator.SnapshotHostLabel], runID))
 	}

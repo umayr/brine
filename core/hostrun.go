@@ -8,8 +8,13 @@ import (
 // SnapshotOperation is what a host command is run for.
 type SnapshotOperation string
 
-// SnapshotOperationSave saves a service's data.
-const SnapshotOperationSave SnapshotOperation = "save"
+// The operations.
+const (
+	// SnapshotOperationSave saves a service's data.
+	SnapshotOperationSave SnapshotOperation = "save"
+	// SnapshotOperationRestore puts a snapshot back.
+	SnapshotOperationRestore SnapshotOperation = "restore"
+)
 
 // HostRunState is what a [SnapshotRunner] says of a run.
 type HostRunState string

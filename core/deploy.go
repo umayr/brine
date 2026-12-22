@@ -85,6 +85,13 @@ type DeployOptions struct {
 	SnapshotRunner SnapshotRunner
 	// RequestID, when set, is noted on what a save leaves behind.
 	RequestID string
+	// Restore puts snapshots back: each service is stopped with what depends on
+	// it, restored once and created again. It needs Restores and Snapshots, and
+	// is refused with Rollback or NoDeps.
+	Restore  map[string]Restore
+	Restores RestoreRecorder
+	// Step is called at each point of a restore, for tests.
+	Step func(string)
 	// RecoverPanics returns a panic in a goroutine Deploy starts as a
 	// [PanicError].
 	RecoverPanics bool
@@ -124,6 +131,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	if o.PullPolicy != "" && o.PullPolicy != "always" && o.PullPolicy != "missing" && o.PullPolicy != "never" {
 		return fmt.Errorf("unknown pull policy %q", o.PullPolicy)
+	}
+	if len(o.Restore) > 0 && (o.Rollback || o.NoDeps) {
+		return errors.New("a restore cannot be rolled back and takes what depends on the service with it")
 	}
 	if err := config.ValidateRuntime(cfg); err != nil {
 		return err
@@ -276,7 +286,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			chosen[n] = true
 		}
 		for i, ch := range computed.Changes {
-			if chosen[ch.Service] && o.ForceRecreate && ch.Kind == plan.KindNoop {
+			_, restore := o.Restore[ch.Service]
+			if chosen[ch.Service] && o.ForceRecreate && ch.Kind == plan.KindNoop ||
+				restore && (ch.Kind == plan.KindNoop || ch.Kind == plan.KindRestart) {
 				computed.Changes[i].Kind = plan.KindRecreate
 			}
 			if reason, ok := o.Restart[ch.Service]; ok && chosen[ch.Service] && computed.Changes[i].Kind == plan.KindNoop {
@@ -404,10 +416,16 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
 		return err
 	}
-	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, runner: o.SnapshotRunner, request: o.RequestID}
-	candidates := snapshotCandidates(selected, actions, o.SkipSnapshots)
+	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, runner: o.SnapshotRunner, request: o.RequestID,
+		restores: o.Restore, notes: o.Restores, step: o.Step}
+	restored := slices.Sorted(maps.Keys(o.Restore))
+	candidates := slices.DeleteFunc(snapshotCandidates(selected, actions, o.SkipSnapshots), func(n string) bool {
+		_, ok := o.Restore[n]
+		return ok
+	})
+	containers := append(slices.Clone(candidates), restored...)
 	if saves.recorder != nil {
-		if err := saves.pull(ctx, selected, candidates); err != nil {
+		if err := saves.pull(ctx, selected, containers); err != nil {
 			return err
 		}
 	}
@@ -418,7 +436,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if saves.recorder == nil {
 			return nil
 		}
-		return saves.probe(ctx, selected, candidates)
+		return saves.probe(ctx, selected, containers)
 	})
 	graph.BeforeChange(o.BeforeChange)
 	graph.KeepOnCancel(o.KeepOnCancel)
@@ -431,11 +449,14 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := saves.find(ctx, selected, actions, candidates); err != nil {
 		return err
 	}
+	if err := saves.findRestores(ctx, cfg, selected, restored); err != nil {
+		return err
+	}
 	// A service that saves below stops what was left behind; no other is
 	// started beside it, whether or not it still has a snapshot block.
 	var idle []string
 	for _, name := range slices.Sorted(maps.Keys(actions)) {
-		if saves.needs[name] == nil {
+		if saves.needs[name] == nil && saves.restoring[name] == nil {
 			idle = append(idle, name)
 		}
 	}
@@ -488,12 +509,20 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if a == dag.ActionNoop || a == dag.ActionRestart {
 			return nil
 		}
+		if saves.restoring[n] != nil && saves.restoring[n].containerID != "" {
+			a = dag.ActionRecreate // as the plan and the jobs have it
+		}
 		// Before the jobs, which may change the data.
 		if err := saves.save(c, n); err != nil {
 			return err
 		}
 		return before.run(c, config.MatchedJobs(selected[n].Hooks, "beforeUp", hookChange(a)))
 	})
+	// A restore removes the container itself, before it touches the data.
+	for name := range saves.restoring {
+		actions[name] = dag.ActionCreate
+	}
+	graph.AfterStart(saves.created)
 	runCtx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
 	err = graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink)

@@ -29,7 +29,42 @@ const (
 	SnapshotRunLabel     = "dill.snapshot-run"
 	SnapshotRequestLabel = "dill.snapshot-request"
 	SnapshotHostLabel    = "dill.snapshot-host"
+	// SnapshotOperationLabel is "restore" on the marker of a restore, which
+	// marks the service's data unknown until it succeeds or is accepted.
+	SnapshotOperationLabel = "dill.snapshot-operation"
 )
+
+// ErrDataUnknown refuses to start a service whose data a restore may have left
+// half done.
+var ErrDataUnknown = errors.New("data is unknown after a restore")
+
+// DataUnknownRefusal is why a service with the marker of a restore is not
+// started.
+func DataUnknownRefusal(service, runID string) error {
+	return fmt.Errorf("%w: service %q is not started until a restore of it succeeds or its data is accepted (restore run %s); a host agent does either",
+		ErrDataUnknown, service, runID)
+}
+
+// readers are what looking for leftovers takes of an engine.
+type jobReader interface {
+	ListJobs(context.Context, string) ([]string, error)
+	InspectJob(context.Context, string) (JobState, error)
+}
+
+// Unwrap returns the adapter under wrappers that hide what it can read.
+func Unwrap(engine any) any {
+	for {
+		w, ok := engine.(interface{ Unwrap() any })
+		if !ok {
+			return engine
+		}
+		next := w.Unwrap()
+		if next == nil {
+			return engine
+		}
+		engine = next
+	}
+}
 
 // SnapshotMarkerEngine keeps the markers of host commands: an empty volume,
 // named as the service's snapshot container, that is there from before the
@@ -68,11 +103,10 @@ func snapshotOf(labels map[string]string, stack, service string) bool {
 	return labels[JobStackLabel] == stack && labels[JobNameLabel] == config.SnapshotWorkload(service)
 }
 
-// SnapshotLeft is what earlier saves of a service left behind: a running
-// snapshot container, or else the marker of a host command.
+// SnapshotLeft is what earlier saves and restores of a service left behind.
 type SnapshotLeft struct {
-	Container *JobState
-	Marker    map[string]string // its labels
+	Container *JobState         // a running snapshot container
+	Marker    map[string]string // the labels of the service's marker
 }
 
 // SnapshotLeftovers looks for what was left behind for services of a stack,
@@ -84,7 +118,8 @@ func SnapshotLeftovers(ctx context.Context, engine any, stack string, services [
 	if len(services) == 0 {
 		return out, nil
 	}
-	if jobs, ok := engine.(JobEngine); ok {
+	engine = Unwrap(engine)
+	if jobs, ok := engine.(jobReader); ok {
 		names, err := jobs.ListJobs(ctx, stack)
 		if err != nil {
 			return nil, fmt.Errorf("look for snapshot containers: %w", err)
@@ -112,8 +147,10 @@ func SnapshotLeftovers(ctx context.Context, engine any, stack string, services [
 		for _, service := range services {
 			name := SnapshotContainerName(stack, service)
 			i := slices.IndexFunc(volumes, func(v VolumeInfo) bool { return v.Name == name && snapshotOf(v.Labels, stack, service) })
-			if _, running := out[service]; i >= 0 && !running {
-				out[service] = SnapshotLeft{Marker: volumes[i].Labels}
+			if i >= 0 {
+				left := out[service]
+				left.Marker = volumes[i].Labels
+				out[service] = left
 			}
 		}
 	}
@@ -128,7 +165,8 @@ func SnapshotContainerRefusal(stack, service string) error {
 		ErrSnapshotRunning, service, name, name, name)
 }
 
-// SnapshotMarkerRefusal is why a service with a marker is not started.
+// SnapshotMarkerRefusal is why a service with the marker of a save is not
+// started.
 func SnapshotMarkerRefusal(stack, service, command, runID string) error {
 	name := SnapshotContainerName(stack, service)
 	return fmt.Errorf("%w: service %q is not started while host command %q (run %s) may still be writing its data; a host agent settles it, or once the command is known to have ended, remove its marker with `docker volume rm %s` or `podman volume rm %s`",
@@ -136,18 +174,24 @@ func SnapshotMarkerRefusal(stack, service, command, runID string) error {
 }
 
 // CheckSnapshotIdle is called before services are started. A command an earlier
-// run left behind may still be writing their data.
+// run left behind may still be writing their data, and a restore that did not
+// succeed leaves it unknown.
 func CheckSnapshotIdle(ctx context.Context, engine any, stack string, services ...string) error {
 	left, err := SnapshotLeftovers(ctx, engine, stack, services)
 	if err != nil {
 		return err
 	}
 	for _, service := range slices.Sorted(maps.Keys(left)) {
-		if l := left[service]; l.Container != nil {
+		switch l := left[service]; {
+		case l.Marker[SnapshotOperationLabel] == string(restoreOperation):
+			return DataUnknownRefusal(service, l.Marker[SnapshotRunLabel])
+		case l.Container != nil:
 			return SnapshotContainerRefusal(stack, service)
-		} else {
+		default:
 			return SnapshotMarkerRefusal(stack, service, l.Marker[SnapshotHostLabel], l.Marker[SnapshotRunLabel])
 		}
 	}
 	return nil
 }
+
+const restoreOperation = "restore"

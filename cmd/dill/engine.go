@@ -47,6 +47,10 @@ func newEngine(ctx context.Context, engineName string, opts commandOptions) (orc
 			if err = checkFiles(engine); err != nil {
 				return nil, err
 			}
+			if coord.broker == nil {
+				// What a restore marks is looked for past the guardrails.
+				coord.guard.adapter = engine
+			}
 			if coord.namedReadOnly {
 				engine = orchestrator.DenyMutations(engine)
 			}

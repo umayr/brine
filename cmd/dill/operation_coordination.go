@@ -374,6 +374,7 @@ func (c *operationCoordination) close() error {
 // methods/capabilities. No raw engine diagnostics are exposed by operation mode.
 type coordinatedEngine struct {
 	orchestrator.Engine
+	adapter             orchestrator.Engine // nil when a broker stands in front
 	coord               *operationCoordination
 	stack               string
 	containers, volumes map[string]bool
@@ -483,6 +484,15 @@ func (e *coordinatedEngine) RemoveNetwork(ctx context.Context, name string) erro
 	}
 	return e.Engine.RemoveNetwork(ctx, name)
 }
+
+// Unwrap lets the look for what a snapshot left behind reach the adapter.
+func (e *coordinatedEngine) Unwrap() any {
+	if e.adapter == nil {
+		return nil
+	}
+	return e.adapter
+}
+
 func (e *coordinatedEngine) EnsureVolume(ctx context.Context, name, stack string) error {
 	if err := e.active(); err != nil {
 		return err

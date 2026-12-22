@@ -68,6 +68,7 @@ type node struct {
 func (g *Graph) PinNamespaceOwners(ids map[string]string) { g.namespaceOwners = ids }
 
 type Graph struct {
+	after           func(context.Context, string) error
 	preflighted     bool // Preflight passed
 	namespaceOwners map[string]string
 	nodes           []*node
@@ -143,6 +144,10 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 
 // BeforeAction installs the deployment's pre-mutation job callback before Run.
 func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.before = f }
+
+// AfterStart installs a callback run when a service's container has been
+// created and started, before it is waited for.
+func (g *Graph) AfterStart(f func(context.Context, string) error) { g.after = f }
 
 // ObserveFirst names services whose previous container, with rollback, is
 // noted before the BeforeAction function, which may stop it.
@@ -516,6 +521,12 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 				mu.Unlock()
 				containerID = id
+			}
+
+			if a := actions[n.name]; g.after != nil && (a == ActionCreate || a == ActionRecreate) {
+				if err := g.after(egCtx, n.name); err != nil {
+					return err
+				}
 			}
 
 			n.launchedID = containerID
