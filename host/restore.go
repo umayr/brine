@@ -20,6 +20,9 @@ type restoreNote struct {
 	SnapshotID string `json:"snapshotId"`
 	RequestID  string `json:"requestId"`
 	Host       string `json:"host,omitempty"`
+	// Marked means the mark was made. A note without it and without a mark is
+	// of a request that ended before it touched anything.
+	Marked bool `json:"marked,omitempty"`
 	// Restored means the command succeeded. It is noted before the service is
 	// created, so that a container that may have written is told from none.
 	Restored bool `json:"restored,omitempty"`
@@ -162,7 +165,8 @@ var _ core.RestoreRecorder = (*snapshotRecords)(nil)
 
 func (r *snapshotRecords) Unknown(service string) (bool, error) {
 	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
-	return file.Restores[service] != nil, err
+	note := file.Restores[service]
+	return note != nil && note.Marked, err
 }
 
 func restoreKey(service string) string { return key(Snapshot, "restore:"+service) }
@@ -183,14 +187,23 @@ func (r *snapshotRecords) Restoring(service, snapshotID, imageID string) (string
 		if f.Restores == nil {
 			f.Restores = map[string]*restoreNote{}
 		}
+		earlier := f.Restores[service]
 		f.Restores[service] = &restoreNote{RunID: id, SnapshotID: snapshotID, RequestID: r.a.req.RequestID,
-			Host: r.a.ev.cfg.Services[service].Snapshot.Host}
+			Host: r.a.ev.cfg.Services[service].Snapshot.Host, Marked: earlier != nil && earlier.Marked}
 		// A service left without a container still has this data.
 		if imageID != "" {
 			if f.Images == nil {
 				f.Images = map[string]string{}
 			}
 			f.Images[service] = imageID
+		}
+	})
+}
+
+func (r *snapshotRecords) Marked(service string) error {
+	return r.change(func(f *snapshotFile) {
+		if note := f.Restores[service]; note != nil {
+			note.Marked = true
 		}
 	})
 }

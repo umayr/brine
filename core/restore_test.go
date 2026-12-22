@@ -38,6 +38,7 @@ func (r *restoreRecords) Restoring(_, _, _ string) (string, error) {
 	r.say("note")
 	return "run1", nil
 }
+func (r *restoreRecords) Marked(string) error { return nil }
 func (r *restoreRecords) Restored(string) error {
 	if r.failRestored {
 		return errors.New("disk full")

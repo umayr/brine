@@ -28,6 +28,9 @@ func restoring(t *testing.T, runner SnapshotRunner, command string) (*applyRun, 
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := records.Marked("db"); err != nil {
+		t.Fatal(err)
+	}
 	return a, ctx, &markEngine{marker: map[string]string{orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db",
 		orchestrator.SnapshotOperationLabel: "restore", orchestrator.SnapshotRunLabel: id,
 		orchestrator.SnapshotRequestLabel: strings.Repeat("b", 32), orchestrator.SnapshotHostLabel: command}}
@@ -113,6 +116,21 @@ func TestRestoreNoteWithoutMark(t *testing.T) {
 		t.Fatal("started on unknown data")
 	} else if failure := (*Error)(nil); !errors.As(err, &failure) || failure.Reason != ReasonDataUnknown {
 		t.Fatal(err)
+	}
+}
+
+// A request that ended between its note and its mark touched nothing.
+func TestRestoreNoteBeforeMark(t *testing.T) {
+	a, ctx := leftoverRun(t, &scripted{before: HostSucceeded})
+	records := &snapshotRecords{a: a}
+	if _, err := records.Restoring("db", "snap", ""); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := a.h.one(ctx, &markEngine{}); err != nil || l != nil && l.restore {
+		t.Fatal(l, err)
+	}
+	if unknown, err := records.Unknown("db"); err != nil || unknown {
+		t.Fatal(unknown, err)
 	}
 }
 

@@ -67,7 +67,11 @@ func (h *Host) leftovers(ctx context.Context, engine orchestrator.Engine, engine
 	for _, service := range services {
 		l := &leftover{service: service}
 		left := found[service]
-		if note := file.Restores[service]; note != nil || left.Marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore) {
+		note, marked := file.Restores[service], left.Marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore)
+		if note != nil && !note.Marked && !marked {
+			note = nil
+		}
+		if note != nil || marked {
 			if err := h.restoreLeftover(ctx, engine, stack, l, note, left, file); err != nil {
 				return nil, err
 			}

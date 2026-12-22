@@ -29,6 +29,9 @@ type RestoreRecorder interface {
 	// about to run on data last run with imageID, and returns the ID of the
 	// run.
 	Restoring(service, snapshotID, imageID string) (string, error)
+	// Marked notes that the mark is on the engine. Until then nothing has been
+	// touched, and a process that ends leaves the data known.
+	Marked(service string) error
 	// Restored notes that the command succeeded, before the service is created.
 	Restored(service string) error
 	// Created notes that the service was created on the restored data.
@@ -205,6 +208,9 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 			return abandon("cannot create the mark: %v", err)
 		}
 		made = true
+	}
+	if err := r.notes.Marked(name); err != nil {
+		return abandon("cannot record the mark: %v", err)
 	}
 	r.at("restore-marked")
 	// Dependents first: they use what is about to be replaced.
