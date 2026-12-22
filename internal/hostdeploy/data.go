@@ -29,6 +29,8 @@ var (
 	ErrImageMissing         = errors.New("the host does not have the image")
 	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
 	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
+	ErrRemovalUnsupported   = errors.New("this host's agent cannot delete expired snapshots; update the agent")
+	ErrRemovalRequest       = errors.New("expired snapshots are deleted only by a deploy or update, never together with going back, a restore or accepted data")
 )
 
 // ReasonDataUnknown is Dill's refusal over a service whose data a restore left
@@ -58,17 +60,22 @@ func (r *Record) Accepts() []string { return r.request().GetAcceptData() }
 // Skips are the services the request replaces without their save.
 func (r *Record) Skips() []string { return r.request().GetSkipSnapshots() }
 
-// SnapshotResult is what Dill reports of one save or restore.
+// RemovesSnapshots reports whether the request deletes the expired snapshots its
+// plan lists.
+func (r *Record) RemovesSnapshots() bool { return r.request().GetRemoveSnapshots() }
+
+// SnapshotResult is what Dill reports of one save, restore, expiry or removal.
 type SnapshotResult struct {
 	Service string `json:"service"`
-	// Operation is "save" or "restore".
+	// Operation is "save", "restore", "expire" or "remove".
 	Operation string `json:"operation"`
-	// State is saved, restored, skipped, not needed, failed, unknown or not
-	// attempted: each is its own answer.
+	// State is saved, restored, expired, skipped, not needed, failed, unknown or
+	// not attempted, and of a removal removing, removed, remove_failed,
+	// remove_unknown, kept or not attempted: each is its own answer.
 	State  string `json:"state"`
 	Detail string `json:"detail,omitempty"`
-	// ID is the snapshot's, once a save has started and for a restore.
-	ID string `json:"-"`
+	// ID is the snapshot's, once a save has started and for the others.
+	ID string `json:"id,omitempty"`
 	// Stopped and Restarted are Dill's proof that nothing of the command runs,
 	// and that the service is running again after a failure. False is not known.
 	Stopped   bool `json:"-"`
@@ -77,6 +84,17 @@ type SnapshotResult struct {
 
 // SnapshotWord is Brine's word for the state of a snapshot resource.
 func SnapshotWord(verb, state string) string {
+	// The words of a removal are those Dill lists the snapshot with.
+	if verb == "remove" {
+		switch state {
+		case "running":
+			return "removing"
+		case "done":
+			return "removed"
+		case "failed", "unknown":
+			return "remove_" + state
+		}
+	}
 	switch state {
 	case "done":
 		if verb == "restore" {
@@ -91,7 +109,8 @@ func SnapshotWord(verb, state string) string {
 	return state
 }
 
-// SnapshotResults lists the saves and restores of the record's result.
+// SnapshotResults lists the saves, restores, expiries and removals of the
+// record's result.
 func SnapshotResults(r *Record) []SnapshotResult {
 	var out []SnapshotResult
 	for _, res := range ResultOf(r).GetResources() {
@@ -123,6 +142,50 @@ func SaveFailed(r *Record) []SnapshotResult {
 		}
 	}
 	return out
+}
+
+// StuckRemoval is an expired snapshot whose removal did not succeed.
+type StuckRemoval struct {
+	SnapshotResult
+	RequestID string
+	At        time.Time
+}
+
+// StuckRemovals lists the snapshots on one host whose removal failed or ended
+// unknown, by a stack's records, oldest first. One is over when a later request
+// removed it, or when a later one that asked for removals succeeded and had
+// nothing left to say about the service, as when the recipe lost its remove
+// command.
+func StuckRemovals(records []*Record, host string) []StuckRemoval {
+	sorted := slices.Clone(records)
+	slices.SortStableFunc(sorted, func(a, b *Record) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	var stuck []StuckRemoval
+	for _, r := range sorted {
+		if r.Host != host || !r.RemovesSnapshots() || !r.Final() {
+			continue
+		}
+		if plan, err := PlanOf(r); err == nil && r.Outcome == OutcomeSucceeded {
+			stuck = slices.DeleteFunc(stuck, func(x StuckRemoval) bool {
+				i := slices.IndexFunc(plan.GetRemovals(), func(p *agentapi.PlannedRemoval) bool { return p.GetService() == x.Service })
+				if i < 0 {
+					return true
+				}
+				p := plan.GetRemovals()[i]
+				return p.GetWhy() == "" && p.GetWaiting() == 0 &&
+					!slices.ContainsFunc(p.GetSnapshots(), func(s *agentapi.RemovableSnapshot) bool { return s.GetId() == x.ID })
+			})
+		}
+		for _, x := range SnapshotResults(r) {
+			if x.Operation != "remove" || x.State != "removed" && x.State != "remove_failed" && x.State != "remove_unknown" {
+				continue
+			}
+			stuck = slices.DeleteFunc(stuck, func(s StuckRemoval) bool { return s.ID == x.ID })
+			if x.State != "removed" {
+				stuck = append(stuck, StuckRemoval{x, r.RequestID, r.CreatedAt})
+			}
+		}
+	}
+	return stuck
 }
 
 // What a service was doing after its save failed. Running is Dill's word that
@@ -281,7 +344,7 @@ func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, 
 	probe := proto.Clone(req).(*agentapi.DeployRequest)
 	probe.Action = agentapi.DeployAction_DEPLOY_ACTION_UP
 	probe.Restore, probe.AcceptData, probe.SkipSnapshots, probe.Images, probe.JobImages = nil, nil, nil, nil, nil
-	probe.Pull, probe.Services = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED, nil
+	probe.Pull, probe.Services, probe.RemoveSnapshots = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED, nil, false
 	ctx, cancel := context.WithTimeout(ctx, PlanAnswerTimeout)
 	defer cancel()
 	resp, err := c.Plan(ctx, &agentapi.PlanRequest{Request: probe})
@@ -536,6 +599,9 @@ func snapshotPlanError(info *agentapi.DeployInfo, req *agentapi.DeployRequest) e
 	}
 	if len(req.GetRestore())+len(req.GetAcceptData()) > 0 && !info.GetRestore() {
 		return ErrRestoreUnsupported
+	}
+	if req.GetRemoveSnapshots() && !info.GetSnapshotRemoval() {
+		return ErrRemovalUnsupported
 	}
 	return nil
 }

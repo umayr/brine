@@ -126,6 +126,9 @@ type Record struct {
 	// RollbackSupported is set for a deploy or update reviewed on a host whose
 	// agent supports rollback, whether or not the request asks for it.
 	RollbackSupported bool `json:"rollback_supported,omitempty"`
+	// RemovalSupported is set for one that could delete expired snapshots, on a
+	// host whose agent supports it, whether or not the request asks for it.
+	RemovalSupported bool `json:"removal_supported,omitempty"`
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.
