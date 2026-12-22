@@ -131,7 +131,7 @@ func (s *Service) acceptPush(ctx context.Context, id, event, delivery, signature
 	}
 	defer clear(key)
 	// The signature is checked before anything in the body is read.
-	if !hmac.Equal([]byte(signature), []byte(PushSignature(key, body))) || trigger.Action != ActionGitPush || !trigger.Enabled || trigger.expired(s.now()) {
+	if !hmac.Equal([]byte(signature), []byte(PushSignature(key, body))) || trigger.Action != ActionGitPush || !trigger.Enabled || trigger.Expired(s.now()) {
 		return accepted, "", ErrUnauthorized
 	}
 	switch event {

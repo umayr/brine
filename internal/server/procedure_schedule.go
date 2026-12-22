@@ -47,7 +47,7 @@ func (d *webhookDispatcher) executeProcedure(ctx context.Context, t webhooks.Tri
 		return result
 	}
 	until := r.CreatedAt.Truncate(time.Minute).Add(time.Minute)
-	if t.ExpiresAt.Before(until) {
+	if t.Expired(until) {
 		until = t.ExpiresAt
 	}
 	if !time.Now().Before(until) {

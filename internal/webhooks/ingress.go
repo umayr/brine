@@ -136,7 +136,7 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	if trigger.Schedule != nil || trigger.Action == ActionGitPush {
 		return zero, ErrUnauthorized
 	}
-	if Verify(key, timestamp, signature, body, s.now()) != nil || !trigger.Enabled || !s.now().Before(trigger.ExpiresAt) {
+	if Verify(key, timestamp, signature, body, s.now()) != nil || !trigger.Enabled || trigger.Expired(s.now()) {
 		return zero, ErrUnauthorized
 	}
 	var input struct {
@@ -193,7 +193,7 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return zero, errStorage
 	}
-	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(refreshed, config) || !s.now().Before(trigger.ExpiresAt) {
+	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(refreshed, config) || trigger.Expired(s.now()) {
 		return zero, ErrUnauthorized
 	}
 	// Authenticated duplicate delivery returns the same durable request, even
@@ -267,7 +267,7 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 		return zero, errStorage
 	}
 	now := s.now()
-	if !now.Before(trigger.ExpiresAt) {
+	if trigger.Expired(now) {
 		return zero, ErrUnauthorized
 	}
 	var count int

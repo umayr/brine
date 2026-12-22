@@ -177,7 +177,7 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 	}
 	r.UpdatedAt = s.now()
 	r.Status = "running"
-	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.expired(s.now()) {
+	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.Expired(s.now()) {
 		r.Status = "cancelled"
 		r.Reason = "trigger_revoked"
 	}

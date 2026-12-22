@@ -76,4 +76,15 @@ test('A Git push trigger shows what to paste into the forge', async ({ page }) =
   await page.screenshot({ path: test.info().outputPath('git-push-secret.png') });
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(page.locator('#hooks-view')).toContainText('Git push');
+
+  // No end date by default; one can be set and taken away again.
+  const row = page.getByRole('row', { name: /^Forge push/ });
+  await expect(row).toContainText('Never');
+  for (const [date, shown] of [['2090-01-01T00:00', '2089|2090'], ['', 'Never']]) {
+    await row.getByRole('button', { name: 'Edit' }).click();
+    await page.getByLabel('End date', { exact: true }).fill(date);
+    await page.getByRole('button', { name: 'Review trigger' }).click();
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await expect(row).toContainText(new RegExp(shown));
+  }
 });

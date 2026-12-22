@@ -33,14 +33,21 @@ type Trigger struct {
 	Action            string         `json:"action"`
 	Enabled           bool           `json:"enabled"`
 	RequestsPerMinute int            `json:"requests_per_minute"`
-	ExpiresAt         time.Time      `json:"expires_at"`
-	Version           int64          `json:"version"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	// NoEndDate is stored, so that a missing ExpiresAt is never read as one.
+	NoEndDate bool      `json:"no_end_date,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Job and MaxAgeHours are a backup's: the job it runs and how old the last
 	// backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
+}
+
+// Expired is the one test of a trigger's end date.
+func (t Trigger) Expired(now time.Time) bool {
+	return !t.NoEndDate && !now.Before(t.ExpiresAt)
 }
 
 type IncomingRequest struct {
@@ -134,15 +141,12 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 	}
 	now := s.now()
-	if t.Action == ActionBackup {
-		t.ExpiresAt = time.Time{}
-	} else {
-		if t.ExpiresAt.IsZero() {
-			t.ExpiresAt = now.Add(30 * 24 * time.Hour)
-		}
-		if !t.ExpiresAt.After(now) || t.ExpiresAt.After(now.Add(90*24*time.Hour)) {
-			return Trigger{}, "", ErrInvalid
-		}
+	// A trigger saved without a date has none. A backup never has one: a backup
+	// that stopped by itself would go unnoticed.
+	if t.Action == ActionBackup || t.ExpiresAt.IsZero() {
+		t.NoEndDate, t.ExpiresAt = true, time.Time{}
+	} else if t.NoEndDate || t.Expired(now) {
+		return Trigger{}, "", ErrInvalid
 	}
 	if t.RequestsPerMinute == 0 {
 		t.RequestsPerMinute = 5

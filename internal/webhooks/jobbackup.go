@@ -2,7 +2,7 @@ package webhooks
 
 // A scheduled backup job is a daily trigger that runs one job of a stack. It is
 // queued, recorded and dispatched like any schedule. It has no credential and
-// does not expire: a backup that stopped by itself would go unnoticed. (Brine's
+// no end date. (Brine's
 // backup of its own state is internal/backup and Service.BackupTo.)
 
 import (
@@ -23,10 +23,6 @@ const (
 	maxBackupAgeHours        = 24 * 366
 	backupNowPrefix          = "now:"
 )
-
-func (t Trigger) expired(now time.Time) bool {
-	return t.Action != ActionBackup && !now.Before(t.ExpiresAt)
-}
 
 // MaxAge is how old the last backup may be before it needs attention.
 func (t Trigger) MaxAge() time.Duration { return time.Duration(t.MaxAgeHours) * time.Hour }

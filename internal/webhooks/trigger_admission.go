@@ -72,7 +72,7 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
 		return false, errStorage
 	}
-	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && !t.expired(s.now())
+	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && !t.Expired(s.now())
 	r.UpdatedAt = s.now()
 	// "Back up now" is not bound to the minute a schedule is.
 	scheduled := t.Schedule != nil && !strings.HasPrefix(r.IdempotencyKey, backupNowPrefix)

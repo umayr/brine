@@ -230,7 +230,13 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	hooksReply(w, 200, map[string]any{"stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
+	expired := []string{}
+	for _, t := range triggers {
+		if t.Expired(time.Now()) {
+			expired = append(expired, t.ID)
+		}
+	}
+	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
 }
 func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint

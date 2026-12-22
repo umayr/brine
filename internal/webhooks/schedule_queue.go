@@ -38,7 +38,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		return errStorage
 	}
 	for _, t := range grants {
-		if !t.Enabled || t.expired(now) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
+		if !t.Enabled || t.Expired(now) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
 			continue
 		}
 		if t.Action == ActionBackup {
