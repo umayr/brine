@@ -54,7 +54,11 @@ func main() {
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (request ledger and deploy records unreadable)")
+	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	flag.Parse()
+	if *syntheticRollback {
+		*withAuth = true
+	}
 	if *syntheticActivity {
 		*withAuth = true
 		if *activityMode != "full" && *activityMode != "deploys-off" && *activityMode != "unreadable" {
@@ -149,6 +153,9 @@ func main() {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
+	if *syntheticRollback {
+		eng.extra = append(eng.extra, setAsideContainers()...)
+	}
 	runner := dill.New()
 	runner.Engine = "docker"
 	runner.Socket = filepath.Join(dir, "unused.sock")
@@ -229,7 +236,9 @@ func main() {
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
 			// Releasing the synthetic binding changes only the fixture's own store.
 			releaseOnly := *syntheticRetired && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/edge-app/retired-target/release"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
+			// The rollback fixture's apply answers a fixed result and runs nothing.
+			applyOnly := *syntheticRollback && r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/host/apply"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !applyOnly && !validateOnly && !planOnly && !loginOnly && !stagingOnly && !bindingsOnly && !hooksOnly && !backupOnly && !releaseOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -268,7 +277,7 @@ func main() {
 	// through Brine's own. Activity's "deploys-off" mode leaves it out.
 	var deploys *hostdeploy.Store
 	if *activityMode != "deploys-off" {
-		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, eng)
+		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng)
 		if err != nil {
 			log.Fatal(err)
 		}
