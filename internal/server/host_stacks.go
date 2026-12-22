@@ -59,7 +59,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "pull_failed: " + pull.Image
 	case errors.Is(err, web.ErrRegistryLogin):
 		return "registry_credentials_unused"
-	case errors.Is(err, hostdeploy.ErrSnapshotGone):
+	case errors.Is(err, hostdeploy.ErrSnapshotGone), errors.Is(err, hostdeploy.ErrForeignSnapshot):
 		return "no_such_snapshot"
 	case errors.Is(err, hostdeploy.ErrNoBase):
 		return "no_earlier_deploy"

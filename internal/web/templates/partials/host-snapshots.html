@@ -13,6 +13,7 @@
         {{if .Kept}}<span><span class="ui-meta-l">Kept until</span>{{.Kept}}</span>{{end}}
         <span><span class="ui-meta-l">ID</span><span class="stack-mono" title="{{.ID}}">{{printf "%.8s" .ID}}</span></span>
       </div>
+      {{if .Foreign}}<p class="stack-help" data-snapshot-foreign>Brine has no record of this stack saving it, so it cannot be restored here. It may be of a deleted stack of this name.</p>{{end}}
       {{if .CanRestore}}<div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" data-stack-action data-host-plan-button data-snapshot-restore hx-post="/web/stacks/{{$.Stack}}/host/plan" hx-vals='{"action":"up","restore":"{{.Service}}:{{.ID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Restore data</span></button></div>{{end}}
     </li>{{end}}
   </ul>{{end}}

@@ -144,13 +144,17 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []r
 	if err != nil || !restores {
 		return nil
 	}
+	records, err := h.ownRecords(rec.Stack)
+	if err != nil {
+		return nil
+	}
 	req := rec.Images()
 	chosen := rec.Restores()
 	var out []restoreOffer
 	seen := map[string]bool{}
 	for _, x := range list {
 		service := x.GetService()
-		if seen[service] || x.GetKind() == "safety" || !hostdeploy.Restorable(x) || x.GetImageId() == "" || req[service] != x.GetImageId() {
+		if seen[service] || x.GetKind() == "safety" || !hostdeploy.Restorable(x) || !hostdeploy.SavedBy(records, rec.Host, x) || x.GetImageId() == "" || req[service] != x.GetImageId() {
 			continue
 		}
 		seen[service] = true
@@ -199,7 +203,7 @@ func (h *Handler) unknownData(stack *store.Stack) []unknownView {
 	if !deploys {
 		return nil
 	}
-	records, err := h.hostDeploy.Store.List(stack.Name)
+	records, err := h.ownRecords(stack.Name)
 	if err != nil {
 		return nil
 	}
@@ -216,6 +220,8 @@ type snapshotRow struct {
 	Service, ID, ImageID, State, Kept string
 	Created                           time.Time
 	Safety, CanRestore                bool
+	// Foreign marks one that no record of this stack saved.
+	Foreign bool
 }
 
 type snapshotList struct {
@@ -257,9 +263,12 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 	case len(list) == 0 && !used:
 		return
 	}
+	// Unreadable records vouch for none.
+	records, _ := h.ownRecords(stack.Name)
 	for _, x := range list {
 		row := snapshotRow{Service: x.GetService(), ID: x.GetId(), ImageID: x.GetImageId(), State: x.GetState(),
-			Safety: x.GetKind() == "safety", CanRestore: restores && hostdeploy.Restorable(x)}
+			Safety: x.GetKind() == "safety", Foreign: !hostdeploy.SavedBy(records, host, x)}
+		row.CanRestore = restores && hostdeploy.Restorable(x) && !row.Foreign
 		if x.GetCreated() != nil {
 			row.Created = x.GetCreated().AsTime()
 		}

@@ -26,9 +26,14 @@ func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDa
 	var items []*agentapi.DataSnapshot
 	if in.GetStack() == earlierStack || in.GetStack() == rollbackRefusedStack {
 		at := timestamppb.New(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC))
+		// Brine restores only what a record of the stack saved.
+		request := hexRun("a", 32)
+		if in.GetStack() == rollbackRefusedStack {
+			request = hexRun("9", 32)
+		}
 		items = []*agentapi.DataSnapshot{
-			{Id: fixtureSaved, Service: "web", State: "saved", Created: at, ImageId: "sha256:" + hexRun("a", 64), Kind: "update"},
-			{Id: fixtureSafety, Service: "web", State: "expired", Created: at, ImageId: "sha256:" + hexRun("e", 64), Kind: "safety"},
+			{Id: fixtureSaved, Service: "web", State: "saved", Created: at, ImageId: "sha256:" + hexRun("a", 64), Kind: "update", RequestId: request},
+			{Id: fixtureSafety, Service: "web", State: "expired", Created: at, ImageId: "sha256:" + hexRun("e", 64), Kind: "safety", RequestId: request},
 		}
 	}
 	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: items}}}, nil

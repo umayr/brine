@@ -22,7 +22,8 @@ var (
 	ErrSnapshotsUnsupported = errors.New("this host's agent does not run snapshots; update the agent")
 	ErrRestoreUnsupported   = errors.New("this host's agent cannot restore saved data; update the agent")
 	ErrSnapshotGone         = errors.New("the host has no saved or expired snapshot of that service with that ID")
-	ErrNoBase               = errors.New("Brine has no successful deploy of this stack to restore onto")
+	ErrForeignSnapshot      = errors.New("Brine has no record of this stack saving that snapshot; it may be of a deleted stack of this name")
+	ErrNoBase               =errors.New("Brine has no successful deploy of this stack to restore onto")
 	ErrRestoreBase          = errors.New("the deploy to restore onto cannot be run again")
 	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
 	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
@@ -325,11 +326,25 @@ func Restorable(x *agentapi.DataSnapshot) bool {
 	return x.GetState() == "saved" || x.GetState() == "expired"
 }
 
+// SavedBy reports whether one of the stack's records sent the request that saved
+// the snapshot. The host keeps snapshots by stack name, so it also lists those
+// of a deleted stack of the same name; records are those since this one was made.
+func SavedBy(records []*Record, host string, x *agentapi.DataSnapshot) bool {
+	return slices.ContainsFunc(records, func(r *Record) bool {
+		return r.Host == host && r.State != StateReviewed && r.RequestID == x.GetRequestId()
+	})
+}
+
 // prepareData turns a restore or an accept into the request that does it: which
 // action, which earlier deploy gives the files and images, and which image each
 // restored or accepted service runs. The caller holds the stack's lock.
 func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string) (string, map[string]string, error) {
-	records, err := s.Store.List(in.Stack)
+	// Nothing of a deleted stack of this name is restored or run again.
+	born, err := s.known(in.Stack)
+	if err != nil {
+		return action, nil, err
+	}
+	records, err := s.Store.ListSince(in.Stack, born)
 	if err != nil {
 		return action, nil, err
 	}
@@ -384,6 +399,9 @@ func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string)
 		x := find(service, id)
 		if x == nil || !Restorable(x) || x.GetImageId() == "" {
 			return action, nil, ErrSnapshotGone
+		}
+		if !SavedBy(records, in.Host, x) {
+			return action, nil, ErrForeignSnapshot
 		}
 		images[service] = x.GetImageId()
 	}

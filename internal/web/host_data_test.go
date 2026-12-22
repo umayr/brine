@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -29,8 +30,32 @@ func dataRig(t *testing.T, target string) *deployRig {
 	first := r.apply(t, r.plan(nil))
 	r.host.steps, r.host.resources = nil, nil
 	r.host.snapshots = []*agentapi.Snapshot{{SnapshotId: first.SnapshotID, Stack: "web", Digest: first.ArchiveDigest}}
-	r.host.saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update"}}
+	r.host.saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: first.RequestID}}
 	return r
+}
+
+// A snapshot of a deleted stack of this name, which the host still lists, is
+// neither offered nor restored.
+func TestSnapshotOfADeletedStackIsNotRestored(t *testing.T) {
+	r := dataRig(t, "paired")
+	deployed := r.host.saved[0].RequestId
+	for _, requestID := range []string{strings.Repeat("0", 32), ""} {
+		r.host.saved[0].RequestId = requestID
+		if page := r.savedPage(); !strings.Contains(page, "data-snapshot-foreign") || strings.Contains(page, "data-snapshot-restore") {
+			t.Fatalf("list: %s", page)
+		}
+		plans := len(r.host.planReqs)
+		if out := r.plan(restorePlan()); !strings.Contains(out, "no record of this stack saving") || len(r.host.planReqs) != plans {
+			t.Fatalf("plan: %s", out)
+		}
+	}
+	r.host.saved[0].RequestId = deployed
+	born := time.Now()
+	r.svc.Known = func(string) (time.Time, error) { return born, nil }
+	plans := len(r.host.planReqs)
+	if out := r.plan(restorePlan()); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
+		t.Fatalf("saved before this stack was made: %s", out)
+	}
 }
 
 func (r *deployRig) savedPage() string {
