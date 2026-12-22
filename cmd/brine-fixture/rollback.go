@@ -32,13 +32,14 @@ func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agent
 			{Resource: &agentapi.DeployResource{Kind: "volume", Name: "library-data"}, Verb: "none"},
 		}
 		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
-		plan.Snapshots = savedDataSteps(req)
+		plan.Snapshots, plan.Removals = savedDataSteps(req), removals(req)
 		port := &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:8096/tcp", Service: "web"}
 		check := func(status, detail, remedy string) *agentapi.PlanCheck {
 			return &agentapi.PlanCheck{Id: "port.available", Status: status, Resource: port, Detail: detail, Remedy: remedy}
 		}
 		// A deploy of the source finds its port taken; going back only cannot tell.
-		plan.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{check("fail", "the port is in use by another process on this machine", "stop what listens on it, or publish another port")}}
+		plan.Checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{check("fail", "the port is in use by another process on this machine", "stop what listens on it, or publish another port"),
+			{Id: "storage.marker", Status: "deferred", Resource: &agentapi.DeployResource{Kind: "bind", Name: "/mnt/nas/library", Service: "web"}, Detail: "the marker nas-library is read before anything changes"}}}
 		if len(req.GetImages()) > 0 {
 			plan.Checks.Items = []*agentapi.PlanCheck{check("unknown", "whether the port is free could not be determined", ""), check("pass", "the port is published by this stack", "")}
 		}
@@ -89,9 +90,10 @@ func (a fixtureAgent) ListSnapshots(ctx context.Context, in *agentapi.ListSnapsh
 	return &agentapi.ListSnapshotsResponse{Snapshots: []*agentapi.Snapshot{{SnapshotId: hexRun("5", 32), Stack: earlierStack, Digest: hexRun("d", 64)}}}, nil
 }
 
-// seedEarlierDeploys records two successful deploys of earlierStack.
+// seedEarlierDeploys records two successful deploys of earlierStack. The later
+// one could not delete an expired snapshot.
 func seedEarlierDeploys(records *hostdeploy.Store) error {
-	request, err := protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: earlierStack, Recipe: &agentapi.DeployRecipe{SnapshotId: hexRun("5", 32), Entrypoint: "compose.pkl"}})
+	request, err := protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, Stack: earlierStack, RemoveSnapshots: true, Recipe: &agentapi.DeployRecipe{SnapshotId: hexRun("5", 32), Entrypoint: "compose.pkl"}})
 	if err != nil {
 		return err
 	}
@@ -100,9 +102,13 @@ func seedEarlierDeploys(records *hostdeploy.Store) error {
 		return err
 	}
 	for i, revision := range []string{"a1b2c3d", "e4f5a6b"} {
-		result, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: []*agentapi.ResourceResult{
+		resources := []*agentapi.ResourceResult{
 			{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: "sha256:" + hexRun(revision[:1], 64)},
-		}})
+		}
+		if i == 1 {
+			resources = append(resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: fixtureStuck, Service: "web"}, Verb: "remove", State: "unknown", Detail: "the command did not finish in time"})
+		}
+		result, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: resources})
 		if err != nil {
 			return err
 		}

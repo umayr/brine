@@ -17,7 +17,21 @@ import (
 var (
 	fixtureSaved  = hexRun("7", 32)
 	fixtureSafety = hexRun("8", 32)
+	fixtureStuck  = hexRun("4", 32) // its removal has no known end
 )
+
+// removals are the expired snapshots a deploy of the earlier stack deletes. A
+// restore or a go back never asks for them.
+func removals(req *agentapi.DeployRequest) []*agentapi.PlannedRemoval {
+	if !req.GetRemoveSnapshots() {
+		return []*agentapi.PlannedRemoval{{Service: "web", Waiting: 3, Why: "1 was saved with other mounts than the recipe has now"}}
+	}
+	at := timestamppb.New(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC))
+	return []*agentapi.PlannedRemoval{{Service: "web", Waiting: 1, Why: "1 was saved with other mounts than the recipe has now", Snapshots: []*agentapi.RemovableSnapshot{
+		{Id: fixtureStuck, Kind: "update", Created: at, ImageId: "sha256:" + hexRun("c", 64), Retry: true},
+		{Id: fixtureSafety, Kind: "safety", Created: at, ImageId: "sha256:" + hexRun("e", 64)},
+	}}}
+}
 
 func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDataSnapshotsRequest) (*agentapi.ListDataSnapshotsResponse, error) {
 	if !a.rollback {
@@ -37,7 +51,9 @@ func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDa
 		}
 		if in.GetStack() == earlierStack { // one no record of the stack saved
 			items = append(items, &agentapi.DataSnapshot{Id: hexRun("6", 32), Service: "web", State: "saved", Created: at,
-				ImageId: "sha256:" + hexRun("b", 64), Kind: "update", RequestId: hexRun("6", 32)})
+				ImageId: "sha256:" + hexRun("b", 64), Kind: "update", RequestId: hexRun("6", 32)},
+				&agentapi.DataSnapshot{Id: fixtureStuck, Service: "web", State: "remove_unknown", Created: at,
+					ImageId: "sha256:" + hexRun("c", 64), Kind: "update", RequestId: request, RemoveRequestId: hexRun("e", 32)})
 		}
 	}
 	return &agentapi.ListDataSnapshotsResponse{Answer: &agentapi.ListDataSnapshotsResponse_Snapshots{Snapshots: &agentapi.DataSnapshots{Items: items}}}, nil
