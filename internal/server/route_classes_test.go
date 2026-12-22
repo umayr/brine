@@ -57,6 +57,7 @@ var routeClasses = map[string]string{
 
 	"GET /api/stacks/":                  "owner member-admin key:stacks:list",
 	"GET /api/recipes/":                 "owner key:recipes:list",
+	"GET /metrics":                      "owner key:metrics:read",
 	"GET /api/stacks/{name}/containers": "owner member-read key:containers:list",
 	"POST /api/stacks/{name}/start":     "owner member-operate",
 	"POST /api/stacks/{name}/stop":      "owner member-operate",
@@ -284,6 +285,7 @@ type classFixture struct {
 	members    map[string]principal // by role
 	listKey    string               // stacks:list and recipes:list
 	memberKey  string               // containers:list for the viewer on "demo"
+	metricsKey string               // metrics:read
 }
 
 type principal struct {
@@ -371,7 +373,8 @@ func newClassFixture(t *testing.T) *classFixture {
 	}
 	f.listKey = manage(auth.CredentialChange{Action: auth.CreateScopedKey, Scopes: []string{"stacks:list", "recipes:list"}, TTLDays: 1}).Token
 	f.memberKey = manage(auth.CredentialChange{Action: auth.CreateScopedKey, Subject: &auth.MemberKeySubject{MemberID: viewerID, Stack: "demo"}, Scopes: []string{"containers:list"}, TTLDays: 1}).Token
-	if f.listKey == "" || f.memberKey == "" {
+	f.metricsKey = manage(auth.CredentialChange{Action: auth.CreateScopedKey, Scopes: []string{"metrics:read"}, TTLDays: 1}).Token
+	if f.listKey == "" || f.memberKey == "" || f.metricsKey == "" {
 		t.Fatal("scoped keys were not created")
 	}
 	return f
@@ -524,6 +527,7 @@ func TestEveryRouteIsClassified(t *testing.T) {
 
 		check("list key", withToken(f.listKey, method, path), has("key:stacks:list") || has("key:recipes:list"))
 		check("member key", withToken(f.memberKey, method, path), has("key:containers:list"))
+		check("metrics key", withToken(f.metricsKey, method, path), has("key:metrics:read"))
 		if grantedStack && has("key:containers:list") {
 			check("member key on another stack", withToken(f.memberKey, method, routePath(pattern, "other")), false)
 		}

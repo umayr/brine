@@ -430,6 +430,23 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 	return &r, nil
 }
 
+// Stamp changes whenever the stack's records do: each is written or removed
+// under its folder. It is fs.ErrNotExist for a stack with none.
+func (s *Store) Stamp(stack string) (time.Time, error) {
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return time.Time{}, err
+	}
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, err
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	return info.ModTime(), nil
+}
+
 // List returns the stack's records, newest first. A record that cannot be read
 // fails the whole call, since it may be the one that blocks the stack.
 func (s *Store) List(stack string) ([]*Record, error) {
