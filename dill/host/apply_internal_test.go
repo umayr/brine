@@ -297,3 +297,24 @@ func TestTeardownKeepsAnImageInUse(t *testing.T) {
 		})
 	}
 }
+
+// While a container of the stack is left, no volume is touched, and each that
+// was to be deleted is reported as kept.
+func TestTeardownKeepsVolumesWhileAContainerIsLeft(t *testing.T) {
+	it := &item{res: ResourceResult{Resource: Resource{Kind: Volume, Name: "app_data"}, Verb: VerbRemove, State: ResourceNotAttempted}}
+	a := &applyRun{
+		out:     newEmitter(strings.Repeat("0", 32), nil),
+		removal: &removing{owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}}},
+		byKey:   map[string]*item{key(Volume, "app_data"): it},
+		items:   []*item{it},
+	}
+	defer a.out.close()
+	// No engine is set: asking it anything would panic.
+	if err := a.dropOwned(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	a.holdVolumes()
+	if it.res.State != ResourceKept || !strings.Contains(it.res.Detail, "not attempted") {
+		t.Fatalf("%+v", it.res)
+	}
+}
