@@ -2,9 +2,10 @@ package hostengine
 
 import (
 	"context"
-	"errors"
 	"io"
 	"sync"
+
+	"google.golang.org/grpc/status"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
@@ -15,14 +16,14 @@ var (
 	_ engine.ConsoleResizer         = (*consoleStream)(nil)
 )
 
-var errConsole = errors.New("container console unavailable")
+var errConsole = engine.ErrConsoleUnavailable
 
 // OpenContainerConsole opens a shell in a container of the host, through the
-// agent. The agent decides whether the container is eligible and whether it
-// offers consoles at all; what it says is not repeated, so an ineligible
-// container, a host that does not allow consoles and a refused call all read the
-// same. Closing the stream ends the call, which closes the attachment on the
-// host; it does not promise that a command already started stops.
+// agent. The agent decides whether the container may have one and whether it
+// offers consoles at all. Only its fixed refusal texts are repeated; anything
+// else reads as unavailable. Closing the stream ends the call, which closes the
+// attachment on the host; it does not promise that a command already started
+// stops.
 func (e *Engine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
 	if !engine.IsConsoleContainerID(id) {
 		return nil, errConsole
@@ -43,7 +44,11 @@ func (e *Engine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWr
 	}
 	// The shell is attached when the agent says so. Anything else is a refusal.
 	first, err := stream.Recv()
-	if err != nil || first.GetReady() == nil {
+	if err != nil {
+		cancel()
+		return nil, engine.ConsoleRefusalOf(status.Convert(err).Message())
+	}
+	if first.GetReady() == nil {
 		cancel()
 		return nil, errConsole
 	}

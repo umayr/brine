@@ -477,12 +477,20 @@ func (e *Engine) ConsoleClosed() int {
 	return e.consoleClosed
 }
 
-// OpenContainerConsole opens a console as the real engine does: only a
-// container that console admission accepts, found by a fresh inspect.
+// OpenContainerConsole opens a console, or refuses as the real engine does,
+// for a container that is not running or that mounts the engine socket.
 func (e *Engine) OpenContainerConsole(ctx context.Context, id string) (io.ReadWriteCloser, error) {
 	c, err := e.InspectContainer(ctx, id)
-	if err != nil || !engine.ConsoleCandidate(c) || c.ID != id {
-		return nil, errors.New("not eligible")
+	if err != nil || c.ID != id {
+		return nil, engine.ErrConsoleUnavailable
+	}
+	if !engine.ConsoleCandidate(c) {
+		return nil, engine.ErrConsoleNotRunning
+	}
+	for _, m := range c.Mounts {
+		if m.Destination == "/var/run/docker.sock" {
+			return nil, engine.ErrConsoleEngineSocket
+		}
 	}
 	client, shell := net.Pipe()
 	e.mu.Lock()

@@ -327,7 +327,7 @@ func newClassFixture(t *testing.T) *classFixture {
 	cfg := config.Default()
 	cfg.DataDir = dataDir
 	cfg.BackupDir = filepath.Join(root, "backups")
-	cfg.LocalConsoleOrigin = "https://brine.example"
+	cfg.Console = true
 	f := &classFixture{authn: authn, ownerToken: creds.APIToken, members: map[string]principal{}}
 	f.s = New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, authn)
 	f.owner = f.signIn(t, creds.User, creds.Password)

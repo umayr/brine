@@ -16,16 +16,14 @@ import (
 
 // hostConsoleOffered is whether Brine will try a console on this host: it is
 // connected, deploy access is known, and its agent said it offers consoles
-// (Docker, allowed by the host's operator). The agent decides again.
+// (allowed by the host's operator). The agent decides again.
 func hostConsoleOffered(host hosts.Host) bool {
-	return host.Connected && accessOf(host).Deploy && hasFeature(host.Description, agentapi.Feature_FEATURE_CONSOLE) &&
-		host.Description.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_DOCKER
+	return host.Connected && accessOf(host).Deploy && hasFeature(host.Description, agentapi.Feature_FEATURE_CONSOLE)
 }
 
 // hostConsoleHost is the host a console request names, or false after the
-// refusal has been written. It needs Brine's console switch and sign-in, not a
-// Docker engine of Brine's own, and the owner: a shell on another machine is
-// not for any other member.
+// refusal has been written. It needs sign-in and the owner, not the switch for
+// Brine's own machine: a shell on another machine is not for any other member.
 func (h *Handler) hostConsoleHost(w http.ResponseWriter, r *http.Request) (hosts.Host, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if h.hosts == nil || h.localConsole == nil {

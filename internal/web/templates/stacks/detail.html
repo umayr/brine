@@ -470,6 +470,7 @@
 <script src="/static/stack-workspace.js" defer></script>
 {{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
+{{if and .Console .CSRF}}{{template "ui/console-dialog"}}{{end}}
 <script>
 function reportGitSettingsUnconfirmed() {
   document.getElementById('git-settings-result').textContent = 'Git settings save could not be confirmed. Check the saved settings in another tab before retrying.';

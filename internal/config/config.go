@@ -27,8 +27,8 @@ type Config struct {
 	SourceHistoryDir    string // existing separately initialized private source-revision archive
 	SourceHistoryKey    string // pre-existing 32-byte key in a separate private directory
 	SourceHistoryLimits snapshothistory.SourceArchiveLimits
-	Dev                 bool   // hot-reload templates in dev mode
-	LocalConsoleOrigin  string // explicit browser origin; empty disables local console
+	Dev                 bool // hot-reload templates in dev mode
+	Console             bool // consoles for this machine's containers
 
 	// AgentsEnabled lets other hosts connect with their own agent. AgentImage is
 	// the image they run; empty means the published image of this version.
@@ -115,8 +115,8 @@ func (c *Config) Validate() error {
 	if !imageReference.MatchString(c.AgentImage) {
 		return fmt.Errorf("agent image must be an image reference such as ghcr.io/umayr/brine:v1.2.3")
 	}
-	if err := c.validateLocalConsole(); err != nil {
-		return err
+	if c.Console && (c.NoAuth || c.Dev) {
+		return fmt.Errorf("--console requires authentication and no dev mode")
 	}
 	if err := c.validateWebhooks(); err != nil {
 		return err

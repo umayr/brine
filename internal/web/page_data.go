@@ -78,14 +78,16 @@ type stackDetailData struct {
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool
-	GitRevision      string
-	GitState         string
-	GitStateDetail   string
-	Stack            *store.Stack
-	Files            []string
-	ActiveFile       string
-	FileContents     map[string]string
-	EngineAlignment  engineAlignment
+	// Console is whether the Containers tab offers consoles.
+	Console         bool
+	GitRevision     string
+	GitState        string
+	GitStateDetail  string
+	Stack           *store.Stack
+	Files           []string
+	ActiveFile      string
+	FileContents    map[string]string
+	EngineAlignment engineAlignment
 	// State is what Brine observed about this stack's containers when the page was
 	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
 	// record of a stack on this machine that did not end cleanly, or nil.
@@ -200,8 +202,6 @@ type containerDetailData struct {
 	Crumbs           []Crumb
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
-	// ConsoleSwitchOff is Brine's own console switch being off, which no host can change.
-	ConsoleSwitchOff bool
 	MetricsAvailable bool
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer

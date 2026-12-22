@@ -696,8 +696,9 @@ func TestJoinCommandCanAllowConsoles(t *testing.T) {
 		t.Error("a console was allowed on a read-only host")
 	}
 	for _, rootless := range []bool{false, true} {
-		if _, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, rootless, true, "IMAGE", "CODE", false); err == nil {
-			t.Errorf("a console was allowed on Podman (rootless %v)", rootless)
+		got, err := joinCommand(agentapi.EngineKind_ENGINE_KIND_PODMAN, agentapi.Access_ACCESS_DEPLOY, rootless, true, "IMAGE", "CODE", false)
+		if err != nil || !strings.HasSuffix(got, " --allow-console") {
+			t.Errorf("Podman (rootless %v): %v %s", rootless, err, got)
 		}
 	}
 }

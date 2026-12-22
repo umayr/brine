@@ -19,3 +19,21 @@ func TestLocalBindPolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestConsoleNeedsSignIn(t *testing.T) {
+	for name, c := range map[string]struct {
+		set func(*Config)
+		ok  bool
+	}{
+		"on":      {func(*Config) {}, true},
+		"no auth": {func(c *Config) { c.NoAuth = true }, false},
+		"dev":     {func(c *Config) { c.Dev = true }, false},
+	} {
+		cfg := Default()
+		cfg.Console = true
+		c.set(cfg)
+		if err := cfg.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

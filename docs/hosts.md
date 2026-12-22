@@ -880,29 +880,13 @@ and every change is audited as `container.start`, `container.stop` or
 
 ### Console on a host
 
-A console on a host is **off by default** in two places, and both must be on.
-Brine needs its own console switch (`--local-console-origin`, see
-[the container console](local-container-console.md)) and sign-in enabled, which
-also turns the feature off everywhere. Brine's own engine does not have to be
-Docker: a Brine on Podman offers consoles on its paired Docker hosts, but none
-for its own containers. The host's operator must also allow it by running its
-agent with `--allow-console`: tick **Allow consoles** in Add host or Edit host
-and run the new command. The box is available for Docker with deploy access; a
-Podman agent refuses by engine kind.
-
-It opens the same `/bin/sh` as the local console, and only in a container the
-operator labelled `io.brine.console=allowed` that is running, not managed by
-Dill, and has no mounts, privileged mode, added capabilities, devices, security
-overrides or shared namespaces. The agent decides this from its own inspect,
-before and after it creates the shell; Brine's button is only a hint. The agent
-offers one console at a time. Each ends after ten minutes, 1 MiB of input or
-4 MiB of output, when the browser closes, when Brine disconnects or the host is
-removed, or when the agent stops. Closing a console does not promise that a
-command it started stops. Nothing typed or printed is kept or logged: Brine and
-the agent log only who, which host and which container. It needs the owner's
-browser session, CSRF, the exact origin and a one-time ticket, like the local
-console; API tokens are refused. It is audited as `container.console` with the
-host and container.
+A console on a host is **off by default**. Tick **Allow consoles** in Add host or
+Edit host and run the new command, which starts the agent with `--allow-console`.
+The host needs deploy access; Brine's own `--console` switch is not needed. See
+[the container console](local-container-console.md) for what it needs, what it
+refuses and its limits. The agent decides from its own inspect of the container,
+before and after it creates the shell. It is audited as `container.console` with
+the host and container.
 
 ## Images, networks and volumes across hosts
 
