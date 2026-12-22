@@ -559,6 +559,31 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 	return notes, mayRun
 }
 
+// RestoredNote says what a restore that worked leaves behind, whether or not
+// its service came up: whose the data is now, and which image the next deploy
+// runs on it. It is empty when nothing was restored.
+func RestoredNote(rec *hostdeploy.Record) string {
+	var restored []string
+	for _, x := range hostdeploy.SnapshotResults(rec) {
+		if x.Operation == "restore" && x.State == "restored" {
+			restored = append(restored, x.Service)
+		}
+	}
+	if len(restored) == 0 {
+		return ""
+	}
+	names := strings.Join(restored, ", ")
+	note := "The data of " + names + " is restored: it is the snapshot's."
+	switch rec.Outcome {
+	case hostdeploy.OutcomeSucceeded:
+	case hostdeploy.OutcomeUnknown:
+		note += " Whether " + names + " is running is unknown."
+	default:
+		note += " The request did not succeed after that, so " + names + " may be down or unhealthy."
+	}
+	return note + " The next plain deploy or update runs the current recipe's image on this data, saving it first where the service has a snapshot block. To stay on the older image, use “Go back” instead."
+}
+
 // snapshotFields are the Activity fields of a record's saves and restores.
 func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 	for _, x := range hostdeploy.SnapshotResults(rec) {

@@ -295,6 +295,8 @@ type hostRecordView struct {
 	// the acknowledgement as a command that no longer runs.
 	SaveNotes      []string
 	ConfirmStopped bool
+	// Restored says what a restore that worked leaves behind.
+	Restored string
 }
 
 type hostNoticeData struct {
@@ -501,6 +503,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Note = rollbackUncertainNote + " The stack stays blocked until someone inspects it and acknowledges."
 	}
 	v.SaveNotes, v.ConfirmStopped = saveNotes(rec)
+	v.Restored = RestoredNote(rec)
 	if len(rec.Restores()) > 0 {
 		v.Action = "Restore data"
 	} else if len(rec.Accepts()) > 0 {

@@ -206,6 +206,9 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 		case hostdeploy.RollbackUncertain:
 			run.Note = "The outcome is unknown: the previous containers may not all be back. Data is not restored."
 		}
+		if note := web.RestoredNote(out.Record); note != "" {
+			run.Note = note
+		}
 		for _, f := range hostdeploy.SaveFailed(out.Record) {
 			switch {
 			case !f.Stopped:
