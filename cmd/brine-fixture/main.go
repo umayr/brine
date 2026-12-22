@@ -151,7 +151,7 @@ func main() {
 	runner.Engine = "docker"
 	runner.Socket = filepath.Join(dir, "unused.sock")
 	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
-	if runner.InProcess, err = fixtureValidateOptions(dir); err != nil {
+	if runner.InProcess, err = fixtureValidateOptions(dir, *withAuth); err != nil {
 		log.Fatal(err)
 	}
 	variables, err := configvars.New(dir, fixtureStacks)

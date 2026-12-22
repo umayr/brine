@@ -29,8 +29,15 @@ func TestStackPageRunsAJob(t *testing.T) {
 			t.Fatalf("local=%v: a host without the job action offers it", local)
 		}
 		r.host.actions = []string{"up", "job"}
-		if body := page(); !strings.Contains(body, "host-job-button") || !strings.Contains(body, "cannot list this stack") {
+		if body := page(); !strings.Contains(body, "host-job-button") || !strings.Contains(body, `hx-get="/web/stacks/web/jobs"`) || strings.Contains(body, `<input class="ui-input ui-input-sm ui-mono" name="job"`) {
 			t.Fatalf("local=%v: no job form: %s", local, body)
+		}
+		// A recipe that cannot be evaluated has unknown jobs, never none.
+		if body := r.do("GET", "/web/stacks/web/jobs", r.session, nil).Body.String(); !strings.Contains(body, "data-jobs-unknown") || strings.Contains(body, "data-jobs-none") || strings.Contains(body, "<select") {
+			t.Fatalf("local=%v: unreadable recipe: %s", local, body)
+		}
+		if w := r.do("GET", "/web/stacks/web/jobs", nil, nil); w.Code == 200 {
+			t.Fatalf("local=%v: signed out reads the jobs: %d", local, w.Code)
 		}
 
 		// A request that is not from the signed-in owner's browser sends nothing.

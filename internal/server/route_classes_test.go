@@ -140,6 +140,7 @@ var routeClasses = map[string]string{
 	"GET /web/stacks":                                 "owner",
 	"GET /web/stacks/{name}/containers":               "owner",
 	"GET /web/stacks/{name}/history":                  "owner",
+	"GET /web/stacks/{name}/jobs":                     "owner",
 	"GET /web/stacks/{name}/drift":                    "owner",
 	"GET /web/stacks/{name}/host/history":             "owner",
 	"GET /web/stacks/{name}/host/snapshots":           "owner",

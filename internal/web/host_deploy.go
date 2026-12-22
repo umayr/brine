@@ -111,7 +111,34 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 		r.Get("/web/stacks/{name}/host/history", h.hostHistory)
 		r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
 		r.Get("/web/stacks/{name}/drift", h.stackDrift)
+		r.Get("/web/stacks/{name}/jobs", h.stackJobs)
 	})
+}
+
+type stackJobsData struct {
+	Jobs []string
+	// Problem says why the jobs are not known.
+	Problem string
+}
+
+// stackJobs lists the jobs of the stack's recipe for Run job, evaluated from the
+// files and variables a plan would send.
+func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	var data stackJobsData
+	var err error
+	if h.agent == nil || h.agent.Dill() == nil {
+		err = errors.New("Brine cannot evaluate recipes")
+	} else {
+		data.Jobs, err = h.agent.Dill().Jobs(r.Context(), stack.PklPath)
+	}
+	if err != nil {
+		data.Problem = err.Error()
+	}
+	h.renderPartial(w, r, "stack-jobs", data)
 }
 
 // hostAccess lets only the owner in. Changes also need the browser session that
@@ -1411,9 +1438,9 @@ func (h *Handler) ownRecords(name string) ([]*hostdeploy.Record, error) {
 	return h.hostDeploy.Store.ListSince(name, st.CreatedAt)
 }
 
-// knownJobs are the job names Brine has seen for a stack: the hooks and image
-// users a plan named, and the jobs it has run. Dill lists no jobs by itself, so
-// this is never the whole list, and unreadable records give none.
+// knownJobs are the job names Brine has seen for a stack, which the backup form
+// suggests: the hooks and image users a plan named, and the jobs it has run.
+// This is never the whole list, and unreadable records give none.
 func (h *Handler) knownJobs(stack string) []string {
 	all, err := h.ownRecords(stack)
 	if err != nil {
@@ -1700,9 +1727,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		case hostdeploy.ActionTeardown:
 			d.HostCanTeardown = true
 		case hostdeploy.ActionJob:
-			// Dill lists no jobs, so a stack is never known to have none.
 			d.HostCanRunJob = true
-			d.KnownJobs = h.knownJobs(stack.Name)
 		}
 	}
 	d.HostCanRecover = slices.Contains(actions, hostdeploy.ActionRecover)
