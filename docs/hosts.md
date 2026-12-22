@@ -757,6 +757,13 @@ pulled or deployed.
 - A commit is sent once. Whether it succeeded or failed, the next deploy waits
   for a new commit, or for someone to deploy from the stack's page. A deploy a
   person already sent for that commit counts too.
+- The exception: the host declined auto-deploy's own request, so changed
+  nothing, for a reason that passes by itself (`stack_busy`,
+  `engine_unavailable`, `state_unavailable`, `interrupted`, `review_changed`, or
+  `image_unavailable` when the pull only timed out). The same commit is then
+  sent again on a later interval, three times in all, and the page shows the
+  reason. Never after an unknown outcome, a failed check or snapshot, a refused
+  login, a take-over, unknown data or a restore.
 - A refusal sends nothing, so the same commit is tried again on the next
   interval. The log says why once, in a fixed word (`take_over_needs_review`,
   `source_unavailable`, `git_pull_failed` and so on), until the commit or the
