@@ -1,0 +1,174 @@
+package hostdeploy
+
+import (
+	"context"
+	"slices"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+// Going back deploys an earlier successful deploy again: the project the host
+// kept of it, run with the image IDs its containers had. It restores containers
+// and configuration, never data, and nothing is pulled. The workspace or Git
+// source is not touched. Variables and secrets are the current ones.
+
+// GoBackError says what is missing to go back to a deploy.
+type GoBackError struct{ Missing string }
+
+func (e *GoBackError) Error() string { return "cannot go back to this version: " + e.Missing }
+
+// ErrPinnedUnsupported means the host's agent cannot run recorded images, so a
+// request that names them is not sent to it.
+var ErrPinnedUnsupported = &GoBackError{"this host's agent cannot run recorded images; update the agent"}
+
+// Succeeded reports whether the record is a deploy that succeeded, which is what
+// can be gone back to.
+func (r *Record) Succeeded() bool {
+	return IsDeploy(r.ActionName()) && r.Final() && r.Outcome == OutcomeSucceeded
+}
+
+// RunningNow is the record that last may have changed what the stack runs, or
+// nil. A review, a declined request and a job leave the containers as they were.
+func RunningNow(records []*Record) *Record {
+	var out *Record
+	for _, r := range records {
+		if r.State == StateReviewed || r.Outcome == OutcomeDeclined || r.ActionName() == ActionJob {
+			continue
+		}
+		if out == nil || r.CreatedAt.After(out.CreatedAt) {
+			out = r
+		}
+	}
+	return out
+}
+
+// GoBacks is what a stack's host has now to go back with.
+type GoBacks struct {
+	host, engine string
+	support      Support
+	snapshots    map[string]string // ID to digest
+}
+
+// GoBacks asks the host what it can run and which uploads it still has. It
+// changes nothing.
+func (s *Service) GoBacks(ctx context.Context, stack, host string) (*GoBacks, error) {
+	client, desc, err := s.describe(ctx, host, ActionUp)
+	if err != nil {
+		return nil, err
+	}
+	list, err := client.ListSnapshots(ctx, &agentapi.ListSnapshotsRequest{Stack: stack})
+	if err != nil {
+		return nil, err
+	}
+	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), support: supportOf(desc), snapshots: map[string]string{}}
+	for _, snapshot := range list.GetSnapshots() {
+		if snapshot.GetStack() == stack {
+			g.snapshots[snapshot.GetSnapshotId()] = snapshot.GetDigest()
+		}
+	}
+	return g, nil
+}
+
+// Images returns the image ID each service and hook job of the deploy ran, or a
+// GoBackError saying why it cannot be deployed again.
+func (g *GoBacks) Images(r *Record) (services, jobs map[string]string, err error) {
+	switch {
+	case !r.Succeeded():
+		return nil, nil, &GoBackError{"it is not a deploy that succeeded"}
+	case r.Host != g.host:
+		return nil, nil, &GoBackError{"it was deployed to another host"}
+	case r.EngineID != g.engine:
+		return nil, nil, &GoBackError{"the host's engine changed since then"}
+	case !g.support.PinnedImages:
+		return nil, nil, ErrPinnedUnsupported
+	case r.SnapshotID == "" || r.ArchiveDigest == "" || g.snapshots[r.SnapshotID] != r.ArchiveDigest:
+		return nil, nil, &GoBackError{"the host no longer has the files of that deploy"}
+	}
+	return recordedImages(r)
+}
+
+// recordedImages reads the image IDs from a deploy's plan and result. A service
+// or hook job whose image was not recorded makes the whole deploy one that
+// cannot be run again: nothing is left to a tag.
+func recordedImages(r *Record) (services, jobs map[string]string, err error) {
+	plan, perr := PlanOf(r)
+	result := ResultOf(r)
+	if perr != nil || result == nil {
+		return nil, nil, &GoBackError{"its plan or result cannot be read"}
+	}
+	images := plan.GetImages().GetItems()
+
+	ran := map[string]string{}
+	for _, res := range result.GetResources() {
+		service := res.GetResource().GetService()
+		switch {
+		case res.GetResource().GetKind() != "container" || service == "" || res.GetVerb() == "remove":
+		case slices.Contains([]string{"failed", "unknown", "not_attempted"}, res.GetState()):
+		case res.GetImageId() != "":
+			ran[service] = res.GetImageId()
+		}
+	}
+	// The services the deploy covered, and the entries each is listed in.
+	entries := map[string]int{}
+	for _, image := range images {
+		for _, service := range image.GetServices() {
+			entries[service]++
+		}
+	}
+	for _, c := range plan.GetChanges() {
+		if res := c.GetResource(); res.GetKind() == "container" && res.GetService() != "" && c.GetVerb() != "remove" {
+			entries[res.GetService()] += 0
+		}
+	}
+	if len(entries) == 0 {
+		return nil, nil, &GoBackError{"which services it ran was not recorded"}
+	}
+	services = map[string]string{}
+	for service := range entries {
+		if ran[service] == "" {
+			return nil, nil, &GoBackError{"the image that service " + service + " ran was not recorded"}
+		}
+		services[service] = ran[service]
+	}
+
+	// Dill's results give no image for a job. It is the one a service of the
+	// same image ran, else the one the plan found for it, unless the job pulls
+	// each time.
+	required := map[string]bool{}
+	for _, hook := range plan.GetHooks() {
+		if !hook.GetManual() {
+			required[hook.GetJob()] = true
+		}
+	}
+	if len(required) > 0 && plan.GetImages() == nil {
+		return nil, nil, &GoBackError{"the images its hook jobs ran were not recorded"}
+	}
+	jobs = map[string]string{}
+	for _, image := range images {
+		for _, job := range image.GetJobs() {
+			shared := ""
+			for _, other := range images {
+				if other.GetReference() != image.GetReference() || other.GetPlatform() != image.GetPlatform() {
+					continue
+				}
+				for _, service := range other.GetServices() {
+					if entries[service] == 1 {
+						shared = services[service]
+					}
+				}
+			}
+			switch {
+			case shared != "":
+				jobs[job] = shared
+			case image.GetId() != "" && image.GetPull() != "always":
+				jobs[job] = image.GetId()
+			}
+		}
+	}
+	for job := range required {
+		if jobs[job] == "" {
+			return nil, nil, &GoBackError{"the image that job " + job + " ran was not recorded"}
+		}
+	}
+	return services, jobs, nil
+}

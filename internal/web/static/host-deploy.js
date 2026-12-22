@@ -67,7 +67,7 @@
   const replanForm = document.getElementById('host-replan-form');
   function replan(control) {
     if (!replanForm) return;
-    for (const field of ['action', 'rollback', 'recover', 'request']) replanForm.elements[field].value = control.dataset[field] || '';
+    for (const field of ['action', 'rollback', 'recover', 'request', 'goback']) replanForm.elements[field].value = control.dataset[field] || '';
     replanForm.requestSubmit();
   }
   result.addEventListener('click', event => {

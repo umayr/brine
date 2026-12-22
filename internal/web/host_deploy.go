@@ -195,6 +195,11 @@ type hostReviewData struct {
 	// the plan; otherwise applying pulls them and the plan cannot say what that
 	// will bring, so it is always offered to apply.
 	Update, Pulled bool
+	// GoBack names the deploy whose version this goes back to, and GoBackWhat
+	// says which. HasData warns that storage stays as it is; PauseAutoDeploy
+	// offers to stop Git deploying the new version again.
+	GoBack, GoBackWhat       string
+	HasData, PauseAutoDeploy bool
 	// NeverPulled and PlatformServices name the services an update did not pull
 	// for, and why it pulls at apply.
 	NeverPulled, PlatformServices []string
@@ -260,6 +265,10 @@ type hostRecordView struct {
 	Note string
 	// Unavailable is set when Dill could not be asked just now.
 	Unavailable string
+	// CanGoBack offers this deploy's version again; GoBackMissing says why an
+	// earlier successful one cannot be.
+	CanGoBack     bool
+	GoBackMissing string
 	// RolledBack is hostdeploy.RolledBack or RollbackUncertain for a request with
 	// rollback that ended so.
 	RolledBack string
@@ -272,6 +281,8 @@ type hostNoticeData struct {
 	RetryJob    string
 	Diagnostics []string
 	Detail      string
+	// GoBack keeps a review offered from a refusal on the same earlier version.
+	GoBack string
 	// WithoutRollback is the deploy or update to offer a review of without
 	// rollback, after a refusal that rollback caused. Recover offers recovery.
 	WithoutRollback string
@@ -302,6 +313,9 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	d.Job, d.Retry = rec.Job()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
+	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
+		d.HasData = hasData(plan)
+	}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -397,6 +411,9 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
 	}
 	v.Job, v.Retry = rec.Job()
+	if rec.GoBack != "" {
+		v.Action = capitalize(recordAction(rec))
+	}
 	if choice := rec.Recover(); choice != "" {
 		v.Action = "Recover " + choice + " containers"
 	}
@@ -560,10 +577,20 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		}
 		n.Diagnostics = append(n.Diagnostics, checkLines(refused.Refusal.GetChecks())...)
 		n.Detail = refused.Refusal.GetDetail()
+		// Which image is gone is in Dill's words, so they are not folded away.
+		if refused.Refusal.GetReason() == "image_unavailable" && n.Detail != "" {
+			n.Text += ". " + sentence(n.Detail)
+			n.Detail = ""
+		}
 		if refused.Refusal.GetBlockingRequestId() != "" {
 			n.Text += ". Blocked by request " + refused.Refusal.GetBlockingRequestId() + " on the host."
 		}
 		n.Recover = refused.Refusal.GetReason() == hostdeploy.ReasonUpdateInterrupted
+	case errors.As(err, new(*hostdeploy.GoBackError)):
+		n.Title = "Cannot go back to this version"
+		var missing *hostdeploy.GoBackError
+		errors.As(err, &missing)
+		n.Text = sentence(missing.Missing) + ". Nothing was sent."
 	case errors.As(err, &secret):
 		n.Title = "Secret files were not delivered"
 		n.Text = secret.Error()
@@ -736,6 +763,12 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostUpdatePlan(w, r, stack)
 		return
 	}
+	// Going back takes the files the host kept, not the workspace or checkout.
+	goBack := r.PostFormValue("goback")
+	if goBack != "" && !hostdeploy.IsDeploy(action) {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: "Only a deploy goes back to an earlier version. Nothing was sent."})
+		return
+	}
 	// A recover takes neither the project nor variables, so it works when the
 	// stack's files are missing or broken.
 	var vars map[string]string
@@ -747,7 +780,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 			h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."})
 			return
 		}
-		if src, err = h.hostSourceNoted(r.Context(), stack, &notes); err != nil {
+		if goBack != "" {
+		} else if src, err = h.hostSourceNoted(r.Context(), stack, &notes); err != nil {
 			if hostdeploy.NeedsProject(action) {
 				h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)})
 				return
@@ -769,7 +803,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		// that passed the CSRF check (hostAccess), and Automate refuses it.
 		AllowBrokerRemoval: r.PostFormValue("acknowledge_broker") == "on",
 		Rollback:           isDeploy && rollback == "on", RollbackIfSupported: isDeploy && rollback == "",
-		Recover: r.PostFormValue("recover"),
+		Recover: r.PostFormValue("recover"), GoBack: goBack,
 	})
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
@@ -784,6 +818,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		if isDeploy && rollback != "off" {
 			offerWithoutRollback(&n, action, err)
 		}
+		n.GoBack = goBack
 		h.hostNotice(w, r, n)
 		return
 	}
@@ -793,6 +828,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.Notes = notes
+	d.PauseAutoDeploy = d.GoBack != "" && h.GitAutoDeploys(stack)
 	h.renderPartial(w, r, "host-review", d)
 }
 
@@ -855,6 +891,9 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Asked before Apply: afterwards the record is the run's.
+	reviewed, lerr := h.hostDeploy.Store.Load(stack.Name, r.PostFormValue("request"))
+	pause := lerr == nil && reviewed.GoBack != "" && r.PostFormValue("pause_auto_deploy") == "on"
 	run, err := h.hostDeploy.Apply(r.Context(), hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
@@ -871,6 +910,9 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("X-Brine-Host-Apply", "sent")
+	if pause {
+		fmt.Fprintln(w, h.pauseAutoDeploy(stack.Name))
+	}
 	streamRun(w, r, run, 0)
 }
 
@@ -1050,6 +1092,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		v := h.recordView(rec, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
+	h.offerGoBack(r.Context(), stack.Name, host, all, data.Rows)
 	h.renderPartial(w, r, "host-history", data)
 }
 
@@ -1391,6 +1434,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
+	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)
 	d.HostName = h.hostName(id)

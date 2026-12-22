@@ -118,7 +118,10 @@ type deployHost struct {
 	images   []*agentapi.PlannedImage
 	checks   *agentapi.PlanChecks
 	noImages bool
-	features []agentapi.Feature
+	// pinned says the agent runs recorded images; snapshots are what it kept.
+	pinned    bool
+	snapshots []*agentapi.Snapshot
+	features  []agentapi.Feature
 	// resources are Apply's per-resource results; applyRefusal refuses Apply.
 	resources    []*agentapi.ResourceResult
 	applyRefusal *agentapi.Refusal
@@ -137,7 +140,7 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
 	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features,
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages}}, nil
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: d.existing}, nil
@@ -231,6 +234,9 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 		msgs = []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Refusal{Refusal: d.applyRefusal}}}
 	}
 	return &fakeApply{msgs: msgs}, nil
+}
+func (d *deployHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
+	return &agentapi.ListSnapshotsResponse{Snapshots: d.snapshots}, nil
 }
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
 	return d.secrets, nil

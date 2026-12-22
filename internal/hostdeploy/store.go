@@ -101,6 +101,11 @@ type Record struct {
 	Source   string `json:"source"`
 	Revision string `json:"revision,omitempty"`
 
+	// GoBack names the deploy this one deploys again, with its source, revision
+	// and images, and GoBackFrom is when that one ran.
+	GoBack     string     `json:"go_back,omitempty"`
+	GoBackFrom *time.Time `json:"go_back_from,omitempty"`
+
 	SnapshotID    string `json:"snapshot_id"`
 	ArchiveDigest string `json:"archive_digest"`
 	// Request is the DeployRequest as protojson, without variable values.

@@ -105,6 +105,8 @@ type stackDetailData struct {
 	HostActionsUnknown bool
 	// HostNoUpdate says why Update is not offered by a host that lists it.
 	HostNoUpdate string
+	// Earlier is set while the host runs a version the operator went back to.
+	Earlier *earlierVersion
 	// SetAside names the containers an interrupted update left set aside, which
 	// HostCanRecover says the host can settle. RecoverBlocked is set while an
 	// unresolved request has to be acknowledged first.

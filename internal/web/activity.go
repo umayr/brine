@@ -181,6 +181,10 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			rec.Action = recordAction(r)
 			addField(&rec.Fields, "Containers kept", choice)
 		}
+		if what := earlierWhat(r); what != "" {
+			rec.Action = recordAction(r)
+			addField(&rec.Fields, "Went back to", what)
+		}
 		if r.Rollback() {
 			addField(&rec.Fields, "Rollback", "yes")
 		}

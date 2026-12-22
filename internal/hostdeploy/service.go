@@ -341,6 +341,10 @@ type PlanInput struct {
 	RollbackIfSupported bool
 	// Recover is RecoverPrevious or RecoverCurrent for the recover action.
 	Recover string
+	// GoBack is the request ID of an earlier successful deploy to deploy again:
+	// an up of the files the host kept of it and the images it ran. Source and
+	// Entrypoint are not read. Only a person's review sets it.
+	GoBack string
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -451,6 +455,11 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 	}
 }
 
+// pinned reports whether the request names the images to run.
+func pinned(req *agentapi.DeployRequest) bool {
+	return len(req.GetImages())+len(req.GetJobImages()) > 0
+}
+
 // request builds what is sent. A stop or down may have no recipe: Dill then finds
 // the stack's containers by their labels.
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
@@ -494,6 +503,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if in.Rollback && !IsDeploy(action) {
 		return nil, ErrRollbackAction
+	}
+	if in.GoBack != "" && (action != ActionUp || !ValidRequestID(in.GoBack)) {
+		return nil, &GoBackError{"only a deploy can go back to an earlier one"}
 	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
@@ -582,8 +594,26 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		plan     *agentapi.DeployPlan
 		req      *agentapi.DeployRequest
 		fallback string
+		earlier  *Record
 	)
-	if action == ActionRecover {
+	if in.GoBack != "" {
+		var pinned map[string]string
+		var jobs map[string]string
+		if earlier, pinned, jobs, err = s.earlier(ctx, in); err != nil {
+			return nil, err
+		}
+		var old agentapi.DeployRequest
+		if err := protojson.Unmarshal(earlier.Request, &old); err != nil {
+			return nil, ErrUnreadable
+		}
+		in.Entrypoint = old.GetRecipe().GetEntrypoint()
+		upload = &agentapi.UploadProjectResponse{SnapshotId: earlier.SnapshotID, Digest: earlier.ArchiveDigest}
+		req = request(&in, action, earlier.SnapshotID)
+		req.Images, req.JobImages = pinned, jobs
+		if plan, err = s.planProject(ctx, client, desc, in, action, req); err != nil {
+			return nil, err
+		}
+	} else if action == ActionRecover {
 		// A recover takes no project: it acts on the containers that are there,
 		// whether or not the stack's files can still be read.
 		req = request(&in, action, "")
@@ -596,19 +626,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, err
 		}
 		req = request(&in, action, upload.GetSnapshotId())
-		withVars := proto.Clone(req).(*agentapi.DeployRequest)
-		withVars.Recipe.Variables = in.Variables
-		// Dill reads the secret files while it plans, so they are written first, as
-		// they are for a local plan.
-		if writesSecrets(action) {
-			if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]secretfiles.Requirement, error) {
-				return s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe)
-			}); err != nil {
-				return nil, err
-			}
-		}
-		plan, err = s.planAsk(ctx, client, withVars)
-		if err != nil {
+		if plan, err = s.planProject(ctx, client, desc, in, action, req); err != nil {
 			return nil, err
 		}
 	} else {
@@ -665,7 +683,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		TakeOver: takeOver, NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
 	}
-	if upload != nil {
+	if earlier != nil {
+		// The source is the earlier deploy's, not the workspace or checkout now.
+		rec.Source, rec.Revision = earlier.Source, earlier.Revision
+		rec.SnapshotID, rec.ArchiveDigest = earlier.SnapshotID, earlier.ArchiveDigest
+		from := earlier.CreatedAt
+		rec.GoBack, rec.GoBackFrom = earlier.RequestID, &from
+	} else if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
 		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
 			rec.Revision = ""
@@ -691,6 +715,41 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		}
 	}
 	return rec, nil
+}
+
+// planProject asks for the plan of req, which names an uploaded project, with
+// the variables' values.
+func (s *Service) planProject(ctx context.Context, client agentapi.HostServiceClient, desc *agentapi.DescribeResponse, in PlanInput, action string, req *agentapi.DeployRequest) (*agentapi.DeployPlan, error) {
+	withVars := proto.Clone(req).(*agentapi.DeployRequest)
+	withVars.Recipe.Variables = in.Variables
+	// Dill reads the secret files while it plans, so they are written first, as
+	// they are for a local plan.
+	if writesSecrets(action) {
+		if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]secretfiles.Requirement, error) {
+			return s.writeSecrets(ctx, client, desc, in.Stack, in.Host, withVars.Recipe)
+		}); err != nil {
+			return nil, err
+		}
+	}
+	return s.planAsk(ctx, client, withVars)
+}
+
+// earlier reads the deploy to go back to and asks the host whether it still can.
+func (s *Service) earlier(ctx context.Context, in PlanInput) (r *Record, services, jobs map[string]string, err error) {
+	r, err = s.Store.Load(in.Stack, in.GoBack)
+	if errors.Is(err, ErrNotFound) {
+		return nil, nil, nil, &GoBackError{"Brine no longer has that deploy"}
+	} else if err != nil {
+		return nil, nil, nil, err
+	}
+	g, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (*GoBacks, error) {
+		return s.GoBacks(ctx, in.Stack, in.Host)
+	})
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	services, jobs, err = g.Images(r)
+	return r, services, jobs, err
 }
 
 // plan asks the host for a plan, or returns its refusal.
@@ -1237,6 +1296,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	req, err := s.Request(rec, in.Variables)
 	if err != nil {
 		return nil, err
+	}
+	// Likewise the images: without them it would deploy by tag.
+	if pinned(req) && !supportOf(desc).PinnedImages {
+		return nil, ErrPinnedUnsupported
 	}
 	// Asked again: the agent may have been replaced by an older one since the
 	// review, and it would run this without the rollback.
