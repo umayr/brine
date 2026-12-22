@@ -600,6 +600,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 			return nil, err
 		}
 	} else if in.Host == LocalHost {
+		found.containers = stackOnHost(ctx, client, in.Stack)
 		// A local stack is Brine's own: the dill program stops and takes it down
 		// without asking who deployed it, and the review still lists exactly the
 		// containers it acts on.
@@ -632,7 +633,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
-		TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
+		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
 	}
@@ -995,6 +996,7 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 
 // onHost is what a host already has of a stack Brine has not deployed there.
 type onHost struct {
+	containers     bool     // containers of the stack, noted for this machine only
 	resources      bool     // containers, or resources the plan acts on or reuses
 	volumes        []string // volumes of the stack's name, with their data
 	volumesUnknown bool     // whether there are any could not be read
@@ -1041,8 +1043,10 @@ const volumesTimeout = 30 * time.Second
 // secret-enabled labels.
 //
 // A local stack is Brine's own, as it was for the dill program, which never
-// asked who deployed it: it is never a take-over, but its containers are still
-// checked for those labels on every deploy.
+// asked who deployed it: its containers are never a take-over, but are checked
+// for those labels on every deploy. Only volumes left from an earlier stack of
+// its name are asked about, while the stack has no containers and this machine's
+// agent has neither deployed it nor seen its containers.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, born time.Time, plan *agentapi.DeployPlan) (onHost, error) {
 	var found onHost
 	local := in.Host == LocalHost
@@ -1072,6 +1076,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		if ct.GetStack() != in.Stack {
 			continue
 		}
+		found.containers = local
 		// One an update set aside is that update's, which a recover settles, and
 		// not something an earlier stack left.
 		if engine.SetAside(engine.ContainerInfo{Name: ct.GetName(), Stack: ct.GetStack()}) {
@@ -1086,10 +1091,27 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		}
 	}
 	if local {
-		return onHost{}, nil
+		// What the plan reuses is the stack's own here, so only volumes can ask.
+		found = onHost{containers: found.containers}
+		if found.containers {
+			return found, nil
+		}
+		deployed, err := s.Store.DeployedLocally(in.Stack, born)
+		if err != nil || deployed {
+			return found, err
+		}
 	}
 	found.volumes, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
 	return found, nil
+}
+
+// stackOnHost reports whether the host has a container of the stack. A listing
+// that fails counts as none, which can only make a later deploy ask.
+func stackOnHost(ctx context.Context, c agentapi.HostServiceClient, stack string) bool {
+	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
+	defer cancel()
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	return err == nil && slices.ContainsFunc(list.GetContainers(), func(ct *agentapi.Container) bool { return ct.GetStack() == stack })
 }
 
 // Request rebuilds the request a record was reviewed with, adding the current

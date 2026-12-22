@@ -13,9 +13,8 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-// The review of a new stack on a paired host names the volumes of its name that
-// hold data, and applies only with the confirmation. On this machine the stack
-// is Brine's own and is not asked.
+// The review of a new stack, on this machine or a paired host, names the volumes
+// of its name that hold data, and applies only with the confirmation.
 func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
 	for _, target := range []string{"paired", "local"} {
 		t.Run(target, func(t *testing.T) {
@@ -25,11 +24,8 @@ func TestReviewAsksBeforeUsingLeftoverVolumes(t *testing.T) {
 			review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
 			asks := strings.Contains(review, "data-host-volumes") && strings.Contains(review, "web_data") && strings.Contains(review, `name="take_over"`) &&
 				strings.Contains(review, "Use the existing data in these volumes")
-			if asks != (target == "paired") || strings.Contains(review, "other_data") || strings.Contains(review, "Not deployed by Brine") {
+			if !asks || strings.Contains(review, "other_data") || strings.Contains(review, "Not deployed by Brine") {
 				t.Fatalf("review: %s", review)
-			}
-			if target == "local" {
-				return
 			}
 			id := requestID(t, review)
 			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); r.host.applies != 0 {
@@ -57,7 +53,13 @@ func TestReviewSaysWhenVolumesAreUnknown(t *testing.T) {
 // The API's up, its job and its update, and Git auto-deploy, refuse rather than
 // use leftover volumes; an update pulls nothing.
 func TestAutomatedDeploysRefuseLeftoverVolumes(t *testing.T) {
-	r, _ := updateRig(t, "paired", newImage())
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) { automatedDeploysRefuse(t, target) })
+	}
+}
+
+func automatedDeploysRefuse(t *testing.T, target string) {
+	r, _ := updateRig(t, target, newImage())
 	r.host.actions = []string{"up", "job"}
 	r.host.volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}}
 	r.host.answer = func(req *agentapi.DeployRequest) []*agentapi.PlannedChange {

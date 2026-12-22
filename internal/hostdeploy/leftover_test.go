@@ -14,9 +14,9 @@ func hostVolumes(volumes ...*agentapi.Volume) *agentapi.ListResourcesResponse {
 	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: volumes, StacksReported: true}}
 }
 
-// A stack Brine has not deployed to a paired host, or deleted since, is asked
-// to confirm before it uses volumes that hold an earlier stack's data. A stack
-// on this machine is Brine's own and is never asked.
+// A stack Brine has not deployed to the host, or deleted since, is asked to
+// confirm before it uses volumes that hold an earlier stack's data, on this
+// machine as on a paired host.
 func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
@@ -49,7 +49,7 @@ func TestLeftoverVolumesNeedTakeOver(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				asks := host != LocalHost && (len(tc.want) > 0 || tc.unknown)
+				asks := len(tc.want) > 0 || tc.unknown
 				if rec.TakeOver != asks || (asks && (!slices.Equal(rec.TakeOverVolumes, tc.want) || rec.VolumesUnknown != tc.unknown || rec.TakeOverResources)) {
 					t.Fatalf("take over %v, volumes %v, unknown %v, resources %v", rec.TakeOver, rec.TakeOverVolumes, rec.VolumesUnknown, rec.TakeOverResources)
 				}
@@ -161,5 +161,87 @@ func TestSetAsideContainersAreNotLeftovers(t *testing.T) {
 	f.resources.Volumes.Items = append(f.resources.Volumes.Items, &agentapi.Volume{Name: "old_data", Stack: "web"})
 	if rec := mustPlan(t, s, in); !rec.TakeOver || rec.TakeOverResources || !slices.Equal(rec.TakeOverVolumes, []string{"old_data"}) {
 		t.Fatalf("take over: %+v", rec)
+	}
+}
+
+// An upgrade from a Brine that never asked about volumes on this machine must
+// not start asking, or hold auto-deploy, for a stack that is already there.
+func TestLocalStackFromAnOlderBrineIsNotAsked(t *testing.T) {
+	data := hostVolumes(&agentapi.Volume{Name: "web_data", Stack: "web"})
+	running := []*agentapi.Container{{Name: "web-1", Stack: "web"}}
+	local := func(t *testing.T) (*fakeHost, *Service, PlanInput) {
+		f := newFake()
+		f.resources = data
+		s, in := setup(t, f)
+		in.Host = LocalHost
+		return f, s, in
+	}
+	// send applies what Plan reviews, with the outcome given.
+	send := func(t *testing.T, f *fakeHost, s *Service, in PlanInput, outcome string) {
+		t.Helper()
+		f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: result(outcome, "").GetResult()}}}}
+		rec := mustPlan(t, s, in)
+		confirmed := applyIn(rec, in)
+		confirmed.TakeOver, confirmed.Confirm = rec.TakeOver, rec.Stack
+		run, err := s.Apply(context.Background(), confirmed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait(t, run)
+	}
+	asked := func(t *testing.T, s *Service, in PlanInput, want bool) {
+		t.Helper()
+		if rec := mustPlan(t, s, in); rec.TakeOver != want || rec.TakeOverResources {
+			t.Fatalf("take over %v, volumes %v, resources %v", rec.TakeOver, rec.TakeOverVolumes, rec.TakeOverResources)
+		}
+	}
+
+	// Its containers are there and this machine has no record of it.
+	for _, name := range []string{"web-1", "web-1.dill-previous"} {
+		t.Run("containers "+name, func(t *testing.T) {
+			f, s, in := local(t)
+			f.containers = []*agentapi.Container{{Name: name, Stack: "web"}}
+			asked(t, s, in, false)
+			f.apply = succeeded()
+			if out, err := s.Automate(context.Background(), in, nil); err != nil || !out.Sent || f.applies != 1 {
+				t.Fatalf("automate: %v", err)
+			}
+		})
+	}
+	// Only volumes are left and nothing says whose they are.
+	t.Run("only volumes", func(t *testing.T) {
+		_, s, in := local(t)
+		asked(t, s, in, true)
+	})
+	// A request sent while the containers were there is remembered once a
+	// Teardown has removed them.
+	for _, action := range []string{ActionUp, ActionDown, ActionTeardown, ActionStop, ActionRestart} {
+		t.Run("after "+action, func(t *testing.T) {
+			f, s, in := local(t)
+			f.deploy.Actions = []string{"up", "down", "teardown", "stop", "restart"}
+			f.containers = running
+			sent := in
+			sent.Action = action
+			send(t, f, s, sent, OutcomeSucceeded)
+			f.containers = nil
+			asked(t, s, in, false)
+		})
+	}
+	// A Teardown of a stack that had no containers says nothing about it.
+	t.Run("teardown of nothing", func(t *testing.T) {
+		f, s, in := local(t)
+		f.deploy.Actions = []string{"up", "teardown"}
+		sent := in
+		sent.Action = ActionTeardown
+		send(t, f, s, sent, OutcomeSucceeded)
+		asked(t, s, in, true)
+	})
+	// Only a deploy that succeeded counts where no container was seen.
+	for outcome, want := range map[string]bool{OutcomeSucceeded: false, OutcomeFailed: true, OutcomeCancelled: true} {
+		t.Run("deploy "+outcome, func(t *testing.T) {
+			f, s, in := local(t)
+			send(t, f, s, in, outcome)
+			asked(t, s, in, want)
+		})
 	}
 }

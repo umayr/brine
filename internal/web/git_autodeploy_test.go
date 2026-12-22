@@ -287,3 +287,43 @@ func TestGitAutoDeployNamesTheEarlierSend(t *testing.T) {
 		t.Fatalf("%+v %v", again, err)
 	}
 }
+
+// Upgrading to a Brine that asks about leftover volumes on this machine holds no
+// auto-deploy of a stack that is there already: one whose containers exist, or
+// one deployed before and since torn down. Only volumes that nothing accounts
+// for wait for the confirmation.
+func TestLocalGitAutoDeployAsksOnlyAboutUnaccountedVolumes(t *testing.T) {
+	volumes := []*agentapi.Volume{{Name: "g_data", Stack: "g"}}
+	ctx := context.Background()
+	rig := func(t *testing.T) (*deployRig, func(string)) {
+		r, _ := newLocalDeployRig(t)
+		r.host.volumes = volumes
+		return r, gitAutoDeployStack(t, r)
+	}
+	t.Run("containers exist", func(t *testing.T) {
+		r, _ := rig(t)
+		r.host.existing = []*agentapi.Container{{Name: "g-web-1", Stack: "g"}}
+		if out, err := r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applies != 1 {
+			t.Fatalf("%+v %v", out, err)
+		}
+	})
+	t.Run("deployed before", func(t *testing.T) {
+		r, push := rig(t)
+		r.host.volumes = nil
+		if _, err := r.handler.AutoDeployGit(ctx, "g"); err != nil {
+			t.Fatal(err)
+		}
+		r.host.volumes = volumes // and no container, as after a Teardown
+		push("amends \"dill.pkl\"\n// two\n")
+		if out, err := r.handler.AutoDeployGit(ctx, "g"); err != nil || !out.Deploy.Sent || r.host.applies != 2 {
+			t.Fatalf("%+v %v", out, err)
+		}
+	})
+	t.Run("only volumes", func(t *testing.T) {
+		r, _ := rig(t)
+		var takeOver *hostdeploy.TakeOverError
+		if out, err := r.handler.AutoDeployGit(ctx, "g"); !errors.As(err, &takeOver) || out.Deploy.Sent || r.host.applies != 0 {
+			t.Fatalf("%+v %v", out, err)
+		}
+	})
+}
