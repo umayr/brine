@@ -33,6 +33,19 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 				t.Fatalf("unknown: %s", out)
 			}
 
+			// A folder that will be made empty, as a mistyped path is, is on the
+			// review without a click, and neither blocks nor asks.
+			empty := check("unknown", "/srv/dta")
+			empty.Id = "bind.source"
+			empty.Detail = "neither the project nor the engine's host has it; Dill makes an empty folder there"
+			empty.Remedy = "check the path if it should not be a new, empty folder"
+			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{empty, check("pass", "81")}}
+			out = r.plan(nil)
+			shown, folded := strings.Index(out, "Dill makes an empty folder there"), strings.Index(out, "<details")
+			if shown < 0 || folded >= 0 && folded < shown || !strings.Contains(out, "check the path if it should not be") || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") || strings.Contains(out, `name="confirm"`) || strings.Contains(out, "required") {
+				t.Fatalf("empty folder: %s", out)
+			}
+
 			// A data folder not seen from here reads calmly and asks nothing.
 			folder := check("unknown", "82")
 			folder.Id = "bind.source"
