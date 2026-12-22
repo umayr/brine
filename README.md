@@ -14,8 +14,9 @@ It gives Dill a UI, a REST API, a Pkl editor, and Git-backed stacks without turn
 your homelab into a Kubernetes cluster.
 
 Dill remains the source of truth for configuration and lifecycle. Brine stores stack
-files, renders the UI, and shells out to the `dill` binary for deploy/teardown/plan;
-it talks to the container engine directly for container and image views.
+files and renders the UI. Plans, deploys and other lifecycle actions go through
+Brine's agent, on this machine or a paired host, which runs the Dill library;
+Brine talks to the container engine directly for container and image views.
 
 ## Features
 
@@ -26,7 +27,7 @@ it talks to the container engine directly for container and image views.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
 - **Self-backup**: opt-in consistent, hash-verified snapshots of Brine's own state, on demand or scheduled, with retention and a restore drill. See [setup, coverage and recovery](docs/control-plane-recovery.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
-- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for local stacks on the dill program.
+- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for a stack that cannot deploy.
 - **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. For a Dill-managed container on a local stack, Start, Stop and Restart run the Dill operation for that one service of its owning stack (same lock, history and secret refusals as stack actions; Dill decides dependencies), and refuse if the stack, its identity or the service labels cannot be confirmed. A Dill outcome that cannot be confirmed is shown as unknown, not success. **Emergency stop** is the explicit exception: it stops that one managed container directly through the engine and is logged. Unmanaged containers are controlled directly through the engine. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
 - **Networks & volumes**: read-only local inventory under **More**, with observed container attachments and advisory engine-reported unused candidates. Not a deletion or prune workflow.
 - **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
@@ -637,7 +638,7 @@ cmd/brine            CLI entrypoint and flags
 internal/agent       Local (and future remote) agent abstraction
 internal/api         REST handlers
 internal/auth        Sessions, CSRF, bearer token, credentials
-internal/dill        Dill binary runner and JSON contracts
+internal/dill        Validation, formatting and source checks with the Dill library
 internal/engine      Docker-compatible engine adapter
 internal/git         git CLI wrapper
 internal/httpx       Request timeouts and detached command contexts
@@ -651,7 +652,7 @@ internal/web         HTMX handlers, templates, embedded assets
 - One local engine per Brine process. Each paired host runs its own agent and engine, and each stack deploys to one target: this machine or one paired host.
 - No container stats where the engine reports none (Podman without cgroups), and no prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
-- No notifications. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
+- Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.
 
 ### Git trust boundary
