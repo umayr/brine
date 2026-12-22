@@ -151,8 +151,8 @@ func TestHostSnapshotSave(t *testing.T) {
 			case test.state != "":
 				want = []SnapshotState{test.state}
 			}
-			if !slices.Equal(records.states, want) {
-				t.Error(records.states)
+			if !slices.Equal(records.states, want) || slices.Contains(records.running, true) {
+				t.Error(records.states, records.running)
 			}
 			if (engine.marker != nil) != test.down {
 				t.Error("marker:", engine.marker)
@@ -163,6 +163,9 @@ func TestHostSnapshotSave(t *testing.T) {
 			}
 			if slices.Contains(engine.log, "start old") == test.down {
 				t.Error("after it:", engine.log)
+			}
+			if (len(records.restarted) == 1) == test.down {
+				t.Error("reported:", records.restarted)
 			}
 			if test.runner.ran != (HostRun{ID: "id1", SnapshotID: "id1", RequestID: "request", Name: "zfs",
 				Stack: "app", Service: "db", Operation: SnapshotOperationSave}) {

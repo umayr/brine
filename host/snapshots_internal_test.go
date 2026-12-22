@@ -75,7 +75,7 @@ func TestSnapshotRecords(t *testing.T) {
 	if it == nil || it.res.Verb != VerbSave || it.res.Resource.Service != "db" {
 		t.Fatal(a.items)
 	}
-	if err := records.Saved("db", first, core.SnapshotSaved, ""); err != nil || it.res.State != ResourceDone {
+	if err := records.Saved("db", first, core.SnapshotSaved, "", true); err != nil || it.res.State != ResourceDone {
 		t.Fatal(err, it.res)
 	}
 	a.req.RequestID = strings.Repeat("b", 32)
@@ -83,7 +83,7 @@ func TestSnapshotRecords(t *testing.T) {
 	if err != nil || second == first {
 		t.Fatal(second, err)
 	}
-	if err := records.Saved("db", second, core.SnapshotUnknown, "no answer"); err != nil || a.byKey[key(Snapshot, second)].res.State != ResourceUnknown {
+	if err := records.Saved("db", second, core.SnapshotUnknown, "no answer", true); err != nil || a.byKey[key(Snapshot, second)].res.State != ResourceUnknown {
 		t.Fatal(err)
 	}
 	file, err := h.readSnapshots("DAEMON", "app")

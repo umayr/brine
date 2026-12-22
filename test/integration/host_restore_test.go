@@ -142,6 +142,7 @@ func TestHostApplyRestore(t *testing.T) {
 	if after, running := f.container(); after != before || !running || f.data() != "new" || f.marks() != "" {
 		t.Fatal(before, after, running, f.data(), f.marks())
 	}
+	proven(t, res, host.VerbSave, true, true)
 }
 
 // A restore command that fails leaves the data unknown until a restore succeeds
@@ -159,6 +160,9 @@ func TestHostApplyRestoreFails(t *testing.T) {
 			if err == nil || res.Outcome != host.OutcomeFailed || res.Reason != host.ReasonSnapshotFailed {
 				t.Fatal(err, failureDetail(err), res)
 			}
+			// Its command ended, and the service stays down on purpose.
+			proven(t, res, host.VerbRestore, true, false)
+			proven(t, res, host.VerbSave, true, false)
 			f.dataUnknown()
 			if settle == "restore" {
 				f.succeed(f.restore(first, restoreData))
@@ -207,6 +211,10 @@ func TestHostApplyRestoreKilled(t *testing.T) {
 			if err != nil || got.Outcome != host.OutcomeUnknown {
 				t.Fatal(got, err)
 			}
+			// What had ended before the kill was proven; nothing else is.
+			ended := point == "restore-restored" || point == "restore-created" || point == "restore-unmarked"
+			proven(t, got, host.VerbRestore, ended, false)
+			proven(t, got, host.VerbSave, true, false)
 			if _, err := f.h.Acknowledge(f.ctx, id); err != nil {
 				t.Fatal(err)
 			}

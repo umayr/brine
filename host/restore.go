@@ -255,7 +255,7 @@ func (r *snapshotRecords) Restoring(service, snapshotID, imageID string) (string
 	if started != nil {
 		return "", started
 	}
-	return id, r.change(func(f *snapshotFile) {
+	err := r.change(func(f *snapshotFile) {
 		if f.Restores == nil {
 			f.Restores = map[string]*restoreNote{}
 		}
@@ -280,6 +280,10 @@ func (r *snapshotRecords) Restoring(service, snapshotID, imageID string) (string
 			f.Images[service] = imageID
 		}
 	})
+	if err != nil {
+		r.finished(service, ResourceFailed, r.a.text(err), true) // it never ran
+	}
+	return id, err
 }
 
 func (r *snapshotRecords) Marked(service string) error {
@@ -291,9 +295,10 @@ func (r *snapshotRecords) Marked(service string) error {
 }
 
 // finished ends the restore's item of the result.
-func (r *snapshotRecords) finished(service string, state ResourceState, text string) {
+func (r *snapshotRecords) finished(service string, state ResourceState, text string, stopped bool) {
 	r.a.with(func() {
 		if it := r.a.byKey[restoreKey(service)]; it != nil {
+			it.res.Stopped = stopped
 			if state == ResourceDone {
 				r.a.done(it)
 				return
@@ -322,7 +327,7 @@ func (r *snapshotRecords) Restored(service string) error {
 		}
 	})
 	if err == nil {
-		r.finished(service, ResourceDone, "")
+		r.finished(service, ResourceDone, "", true)
 	}
 	return err
 }
@@ -332,7 +337,7 @@ func (r *snapshotRecords) Created(service string) error {
 }
 
 func (r *snapshotRecords) Abandoned(service, detail string, known bool) error {
-	r.finished(service, ResourceFailed, detail)
+	r.finished(service, ResourceFailed, detail, true)
 	return r.change(func(f *snapshotFile) {
 		if known {
 			delete(f.Restores, service)
@@ -347,7 +352,7 @@ func (r *snapshotRecords) Failed(service string, state core.SnapshotState, detai
 	if state == core.SnapshotUnknown {
 		result = ResourceUnknown
 	}
-	r.finished(service, result, detail)
+	r.finished(service, result, detail, stopped)
 	// One that cannot be written leaves the note as it was: the data stays
 	// unknown either way.
 	_ = r.change(func(f *snapshotFile) {

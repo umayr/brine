@@ -536,13 +536,36 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 			Host: r.a.ev.cfg.Services[service].Snapshot.Host})
 	})
 	if err != nil {
-		r.a.with(func() { r.a.fail(r.a.byKey[key(Snapshot, id)], ReasonStateUnavailable, err) })
+		r.a.with(func() {
+			it := r.a.byKey[key(Snapshot, id)]
+			it.res.Stopped = true // it never ran
+			r.a.fail(it, ReasonStateUnavailable, err)
+		})
 		return "", err
 	}
 	return id, nil
 }
 
-func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, detail string) error {
+// Restarted goes on whichever of the service's save and restore failed.
+func (r *snapshotRecords) Restarted(service string, back bool, down []string) {
+	r.a.with(func() {
+		for _, it := range r.a.items {
+			if it.res.Resource.Kind != Snapshot || it.res.Resource.Service != service ||
+				it.res.State != ResourceFailed && it.res.State != ResourceUnknown {
+				continue
+			}
+			it.res.Restarted = back
+			if len(down) > 0 {
+				// The names come last, and are not what is cut.
+				names := cut("; not started again: "+strings.Join(down, ", "), MaxDetailBytes)
+				it.res.Detail = cut(it.res.Detail, MaxDetailBytes-len(names)) + names
+			}
+		}
+		r.a.save()
+	})
+}
+
+func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, detail string, stopped bool) error {
 	err := r.change(func(f *snapshotFile) {
 		given := 0
 		for i := len(f.Records) - 1; i >= 0; i-- {
@@ -562,6 +585,10 @@ func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, de
 	})
 	r.a.with(func() {
 		it := r.a.byKey[key(Snapshot, id)]
+		if it != nil {
+			// Before the state, which is what writes the journal.
+			it.res.Stopped = stopped
+		}
 		switch {
 		case it == nil:
 		case err != nil:

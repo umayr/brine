@@ -44,6 +44,7 @@ func result(r coordination.RequestRecord, err error) (Result, error) {
 			Resource: Resource{Kind: ResourceKind(item.Kind), Name: item.Name, Service: item.Service},
 			Verb:     Verb(item.Verb), State: ResourceState(item.State), Reason: Reason(item.Reason),
 			Detail: item.Detail, ContainerID: item.ContainerID, ImageID: item.ImageID,
+			Stopped: item.Stopped, Restarted: item.Restarted,
 		})
 	}
 	return out, nil

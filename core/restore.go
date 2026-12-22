@@ -50,6 +50,7 @@ type restoreNeed struct {
 	restore    Restore
 	unknown    bool // the data was unknown before this request
 	dependents []*snapshotNeed
+	halting    []string // the dependents this run went to stop
 }
 
 func (r *snapshotRun) at(point string) {
@@ -218,13 +219,14 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 	// Dependents first: they use what is about to be replaced.
 	for _, d := range need.dependents {
 		r.stopLater(d)
-		if err := r.engine.StopService(ctx, d.containerID); err != nil {
+		need.halting = append(need.halting, d.service)
+		if err := r.halt(ctx, d); err != nil {
 			return abandon("cannot stop service %q, which depends on it: %v", d.service, err)
 		}
 	}
 	if need.containerID != "" && need.running {
 		r.stopLater(&need.snapshotNeed)
-		if err := r.engine.StopService(ctx, need.containerID); err != nil {
+		if err := r.halt(ctx, &need.snapshotNeed); err != nil {
 			return abandon("cannot stop the service: %v", err)
 		}
 	}

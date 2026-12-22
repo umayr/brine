@@ -74,10 +74,16 @@ type SnapshotRecorder interface {
 	LastImage(service string) (string, error)
 	// Saving records a save that is about to start and returns its ID.
 	Saving(service, imageID string) (string, error)
-	// Saved records how it ended.
-	Saved(service, id string, state SnapshotState, detail string) error
+	// Saved records how it ended. stopped says that nothing of it still runs.
+	Saved(service, id string, state SnapshotState, detail string, stopped bool) error
 	// NotNeeded notes a service whose image turned out not to change.
 	NotNeeded(service string)
+	// Restarted notes, at the end of the deployment, a service that was stopped
+	// for its save or restore. back says that the engine confirmed its old
+	// container is running again, and everything a restore stopped with it. down
+	// are those of the latter that are not. It is told of saves and restores
+	// that succeeded too.
+	Restarted(service string, back bool, down []string)
 }
 
 const snapshotStopTimeout = time.Minute
@@ -110,6 +116,8 @@ type snapshotRun struct {
 	mu       sync.Mutex
 	restored map[string]bool
 	stopped  map[string]*snapshotNeed // services stopped for their save
+	halted   map[string]bool          // those the engine said it stopped
+	kept     map[string]bool          // those that are not to be started again
 }
 
 // snapshotCandidates are the services whose replacement may need a save.
@@ -329,7 +337,8 @@ func (r *snapshotRun) record(name, id string, failure *SnapshotError) error {
 	if failure != nil {
 		state, detail = failure.State, failure.Detail
 	}
-	if err := r.recorder.Saved(name, id, state, detail); err != nil && failure == nil {
+	stopped := failure == nil || !failure.Writing
+	if err := r.recorder.Saved(name, id, state, detail, stopped); err != nil && failure == nil {
 		return saveRefused(name, SnapshotFailed, "cannot record the save: %v", err)
 	}
 	if failure != nil {
@@ -351,7 +360,21 @@ func (r *snapshotRun) stopService(ctx context.Context, need *snapshotNeed) error
 	// Before the stop: one whose answer is lost is put back too.
 	r.stopped[need.service] = need
 	r.mu.Unlock()
-	return r.engine.StopService(ctx, need.containerID)
+	return r.halt(ctx, need)
+}
+
+// halt stops a service's container and notes that the engine said so.
+func (r *snapshotRun) halt(ctx context.Context, need *snapshotNeed) error {
+	if err := r.engine.StopService(ctx, need.containerID); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.halted == nil {
+		r.halted = map[string]bool{}
+	}
+	r.halted[need.service] = true
+	return nil
 }
 
 // keepStopped forgets a service that is not to be started again, because its
@@ -360,6 +383,10 @@ func (r *snapshotRun) keepStopped(name string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	delete(r.stopped, name)
+	if r.kept == nil {
+		r.kept = map[string]bool{}
+	}
+	r.kept[name] = true
 }
 
 func (r *snapshotRun) within(ctx context.Context, spec *config.Snapshot) (context.Context, context.CancelFunc) {
@@ -541,6 +568,13 @@ func (r *snapshotRun) restart(ctx context.Context) error {
 		r.keepDown(r.restoring[name])
 	}
 	var errs []error
+	// up are those the engine says are running, and started those of them that
+	// this call started.
+	up, started := map[string]bool{}, map[string]bool{}
+	running := func(id string) bool {
+		status, err := r.engine.ServiceStatus(ctx, id)
+		return err == nil && status != nil && status.State == "running"
+	}
 	for name, need := range r.stopped {
 		id := need.containerID
 		// Only while it is still the service's container. One that was set
@@ -553,12 +587,48 @@ func (r *snapshotRun) restart(ctx context.Context) error {
 		if owner != id {
 			continue
 		}
-		if status, err := r.engine.ServiceStatus(ctx, id); err == nil && status != nil && status.State == "running" {
+		if running(id) {
+			up[name] = true
 			continue
 		}
 		if err := r.engine.StartExisting(ctx, id); err != nil {
 			errs = append(errs, fmt.Errorf("service %q was stopped for its save and could not be started again: %w", name, err))
+			continue
+		}
+		if running(id) {
+			up[name], started[name] = true, true
 		}
 	}
+	r.report(up, started)
 	return errors.Join(errs...)
+}
+
+// report tells the recorder which services with a save or restore are back.
+// One that was running all along, and that the engine never said it stopped,
+// does not count.
+func (r *snapshotRun) report(up, started map[string]bool) {
+	if r.recorder == nil {
+		return
+	}
+	names := map[string]bool{}
+	for name := range r.needs {
+		names[name] = true
+	}
+	for name := range r.restoring {
+		names[name] = true
+	}
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		var down []string
+		if need := r.restoring[name]; need != nil && !r.kept[name] {
+			for _, d := range need.halting {
+				if !up[d] {
+					down = append(down, d)
+				}
+			}
+		}
+		back := up[name] && (started[name] || r.halted[name]) && len(down) == 0
+		if back || len(down) > 0 {
+			r.recorder.Restarted(name, back, down)
+		}
+	}
 }

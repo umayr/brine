@@ -214,7 +214,7 @@ func TestRestoreSafetyKept(t *testing.T) {
 			if id, err = records.Saving("db", ""); err != nil {
 				t.Fatal(err)
 			}
-			if err := records.Saved("db", id, "saved", ""); err != nil {
+			if err := records.Saved("db", id, "saved", "", true); err != nil {
 				t.Fatal(err)
 			}
 		}

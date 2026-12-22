@@ -125,6 +125,8 @@ func (e *saveEngine) ListSnapshotMarkers(_ context.Context, stack string) ([]orc
 type saveRecords struct {
 	log          *[]string
 	states       []SnapshotState
+	running      []bool   // of each end: something of it may still run
+	restarted    []string // services reported back
 	failSaving   bool
 	failRecorded bool
 }
@@ -138,8 +140,13 @@ func (r *saveRecords) Saving(string, string) (string, error) {
 	*r.log = append(*r.log, "record saving")
 	return "id1", nil
 }
-func (r *saveRecords) Saved(_, _ string, state SnapshotState, _ string) error {
-	r.states = append(r.states, state)
+func (r *saveRecords) Restarted(service string, back bool, _ []string) {
+	if back {
+		r.restarted = append(r.restarted, service)
+	}
+}
+func (r *saveRecords) Saved(_, _ string, state SnapshotState, _ string, stopped bool) error {
+	r.states, r.running = append(r.states, state), append(r.running, !stopped)
 	if r.failRecorded {
 		return errors.New("disk full")
 	}
@@ -219,6 +226,12 @@ func TestSnapshotSave(t *testing.T) {
 			}
 			if slices.Contains(engine.log, "start old") != test.restarted {
 				t.Error("after it:", engine.log)
+			}
+			if (len(records.restarted) == 1) != test.restarted {
+				t.Error("reported:", records.restarted)
+			}
+			if len(records.running) > 0 && records.running[len(records.running)-1] != test.writing {
+				t.Error("stopped:", records.running)
 			}
 		})
 	}

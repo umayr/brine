@@ -70,6 +70,10 @@ type RequestResource struct {
 	Detail      string `json:"detail,omitempty"`
 	ContainerID string `json:"containerId,omitempty"`
 	ImageID     string `json:"imageId,omitempty"`
+	// Omitted when false, so that a record without them is read by a version
+	// that does not know them.
+	Stopped   bool `json:"stopped,omitempty"`
+	Restarted bool `json:"restarted,omitempty"`
 }
 
 // RequestRecord is the journal entry of one request. It must never hold a
