@@ -377,6 +377,7 @@ type upRig struct {
 	root, bindRoot string
 	vars           map[string]string
 	rollback       bool
+	prune          bool
 }
 
 func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
@@ -419,7 +420,7 @@ func (r *upRig) write(rel, body string) {
 }
 
 func (r *upRig) request() host.Request {
-	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Timeout: 3 * time.Second,
+	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Timeout: 3 * time.Second,
 		Recipe: &host.Recipe{Root: r.root, Entrypoint: "app/main.pkl", BindRoot: r.bindRoot, ShipBinds: true, Variables: maps.Clone(r.vars)}}
 }
 

@@ -338,7 +338,7 @@ type hostUpdateData struct {
 	Kept            []string
 	// Rollback and Remove are the choices made on an earlier review, carried to
 	// the plan.
-	Rollback, Remove string
+	Rollback, Remove, Prune string
 }
 
 // chooseRollback applies the page's choice: "" is on where the host can.
@@ -417,6 +417,8 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 	chooseRollback(&in, rollback)
 	remove := r.PostFormValue("remove")
 	chooseRemoval(&in, remove)
+	prune := r.PostFormValue("prune")
+	chooseServiceRemoval(&in, prune)
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "Not updated", Text: sentence(err.Error()) + "."})
 		return
@@ -437,7 +439,7 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.renderUpdateReview(w, r, stack, rec, pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Kept: pulls.NotPulled, Rollback: rollback, Remove: remove}
+	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Kept: pulls.NotPulled, Rollback: rollback, Remove: remove, Prune: prune}
 	for _, pull := range pulls.Images {
 		d.Images = append(d.Images, pullName(pull))
 	}
@@ -516,6 +518,7 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		chooseRollback(&in, rollback)
 		chooseRemoval(&in, r.PostFormValue("remove"))
+		chooseServiceRemoval(&in, r.PostFormValue("prune"))
 		rec, err = h.updatePlan(ctx, in, pulls, logins, progress)
 	}
 	progress(htmlMarker)

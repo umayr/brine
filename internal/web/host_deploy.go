@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -230,6 +231,14 @@ type hostHook struct {
 // labelled it, if one did.
 type hostOtherVolume struct{ Name, Project string }
 
+// goneService is a service that left the recipe and still has a container on
+// the host. Shares names the recipe's services that mount what it mounts, which
+// only a host with a newer agent reports.
+type goneService struct {
+	Name   string
+	Shares []string
+}
+
 type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
@@ -237,8 +246,12 @@ type hostReviewData struct {
 	// Kept are resources the host leaves in place on purpose: those it plans
 	// as keep, and networks a removal leaves, since the engine cannot guarantee
 	// identity-safe removal of a network.
-	Kept     []hostChange
-	Quiet    int
+	Kept []hostChange
+	// Gone are the services a deploy's review names as no longer in the recipe,
+	// and RemovesGone says it removes their containers.
+	Gone        []goneService
+	RemovesGone bool
+	Quiet       int
 	Hooks    []hostHook
 	TakeOver bool
 	// What a take-over is about: resources on the host, volumes that hold
@@ -411,6 +424,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
+	d.RemovesGone = rec.RemovesServices()
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
 		if project, ok := rec.OtherVolumes[name]; ok {
@@ -438,6 +452,11 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 			if info.GetCreated() != nil {
 				ch.Container.Created = info.GetCreated().AsTime()
 			}
+		}
+		// A deploy keeps, or with "Also remove" removes, only the containers of
+		// services that left the recipe.
+		if d.Deploys && ch.Kind == "container" && (ch.Verb == "keep" || ch.Verb == "remove") {
+			d.Gone = append(d.Gone, goneService{Name: cmp.Or(ch.Service, ch.Name), Shares: c.GetServices()})
 		}
 		// keep is retained on purpose; a down never removes a network either. A
 		// recover's kept containers are its choice, and are listed with the rest.
@@ -808,7 +827,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
 		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
-		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest):
+		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
+		errors.Is(err, hostdeploy.ErrRemoveServicesRequest):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1001,6 +1021,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		in.Rollback, in.RollbackIfSupported = false, false
 	}
 	chooseRemoval(&in, r.PostFormValue("remove"))
+	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	rec, err := h.hostDeploy.Plan(r.Context(), in)
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.

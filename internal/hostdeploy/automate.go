@@ -44,6 +44,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if in.DeleteData {
 		return out, ErrDeleteDataRequest
 	}
+	// Neither is removing what left the recipe: the review names it first.
+	if in.RemoveServices {
+		return out, ErrRemoveServicesRequest
+	}
 	a, _ := normalAction(in.Action)
 	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
 	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {

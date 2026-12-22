@@ -355,6 +355,11 @@ type PlanInput struct {
 	// request can carry it, and for none otherwise: the review page's default
 	// and that of an automatic deploy.
 	RemoveSnapshotsIfSupported bool
+	// RemoveServices asks a deploy or update to remove the containers of
+	// services that left the recipe, never their volumes. Only a person's
+	// review sets it. Such a request has no rollback, which cannot bring them
+	// back.
+	RemoveServices bool
 	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
 	// this stack saved. Automate passes it to Apply, which checks it.
 	RestoreUnrecorded []string
@@ -489,6 +494,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if IsDeploy(action) {
 		req.SkipSnapshots, req.Restore, req.RemoveSnapshots = in.SkipSnapshots, in.Restore, in.RemoveSnapshots
+		req.Prune = in.RemoveServices
 	}
 	if IsDeploy(action) || action == ActionStart {
 		req.AcceptData = in.AcceptData
@@ -542,6 +548,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	if len(in.SkipSnapshots) > 0 && !IsDeploy(action) {
 		return nil, ErrDataRequest
+	}
+	if in.RemoveServices {
+		if !IsDeploy(action) || in.scoped() || in.Rollback {
+			return nil, ErrRemoveServicesRequest
+		}
+		in.RollbackIfSupported = false
 	}
 	if in.DeleteData && action != ActionTeardown {
 		return nil, ErrDeleteDataRequest

@@ -46,6 +46,10 @@ func (a *applyRun) build() {
 			state = ResourceKept
 		}
 		it := add(change.Resource, change.Verb, state)
+		if change.Verb == VerbKeep {
+			// The record says it too, for a deploy nobody reviewed.
+			it.res.Detail = change.Detail
+		}
 		if change.Resource.Kind == Container && change.Verb != VerbKeep && change.Resource.Service != "" {
 			a.byService[change.Resource.Service] = it
 		}

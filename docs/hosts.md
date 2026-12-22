@@ -410,6 +410,12 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   **Cancel** asks Dill to cancel; it may still be running, and the page keeps
   reading its record. Variable values are read again at Apply: if they changed
   since the review, nothing is sent and you review again.
+- **A service that left the recipe**, also by being renamed, keeps its
+  container. The review names it and warns when it shares a volume or folder
+  with a service of the recipe. **Also remove** (off unless ticked) removes the
+  stack's containers of those services first, never a volume, and turns rollback
+  off for that deploy. Automatic deploys never remove one: the record lists it
+  as kept, and why.
 - **Unknown** means Dill cannot tell what happened on the engine. The stack is
   blocked until someone inspects the host and chooses **I inspected the host**;
   the outcome stays unknown. A request that was sent and that the host has no
