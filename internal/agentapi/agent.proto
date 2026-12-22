@@ -435,6 +435,8 @@ message Volume {
   // stack is the dill.stack label of a volume that also has dill.managed=true,
   // else empty.
   string stack = 6;
+  // compose_project is the com.docker.compose.project label, else empty.
+  string compose_project = 7;
 }
 
 message CheckImageAccessRequest {

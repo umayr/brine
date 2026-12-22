@@ -2859,9 +2859,11 @@ type Volume struct {
 	UnusedCandidate *bool `protobuf:"varint,5,opt,name=unused_candidate,json=unusedCandidate,proto3,oneof" json:"unused_candidate,omitempty"`
 	// stack is the dill.stack label of a volume that also has dill.managed=true,
 	// else empty.
-	Stack         string `protobuf:"bytes,6,opt,name=stack,proto3" json:"stack,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	Stack string `protobuf:"bytes,6,opt,name=stack,proto3" json:"stack,omitempty"`
+	// compose_project is the com.docker.compose.project label, else empty.
+	ComposeProject string `protobuf:"bytes,7,opt,name=compose_project,json=composeProject,proto3" json:"compose_project,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *Volume) Reset() {
@@ -2932,6 +2934,13 @@ func (x *Volume) GetUnusedCandidate() bool {
 func (x *Volume) GetStack() string {
 	if x != nil {
 		return x.Stack
+	}
+	return ""
+}
+
+func (x *Volume) GetComposeProject() string {
+	if x != nil {
+		return x.ComposeProject
 	}
 	return ""
 }
@@ -7445,7 +7454,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x11_unused_candidate\"`\n" +
 	"\aVolumes\x12,\n" +
 	"\x05items\x18\x01 \x03(\v2\x16.brine.agent.v1.VolumeR\x05items\x12'\n" +
-	"\x0fstacks_reported\x18\x02 \x01(\bR\x0estacksReported\"\xc5\x01\n" +
+	"\x0fstacks_reported\x18\x02 \x01(\bR\x0estacksReported\"\xee\x01\n" +
 	"\x06Volume\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
 	"\x06driver\x18\x02 \x01(\tR\x06driver\x12\x14\n" +
@@ -7454,7 +7463,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"containers\x18\x04 \x03(\tR\n" +
 	"containers\x12.\n" +
 	"\x10unused_candidate\x18\x05 \x01(\bH\x00R\x0funusedCandidate\x88\x01\x01\x12\x14\n" +
-	"\x05stack\x18\x06 \x01(\tR\x05stackB\x13\n" +
+	"\x05stack\x18\x06 \x01(\tR\x05stack\x12'\n" +
+	"\x0fcompose_project\x18\a \x01(\tR\x0ecomposeProjectB\x13\n" +
 	"\x11_unused_candidate\"7\n" +
 	"\x17CheckImageAccessRequest\x12\x1c\n" +
 	"\treference\x18\x01 \x01(\tR\treference\"O\n" +

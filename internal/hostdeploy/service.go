@@ -798,7 +798,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
-		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
+		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
 		Unrecorded:        in.unrecorded,
@@ -1272,28 +1272,44 @@ func uploadError(stream agentapi.HostService_UploadProjectClient, sendErr error)
 
 // onHost is what a host already has of a stack Brine has not deployed there.
 type onHost struct {
-	containers     bool     // containers of the stack, noted for this machine only
-	resources      bool     // containers, or resources the plan acts on or reuses
-	volumes        []string // volumes of the stack's name, with their data
-	volumesUnknown bool     // whether there are any could not be read
-	others         bool     // containers of the stack that no update set aside
+	containers bool     // containers of the stack, noted for this machine only
+	resources  bool     // containers, or resources the plan acts on or reuses
+	volumes    []string // volumes of the stack's name, with their data
+	// other are those of volumes that Dill did not make, by Compose project.
+	other          map[string]string
+	volumesUnknown bool // whether there are any could not be read
+	others         bool // containers of the stack that no update set aside
 }
 
 func (o onHost) needsTakeOver() bool {
 	return o.resources || len(o.volumes) > 0 || o.volumesUnknown
 }
 
-// stackVolumes names the volumes Dill made on the host for a stack of this name,
-// which a deploy of it uses again with their data. A volume the plan names as
+// stackVolumes names the volumes on the host that a deploy of a stack of this
+// name would use with their data: those Dill made for one, and those Dill did
+// not make that are named <stack>_<volume>, the name it gives a volume a project
+// declares. Dill's plan lists no plain declaration, so the name is what tells;
+// other holds the second kind, each with its Compose project, or empty. One the
+// stack's own containers mount is already its own. A volume the plan names as
 // external is wanted on purpose and is left out, as is one a container in aside
 // mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
 // read, or whose owners the agent does not report, are unknown and never none.
-func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, unknown bool) {
+func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
 	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
 	defer cancel()
 	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
 	if err != nil || list.GetVolumes() == nil || !list.GetVolumes().GetStacksReported() {
-		return nil, true
+		return nil, nil, true
+	}
+	containers, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return nil, nil, true
+	}
+	own := map[string]bool{}
+	for _, ct := range containers.GetContainers() {
+		if ct.GetStack() == stack {
+			own[ct.GetName()] = true
+		}
 	}
 	external := map[string]bool{}
 	for _, ch := range plan.GetChanges() {
@@ -1302,12 +1318,21 @@ func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack strin
 		}
 	}
 	for _, v := range list.GetVolumes().GetItems() {
-		if v.GetStack() == stack && !external[v.GetName()] && !slices.ContainsFunc(v.GetContainers(), func(n string) bool { return aside[n] }) {
-			names = append(names, v.GetName())
+		foreign := v.GetStack() == "" && strings.HasPrefix(v.GetName(), stack+"_") &&
+			!slices.ContainsFunc(v.GetContainers(), func(n string) bool { return own[n] })
+		if (v.GetStack() != stack && !foreign) || external[v.GetName()] || slices.ContainsFunc(v.GetContainers(), func(n string) bool { return aside[n] }) {
+			continue
+		}
+		names = append(names, v.GetName())
+		if foreign {
+			if other == nil {
+				other = map[string]string{}
+			}
+			other[v.GetName()] = v.GetComposeProject()
 		}
 	}
 	sort.Strings(names)
-	return names, false
+	return names, other, false
 }
 
 // volumesTimeout bounds the volume listing of a take-over check, so that a host
@@ -1322,13 +1347,13 @@ const volumesTimeout = 30 * time.Second
 // A local stack is Brine's own, as it was for the dill program, which never
 // asked who deployed it: its containers are never a take-over, but are checked
 // for those labels on every deploy. Only volumes left from an earlier stack of
-// its name are asked about, while the stack has no containers and this machine's
+// its name, or under it, are asked about, while the stack has no containers and this machine's
 // agent has neither deployed it nor seen its containers.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, born time.Time, plan *agentapi.DeployPlan) (onHost, error) {
 	var found onHost
 	local := in.Host == LocalHost
 	if !local {
-		deployed, err := s.Store.Deployed(in.Stack, in.Host, born)
+		deployed, err := s.Store.DeployedOrMayHave(in.Stack, in.Host, born)
 		if err != nil {
 			return found, err
 		}
@@ -1378,7 +1403,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			return found, err
 		}
 	}
-	found.volumes, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
+	found.volumes, found.other, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
 	return found, nil
 }
 
