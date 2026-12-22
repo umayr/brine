@@ -53,7 +53,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback},
 		Access: a.access(),
 	}, nil
 }
@@ -218,6 +218,12 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	svc := hostdeploy.New(fixtureLocalDir{local}, records, nil)
 	// The fixture's data has no process quarantine record.
 	svc.Quarantine = func(string) error { return nil }
+	if rollback {
+		if err := seedEarlierDeploys(records); err != nil {
+			local.Close()
+			return nil, nil, err
+		}
+	}
 	h.EnableHostDeploys(svc)
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
