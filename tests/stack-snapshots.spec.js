@@ -50,6 +50,8 @@ for (const theme of ['dark', 'light']) {
       test('a restore from the list is reviewed and needs the name', async ({ page }, info) => {
         await open(page, 'library');
         await page.getByRole('tab', { name: 'History' }).click();
+        // Opening the tab reads the list again, which replaces it.
+        await page.waitForLoadState('networkidle');
         const list = page.locator('[data-snapshot-list]');
         await expect(list.locator('[data-snapshot]')).toHaveCount(2);
         await expect(list).toContainText('Safety copy');
@@ -61,6 +63,7 @@ for (const theme of ['dark', 'light']) {
         await expect(review.locator('[data-snapshot-step="restore"]')).toContainText('Everything written after that time is lost');
         await expect(review.locator('[data-snapshot-step="save"]')).toContainText('Safety copy of web');
         await expect(review.locator('input[name="confirm"]')).toBeVisible();
+        await expect(review.locator('[data-host-redeploys]')).toContainText('This deploys the whole stack from the');
         await expect(review.locator('[data-host-apply-button]')).toContainText('Restore data on');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await review.screenshot({ path: info.outputPath('restore.png') });
