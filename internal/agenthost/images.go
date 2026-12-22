@@ -72,13 +72,18 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		progress, err = s.Engine.PullImage(ctx, ref)
 	}
 	if err != nil {
-		if engine.PullRefused(err) {
+		login := errors.Is(err, engine.ErrPullLogin) || engine.PullNeedsLogin(err)
+		if login || engine.PullRefused(err) {
 			// The engine answered and said no, for a refused login for one. Say
-			// so with the fixed record and no text of its own.
+			// so with a fixed record and no text of its own.
 			if e := stream.SendHeader(nil); e != nil {
 				return e
 			}
-			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(EnginePullErrorRecord)})
+			record := EnginePullErrorRecord
+			if login {
+				record = EnginePullLoginRecord
+			}
+			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(record)})
 			return agentapi.NewError(agentapi.ReasonInternal, "the engine refused the pull")
 		}
 		return pullError(err)
@@ -105,7 +110,11 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 			ErrorDetail json.RawMessage `json:"errorDetail"`
 		}
 		if json.Unmarshal(line, &message) != nil || message.Error != "" || message.ErrorDetail != nil {
-			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(EnginePullErrorRecord)})
+			record := EnginePullErrorRecord
+			if engine.LoginAnswer(message.Error) {
+				record = EnginePullLoginRecord
+			}
+			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(record)})
 			return agentapi.NewError(agentapi.ReasonInternal, "the engine could not pull the image")
 		}
 		var compact bytes.Buffer
@@ -124,6 +133,30 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 // error record with fixed text, so a reader that tells an error record from
 // progress sees a known failure, not a stream that broke.
 const EnginePullErrorRecord = "{\"error\":\"the engine reported a pull error\"}\n"
+
+// EnginePullLoginRecord is EnginePullErrorRecord for an engine answer that is
+// definitely a missing or wrong login.
+const EnginePullLoginRecord = "{\"error\":\"" + agentapi.PullLoginText + "\"}\n"
+
+// CheckImageAccess asks the engine what the registry answers without a login.
+func (s *Service) CheckImageAccess(ctx context.Context, request *agentapi.CheckImageAccessRequest) (*agentapi.CheckImageAccessResponse, error) {
+	ref := request.GetReference()
+	if _, err := reference.ParseNormalizedNamed(ref); err != nil {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "not an image reference")
+	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	out := &agentapi.CheckImageAccessResponse{}
+	if checker, ok := s.Engine.(engine.ImageAccessChecker); ok {
+		switch checker.CheckImageAccess(ctx, ref) {
+		case engine.ImageAccessOpen:
+			out.Access = agentapi.ImageAccess_IMAGE_ACCESS_OPEN
+		case engine.ImageAccessLoginRequired:
+			out.Access = agentapi.ImageAccess_IMAGE_ACCESS_LOGIN_REQUIRED
+		}
+	}
+	return out, nil
+}
 
 // pullError never says a pull was not started: the engine may still be at it.
 func pullError(err error) error {

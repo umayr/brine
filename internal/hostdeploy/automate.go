@@ -66,9 +66,9 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, err
 	}
 	out.Record = rec
-	if rec.TakeOver {
+	if err := rec.NeedsTakeOver(); err != nil {
 		_ = s.Discard(in.Stack, rec.RequestID)
-		return out, ErrNeedsTakeOver
+		return out, err
 	}
 	if a == ActionRecover {
 		if plan, err := PlanOf(rec); err != nil || len(plan.GetChanges()) == 0 {
@@ -107,8 +107,8 @@ func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, request
 	if rec.ActionName() != ActionUpdate || rec.State != StateReviewed {
 		return out, ErrNotReviewed
 	}
-	if rec.TakeOver {
-		return out, ErrNeedsTakeOver
+	if err := rec.NeedsTakeOver(); err != nil {
+		return out, err
 	}
 	out.Record = rec
 	return s.send(ctx, in, out)

@@ -115,6 +115,12 @@ type Record struct {
 	// RollbackSupported is set for a deploy or update reviewed on a host whose
 	// agent supports rollback, whether or not the request asks for it.
 	RollbackSupported bool `json:"rollback_supported,omitempty"`
+	// Why TakeOver is set: resources of the stack on the host, the volumes of
+	// its name that hold data a deploy would use, or volumes that could not be
+	// read. A record with none of them means resources.
+	TakeOverResources bool     `json:"take_over_resources,omitempty"`
+	TakeOverVolumes   []string `json:"take_over_volumes,omitempty"`
+	VolumesUnknown    bool     `json:"volumes_unknown,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -127,6 +133,35 @@ type Record struct {
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
+}
+
+// TakeOverError is ErrNeedsTakeOver with the volumes it is about, for a caller
+// that has no review to read.
+type TakeOverError struct {
+	Volumes []string
+	Unknown bool // whether the stack has volumes on the host could not be read
+}
+
+func (e *TakeOverError) Error() string {
+	msg := ErrNeedsTakeOver.Error()
+	if len(e.Volumes) > 0 {
+		msg += "; volumes with existing data: " + strings.Join(e.Volumes, ", ")
+	}
+	if e.Unknown {
+		msg += "; the volumes on the host could not be read"
+	}
+	return msg
+}
+
+func (e *TakeOverError) Is(target error) bool { return target == ErrNeedsTakeOver }
+
+// NeedsTakeOver is the refusal of a record that needs the take-over
+// confirmation, or nil.
+func (r *Record) NeedsTakeOver() error {
+	if !r.TakeOver {
+		return nil
+	}
+	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown}
 }
 
 // BrokerRemoval reports whether the reviewed request acknowledges Dill's secret

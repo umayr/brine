@@ -576,7 +576,11 @@ func TestPullRefusedByTheEngineIsKnown(t *testing.T) {
 					progress.Write(message.Progress)
 				}
 				wantReason(t, last, agentapi.ReasonInternal)
-				if progress.String() != EnginePullErrorRecord || strings.Contains(progress.String(), planted) || strings.Contains(last.Error(), planted) {
+				want := EnginePullErrorRecord
+				if status == 401 {
+					want = EnginePullLoginRecord
+				}
+				if progress.String() != want || strings.Contains(progress.String(), planted) || strings.Contains(last.Error(), planted) {
 					t.Errorf("%s %s %d: %q %v", kindName, name, status, progress.String(), last)
 				}
 			}

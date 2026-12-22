@@ -28,10 +28,10 @@ func (s *Service) ListResources(ctx context.Context, _ *agentapi.ListResourcesRe
 		}
 	}
 	if inventory.Volumes != nil {
-		out.Volumes = &agentapi.Volumes{}
+		out.Volumes = &agentapi.Volumes{StacksReported: inventory.StacksReported}
 		for _, v := range inventory.Volumes {
 			out.Volumes.Items = append(out.Volumes.Items, &agentapi.Volume{
-				Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: v.Containers, UnusedCandidate: v.UnusedCandidate,
+				Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: v.Containers, UnusedCandidate: v.UnusedCandidate, Stack: v.Stack,
 			})
 		}
 	}

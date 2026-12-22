@@ -182,8 +182,13 @@ type hostReviewData struct {
 	Quiet    int
 	Hooks    []hostHook
 	TakeOver bool
-	CSRF     string
-	Hint     string
+	// What a take-over is about: resources on the host, volumes that hold
+	// existing data, or volumes that could not be read.
+	TakeOverResources bool
+	Volumes           []string
+	VolumesUnknown    bool
+	CSRF              string
+	Hint              string
 	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
 	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
@@ -297,6 +302,8 @@ func reviewView(h *Handler, rec *hostdeploy.Record, csrf string) (*hostReviewDat
 	d.Job, d.Retry = rec.Job()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
+	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
+	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
