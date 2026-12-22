@@ -245,6 +245,9 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 			}
 		}
 		run.Note = strings.TrimSpace(run.Note + " " + strings.Join(web.RemovalNotes(out.Record), " "))
+		if hostdeploy.HeldByRemoval(out.Record) {
+			run.Note = web.HeldByRemovalNote + " The host said: " + hostdeploy.ResultOf(out.Record).GetDetail()
+		}
 		// A declined deploy names nothing; what the host said as it planned does.
 		if run.Reason == hostdeploy.ReasonDataUnknown {
 			run.Note = h.s.web.DataUnknownNote(out.Record.Stack)

@@ -37,6 +37,43 @@ func TestAPIUpAnswersEachRemoval(t *testing.T) {
 	}
 }
 
+// A deploy held back by an earlier removal changed nothing. The answer says so,
+// what to do, and the host's own words.
+func TestAPIUpHeldBackByARemovalSaysWhatToDo(t *testing.T) {
+	s, _, host, _ := hostAutomationRig(t)
+	host.outcome, host.reason = "declined", "snapshot_failed"
+	host.detail = `service "db" was not replaced: an earlier removal of its stored snapshots is not settled: host command "zfs" is not known to have ended`
+	out := hostStacks{s}.Run(httptest.NewRequest("POST", "/", nil), "example", "owner", "up", "")
+	if out.Outcome != "failure" || out.Reason != "target_declined" {
+		t.Fatalf("%+v", out)
+	}
+	for _, want := range []string{"Nothing was changed", "See on the host that the command has ended", "then try again", `host command "zfs"`} {
+		if !strings.Contains(out.Note, want) {
+			t.Fatalf("note lacks %q: %s", want, out.Note)
+		}
+	}
+}
+
+// With automatic rollback on, a trigger's deploy asks for both. One that failed,
+// was rolled back or was declined says nothing of a snapshot being deleted.
+func TestTriggerDeployThatDidNotSucceedDeletesNothing(t *testing.T) {
+	for name, tc := range map[string]struct{ outcome, container string }{
+		"rolled back": {"failed", "restored"}, "failed": {"failed", "failed"}, "declined": {"declined", "not_attempted"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, d, host, tr := hostAutomationRig(t)
+			host.removal, host.outcome = true, tc.outcome
+			host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "recreate", State: tc.container}}
+			if got := run(d, tr, "one"); got.Outcome == "success" || !host.last.GetRemoveSnapshots() || !host.last.GetRollback() {
+				t.Fatalf("%+v %+v", got, host.last)
+			}
+			if got := eventSnapshots(records(t, s)[0]); len(got) != 0 {
+				t.Fatalf("%+v", got)
+			}
+		})
+	}
+}
+
 // A trigger's deploy deletes expired snapshots without being asked, and its
 // event carries the ID and state of each.
 func TestTriggerDeployReportsRemovals(t *testing.T) {

@@ -53,6 +53,8 @@ type syntheticHost struct {
 	existing []*agentapi.Container
 	verb     string
 	outcome  string // what Apply reports; "" ends the stream with no answer
+	reason   string // of the outcome, as is detail
+	detail   string
 	applies  int
 	plans    int
 	// gate, when set, holds Apply's answer until it is closed.
@@ -116,7 +118,7 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
-		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Resources: h.resources}}})
+		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources}}})
 	}
 	return &applyStream{msgs: msgs, gate: h.gate}, nil
 }

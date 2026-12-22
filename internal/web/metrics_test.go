@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"fmt"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -154,6 +155,43 @@ func TestMetricsReportWaitingRequestsAndSaves(t *testing.T) {
 		`brine_stack_operation_unanswered{host="edge",stack="web"} 1`)
 }
 
+// Each expired snapshot counts by the newest thing known of its removal, until
+// a later request has removed it.
+func TestMetricsCountUnfinishedRemovals(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	r.handler.EnableMetrics(r.svc.Store)
+	expect := func(failed, unknown int) {
+		t.Helper()
+		body := r.scrape()
+		hasSamples(t, body,
+			fmt.Sprintf(`brine_stack_snapshot_removals_unfinished{host="edge",stack="web",result="failed"} %d`, failed),
+			fmt.Sprintf(`brine_stack_snapshot_removals_unfinished{host="edge",stack="web",result="unknown"} %d`, unknown))
+		lacks(t, body, expiredID, retriedID, "exit 1")
+	}
+	deploy := func(id string, results ...*agentapi.ResourceResult) {
+		t.Helper()
+		time.Sleep(time.Millisecond) // records are ordered by time
+		r.record(t, id, 0, "h1", "up", "succeeded", nil)
+		rec, err := r.svc.Store.Load("web", strings.Repeat(id, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec.Request, _ = protojson.Marshal(&agentapi.DeployRequest{Action: agentapi.DeployAction_DEPLOY_ACTION_UP, RemoveSnapshots: true})
+		rec.Result, _ = protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: results})
+		if err := r.svc.Store.Save(rec); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect(0, 0)
+	deploy("a", removalResult(expiredID, "failed"), removalResult(retriedID, "unknown"))
+	expect(1, 1)
+	deploy("b", removalResult(expiredID, "done"), removalResult(retriedID, "failed"))
+	expect(1, 0)
+	deploy("c", removalResult(retriedID, "done"))
+	expect(0, 0)
+}
+
 func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
@@ -167,7 +205,7 @@ func TestMetricsOmitWhatCannotBeRead(t *testing.T) {
 	}
 	body := r.scrape()
 	hasSamples(t, body, `brine_stack_records_readable{host="edge",stack="web"} 0`)
-	lacks(t, body, "brine_stack_last_deploy", "brine_stack_operation", "brine_stack_data_unknown_services{")
+	lacks(t, body, "brine_stack_last_deploy", "brine_stack_operation", "brine_stack_data_unknown_services{", "brine_stack_snapshot_removals_unfinished{")
 }
 
 func TestMetricsInterruptedUpdateOnEitherMachine(t *testing.T) {

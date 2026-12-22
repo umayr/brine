@@ -493,6 +493,9 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		if rec.Reason == "check_failed" {
 			v.Note = "A check failed on the host, so nothing was changed. Images may have been pulled."
 		}
+		if hostdeploy.HeldByRemoval(rec) {
+			v.Note = HeldByRemovalNote
+		}
 	case rec.Outcome == hostdeploy.OutcomeCancelled:
 		v.Label, v.Tone = "Cancelled", "warn"
 	case rec.Outcome == hostdeploy.OutcomeFailed:

@@ -144,6 +144,14 @@ func SaveFailed(r *Record) []SnapshotResult {
 	return out
 }
 
+// HeldByRemoval reports whether the host declined a save or a restore because an
+// earlier removal of the service's snapshots may still be running. Dill has the
+// one reason for this and for an earlier save, so its words tell them apart.
+func HeldByRemoval(r *Record) bool {
+	return r.Outcome == OutcomeDeclined && r.Reason == "snapshot_failed" &&
+		strings.Contains(ResultOf(r).GetDetail(), "an earlier removal of its stored snapshots is not settled")
+}
+
 // StuckRemoval is an expired snapshot whose removal did not succeed.
 type StuckRemoval struct {
 	SnapshotResult

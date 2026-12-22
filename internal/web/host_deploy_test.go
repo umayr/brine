@@ -156,9 +156,10 @@ type deployHost struct {
 	// that asks for it lists: without it they all wait, as Dill reports them.
 	removal  bool
 	removals []*agentapi.PlannedRemoval
-	// reason and resultChecks are what Apply's result says of its outcome.
-	reason       string
-	resultChecks []*agentapi.PlanCheck
+	// reason, detail and resultChecks are what Apply's result says of its
+	// outcome.
+	reason, detail string
+	resultChecks   []*agentapi.PlanCheck
 }
 
 func (d *deployHost) plannedRemovals(asked bool) []*agentapi.PlannedRemoval {
@@ -307,7 +308,7 @@ func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...gr
 	}
 	msgs := []*agentapi.ApplyResponse{
 		{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started", Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}, Verb: "create"}}},
-		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome, Reason: d.reason, Checks: d.resultChecks, Resources: d.resources}}},
+		{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: outcome, Reason: d.reason, Detail: d.detail, Checks: d.resultChecks, Resources: d.resources}}},
 	}
 	if d.noResult {
 		msgs = msgs[:1]

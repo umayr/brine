@@ -299,6 +299,83 @@ func storageCheck(status, detail string) *agentapi.PlanCheck {
 	return &agentapi.PlanCheck{Id: "storage.marker", Status: status, Detail: detail, Remedy: "mount the storage", Resource: &agentapi.DeployResource{Kind: "bind", Name: "/mnt/nas/photos", Service: "web"}}
 }
 
+// A plan that cannot tell whether an earlier removal has ended says what to do,
+// for a save and for a restore, and can still be applied: the host settles it
+// first or declines.
+func TestPlanSaysAnEarlierRemovalIsUnsettled(t *testing.T) {
+	for _, target := range bothTargets {
+		for name, form := range map[string]url.Values{"save": nil, "restore": restorePlan()} {
+			t.Run(target+"/"+name, func(t *testing.T) {
+				r := dataRig(t, target)
+				check := &agentapi.PlanCheck{Id: "snapshot.ready", Status: "unknown", Resource: &agentapi.DeployResource{Kind: "snapshot", Name: "web", Service: "web"},
+					Detail: "an earlier removal of a stored snapshot of service web has to be proven ended before its data is saved or restored"}
+				r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{check}}
+				review := r.plan(form)
+				hasAll(t, "review", review, "has to be proven ended", "To fix: deploy: the host stops what is left", "see on the host that the remove command has ended", "data-host-apply-button")
+				hasNone(t, "review", review, "A preflight check failed", "data-host-checks-passed")
+			})
+		}
+	}
+}
+
+// A save or restore declined over an earlier removal changed nothing, and says
+// what holds it back and what to do. A save that itself failed says none of it.
+func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
+	const todo = "the remove command of an earlier deploy may still be running"
+	for _, target := range bothTargets {
+		for what, form := range map[string]url.Values{"replaced": nil, "restored": restorePlan()} {
+			t.Run(target+"/"+what, func(t *testing.T) {
+				r := dataRig(t, target)
+				review := r.plan(form)
+				r.host.outcome, r.host.reason = hostdeploy.OutcomeDeclined, "snapshot_failed"
+				r.host.detail = `service "web" was not ` + what + `: an earlier removal of its stored snapshots is not settled: host command "zfs" is not known to have ended`
+				id := requestID(t, review)
+				r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}, "confirm": {"web"}})
+				history := r.history()
+				hasAll(t, "history", history, "Declined", "Nothing was changed", todo, "then try again", "without saving it is not held back", "is not known to have ended")
+				hasNone(t, "history", history, "/host/acknowledge")
+			})
+		}
+	}
+	r := rollbackRig(t, "paired")
+	review := r.plan(nil)
+	r.host.outcome, r.host.reason, r.host.detail = hostdeploy.OutcomeDeclined, "snapshot_failed", "saving its data failed"
+	r.apply(t, review)
+	hasNone(t, "another decline", r.history(), todo)
+}
+
+// An automatic deploy with automatic rollback asks for both. When it fails, is
+// rolled back or is declined, no snapshot is shown as deleted or as one whose
+// deletion went wrong.
+func TestAutomaticRollbackDeletesNothing(t *testing.T) {
+	for _, target := range bothTargets {
+		for name, tc := range map[string]struct {
+			outcome, container, label string
+		}{
+			"rolled back": {hostdeploy.OutcomeFailed, "restored", "previous containers restored"},
+			"failed":      {hostdeploy.OutcomeFailed, "failed", "Failed"},
+			"declined":    {hostdeploy.OutcomeDeclined, "not_attempted", "Declined"},
+		} {
+			t.Run(target+"/"+name, func(t *testing.T) {
+				r := removalRig(t, target)
+				r.handler.EnableMetrics(r.svc.Store)
+				r.host.outcome, r.host.resources = tc.outcome, []*agentapi.ResourceResult{result("container", "web-app", tc.container)}
+				out, err := r.handler.AutomateUnattendedDeploy(context.Background(), "web", "webhook: nightly", nil)
+				if in := r.host.applied.GetRequest(); err != nil || !out.Sent || !in.GetRollback() || !in.GetRemoveSnapshots() {
+					t.Fatalf("%+v %v %v", out, err, in)
+				}
+				history := r.history()
+				hasAll(t, "history", history, tc.label)
+				hasNone(t, "history", history, "data-snapshot-result", expiredID, "Succeeded")
+				hasNone(t, "attention", r.page("/attention"), expiredID, "Expired snapshot", "Snapshot removal")
+				host := map[string]string{"local": "local", "paired": "edge"}[target]
+				hasSamples(t, r.scrape(), `brine_stack_snapshot_removals_unfinished{host="`+host+`",stack="web",result="failed"} 0`,
+					`brine_stack_snapshot_removals_unfinished{host="`+host+`",stack="web",result="unknown"} 0`)
+			})
+		}
+	}
+}
+
 // A manual job refused for its storage has failed, and says why on its step.
 func TestRefusedJobShowsItsStorageCheck(t *testing.T) {
 	for _, target := range bothTargets {

@@ -76,6 +76,7 @@ revoked hosts disappear.
 | `brine_stack_operation_outcome_unknown` | `host`, `stack` | 1 if a request's outcome is unknown and not acknowledged |
 | `brine_stack_update_interrupted` | `host`, `stack` | 1 if an update's set-aside containers are there and no request is running. No series without a current read |
 | `brine_stack_data_unknown_services` | `host`, `stack` | Services whose data a restore left unknown |
+| `brine_stack_snapshot_removals_unfinished` | `host`, `stack`, `result` | Expired snapshots whose [removal](snapshots.md#deleting-expired-snapshots) `failed`, or is `unknown`, and that no later deploy has removed |
 | `brine_stack_drift_info` | `host`, `stack`, `state` | 1. `state` is `matches`, `changed` (changed outside Brine), `unknown` (the check failed) or `unchecked` (it cannot be compared) |
 | `brine_stack_drift_check_timestamp_seconds` | `host`, `stack` | When that check ran |
 | `brine_service_last_save_info` | `host`, `stack`, `service`, `result` | 1. The newest save of the service's data: `saved`, `failed` or `unknown` |
@@ -115,6 +116,7 @@ groups:
           or brine_stack_operation_outcome_unknown == 1
           or brine_stack_update_interrupted == 1
           or brine_stack_data_unknown_services > 0
+          or brine_stack_snapshot_removals_unfinished > 0
           or brine_stack_drift_info{state="changed"}
         for: 5m
       - alert: BrineSaveFailed

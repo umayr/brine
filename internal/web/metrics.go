@@ -95,8 +95,10 @@ type stackSummary struct {
 	unanswered, newestOpen time.Time
 	outcomeUnknown         bool
 	dataUnknown            int
-	services               map[string]*serviceSaves
-	driftKey               string // as h.drift keys a check; empty when there is nothing to compare
+	// Expired snapshots whose removal failed, or has no known end.
+	removalsFailed, removalsUnknown int
+	services                        map[string]*serviceSaves
+	driftKey                        string // as h.drift keys a check; empty when there is nothing to compare
 }
 
 type serviceSaves struct {
@@ -197,6 +199,13 @@ func summarizeRecords(recs []*hostdeploy.Record, noted hostdeploy.Noted, host st
 		}
 	}
 	s.dataUnknown = len(noted.With(hostdeploy.DataUnknown(recs, host), recs, host, born))
+	for _, x := range hostdeploy.StuckRemovals(recs, host) {
+		if x.State == "remove_unknown" {
+			s.removalsUnknown++
+		} else {
+			s.removalsFailed++
+		}
+	}
 	if d := deployStateOf(recs, host, pendingAfter); d.Last != nil {
 		s.driftKey = d.Last.RequestID + " " + d.Newest
 	}
@@ -245,6 +254,7 @@ var metricFamilies = []struct{ name, help string }{
 	{"brine_stack_operation_outcome_unknown", "Whether an unacknowledged request has an unknown outcome."},
 	{"brine_stack_update_interrupted", "Whether containers an update set aside were there at the last look."},
 	{"brine_stack_data_unknown_services", "Services whose data a restore left unknown."},
+	{"brine_stack_snapshot_removals_unfinished", "Expired snapshots whose removal failed or has no known end."},
 	{"brine_stack_drift_info", "What the last drift check since the newest request found."},
 	{"brine_stack_drift_check_timestamp_seconds", "When that drift check ran."},
 	{"brine_service_last_save_info", "Result of the newest save of the service's data."},
@@ -430,6 +440,8 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 	e.flag("brine_stack_operation_unanswered", !s.unanswered.IsZero() && now.Sub(s.unanswered) > pendingAfter, labels...)
 	e.flag("brine_stack_operation_outcome_unknown", s.outcomeUnknown, labels...)
 	e.add("brine_stack_data_unknown_services", int64(s.dataUnknown), labels...)
+	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsFailed), with("result", "failed")...)
+	e.add("brine_stack_snapshot_removals_unfinished", int64(s.removalsUnknown), with("result", "unknown")...)
 	if v, ok := h.driftCache.seen(st.Name, s.driftKey); ok {
 		e.add("brine_stack_drift_info", 1, with("state", v.Running)...)
 		e.add("brine_stack_drift_check_timestamp_seconds", v.At.Unix(), labels...)
