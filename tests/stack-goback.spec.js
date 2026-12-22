@@ -1,17 +1,26 @@
 const { test, expect } = require('@playwright/test');
 
 // Preflight checks, and going back to an earlier version, on this machine
-// against the rollback fixture's synthetic agent. "media" has two deploys
+// against the rollback fixture's synthetic agent. "library" has two deploys
 // there, and a plan of its source fails a check.
 const base = process.env.BRINE_ROLLBACK_BASE_URL;
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
+// One sign-in for the file: the fixture limits them, and the rollback spec
+// signs in to it too.
+let cookies;
 async function open(page) {
-  await page.goto(`${base}/login?next=%2Fstacks%2Fmedia`);
+  if (cookies) {
+    await page.context().addCookies(cookies);
+    await page.goto(`${base}/stacks/library`);
+    return;
+  }
+  await page.goto(`${base}/login?next=%2Fstacks%2Flibrary`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await page.waitForURL('**/stacks/media');
+  await page.waitForURL('**/stacks/library');
+  cookies = await page.context().cookies();
 }
 
 test.describe.configure({ mode: 'serial' });

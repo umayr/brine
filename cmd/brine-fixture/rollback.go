@@ -26,10 +26,10 @@ func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agent
 	grafana := &agentapi.DeployResource{Kind: "container", Name: "grafana", Service: "grafana"}
 	switch {
 	case req.GetStack() == earlierStack && req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_UP:
-		web := &agentapi.DeployResource{Kind: "container", Name: "media-web", Service: "web"}
+		web := &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}
 		plan.Changes = []*agentapi.PlannedChange{
 			{Resource: web, Verb: "recreate"},
-			{Resource: &agentapi.DeployResource{Kind: "volume", Name: "media-library"}, Verb: "none"},
+			{Resource: &agentapi.DeployResource{Kind: "volume", Name: "library-data"}, Verb: "none"},
 		}
 		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
 		port := &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:8096/tcp", Service: "web"}
@@ -66,7 +66,7 @@ func (a fixtureAgent) Apply(in *agentapi.ApplyRequest, stream grpc.ServerStreami
 	if len(req.GetImages()) > 0 {
 		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
 			RequestId: in.GetRequestId(), Stack: req.GetStack(), Action: "up", EngineId: "docker:fixture", Outcome: "succeeded",
-			Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "media-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: req.GetImages()["web"]}},
+			Resources: []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: req.GetImages()["web"]}},
 		}}})
 	}
 	return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{
@@ -79,7 +79,7 @@ const rollbackRefusedStack = "reports"
 
 // earlierStack has two deploys, so the earlier one can be gone back to. Its
 // plan of the source fails a preflight check.
-const earlierStack = "media"
+const earlierStack = "library"
 
 func (a fixtureAgent) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsRequest) (*agentapi.ListSnapshotsResponse, error) {
 	if !a.rollback {
@@ -100,7 +100,7 @@ func seedEarlierDeploys(records *hostdeploy.Store) error {
 	}
 	for i, revision := range []string{"a1b2c3d", "e4f5a6b"} {
 		result, err := protojson.Marshal(&agentapi.DeployResult{Outcome: "succeeded", Resources: []*agentapi.ResourceResult{
-			{Resource: &agentapi.DeployResource{Kind: "container", Name: "media-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: "sha256:" + hexRun(revision[:1], 64)},
+			{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: "sha256:" + hexRun(revision[:1], 64)},
 		}})
 		if err != nil {
 			return err

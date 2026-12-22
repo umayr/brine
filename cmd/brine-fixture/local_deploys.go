@@ -176,11 +176,13 @@ func (fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequ
 // synthetic agent served in this process, as Brine's own agent is, so the stack
 // pages render as they do in Brine. It returns the deploy record store, where
 // the fixtures seed history. With gitStacks, two Git stacks are added too, and
-// with rollback the stack "reports", whose plan cannot roll back.
+// with rollback the stacks "reports", whose plan cannot roll back, and "library".
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
 	if rollback {
-		if _, err := st.Create(rollbackRefusedStack, fixturePkl(rollbackRefusedStack)); err != nil {
-			return nil, nil, err
+		for _, name := range []string{rollbackRefusedStack, earlierStack} {
+			if _, err := st.Create(name, fixturePkl(name)); err != nil {
+				return nil, nil, err
+			}
 		}
 	}
 	if gitStacks {
