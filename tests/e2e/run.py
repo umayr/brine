@@ -40,7 +40,8 @@ def parse(argv):
     p.add_argument("--previous-dill-pkl", help="dill.pkl of the released image's Dill (default: asked of git and go)")
     p.add_argument("--logs", default=None, help="folder for the logs (default: a new temporary one)")
     p.add_argument("--jobs", type=int, default=3, help="cases run side by side")
-    p.add_argument("--port-base", type=int, default=int(os.environ.get("BRINE_TEST_PORT_BASE") or 42000))
+    # Below Linux's ports for outgoing connections (32768 up), which can be taken.
+    p.add_argument("--port-base", type=int, default=int(os.environ.get("BRINE_TEST_PORT_BASE") or 22000))
     args = p.parse_args(argv)
     unknown = [c for c in args.cases if c not in CASES]
     if unknown:

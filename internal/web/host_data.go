@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
 	"net/http"
 	"slices"
@@ -84,6 +85,9 @@ type hostDataReview struct {
 	// restores nor accepts, so the host will refuse it.
 	Unknown []unknownView
 	Offers  []restoreOffer
+	// OffersUnread says a go back could not read what is saved, so no offer
+	// does not mean that nothing is.
+	OffersUnread bool
 	// Unrecorded are restored snapshots this stack did not save, each
 	// confirmed on its own.
 	Unrecorded    []hostdeploy.Unrecorded
@@ -208,23 +212,27 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 		d.MayBeWriting = slices.ContainsFunc(d.Accepting, func(service string) bool { return !stopped[service] })
 	}
 	if rec.GoBack != "" {
-		d.Offers = h.restoreOffers(ctx, rec)
+		offers, err := h.restoreOffers(ctx, rec)
+		if err != nil {
+			log.Printf("host deploy: stack %q: the saved data a go back could restore was not read: %v", rec.Stack, err)
+		}
+		d.Offers, d.OffersUnread = offers, err != nil
 	}
 	return d
 }
 
 // restoreOffers are the snapshots that match the images a go back returns to,
 // newest first, one for each service.
-func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []restoreOffer {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) ([]restoreOffer, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	list, _, restores, err := h.hostDeploy.Snapshots(ctx, rec.Stack, rec.Host)
 	if err != nil || !restores {
-		return nil
+		return nil, err
 	}
 	records, err := h.ownRecords(rec.Stack)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	req := rec.Images()
 	chosen := rec.Restores()
@@ -251,7 +259,7 @@ func (h *Handler) restoreOffers(ctx context.Context, rec *hostdeploy.Record) []r
 		offer.List = restoreList(next)
 		out = append(out, offer)
 	}
-	return out
+	return out, nil
 }
 
 // redeployView is which earlier deploy a restore or an accept runs again, and

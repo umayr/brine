@@ -296,6 +296,9 @@ type Unknown struct {
 	SnapshotID string `json:"snapshot_id,omitempty"`
 	RequestID  string `json:"request_id,omitempty"`
 	SafetyID   string `json:"safety_id,omitempty"`
+	// SafetyUnread means the host could not be asked for that copy: none offered
+	// does not mean there is none.
+	SafetyUnread bool `json:"safety_unread,omitempty"`
 	// Base is the deploy whose files and images that restore ran.
 	Base string `json:"base,omitempty"`
 	// Restored means the restore command succeeded, and ServiceCreated that the

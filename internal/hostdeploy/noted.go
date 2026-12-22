@@ -151,12 +151,15 @@ func (s *Service) note(ctx context.Context, c agentapi.HostServiceClient, stack,
 	if len(items) > 0 {
 		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), volumesTimeout)
 		defer cancel()
-		if list, err := listSnapshots(ctx, c, stack); err == nil {
-			for i, u := range items {
-				for _, x := range list {
-					if u.RequestID != "" && x.GetKind() == "safety" && x.GetService() == u.Service && x.GetRequestId() == u.RequestID {
-						items[i].SafetyID = x.GetId()
-					}
+		list, err := listSnapshots(ctx, c, stack)
+		if err != nil {
+			log.Printf("host deploy: stack %q: the safety copy was not read: %v", stack, err)
+		}
+		for i, u := range items {
+			items[i].SafetyUnread = err != nil && u.RequestID != ""
+			for _, x := range list {
+				if u.RequestID != "" && x.GetKind() == "safety" && x.GetService() == u.Service && x.GetRequestId() == u.RequestID {
+					items[i].SafetyID = x.GetId()
 				}
 			}
 		}

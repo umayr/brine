@@ -293,6 +293,23 @@ func TestUnavailableSavedDataIsNotEmpty(t *testing.T) {
 	}
 }
 
+// The safety copy of a restore only the host knows of is offered when its list
+// can be read, and said to be unread when it cannot.
+func TestUnreadSafetyCopyIsNotNone(t *testing.T) {
+	for _, readable := range []bool{true, false} {
+		r := dataRig(t, "paired")
+		r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: safetyID}}
+		if !readable {
+			r.host.savedErr = errors.New("the agent did not answer")
+		}
+		r.plan(url.Values{"action": {"up"}})
+		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+		if !strings.Contains(page, `data-data-unknown="web"`) || strings.Contains(page, "data-unknown-safety-unread") == readable {
+			t.Fatalf("readable %v: %s", readable, page)
+		}
+	}
+}
+
 // A restore with no known outcome leaves the data unknown, with three ways on,
 // and accepting it says the command may still be writing.
 func TestUnknownRestoreOffersThreeWaysOn(t *testing.T) {

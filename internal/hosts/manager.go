@@ -36,6 +36,9 @@ const (
 
 	describeEvery   = 30 * time.Second
 	describeTimeout = 10 * time.Second
+	// recheckAfter is the first wait before a host that is not yet in use is
+	// asked again; it doubles up to describeEvery.
+	recheckAfter = 2 * time.Second
 )
 
 // ErrInvalidJoin means a [JoinRequest] cannot be used as it is. Its text can be
@@ -211,7 +214,11 @@ func (m *Manager) save(hosts []savedHost) error {
 func (m *Manager) host(saved savedHost) Host {
 	host := m.status[saved.ID]
 	host.ID, host.Name, host.PairedAt = saved.ID, saved.Name, saved.PairedAt
-	_, host.Connected = m.live[saved.ID]
+	s, connected := m.live[saved.ID]
+	host.Connected = connected
+	// A new connection is unused until its first check, while the last
+	// description is still the earlier connection's.
+	host.Checking = connected && m.unchecked(s) && host.Refused == ""
 	return host
 }
 
@@ -255,10 +262,15 @@ func (m *Manager) Client(id string) (agentapi.HostServiceClient, error) {
 	if !ok {
 		return nil, ErrNotConnected
 	}
-	if (m.own != nil || m.version != "") && !s.cleared {
+	if m.unchecked(s) {
 		return nil, ErrChecking
 	}
 	return agentapi.NewHostServiceClient(s.client), nil
+}
+
+// unchecked reports whether s may not be used yet. m.mu is held.
+func (m *Manager) unchecked(s *session) bool {
+	return (m.own != nil || m.version != "") && !s.cleared
 }
 
 func (m *Manager) CreateJoin(_ context.Context, request JoinRequest) (Join, error) {
@@ -547,7 +559,7 @@ func (m *Manager) recordOwn(id string, s *session, description *agentapi.Describ
 	status.LastSeen = status.DescribedAt
 	// A host already cleared stays in use when one check cannot decide: a
 	// failed inspect does not take a working host away.
-	status.Refused, status.RefusedNote, status.Checking = "", "", verdict == ownUndecided && !s.cleared
+	status.Refused, status.RefusedNote = "", ""
 	switch verdict {
 	case ownOther:
 		s.cleared = true
@@ -586,8 +598,7 @@ func (m *Manager) checkOwn(service agentapi.HostServiceClient, description *agen
 // following ends, and with it the connection.
 func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 	service := agentapi.NewHostServiceClient(s.client)
-	tick := time.NewTicker(describeEvery)
-	defer tick.Stop()
+	recheck, inUse := recheckAfter, false
 	for {
 		ctx, cancel := context.WithTimeout(context.Background(), describeTimeout)
 		description, err := service.Describe(ctx, &agentapi.DescribeRequest{})
@@ -599,6 +610,7 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 				verdict, why = m.checkOwn(service, description)
 			}
 			current, wasCleared, wasRefused := m.recordOwn(id, s, description, verdict, why)
+			inUse = inUse || wasCleared || verdict == ownOther
 			switch {
 			case !current:
 			case verdict == ownSame || verdict == agentTooOld:
@@ -613,10 +625,15 @@ func (m *Manager) follow(id string, s *session, done <-chan struct{}) {
 				m.logf("host %s accepted: %s", id, why)
 			}
 		}
+		// One slow or failed answer must not keep a host out of use for long.
+		wait := describeEvery
+		if !inUse {
+			wait, recheck = recheck, min(2*recheck, describeEvery)
+		}
 		select {
 		case <-done:
 			return
-		case <-tick.C:
+		case <-time.After(wait):
 		}
 	}
 }

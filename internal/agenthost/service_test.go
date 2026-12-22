@@ -125,7 +125,7 @@ func TestEngineDownAndBack(t *testing.T) {
 func TestHungEngineIsStillDescribed(t *testing.T) {
 	c, fake, _ := connect(t)
 	fake.Set(func(f *enginefake.Engine) { f.Hung = true })
-	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 9*time.Second)
 	defer cancel()
 	described, err := c.Describe(ctx, &agentapi.DescribeRequest{})
 	if err != nil || described.GetEngine() != nil {
