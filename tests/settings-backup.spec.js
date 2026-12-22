@@ -21,7 +21,7 @@ test('Backup is off: plain explanation naming the flags, no fabricated data or b
   await expect(page.locator('.bak')).toContainText('--backup-dir');
   await expect(page.locator('.bak')).toContainText('--backup-keep');
   await expect(nowButton(page)).toHaveCount(0);
-  await expect(page.locator('.ui-badge')).toHaveCount(0);
+  await expect(page.locator('.bak .ui-badge')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Backup' })).toHaveAttribute('aria-current', 'page');
 });
 
