@@ -28,10 +28,6 @@ function hostsHref() {
   return $('.ui-shell-nav a[data-nav="hosts"]')?.getAttribute('href') || '';
 }
 
-function targetsHref() {
-  return $('.ui-shell-nav a[href="/targets"]')?.getAttribute('href') || '';
-}
-
 // Scroll the current section into view inside the (mobile) scrolling nav without
 // moving the page or focus.
 function revealCurrentNav() {
@@ -134,8 +130,8 @@ $$('[data-keys-close]').forEach(button => button.addEventListener('click', () =>
 
 // ---------------------------------------------------------------- chords
 
-const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['t', 'targets'], ['h', 'hosts'], ['y', 'activity'], [',', 'settings']];
-const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', t: targetsHref(), h: hostsHref() || undefined, y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
+const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['h', 'hosts'], ['y', 'activity'], [',', 'settings']];
+const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
 let chordTimer = 0;
 let chordActive = false;
 

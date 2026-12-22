@@ -35,15 +35,12 @@ func links(body, landmark string) []string {
 func TestShellNavigation(t *testing.T) {
 	h := &Handler{}
 	body := renderShellPage(t, h, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Images /images", "Targets /targets", "Settings /settings"}
+	want := []string{"Dashboard /", "Stacks /stacks", "Containers /containers", "Images /images", "Hosts /hosts", "Settings /settings"}
 	if got := links(body, "Main navigation"); strings.Join(got, "|") != strings.Join(want, "|") {
 		t.Fatalf("main nav %v, want %v", got, want)
 	}
 	if !regexp.MustCompile(`<a href="/" [^>]*aria-current="page"[^>]*>Dashboard</a>`).MatchString(body) {
 		t.Error("Dashboard is not marked current")
-	}
-	if !strings.Contains(body, `>Targets</a>`) {
-		t.Error("Targets is always shown: the local engine is a target")
 	}
 	for _, gone := range []string{"desk-more", "More navigation", "desk-product"} {
 		if strings.Contains(body, gone) {
@@ -64,14 +61,6 @@ func TestShellNavigation(t *testing.T) {
 	}
 	if !regexp.MustCompile(`<a id="attention-pill"[^>]* hidden>`).MatchString(body) {
 		t.Error("attention pill slot must start hidden")
-	}
-}
-
-func TestShellTargetsIsAlwaysShown(t *testing.T) {
-	body := renderShellPage(t, &Handler{}, "dashboard.html", &dashboardData{pageData: pageData{Page: "dashboard"}})
-	got := strings.Join(links(body, "Main navigation"), "|")
-	if !strings.Contains(got, "Targets /targets") || !strings.HasSuffix(got, "Settings /settings") {
-		t.Fatalf("main nav %s", got)
 	}
 }
 

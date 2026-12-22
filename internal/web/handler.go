@@ -58,6 +58,10 @@ type Handler struct {
 	localCache localHostCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.
 	localStackData string
+	// pairingOff, when set, says why no host can be paired. loopbackOnly says
+	// Brine listens on this computer only.
+	pairingOff   string
+	loopbackOnly bool
 	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
 	// noted it; gitAutoMu guards it.
 	gitAutoMu sync.Mutex

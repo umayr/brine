@@ -83,7 +83,6 @@ func run() error {
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
-	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to a scoped API key with metrics:read")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
@@ -289,7 +288,9 @@ func run() error {
 		srv.EnableLocalAgent(own.Client())
 		srv.SetShutdownDrain(own.Drain)
 	}
-	if cfg.AgentsEnabled {
+	// Paired hosts. An agent has no account and Brine's own sign-in is what
+	// guards adding one, so there are none without it.
+	if !cfg.NoAuth {
 		paired, err := openHosts(cfg)
 		if err != nil {
 			return err
@@ -303,23 +304,28 @@ func run() error {
 		}
 		srv.AcceptAgents(paired)
 		srv.EnableHosts(paired, paired)
+		if agentImage(cfg) == "" {
+			srv.SetPairingOff("This build of Brine has no published image for hosts: restart it with --agent-image set to one they can pull.")
+		}
 	}
 	return srv.Run(ctx)
 }
 
 var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 
+// agentImage is the image that other hosts run, or "" when none is set and this
+// build is not a release, so has no published one.
+func agentImage(cfg *config.Config) string {
+	if cfg.AgentImage != "" || !releaseVersion.MatchString(version) {
+		return cfg.AgentImage
+	}
+	return "ghcr.io/umayr/brine:" + version
+}
+
 // openHosts opens the paired hosts. They are kept below the data directory, so
 // that Brine's backups include them and the key that agents know Brine by.
 func openHosts(cfg *config.Config) (*hosts.Manager, error) {
-	image := cfg.AgentImage
-	if image == "" {
-		if !releaseVersion.MatchString(version) {
-			return nil, fmt.Errorf("Brine %s is not a release, so it has no published image for other hosts; set --agent-image", version)
-		}
-		image = "ghcr.io/umayr/brine:" + version
-	}
-	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), image, log.Printf)
+	paired, err := hosts.Open(filepath.Join(cfg.DataDir, "hosts"), agentImage(cfg), log.Printf)
 	if err != nil {
 		return nil, fmt.Errorf("open paired hosts: %w", err)
 	}

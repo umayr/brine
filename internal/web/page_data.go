@@ -16,11 +16,9 @@ type pageData struct {
 	CSRF          string
 	User          string
 	AuthEnabled   bool
-	// HostsEnabled shows the Hosts entry in the navigation; HostsLabel and
-	// HostsPath name it (see hosts.go).
-	HostsEnabled bool
-	HostsLabel   string
-	HostsPath    string
+	// HostsLabel and HostsPath name the Hosts navigation entry (see hosts.go).
+	HostsLabel string
+	HostsPath  string
 }
 
 type runtimePageData interface {
@@ -34,16 +32,14 @@ type engineState struct{ Tone, Label string }
 
 func (p *pageData) setEngineState(state engineState) { p.EngineState = state }
 
-func (p *pageData) setHosts(on bool) {
-	p.HostsEnabled, p.HostsLabel, p.HostsPath = on, hostsLabel, hostsPath
-}
+func (p *pageData) setHosts()                          { p.HostsLabel, p.HostsPath = hostsLabel, hostsPath }
 func (p *pageData) setTarget(identity target.Identity) { p.Target = identity }
 
 func (p *pageData) setRuntimeEngine(engine string) {
 	p.RuntimeEngine = engine
 }
 
-type hostsPageData interface{ setHosts(bool) }
+type hostsPageData interface{ setHosts() }
 
 type authPageData interface {
 	setAuth(csrf, user string, enabled bool)
@@ -106,10 +102,8 @@ type stackDetailData struct {
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
 	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
-	// HostCanRunJob is set when the host runs jobs; KnownJobs are the names Brine
-	// has seen, never necessarily all of them.
+	// HostCanRunJob is set when the host runs jobs.
 	HostCanRunJob      bool
-	KnownJobs          []string
 	HostActionsUnknown bool
 	// HostNoUpdate says why Update is not offered by a host that lists it.
 	HostNoUpdate string

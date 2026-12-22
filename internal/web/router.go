@@ -100,7 +100,6 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/containers", h.containerList)
 		r.Get("/containers/{id}", h.containerDetail)
 		r.Get("/images", h.imageList)
-		r.Get("/targets", h.targetsPage)
 		r.Get("/resources", h.resourceInventory)
 		r.Get("/recipes", h.recipeList)
 		r.Get("/recipes/new", h.recipeNew)

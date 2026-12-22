@@ -118,7 +118,6 @@ var routeClasses = map[string]string{
 	"GET /stacks/{name}":                              "owner",
 	"GET /stacks/{name}/edit":                         "owner",
 	"GET /stacks/{name}/variables":                    "owner",
-	"GET /targets":                                    "owner",
 	"GET /variables":                                  "owner",
 	"GET /web/attention/count":                        "owner",
 	"GET /web/containers":                             "owner",
