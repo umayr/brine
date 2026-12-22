@@ -23,7 +23,9 @@ metadata = fetch(base)
 if hashlib.sha256(metadata).hexdigest() != fetch(base + '.sha256').decode().strip():
     raise SystemExit('metadata checksum mismatch')
 data = json.loads(metadata)
-expected = f'https://github.com/umayr/dill/releases/download/v{version}/dill@{version}.zip'
+# Up to 0.31.0 the archives are releases of the old Dill repository.
+repository = 'dill' if tuple(map(int, version.split('-')[0].split('.'))) < (0, 32, 0) else 'brine'
+expected = f'https://github.com/umayr/{repository}/releases/download/v{version}/dill@{version}.zip'
 if data['packageUri'] != f'package://pkg.ushd.ca/dill@{version}' or data['packageZipUrl'] != expected:
     raise SystemExit('unexpected package identity or archive URL')
 archive_digest = hashlib.sha256(fetch(expected)).hexdigest()
