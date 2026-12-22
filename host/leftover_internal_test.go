@@ -281,7 +281,7 @@ func TestSnapshotAllowed(t *testing.T) {
 		"allowed":     {named{allowed: true}, ""},
 		"not allowed": {named{}, "is not allowed for this stack"},
 		"an error":    {named{err: errors.New("secret words")}, "could not check"},
-		"no runner":   {nil, "runs no snapshot commands"},
+		"no runner":   {nil, "runs no host commands"},
 	} {
 		a, ctx := leftoverRun(t, test.runner)
 		ev := &evaluated{cfg: a.ev.cfg, stack: "other"}

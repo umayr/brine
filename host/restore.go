@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -135,7 +136,7 @@ func restorable(cfg *config.DillConfig, r Request, file snapshotFile) error {
 		case record.Host != cfg.Services[name].Snapshot.Host:
 			return refuse("the snapshot was saved another way than the snapshot block says now")
 		case record.ImageID == "" || strings.TrimPrefix(r.Images[name], "sha256:") != strings.TrimPrefix(record.ImageID, "sha256:"):
-			return refuse("Images must give the image the snapshot's data ran with: " + record.ImageID)
+			return refuse("update it on the image the snapshot was taken with: " + record.ImageID)
 		}
 	}
 	return nil
@@ -172,10 +173,18 @@ func restoreChecks(request Request, steps []SnapshotStep, found observed, add fu
 	}
 }
 
+// restoreRun names a restore's run, with its host command when it has one.
+func restoreRun(l *leftover) string {
+	if l.command == "" {
+		return "restore run " + l.runID
+	}
+	return fmt.Sprintf("restore run %s by host command %q", l.runID, l.command)
+}
+
 // unproven is why a restore is not run again over one that may still write.
 func unproven(l *leftover) string {
-	return "restore run " + l.runID + " of " + l.service + " cannot be proven to have stopped, so no other restore of it is run. " +
-		"Once you know it has ended, accept the data with AcceptData; a restore after that saves the current data first like any other"
+	return restoreRun(l) + " of " + l.service + " cannot be proven to have stopped, so no other restore of it is run. " +
+		"Once you know it has ended, accept the data as it is; a restore after that saves the current data first like any other"
 }
 
 // written is why a restore is not run again over a container that may have
@@ -183,11 +192,11 @@ func unproven(l *leftover) string {
 func written(l *leftover) string {
 	if !l.recorded {
 		return "the data of " + l.service + " is marked unknown, and this host has no record of the restore that marked it, " +
-			"so the service's container may have written since. Accept the data with AcceptData; a restore after that saves the current data first"
+			"so the service's container may have written since. Accept the data as it is; a restore after that saves the current data first"
 	}
 	return "the data of " + l.service + " is marked unknown, but its restore of " + l.snapshotID +
 		" succeeded and its container was created before the request was interrupted. The container may have written since. " +
-		"Accept the data with AcceptData; restoring again would discard those writes"
+		"Accept the data as it is; restoring again would discard those writes"
 }
 
 // unknownCheck is what a plan says of a service whose data is unknown. status
@@ -198,29 +207,29 @@ func unknownCheck(request Request, l *leftover) (status CheckStatus, text, remed
 	accepting := slices.Contains(request.AcceptData, name)
 	switch {
 	case !l.stopped && !l.acknowledged && (restoring || accepting):
-		return CheckFail, "a restore of " + name + " may still be running (run " + l.runID + ")", "acknowledge its request once it has ended"
+		return CheckFail, "a restore of " + name + " may still be running (" + restoreRun(l) + ")", "acknowledge its request once it has ended"
 	case accepting && !l.stopped:
-		return CheckUnknown, "the restore of an acknowledged request is told to stop before the data of " + name + " is accepted", ""
+		return CheckUnknown, restoreRun(l) + " of an acknowledged request is told to stop before the data of " + name + " is accepted", ""
 	case accepting:
 		return CheckUnknown, "the data of " + name + " is accepted as it is, after the restore of " + l.snapshotID, ""
 	case restoring && l.exists:
-		return CheckFail, written(l), "Start with AcceptData: " + name
+		return CheckFail, written(l), "start " + name + ", accepting the data as it is"
 	// A container still running can be stopped, and so can a command the runner
 	// says is running. One it cannot answer for proves nothing.
 	case restoring && !l.stopped && l.container == "" && l.state != HostRunning:
-		return CheckFail, unproven(l), "Start or Up with AcceptData: " + name
+		return CheckFail, unproven(l), "start or update " + name + ", accepting the data as it is"
 	case restoring && !l.stopped:
-		return CheckUnknown, "the earlier restore of " + name + " is told to stop first; this one is refused if it cannot be proven stopped", ""
+		return CheckUnknown, "the earlier " + restoreRun(l) + " of " + name + " is told to stop first; this restore is refused if it cannot be proven stopped", ""
 	case restoring:
 		return "", "", ""
 	case l.exists:
-		return CheckFail, written(l), "Start with AcceptData: " + name
+		return CheckFail, written(l), "start " + name + ", accepting the data as it is"
 	case l.restored:
 		return CheckFail, "the data of " + name + " is marked unknown; its restore of " + l.snapshotID +
-			" succeeded and the service was not created, so nothing has written since", "Up with AcceptData and the snapshot's image, or restore again"
+			" succeeded and the service was not created, so nothing has written since", "update " + name + " on the image the snapshot was taken with, accepting the data as it is, or restore again"
 	}
 	return CheckFail, "the data of " + name + " is unknown after a restore of " + l.snapshotID,
-		"restore it again, restore the snapshot saved before it, or accept it with AcceptData"
+		"restore it again, restore the snapshot saved before it, or accept the data as it is"
 }
 
 // The host is core's recorder of restores too.

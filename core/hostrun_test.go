@@ -109,8 +109,12 @@ func TestHostSnapshotSave(t *testing.T) {
 		log  []string
 	}{
 		"succeeded": {runner: fakeRunner{run: HostSucceeded}, log: then("unmark")},
-		"failed":    {runner: fakeRunner{run: HostFailed}, state: SnapshotFailed, log: then("unmark")},
-		"stopped":   {runner: fakeRunner{run: HostStopped}, state: SnapshotFailed, log: then("unmark")},
+		// Taken at its word: no Cancel, no Lookup.
+		"never started": {runner: fakeRunner{run: HostNotStarted}, state: SnapshotFailed, log: then("unmark")},
+		"an error with not_started stays unknown": {runner: fakeRunner{run: HostNotStarted, runErr: failed, lookups: []HostRunState{HostUnknown}},
+			state: SnapshotUnknown, down: true, log: then("cancel", "lookup")},
+		"failed":  {runner: fakeRunner{run: HostFailed}, state: SnapshotFailed, log: then("unmark")},
+		"stopped": {runner: fakeRunner{run: HostStopped}, state: SnapshotFailed, log: then("unmark")},
 		"unknown, then stopped": {runner: fakeRunner{run: HostUnknown, lookups: []HostRunState{HostStopped}},
 			state: SnapshotFailed, log: then("cancel", "lookup", "unmark")},
 		"unknown, then succeeded": {runner: fakeRunner{run: HostUnknown, lookups: []HostRunState{HostSucceeded}},
@@ -165,6 +169,27 @@ func TestHostSnapshotSave(t *testing.T) {
 				t.Error(test.runner.ran)
 			}
 		})
+	}
+}
+
+// What a person reads of a host run calls it a host command and names it.
+func TestHostRunText(t *testing.T) {
+	quickRuns(t)
+	for name, runner := range map[string]fakeRunner{
+		"failed":        {run: HostFailed},
+		"never started": {run: HostNotStarted},
+		"still running": {run: HostUnknown, lookups: []HostRunState{HostUnknown}},
+	} {
+		run, _, _ := hostSetup(&runner)
+		err := run.save(context.Background(), "db")
+		if err == nil || !strings.Contains(err.Error(), `host command "zfs"`) || strings.Contains(err.Error(), "container") {
+			t.Error(name, err)
+		}
+	}
+	restore, _, _ := restoreSetup(t, config.Snapshot{Host: "zfs"}, &fakeRunner{run: HostFailed})
+	err := restore.save(context.Background(), "db")
+	if err == nil || err.Error() != `the restore of service "db" failed: host command "zfs" failed` {
+		t.Error(err)
 	}
 }
 

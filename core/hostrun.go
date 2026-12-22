@@ -66,8 +66,13 @@ type SnapshotRunner interface {
 	// It changes nothing.
 	Allowed(ctx context.Context, name, stack string, op SnapshotOperation) (bool, error)
 	// Run runs a command once and returns [HostSucceeded], [HostFailed],
-	// [HostStopped] or [HostUnknown]. An error, or any other state, is
-	// [HostUnknown].
+	// [HostStopped], [HostUnknown] or [HostNotStarted]. An error, whatever
+	// state comes with it, or any other state, is [HostUnknown].
+	//
+	// Return HostNotStarted only if the request to run was never sent, or the
+	// runner has recorded that it refused to start the command. It is taken at
+	// its word, with no Cancel or Lookup: a wrong one lets the service start
+	// beside a command that is writing its data.
 	Run(ctx context.Context, run HostRun) (HostRunState, error)
 	// Lookup says what became of a run and changes nothing. A run it has no
 	// record of is an error, which proves nothing.

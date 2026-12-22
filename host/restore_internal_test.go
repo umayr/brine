@@ -5,6 +5,7 @@ package host
 import (
 	"context"
 	"errors"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -321,6 +322,53 @@ func TestRestoreSteps(t *testing.T) {
 		}
 		if got := dataUnknown(found.left); !slices.Equal(got, test.unknown) {
 			t.Error(name, got)
+		}
+	}
+}
+
+// People are shown a check's Detail and Remedy as they are: neither names a
+// field of the Go API.
+func TestChecksSayNoGoNames(t *testing.T) {
+	var checks []Check
+	add := func(status CheckStatus, detail, remedy string) {
+		checks = append(checks, Check{Status: status, Detail: detail, Remedy: remedy})
+	}
+	requests := []Request{{}, {Restore: map[string]string{"db": "snap"}}, {AcceptData: []string{"db"}}}
+	// Every shape of unknown data.
+	for bits := range 1 << 5 {
+		for _, command := range []string{"", "zfs"} {
+			for _, state := range []HostRunState{"", HostRunning, HostUnknown} {
+				l := &leftover{service: "db", restore: true, command: command, state: state, snapshotID: "snap", runID: "run",
+					stopped: bits&1 != 0, acknowledged: bits&2 != 0, recorded: bits&4 != 0, restored: bits&8 != 0, exists: bits&16 != 0}
+				for _, request := range requests {
+					add(unknownCheck(request, l))
+				}
+				add(CheckFail, l.refusal("app").Error(), "")
+			}
+		}
+	}
+	// Every other check of a snapshot.
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"db": {Image: "a", Snapshot: &config.Snapshot{Host: "zfs"}}}}
+	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindRecreate}}}
+	steps := []SnapshotStep{{Service: "db", Action: SnapshotSkip, Kind: SnapshotSafety, Detail: skippedByRequest},
+		{Service: "db", Action: SnapshotRestore, SnapshotID: "snap", SharedWith: []string{"app_web"}},
+		{Service: "db", Action: SnapshotSave, Host: "zfs", WhileRunning: true}}
+	for _, answer := range []runnerAnswer{0, runnerRefused, runnerFailed} {
+		for _, acknowledged := range []bool{false, true} {
+			found := observed{stack: "app", allowed: map[string]runnerAnswer{}, anonymous: map[string]bool{"db": true},
+				left: map[string]*leftover{"db": {service: "db", command: "zfs", acknowledged: acknowledged}}}
+			if answer != 0 {
+				found.allowed["db"] = answer
+			}
+			checks = append(checks, snapshotChecks(cfg, requests[0], steps, computed, found)...)
+			checks = append(checks, snapshotChecks(cfg, requests[0], nil, computed, found)...)
+		}
+	}
+	checks = append(checks, Check{Detail: unknownData}, Check{Detail: skippedByRequest})
+	names := regexp.MustCompile(`SkipSnapshots|AcceptData|JobImages|\bImages\b|Request\.`)
+	for _, c := range checks {
+		if names.MatchString(c.Detail) || names.MatchString(c.Remedy) {
+			t.Error(c.Detail, "|", c.Remedy)
 		}
 	}
 }

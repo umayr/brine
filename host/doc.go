@@ -116,7 +116,8 @@
 // [Options.Snapshots] instead of a container; nil, or a name it does not allow,
 // fails [CheckSnapshot]. The service is started only once the runner proves the
 // run has stopped: by succeeded, failed, stopped or, after a Cancel that
-// worked, not_started. A save whose run is [HostStopped] is recorded failed,
+// worked, not_started. Run may also answer not_started itself, which is taken
+// at its word. A save whose run is [HostStopped] is recorded failed,
 // and a later restore has to treat it as unknown. While the command may run, an
 // empty volume named as the snapshot container marks it on the engine. It is
 // not one of the stack's volumes, and teardown leaves it. The dill command,

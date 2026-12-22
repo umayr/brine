@@ -33,6 +33,14 @@ type leftover struct {
 	acknowledged bool // the operator accepted the request's unknown outcome
 }
 
+// ran names what a run of this leftover is, for people.
+func (l *leftover) ran() string {
+	if l.command == "" {
+		return "snapshot container"
+	}
+	return fmt.Sprintf("host command %q", l.command)
+}
+
 // blocks reports that the service is not to be started.
 func (l *leftover) blocks() bool { return l != nil && (l.restore || !l.stopped && !l.acknowledged) }
 
