@@ -1,0 +1,28 @@
+const { test, expect } = require('@playwright/test');
+
+// The page is made to look stale by changing what it says it opened, so the
+// fixture's files are left as they are.
+test('a stale save keeps the text and offers to load or save over', async ({ page }) => {
+  await page.goto(new URL('/stacks/observability/edit', process.env.BRINE_FIXTURE_BASE_URL).href);
+  const base = page.locator('#editor-form input[name=base]');
+  const opened = await base.inputValue();
+  expect(opened).toMatch(/^[0-9a-f]{64}$/);
+  await base.evaluate(el => { el.value = '0'.repeat(64); });
+  await page.locator('.cm-content').click();
+  await page.keyboard.type('// draft ');
+  await page.getByRole('button', { name: 'Update' }).click();
+  const result = page.locator('#edit-result');
+  await expect(result).toContainText('This file changed since you opened it.');
+  await expect(result.getByRole('link', { name: 'Load the new one' })).toBeVisible();
+  await expect(page.locator('.cm-content')).toContainText('// draft');
+
+  let sent;
+  await page.route('**/web/stacks/observability', route => {
+    sent = new URLSearchParams(route.request().postData());
+    return route.fulfill({ status: 200, contentType: 'text/html', body: 'held' });
+  });
+  await result.getByRole('button', { name: 'Save over it' }).click();
+  await expect(result).toHaveText('held');
+  expect(sent.get('base')).toBe(opened);
+  expect(sent.get('pkl_content')).toContain('// draft');
+});

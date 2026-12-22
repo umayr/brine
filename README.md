@@ -538,7 +538,7 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
 | `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |
 | `GET/POST` | `/api/stacks/{name}/files` | List or create stack files |
-| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file |
+| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file. A `PUT` here or on the stack may send `If-Match` with the SHA-256 (hex) of the content it was made from, and gets `412` if the file has changed since |
 | `POST` | `/api/stacks/{name}/entrypoint` | Change the entrypoint |
 | `GET/PATCH` | `/api/stacks/{name}/git` | Git settings |
 | `POST` | `/api/stacks/{name}/git/pull` | Pull |

@@ -1,6 +1,8 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"time"
 )
@@ -190,3 +192,10 @@ type GitFiles interface {
 // MaxFileBytes is the most a stack's source may hold in all, and so the most
 // one file can be.
 const MaxFileBytes = maxSourceSize
+
+// ContentHash names what a file holds, so that a save can say which content it
+// was made from.
+func ContentHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}

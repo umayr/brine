@@ -171,6 +171,9 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadPkl(name) }) {
+		return
+	}
 	stack, err := h.store.Update(name, req.PklContent)
 	if err != nil {
 		switch {
@@ -796,6 +799,9 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadFile(name, filename) }) {
+		return
+	}
 	// A body of application/octet-stream is the file's bytes themselves.
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/octet-stream" {
 		files, ok := h.store.(store.BinaryFiles)

@@ -189,7 +189,9 @@ func main() {
 			// The rollback fixture's apply answers a fixed result and runs nothing.
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly {
+			// A save from content that was never there is refused, and writes nothing.
+			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

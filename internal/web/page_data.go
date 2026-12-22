@@ -159,9 +159,11 @@ type stackEditorData struct {
 	NestedListWarning bool
 	CheckpointNotice  string
 	pageData
-	Stack              *store.Stack
-	ActiveFile         string
-	PklContent         string
+	Stack      *store.Stack
+	ActiveFile string
+	PklContent string
+	// OpenedHash is the hash of PklContent, which a save sends back.
+	OpenedHash         string
 	Files              []string
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
