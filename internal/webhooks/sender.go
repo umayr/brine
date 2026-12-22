@@ -28,48 +28,37 @@ func (s *Service) Run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return nil
 	}
-	if e := s.recoverClaims(ctx); e != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return e
-	}
 	stopSampling := s.startSampling(ctx)
 	defer stopSampling()
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	lastPrune := time.Time{}
-	for {
-		if ctx.Err() != nil {
-			return nil
-		}
-		if s.now().Sub(lastPrune) >= 10*time.Minute {
-			if e := s.prune(ctx); e != nil {
-				if ctx.Err() != nil {
-					return nil
-				}
+	// A send whose result was not saved, by this process or an earlier one,
+	// is read as unconfirmed before anything else is sent.
+	recover, sent := true, false
+	pass := func() error {
+		if recover {
+			if e := s.recoverClaims(ctx); e != nil {
 				return e
 			}
-			lastPrune = s.now()
 		}
-		if e := s.ReconcileMetadata(ctx); e != nil {
-			if ctx.Err() != nil {
-				return nil
+		// One step that fails does not keep the others from running.
+		var pruned error
+		if s.now().Sub(lastPrune) >= 10*time.Minute {
+			if pruned = s.prune(ctx); pruned == nil {
+				lastPrune = s.now()
 			}
-			return e
 		}
-		if e := s.reconcileOperations(ctx); e != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return e
-		}
-		sent, e := s.sendOne(ctx)
-		if e != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return e
+		metadata := s.ReconcileMetadata(ctx)
+		operations := s.reconcileOperations(ctx)
+		var send error
+		sent, send = s.sendOne(ctx)
+		recover = send != nil
+		return errors.Join(pruned, metadata, operations, send)
+	}
+	for {
+		if ctx.Err() != nil || s.untilStored(ctx, &s.deliveryFailing, pass) != nil {
+			return nil
 		}
 		if sent {
 			continue

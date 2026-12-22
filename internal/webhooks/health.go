@@ -2,6 +2,7 @@ package webhooks
 
 // Health describes worker liveness only. It never attests to target state,
 // delivery success or execution success. A stopped worker does not empty queues.
+// A failing worker cannot read or write its records and is trying again.
 type Health struct {
 	Delivery     string `json:"delivery"`
 	Incoming     string `json:"incoming"`
@@ -17,6 +18,12 @@ func (s *Service) Health() Health {
 	}
 	if s.incomingRunning {
 		h.Incoming = "running"
+	}
+	if h.Delivery == "running" && s.deliveryFailing.Load() > 0 {
+		h.Delivery = "failing"
+	}
+	if h.Incoming == "running" && s.incomingFailing.Load() > 0 {
+		h.Incoming = "failing"
 	}
 	h.Observations = "disabled"
 	if s.sample != nil {

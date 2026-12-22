@@ -12,6 +12,8 @@ The worker considers only a newly observed minute. It does not backfill missed m
 
 ## Turning webhooks on
 
+If Brine cannot read or write these records, for example on a full disk, its workers try again with pauses that grow to a minute, and **Needs attention** says so until they succeed. A result that could not be saved is saved then; nothing is run twice.
+
 Start Brine with `--webhooks-enabled`. The first start makes `<data-dir>/webhooks` (owner only) with a new encryption key and an empty database. Later starts open them. If the folder is there and the key, database or lock is missing or readable by others, Brine does not start: it never takes lost state as a first run. Webhooks cannot be enabled with `--no-auth`.
 
 The key is kept beside the database, so **a backup of the data directory holds the webhook signing secrets**. Treat it as secret material (see [Recovery](control-plane-recovery.md)).

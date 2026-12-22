@@ -103,14 +103,11 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 	if ctx.Err() != nil {
 		return nil
 	}
-	if e := s.recoverIncoming(ctx); e != nil {
-		if ctx.Err() != nil {
-			return nil
-		}
-		return e
-	}
-	if e := s.cancelPendingSchedules(ctx); e != nil {
-		return e
+	// Each step is tried until storage takes it, so an error here means only
+	// that the worker is stopping.
+	retry := func(step func() error) bool { return s.untilStored(ctx, &s.incomingFailing, step) == nil }
+	if !retry(func() error { return s.recoverIncoming(ctx) }) || !retry(func() error { return s.cancelPendingSchedules(ctx) }) {
+		return nil
 	}
 	lastMinute := s.now().UTC().Truncate(time.Minute)
 	ticker := time.NewTicker(time.Second)
@@ -119,18 +116,14 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		if ctx.Err() != nil {
 			return nil
 		}
-		now := s.now()
-		if advanceScheduleMinute(&lastMinute, now) {
-			if e := s.queueSchedules(ctx, now); e != nil {
-				return e
-			}
+		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error { return s.queueSchedules(ctx, s.now()) }) {
+			return nil
 		}
-		executed, e := s.executeOne(ctx, dispatcher)
-		if e != nil {
-			if ctx.Err() != nil {
-				return nil
-			}
-			return e
+		// Only claiming returns an error here: nothing was sent, so trying
+		// again sends nothing twice.
+		executed := false
+		if !retry(func() (e error) { executed, e = s.executeOne(ctx, dispatcher); return e }) {
+			return nil
 		}
 		if executed {
 			continue
@@ -228,8 +221,13 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 	}()
 	validationErr := d.Validate(runCtx, t)
 	if validationErr == nil {
-		admitted, err := s.admitIncoming(runCtx, &r, t)
-		if err != nil {
+		var admitted bool
+		claimed := r
+		if err := s.untilStored(ctx, &s.incomingFailing, func() (err error) {
+			r = claimed
+			admitted, err = s.admitIncoming(ctx, &r, t)
+			return err
+		}); err != nil {
 			return true, err
 		}
 		if !admitted {
@@ -241,17 +239,23 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 			go func() {
 				defer s.backups.Done()
 				defer cancel()
-				// A record that cannot be saved stays running, and the next start
-				// reads it as unknown.
-				if s.finishIncoming(r, t, safeExecute(runCtx, d, t, r)) != nil {
-					log.Print("webhooks: a backup's result could not be recorded; inspect the request and the stack's history")
-				}
+				s.recordResult(ctx, r, t, safeExecute(runCtx, d, t, r))
 			}()
 			return true, nil
 		}
 		result = safeExecute(runCtx, d, t, r)
 	}
-	return true, s.finishIncoming(r, t, result)
+	s.recordResult(ctx, r, t, result)
+	return true, nil
+}
+
+// recordResult saves how a claimed request ended, however long storage takes to
+// accept it. One Brine stops before saving stays running, and the next start
+// reads it as unknown.
+func (s *Service) recordResult(ctx context.Context, r IncomingRequest, t Trigger, result TriggerResult) {
+	if s.untilStored(ctx, &s.incomingFailing, func() error { return s.finishIncoming(r, t, result) }) != nil {
+		log.Print("webhooks: a request's result could not be recorded; inspect the request and the stack's history")
+	}
 }
 
 // finishIncoming records how a claimed request ended.
