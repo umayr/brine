@@ -5,6 +5,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"slices"
 	"strings"
@@ -108,20 +109,33 @@ func TestSnapshotSteps(t *testing.T) {
 	live := func(id string) []liveState {
 		return []liveState{{Live: &orchestrator.LiveConfig{ImageID: id}}, {Live: &orchestrator.LiveConfig{ImageID: id}}}
 	}
+	same := observed{live: live("sha256:one"), created: map[string]string{"db": "one"}}
+	other := observed{live: live("one"), created: map[string]string{"db": "two"}}
+	skip := Request{SkipSnapshots: []string{"db"}}
 	for name, test := range map[string]struct {
-		kind  plan.ChangeKind
-		found observed
-		steps int
+		kind    plan.ChangeKind
+		request Request
+		found   observed
+		want    SnapshotAction // "" for no step
 	}{
-		"another image":              {plan.KindRecreate, observed{live: live("one"), created: map[string]string{"db": "two"}}, 1},
-		"an image still to pull":     {plan.KindRecreate, observed{live: live("one")}, 1},
-		"the same image":             {plan.KindRecreate, observed{live: live("sha256:one"), created: map[string]string{"db": "one"}}, 0},
-		"nothing replaced":           {plan.KindNoop, observed{live: live("one"), created: map[string]string{"db": "two"}}, 0},
-		"created, data ran on one":   {plan.KindCreate, observed{lastImages: map[string]string{"db": "one"}, created: map[string]string{"db": "two"}}, 1},
-		"created for the first time": {plan.KindCreate, observed{created: map[string]string{"db": "two"}}, 0},
+		"another image":              {plan.KindRecreate, Request{}, other, SnapshotSave},
+		"an image still to pull":     {plan.KindRecreate, Request{}, observed{live: live("one")}, SnapshotSave},
+		"the same image":             {plan.KindRecreate, Request{}, same, SnapshotNotNeeded},
+		"the same, always pulled":    {plan.KindRecreate, Request{Pull: PullAlways}, same, SnapshotSave},
+		"skipped":                    {plan.KindRecreate, skip, other, SnapshotSkip},
+		"skipped with nothing to do": {plan.KindRecreate, skip, same, SnapshotNotNeeded},
+		"nothing replaced":           {plan.KindNoop, Request{}, other, ""},
+		"created, data ran on one": {plan.KindCreate, Request{},
+			observed{lastImages: map[string]string{"db": "one"}, created: map[string]string{"db": "two"}}, SnapshotSave},
+		"created for the first time": {plan.KindCreate, Request{}, observed{created: map[string]string{"db": "two"}}, SnapshotNotNeeded},
 	} {
-		steps := snapshotSteps(cfg, Request{}, computed(test.kind), test.found)
-		if len(steps) != test.steps {
+		steps := snapshotSteps(cfg, test.request, computed(test.kind), test.found)
+		var got SnapshotAction
+		if len(steps) == 1 {
+			got = steps[0].Action
+		}
+		// "web" has no block and is never listed.
+		if len(steps) > 1 || got != test.want {
 			t.Error(name, steps)
 		}
 	}
@@ -130,8 +144,8 @@ func TestSnapshotSteps(t *testing.T) {
 	if checks := snapshotChecks(cfg, Request{}, steps, &plan.Plan{}, found); len(checks) != 1 || checks[0].Status != CheckFail {
 		t.Error("a save while running of a stopped service:", checks)
 	}
-	skipped := snapshotSteps(cfg, Request{SkipSnapshots: []string{"db"}}, computed(plan.KindRecreate), found)
-	if len(skipped) != 1 || !skipped[0].Skipped || snapshotChecks(cfg, Request{}, skipped, &plan.Plan{}, found) != nil {
+	skipped := snapshotSteps(cfg, skip, computed(plan.KindRecreate), found)
+	if snapshotChecks(cfg, Request{}, skipped, &plan.Plan{}, found) != nil {
 		t.Error("skipped:", skipped)
 	}
 	for _, names := range [][]string{{"web"}, {"gone"}} {
@@ -170,7 +184,7 @@ func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
 	long := config.GracePeriod(3600)
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db": {Image: "app", Snapshot: &config.Snapshot{Image: "tool", Timeout: &long}}}}
-	steps := []SnapshotStep{{Service: "db"}}
+	steps := []SnapshotStep{{Service: "db", Action: SnapshotSave}}
 	found := observed{left: map[string]string{"db": "left running"}}
 	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindNoop}}}
 	// The default bounds a request that names none.
@@ -186,5 +200,33 @@ func TestSnapshotTimeoutAndLeftoverChecks(t *testing.T) {
 	// Without a save to stop it, what was left running refuses the start.
 	if checks := snapshotChecks(cfg, Request{}, nil, computed, found); len(checks) != 1 || checks[0].Status != CheckFail {
 		t.Error(checks)
+	}
+}
+
+// Each step of the plan is a resource: a save takes its ID when it starts, one
+// that turns out not to be needed says so, and one never reached does not read
+// as done.
+func TestSnapshotItems(t *testing.T) {
+	step := func(service string, action SnapshotAction) SnapshotStep {
+		return SnapshotStep{Service: service, Action: action}
+	}
+	a := &applyRun{ev: &evaluated{cfg: &config.DillConfig{}}, final: &plan.Plan{}, out: newEmitter("id", nil),
+		steps: []SnapshotStep{step("same", SnapshotNotNeeded), step("out", SnapshotSkip), step("pulled", SnapshotSave), step("unreached", SnapshotSave)}}
+	a.build()
+	state := func(name string) ResourceState { return a.byKey[key(Snapshot, name)].res.State }
+	(&snapshotRecords{a: a}).NotNeeded("pulled")
+	for name, want := range map[string]ResourceState{"same": ResourceNotNeeded, "out": ResourceSkipped,
+		"pulled": ResourceNotNeeded, "unreached": ResourceNotAttempted} {
+		if state(name) != want {
+			t.Error(name, state(name))
+		}
+	}
+	a.settle(errors.New("another failed"), OutcomeFailed, ReasonEngineError, "")
+	if state("unreached") != ResourceNotAttempted {
+		t.Error(state("unreached"))
+	}
+	a.settle(nil, OutcomeSucceeded, "", "")
+	if state("unreached") != ResourceNotNeeded {
+		t.Error("a save that never ran reads as", state("unreached"))
 	}
 }

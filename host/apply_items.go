@@ -60,10 +60,14 @@ func (a *applyRun) build() {
 		}
 	}
 	for _, step := range a.steps {
-		if step.Skipped {
-			it := add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, ResourceSkipped)
-			it.res.Detail = "skipped"
+		state, text := ResourceNotAttempted, ""
+		switch step.Action {
+		case SnapshotSkip:
+			state, text = ResourceSkipped, "skipped"
+		case SnapshotNotNeeded:
+			state, text = ResourceNotNeeded, notNeeded
 		}
+		add(Resource{Kind: Snapshot, Name: step.Service, Service: step.Service}, VerbSave, state).res.Detail = text
 	}
 	for _, hook := range a.final.Hooks {
 		if !hook.Manual && a.byKey[key(JobRun, hook.Job)] == nil {
@@ -377,6 +381,9 @@ func (a *applyRun) settle(err error, outcome Outcome, reason Reason, text string
 		switch it.res.State {
 		case ResourceNotAttempted:
 			switch {
+			case err == nil && outcome == OutcomeSucceeded && it.res.Resource.Kind == Snapshot:
+				// A save that never ran did not have to: it is not done.
+				it.res.State, it.res.Detail = ResourceNotNeeded, notNeeded
 			case err == nil && outcome == OutcomeSucceeded:
 				it.res.State = ResourceDone
 			case it.begun && outcome == OutcomeUnknown:

@@ -51,12 +51,28 @@ type SnapshotRecord struct {
 	ImageID string `json:"imageId"`
 }
 
-// SnapshotStep is a save an Up would run, or was told to skip.
+// SnapshotAction is what an Up does about one service's snapshot.
+type SnapshotAction string
+
+const (
+	// SnapshotSave is a save that runs, or may run: one for an image not known
+	// until it is pulled can turn out not to be needed.
+	SnapshotSave SnapshotAction = "save"
+	// SnapshotSkip is a save left out because the request named the service in
+	// SkipSnapshots.
+	SnapshotSkip SnapshotAction = "skipped"
+	// SnapshotNotNeeded is a service whose data was run with the image it is
+	// created from, or with none that is recorded.
+	SnapshotNotNeeded SnapshotAction = "not_needed"
+)
+
+// SnapshotStep is what an Up does about a service that has a snapshot block
+// and that it creates or replaces.
 type SnapshotStep struct {
 	Service string
-	// Skipped means the request named the service in SkipSnapshots.
-	Skipped bool
-	// WhileRunning means the service is not stopped for the save.
+	Action  SnapshotAction
+	// WhileRunning means the service is not stopped for the save. It and
+	// SharedWith are of a [SnapshotSave] only.
 	WhileRunning bool
 	// SharedWith are the other running containers of the stack that mount what
 	// this service or its snapshot mounts. Stopping the service does not stop
@@ -127,9 +143,10 @@ func checkSkips(cfg *config.DillConfig, r Request) error {
 	return nil
 }
 
-// snapshotSteps is what an Up would save. A service is saved when the image its
-// data was run with is not the one it would be created from, which may not be
-// known yet for an image still to be pulled.
+// snapshotSteps is what an Up does about the services it creates or replaces
+// that have a snapshot block. A service is saved when the image its data was
+// run with may not be the one it will run: that is not known of an image that
+// is still to be pulled, or that is pulled every time.
 func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan, found observed) []SnapshotStep {
 	var out []SnapshotStep
 	for i, change := range computed.Changes {
@@ -145,13 +162,18 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 			}
 		}
 		next := found.created[change.Service]
-		if current == "" || next != "" && strings.TrimPrefix(next, "sha256:") == strings.TrimPrefix(current, "sha256:") {
-			continue
-		}
-		step := SnapshotStep{Service: change.Service, WhileRunning: s.Snapshot.WhileRunning(),
-			Skipped: slices.Contains(request.SkipSnapshots, change.Service)}
-		if !step.WhileRunning {
-			step.SharedWith = found.shared[change.Service]
+		step := SnapshotStep{Service: change.Service, Action: SnapshotSave}
+		switch {
+		case current == "" || next != "" && strings.TrimPrefix(next, "sha256:") == strings.TrimPrefix(current, "sha256:") &&
+			cmp.Or(pullPolicy(request), s.PullPolicy) != string(PullAlways):
+			step.Action = SnapshotNotNeeded
+		case slices.Contains(request.SkipSnapshots, change.Service):
+			step.Action = SnapshotSkip
+		default:
+			step.WhileRunning = s.Snapshot.WhileRunning()
+			if !step.WhileRunning {
+				step.SharedWith = found.shared[change.Service]
+			}
 		}
 		out = append(out, step)
 	}
@@ -171,7 +193,7 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 	bound := cmp.Or(request.Timeout, defaultTimeout)
 	saving := map[string]bool{}
 	for _, step := range steps {
-		if step.Skipped {
+		if step.Action != SnapshotSave {
 			continue
 		}
 		saving[step.Service] = true
@@ -305,7 +327,14 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 	// The journal first: a record the journal does not name is not written.
 	var started error
 	r.a.with(func() {
-		it := r.a.addItem(Resource{Kind: Snapshot, Name: id, Service: service}, VerbSave)
+		// The item of the plan is named for the service until there is an ID.
+		it := r.a.byKey[key(Snapshot, service)]
+		if it == nil {
+			it = r.a.addItem(Resource{Kind: Snapshot, Name: service, Service: service}, VerbSave)
+		}
+		delete(r.a.byKey, key(Snapshot, service))
+		it.res.Resource.Name = id
+		r.a.byKey[key(Snapshot, id)] = it
 		it.res.ImageID = imageID
 		started = r.a.start(it)
 	})
@@ -360,7 +389,16 @@ func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, de
 	return err
 }
 
-func (r *snapshotRecords) NotNeeded(string) {}
+// notNeeded is what a save that did not have to run says.
+const notNeeded = "the image did not change"
+
+func (r *snapshotRecords) NotNeeded(service string) {
+	r.a.with(func() {
+		if it := r.a.byKey[key(Snapshot, service)]; it != nil && it.res.State == ResourceNotAttempted {
+			r.a.settled(it, ResourceNotNeeded, notNeeded)
+		}
+	})
+}
 
 // expired marks the saved snapshots of a service that are past what it keeps,
 // and returns their IDs. The newest saved one never is.

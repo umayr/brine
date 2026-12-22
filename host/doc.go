@@ -77,9 +77,22 @@
 // only. Dill puts nothing back: restoring is by hand, with the ID of
 // [Host.Snapshots] and whatever the command wrote.
 //
-// [Plan.Snapshots] lists the saves, and Digest covers them. For an image still
-// to be pulled, a save is listed that turns out not to be needed. The save runs
-// at the service's turn, before its beforeUp jobs. The service is stopped for
+// [Plan.Snapshots] has a step for every service with a block that the Up
+// creates or replaces, and Digest covers them. The [Result] of its Apply has a
+// resource of kind [Snapshot] for each, named for the service until a save
+// starts and by its ID from then:
+//
+//	what happened                 Plan                Result
+//	no block, or not replaced     no step             no resource
+//	same image, or none recorded  [SnapshotNotNeeded] [ResourceNotNeeded]
+//	named in SkipSnapshots        [SnapshotSkip]      [ResourceSkipped]
+//	saved                         [SnapshotSave]      [ResourceDone]
+//	image did not change after all [SnapshotSave]     [ResourceNotNeeded]
+//	save did not succeed          [SnapshotSave]      [ResourceFailed] or [ResourceUnknown], [ReasonSnapshotFailed]
+//	never reached                 [SnapshotSave]      [ResourceNotAttempted]
+//
+// A save is planned whenever one may run, as for an image still to be pulled or
+// with pullPolicy "always". The save runs at the service's turn, before its beforeUp jobs. The service is stopped for
 // it unless saveWhile is "running"; a service saved while running that is not
 // running is a failed [CheckSnapshot]. Only the service itself is stopped:
 // SharedWith names the other running containers that mount the same volumes.

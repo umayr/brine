@@ -32,6 +32,8 @@ const (
 	ResourceKept         ResourceState = "kept" // retained on purpose, not a failure
 	// ResourceSkipped is a step the request said to leave out.
 	ResourceSkipped ResourceState = "skipped"
+	// ResourceNotNeeded is a step there turned out to be nothing to do for.
+	ResourceNotNeeded ResourceState = "not_needed"
 	// ResourceRestored: the update failed, and the container that was replaced
 	// is back, as it was. ContainerID and ImageID are its own. Only a request
 	// with [Request.Rollback] has it.

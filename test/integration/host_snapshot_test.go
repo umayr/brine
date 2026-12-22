@@ -104,7 +104,7 @@ func TestHostApplySnapshot(t *testing.T) {
 	write("before")
 
 	r := f.use(snapshotOtherImage, copyData)
-	if p := f.plan(r); len(p.Snapshots) != 1 || p.Snapshots[0].Service != "db" || p.Snapshots[0].Skipped {
+	if p := f.plan(r); len(p.Snapshots) != 1 || p.Snapshots[0].Service != "db" || p.Snapshots[0].Action != host.SnapshotSave {
 		t.Fatal("the plan:", p.Snapshots)
 	}
 	res := succeed(r)
@@ -118,6 +118,16 @@ func TestHostApplySnapshot(t *testing.T) {
 	}
 	if got := f.saved(first); got != "before" {
 		t.Fatal("saved", got)
+	}
+
+	// Replaced on the image it has, nothing is saved, and both say so.
+	again := f.use(snapshotOtherImage, copyData)
+	again.ForceRecreate = true
+	if p := f.plan(again); len(p.Snapshots) != 1 || p.Snapshots[0].Action != host.SnapshotNotNeeded {
+		t.Fatal("the plan:", p.Snapshots)
+	}
+	if step := item(succeed(again)); step == nil || step.State != host.ResourceNotNeeded || len(f.records()) != 1 {
+		t.Fatal(step, f.records())
 	}
 
 	// A command that fails, then one that runs too long, the second with
