@@ -233,5 +233,9 @@ func TestSaveNotesTakeDillsWord(t *testing.T) {
 		if !strings.Contains(got, c.want) || strings.Contains(got, c.not) || mayRun == c.stopped {
 			t.Errorf("%s: %v %s", name, mayRun, got)
 		}
+		// Skipping the save is pointed to only once its command has stopped.
+		if strings.Contains(got, "Update web without saving it") != c.stopped {
+			t.Errorf("%s: skip choice: %s", name, got)
+		}
 	}
 }
