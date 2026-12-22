@@ -20,6 +20,13 @@ func SnapshotContainerName(stack, service string) string {
 	return "dill-snapshot-" + hex.EncodeToString(sum[:8])
 }
 
+// RemovalMarkerName is the marker of a host command that removes a stored
+// snapshot of a service. It is not SnapshotContainerName, so that neither this
+// version nor 0.31.0 takes it for the marker of a save or a restore.
+func RemovalMarkerName(stack, service string) string {
+	return SnapshotContainerName(stack, service) + "-remove"
+}
+
 // ErrSnapshotRunning refuses to start a service whose snapshot command may
 // still be running.
 var ErrSnapshotRunning = errors.New("a snapshot command may still be running")
@@ -29,6 +36,8 @@ const (
 	SnapshotRunLabel     = "dill.snapshot-run"
 	SnapshotRequestLabel = "dill.snapshot-request"
 	SnapshotHostLabel    = "dill.snapshot-host"
+	// SnapshotIDLabel is the stored snapshot a removal's marker is for.
+	SnapshotIDLabel = "dill.snapshot-id"
 	// SnapshotOperationLabel is "restore" on the marker of a restore, which
 	// marks the service's data unknown until it succeeds or is accepted.
 	SnapshotOperationLabel = "dill.snapshot-operation"
@@ -85,11 +94,20 @@ type SnapshotMarkerEngine interface {
 // SnapshotMarker returns the labels of a service's marker, or nil when there is
 // none.
 func SnapshotMarker(ctx context.Context, engine any, stack, service string) (map[string]string, error) {
+	return markerLabels(ctx, engine, SnapshotContainerName(stack, service), stack, service)
+}
+
+// RemovalMarker is [SnapshotMarker] for the marker of a removal.
+func RemovalMarker(ctx context.Context, engine any, stack, service string) (map[string]string, error) {
+	return markerLabels(ctx, engine, RemovalMarkerName(stack, service), stack, service)
+}
+
+func markerLabels(ctx context.Context, engine any, name, stack, service string) (map[string]string, error) {
 	markers, ok := engine.(SnapshotMarkerEngine)
 	if !ok {
 		return nil, nil
 	}
-	v, err := markers.InspectVolume(ctx, SnapshotContainerName(stack, service))
+	v, err := markers.InspectVolume(ctx, name)
 	if err != nil {
 		return nil, fmt.Errorf("service %q: look for its snapshot marker: %w", service, err)
 	}

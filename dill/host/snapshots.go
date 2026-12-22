@@ -39,7 +39,8 @@ const (
 	SnapshotRemoving SnapshotState = "removing"
 	// SnapshotRemoved is a snapshot whose copy the remove command deleted.
 	SnapshotRemoved SnapshotState = "removed"
-	// SnapshotRemoveFailed is a removal that was started and did not succeed.
+	// SnapshotRemoveFailed is a removal that was started, or about to start,
+	// and did not succeed.
 	// Part of the copy may be gone, so it cannot be restored.
 	SnapshotRemoveFailed SnapshotState = "remove_failed"
 	// SnapshotRemoveUnknown is how [Host.Snapshots] lists a removal whose end
@@ -305,6 +306,11 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
 		}
 	}
+	for _, name := range slices.Sorted(maps.Keys(found.removalLeft)) {
+		if saving[name] {
+			add(name, CheckUnknown, "an earlier removal of a stored snapshot of service "+name+" has to be proven ended before its data is saved or restored", "")
+		}
+	}
 	for _, name := range removalServices(cfg) {
 		if core.RemovalKeepsInData(cfg, found.stack, name) {
 			add(name, CheckUnknown, "everything the remove command of service "+name+" mounts is the service's own data, which is read-only to it: copies kept there cannot be removed", "")
@@ -402,6 +408,14 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		s := cfg.Services[name]
 		if out.runs[name], err = read(name); err != nil {
 			return err
+		}
+		if marker, err := orchestrator.RemovalMarker(ctx, engine, stack, name); err != nil {
+			return err
+		} else if marker != nil {
+			if out.removalLeft == nil {
+				out.removalLeft = map[string]bool{}
+			}
+			out.removalLeft[name] = true
 		}
 		if s.Snapshot.Host != "" && h.snapshots != nil {
 			op := SnapshotOperationSave

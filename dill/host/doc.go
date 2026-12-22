@@ -179,11 +179,12 @@
 //
 // # Removing stored snapshots
 //
-// A container block may have a remove command; [Info.SnapshotRemoval] says a
-// host runs it. An Up with Request.RemoveSnapshots that succeeds deletes the
+// A container block may have a remove command, and a host block may set remove;
+// [Info.SnapshotRemoval] says a host runs them. An Up with
+// Request.RemoveSnapshots that succeeds deletes the
 // stored copies of expired snapshots, and nothing deletes one outside such a
 // request. It cannot be undone. [Plan.Removals] has an entry for each service
-// with the command, with what this request removes and, when nothing can be,
+// that can remove, with what this request removes and, when nothing can be,
 // why. The digest covers that list, so a snapshot that ages past its limit
 // between Plan and Apply makes the request [ReasonReviewChanged]: plan again.
 // An automatic update that does not set the field removes nothing.
@@ -205,15 +206,30 @@
 // before the command runs, and without it nothing is removed. Without it, an
 // unmounted share looks like copies that are already gone.
 //
-// The command runs as a save does, with DILL_SNAPSHOT_OPERATION remove, while
-// the service runs on. Each volume the service mounts is mounted read-only, as
+// A host block has only its command's name for a fingerprint, so a snapshot
+// saved under it, since Dill notes it, is removed by whatever the host runs
+// under that name now: Dill cannot see a change in the runner's own
+// configuration. The host has to keep a name pointing where its saves went.
+// Plan asks [SnapshotRunner].Allowed about [SnapshotOperationRemove]; a runner
+// that refuses, or cannot answer, removes nothing and Plan.Removals says why,
+// while the deployment goes on. The run has a new ID, the removed snapshot in
+// [HostRun].SnapshotID, and succeeds only when nothing of that ID is left.
+//
+// A runner has to refuse an operation it does not know, in Allowed and in Run.
+// One that takes "remove" for a save writes over the copy, and it is recorded
+// as removed.
+//
+// A container's command runs as a save does, with DILL_SNAPSHOT_OPERATION
+// remove, while the service runs on. Each volume the service mounts is mounted read-only, as
 // is each bind at, above or below one of its binds, and each volume Dill can
 // tell is one of these under another name: by the options of its driver and by
 // where the engine keeps it. Network shares are compared by folder alone, the
 // same, above or below, whatever their server, protocol and options, so a share
 // that only looks like the service's is mounted read-only too. So copies kept in the service's own volume cannot
 // be removed. The command is to exit 0 only when nothing of the ID is left,
-// also when it was already gone, and to touch no other ID.
+// also when it was already gone, and to touch no other ID. None of this
+// read-only protection applies to a host command: Dill cannot keep one from the
+// service's data.
 //
 // What read-only does not protect:
 //
@@ -240,17 +256,38 @@
 //	failed, timed out or cancelled           [SnapshotRemoveFailed]  [ResourceFailed]
 //	may still be running                     [SnapshotRemoveUnknown] [ResourceUnknown]
 //
-// A snapshot whose removal started and did not succeed cannot be restored. A
-// later request lists it again, as a Retry. A removal that may still be running
-// leaves nothing to acknowledge: the next request that removes, saves or
-// restores the service tells it to stop, and does nothing of the service until
-// its container is gone. Nothing else waits for it. A killed process leaves the
-// whole request unknown, as at any step, and the stack blocked until it is
-// acknowledged.
+// A snapshot whose removal was started, or about to start, cannot be restored.
+// Unless it is removed, a later request lists it again, as a Retry. A removal
+// that may still be running leaves nothing to acknowledge: the next request
+// that removes, saves or restores the service settles it, before it changes
+// anything. It tells the command to stop, and does nothing with the service's
+// snapshots until the container is removed, or for a host command until the run
+// is seen to have ended: after Cancel, Lookup has to answer succeeded, failed,
+// stopped or not_started, unless the record shows that the command was never
+// sent. A host command then seen to have succeeded is [SnapshotRemoved]; a
+// container's exit code does not show that. A save or restore that cannot settle
+// it is declined, and a plan of one has an unknown
+// [CheckSnapshot] while the marker is there.
 //
-// A host of v0.31.0 keeps the new states, refuses to restore such a snapshot,
-// and takes a running remove container for a save's: it does not start the
-// service beside it.
+// While a host command runs, an empty volume on the engine marks it, named as
+// the snapshot container with "-remove" added. Once the command is known to
+// have ended, removing that volume by hand says so. Without the marker, as also
+// after a volume prune, the record still names the run, and a runner that says
+// it is running holds the service's snapshots back; any other answer lets the
+// request go on.
+//
+// A leftover removal does not hold back Start, Restart, or an Up that saves
+// nothing, of either kind. A container's command cannot write the service's
+// data. Dill does not keep a host command from it, running or left over, and
+// holding the service down would be worse than that risk.
+//
+// A killed process leaves the whole request unknown, as at any step, and the
+// stack blocked until it is acknowledged.
+//
+// A host of v0.31.0 keeps the new states and refuses to restore such a
+// snapshot. It takes a running remove container for a save's: it does not start
+// the service beside it. It does not see the marker of a host command's
+// removal: it starts, saves and restores as though none ran.
 //
 // # Restoring a snapshot
 //

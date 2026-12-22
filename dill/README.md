@@ -244,9 +244,10 @@ failed save leaves.
 
 ### Remove stored copies
 
-`keep` only marks old snapshots expired. A container block can also name how to
-delete a copy, and the host library runs it when an `up` asks for it
-(`RemoveSnapshots`); `dill` cannot. It cannot be undone.
+`keep` only marks old snapshots expired. A snapshot block can also say how to
+delete a copy, and the host library does so when an `up` asks for it
+(`RemoveSnapshots`); `dill` cannot. It cannot be undone. A container block names
+a command:
 
 ```pkl
 remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.sql")
@@ -256,8 +257,14 @@ The service's own volumes and binds are read-only to that command, so keep the
 copies somewhere else. It must exit 0 only when nothing is left of that ID: put
 `expect` on the mount that holds the copies, so that an unmounted share does not
 look empty. Only snapshots saved with the block's present mounts and environment
-are removed. The limits of the read-only protection, and what a failed removal leaves, are under
-"Removing stored snapshots" in the [host package](host/doc.go).
+are removed.
+
+A host block has `remove = true`, and the host has to allow its command to
+remove. Dill knows such a command only by name, so a change in what the host
+does under it is not seen, and nothing keeps it from the service's data.
+
+The limits of the read-only protection, and what a failed removal leaves, are
+under "Removing stored snapshots" in the [host package](host/doc.go).
 
 ### Restore a snapshot
 

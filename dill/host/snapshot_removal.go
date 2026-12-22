@@ -3,8 +3,6 @@ package host
 import (
 	"cmp"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"slices"
@@ -51,8 +49,6 @@ const (
 	whySaving    = "an earlier snapshot command may still be running"
 	whyElsewhere = "expired snapshots are left alone that were saved with other mounts or environment than the block has now, or without a note of them, as by Dill 0.31.0"
 	whyNotAsked  = "the request does not deploy it"
-
-	whyStillRemoving = "an earlier removal is still running and did not stop"
 )
 
 // removeRefusal is the one rule of what may be removed, for the plan and again
@@ -100,11 +96,15 @@ type removalSeen struct {
 
 // place is the fingerprint of where a service's snapshot block saves: its
 // mounts and its environment, keyed since the latter can hold secrets. A place
-// named only in the command's text is not in it. It is "" for a host command.
+// named only in the command's text is not in it. A host command has only its
+// name: what the host does under it cannot be seen.
 func (h *Host) place(cfg *config.DillConfig, stack, service string) string {
 	spec := cfg.Services[service].Snapshot
+	if spec.Host != "" {
+		return h.state.Sign(marshal(struct{ Host string }{spec.Host}))
+	}
 	mounts, err := spec.Workload().NormalizedVolumes()
-	if spec.Host != "" || err != nil {
+	if err != nil {
 		return ""
 	}
 	type mount struct {
@@ -133,9 +133,9 @@ func (h *Host) place(cfg *config.DillConfig, stack, service string) string {
 	return h.state.Sign(data)
 }
 
-// removalServices are the services whose block has a remove command.
+// removalServices are the services whose block can remove a stored snapshot.
 func removalServices(cfg *config.DillConfig) []string {
-	return slices.DeleteFunc(cfg.SnapshotServices(), func(name string) bool { return len(cfg.Services[name].Snapshot.Remove) == 0 })
+	return slices.DeleteFunc(cfg.SnapshotServices(), func(name string) bool { return !cfg.Services[name].Snapshot.Removes() })
 }
 
 // planRemovals is what the request would remove, of the services with a remove
@@ -249,25 +249,74 @@ func (h *Host) observeRemovals(ctx context.Context, engine orchestrator.Engine, 
 			seen.why = whyMarked
 		case l.Marker != nil || l.Container != nil:
 			seen.why = whySaving
+		case cfg.Services[name].Snapshot.Host != "":
+			seen.why = h.refusedRemoval(ctx, stack, cfg.Services[name].Snapshot.Host)
 		}
 		out.removals[name] = seen
 	}
 	return nil
 }
 
-// RemovalStopped is told by core, before a save or restore, that nothing of an
-// earlier removal runs. One that was not seen to end may have removed part.
-func (r *snapshotRecords) RemovalStopped(service string) error {
-	stale := func(s SnapshotRecord) bool {
-		return s.Service == service && s.State == SnapshotRemoving && s.RemoveRequestID != r.a.req.RequestID
+// refusedRemoval is why the host runs no removal under a name, or "".
+func (h *Host) refusedRemoval(ctx context.Context, stack, name string) string {
+	if h.snapshots == nil {
+		return fmt.Sprintf("this host runs no host commands, so %q removes nothing", name)
 	}
+	switch allowed, err := h.snapshots.Allowed(ctx, name, stack, SnapshotOperationRemove); {
+	case err != nil:
+		return fmt.Sprintf("could not check whether host command %q may remove", name)
+	case !allowed:
+		return fmt.Sprintf("host command %q is not allowed to remove for this stack", name)
+	}
+	return ""
+}
+
+// RemovalSent reports that a removal's command may have been run.
+func (r *snapshotRecords) RemovalSent(service, id string) (bool, error) {
 	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
-	if err != nil || !slices.ContainsFunc(file.Records, stale) {
+	if err != nil {
+		return false, err
+	}
+	i := slices.IndexFunc(file.Records, func(s SnapshotRecord) bool { return s.Service == service && s.ID == id })
+	// Without a record, nothing says it was not.
+	return i < 0 || file.Records[i].State == SnapshotRemoving, nil
+}
+
+// left reports a record of a removal that an earlier request may still run.
+func (r *snapshotRecords) left(s SnapshotRecord, service string) bool {
+	return s.Service == service && s.State == SnapshotRemoving && s.RemoveRequestID != r.a.req.RequestID
+}
+
+// RemovalsLeft are the runs of a host command that the records of earlier
+// requests name. A record a v0.31.0 host rewrote names none.
+func (r *snapshotRecords) RemovalsLeft(service string) (map[string]string, error) {
+	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, s := range file.Records {
+		if r.left(s, service) && s.Host != "" && s.RemoveRequestID != "" {
+			out[s.ID] = core.RemovalRunID(s.RemoveRequestID, service, s.ID)
+		}
+	}
+	return out, nil
+}
+
+// RemovalStopped is told by core that nothing of an earlier removal runs. One
+// that was not seen to succeed may have removed part.
+func (r *snapshotRecords) RemovalStopped(service string, removed []string) error {
+	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
+	if err != nil || !slices.ContainsFunc(file.Records, func(s SnapshotRecord) bool { return r.left(s, service) }) {
 		return err
 	}
 	return r.change(func(f *snapshotFile) {
 		for i := range f.Records {
-			if stale(f.Records[i]) {
+			switch {
+			case !r.left(f.Records[i], service):
+			case slices.Contains(removed, f.Records[i].ID):
+				f.Records[i].State = SnapshotRemoved
+			default:
 				f.Records[i].State = SnapshotRemoveFailed
 			}
 		}
@@ -346,21 +395,7 @@ func (a *applyRun) settleRemovals(ctx context.Context, engine orchestrator.Engin
 	if l := left[service]; l.Marker != nil || l.Container != nil {
 		return errors.New(whySaving)
 	}
-	jobs, ok := engine.(orchestrator.JobEngine)
-	if !ok {
-		return errors.New(whyStillRemoving)
-	}
-	// One that was created and not seen to run could still be started.
-	switch state, err := jobs.InspectJob(ctx, orchestrator.SnapshotContainerName(a.stack, service)); {
-	case errors.Is(err, orchestrator.ErrNotFound):
-	case err != nil:
-		return err
-	case state.Labels[orchestrator.SnapshotOperationLabel] == string(core.SnapshotOperationRemove):
-		if err := a.stopLeftover(ctx, engine, &leftover{service: service, container: state.ID}); err != nil {
-			return errors.New(whyStillRemoving)
-		}
-	}
-	return (&snapshotRecords{a: a}).RemovalStopped(service)
+	return core.SettleRemoval(ctx, engine, a.h.snapshots, &snapshotRecords{a: a}, a.stack, service)
 }
 
 // removeOne removes one listed snapshot, if it still may be. The result says
@@ -381,6 +416,20 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 	case marker != nil || file.Restores[service] != nil:
 		why = whyMarked
 	}
+	// Settling an earlier removal can have found that it had succeeded.
+	if slices.ContainsFunc(file.Records, func(r SnapshotRecord) bool { return r.ID == id && r.State == SnapshotRemoved }) {
+		var started error
+		a.with(func() {
+			if started = a.start(it); started == nil {
+				it.res.Stopped = true
+				a.done(it)
+			}
+		})
+		if started != nil {
+			return afterFailure
+		}
+		return ""
+	}
 	block := a.ev.cfg.Services[service].Snapshot
 	if why == "" {
 		why = removeRefusal(file.Records, id, block.Host, a.h.place(a.ev.cfg, a.stack, service), held(a.req.Request, file.Restores), listed)
@@ -396,10 +445,12 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 	if started != nil {
 		return afterFailure
 	}
-	sum := sha256.Sum256([]byte(a.req.RequestID + "\x00" + service + "\x00remove\x00" + id))
 	recorded := false
 	result := core.RemoveSnapshot(ctx, engine, a.ev.cfg, core.Removal{Stack: a.stack, Service: service, SnapshotID: id,
-		RunID: hex.EncodeToString(sum[:16]), RequestID: a.req.RequestID, Starting: func() error {
+		RunID: core.RemovalRunID(a.req.RequestID, service, id), RequestID: a.req.RequestID, Runner: a.h.snapshots, Starting: func() error {
+			if applyHook != nil {
+				applyHook("snapshot-marked")
+			}
 			if err := records.setRemoval(id, SnapshotRemoving); err != nil {
 				return err
 			}
@@ -423,6 +474,12 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 	default:
 		// Unknown: the record stays "removing".
 		err = nil
+	}
+	if applyHook != nil {
+		applyHook("snapshot-recorded")
+	}
+	if err == nil && result.Settled != nil {
+		result.Settled()
 	}
 	text := detail(result.Detail, a.ev.values)
 	a.with(func() {
