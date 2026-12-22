@@ -35,9 +35,9 @@ func (s *Service) Run(ctx context.Context) error {
 	lastPrune := time.Time{}
 	// A send whose result was not saved, by this process or an earlier one,
 	// is read as unconfirmed before anything else is sent.
-	recover, sent := true, false
+	stranded, sent := true, false
 	pass := func() error {
-		if recover {
+		if stranded {
 			if e := s.recoverClaims(ctx); e != nil {
 				return e
 			}
@@ -53,7 +53,7 @@ func (s *Service) Run(ctx context.Context) error {
 		operations := s.reconcileOperations(ctx)
 		var send error
 		sent, send = s.sendOne(ctx)
-		recover = send != nil
+		stranded = send != nil
 		return errors.Join(pruned, metadata, operations, send)
 	}
 	for {

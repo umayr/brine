@@ -9,11 +9,11 @@ import (
 )
 
 // How long Await pauses between asking, growing from the first to the last, and
-// how long it waits for one answer.
+// how long it waits for one answer: the stack's lock is held that long.
 const (
 	awaitFirstPause = time.Second
 	awaitLastPause  = 30 * time.Second
-	awaitAnswer     = 30 * time.Second
+	awaitAnswer     = 10 * time.Second
 )
 
 // Occupied reports whether the stack made at born has work on it that ends by

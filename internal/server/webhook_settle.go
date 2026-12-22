@@ -17,11 +17,12 @@ var (
 // Busy reports work of anyone's on the trigger's stack that ends by itself. A
 // stack that cannot be found is left for the run to refuse.
 func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
-	if t.Action == "git-sync" {
+	// Set before the workers start; with no deploys there is nothing to wait for.
+	if t.Action == "git-sync" || d.s.deploys == nil {
 		return false
 	}
 	st, err := d.findStack(ctx, t.StackID)
-	return err == nil && d.s.hostDeploys().Occupied(st.Name, st.CreatedAt)
+	return err == nil && d.s.deploys.Occupied(st.Name, st.CreatedAt)
 }
 
 // webhookRequestKey carries the incoming request's ID to the deploy it sends,
@@ -53,7 +54,11 @@ func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind, 
 // Settle waits for the deploy a request sent and says what its record says of
 // it. It sends nothing.
 func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) (webhooks.TriggerResult, bool) {
-	rec, err := d.s.hostDeploys().Await(ctx, r.Deploy.Stack, r.Deploy.ID)
+	// Without a deploy service its records cannot be read: it stays running.
+	if d.s.deploys == nil {
+		return webhooks.TriggerResult{}, false
+	}
+	rec, err := d.s.deploys.Await(ctx, r.Deploy.Stack, r.Deploy.ID)
 	if err != nil {
 		return webhooks.TriggerResult{}, false
 	}
