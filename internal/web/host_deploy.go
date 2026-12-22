@@ -1182,6 +1182,35 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
 }
 
+// AutomateHostRestore plans and applies the restore of one snapshot, for the
+// API's call, which carries the stack's name. Nothing else calls it: no trigger
+// or Git deploy restores.
+func (h *Handler) AutomateHostRestore(ctx context.Context, name, actor, service, snapshot, confirm string) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Restore = map[string]string{service: snapshot}
+	return h.hostDeploy.Automate(ctx, in, nil)
+}
+
+// HostSavedData lists what a stack's host has saved of its data.
+func (h *Handler) HostSavedData(ctx context.Context, name string) ([]*agentapi.DataSnapshot, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	host, deploys := h.deployHost(stack)
+	if !deploys {
+		return nil, hostdeploy.ErrNotDeployable
+	}
+	items, supported, _, err := h.hostDeploy.Snapshots(ctx, name, host)
+	if err == nil && !supported {
+		err = hostdeploy.ErrSnapshotsUnsupported
+	}
+	return items, err
+}
+
 // AutomateHostDeployService plans and applies start, stop or restart for one
 // service of a stack, as AutomateHostDeploy does for the whole stack.
 func (h *Handler) AutomateHostDeployService(ctx context.Context, name, actor, action, service string) (hostdeploy.AutomateResult, error) {

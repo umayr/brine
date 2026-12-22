@@ -58,6 +58,12 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "pull_failed: " + pull.Image
 	case errors.Is(err, web.ErrRegistryLogin):
 		return "registry_credentials_unused"
+	case errors.Is(err, hostdeploy.ErrSnapshotGone):
+		return "no_such_snapshot"
+	case errors.Is(err, hostdeploy.ErrNoBase):
+		return "no_earlier_deploy"
+	case errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotsUnsupported):
+		return "restore_unsupported"
 	case errors.Is(err, hostdeploy.ErrNoImages):
 		return "project_images_unavailable"
 	case errors.Is(err, hostdeploy.ErrNotFound), errors.Is(err, hostdeploy.ErrNotReviewed):
@@ -78,7 +84,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	var refused *hostdeploy.Refused
 	if errors.As(err, &refused) {
 		switch refused.Refusal.GetReason() {
-		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
+		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported, hostdeploy.ReasonDataUnknown:
 			return refused.Refusal.GetReason()
 		}
 	}
@@ -149,6 +155,9 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 		run.Outcome = "failure"
 	}
 	if out.Record != nil {
+		for _, x := range hostdeploy.SnapshotResults(out.Record) {
+			run.Snapshots = append(run.Snapshots, x.Operation+" "+x.Service+": "+x.State)
+		}
 		for _, c := range hostdeploy.ResultOf(out.Record).GetChecks() {
 			run.Checks = append(run.Checks, api.HostCheck{ID: c.GetId(), Status: c.GetStatus(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Detail: c.GetDetail(), Remedy: c.GetRemedy()})
 		}
@@ -157,6 +166,18 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 			run.Note = "The update did not succeed and the previous containers are back. Data is not restored."
 		case hostdeploy.RollbackUncertain:
 			run.Note = "The outcome is unknown: the previous containers may not all be back. Data is not restored."
+		}
+		for _, f := range hostdeploy.SaveFailed(out.Record) {
+			switch {
+			case f.State == "unknown":
+				run.Note = "The save of " + f.Service + " may still be running, so it stays stopped. Check that the command is no longer running, then acknowledge the request."
+			case out.Record.AfterSave[f.Service] == hostdeploy.ServiceRunning:
+				run.Note = "Saving " + f.Service + " failed, so the update stopped. It is running again."
+			case out.Record.AfterSave[f.Service] == hostdeploy.ServiceDown:
+				run.Note = "Saving " + f.Service + " failed, so the update stopped. It is not running."
+			default:
+				run.Note = "Saving " + f.Service + " failed, so the update stopped. Whether it is running again is unknown."
+			}
 		}
 	}
 	return run
@@ -167,6 +188,34 @@ func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRu
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostRollback(ctx, stack, name)
 	})
+}
+
+// RunRestore is Run for the restore of one snapshot.
+func (h hostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRestore(ctx, stack, name, service, snapshot, confirm)
+	})
+}
+
+// Snapshots lists what the stack's host has saved.
+func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot, string) {
+	if h.s.web == nil || !h.s.web.HostDeployReady() {
+		return nil, "host_not_deployable"
+	}
+	items, err := h.s.web.HostSavedData(r.Context(), stack)
+	if err != nil {
+		return nil, apiRefusalReason(h.s.web, err)
+	}
+	out := []api.HostSnapshot{}
+	for _, x := range items {
+		s := api.HostSnapshot{ID: x.GetId(), Service: x.GetService(), State: x.GetState(), Kind: x.GetKind(), ImageID: x.GetImageId()}
+		if x.GetCreated() != nil {
+			at := x.GetCreated().AsTime()
+			s.Created = &at
+		}
+		out = append(out, s)
+	}
+	return out, ""
 }
 
 // RunRecover is Run for a recover.

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"context"
 	"github.com/go-chi/chi/v5"
@@ -30,6 +31,11 @@ type HostStacks interface {
 	RunRollback(r *http.Request, stack, actor string) HostRun
 	// RunRecover plans and applies a recover with the caller's choice.
 	RunRecover(r *http.Request, stack, actor, choice string) HostRun
+	// RunRestore plans and applies the restore of one snapshot. confirm is the
+	// stack name the caller typed. Snapshots lists what the stack's host has
+	// saved; refused is as for HostRun.
+	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string) HostRun
+	Snapshots(r *http.Request, stack string) (list []HostSnapshot, refused string)
 	// RunJob plans and runs one job of the stack. retry is the caller's explicit
 	// word to start a job again whose last attempt has no known exit.
 	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun
@@ -70,6 +76,19 @@ type HostRun struct {
 	Note string
 	// Checks are those the host declined the request over.
 	Checks []HostCheck
+	// Snapshots is what Dill reported for each save and restore, such as
+	// "save db: saved".
+	Snapshots []string
+}
+
+// HostSnapshot is one saved snapshot of a stack's data, as the host recorded it.
+type HostSnapshot struct {
+	ID      string     `json:"id"`
+	Service string     `json:"service"`
+	State   string     `json:"state"`
+	Kind    string     `json:"kind"`
+	Created *time.Time `json:"created,omitempty"`
+	ImageID string     `json:"image_id,omitempty"`
 }
 
 // HostCheck is one of Dill's preflight checks, as the host reported it.
@@ -145,6 +164,64 @@ func (h *stackHandler) hostTeardown(w http.ResponseWriter, r *http.Request, stac
 		return
 	}
 	h.hostRun(w, r, stack, "teardown", confirm)
+}
+
+// restoreData puts one snapshot of a stack's data back. It needs the role a
+// teardown needs and the stack's name typed, and nothing else starts it.
+func (h *stackHandler) restoreData(w http.ResponseWriter, r *http.Request) {
+	privateResponse(w)
+	var in struct {
+		Service  string `json:"service"`
+		Snapshot string `json:"snapshot"`
+		Confirm  string `json:"confirm"`
+	}
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&in); err != nil || in.Service == "" || in.Snapshot == "" || dec.Decode(&struct{}{}) != io.EOF {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	name := chi.URLParam(r, "name")
+	if name == "" || in.Confirm != name {
+		writeError(w, http.StatusConflict, "A restore requires exact stack-name confirmation; no operation started")
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if h.refuseUnreachable(w, stack) {
+		return
+	}
+	h.hostAnswer(w, r, "restore", func(r *http.Request) HostRun {
+		return h.hosts.RunRestore(r, stack.Name, auth.Identity(r), in.Service, in.Snapshot, in.Confirm)
+	})
+}
+
+// snapshots lists what the stack's host has saved of its data.
+func (h *stackHandler) snapshots(w http.ResponseWriter, r *http.Request) {
+	privateResponse(w)
+	name := chi.URLParam(r, "name")
+	stack, err := h.store.Get(name)
+	if err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if h.refuseUnreachable(w, stack) {
+		return
+	}
+	list, refused := h.hosts.Snapshots(r, stack.Name)
+	if refused != "" {
+		writeError(w, hostRefusalStatus(refused), fmt.Sprintf("the snapshots are unavailable (%s).", refused))
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
 }
 
 // job runs one job of a stack, under the same role and grant checks as a deploy.
@@ -223,6 +300,9 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	}
 	if run.Note != "" {
 		fmt.Fprintf(w, "[brine] %s\n", run.Note)
+	}
+	for _, line := range run.Snapshots {
+		fmt.Fprintf(w, "[brine] %s\n", line)
 	}
 	for _, c := range run.Checks {
 		if line, err := json.Marshal(c); err == nil {

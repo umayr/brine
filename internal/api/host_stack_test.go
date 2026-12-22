@@ -582,3 +582,12 @@ func TestHostStackJobRoute(t *testing.T) {
 		t.Errorf("calls: %s", got)
 	}
 }
+
+func (f *fakeHostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string) HostRun {
+	return f.Run(r, stack, actor, "restore "+service+" "+snapshot, confirm)
+}
+
+func (f *fakeHostStacks) Snapshots(_ *http.Request, stack string) ([]HostSnapshot, string) {
+	f.calls = append(f.calls, "snapshots:"+stack)
+	return []HostSnapshot{}, ""
+}

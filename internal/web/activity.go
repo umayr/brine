@@ -188,6 +188,12 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		if r.Rollback() {
 			addField(&rec.Fields, "Rollback", "yes")
 		}
+		if len(r.Restores()) > 0 {
+			rec.Action = "restore data"
+		} else if len(r.Accepts()) > 0 {
+			rec.Action = "use data as it is"
+		}
+		snapshotFields(r, func(label, value string) { addField(&rec.Fields, label, value) })
 		addField(&rec.Fields, "Request ID", r.RequestID)
 		addField(&rec.Fields, "Host", hostName(r.Host))
 		addField(&rec.Fields, "Action", r.ActionName())
