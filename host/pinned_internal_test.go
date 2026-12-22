@@ -122,7 +122,7 @@ func TestCheckPinned(t *testing.T) {
 	gone := strings.Repeat("3", 64)
 	err = checkPinned(ctx, presentImages{ids: map[string]bool{oneID: true}}, ev(map[string]string{"first": oneID, "second": gone}), hooks)
 	if !errors.As(err, &failure) || failure.Reason != ReasonImageUnavailable || !strings.Contains(failure.Detail, "service db") ||
-		!strings.Contains(failure.Detail, "job second") || strings.Contains(failure.Detail, "service web") {
+		!strings.Contains(failure.Detail, "job second") || strings.Contains(failure.Detail, "service web") || strings.Contains(failure.Detail, " for ") {
 		t.Fatal(err, failure.Detail)
 	}
 	if err := checkPinned(ctx, presentImages{ids: map[string]bool{oneID: true, twoID: true}}, ev(map[string]string{"first": oneID, "second": oneID}), hooks); err != nil {

@@ -160,13 +160,17 @@ func TestBindSourceCheck(t *testing.T) {
 	if err := os.Symlink(filepath.Join(elsewhere, "gone"), filepath.Join(bindRoot, "link")); err != nil {
 		t.Fatal(err)
 	}
-	paths := bindPaths{root: root, bindRoot: bindRoot, ship: &shipPlan{files: []shipFile{{rel: "new/file"}}, folders: []shipFolder{{rel: "data"}}}}
+	if err := os.Mkdir(filepath.Join(bindRoot, "made"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	paths := bindPaths{root: root, bindRoot: bindRoot, ship: &shipPlan{files: []shipFile{{rel: "new/file"}}, folders: []shipFolder{{rel: "data"}, {rel: "made"}}}}
 	for source, want := range map[string]CheckStatus{
 		filepath.Join(bindRoot, "there"):           CheckPass,
 		filepath.Join(bindRoot, "missing"):         CheckFail,
 		filepath.Join(bindRoot, "there", "below"):  CheckFail,
 		filepath.Join(bindRoot, "conf"):            CheckFail,
-		filepath.Join(bindRoot, "data"):            CheckPass,
+		filepath.Join(bindRoot, "data"):            CheckUnknown, // an empty folder to be made
+		filepath.Join(bindRoot, "made"):            CheckPass,
 		filepath.Join(bindRoot, "new"):             CheckPass,
 		filepath.Join(bindRoot, "link"):            CheckUnknown,
 		filepath.Join(bindRoot, "link", "below"):   CheckUnknown,
