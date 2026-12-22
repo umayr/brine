@@ -725,11 +725,25 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 }
 
 // DownIntent applies only identities captured before the caller confirmed.
-// Network removal retains the existing conservative adapter behavior.
+// It removes no network: its caller, a teardown, removes the stack's own.
 func DownIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress) error {
-	return downIntentWithAfter(ctx, engine, intent, order, prog, nil, nil)
+	return removeIntent(ctx, engine, intent, order, prog, nil, nil)
 }
 func downIntentWithAfter(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
+	errs := []error{removeIntent(ctx, engine, intent, order, prog, event, after)}
+	err := engine.RemoveNetwork(ctx, intent.Stack)
+	if err != nil {
+		err = &orchestrator.ResourceError{Operation: "remove network (resource may be retained)", Resource: intent.Stack, Err: err}
+		errs = append(errs, err)
+	}
+	if event != nil {
+		event("network", intent.Stack, err)
+	}
+	return errors.Join(errs...)
+}
+
+// removeIntent removes the containers of intent, then runs after if all went.
+func removeIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
 	var errs []error
 	for _, resource := range intent.Resources {
 		name := resource.Name
@@ -754,14 +768,6 @@ func downIntentWithAfter(ctx context.Context, engine DownEngine, intent *orchest
 	}
 	if len(errs) == 0 && after != nil {
 		errs = append(errs, after())
-	}
-	err := engine.RemoveNetwork(ctx, intent.Stack)
-	if err != nil {
-		err = &orchestrator.ResourceError{Operation: "remove network (resource may be retained)", Resource: intent.Stack, Err: err}
-		errs = append(errs, err)
-	}
-	if event != nil {
-		event("network", intent.Stack, err)
 	}
 	return errors.Join(errs...)
 }

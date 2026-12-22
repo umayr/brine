@@ -17,7 +17,8 @@ func button(t *testing.T, body, id string) string {
 	if i < 0 {
 		t.Fatalf("no %s", id)
 	}
-	rest := body[i:]
+	// An onclick's arrow is not the end of the tag.
+	rest := strings.ReplaceAll(body[i:], "=>", "→")
 	return rest[:strings.Index(rest, ">")]
 }
 
@@ -77,10 +78,10 @@ func TestHostDownSaysWhatItKeeps(t *testing.T) {
 func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	r := newDeployRig(t)
 	r.store.SetHost("web", "h1")
-	r.host.actions = allActions
+	r.host.actions, r.host.deletes = allActions, true
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Review · Teardown") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers and images of web") || !strings.Contains(review, "Keeps volumes, networks, files") || !strings.Contains(review, "Down jobs do not run.") {
+	if w.Code != 200 || !strings.Contains(review, "Review · Teardown") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers, images and networks of web") || !strings.Contains(review, "Keeps files, anything something else uses and all volumes") || !strings.Contains(review, "Down jobs do not run.") {
 		t.Fatalf("review: %d %s", w.Code, review)
 	}
 	if got := r.host.planReqs[0].GetRequest().GetAction(); got != agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN {

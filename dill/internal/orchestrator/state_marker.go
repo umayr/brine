@@ -99,7 +99,7 @@ func (d *DockerEngine) EnsureStateMarker(ctx context.Context, m StateMarker) err
 	case err == nil && live.Labels[StateMarkerLabel] == "":
 		return fmt.Errorf("volume %s exists and is not a Dill state marker", m.Name)
 	case err == nil:
-		if err := d.cli.VolumeRemove(ctx, m.Name, false); err != nil && !client.IsErrNotFound(err) {
+		if err := removeMarker(d.DeleteVolume(ctx, m.Name)); err != nil {
 			return fmt.Errorf("replace state marker %s: %w", m.Name, err)
 		}
 	case !client.IsErrNotFound(err):
@@ -133,7 +133,7 @@ func (p *PodmanEngine) EnsureStateMarker(ctx context.Context, m StateMarker) err
 	case err == nil && (live == nil || live.Labels[StateMarkerLabel] == ""):
 		return fmt.Errorf("volume %s exists and is not a Dill state marker", m.Name)
 	case err == nil:
-		if err := podmanvolumes.Remove(ctx, m.Name, nil); err != nil && !podmanNotFound(err) {
+		if err := removeMarker(p.DeleteVolume(ctx, m.Name)); err != nil {
 			return fmt.Errorf("replace state marker %s: %w", m.Name, err)
 		}
 	case !podmanNotFound(err):

@@ -30,7 +30,7 @@ func checkRecover(r Request) error {
 		return refuse("recover needs a choice: previous or current")
 	case r.Recipe != nil:
 		return refuse("recover takes no recipe: it acts on the containers that are there")
-	case len(r.Services) > 0 || r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Rollback || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Pull != PullAsConfigured:
+	case len(r.Services) > 0 || r.NoDeps || r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.Rollback || r.ForceImageRemoval || r.DeleteVolumes || r.AllowBrokerRemoval || r.Pull != PullAsConfigured:
 		return refuse("a field does not apply to recover")
 	case r.Timeout < 0:
 		return refuse("negative timeout")

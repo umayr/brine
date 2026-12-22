@@ -548,9 +548,28 @@
 // also removes the images of the recipe's services, each only if its tag still
 // names the image that was reviewed, and [Request.ForceImageRemoval] lets it
 // remove the recipe's tag of one that other tags name too. An image that a
-// container uses stays, forced or not. It keeps the network, as Down does, and
-// the stack's volumes, which are listed as kept. It takes the whole stack, and
-// runs no down hooks, as dill teardown does not.
+// container uses stays, forced or not. It takes the whole stack, and runs no
+// down hooks, as dill teardown does not.
+//
+// Teardown also removes the stack's own networks, the one named after the stack
+// and those the recipe declares as managed, by ID and only while no container,
+// running or stopped, is attached. One that is external in the recipe, or that
+// Dill did not make for this stack, is kept.
+//
+// It keeps the stack's volumes, unless [Request.DeleteVolumes] asks for their
+// data to be deleted. The plan then lists every volume the stack has or the
+// recipe names, by engine name, each with [VerbRemove] or with [VerbKeep] and
+// the reason in [Change.Detail], and the digest binds the list and what each
+// was. A volume is removed only if its labels say Dill made it for this stack,
+// it uses the local driver without options, no container of any kind has it,
+// and the labels, creation time and driver read right before are those
+// reviewed. External volumes, bind mounts, unlabelled volumes, Dill's state
+// volumes and restore markers are never removed. Nor is a volume the snapshot
+// commands alone mount, or, while snapshots are on record, one no service
+// mounts. Removal is never forced. If any container of the stack could not be
+// removed, no volume is. A volume that was to be removed and was not is kept,
+// with the reason, and the outcome is failed; one the engine did not answer for
+// is unknown.
 //
 // Stop, Down and Teardown refuse a stack whose containers a secret broker
 // manages. [Request.AllowBrokerRemoval] lets one of them go ahead for a request;
@@ -576,8 +595,8 @@
 // Down of a whole stack also removes the job containers, and with them the
 // outcomes they record, and then asks for the stack's network, as dill down
 // does. Both engines' adapters keep a network they cannot remove by identity,
-// and that is reported as kept, not failed. Volumes and images are never
-// removed.
+// and that is reported as kept, not failed. A Down never removes volumes or
+// images.
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.
 // The beforeDown jobs run first, before anything is stopped, and one that

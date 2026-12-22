@@ -42,7 +42,7 @@ func checkStart(r Request) error {
 		return refuse(string(r.Action) + " needs a recipe")
 	case r.NoDeps && len(r.Services) == 0:
 		return refuse("NoDeps needs Services")
-	case r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
+	case r.JobName != "" || r.RetryJob || r.Prune || r.ForceRecreate || r.AllowPrivileged || r.ForceImageRemoval || r.DeleteVolumes || r.AllowBrokerRemoval || r.Rollback || r.Recover != "" || r.Pull != PullAsConfigured:
 		return refuse("a field does not apply to " + string(r.Action))
 	case r.Timeout < 0:
 		return refuse("negative timeout")

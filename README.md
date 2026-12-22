@@ -174,7 +174,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers and images, keeps volumes, networks and files, and does not run down jobs. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers, images and the stack's own networks, keeps volumes and files, and does not run down jobs. Its review on the stack page also offers **Also delete this stack's data**, off by default, which [deletes the volumes it names](docs/hosts.md#deleting-a-stacks-data) for good. The API has no such option. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .

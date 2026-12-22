@@ -473,8 +473,20 @@ func (p *PodmanEngine) StopService(ctx context.Context, name string) error {
 
 func (p *PodmanEngine) RemoveService(ctx context.Context, name string) error {
 	logger.Debug("removing container", "name", name)
+	// Removed by full ID: a name that is gone could be the start of another
+	// container's ID.
+	live, err := containers.Inspect(p.operationContext(ctx), name, nil)
+	if podmanNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if live.ID == "" || live.ID != name && live.Name != name {
+		return nil
+	}
 	force := false
-	result, err := containers.Remove(p.operationContext(ctx), name, &containers.RemoveOptions{Force: &force})
+	result, err := containers.Remove(p.removalContext(ctx), live.ID, &containers.RemoveOptions{Force: &force})
 	if podmanNotFound(err) {
 		err = nil
 	}
@@ -1028,8 +1040,17 @@ func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool
 			return fmt.Errorf("removing image %s: %w: container %s still uses it", image, ErrImageKept, users[0].ID)
 		}
 	}
+	// By full ID or full name: Podman looks a short name up in every registry,
+	// so one that is gone could name another image.
+	target, err := p.removalTarget(ctx, image)
+	if podmanNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("removing image %s: %w", image, err)
+	}
 	opts := new(images.RemoveOptions).WithForce(force)
-	report, errs := images.Remove(p.operationContext(ctx), []string{image}, opts)
+	report, errs := images.Remove(p.removalContext(ctx), []string{target}, opts)
 	var failures []error
 	for _, err := range errs {
 		if err != nil && !podmanNotFound(err) {
@@ -1125,7 +1146,7 @@ func (p *PodmanEngine) RemoveSnapshotMarker(ctx context.Context, name string) er
 	if v.Labels[SnapshotRunLabel] == "" {
 		return fmt.Errorf("volume %s is not a snapshot marker; retained", name)
 	}
-	if err := podmanvolumes.Remove(p.operationContext(ctx), name, nil); err != nil && !podmanNotFound(err) {
+	if err := removeMarker(p.DeleteVolume(ctx, name)); err != nil {
 		return fmt.Errorf("removing snapshot marker %s: %w", name, err)
 	}
 	return nil
@@ -1146,23 +1167,6 @@ func (p *PodmanEngine) ListStackVolumes(ctx context.Context, stackName string) (
 	}
 	sort.Strings(names)
 	return names, nil
-}
-
-func (p *PodmanEngine) RemoveVolume(ctx context.Context, name, stackName string, force bool) error {
-	live, err := podmanvolumes.Inspect(p.operationContext(ctx), name, nil)
-	if podmanNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("inspect volume %s: %w", name, err)
-	}
-	if live == nil {
-		return fmt.Errorf("inspect volume %s: empty response", name)
-	}
-	if live.Labels["dill.managed"] != "true" || live.Labels["dill.stack"] != stackName || stackName == "" {
-		return fmt.Errorf("volume %q is not owned by stack %q; retained", name, stackName)
-	}
-	return fmt.Errorf("volume %q retained: safe deletion by immutable identity is unavailable; remove manually after verifying ownership", name)
 }
 
 // CLIEndpoint is the exact endpoint used by this adapter.

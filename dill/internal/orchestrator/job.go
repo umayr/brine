@@ -323,7 +323,7 @@ func (p *PodmanEngine) RemoveJob(ctx context.Context, id string) error {
 	// Volumes takes the container's anonymous volumes, never a named one the
 	// job mounts.
 	withVolumes := true
-	reports, e := containers.Remove(p.operationContext(ctx), id, &containers.RemoveOptions{Volumes: &withVolumes})
+	reports, e := containers.Remove(p.removalContext(ctx), id, &containers.RemoveOptions{Volumes: &withVolumes})
 	if e != nil || len(reports) != 1 || reports[0] == nil || reports[0].Err != nil {
 		return errJob
 	}

@@ -108,7 +108,7 @@ Brine private state can include source and operational metadata; do not assume t
 
 ## If Down or Teardown fails
 
-Dill v0.23.0 reports failure when cleanup leaves an existing network in place, even if it removed the containers. **Teardown** also attempts image removal, but keeps existing named volumes and reports this rather than deleting them. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
+**Down** keeps networks. **Teardown** removes the stack's own networks and images, and keeps volumes unless its review asked to delete them; anything something else uses is kept and named. A volume that was deleted cannot be recovered from Brine. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
 
 1. Check the stack’s **Target** and retain the result output. If the response was lost, record when it happened and inspect the same engine rather than immediately retrying.
 2. Open the stack’s **Containers** tab and verify the remaining resources on that engine. Compare the network ID and attachments and check volume identity and ownership with the engine's native read-only inspection. Do not infer resource absence from an unavailable view or infer ownership from a name alone.

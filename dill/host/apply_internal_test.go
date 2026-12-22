@@ -297,3 +297,99 @@ func TestTeardownKeepsAnImageInUse(t *testing.T) {
 		})
 	}
 }
+
+// While a container of the stack is left, no volume is touched, and each that
+// was to be deleted is reported as kept.
+func TestTeardownKeepsVolumesWhileAContainerIsLeft(t *testing.T) {
+	it := &item{res: ResourceResult{Resource: Resource{Kind: Volume, Name: "app_data"}, Verb: VerbRemove, State: ResourceNotAttempted}}
+	a := &applyRun{
+		out:     newEmitter(strings.Repeat("0", 32), nil),
+		removal: &removing{owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}}},
+		byKey:   map[string]*item{key(Volume, "app_data"): it},
+		items:   []*item{it},
+	}
+	defer a.out.close()
+	// No engine is set: asking it anything would panic.
+	if err := a.dropOwned(context.Background(), false); err != nil {
+		t.Fatal(err)
+	}
+	a.holdVolumes()
+	if it.res.State != ResourceKept || !strings.Contains(it.res.Detail, "not attempted") {
+		t.Fatalf("%+v", it.res)
+	}
+}
+
+// cancellingEngine cancels the run as its job container is removed.
+type cancellingEngine struct {
+	orchestrator.Engine
+	orchestrator.JobEngine
+	cancel context.CancelFunc
+}
+
+func (cancellingEngine) StopService(context.Context, string) error { return nil }
+func (e cancellingEngine) RemoveJob(context.Context, string) error {
+	e.cancel()
+	return nil
+}
+
+// cancelledAtStop cancels the run as a container is stopped.
+type cancelledAtStop struct{ cancellingEngine }
+
+func (e cancelledAtStop) StopService(context.Context, string) error {
+	e.cancel()
+	return nil
+}
+
+// A restart that stops for a cancel while stopping has not succeeded either.
+func TestRestartStoppedByACancelHasNotSucceeded(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	it := &item{res: ResourceResult{Resource: Resource{Kind: Container, Name: "app_web"}, Verb: VerbRecreate, State: ResourceNotAttempted}}
+	a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), stack: "app", ev: &evaluated{},
+		engine: cancelledAtStop{cancellingEngine{cancel: cancel}}, items: []*item{it},
+		byKey: map[string]*item{key(Container, "app_web"): it}, known: map[string]string{"one": "app_web"}, created: map[string]bool{"one": true},
+		starting: &starting{names: []string{"web"}, selected: map[string]*config.Service{"web": {ContainerName: "app_web"}}, ids: map[string]string{"app_web": "one"}}}
+	t.Cleanup(a.out.close)
+	if err := a.stopForRestart(ctx); !errors.Is(err, context.Canceled) {
+		t.Error(err)
+	}
+}
+
+// A teardown that stops for a cancel says so, wherever it stops, so that it
+// cannot end as succeeded.
+func TestTeardownStoppedByACancelHasNotSucceeded(t *testing.T) {
+	planned := func(kind ResourceKind, name string) *item {
+		return &item{res: ResourceResult{Resource: Resource{Kind: kind, Name: name}, Verb: VerbRemove, State: ResourceNotAttempted}}
+	}
+	run := func(removal *removing, items ...*item) *applyRun {
+		a := &applyRun{out: newEmitter(strings.Repeat("0", 32), nil), removal: removal, byKey: map[string]*item{}, items: items}
+		for _, it := range items {
+			a.byKey[key(it.res.Resource.Kind, it.res.Resource.Name)] = it
+		}
+		t.Cleanup(a.out.close)
+		return a
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	volume := planned(Volume, "app_data")
+	owned := run(&removing{owned: []orchestrator.Owned{{Kind: string(Volume), Name: "app_data"}}}, volume)
+	if err := owned.dropOwned(ctx, true); !errors.Is(err, context.Canceled) || volume.res.State != ResourceNotAttempted {
+		t.Error("owned:", err, volume.res.State)
+	}
+	for name, removal := range map[string]*removing{
+		"kept image": {tags: []orchestrator.KeptImage{{Ref: "dill/app/web:1"}}},
+		"image":      {images: []imageRef{{Name: "busybox", ID: "sha256:one"}}},
+	} {
+		if err := run(removal).dropImages(ctx); !errors.Is(err, context.Canceled) {
+			t.Error(name, err)
+		}
+	}
+	// The last container is removed as the cancel arrives.
+	ctx, cancel = context.WithCancel(context.Background())
+	a := run(&removing{intent: &orchestrator.RemovalIntent{Stack: "app"}, jobs: []jobContainer{{Name: "app-job", ID: "one"}}}, planned(Container, "app-job"))
+	a.engine = cancellingEngine{cancel: cancel}
+	a.known, a.ev = map[string]string{"one": "app-job"}, &evaluated{}
+	a.req.Request.Action = Teardown
+	if err := a.remove(ctx); !errors.Is(err, context.Canceled) {
+		t.Error("containers:", err)
+	}
+}

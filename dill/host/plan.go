@@ -80,6 +80,9 @@ type Change struct {
 	// External marks a network or volume that exists outside Dill and is only
 	// used.
 	External bool
+	// Detail says why a teardown keeps a network or volume, or warns of what
+	// goes with a volume it removes.
+	Detail string `json:",omitempty"`
 	// Services and Jobs are those that run the image of a [VerbPull].
 	Services []string
 	Jobs     []string

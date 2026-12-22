@@ -108,7 +108,7 @@ type objectNote struct {
 	mu                    sync.Mutex
 	object                string
 	host, stack, revision string
-	options               []string
+	options, volumes      []string
 }
 
 // fill completes e with what the handler noted. What the route itself names
@@ -133,6 +133,19 @@ func (n *objectNote) fill(e *Entry) {
 			e.Options = append(slices.Clip(e.Options), o)
 		}
 	}
+	e.Volumes = n.volumes
+}
+
+// NoteVolumes names the volumes the request being audited was sent to delete.
+// Outside an audited request it does nothing.
+func NoteVolumes(ctx context.Context, names []string) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	n.volumes = slices.Clone(names)
+	n.mu.Unlock()
 }
 
 // NoteOption records a consequential option the request asked for in its body,

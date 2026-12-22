@@ -167,6 +167,7 @@ func (a *applyRun) stopForRestart(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 		if a.halted() || ctx.Err() != nil {
+			errs = append(errs, a.cancelled(ctx))
 			break
 		}
 	}

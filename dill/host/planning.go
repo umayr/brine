@@ -349,7 +349,7 @@ func checkUp(r Request) error {
 		return refuse("up needs a recipe")
 	case r.Stack == "":
 		return refuse("Stack is required")
-	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Recover != "":
+	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.DeleteVolumes || r.AllowBrokerRemoval || r.Recover != "":
 		return refuse("a field does not apply to up")
 	case r.NoDeps && len(r.Services) == 0:
 		return refuse("NoDeps needs Services")
