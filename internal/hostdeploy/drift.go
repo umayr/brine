@@ -76,6 +76,8 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	// An update's pull is not replayed: a plan that pulls says what an update
 	// would do, not whether the stack still runs what was deployed.
 	req.Pull = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
+	// Nothing is applied, and Dill refuses to plan some rollbacks.
+	req.Rollback = false
 	plan, err := s.planAsk(ctx, d.client, req)
 	if err != nil && agentapi.ReasonOf(err) == agentapi.ReasonNotFound {
 		return nil, &NotCheckedError{"The files of the last deploy are no longer on the host."}

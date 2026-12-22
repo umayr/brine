@@ -161,6 +161,64 @@ func (f *fakeHostStacks) RunService(r *http.Request, stack, actor, action, servi
 	return f.run
 }
 
+func (f *fakeHostStacks) RunRollback(r *http.Request, stack, actor, action string) HostRun {
+	return f.Run(r, stack, actor, "rollback "+action, "")
+}
+
+func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor, choice string) HostRun {
+	return f.Run(r, stack, actor, "recover "+choice, "")
+}
+
+// Rollback is asked for in the body of up and update, and recover needs a
+// choice. Without them nothing changes.
+func TestAPIRollbackAndRecover(t *testing.T) {
+	st, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Create("demo", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("demo", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := &fakeHostStacks{run: HostRun{Outcome: "failure", Reason: "rolled_back", Note: "the previous containers are back"}}
+	h := stackHandler{store: st, agent: agent.NewLocalAgent(nil, dill.New()), deployTimeout: time.Second, hosts: fake}
+	do := func(handler http.HandlerFunc, body string) *httptest.ResponseRecorder {
+		route := chi.NewRouteContext()
+		route.URLParams.Add("name", "demo")
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body)).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, route))
+		w := httptest.NewRecorder()
+		handler(w, r)
+		return w
+	}
+	for _, tc := range []struct {
+		handler http.HandlerFunc
+		body    string
+		status  int
+		call    string
+	}{
+		{h.up, "", 200, "up:demo"},
+		{h.up, `{"rollback":false}`, 200, "up:demo"},
+		{h.up, `{"rollback":true}`, 200, "rollback up:demo"},
+		{h.pullUpdate, `{"rollback":true}`, 200, "rollback update:demo"},
+		{h.up, `{"rollbak":true}`, 400, ""},
+		{h.recover, `{"choice":"previous"}`, 200, "recover previous:demo"},
+		{h.recover, `{"choice":"current"}`, 200, "recover current:demo"},
+		{h.recover, "", 400, ""},
+		{h.recover, `{"choice":"both"}`, 400, ""},
+	} {
+		fake.calls = nil
+		w := do(tc.handler, tc.body)
+		if got := strings.Join(fake.calls, ","); w.Code != tc.status || got != tc.call {
+			t.Errorf("%q: %d %q, want %d %q", tc.body, w.Code, got, tc.status, tc.call)
+		}
+		if tc.status == 200 && (!strings.Contains(w.Body.String(), "[brine] the previous containers are back") || strings.Contains(w.Body.String(), "[brine:done]")) {
+			t.Errorf("%q: %s", tc.body, w.Body.String())
+		}
+	}
+}
+
 // Up, down and stop of a host stack go to the host, and nothing else does.
 func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())

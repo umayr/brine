@@ -22,6 +22,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/pkl"
@@ -451,9 +452,64 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 	h.hostLifecycle(w, r, stack, action)
 }
 
-func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) { h.lifecycle(w, r, "up") }
+// up and update take {"rollback": true} to put the previous containers back if
+// the deploy fails. Without it they behave as before: no rollback.
+func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) { h.deploy(w, r, "up") }
 func (h *stackHandler) pullUpdate(w http.ResponseWriter, r *http.Request) {
-	h.lifecycle(w, r, "update")
+	h.deploy(w, r, "update")
+}
+func (h *stackHandler) deploy(w http.ResponseWriter, r *http.Request, action string) {
+	rollback, ok := decodeStackActionOption[bool](w, r, "rollback", maxStackActionOptionsBytes)
+	if !ok {
+		privateResponse(w)
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if !rollback {
+		h.lifecycle(w, r, action)
+		return
+	}
+	h.withStack(w, r, func(stack *store.Stack) {
+		h.hostAnswer(w, r, action, func(r *http.Request) HostRun {
+			return h.hosts.RunRollback(r, stack.Name, auth.Identity(r), action)
+		})
+	})
+}
+
+// recover settles an interrupted update with rollback, keeping the previous or
+// the current containers. There is no default. It needs no project.
+func (h *stackHandler) recover(w http.ResponseWriter, r *http.Request) {
+	choice, ok := decodeStackActionOption[string](w, r, "choice", maxStackActionOptionsBytes)
+	if !ok || (choice != hostdeploy.RecoverPrevious && choice != hostdeploy.RecoverCurrent) {
+		privateResponse(w)
+		writeError(w, http.StatusBadRequest, `choice must be "previous" or "current"`)
+		return
+	}
+	h.withStack(w, r, func(stack *store.Stack) {
+		h.hostAnswer(w, r, "recover", func(r *http.Request) HostRun {
+			return h.hosts.RunRecover(r, stack.Name, auth.Identity(r), choice)
+		})
+	})
+}
+
+// withStack admits the request on the stack and runs do when its host can be
+// reached from here.
+func (h *stackHandler) withStack(w http.ResponseWriter, r *http.Request, do func(*store.Stack)) {
+	privateResponse(w)
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		writeStackLookupError(w, name, err)
+		return
+	}
+	if !h.refuseUnreachable(w, stack) {
+		do(stack)
+	}
 }
 func (h *stackHandler) down(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "down") }
 func (h *stackHandler) stop(w http.ResponseWriter, r *http.Request)    { h.lifecycle(w, r, "stop") }

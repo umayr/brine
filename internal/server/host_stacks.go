@@ -44,6 +44,14 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.As(err, &refusedHost) {
 		return "host_refused: " + refusedHost.Reason
 	}
+	// The two of Dill's refusals that say what to ask for next.
+	var refused *hostdeploy.Refused
+	if errors.As(err, &refused) {
+		switch refused.Refusal.GetReason() {
+		case hostdeploy.ReasonUpdateInterrupted, hostdeploy.ReasonUnsupported:
+			return refused.Refusal.GetReason()
+		}
+	}
 	return hostRefusalReason(w, err)
 }
 
@@ -110,7 +118,29 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	if run.Outcome == "unavailable" { // declined by the host: nothing ran
 		run.Outcome = "failure"
 	}
+	if out.Record != nil {
+		switch out.Record.RollbackState() {
+		case hostdeploy.RolledBack:
+			run.Note = "The update did not succeed and the previous containers are back. Data is not restored."
+		case hostdeploy.RollbackUncertain:
+			run.Note = "The outcome is unknown: the previous containers may not all be back. Data is not restored."
+		}
+	}
 	return run
+}
+
+// RunRollback is Run for up or update with rollback.
+func (h hostStacks) RunRollback(r *http.Request, stack, actor, action string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRollback(ctx, stack, name, action)
+	})
+}
+
+// RunRecover is Run for a recover.
+func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api.HostRun {
+	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+		return h.s.web.AutomateHostRecover(ctx, stack, name, choice)
+	})
 }
 
 // Remove takes down a stack on this machine before it is deleted, with the name

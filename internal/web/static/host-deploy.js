@@ -60,6 +60,21 @@
     jobForm.requestSubmit();
     jobForm.elements.retry_job.value = '';
   });
+  // Planning again from inside a review or a refusal: with rollback turned on
+  // or off, or to recover. The form stays on the page while its result changes.
+  const replanForm = document.getElementById('host-replan-form');
+  function replan(control) {
+    if (!replanForm) return;
+    for (const field of ['action', 'rollback', 'recover']) replanForm.elements[field].value = control.dataset[field] || '';
+    replanForm.requestSubmit();
+  }
+  result.addEventListener('click', event => {
+    const control = event.target.closest('button[data-replan]');
+    if (control) replan(control);
+  });
+  result.addEventListener('change', event => {
+    if (event.target.matches('input[data-replan]')) replan(event.target);
+  });
   document.getElementById('dismiss-plan')?.addEventListener('click', () => {
     result.replaceChildren();
     planTab.hidden = true;

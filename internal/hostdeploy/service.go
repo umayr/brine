@@ -91,10 +91,11 @@ var protoActions = map[string]agentapi.DeployAction{
 	ActionDown:     agentapi.DeployAction_DEPLOY_ACTION_DOWN,
 	ActionTeardown: agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN,
 	ActionJob:      agentapi.DeployAction_DEPLOY_ACTION_JOB,
+	ActionRecover:  agentapi.DeployAction_DEPLOY_ACTION_RECOVER,
 }
 
 // offeredActions is the order the actions are offered in.
-var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob}
+var offeredActions = []string{ActionUp, ActionUpdate, ActionStart, ActionStop, ActionRestart, ActionDown, ActionTeardown, ActionJob, ActionRecover}
 
 // IsDeploy reports whether the action deploys the project: up, or an update.
 // Both are Dill's up, so they need the same files, checks and review, and a
@@ -317,6 +318,16 @@ type PlanInput struct {
 	// set by Brine itself.
 	Job      string
 	RetryJob bool
+	// Rollback asks a deploy or update to put the previous containers back if it
+	// fails. A host whose agent does not report it is refused, never sent one
+	// without.
+	Rollback bool
+	// RollbackIfSupported asks for Rollback where the host supports it and for
+	// none where it does not: the review page's default, which shows which it
+	// got before anything is sent.
+	RollbackIfSupported bool
+	// Recover is RecoverPrevious or RecoverCurrent for the recover action.
+	Recover string
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -401,6 +412,10 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	req.Pull = pullPolicy(action)
+	req.Rollback = in.Rollback && IsDeploy(action)
+	if action == ActionRecover {
+		req.Recover = protoChoices[in.Recover]
+	}
 	if action == ActionJob {
 		req.JobName, req.RetryJob = in.Job, in.RetryJob
 	}
@@ -428,6 +443,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if (action == ActionJob) != (in.Job != "") || (action != ActionJob && in.RetryJob) || len(in.Job) > MaxJobName {
 		return nil, ErrJobName
+	}
+	if _, chosen := protoChoices[in.Recover]; chosen != (action == ActionRecover) || (!chosen && in.Recover != "") {
+		return nil, ErrRecoverChoice
+	}
+	if in.Rollback && !IsDeploy(action) {
+		return nil, ErrRollbackAction
 	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
@@ -489,6 +510,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		return nil, err
 	}
 	client, desc := d.client, d.desc
+	if in.Rollback && !recovers(desc.GetDeploy()) {
+		return nil, ErrRollbackUnsupported
+	}
+	rollbackSupported := IsDeploy(action) && recovers(desc.GetDeploy())
+	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
 	if in.AllowBrokerRemoval {
 		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
 			return listLabelled(ctx, client, in.Stack)
@@ -511,7 +537,14 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		req      *agentapi.DeployRequest
 		fallback string
 	)
-	if NeedsProject(action) || in.scoped() {
+	if action == ActionRecover {
+		// A recover takes no project: it acts on the containers that are there,
+		// whether or not the stack's files can still be read.
+		req = request(&in, action, "")
+		if plan, err = s.planAsk(ctx, client, req); err != nil {
+			return nil, err
+		}
+	} else if NeedsProject(action) || in.scoped() {
 		upload, err = s.planUpload(ctx, client, in)
 		if err != nil {
 			return nil, err
@@ -584,6 +617,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, Plan: planJSON,
 		TakeOver: takeOver, NotDeployedByBrine: foreign, State: StateReviewed,
+		RollbackSupported: rollbackSupported,
 	}
 	if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
@@ -1147,6 +1181,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	req, err := s.Request(rec, in.Variables)
 	if err != nil {
 		return nil, err
+	}
+	// Asked again: the agent may have been replaced by an older one since the
+	// review, and it would run this without the rollback.
+	if req.GetRollback() && !recovers(desc.GetDeploy()) {
+		return nil, ErrRollbackUnsupported
 	}
 	var plan agentapi.DeployPlan
 	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {

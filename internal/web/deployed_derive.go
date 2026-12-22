@@ -19,7 +19,7 @@ const (
 
 // deployAttempt is one deploy, down or teardown of the stack on its host.
 type deployAttempt struct {
-	Action   string // deploy, down or teardown
+	Action   string // deploy, down, teardown or recover
 	Revision string // the retained revision a workspace deploy read its files from
 	State    attemptState
 	// Effects is what a request that did not succeed did to the engine, as Dill
@@ -93,7 +93,7 @@ func deriveDeployed(attempts []deployAttempt, now time.Time, pendingAfter time.D
 	}
 	for _, a := range attempts {
 		action := a.Action
-		if action != "deploy" && action != "down" && action != "teardown" {
+		if action != "deploy" && action != "down" && action != "teardown" && action != "recover" {
 			continue
 		}
 		at := a.StartedAt

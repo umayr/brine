@@ -1,5 +1,5 @@
 {{/* ui/host-record: one deploy request to a host, as hostRecordView. */ -}}
-{{define "ui/host-record"}}<section class="stack-host-record ui-panel" data-host-record id="host-record-{{.RequestID}}"
+{{define "ui/host-record"}}<section class="stack-host-record ui-panel" data-host-record{{if .RolledBack}} data-rolled-back="{{.RolledBack}}"{{end}} id="host-record-{{.RequestID}}"
   {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
   <div class="stack-plan-head">
     {{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}

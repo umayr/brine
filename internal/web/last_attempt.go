@@ -17,6 +17,9 @@ type lastAttempt struct {
 
 // recordAction is a record's action as the pages name it, with the job's name.
 func recordAction(rec *hostdeploy.Record) string {
+	if choice := rec.Recover(); choice != "" {
+		return "recover " + choice
+	}
 	if job, _ := rec.Job(); job != "" {
 		return "job " + job
 	}
@@ -48,6 +51,8 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 			row.Tone, row.Label = "unknown", "no outcome yet"
 		case rec.Outcome == hostdeploy.OutcomeUnknown:
 			row.Tone, row.Label = "unknown", "outcome unknown"
+		case rec.RollbackState() == hostdeploy.RolledBack:
+			row.Tone, row.Label = "err", rec.Outcome+", previous containers restored"
 		default: // failed, declined, cancelled: Dill's word
 			row.Tone, row.Label = "err", rec.Outcome
 		}

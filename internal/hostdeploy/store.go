@@ -111,6 +111,9 @@ type Record struct {
 	// TakeOver is set when the stack was found on the host without any record
 	// of a deploy by Brine. Applying then needs the operator's explicit word.
 	TakeOver bool `json:"take_over,omitempty"`
+	// RollbackSupported is set for a deploy or update reviewed on a host whose
+	// agent supports rollback, whether or not the request asks for it.
+	RollbackSupported bool `json:"rollback_supported,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`

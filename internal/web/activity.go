@@ -171,6 +171,19 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		default:
 			unknown("No recognised outcome was recorded. Inspect the target before retrying.")
 		}
+		switch r.RollbackState() {
+		case hostdeploy.RolledBack:
+			rec.Label, rec.Note = rec.Label+", restored", rolledBackNote(r)
+		case hostdeploy.RollbackUncertain:
+			rec.Note = rollbackUncertainNote
+		}
+		if choice := r.Recover(); choice != "" {
+			rec.Action = recordAction(r)
+			addField(&rec.Fields, "Containers kept", choice)
+		}
+		if r.Rollback() {
+			addField(&rec.Fields, "Rollback", "yes")
+		}
 		addField(&rec.Fields, "Request ID", r.RequestID)
 		addField(&rec.Fields, "Host", hostName(r.Host))
 		addField(&rec.Fields, "Action", r.ActionName())
