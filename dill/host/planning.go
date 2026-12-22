@@ -196,6 +196,10 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			if *engineID, err = h.identify(ctx, opened); err != nil {
 				return err
 			}
+			// Before the comparison, which reads which services restart.
+			if err := ev.ship.settleRestarts(ctx, opened, ev); err != nil {
+				return err
+			}
 			if files.Any() {
 				if err := orchestrator.CheckSecretFilesSupported(ctx, opened); err != nil {
 					return err

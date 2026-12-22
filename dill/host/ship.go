@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // What shipping bound files into BindRoot does, see [Recipe.ShipBinds]. All of
@@ -66,7 +67,8 @@ type shipPlan struct {
 	folders []shipFolder
 	// holds is the absolute bind sources that hold files once these are shipped.
 	holds map[string]bool
-	// restart is the services whose bound files are replaced, and why.
+	// restart is the services whose bound files are replaced, and why, and
+	// those an earlier run still owes it, see [shipPlan.settleRestarts].
 	restart map[string]string
 	ledger  bindLedger
 }
@@ -85,6 +87,11 @@ type bindLedger struct {
 	Version int                  `json:"version"`
 	Stack   string               `json:"stack"`
 	Files   map[string]bindEntry `json:"files"`
+	// Owed is the services that have to restart for a file that was delivered,
+	// each with the container, and the start of it, that has not read it. It is
+	// written before the file is replaced and never cleared by a restart: a
+	// container that has started since no longer matches.
+	Owed map[string]string `json:"owed,omitempty"`
 }
 
 func (h *Host) ledgerPath(stack string) string {
@@ -511,12 +518,52 @@ func single(services []string) string {
 	return ""
 }
 
-// restarts is the services to restart, for Deploy.
+// restarts is the services to restart, for Deploy. It is the plan's own map,
+// which [shipPlan.settleRestarts] still changes once the engine is open.
 func (p *shipPlan) restarts() map[string]string {
-	if p == nil || len(p.restart) == 0 {
+	if p == nil {
 		return nil
 	}
 	return p.restart
+}
+
+// settleRestarts looks at the containers of the services that are deployed: an
+// earlier run may have delivered a file and ended before the restart, which is
+// then still to be done. Each restart is noted against the container as it is
+// now, for [Host.shipOut] to record before it replaces anything.
+func (p *shipPlan) settleRestarts(ctx context.Context, engine orchestrator.Engine, ev *evaluated) error {
+	if p == nil {
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(deployedServices(ev.cfg, ev.request))) {
+		replaced, owed := p.restart[name] != "", p.ledger.Owed[name]
+		if !replaced && owed == "" {
+			continue
+		}
+		status, err := engine.ServiceStatus(ctx, ev.cfg.Services[name].EffectiveContainerName(p.stack, name))
+		switch {
+		case errors.Is(err, orchestrator.ErrNotFound):
+			// What is created reads the files as they are.
+			delete(p.restart, name)
+			delete(p.ledger.Owed, name)
+			continue
+		case err != nil:
+			return err
+		case status == nil:
+			return &Error{Reason: ReasonEngineError, Detail: "the engine gave no state of service " + name}
+		}
+		mark := status.ID + "@" + status.StartedAt
+		if !replaced && owed != mark {
+			delete(p.ledger.Owed, name)
+			continue
+		}
+		p.restart[name] = restartReason
+		if p.ledger.Owed == nil {
+			p.ledger.Owed = map[string]string{}
+		}
+		p.ledger.Owed[name] = mark
+	}
+	return nil
 }
 
 // holdsData says whether a bind source holds files once the plan has run.

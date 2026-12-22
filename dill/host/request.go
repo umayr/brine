@@ -77,8 +77,9 @@ type Recipe struct {
 	// folder, are refused. Data already on the host is never moved or removed.
 	//
 	// A service whose bound file was replaced is restarted after the copy, so
-	// that it reads the new content. Only Up takes it; any other action refuses
-	// it. It needs BindRoot.
+	// that it reads the new content. It stays owed that restart until its
+	// container has started again, so a later Up makes it when this one ended
+	// first. Only Up takes it; any other action refuses it. It needs BindRoot.
 	ShipBinds bool
 	// Variables are the only environment the configuration can read with
 	// read("env:NAME"). Names starting with DILL_ are refused.

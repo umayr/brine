@@ -145,7 +145,9 @@ older `dill` ignores the marker and does not wait.
   the agent's user) if missing and never filled or removed. Absolute paths and
   named volumes are left alone. A file is replaced only when it is missing, equal
   or still as the last deploy wrote it; the services that bind a replaced file
-  are restarted, and the review lists the files, folders and restarts. A file
+  are restarted, and the review lists the files, folders and restarts. A restart
+  that a failed or interrupted deploy did not get to stays owed: the next deploy
+  makes it, unless the container has started again since. A file
   on the host that differs and that the deploy did not write, or was edited
   since, refuses the deploy with `bind_conflict` and changes nothing: the
   message names the paths, relative to the stack's folder; move or delete them.
