@@ -102,7 +102,7 @@ func (h *Handler) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 			r = r.WithContext(ctx)
 		}
 		if h.webhooks == nil {
-			hooksReply(w, 503, map[string]string{"error": "Webhooks are not configured. Provision an encryption key and enable webhooks in the server configuration."})
+			hooksReply(w, 503, map[string]string{"error": "Webhooks are off. Start Brine with --webhooks-enabled."})
 			return
 		}
 		next(w, r)

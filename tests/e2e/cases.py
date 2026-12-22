@@ -710,23 +710,10 @@ def upgrade(case):
 
 
 class BackupBrine(Brine):
-    """Brine with webhooks, which backup schedules need. The key and the state
-    are in the container, outside /data, and so last through a kill."""
-
-    START = ("umask 077; k=/root/webhooks.key; f='--data-dir /data --webhooks-enabled --webhooks-dir /root/webhooks "
-             "--webhooks-key-file /root/webhooks.key'; if [ ! -f $k ]; then head -c 32 /dev/urandom > $k && "
-             "brine $f --init-webhooks || exit 1; fi; exec brine $f \"$@\"")
+    """Brine with webhooks, which backup schedules need."""
 
     def run_args(self):
-        args = super().run_args()
-        at = args.index(self.image)
-        options, flags = args[:at], args[at + 1:]
-        if "--entrypoint" in options:  # Podman's, whose flags name the data and engine
-            i = options.index("--entrypoint")
-            del options[i:i + 2]
-        else:  # the image's entrypoint is replaced, so say what it said
-            flags = ["--engine", "docker"] + flags
-        return options + ["--entrypoint", "sh", self.image, "-c", self.START, "brine"] + flags
+        return super().run_args() + ["--webhooks-enabled"]
 
 
 def backup(case):

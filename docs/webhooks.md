@@ -8,19 +8,11 @@ On a manager configured for webhooks, open **Settings → Webhooks → Incoming 
 
 The worker considers only a newly observed minute. It does not backfill missed minutes while stopped or busy, or dispatch late if revalidation crosses the minute boundary. A spring-forward gap is skipped and a repeated fall-back minute shares one local-date idempotency key. **Recent requests** shows observed slots, including conflicts with running, unknown or awaiting-review work. A queued schedule cancelled by restart is not replayed. Unobserved slots or a full history store do not produce a new history record, except that a [stack's backup](stack-backups.md) records a missed time. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
 
-## Enablement and key custody
+## Turning webhooks on
 
-Webhooks are off by default. First provision the key, then initialize a new, empty state directory with `--init-webhooks` plus all the settings below (and your explicit `--data-dir`). This offline command exits without contacting an engine or starting HTTP. It refuses existing state. Normal startup only opens initialized state: a missing database or lock is an error, never an empty installation.
+Start Brine with `--webhooks-enabled`. The first start makes `<data-dir>/webhooks` (owner only) with a new encryption key and an empty database. Later starts open them. If the folder is there and the key, database or lock is missing or readable by others, Brine does not start: it never takes lost state as a first run. Webhooks cannot be enabled with `--no-auth`.
 
-Configure all of:
-
-- `--webhooks-enabled`
-- `--webhooks-dir /absolute/private/state`
-- `--webhooks-key-file /absolute/separate/keys/webhooks.key`
-
-Provision the encryption key independently: exactly **32 raw random bytes**, not 64 hexadecimal characters. Its regular file must be owned by Brine's effective user, readable by that user only (0400 or 0600), and have one link. Symlink and hardlink keys are rejected. Keep the key outside Brine's data directory and the webhook state directory, including through parent-directory aliases. Startup neither generates nor repairs keys. Back up state and key separately; losing the key makes stored signing secrets unrecoverable. Replacing an existing encryption key is not signing-secret rotation and will fail startup.
-
-Explicit initialization creates the state directory privately if absent; an existing directory must be owner-only 0700. Its SQLite database and sidecars must remain private regular files. Only one Brine process may hold this state directory at a time. Never place webhook state in stack source or Git repositories. Key directories and mount topology are trusted operator configuration: do not bind-mount or otherwise expose the key subtree beneath stack data. Brine resolves parent-directory symlinks but cannot protect against a privileged operator copying or remounting key material into source. Webhooks cannot be enabled with `--no-auth`.
+The key is kept beside the database, so **a backup of the data directory holds the webhook signing secrets**. Treat it as secret material (see [Recovery](control-plane-recovery.md)).
 
 Optional restart-only settings:
 

@@ -24,16 +24,10 @@ func webhookServer(t *testing.T) *Server {
 	root := t.TempDir()
 	data := filepath.Join(root, "data")
 	os.Mkdir(data, 0700)
-	keys := filepath.Join(root, "keys")
-	os.Mkdir(keys, 0700)
-	keyPath := filepath.Join(keys, "webhooks.key")
-	os.WriteFile(keyPath, bytes.Repeat([]byte{4}, 32), 0600)
 	cfg := config.Default()
 	cfg.DataDir = data
 	cfg.WebhooksEnabled = true
-	cfg.WebhooksDir = filepath.Join(data, "webhooks")
-	cfg.WebhooksKeyFile = keyPath
-	if e := InitializeWebhooks(cfg); e != nil {
+	if e := webhooks.Provision(cfg.WebhooksDir()); e != nil {
 		t.Fatal(e)
 	}
 	a, e := auth.New(auth.Config{User: "admin", Password: "fixture-only-password", APIToken: "fixture-token"})
@@ -45,6 +39,15 @@ func webhookServer(t *testing.T) *Server {
 		t.Fatal(e)
 	}
 	return New(cfg, nil, st, nil, nil, a)
+}
+
+// openWebhooks opens the state of cfg beside, or instead of, a running server.
+func openWebhooks(cfg *config.Config) (*webhooks.Service, error) {
+	key, e := webhooks.LoadKey(filepath.Join(cfg.WebhooksDir(), webhooks.KeyFile))
+	if e != nil {
+		return nil, e
+	}
+	return webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir(), EncryptionKey: key, MaxPending: cfg.WebhooksMaxPending, Retention: cfg.WebhooksRetention})
 }
 
 type deniedWebhookDispatcher struct{ validations atomic.Int32 }
@@ -99,21 +102,46 @@ func TestProductionWebhookIngressKeepsOtherAuthBoundaries(t *testing.T) {
 		t.Fatal("production management not enabled", w.Code, w.Body.String())
 	}
 }
-func TestWebhookStartupFailsClosedForBadKeysAndAliases(t *testing.T) {
-	for _, mode := range []string{"missing", "insecure", "alias-in-data"} {
+// The switch alone makes private state, and a later start uses the same key.
+func TestWebhookStartupMakesItsOwnState(t *testing.T) {
+	s := webhookServer(t)
+	dir := s.cfg.WebhooksDir()
+	if err := os.RemoveAll(dir); err != nil {
+		t.Fatal(err)
+	}
+	var first []byte
+	for range 2 {
+		ctx, cancel := context.WithCancel(context.Background())
+		if e := s.prepareWebhooks(ctx); e != nil {
+			t.Fatal(e)
+		}
+		cancel()
+		s.webhooks.Close()
+		key, err := os.ReadFile(filepath.Join(dir, webhooks.KeyFile))
+		if err != nil || len(key) != 32 || first != nil && !bytes.Equal(first, key) {
+			t.Fatal("key", err)
+		}
+		first = key
+	}
+	for path, mode := range map[string]os.FileMode{dir: 0700, filepath.Join(dir, webhooks.KeyFile): 0600, filepath.Join(dir, "webhooks.db"): 0600} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != mode {
+			t.Fatal(path, info, err)
+		}
+	}
+}
+
+func TestWebhookStartupFailsClosedForLostOrBadState(t *testing.T) {
+	for _, mode := range []string{"no key", "readable key", "no database"} {
 		t.Run(mode, func(t *testing.T) {
 			s := webhookServer(t)
+			key := filepath.Join(s.cfg.WebhooksDir(), webhooks.KeyFile)
 			switch mode {
-			case "missing":
-				os.Remove(s.cfg.WebhooksKeyFile)
-			case "insecure":
-				os.Chmod(s.cfg.WebhooksKeyFile, 0644)
-			case "alias-in-data":
-				path := filepath.Join(s.cfg.DataDir, "key")
-				os.WriteFile(path, bytes.Repeat([]byte{1}, 32), 0600)
-				alias := filepath.Join(filepath.Dir(s.cfg.DataDir), "alias")
-				os.Symlink(s.cfg.DataDir, alias)
-				s.cfg.WebhooksKeyFile = filepath.Join(alias, "key")
+			case "no key":
+				os.Remove(key)
+			case "readable key":
+				os.Chmod(key, 0644)
+			case "no database":
+				os.Remove(filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
 			}
 			if e := s.prepareWebhooks(context.Background()); e == nil {
 				if s.webhooks != nil {

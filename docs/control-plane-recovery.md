@@ -33,15 +33,16 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credential hashes, deployment state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, both files in one, copied under its own append lock so a request in flight cannot tear it |
-| `files/webhooks` | Webhook database and lock |
+| `files/data/webhooks` | Webhook database, lock and encryption key |
+| `files/data/git-credentials.json` | The saved Git tokens and SSH keys |
 | `files/source-history` | Encrypted source revision archive |
 | `files/data/metrics-history.db` (or `files/metrics-history`) | Metrics history, copied online. The data-folder file is also copied when the running Brine has history off; a custom `--metrics-history-dir` is not backed up once history is off |
 
 `manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.
 
-**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source and Brine-generated keys inside the data directory. Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
+**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source, the saved Git tokens and SSH keys, and the webhook key with the signing secrets it protects. Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
 
-**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key and the source history key. Back those up separately; without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
+**The source history key is not copied.** The manifest records only its path. Back it up separately; without it the archive cannot be opened. A key inside a captured directory makes the snapshot fail.
 
 ### Consistency and refusals
 
@@ -60,7 +61,6 @@ Run the same Brine version against a snapshot, with the keys provisioned:
 ```sh
 brine --restore-drill /backups/brine-20260101T000000.000000000Z \
   --restore-drill-dir /srv/brine-drill \
-  --webhooks-key-file /keys/webhooks.key \
   --source-history-key /keys-history/source.key
 ```
 

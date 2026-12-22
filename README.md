@@ -266,7 +266,7 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Run only one Brine process per data directory. Brine holds `brine.lock` in it
   for as long as it runs, and a second Brine started on the same directory
   refuses with "the data folder is in use by another Brine (pid …)". So do
-  the offline commands: `--reset-owner-password`, `--init-webhooks` and
+  the offline commands: `--reset-owner-password` and
   `--init-source-history`. Brine v0.15.0 and
   older take no lock and cannot be detected: stop them before starting this
   release. If you edit or replace the
@@ -317,6 +317,7 @@ local processes and non-browser clients can still control it.
 | `--request-timeout` | | `30s` | Timeout for ordinary HTTP handlers |
 | `--deploy-timeout` | | `30m` | Timeout for deploy/teardown/git commands |
 | `--dev` | | `false` | Re-parse templates on every request |
+| `--webhooks-enabled` | | `false` | Turn on [webhooks](docs/webhooks.md); state and key are made in `<data-dir>/webhooks` |
 | `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. See [secrets](docs/secrets.md) |
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
 | `--host-helper-socket` | | off | Socket of the [host helper](docs/host-helper.md), so that a service's snapshot block can run a script listed on this host |
@@ -536,8 +537,17 @@ schema changes do not rename Brine's own REST API fields or Git settings.
 
 Git-backed stacks support branch, subfolder, entrypoint, and read-only settings.
 A repository is reached over `https`, `ssh` or a local path; other Git transports
-(`http`, `git`, `ext::`) are refused. A user or password in the URL is kept for
-Git and shown nowhere.
+(`http`, `git`, `ext::`) are refused.
+
+For a private repository, save a credential in **Settings → Git**: a user name
+and token for HTTPS, or an SSH private key (without a passphrase) and the host's
+key, whose fingerprint you confirm. A stack uses the one for its repository's
+host; it is never sent anywhere else, also not after a redirect, and never shown
+again. SSH with a saved key accepts only the saved host key and ignores this
+user's SSH configuration. A URL with a password or token in it is refused.
+Credentials are stored in `<data-dir>/git-credentials.json` (owner only), so a
+backup holds them.
+
 Git auto-deploy pulls on the stack's poll interval and deploys each new commit
 once, unattended, like a webhook's deploy, for stacks that deploy through an
 agent: a host stack, or a local one, which deploys through Brine's own agent.

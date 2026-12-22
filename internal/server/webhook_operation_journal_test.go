@@ -1,7 +1,6 @@
 package server
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -22,7 +21,7 @@ type lifecycleRow struct {
 
 func lifecycleRows(t *testing.T, s *Server) []lifecycleRow {
 	t.Helper()
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir, "webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(), "webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -99,7 +98,7 @@ func restartWebhooks(t *testing.T, s *Server) {
 	if e := s.webhooks.Close(); e != nil {
 		t.Fatal(e)
 	}
-	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: s.cfg.WebhooksDir, EncryptionKey: bytes.Repeat([]byte{4}, 32), MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention})
+	svc, e := openWebhooks(s.cfg)
 	if e != nil {
 		t.Fatal(e)
 	}

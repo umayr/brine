@@ -12,7 +12,7 @@ func TestIncomingLocalSuccessSurvivesTerminalStorageFailure(t *testing.T) {
 	s, fs, _, log := dispatcherServer(t)
 	stack, _ := fs.Get("example")
 	d := s.webhookDispatcher.(*webhookDispatcher)
-	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir, "webhooks.db"))
+	db, e := sql.Open("sqlite", filepath.Join(s.cfg.WebhooksDir(),"webhooks.db"))
 	if e != nil {
 		t.Fatal(e)
 	}

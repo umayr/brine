@@ -15,13 +15,12 @@ def main():
     os.umask(0o077); binary = pathlib.Path('bin/procedure-browser/brine').absolute(); binary.parent.mkdir(parents=True, exist_ok=True)
     subprocess.run(['go','build','-o',binary,'./cmd/brine'],check=True)
     with tempfile.TemporaryDirectory(dir=pathlib.Path.home(),prefix='.brine-p-') as temp:
-        root=pathlib.Path(temp); data=root/'data'; data.mkdir(); key=root/'key';key.write_bytes(os.urandom(32)); journal=root/'journal'; journal.mkdir()
+        root=pathlib.Path(temp); data=root/'data'; data.mkdir(); journal=root/'journal'; journal.mkdir()
         module=root/'reviewed.mjs';module.write_bytes(b'if(process.getuid()!==65534)process.exit(7);\n'); endpoint=root/'runner.sock'
         revision=hashlib.sha256(module.read_bytes()).hexdigest()
         subprocess.run(['python3','scripts/procedure_journal.py',journal,'init'],check=True)
         password=secrets.token_urlsafe(24)
-        env={'HOME':temp,'PATH':os.environ['PATH'],'BRINE_AUTH_PASSWORD':password};args=[binary,'--data-dir',data,'--webhooks-enabled','--webhooks-key-file',key,'--webhooks-dir',data/'hooks']
-        subprocess.run(args+['--init-webhooks'],env=env,check=True,stdout=subprocess.DEVNULL)
+        env={'HOME':temp,'PATH':os.environ['PATH'],'BRINE_AUTH_PASSWORD':password};args=[binary,'--data-dir',data,'--webhooks-enabled']
         with socket.socket() as listener: listener.bind(('127.0.0.1',0)); port=listener.getsockname()[1]
         origin=f'http://127.0.0.1:{port}'
         with child(['python3','scripts/serve-offline-procedure.py','--context',engine,'--socket',endpoint,'--module',module,'--sha256',revision,'--journal',journal]) as runner, child(args+['--bind','127.0.0.1','--port',str(port),'--engine-socket','unix://'+str(root/'absent.sock'),'--procedure-socket',endpoint,'--procedure-revision',revision],env=env) as manager:
