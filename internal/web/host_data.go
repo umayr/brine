@@ -562,11 +562,15 @@ func saveNotes(rec *hostdeploy.Record) (notes []string, mayRun bool) {
 // snapshotFields are the Activity fields of a record's saves and restores.
 func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 	for _, x := range hostdeploy.SnapshotResults(rec) {
-		label := "Snapshot " + x.Service
-		if x.Operation == "restore" {
+		label, value := "Snapshot "+x.Service, x.State
+		switch x.Operation {
+		case "restore":
 			label = "Restore " + x.Service
+		case "expire":
+			label = "Old snapshot of " + x.Service
+			value = fmt.Sprintf("%.8s expired; its data is still stored", x.ID)
 		}
-		add(label, x.State)
+		add(label, value)
 	}
 	if accepted := rec.Accepts(); len(accepted) > 0 {
 		add("Data used as it is", strings.Join(accepted, ", "))

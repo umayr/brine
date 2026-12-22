@@ -45,8 +45,9 @@ type Event struct {
 	Snapshots []EventSnapshot `json:"snapshots,omitempty"`
 }
 
-// EventSnapshot is one save or restore: operation is save or restore, and state
-// saved, restored, skipped, not needed, failed, unknown or not attempted.
+// EventSnapshot is one save, restore or expiry: operation is save, restore or
+// expire, and state saved, restored, expired, skipped, not needed, failed,
+// unknown or not attempted.
 type EventSnapshot struct {
 	Service   string `json:"service"`
 	Operation string `json:"operation"`

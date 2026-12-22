@@ -100,6 +100,11 @@ func SnapshotResults(r *Record) []SnapshotResult {
 		}
 		x := SnapshotResult{Service: res.GetResource().GetService(), Operation: res.GetVerb(), State: SnapshotWord(res.GetVerb(), res.GetState()), Detail: res.GetDetail(),
 			Stopped: res.GetStopped(), Restarted: res.GetRestarted()}
+		// Dill reports an old snapshot passing the keep rule as one it kept,
+		// which says nothing to a person.
+		if x.Operation == "keep" && x.State == "kept" {
+			x.Operation, x.State = "expire", "expired"
+		}
 		// Until a save starts Dill names its resource for the service.
 		if name := res.GetResource().GetName(); name != x.Service {
 			x.ID = name

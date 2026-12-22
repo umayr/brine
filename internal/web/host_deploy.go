@@ -456,6 +456,10 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 			row := hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()}
 			if row.Kind == "snapshot" {
 				row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
+				if row.Verb == "keep" && row.State == "kept" {
+					row.Verb, row.State = "expire", "expired"
+					row.Detail = fmt.Sprintf("Snapshot %.8s is older than the recipe keeps. Its data is still stored; it may no longer be restorable.", r.GetResource().GetName())
+				}
 			}
 			v.Resources = append(v.Resources, row)
 		}
