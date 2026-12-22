@@ -81,6 +81,25 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 	}
 }
 
+// A go back whose saved data cannot be read says so, and one that was read and
+// has nothing to offer does not.
+func TestGoBackSaysSavedDataCouldNotBeRead(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r, first, _ := goBackRig(t, target)
+			r.host.saves, r.host.restoring = true, true
+			if review := r.plan(goBackForm(first)); strings.Contains(review, "data-host-offers-unread") {
+				t.Fatalf("review: %s", review)
+			}
+			r.host.savedErr = context.DeadlineExceeded
+			review := r.plan(goBackForm(first))
+			if !strings.Contains(review, "data-host-offers-unread") || !strings.Contains(review, "data-host-apply-button") {
+				t.Fatalf("review: %s", review)
+			}
+		})
+	}
+}
+
 func TestPauseAutoDeploy(t *testing.T) {
 	r := rollbackRig(t, "paired")
 	repo, err := r.store.RepoDir("tracked")
