@@ -37,7 +37,7 @@ ARG TARGETARCH
 ARG PKL_VERSION=0.31.1
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates git curl \
+ && apt-get install -y --no-install-recommends ca-certificates git curl openssh-client \
  && rm -rf /var/lib/apt/lists/*
 
 # Pkl is checked against the digest Dill pins for this version. A PKL_VERSION
