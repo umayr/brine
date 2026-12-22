@@ -35,6 +35,16 @@ const (
 	// SnapshotExpired is a saved snapshot past what its service keeps. Dill has
 	// removed nothing: the data is still wherever the command put it.
 	SnapshotExpired SnapshotState = "expired"
+	// SnapshotRemoving is a removal that is running now.
+	SnapshotRemoving SnapshotState = "removing"
+	// SnapshotRemoved is a snapshot whose copy the remove command deleted.
+	SnapshotRemoved SnapshotState = "removed"
+	// SnapshotRemoveFailed is a removal that was started and did not succeed.
+	// Part of the copy may be gone, so it cannot be restored.
+	SnapshotRemoveFailed SnapshotState = "remove_failed"
+	// SnapshotRemoveUnknown is how [Host.Snapshots] lists a removal whose end
+	// is not known. It cannot be restored either.
+	SnapshotRemoveUnknown SnapshotState = "remove_unknown"
 )
 
 // SnapshotRecord is one save of a service's data.
@@ -53,6 +63,8 @@ type SnapshotRecord struct {
 	Host string `json:"host,omitempty"`
 	// Kind says why it was saved.
 	Kind SnapshotKind `json:"kind,omitempty"`
+	// RemoveRequestID is the Apply that last started to remove it.
+	RemoveRequestID string `json:"removeRequestId,omitempty"`
 }
 
 // SnapshotKind is why a snapshot was saved.
@@ -155,13 +167,16 @@ func (h *Host) Snapshots(ctx context.Context, stack string) ([]SnapshotRecord, e
 	out := slices.Clone(file.Records)
 	for i := range out {
 		out[i].Kind = cmp.Or(out[i].Kind, SnapshotUpdate)
-		if out[i].State != SnapshotSaving {
-			continue
+		// One whose request is over is not being saved or removed any more.
+		over := func(requestID string) bool {
+			record, err := h.state.Lookup(ctx, requestID)
+			return err != nil || record.Phase != coordination.PhaseRunning
 		}
-		// One whose request is over is not being saved any more.
-		record, err := h.state.Lookup(ctx, out[i].RequestID)
-		if err != nil || record.Phase != coordination.PhaseRunning {
+		switch {
+		case out[i].State == SnapshotSaving && over(out[i].RequestID):
 			out[i].State = SnapshotUnknown
+		case out[i].State == SnapshotRemoving && over(out[i].RemoveRequestID):
+			out[i].State = SnapshotRemoveUnknown
 		}
 	}
 	slices.SortStableFunc(out, func(a, b SnapshotRecord) int { return b.Created.Compare(a.Created) })
@@ -286,6 +301,11 @@ func snapshotChecks(cfg *config.DillConfig, request Request, steps []SnapshotSte
 				step.Action, step.Service, time.Duration(*t)*time.Second, bound), "give the request a longer Timeout")
 		}
 	}
+	for _, name := range removalServices(cfg) {
+		if core.RemovalKeepsInData(cfg, found.stack, name) {
+			add(name, CheckUnknown, "everything the remove command of service "+name+" mounts is the service's own data, which is read-only to it: copies kept there cannot be removed", "")
+		}
+	}
 	// A save stops what was left behind before it runs.
 	for _, change := range computed.Changes {
 		l := found.left[change.Service]
@@ -354,6 +374,9 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 		out.records[record.ID] = record
 	}
 	out.lastImages = file.Images
+	if err := h.observeRemovals(ctx, engine, stack, cfg, file, out); err != nil {
+		return err
+	}
 	running := map[string]bool{}
 	read := func(name string) (bool, error) {
 		if is, ok := running[name]; ok {

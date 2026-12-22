@@ -141,7 +141,7 @@
 // longer.
 //
 // Request.SkipSnapshots replaces the named services without saving. A keep
-// limit only marks older saved snapshots [SnapshotExpired]; the newest saved
+// limit marks older saved snapshots [SnapshotExpired]; the newest saved
 // one never is, nor one the request restores. Safety snapshots are counted by
 // themselves. Records are in the state folder, one file for a stack on an
 // engine, and no removal deletes them. They hold no output or values.
@@ -176,6 +176,67 @@
 // The dill command has nowhere to record a save: up refuses to replace such a
 // service on another image unless --skip-snapshots names it. It does not know
 // what a removed service last ran: after down, it replaces without a save.
+//
+// # Removing stored snapshots
+//
+// A container block may have a remove command; [Info.SnapshotRemoval] says a
+// host runs it. An Up with Request.RemoveSnapshots that succeeds deletes the
+// stored copies of expired snapshots, and nothing deletes one outside such a
+// request. It cannot be undone. [Plan.Removals] has an entry for each service
+// with the command, with what this request removes and, when nothing can be,
+// why. The digest covers that list, so a snapshot that ages past its limit
+// between Plan and Apply makes the request [ReasonReviewChanged]: plan again.
+// An automatic update that does not set the field removes nothing.
+//
+// Only an expired snapshot of a service the request deploys is removed, never
+// the newest saved one of its kind, one a restore may need, or one saved
+// another way than the block says now. Nothing of a service is removed while a
+// restore has marked its data. At most 10 go in a request, those never tried
+// first, oldest first, then the ones to try again.
+//
+// The command runs as a save does, with DILL_SNAPSHOT_OPERATION remove, while
+// the service runs on. Each volume the service mounts is mounted read-only, as
+// is each bind at, above or below one of its binds, and each volume Dill can
+// tell is one of these under another name: by the options of its driver and by
+// where the engine keeps it. So copies kept in the service's own volume cannot
+// be removed. The command is to exit 0 only when nothing of the ID is left,
+// also when it was already gone, and to touch no other ID.
+//
+// What read-only does not protect:
+//
+//   - a symlink, a bind mount made on the engine's host, or a path that differs
+//     only in case, which make two names Dill cannot tell are one place;
+//   - anonymous volumes and volumes other services mount;
+//   - a Unix socket in a read-only mount: the command can still connect, and
+//     reach a database through it;
+//   - a filesystem mounted below a read-only one. Docker 25 and later on Linux
+//     5.12 and later make the whole tree read-only; older ones do not. Podman
+//     leaves what is mounted below writable, and its API takes no recursive
+//     read-only. Dill on the same Linux machine as Podman does not run the
+//     command when it sees such a mount; elsewhere it cannot see one.
+//
+// Removals run one at a time under the stack's lock, for no longer together
+// than the request's Timeout, then the time to stop a command. A failure or
+// unknown end stops the removals of that service, and a cancel or the Timeout
+// those of all; the rest stay expired. None of this fails the request: each
+// snapshot has its own resource, with [VerbRemove].
+//
+//	removed                                  [SnapshotRemoved]       [ResourceDone]
+//	the command never started                as before               [ResourceKept]
+//	not tried                                as before               [ResourceKept]
+//	failed, timed out or cancelled           [SnapshotRemoveFailed]  [ResourceFailed]
+//	may still be running                     [SnapshotRemoveUnknown] [ResourceUnknown]
+//
+// A snapshot whose removal started and did not succeed cannot be restored. A
+// later request lists it again, as a Retry. One that may still be running is
+// left alone until its container has ended, or its request is acknowledged,
+// after which it is told to stop. Until then it holds back a save or a restore
+// of that service, which tell it to stop and fail if it does not, and nothing
+// else. A killed process leaves the whole request unknown, as at any step.
+//
+// A host of v0.31.0 keeps the new states, refuses to restore such a snapshot,
+// and takes a running remove container for a save's: it does not start the
+// service beside it.
 //
 // # Restoring a snapshot
 //

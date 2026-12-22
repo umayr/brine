@@ -16,6 +16,7 @@ type VolumeInfo struct {
 	Name, Driver string
 	Options      map[string]string
 	Labels       map[string]string
+	Mountpoint   string // where the engine keeps it, on the engine's host
 }
 
 // NetworkInfo is the inspected identity of an engine network.
@@ -94,7 +95,7 @@ func (p *PodmanEngine) ListComposeContainers(ctx context.Context, project string
 // CheckManagedVolume applies the rules a managed custom declaration enforces
 // on an existing volume without mutating anything.
 func CheckManagedVolume(name, stack string, d config.VolumeDeclaration, v VolumeInfo) error {
-	return checkManagedVolume(name, stack, d, &volumeEvidence{name: v.Name, driver: v.Driver, opts: v.Options, labels: v.Labels})
+	return checkManagedVolume(name, stack, d, &volumeEvidence{name: v.Name, driver: v.Driver, opts: v.Options, labels: v.Labels, mountpoint: v.Mountpoint})
 }
 
 // InspectVolume returns nil, nil when the volume does not exist. Read-only.
@@ -111,7 +112,7 @@ func volumeInfo(v *volumeEvidence, err error) (*VolumeInfo, error) {
 	if err != nil || v == nil {
 		return nil, err
 	}
-	return &VolumeInfo{Name: v.name, Driver: v.driver, Options: v.opts, Labels: v.labels}, nil
+	return &VolumeInfo{Name: v.name, Driver: v.driver, Options: v.opts, Labels: v.labels, Mountpoint: v.mountpoint}, nil
 }
 
 // InspectNetwork returns nil, nil when the network does not exist. Read-only.

@@ -236,6 +236,21 @@ without saving. After `dill down`, `dill up` has no container to compare with
 and replaces without a save. The package documentation of `host` says what a
 failed save leaves.
 
+### Remove stored copies
+
+`keep` only marks old snapshots expired. A container block can also name how to
+delete a copy, and the host library runs it when an `up` asks for it
+(`RemoveSnapshots`); `dill` cannot. It cannot be undone.
+
+```pkl
+remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.sql")
+```
+
+The service's own volumes and binds are read-only to that command, so keep the
+copies somewhere else. It must exit 0 only when nothing is left of that ID. The
+limits of the read-only protection, and what a failed removal leaves, are under
+"Removing stored snapshots" in the [host package](host/doc.go).
+
 ### Restore a snapshot
 
 The host library puts a saved snapshot back when an `up` asks for it; `dill`

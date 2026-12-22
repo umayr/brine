@@ -311,6 +311,15 @@ class ContainerSnapshot {
   /// `DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without
   /// it the service cannot be restored.
   restore: List<Arg>((!isEmpty && !first.isBlank))?
+  /// Deletes the stored copy `DILL_SNAPSHOT_ID` names, run like `save` with
+  /// `DILL_SNAPSHOT_OPERATION=remove`, while the service runs on. It runs only
+  /// for an expired snapshot, when the request asks. The service's own volumes
+  /// and binds are mounted read-only, so copies kept there cannot be removed.
+  ///
+  /// Exit 0 only when nothing is left of that ID, also when it was already gone
+  /// or half removed; any other status when that cannot be told. It never
+  /// touches another ID.
+  remove: List<Arg>((!isEmpty && !first.isBlank))?
   user: ProcessUser?
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<EnvName, String>?
@@ -324,8 +333,8 @@ class ContainerSnapshot {
   /// "running": it is left running, as for a database dump.
   saveWhile: "stopped" | "running" = "stopped"
 
-  /// Which saved snapshots stay. An expired one is only marked: Dill removes
-  /// no data.
+  /// Which saved snapshots stay. An expired one is only marked, unless there
+  /// is a `remove` and a request asks for it.
   keep: SnapshotKeep((this.count != null) || (this.age != null))
 
   /// Longest the save may run, in whole seconds; a longer one is stopped and

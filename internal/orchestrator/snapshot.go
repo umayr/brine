@@ -105,8 +105,11 @@ func snapshotOf(labels map[string]string, stack, service string) bool {
 
 // SnapshotLeft is what earlier saves and restores of a service left behind.
 type SnapshotLeft struct {
-	Container *JobState         // a running snapshot container
+	Container *JobState         // a running snapshot container of a save or restore
 	Marker    map[string]string // the labels of the service's marker
+	// Removing is a running container that removes a stored snapshot. It
+	// cannot write the service's data, so it holds no start back.
+	Removing *JobState
 }
 
 // SnapshotLeftovers looks for what was left behind for services of a stack,
@@ -134,7 +137,10 @@ func SnapshotLeftovers(ctx context.Context, engine any, stack string, services [
 			case errors.Is(err, ErrNotFound):
 			case err != nil:
 				return nil, fmt.Errorf("service %q: look for its snapshot container: %w", service, err)
-			case state.Running && snapshotOf(state.Labels, stack, service):
+			case !state.Running || !snapshotOf(state.Labels, stack, service):
+			case state.Labels[SnapshotOperationLabel] == removeOperation:
+				out[service] = SnapshotLeft{Removing: &state}
+			default:
 				out[service] = SnapshotLeft{Container: &state}
 			}
 		}
@@ -187,11 +193,14 @@ func CheckSnapshotIdle(ctx context.Context, engine any, stack string, services .
 			return DataUnknownRefusal(service, l.Marker[SnapshotRunLabel])
 		case l.Container != nil:
 			return SnapshotContainerRefusal(stack, service)
-		default:
+		case l.Marker != nil:
 			return SnapshotMarkerRefusal(stack, service, l.Marker[SnapshotHostLabel], l.Marker[SnapshotRunLabel])
 		}
 	}
 	return nil
 }
 
-const restoreOperation = "restore"
+const (
+	restoreOperation = "restore"
+	removeOperation  = "remove"
+)

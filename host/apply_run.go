@@ -146,6 +146,8 @@ type applyRun struct {
 	kept []keptTag
 	// steps are the saves of the plan the gate compared.
 	steps []SnapshotStep
+	// removals are what that plan listed to be removed.
+	removals []SnapshotRemoval
 	// notes are added to the result's detail of a service's container.
 	notes map[string]string
 
@@ -356,7 +358,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if err != nil {
 		return err
 	}
-	a.steps = reviewed.Snapshots
+	a.steps, a.removals = reviewed.Snapshots, reviewed.Removals
 	if reviewed.Digest != a.req.Digest {
 		return &Error{Reason: ReasonReviewChanged}
 	}

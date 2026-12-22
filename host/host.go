@@ -152,4 +152,7 @@ type Info struct {
 	// Restore reports that an Up takes [Request.Restore] and an Up or Start
 	// [Request.AcceptData].
 	Restore bool
+	// SnapshotRemoval reports that an Up takes [Request.RemoveSnapshots] and
+	// lists [Plan.Removals].
+	SnapshotRemoval bool
 }
