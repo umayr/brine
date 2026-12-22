@@ -162,8 +162,10 @@ func (a *applyRun) buildRemoval() {
 		switch {
 		case change.Verb == VerbNone:
 			it.res.State = ResourceDone
+		case change.Verb == VerbKeep && change.Detail != "":
+			it.res.State, it.res.Detail = ResourceKept, a.text(errors.New(change.Detail))
 		case change.Verb == VerbKeep && change.Resource.Kind == Volume:
-			it.res.State, it.res.Detail = ResourceKept, "volumes are never removed"
+			it.res.State, it.res.Detail = ResourceKept, "the request does not delete data"
 		case change.Verb == VerbKeep && change.Resource.Kind == Network:
 			it.res.State, it.res.Detail = ResourceKept, "declared networks are never removed"
 		case change.Verb == VerbKeep:
@@ -188,6 +190,8 @@ func (a *applyRun) buildRemoval() {
 // down and teardown stop and remove it, and rm removes it if it is not running.
 // A container that failed, or that rm leaves, keeps the ones it depends on.
 func (a *applyRun) remove(ctx context.Context) error {
+	// A volume not reached is kept: something before it did not go as reviewed.
+	defer a.holdVolumes()
 	r := a.req.Request
 	order := a.removal.order
 	var errs []error
@@ -215,7 +219,7 @@ func (a *applyRun) remove(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 		if a.halted() || ctx.Err() != nil {
-			return errors.Join(errs...)
+			return errors.Join(append(errs, a.cancelled(ctx))...)
 		}
 	}
 	if len(errs) > 0 {
@@ -235,13 +239,16 @@ func (a *applyRun) remove(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 		if a.halted() || ctx.Err() != nil {
-			return errors.Join(errs...)
+			return errors.Join(append(errs, a.cancelled(ctx))...)
 		}
 	}
+	// Volumes go only once every container has.
+	gone := len(errs) == 0
 	if err := a.dropNetwork(ctx); err != nil {
 		errs = append(errs, err)
 	}
-	if len(errs) == 0 && !a.halted() {
+	errs = append(errs, a.dropOwned(ctx, gone))
+	if errors.Join(errs...) == nil && !a.halted() {
 		errs = append(errs, a.dropImages(ctx))
 	}
 	return errors.Join(errs...)
@@ -255,6 +262,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 	var errs []error
 	for _, k := range a.removal.tags {
 		if ctx.Err() != nil || a.halted() {
+			errs = append(errs, a.cancelled(ctx))
 			break
 		}
 		var it *item
@@ -289,6 +297,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 	}
 	for _, image := range a.removal.images {
 		if ctx.Err() != nil || a.halted() {
+			errs = append(errs, a.cancelled(ctx))
 			break
 		}
 		var it *item
@@ -360,7 +369,8 @@ func (a *applyRun) removeImage(ctx context.Context, image imageRef) error {
 func (a *applyRun) dropNetwork(ctx context.Context) error {
 	var it *item
 	a.with(func() { it = a.byKey[key(Network, a.stack)] })
-	if it == nil {
+	// dropOwned removes a teardown's.
+	if it == nil || a.removal.owned != nil {
 		return nil
 	}
 	if err := ctx.Err(); err != nil {
@@ -388,6 +398,75 @@ func (a *applyRun) dropNetwork(ctx context.Context) error {
 		}
 	})
 	return err
+}
+
+// errVolumeKept fails a teardown that did not delete a volume it reviewed for
+// deletion.
+var errVolumeKept = errors.New("a volume that was to be deleted is still there")
+
+// dropOwned removes the networks and volumes a teardown reviewed, each only if
+// it is still what was reviewed and nothing uses it. Without gone a container
+// of the stack is left, and no volume is touched.
+func (a *applyRun) dropOwned(ctx context.Context, gone bool) error {
+	var errs []error
+	for _, o := range a.removal.owned {
+		volume := o.Kind == string(Volume)
+		if o.Keep != "" || volume && !gone {
+			continue
+		}
+		if ctx.Err() != nil || a.halted() {
+			errs = append(errs, a.cancelled(ctx))
+			break
+		}
+		var it *item
+		var started error
+		a.with(func() {
+			it = a.byKey[key(ResourceKind(o.Kind), o.Name)]
+			started = a.start(it)
+		})
+		if started != nil {
+			return started
+		}
+		c, cancel := detached(ctx, changeDeadline)
+		kept, err := o.Remove(c, a.engine, a.removal.scope)
+		cancel()
+		a.with(func() {
+			switch {
+			case err != nil:
+				a.unsure(it, ReasonEngineUnavailable, err)
+				errs = append(errs, err)
+			case kept != "":
+				a.keep(it, errors.New(kept))
+				if volume {
+					errs = append(errs, errVolumeKept)
+				}
+			default:
+				a.done(it)
+			}
+		})
+		a.halt()
+	}
+	return errors.Join(errs...)
+}
+
+// cancelled is why a run that stops here stops, if a cancel is why. A run that
+// stopped for a cancel has not succeeded.
+func (a *applyRun) cancelled(ctx context.Context) error {
+	if a.halted() {
+		return nil
+	}
+	return ctx.Err()
+}
+
+// holdVolumes reports every volume that was to be deleted and was not reached.
+func (a *applyRun) holdVolumes() {
+	a.with(func() {
+		for _, it := range a.items {
+			if it.res.Resource.Kind == Volume && it.res.Verb == VerbRemove && it.res.State == ResourceNotAttempted {
+				a.keep(it, errors.New("not attempted: an earlier step did not finish"))
+			}
+		}
+	})
 }
 
 // take stops a container by ID if stopFirst and, if remove, removes it. check says whether

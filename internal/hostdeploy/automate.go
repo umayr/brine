@@ -40,6 +40,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if len(in.Restore)+len(in.AcceptData) > 0 && (in.Confirm == "" || in.Confirm != in.Stack) {
 		return out, ErrConfirmStack
 	}
+	// Deleting data is never automatic, whatever confirms the request.
+	if in.DeleteData {
+		return out, ErrDeleteDataRequest
+	}
 	a, _ := normalAction(in.Action)
 	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
 	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {

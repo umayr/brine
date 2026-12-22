@@ -55,7 +55,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true},
 		Access: a.access(),
 	}, nil
 }
@@ -95,6 +95,14 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 		} else {
 			plan.Changes = []*agentapi.PlannedChange{{Resource: web, Verb: "recreate", Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "1f0c9a7b44de", After: "9be2d1c03a5f"}}}}
 		}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+	}
+	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN {
+		volume := &agentapi.PlannedChange{Resource: &agentapi.DeployResource{Kind: "volume", Name: req.GetStack() + "_data"}, Verb: "keep"}
+		if req.GetDeleteVolumes() {
+			volume.Verb = "remove"
+		}
+		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: req.GetStack() + "-web", Service: "web"}, Verb: "remove"}, volume}
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 	}
 	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {

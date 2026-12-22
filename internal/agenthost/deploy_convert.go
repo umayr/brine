@@ -49,7 +49,7 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 	request := host.Request{
 		Action: action, Stack: in.GetStack(), Services: in.GetServices(), NoDeps: in.GetNoDeps(),
 		JobName: in.GetJobName(), RetryJob: in.GetRetryJob(), Prune: in.GetPrune(), ForceRecreate: in.GetForceRecreate(),
-		Pull: pull, AllowPrivileged: in.GetAllowPrivileged(), ForceImageRemoval: in.GetForceImageRemoval(),
+		Pull: pull, AllowPrivileged: in.GetAllowPrivileged(), ForceImageRemoval: in.GetForceImageRemoval(), DeleteVolumes: in.GetDeleteVolumes(),
 		// Dill refuses it on every action but stop, down and teardown.
 		Rollback: in.GetRollback(), Recover: choice,
 		// Dill refuses each on an action that does not take it.
@@ -103,7 +103,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 	out := &agentapi.DeployPlan{Stack: p.Stack, Action: string(p.Action), Digest: p.Digest}
 	for _, c := range p.Changes {
 		change := &agentapi.PlannedChange{
-			Resource: resourceMessage(c.Resource), Verb: string(c.Verb), External: c.External, Services: c.Services, Jobs: c.Jobs,
+			Resource: resourceMessage(c.Resource), Verb: string(c.Verb), External: c.External, Services: c.Services, Jobs: c.Jobs, Detail: c.Detail,
 		}
 		if info := c.Container; info != nil {
 			change.Container = &agentapi.PlannedContainer{Id: info.ID, Image: info.Image, ImageId: info.ImageID}

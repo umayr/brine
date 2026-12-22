@@ -13,7 +13,7 @@ const (
 	Restart  Action = "restart"
 	Down     Action = "down"
 	Remove   Action = "rm"
-	Teardown Action = "teardown" // keeps networks and volumes
+	Teardown Action = "teardown" // keeps volumes unless DeleteVolumes
 	Job      Action = "job"      // runs one job
 	Recover  Action = "recover"  // settles an interrupted Up with Rollback
 )
@@ -135,6 +135,10 @@ type Request struct {
 	// container or another tag: an image that any container uses is kept, and
 	// the result says so.
 	ForceImageRemoval bool
+	// DeleteVolumes has a Teardown delete the stack's volumes, which cannot be
+	// undone: those its Plan lists with [VerbRemove], and no others. See "Stop,
+	// down, rm and teardown" in the package documentation.
+	DeleteVolumes bool `json:",omitempty"`
 	// AllowBrokerRemoval lets Stop, Down and Teardown act on a stack whose
 	// containers are managed by a secret broker (they carry its labels), which
 	// they refuse otherwise. No secret file is read; a Down whose recipe has

@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -38,10 +39,12 @@ const (
 	FileName      = "audit.jsonl"
 	OlderFileName = FileName + ".1"
 
-	// maxLine is the largest encoded entry.
-	maxLine = 1024
+	// maxLine is the largest encoded entry: one that names deleted volumes.
+	// Every other entry is under usualLine.
+	maxLine   = 8 << 10
+	usualLine = 1 << 10
 	// reserve is the room kept for one entry plus a recovery marker.
-	reserve = 2 * maxLine
+	reserve = 2 * usualLine
 	// anonymousShare is the largest share (percent) of a file that entries
 	// without an authenticated actor may use, so unauthenticated traffic can
 	// never push the others out by itself. They are also rate limited.
@@ -87,7 +90,9 @@ type Entry struct {
 	Revision string `json:"revision,omitempty"`
 	// Options are the consequential options a request asked for, such as
 	// "emergency" or "force". Never a value a person typed.
-	Options   []string `json:"options,omitempty"`
+	Options []string `json:"options,omitempty"`
+	// Volumes are those a request was sent to delete, by name.
+	Volumes   []string `json:"volumes,omitempty"`
 	Result    string   `json:"result"`
 	Status    int      `json:"status"`
 	RequestID string   `json:"request_id,omitempty"`
@@ -216,7 +221,17 @@ func encode(e Entry) ([]byte, error) {
 	}
 	e.RequestID, e.Remote, e.Op = clean(e.RequestID, 64), clean(e.Remote, 64), clean(e.Op, 16)
 	e.Time = e.Time.UTC().Truncate(time.Millisecond)
+	volumes := make([]string, 0, len(e.Volumes))
+	for _, v := range e.Volumes {
+		volumes = append(volumes, clean(v, 255))
+	}
+	e.Volumes = volumes
 	line, err := json.Marshal(e)
+	// More names than one entry holds are counted, never a reason to lose it.
+	for keep := len(volumes) - 1; err == nil && len(line) >= maxLine && keep >= 0; keep-- {
+		e.Volumes = append(volumes[:keep:keep], fmt.Sprintf("and %d more", len(volumes)-keep))
+		line, err = json.Marshal(e)
+	}
 	if err != nil || len(line) >= maxLine {
 		return nil, errors.New("entry too large")
 	}
@@ -290,7 +305,7 @@ func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
 	}
 	limit := s.max / 2
 	// A torn line is terminated where it is, before the file is set aside.
-	if info.Size()+reserve > limit && !s.last.torn {
+	if info.Size()+reserve+int64(max(0, len(line)-usualLine)) > limit && !s.last.torn {
 		if err := f.Close(); err != nil {
 			f = nil
 			return err

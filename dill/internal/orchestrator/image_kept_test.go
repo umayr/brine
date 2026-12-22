@@ -61,6 +61,9 @@ func TestRemoveImageKeptByTheEngine(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				p, conn := newContextTestEngine(t, context.Background())
 				conn.Client.Transport = contextTransport(func(r *http.Request) (*http.Response, error) {
+					if r.Method == http.MethodGet {
+						return contextResponse(r, http.StatusOK, `{"Id":"a820ce839666aaaa"}`), nil
+					}
 					return contextResponse(r, http.StatusOK, tc.body), nil
 				})
 				err := p.RemoveImage(context.Background(), "a820ce839666", false)

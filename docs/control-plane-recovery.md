@@ -1,6 +1,6 @@
 # Control-plane backup and recovery
 
-Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill of Brine's own version ([Dockerfile](../Dockerfile)). The [offline runbook](#offline-fallback-scope-and-backup-checklist) remains the fallback.
+Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill of Brine's own version ([Dockerfile](../Dockerfile)).
 
 ## Built-in snapshots
 
@@ -86,6 +86,8 @@ A restore rolls back Brine's host deploy records and, for local stacks deployed 
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
 - Off-host copies, encryption of the snapshot and notifications.
 
+Known limits for a homelab owner, including the reinstalled-engine case: [known limits](known-limits.md).
+
 ## Offline fallback: scope and backup checklist
 
 Use this when built-in snapshots are not enabled, refuse, or you also need ownership, ACLs or xattrs preserved; snapshots record file modes only.
@@ -108,7 +110,7 @@ Brine private state can include source and operational metadata; do not assume t
 
 ## If Down or Teardown fails
 
-Dill v0.23.0 reports failure when cleanup leaves an existing network in place, even if it removed the containers. **Teardown** also attempts image removal, but keeps existing named volumes and reports this rather than deleting them. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
+**Down** keeps networks. **Teardown** removes the stack's own networks and images, and keeps volumes unless its review asked to delete them; anything something else uses is kept and named. A volume that was deleted cannot be recovered from Brine. A failure reports a problem, not the absence of effects; a lost or incomplete response leaves the outcome unknown.
 
 1. Check the stack’s **Target** and retain the result output. If the response was lost, record when it happened and inspect the same engine rather than immediately retrying.
 2. Open the stack’s **Containers** tab and verify the remaining resources on that engine. Compare the network ID and attachments and check volume identity and ownership with the engine's native read-only inspection. Do not infer resource absence from an unavailable view or infer ownership from a name alone.
@@ -119,9 +121,3 @@ Dill v0.23.0 reports failure when cleanup leaves an existing network in place, e
 Run **Plan** again against the current source and target. An earlier local Plan’s input tag is scoped to the Brine process that issued it. A Deploy request carrying that tag after a restart or managed-input change is rejected before launch. The tag is an optional stale-input check, not approval, a saved executable plan, or proof that live target state and external dependencies stayed unchanged.
 
 If the original Deploy was interrupted or its response was lost, a new plan cannot resolve that request’s outcome. Inspect the original target and any retained request or attempt evidence before deciding what to do next. Do not resubmit just because the old tag expired.
-
-## Prepared remote updates
-
-This path requires a separately installed and explicitly configured managed Linux Docker agent with prepared deployment support, such as Dill v0.17.0. Updating the Brine image does not install or enable this on a target. Brine records the original request and candidate digest before submission. After an uncertain response, use **Verify original request** with the saved request ID on the original target. This checks Dill’s journal by GET and never fences, retries, or falls back to ordinary update. Missing status does not prove no effect. An unknown or partial outcome leaves the stack blocked; inspect the original agent and its journal before taking further action.
-
-Once a prepared intent is recorded, an older Brine cannot read the manual deployment ledger, even if the intent has resolved. Older Dill also refuses a journal after the first prepared admission. Do not roll either binary back over those stores or delete records to restore write access. Preserve both stores and recover with compatible binaries.

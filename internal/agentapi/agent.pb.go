@@ -660,8 +660,11 @@ type DeployInfo struct {
 	// snapshot_removal is host.Info.SnapshotRemoval: an up takes
 	// DeployRequest.remove_snapshots, and its plan has DeployPlan.removals.
 	SnapshotRemoval bool `protobuf:"varint,8,opt,name=snapshot_removal,json=snapshotRemoval,proto3" json:"snapshot_removal,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// delete_volumes is host.Info.DeleteVolumes: a teardown takes
+	// DeployRequest.delete_volumes.
+	DeleteVolumes bool `protobuf:"varint,9,opt,name=delete_volumes,json=deleteVolumes,proto3" json:"delete_volumes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeployInfo) Reset() {
@@ -746,6 +749,13 @@ func (x *DeployInfo) GetRestore() bool {
 func (x *DeployInfo) GetSnapshotRemoval() bool {
 	if x != nil {
 		return x.SnapshotRemoval
+	}
+	return false
+}
+
+func (x *DeployInfo) GetDeleteVolumes() bool {
+	if x != nil {
+		return x.DeleteVolumes
 	}
 	return false
 }
@@ -3636,8 +3646,12 @@ type DeployRequest struct {
 	// that DeployPlan.removals lists, by the recipe's own remove commands. Send it
 	// only to an agent whose DeployInfo.snapshot_removal is set.
 	RemoveSnapshots bool `protobuf:"varint,22,opt,name=remove_snapshots,json=removeSnapshots,proto3" json:"remove_snapshots,omitempty"`
-	unknownFields   protoimpl.UnknownFields
-	sizeCache       protoimpl.SizeCache
+	// delete_volumes is host.Request.DeleteVolumes: a teardown also deletes the
+	// volumes its plan lists to remove. Send it only to an agent whose
+	// DeployInfo.delete_volumes is set: one that does not know it keeps them.
+	DeleteVolumes bool `protobuf:"varint,23,opt,name=delete_volumes,json=deleteVolumes,proto3" json:"delete_volumes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *DeployRequest) Reset() {
@@ -3820,6 +3834,13 @@ func (x *DeployRequest) GetAcceptData() []string {
 func (x *DeployRequest) GetRemoveSnapshots() bool {
 	if x != nil {
 		return x.RemoveSnapshots
+	}
+	return false
+}
+
+func (x *DeployRequest) GetDeleteVolumes() bool {
+	if x != nil {
+		return x.DeleteVolumes
 	}
 	return false
 }
@@ -4933,7 +4954,9 @@ type PlannedChange struct {
 	Services []string        `protobuf:"bytes,5,rep,name=services,proto3" json:"services,omitempty"`
 	Jobs     []string        `protobuf:"bytes,6,rep,name=jobs,proto3" json:"jobs,omitempty"`
 	// container is the container as it is now. Only a recover has it.
-	Container     *PlannedContainer `protobuf:"bytes,7,opt,name=container,proto3" json:"container,omitempty"`
+	Container *PlannedContainer `protobuf:"bytes,7,opt,name=container,proto3" json:"container,omitempty"`
+	// detail says why a teardown keeps a network or volume.
+	Detail        string `protobuf:"bytes,8,opt,name=detail,proto3" json:"detail,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -5015,6 +5038,13 @@ func (x *PlannedChange) GetContainer() *PlannedContainer {
 		return x.Container
 	}
 	return nil
+}
+
+func (x *PlannedChange) GetDetail() string {
+	if x != nil {
+		return x.Detail
+	}
+	return ""
 }
 
 // PlannedContainer is host.ContainerInfo: it tells containers of the same
@@ -7463,7 +7493,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bfeatures\x18\x04 \x03(\x0e2\x17.brine.agent.v1.FeatureR\bfeatures\x12,\n" +
 	"\x04host\x18\x05 \x01(\v2\x18.brine.agent.v1.HostInfoR\x04host\x122\n" +
 	"\x06engine\x18\x06 \x01(\v2\x1a.brine.agent.v1.EngineInfoR\x06engine\x122\n" +
-	"\x06deploy\x18\a \x01(\v2\x1a.brine.agent.v1.DeployInfoR\x06deploy\"\x84\x02\n" +
+	"\x06deploy\x18\a \x01(\v2\x1a.brine.agent.v1.DeployInfoR\x06deploy\"\xab\x02\n" +
 	"\n" +
 	"DeployInfo\x12\x10\n" +
 	"\x03api\x18\x01 \x01(\tR\x03api\x12\x18\n" +
@@ -7474,7 +7504,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"planImages\x12\x1c\n" +
 	"\tsnapshots\x18\x06 \x01(\bR\tsnapshots\x12\x18\n" +
 	"\arestore\x18\a \x01(\bR\arestore\x12)\n" +
-	"\x10snapshot_removal\x18\b \x01(\bR\x0fsnapshotRemoval\"\xef\x01\n" +
+	"\x10snapshot_removal\x18\b \x01(\bR\x0fsnapshotRemoval\x12%\n" +
+	"\x0edelete_volumes\x18\t \x01(\bR\rdeleteVolumes\"\xef\x01\n" +
 	"\bHostInfo\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12)\n" +
 	"\x10operating_system\x18\x02 \x01(\tR\x0foperatingSystem\x12\"\n" +
@@ -7697,7 +7728,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\tvariables\x18\x03 \x03(\v2+.brine.agent.v1.DeployRecipe.VariablesEntryB\x03\x80\x01\x01R\tvariables\x1a<\n" +
 	"\x0eVariablesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\x80\t\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xa7\t\n" +
 	"\rDeployRequest\x124\n" +
 	"\x06action\x18\x01 \x01(\x0e2\x1c.brine.agent.v1.DeployActionR\x06action\x12\x14\n" +
 	"\x05stack\x18\x02 \x01(\tR\x05stack\x124\n" +
@@ -7723,7 +7754,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\arestore\x18\x14 \x03(\v2*.brine.agent.v1.DeployRequest.RestoreEntryR\arestore\x12\x1f\n" +
 	"\vaccept_data\x18\x15 \x03(\tR\n" +
 	"acceptData\x12)\n" +
-	"\x10remove_snapshots\x18\x16 \x01(\bR\x0fremoveSnapshots\x1a9\n" +
+	"\x10remove_snapshots\x18\x16 \x01(\bR\x0fremoveSnapshots\x12%\n" +
+	"\x0edelete_volumes\x18\x17 \x01(\bR\rdeleteVolumes\x1a9\n" +
 	"\vImagesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\x1a<\n" +
@@ -7821,7 +7853,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x0eDeployResource\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
-	"\aservice\x18\x03 \x01(\tR\aservice\"\xa1\x02\n" +
+	"\aservice\x18\x03 \x01(\tR\aservice\"\xb9\x02\n" +
 	"\rPlannedChange\x12:\n" +
 	"\bresource\x18\x01 \x01(\v2\x1e.brine.agent.v1.DeployResourceR\bresource\x12\x12\n" +
 	"\x04verb\x18\x02 \x01(\tR\x04verb\x124\n" +
@@ -7829,7 +7861,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bexternal\x18\x04 \x01(\bR\bexternal\x12\x1a\n" +
 	"\bservices\x18\x05 \x03(\tR\bservices\x12\x12\n" +
 	"\x04jobs\x18\x06 \x03(\tR\x04jobs\x12>\n" +
-	"\tcontainer\x18\a \x01(\v2 .brine.agent.v1.PlannedContainerR\tcontainer\"\x89\x01\n" +
+	"\tcontainer\x18\a \x01(\v2 .brine.agent.v1.PlannedContainerR\tcontainer\x12\x16\n" +
+	"\x06detail\x18\b \x01(\tR\x06detail\"\x89\x01\n" +
 	"\x10PlannedContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x14\n" +
 	"\x05image\x18\x02 \x01(\tR\x05image\x12\x19\n" +

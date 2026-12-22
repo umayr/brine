@@ -174,7 +174,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers and images, keeps volumes, networks and files, and does not run down jobs. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers, images and the stack's own networks, keeps volumes and files, and does not run down jobs. Its review on the stack page also offers **Also delete this stack's data**, off by default, which [deletes the volumes it names](docs/hosts.md#deleting-a-stacks-data) for good. The API has no such option. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -318,7 +318,7 @@ local processes and non-browser clients can still control it.
 [secrets](docs/secrets.md), [audit log](docs/audit-log.md),
 [source history](docs/source-history.md),
 [backup and restore drill](docs/control-plane-recovery.md),
-[metrics history](#metrics-history).
+and [metrics history](#metrics-history).
 
 ## Remote hosts
 
@@ -667,6 +667,7 @@ dill                 Dill: schema, command line and engine work (Brine uses dill
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
 - Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - One owner. There are no other accounts or roles.
+- Known limits that a homelab owner can hit, with what to do: [known limits](docs/known-limits.md).
 
 ### Git trust boundary
 

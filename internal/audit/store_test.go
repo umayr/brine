@@ -548,3 +548,28 @@ func TestIngressIsOnlyASignedDeliveryThatWasAccepted(t *testing.T) {
 		}
 	}
 }
+
+// An entry names the volumes it was sent to delete, and one with more names than
+// fit counts the rest instead of being lost.
+func TestVolumeNamesAreKeptAndTheOverflowCounted(t *testing.T) {
+	s := Open(t.TempDir(), MinMaxBytes)
+	few, many := entry(0), entry(1)
+	few.Volumes = []string{"web_data", "web_logs"}
+	for i := range 200 {
+		many.Volumes = append(many.Volumes, fmt.Sprintf("web_%0100d", i))
+	}
+	s.Record(few)
+	s.Record(many)
+	page, err := s.Read("", 0, 10)
+	if err != nil || page.Total != 2 || page.Status.Dropped != 0 {
+		t.Fatalf("%+v %v", page, err)
+	}
+	kept := page.Entries[0].Volumes
+	rest := 200 - (len(kept) - 1)
+	if len(kept) < 20 || kept[0] != many.Volumes[0] || kept[len(kept)-1] != fmt.Sprintf("and %d more", rest) {
+		t.Fatalf("kept %d: %v", len(kept), kept)
+	}
+	if got := page.Entries[1].Volumes; len(got) != 2 || got[1] != "web_logs" {
+		t.Fatalf("few: %v", got)
+	}
+}

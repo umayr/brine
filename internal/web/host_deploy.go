@@ -112,7 +112,34 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 		r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
 		r.Get("/web/stacks/{name}/drift", h.stackDrift)
 		r.Get("/web/stacks/{name}/jobs", h.stackJobs)
+		r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
 	})
+}
+
+// stackVolumeNote says which volumes deleting the stack leaves behind, for the
+// question asked before it.
+func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	host, _ := h.deployHost(stack)
+	on := h.hostName(host)
+	names, unknown := []string(nil), true
+	if host != "" && h.hostDeploy != nil {
+		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	switch {
+	case host == "":
+		fmt.Fprint(w, "Which volumes stay is unknown.")
+	case unknown:
+		fmt.Fprintf(w, "Which volumes stay on %s is unknown.", on)
+	case len(names) == 0:
+		fmt.Fprintf(w, "No volumes of this stack are on %s.", on)
+	default:
+		fmt.Fprintf(w, "These volumes stay on %s: %s.", on, strings.Join(names, ", "))
+	}
 }
 
 type stackJobsData struct {
@@ -180,7 +207,9 @@ type hostField struct {
 type hostChange struct {
 	Verb, Kind, Name, Service string
 	External                  bool
-	Fields                    []hostField
+	// Detail is why a teardown keeps a volume or a network.
+	Detail string
+	Fields []hostField
 	// Container is the container as it is now, which only a recover's plan has.
 	Container *hostContainer
 }
@@ -232,6 +261,10 @@ type hostReviewData struct {
 	Retry    bool
 	Removal  bool
 	Teardown bool
+	// DeleteDataSupported offers a teardown to delete the stack's volumes.
+	// DeletesData says this one does, and DeletedVolumes names them.
+	DeleteDataSupported, DeletesData bool
+	DeletedVolumes                   []string
 	// Update is a deploy of fresh images. Pulled says they were pulled before
 	// the plan; otherwise applying pulls them and the plan cannot say what that
 	// will bring, so it is always offered to apply.
@@ -375,6 +408,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	d.Job, d.Retry = rec.Job()
+	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
@@ -395,7 +429,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 			d.Quiet++
 			continue
 		}
-		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal()}
+		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
 			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
@@ -405,9 +439,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 				ch.Container.Created = info.GetCreated().AsTime()
 			}
 		}
-		// keep is retained on purpose; a removal never removes a network either. A
+		// keep is retained on purpose; a down never removes a network either. A
 		// recover's kept containers are its choice, and are listed with the rest.
-		if (ch.Verb == "keep" && d.Recover == "") || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
+		if (ch.Verb == "keep" && d.Recover == "") || (d.ActionName == hostdeploy.ActionDown && ch.Verb == "remove" && ch.Kind == "network") {
 			d.Kept = append(d.Kept, ch)
 			continue
 		}
@@ -499,6 +533,9 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	}
 	if choice := rec.Recover(); choice != "" {
 		v.Action = "Recover " + choice + " containers"
+	}
+	if rec.DeletesData() {
+		v.Action = "Teardown and delete data"
 	}
 	v.RolledBack = rec.RollbackState()
 	if res := hostdeploy.ResultOf(rec); res != nil {
@@ -770,7 +807,8 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
-		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest):
+		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
+		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -954,6 +992,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		Rollback: isDeploy && rollback == "on", RollbackIfSupported: isDeploy && rollback == "",
 		Recover: r.PostFormValue("recover"), GoBack: goBack,
+		// Only this review asks to delete data, and only a teardown can.
+		DeleteData: r.PostFormValue("volumes") == "delete",
 	}
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})

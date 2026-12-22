@@ -148,14 +148,25 @@ func TestDillRealEngineTeardown(t *testing.T) {
 	cleanupStack(t, bin, cfg, stack)
 
 	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
-	out, err := exec.Command(bin, "-f", cfg, "teardown", "--yes", "--force").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), volume) || !strings.Contains(string(out), "retained") {
-		t.Fatalf("teardown did not report retained volume: err=%v output=%s", err, out)
-	}
+	runDill(t, true, bin, "-f", cfg, "teardown", "--yes", "--force")
 	if !volumeExists(t, env.engine, volume) {
-		t.Fatal("teardown deleted retained volume")
+		t.Fatal("teardown deleted the volume without --delete-volumes")
 	}
 	assertEmptyStack(t, bin, cfg)
+
+	// A stopped container that mounts it keeps the volume.
+	holder := stack + "-holder"
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(env.engine), "rm", "-f", holder).Run() })
+	runEngine(t, env.engine, "create", "--name", holder, "-v", volume+":/data", "docker.io/library/busybox:1.36", "true")
+	out, err := exec.Command(bin, "-f", cfg, "teardown", "--yes", "--delete-volumes").CombinedOutput()
+	if err == nil || !strings.Contains(string(out), "in use by "+holder) || !volumeExists(t, env.engine, volume) {
+		t.Fatalf("a volume in use was not kept and reported: err=%v output=%s", err, out)
+	}
+	runEngine(t, env.engine, "rm", holder)
+	runDill(t, true, bin, "-f", cfg, "teardown", "--yes", "--delete-volumes")
+	if volumeExists(t, env.engine, volume) {
+		t.Fatal("teardown --delete-volumes left the volume")
+	}
 }
 
 func TestDillImageUpdateRecreates(t *testing.T) {
@@ -467,9 +478,6 @@ func TestDillStackScopedVolumes(t *testing.T) {
 	if !volumeExists(t, env.engine, stackA+"_data") {
 		t.Fatal("A's volume was not retained")
 	}
-	if !strings.Contains(string(out), stackA+"_data") || !strings.Contains(string(out), "retained") {
-		t.Fatalf("teardown did not report retained volume: %s", out)
-	}
 	if !volumeExists(t, env.engine, stackB+"_data") {
 		t.Fatal("A's teardown removed B's volume")
 	}
@@ -501,7 +509,7 @@ func TestDillExternalVolumePreserved(t *testing.T) {
 		t.Fatalf("external volume was listed as owned: %s", vols)
 	}
 
-	if out, err := exec.Command(bin, "-f", cfg, "teardown", "--yes").CombinedOutput(); err == nil || !strings.Contains(string(out), stack) || !strings.Contains(string(out), "retained") {
+	if out, err := exec.Command(bin, "-f", cfg, "teardown", "--yes", "--delete-volumes").CombinedOutput(); err != nil {
 		ids := strings.Fields(runEngine(t, env.engine, "ps", "-aq", "--filter", "ancestor=docker.io/library/busybox:1.36"))
 		for _, id := range ids {
 			detail, inspectErr := runEngineRaw(t, env.engine, "inspect", "--format", `{{.Id}} {{.Name}} {{.State.Status}} autoRemove={{.HostConfig.AutoRemove}} dill.stack={{index .Config.Labels "dill.stack"}} dill.service={{index .Config.Labels "dill.service"}}`, id)

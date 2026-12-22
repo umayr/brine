@@ -180,6 +180,9 @@ message DeployInfo {
   // snapshot_removal is host.Info.SnapshotRemoval: an up takes
   // DeployRequest.remove_snapshots, and its plan has DeployPlan.removals.
   bool snapshot_removal = 8;
+  // delete_volumes is host.Info.DeleteVolumes: a teardown takes
+  // DeployRequest.delete_volumes.
+  bool delete_volumes = 9;
 }
 
 message HostInfo {
@@ -632,6 +635,10 @@ message DeployRequest {
   // that DeployPlan.removals lists, by the recipe's own remove commands. Send it
   // only to an agent whose DeployInfo.snapshot_removal is set.
   bool remove_snapshots = 22;
+  // delete_volumes is host.Request.DeleteVolumes: a teardown also deletes the
+  // volumes its plan lists to remove. Send it only to an agent whose
+  // DeployInfo.delete_volumes is set: one that does not know it keeps them.
+  bool delete_volumes = 23;
 }
 
 // PlanCheck is host.Check: one thing looked at before a deployment. status is
@@ -806,6 +813,8 @@ message PlannedChange {
   repeated string jobs = 6;
   // container is the container as it is now. Only a recover has it.
   PlannedContainer container = 7;
+  // detail says why a teardown keeps a network or volume.
+  string detail = 8;
 }
 
 // PlannedContainer is host.ContainerInfo: it tells containers of the same

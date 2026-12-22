@@ -31,6 +31,9 @@ var (
 	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
 	ErrRemovalUnsupported   = errors.New("this host's agent cannot delete expired snapshots; update the agent")
 	ErrRemovalRequest       = errors.New("expired snapshots are deleted only by a deploy or update, never together with going back, a restore or accepted data")
+
+	ErrDeleteDataUnsupported = errors.New("this host's agent cannot delete a stack's data; update the agent")
+	ErrDeleteDataRequest     = errors.New("a stack's data is deleted only by a teardown that a person reviews")
 )
 
 // ReasonDataUnknown is Dill's refusal over a service whose data a restore left
@@ -658,7 +661,28 @@ func snapshotPlanError(info *agentapi.DeployInfo, req *agentapi.DeployRequest) e
 	if req.GetRemoveSnapshots() && !info.GetSnapshotRemoval() {
 		return ErrRemovalUnsupported
 	}
+	if req.GetDeleteVolumes() && !info.GetDeleteVolumes() {
+		return ErrDeleteDataUnsupported
+	}
 	return nil
+}
+
+// DeletesData reports whether the record's request deletes the stack's volumes.
+func (r *Record) DeletesData() bool { return r.request().GetDeleteVolumes() }
+
+// DeletedVolumes are the volumes such a review lists for removal, by name.
+func (r *Record) DeletedVolumes() []string {
+	plan, err := PlanOf(r)
+	if err != nil || !r.DeletesData() {
+		return nil
+	}
+	var names []string
+	for _, c := range plan.GetChanges() {
+		if c.GetResource().GetKind() == "volume" && c.GetVerb() == "remove" {
+			names = append(names, c.GetResource().GetName())
+		}
+	}
+	return names
 }
 
 // ConfirmedByName reports whether applying the record needs the stack's name

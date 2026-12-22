@@ -120,7 +120,7 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	// Dill reports no flag for Plan.Images: it came with the Dill this agent is
 	// built with.
 	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true,
-		Snapshots: info.Snapshots, Restore: info.Restore, SnapshotRemoval: info.SnapshotRemoval}
+		Snapshots: info.Snapshots, Restore: info.Restore, SnapshotRemoval: info.SnapshotRemoval, DeleteVolumes: info.DeleteVolumes}
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
