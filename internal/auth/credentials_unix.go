@@ -22,7 +22,7 @@ var startupLockWait = 5 * time.Second
 
 // Linux and macOS support these descriptor-relative primitives. Do not substitute
 // path-based chmod/read/write or EvalSymlinks: those reopen a link-following race.
-// Like secretbindings.Store, we reject writable ancestors (even sticky /tmp) and
+// We reject writable ancestors (even sticky /tmp) and
 // symlink aliases (including macOS /var). Provision a canonical private state path.
 // A directory flock serializes cooperating Brine processes, including first use
 // and missing-secret fill. This is not containment of hostile same-UID writers.

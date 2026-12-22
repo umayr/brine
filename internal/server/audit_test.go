@@ -191,7 +191,7 @@ func TestAuditBackupCapturesTheLog(t *testing.T) {
 	if string(b) != auditFile(t, s) {
 		t.Fatal("backup copy differs from the log")
 	}
-	source := s.backupSource(nil)
+	source := s.backupSource()
 	if _, ok := source.Databases[s.audit.Path()]; !ok {
 		t.Fatal("audit log is not in the backup source")
 	}

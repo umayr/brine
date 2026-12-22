@@ -12,15 +12,13 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Synthetic records for every Activity source and outcome. Nothing here reads or
-// writes a real ledger; the attempt ledger and request ledger are served from
-// memory, and the webhook requests go through the real webhook store with a
-// dispatcher that only returns scripted results.
+// writes a real ledger; the webhook requests go through the real webhook store
+// with a dispatcher that only returns scripted results.
 var activityStacks = []string{"edge-sync", "edge-docs", "edge-blog"}
 
 type activityFixture struct{ mode string }
@@ -28,43 +26,6 @@ type activityFixture struct{ mode string }
 func newActivityFixture(mode string) *activityFixture { return &activityFixture{mode: mode} }
 
 func hexRun(c string, n int) string { return strings.Repeat(c, n) }
-
-// intents is the remote request ledger. Remote requests keep no time.
-func (a *activityFixture) intents() ([]store.ManualDeploymentIntent, error) {
-	if a.mode == "unreadable" {
-		return nil, store.ErrManualIntent
-	}
-	target := hexRun("a", 64)
-	sel := "sha256:" + hexRun("b", 64)
-	return []store.ManualDeploymentIntent{
-		{Host: "alpha-box", Target: target, Stack: "media", Mode: "create", Request: hexRun("1", 32), Journal: hexRun("2", 32), Selection: sel, Stage: hexRun("3", 32), Manifest: hexRun("4", 64), Resolved: true},
-		{Host: "alpha-box", Target: target, Stack: "observability", Mode: "stop", Request: hexRun("5", 32), PriorRequest: hexRun("6", 32), Journal: hexRun("7", 32), Selection: sel, Resolved: true},
-		{Host: "alpha-box", Target: target, Stack: "homepage", Mode: "update", Request: hexRun("8", 32), PriorRequest: hexRun("9", 32), Journal: hexRun("c", 32), Selection: sel, Stage: hexRun("d", 32), Manifest: hexRun("e", 64)},
-	}, nil
-}
-
-// policy attaches the Git auto-deploy record to the synthetic edge stacks.
-func (a *activityFixture) policy(st *store.Stack) *store.Stack {
-	if a == nil {
-		return st
-	}
-	base := store.RemoteGitPolicy{Host: "alpha-box", Target: hexRun("a", 64), Source: hexRun("f", 64), Enabled: true}
-	switch st.Name {
-	case "edge-sync":
-		p := base
-		p.Commit, p.Seen, p.Request, p.Journal, p.Phase, p.Reason = hexRun("1a", 20), hexRun("1a", 20), hexRun("a1", 16), hexRun("b1", 16), "pending", "unknown"
-		st.RemoteGit = &p
-	case "edge-docs":
-		p := base
-		p.Commit, p.Seen, p.Phase, p.Reason, p.Enabled = hexRun("2b", 20), hexRun("2b", 20), "blocked", "not-admitted", false
-		st.RemoteGit = &p
-	case "edge-blog":
-		p := base
-		p.Commit, p.Seen, p.Phase = hexRun("3c", 20), hexRun("3c", 20), "succeeded"
-		st.RemoteGit = &p
-	}
-	return st
-}
 
 // seedDeploys keeps the deploy records of Brine's own agent in the real record
 // store the stack pages read: two for edge-docs (a webhook's up that succeeded

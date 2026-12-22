@@ -124,9 +124,9 @@ func (h *Handler) gitAutoStatusFor(stack *store.Stack) *GitAutoDeployStatus {
 
 // GitAutoDeploys reports whether a stack takes part in Git auto-deploy: a Git
 // stack with auto-deploy on that deploys through an agent, Brine's own or a
-// paired host's. The remote path's Git policy keeps its own poller.
+// paired host's.
 func (h *Handler) GitAutoDeploys(stack *store.Stack) bool {
-	if stack == nil || stack.Git == nil || !stack.Git.AutoDeploy || stack.RemoteGit != nil {
+	if stack == nil || stack.Git == nil || !stack.Git.AutoDeploy {
 		return false
 	}
 	_, deploys := h.deployHost(stack)

@@ -275,7 +275,6 @@ func jobRig(t *testing.T, paired bool) (*jobEngine, *hostdeploy.Service, string)
 		dir = manager
 	}
 	svc := hostdeploy.New(dir, hostdeploy.NewStore(t.TempDir()), nil)
-	svc.Quarantine = func(string) error { return nil }
 	return fake, svc, hostID
 }
 

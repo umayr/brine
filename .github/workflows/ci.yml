@@ -148,23 +148,13 @@ jobs:
       - name: Packaged local deploy interrupted by a kill, recovered in Chromium
         timeout-minutes: 8
         run: node scripts/ci-local-deploy-interruption.cjs
-      - name: Retired Brine features
+      - name: Packaged health check follows the port
         run: |
-          for option in '--profile=alpha' '--secret-target=lab-a' '--secret-policy=/synthetic-policy.json' '--secret-pkl=/synthetic-pkl' '--coordination-layout=native-local-docker-v1' '--operation-state-dir=/synthetic-history'; do
-            if docker run --rm brine:ci "$option" > /tmp/brine-retired-flag 2>&1; then
-              echo "Retired option accepted: $option" >&2; exit 1
-            fi
-            grep -q 'flag provided but not defined' /tmp/brine-retired-flag
-          done
           cid=$(docker run -d -p 127.0.0.1:18089:18089 brine:ci --port 18089 --bind 0.0.0.0 --api-token synthetic-ci-token)
           trap 'docker rm -f "$cid" >/dev/null' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18089/api/health >/dev/null && break || sleep 1; done
           # The image's own health check follows --port, not 8080.
           docker exec "$cid" brine healthcheck
-          curl -fsS -H 'Authorization: Bearer synthetic-ci-token' -H 'Content-Type: application/json' -d '{"name":"demo","pkl_content":"config {}"}' http://127.0.0.1:18089/api/stacks/ >/dev/null
-          status=$(curl -sS -o /tmp/brine-old-image-api -w '%{http_code}' -H 'Authorization: Bearer synthetic-ci-token' http://127.0.0.1:18089/api/stacks/demo/secret-bindings)
-          test "$status" = 503
-          grep -q 'disabled' /tmp/brine-old-image-api
       - name: Packaged private registry pull in Chromium
         run: node scripts/ci-registry-pull.cjs
       - name: Packaged local Docker console in Chromium

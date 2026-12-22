@@ -23,8 +23,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/oldtargets"
-	"github.com/umayr/brine/internal/store"
 )
 
 const hostsToken = "synthetic-hosts-token"
@@ -649,63 +647,6 @@ func TestBuildHostViewRefusedAndChecking(t *testing.T) {
 	v := buildHostView(hosts.Host{ID: "a", Name: "twin", Connected: true, Description: described, Checking: true})
 	if v.Label != "Connected" || v.Tone != "unknown" || !strings.Contains(v.Note, "not used until Brine can tell") {
 		t.Errorf("checking: %+v", v)
-	}
-}
-
-// HTTPS targets an earlier release paired are listed for re-pairing, with
-// what is bound to them, even while pairing with the agent is off. Nothing
-// about them can be changed here.
-func TestHostsListsOldHTTPSTargets(t *testing.T) {
-	rig := newHostsRig(t, false)
-	rig.handler.EnableRetiredTargets(RetiredTargets{
-		Targets:  []oldtargets.Target{{ID: "edge", HTTPS: true}, {ID: "old-ssh"}},
-		Requests: []store.ManualDeploymentIntent{{Host: "edge", Stack: "web", Resolved: true}, {Host: "gone", Stack: "api", Resolved: true}},
-	})
-	w := rig.do("GET", "/hosts", hostsBearer(), nil)
-	body := w.Body.String()
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET /hosts: %d", w.Code)
-	}
-	for _, want := range []string{`id="retired-targets"`, "Old HTTPS targets", ">edge</bdi>", ">old-ssh</bdi>", "SSH entry from an older release", ">gone</bdi>", "HTTPS target, not in the old list", "1 recorded request, all resolved", "Re-pair with the new agent", "Pairing is off"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("Hosts lacks %q", want)
-		}
-	}
-	for _, unwanted := range []string{`id="retired-targets-unreadable"`, "Add host"} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("Hosts shows %q", unwanted)
-		}
-	}
-	section := body[strings.Index(body, `id="retired-targets"`):]
-	section = section[:strings.Index(section, "</section>")]
-	if strings.Contains(section, "<form") || strings.Contains(section, "<button") {
-		t.Error("the old targets can be acted on")
-	}
-	if w := rig.do("GET", "/hosts/edge", hostsBearer(), nil); w.Code != http.StatusNotFound {
-		t.Errorf("an old target has a host page: %d", w.Code)
-	}
-	if w := rig.do("GET", "/hosts", nil, nil); w.Code == http.StatusOK {
-		t.Error("Hosts served without signing in")
-	}
-}
-
-func TestHostsSaysWhenTheOldTargetsCannotBeRead(t *testing.T) {
-	rig := newHostsRig(t, true)
-	rig.handler.EnableRetiredTargets(RetiredTargets{Unreadable: true})
-	body := rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
-	if !strings.Contains(body, `id="retired-targets-unreadable"`) || !strings.Contains(body, "Brine could not read the old HTTPS targets list") {
-		t.Error("an unreadable list is not reported")
-	}
-	if strings.Contains(body, "Pairing is off") {
-		t.Error("pairing is on")
-	}
-}
-
-func TestHostsHasNoOldTargetsSectionWithoutAny(t *testing.T) {
-	rig := newHostsRig(t, true)
-	rig.handler.EnableRetiredTargets(RetiredTargets{})
-	if strings.Contains(rig.do("GET", "/hosts", hostsBearer(), nil).Body.String(), `id="retired-targets"`) {
-		t.Error("an empty section is shown")
 	}
 }
 

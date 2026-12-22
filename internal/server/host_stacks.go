@@ -27,16 +27,9 @@ type hostStacks struct{ s *Server }
 
 var _ api.HostStacks = hostStacks{}
 
-// apiRefusalReason is hostRefusalReason for the API. A stack with a retired
-// strict-secret record, or with containers whose secret history is unknown or
-// secret-enabled, is refused by name, so that a teardown of it is answered like a
-// stop or a down of the same stack, as a conflict; a quarantined stack stays
-// admission_denied. A refusal over secret files names the secret and the fixed
-// reason after the word, never a value.
+// apiRefusalReason is hostRefusalReason for the API. A refusal over secret
+// files names the secret and the fixed reason after the word, never a value.
 func apiRefusalReason(w *web.Handler, err error) string {
-	if errors.Is(err, hostdeploy.ErrLegacySecret) {
-		return "secret_history"
-	}
 	if errors.Is(err, hostdeploy.ErrNotReady) || errors.Is(err, hosts.ErrChecking) {
 		return "host_not_ready: try again"
 	}

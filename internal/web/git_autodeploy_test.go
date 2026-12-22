@@ -133,8 +133,7 @@ func TestLocalGitAutoDeployIsPausedWithoutBrinesOwnAgent(t *testing.T) {
 	}
 }
 
-// Turning auto-deploy off stops it, and a stack whose Git policy belongs to the
-// remote path is left to that path.
+// Turning auto-deploy off stops it.
 func TestGitAutoDeployRunsOnlyWhenItIsOn(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	gitAutoDeployStack(t, r)
@@ -146,10 +145,6 @@ func TestGitAutoDeployRunsOnlyWhenItIsOn(t *testing.T) {
 	}
 	if _, err := r.handler.AutoDeployGit(context.Background(), "g"); !errors.Is(err, ErrGitAutoDeployOff) || r.host.applies != 0 {
 		t.Fatalf("off: %v", err)
-	}
-	st.RemoteGit = &store.RemoteGitPolicy{}
-	if r.handler.GitAutoDeploys(st) {
-		t.Fatal("a remote-path Git policy was polled here")
 	}
 }
 

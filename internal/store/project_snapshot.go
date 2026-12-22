@@ -16,9 +16,6 @@ func (s *FSStore) ProjectSnapshot(name string, limits projectsnapshot.Limits) (*
 	if err != nil {
 		return nil, projectsnapshot.Snapshot{}, err
 	}
-	if stack.protectsRemoteGit() {
-		return nil, projectsnapshot.Snapshot{}, ErrRemoteGit
-	}
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
 		return nil, projectsnapshot.Snapshot{}, ErrSourceUnavailable

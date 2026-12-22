@@ -75,9 +75,6 @@ func (s *Service) Ingress(dispatcher TriggerDispatcher) http.Handler {
 			case errors.Is(e, ErrHostStack):
 				code = 403
 				message = "the stack deploys to another target than this trigger's; nothing was run"
-			case errors.Is(e, ErrTargetRetired):
-				code = 403
-				message = "target_retired: this trigger's HTTPS target was removed; nothing was run"
 			case errors.Is(e, ErrUnsupported):
 				code = 403
 				message = "action unavailable; existing admission and review rules apply"
@@ -194,9 +191,6 @@ func (s *Service) Accept(ctx context.Context, id, timestamp, signature string, b
 	}
 	if errors.Is(validationErr, ErrHostStack) {
 		return zero, ErrHostStack
-	}
-	if errors.Is(validationErr, ErrTargetRetired) {
-		return zero, ErrTargetRetired
 	}
 	if validationErr != nil {
 		return zero, ErrUnsupported

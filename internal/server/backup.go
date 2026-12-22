@@ -11,13 +11,12 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
-	"github.com/umayr/brine/internal/legacybroker"
 	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/web"
 )
 
 // backupSource lists the state this process owns and how to capture it.
-func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
+func (s *Server) backupSource() backup.Source {
 	cfg := s.cfg
 	source := backup.Source{Databases: map[string]func(context.Context, string) error{}, Lock: s.lockStacksForBackup}
 	dir := func(role, path string) {
@@ -31,8 +30,6 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 		}
 	}
 	dir("data", cfg.DataDir)
-	// The old HTTPS targets are kept as they are, in backups too.
-	dir("registry", cfg.RemoteRegistryDir)
 	// The append-only audit log is copied under its own lock, never by the
 	// directory walk, so a concurrent append cannot make the snapshot inconsistent.
 	if s.audit != nil {
@@ -50,9 +47,6 @@ func (s *Server) backupSource(broker *legacybroker.State) backup.Source {
 		if s.webhooks != nil {
 			source.Databases[filepath.Join(cfg.WebhooksDir, "webhooks.db")] = s.webhooks.BackupTo
 		}
-	}
-	if broker != nil {
-		source.Databases[filepath.Join(cfg.DataDir, "broker-state", "references.db")] = broker.BackupTo
 	}
 	// Metrics history is copied online whether or not it is recording now: a
 	// history left from a run with it on is kept, in backups too.
@@ -106,7 +100,7 @@ func (s *Server) lockStacksForBackup(ctx context.Context) (func(), error) {
 			release()
 			return nil, errors.New("stack " + name + " is busy; try again when its operation ends")
 		}
-		// A refused admission (quarantine) means no operation can start on it.
+		// A refused admission means no operation can start on it.
 		if err == nil {
 			held = append(held, unlock)
 		}
@@ -150,12 +144,12 @@ func (s *Server) backupRoutes(w http.ResponseWriter, r *http.Request) {
 
 // startBackups returns a function that stops scheduled and manual runs and
 // waits for the scheduler before the stores they read are closed.
-func (s *Server) startBackups(ctx context.Context, broker *legacybroker.State) func() {
+func (s *Server) startBackups(ctx context.Context) func() {
 	if s.cfg.BackupDir == "" {
 		return func() {}
 	}
 	life, cancel := context.WithCancel(ctx)
-	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource(broker)}
+	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource()}
 	runner.Source.Version = s.Version
 	s.backup, s.backupContext = &runner, life
 	s.web.EnableBackup(webBackup{s: s})

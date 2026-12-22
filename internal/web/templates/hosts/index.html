@@ -22,27 +22,6 @@
   {{if and (not .Paired) (not .PairingOff)}}
   <div{{if not .Hosts}} id="hosts-region"{{end}}>{{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}</div>
   {{end}}
-  {{if or .Retired .RetiredUnreadable}}
-  <section class="hosts-retired" id="retired-targets" aria-labelledby="retired-targets-heading">
-    <h2 id="retired-targets-heading" class="ui-section-title">Old HTTPS targets</h2>
-    <p class="hosts-foot">An earlier release paired these hosts over HTTPS. Brine no longer uses them: re-pair each host with the new agent{{if not .PairingOff}} (Add host){{end}}, then point its stacks and triggers at it. Their files are left as they are.</p>
-    {{if .RetiredUnreadable}}<div class="ui-banner ui-banner-warn" role="alert" id="retired-targets-unreadable"><span class="ui-banner-title">Brine could not read the old HTTPS targets list</span><span class="ui-banner-text">The file is left as it is. Stacks, triggers and requests that name an old target are still listed below.</span></div>{{end}}
-    {{if .Retired}}
-    <table class="ui-table ui-table-cards" aria-labelledby="retired-targets-heading">
-      <thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Bound to it</th></tr></thead>
-      <tbody>
-        {{range .Retired}}
-        <tr class="ui-row">
-          <td class="ui-cell-name">{{if .ID}}<bdi class="tgt-mono">{{.ID}}</bdi>{{else}}A target Brine cannot name{{end}}<div class="ui-cell-sub">{{if .SSH}}SSH entry from an older release{{else if .Listed}}HTTPS target{{else if .ID}}HTTPS target, not in the old list{{else}}Fingerprint <bdi class="tgt-mono">{{.Digest}}</bdi>{{end}}</div></td>
-          <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" "warn" "Label" "Not used")}}<div class="ui-cell-sub">Re-pair with the new agent</div></td>
-          <td data-l="Bound to it">{{if .Stacks}}<div>Stacks: {{range $i, $s := .Stacks}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</div>{{end}}{{if .Triggers}}<div>Triggers, disabled: {{range $i, $t := .Triggers}}{{if $i}}, {{end}}{{$t}}{{end}}</div>{{end}}{{if .Requests}}<div>{{.Requests}} recorded request{{if ne .Requests 1}}s{{end}}, all resolved (Activity)</div>{{end}}{{if not (or .Stacks .Triggers .Requests)}}<span class="ui-cell-muted">Nothing</span>{{end}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-    {{end}}
-  </section>
-  {{end}}
 </div>
 {{if .CSRF}}{{if not .PairingOff}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}{{end}}
 {{if or .Hosts (not .PairingOff)}}<script src="/static/hosts.js" defer></script>{{end}}

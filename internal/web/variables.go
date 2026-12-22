@@ -80,10 +80,6 @@ func (h *Handler) variablesPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/stacks/"+name+"#variables", http.StatusSeeOther)
 		return
 	}
-	if r.URL.Path == "/settings/variables" {
-		http.Redirect(w, r, "/variables", http.StatusMovedPermanently)
-		return
-	}
 	h.variablesRender(w, r, "")
 }
 

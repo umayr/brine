@@ -21,9 +21,6 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/legacybroker/legacytest"
-	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -74,7 +71,6 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	key := bytes.Repeat([]byte("K"), 32)
 	must(os.WriteFile(keyFile, key, 0600))
 	cfg.WebhooksEnabled, cfg.WebhooksDir, cfg.WebhooksKeyFile = true, filepath.Join(cfg.DataDir, "webhooks"), keyFile
-	cfg.RemoteRegistryDir = private("registry")
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
@@ -96,15 +92,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
 	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
-	// The old HTTPS targets are backed up as files and listed by ID; the
-	// synthetic pairing is never decoded.
-	must(os.WriteFile(filepath.Join(cfg.RemoteRegistryDir, "targets.json"), []byte(`{"version":2,"targets":[{"id":"example","https_address":"192.0.2.1:9443","https_pairing":"synthetic","revision":1}]}`), 0o600))
-
 	must(InitializeWebhooks(cfg))
-	legacytest.Seed(t, cfg.DataDir, secretbroker.Scope{RegistrationID: strings.Repeat("b", 32), StackName: "alpha", TargetRegistration: "local"}, nil)
-	broker, err := legacybroker.OpenState(cfg.DataDir, nil)
-	must(err)
-	defer broker.Close()
 
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
 	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: bytes.Clone(key)})
@@ -114,7 +102,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	trigger, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "fixture", StackID: "fixture-stack", TargetID: "fixture-target", Action: "plan", Enabled: true})
 	must(err)
 
-	defer s.startBackups(ctx, broker)()
+	defer s.startBackups(ctx)()
 	call := func(method, token string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, "/api/backup", nil)
 		if token != "" {
@@ -168,10 +156,8 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	for _, want := range []string{
 		"stacks: matched 2 [alpha (workspace) beta (workspace)]",
 		"accounts: matched 2 [admin casey owner owner]",
-		"targets: matched 1 [example]",
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
-		"retired secret broker: matched 1",
 		"host deploy requests: matched 1 [alpha=1 (1 unresolved)]",
 		"provision separately: webhook encryption key",
 	} {

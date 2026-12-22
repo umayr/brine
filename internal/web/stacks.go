@@ -56,10 +56,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LocalDeploysOff string
 		Target, Engine  string
 		Counts          chipCounts
-		// LocalInventory is what Brine found at startup that its own agent
-		// refuses or handles differently, nil when there is nothing.
-		LocalInventory *LocalInventory
-	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine, LocalInventory: h.localInventoryView()}
+	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
@@ -238,13 +235,10 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		FileContents:     fileContents,
 		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
 		Variables:        h.stackVariables(name, variableError),
-		BrokerProtected:  h.brokerMigratable(name),
 		ManagedSecrets:   h.usesManagedSecrets(name),
-		BrokerMigration:  h.brokerMigratable(name) && auth.IsOwner(r),
-		RetiredBinding:   h.retiredBindingFor(r, stack),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
-	detail.AutoRollbackSetting = stack.RemoteGit == nil && auth.IsOwner(r) && auth.CookieAuthenticated(r)
+	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)

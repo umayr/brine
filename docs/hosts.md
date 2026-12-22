@@ -4,9 +4,7 @@ A host connects to Brine with a Brine agent: the same image, started with
 `brine agent`. The agent connects out to Brine, so the host needs no open port.
 
 The agent answers reads about its host, starts, stops and restarts containers,
-pulls and removes images and, with deploy access, deploys stacks with Dill. It
-replaces the HTTPS targets of earlier releases: see
-[old HTTPS targets](#old-https-targets).
+pulls and removes images and, with deploy access, deploys stacks with Dill.
 
 A separate [host helper](host-helper.md), which runs scripts the host's owner
 lists, can save a service's data before an update. It is optional and off by
@@ -235,57 +233,6 @@ older `dill` ignores the marker and does not wait.
   failure, and the stack stays blocked until someone has inspected the host and
   acknowledged it.
 
-## Old HTTPS targets
-
-Brine v0.15.0 was the last release that paired hosts over HTTPS. This release
-does not load HTTPS targets or send them anything; pair each host with the
-agent instead.
-
-- **Stop Brine v0.15.0 before starting this release.** This release holds a lock
-  on the data folder (`brine.lock`) and a second one refuses to start, but
-  v0.15.0 takes no lock, so neither release can tell the other is running.
-- **Brine does not start while an HTTPS request has no verified outcome.** It
-  names each one (stack, target, request ID and kind: a manual request, a Git
-  deploy or a source sync) and says to resolve it with Brine v0.15.0 first. A
-  record of those requests (`manual-deployments.json` in the data directory) that
-  cannot be read stops it too: it is never taken for none.
-- Otherwise the old targets are listed once in the log and under **Old HTTPS
-  targets** on Hosts, marked **Not used** with "Re-pair with the new agent". The
-  list is read from `targets.json` in `--remote-registry-dir`, for each target's
-  ID and whether it was an HTTPS target; nothing else in it is read or kept, the
-  pairing credentials included. Hosts also lists targets that only a stack, a
-  trigger or a recorded request names. Hosts shows the section even when
-  `--agents-enabled` is off.
-- If the list cannot be read, Hosts and the log say "Brine could not read the old
-  HTTPS targets list" and Brine starts anyway.
-- A trigger bound to an old target is shown disabled with that reason, and
-  refused (`target_retired`) if it is called. Only deleting it is offered.
-- A stack bound to one says "Bound to an old HTTPS target that Brine no longer
-  uses" on its page. The owner can release the binding there, after typing the
-  stack's name: the stack becomes an ordinary stack on this machine, and can then
-  be given a paired host from its **Target** the usual way. Releasing deploys
-  nothing and sends nothing. The binding is kept with the stack as it was, and
-  Activity still lists its last Git auto-deploy attempt, marked released. A
-  binding whose Git deploy or source sync request has no verified outcome is not
-  released (Brine does not start with one). The stack's containers on the old
-  target are left as they are; from then on it deploys to this machine unless
-  you give it a paired host.
-- **Rolling back after a release:** Brine v0.15.0 does not know the kept
-  binding (`retired_remote_git` in the stack's metadata). It shows the stack as
-  an ordinary stack on its own machine, with no binding, and the first change it
-  saves to that stack drops the kept binding, and with it the Activity row.
-- Their files stay on disk as they were, and backups still include the
-  registry directory. Brine never changes or removes them.
-- **The restart metadata archive** (`--restart-metadata-dir`, with its key in
-  `--restart-metadata-key-file`) is also left on disk untouched. It may hold
-  credentials: keep it private. Brine no longer reads it and its backups no
-  longer include it or name its key. Brine v0.15.0 can still read it. When you
-  no longer need it, delete the directory together with its key.
-- `--remote-enabled`, `--remote-deploy-credentials`, `--remote-timeout` and the
-  `--restart-metadata-*` settings are ignored, with a line in the log.
-  `--init-remote-registry` and `--remote-deploy-binding` fail, as they no longer
-  do anything.
-
 ## Brine's own host
 
 Brine also runs an agent for its own engine, inside its own process, with
@@ -293,11 +240,8 @@ deploy access. It needs no pairing: running Brine is the host's approval. It is
 not listed under Hosts. Local stacks deploy through it: a local stack's
 **Plan**, **Start**, **Stop**, **Restart**, **Down** and **Teardown** are
 reviewed and sent as a host stack's are, to the target **this machine**.
-Variables and secret files are the stack's local ones. At every start Brine
-looks for local stacks the agent refuses or handles differently from the `dill`
-program, and lists each with its fix on the stack list, the stack's page and in
-the log; see [what Brine's own agent refuses](#what-brines-own-agent-refuses).
-The rest moves with them:
+Variables and secret files are the stack's local ones. The rest moves with
+them:
 
 - When Brine stops (SIGTERM), it first stops taking deploys and lets the ones
   its own agent is running finish, for up to 150 seconds, logging which stacks
@@ -337,17 +281,12 @@ The rest moves with them:
   in that case, and nothing automated ever runs by labels.
 
 History, Activity, Attention and the deployed revision read the agent's deploy
-records. The retired local attempt history is no longer read, so attempts it
-recorded before this release are not shown; `--local-attempt-history-dir` is
-ignored and will be removed. A local stack's containers are Brine's own whoever
+records. A local stack's containers are Brine's own whoever
 started them: they need no take-over review, and the API's up
 and down keep working without one. Only existing volumes of the stack's name, or
 named under it, are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's
-secret-broker or secret-enabled labels is still refused. So, before a deploy,
-start, restart or teardown, is one with a retired strict-secret record or
-containers whose secret history is unknown, as the retired `dill` gate
-refused it; stop and down are not. Then the agent opens
-Dill's `host` package:
+secret-broker or secret-enabled labels is still refused. The agent opens Dill's
+`host` package:
 
 - Dill's state, Pkl's cache and the uploaded projects are kept in
   `local-agent` inside `--data-dir`, which Brine's
@@ -411,8 +350,7 @@ Dill's `host` package:
   running when Brine is killed is left as Dill records it, which is unknown.
 - Hosts show the version of Dill, which is that of the agent's Brine from
   v0.32.0 on. The image also has the `dill` program of that version, which is
-  there for a `dill` run by hand and still takes a stack down when it is migrated off, or removed from, the
-  retired secret broker.
+  there for a `dill` run by hand.
 
 Brine refuses to use a paired host whose agent runs on the engine Brine itself
 uses. The engine would get two markers naming different folders, so every
@@ -587,8 +525,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   `[brine:error]` or, when the host's answer is not final, `[brine:unknown]`. The
   roles and grants are the local ones for each action. Teardown needs
   `{"confirm":"exact-stack-name"}`, as locally, and the name is checked again
-  before the host is asked. A plan tag is refused, since it cannot be checked on
-  a host.
+  before the host is asked.
 - `GET /api/stacks/{name}/plan` on a host stack returns the host's own plan as
   `{"target":"host","host":…,"action":"up","plan":{…}}`, with the host's resource
   verbs and raw field changes rather than Dill's local service-shaped plan. It
@@ -840,42 +777,6 @@ If the refusal also says the host has containers of this stack, confirming takes
 those over too. A take-over with no volumes, only containers, is confirmed on the
 page. Triggers, schedules and Git auto-deploy never confirm one.
 
-## Removing a stack that uses the secret broker's labels
-
-Dill refuses to stop, take down or tear down a stack whose containers carry
-`dill.secret-enabled` or a `dill.broker*` label. When the host (or this machine's
-agent) lists such containers for a stack, its page offers **Review stop**,
-**Review down** and **Review teardown**. Each is an ordinary review with one
-addition: it asks Dill to go ahead despite the labels, and the review says so.
-
-- It needs the owner's browser session and the CSRF token, as every host action
-  does, and the stack's exact name typed before anything is sent, for a stop and
-  a down as well as a teardown. The API, webhooks, schedules and Git auto-deploy
-  never set it: a trigger that asks for it is refused, and nothing is saved.
-- It is offered only when a container of the stack carries one of those labels.
-  Brine asks the host again when planning and refuses the request otherwise.
-- It applies to the whole stack and to stop, down and teardown only. Dill refuses
-  it on any other action, and Brine never sends it with a request for some
-  services. The acknowledgement is part of the reviewed request, so the plan's
-  digest binds it, and a request that changed after the review is not sent.
-- It lets nothing else through. Start and restart stay refused while labelled
-  containers remain. After a down or teardown, a deploy makes them without the
-  labels (on this machine, not while Brine's strict-secret record remains). On
-  this machine the legacy secret gate still runs for a teardown, and the
-  acknowledgement overrides only its two causes the removal can safely ignore:
-  the labels, and the strict-secret record, which only grows and which a removal
-  does not read secret files for. A record that cannot be read, containers that
-  cannot be listed, a recipe Brine cannot match to one stack, or a container
-  that is not labelled as one of the stack's services still refuse.
-- Brine does not clean up the broker's registrations or any secret store. They
-  stay as they are. Dill also refuses a down whose project has down hooks; a teardown does not run down hooks, so such a stack can still be torn down.
-- A stack that Brine still records as registered with the retired broker is not
-  offered it: migrate or remove it from its Variables tab. That review's down
-  carries the same acknowledgement, confirmed by the stack's exact name typed in
-  it, and is the only request that may carry it for such a stack (see
-  [broker-migration.md](broker-migration.md)). The retired strict-secret record
-  is not cleared either.
-
 ## Git auto-deploy
 
 A Git stack with **Auto-deploy** on, in **Details → Git source**, is pulled on
@@ -1080,55 +981,3 @@ stacks deployed through Brine's own agent, and `<data-dir>/local-agent` holds
 that agent's Dill journal and identity key. Snapshots include both; see
 [recovering from a snapshot](control-plane-recovery.md#recovering-from-a-snapshot)
 before restoring them.
-
-## What Brine's own agent refuses
-
-At every start, once its own agent is running, Brine looks at the stacks on this
-machine for what the agent refuses or handles differently from the `dill`
-program, which ran local stacks before. It takes a few seconds a stack, in the
-background. Each finding is logged with its fix, and shown with it on the stack
-list and on the stack's page, with when Brine looked; a check that could not
-run is listed too. A clean look logs `nothing is refused or handled
-differently` and shows nothing. Nothing is refused because of the list itself:
-it says what the agent will do. It is found again at the next start, so a fixed
-stack stays listed until then.
-
-`brine --local-agent-inventory` prints the same list and exits, for a look
-before upgrading. It reads only; run it beside a running Brine, for example with
-`docker exec`, with the same `--data-dir` and engine flags. Each line names a
-stack, a reason and the fix:
-
-- **refused, retired secret broker:** the stack is still registered with the
-  broker, so the agent refuses to plan or deploy it. Fix: migrate it off the
-  broker, or remove it, from its Variables tab.
-- **refused, labelled containers:** a container of the stack carries
-  `dill.secret-enabled` or a `dill.broker*` label, so the agent refuses to
-  plan, deploy, stop, take down or tear down the stack. The line names the
-  container and the label, never a value. Fix: take it down from the stack
-  page, as described under
-  [Removing a stack that uses the secret broker's labels](#removing-a-stack-that-uses-the-secret-brokers-labels),
-  then plan and deploy it again so its containers are made without the label.
-- **differs, recipe reads outside its folder:** the agent evaluates a recipe
-  inside its own folder only, so a recipe that imports a file beside or above it
-  fails to validate, plan and deploy there although a `dill` run by hand allows it.
-  Fix: move the file into the stack's folder (a Git stack's subfolder) and
-  import it from there.
-  Brine finds these by evaluating each recipe with Pkl inside its folder on
-  disk, as validation does, with its variables; the command uses a Pkl cache
-  that is removed afterwards, and Brine at startup uses its agent's. A recipe that is invalid for another reason is not listed. The
-  agent is also sent fewer files than the folder holds (a workspace stack's
-  top-level files; a Git stack's tracked files plus the editor's `.pkl`
-  files), so a recipe that reads another file in its own folder passes this
-  check and can still fail through the agent.
-
-It prints names and reasons only: no variable value, secret path or file
-content. The command creates nothing in the data directory, takes none of Brine's locks,
-and never opens the agent's state folder or Dill's host package. The retired
-broker's state is opened read-only, so a journal that would need rolling back
-makes that check incomplete instead of being recovered. A stack whose metadata
-cannot be read is named and makes the run incomplete. The exit status
-tells a script where it stands: 0 means `nothing would change`, 2 means there
-are findings, and 1 means a check could not run (the engine does not answer,
-state is unreadable, `pkl` is missing). The report then says which check, and
-prints no all-clear. Incomplete wins over findings: a run that lists findings
-but also could not run a check exits 1.

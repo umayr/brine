@@ -2,11 +2,8 @@ package api
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"time"
-
-	"github.com/umayr/brine/internal/secretbindings"
 )
 
 // Admission is cancellable; only admitted operations may detach execution.
@@ -22,10 +19,6 @@ func (h *stackHandler) admitStack(w http.ResponseWriter, r *http.Request, name s
 	}
 	unlock, err := h.agent.Dill().LockStackContext(ctx, name)
 	if err != nil {
-		if !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
-			writeError(w, http.StatusServiceUnavailable, secretbindings.AdmissionRefusal(err))
-			return nil, false
-		}
 		writeError(w, http.StatusRequestTimeout, "Stack busy or request cancelled; no operation started")
 		return nil, false
 	}

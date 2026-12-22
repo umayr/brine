@@ -1,8 +1,6 @@
 package web
 
 import (
-	"time"
-
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
@@ -79,20 +77,15 @@ type stackDetailData struct {
 	StagingEnabled   bool
 	CheckpointNotice string
 	Variables        stackVariablesData
-	BrokerProtected  bool
 	ManagedSecrets   bool
-	BrokerMigration  bool
-	// RetiredBinding reviews the stack's binding to an old HTTPS target; nil
-	// when it has none.
-	RetiredBinding  *retiredBinding
-	GitRevision     string
-	GitState        string
-	GitStateDetail  string
-	Stack           *store.Stack
-	Files           []string
-	ActiveFile      string
-	FileContents    map[string]string
-	EngineAlignment engineAlignment
+	GitRevision      string
+	GitState         string
+	GitStateDetail   string
+	Stack            *store.Stack
+	Files            []string
+	ActiveFile       string
+	FileContents     map[string]string
+	EngineAlignment  engineAlignment
 	// State is what Brine observed about this stack's containers when the page was
 	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
 	// record of a stack on this machine that did not end cleanly, or nil.
@@ -127,11 +120,6 @@ type stackDetailData struct {
 	// DataUnknown are the services a restore left with unknown data.
 	DataUnknown                    []unknownView
 	HostCanRecover, RecoverBlocked bool
-	// BrokerLabelled names the stack's containers that carry Dill's secret
-	// broker or secret-enabled labels, with those labels: "web-1 (dill.secret-enabled)".
-	// Only with them is a stop, down or teardown that acknowledges the labels
-	// offered. Empty when none, and when the host could not be asked.
-	BrokerLabelled []string
 	// HostDeploy is set when the stack deploys through hostdeploy, and
 	// LocalDeploy when that is Brine's own agent on this machine. A stack on
 	// this machine always has LocalDeploy; LocalDeploysOff then says why it
@@ -151,10 +139,6 @@ type stackDetailData struct {
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool
-	// LocalInventory is what Brine found at startup that its own agent refuses
-	// or handles differently for this stack, checked at LocalInventoryChecked.
-	LocalInventory        []LocalInventoryFinding
-	LocalInventoryChecked time.Time
 }
 
 type targetChoice struct {

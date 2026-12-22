@@ -38,11 +38,6 @@ type Config struct {
 	// Metrics serves GET /metrics for Prometheus.
 	Metrics bool
 
-	// RemoteRegistryDir is where an earlier release kept the HTTPS targets it
-	// paired. They are no longer used: Brine reads only their IDs, to list them
-	// for re-pairing, and backs the directory up as it is.
-	RemoteRegistryDir string
-
 	// Restart-only metrics history settings. These are not write authorization.
 	MetricsHistoryEnabled  bool
 	MetricsHistoryDir      string
@@ -156,9 +151,6 @@ func (c *Config) Validate() error {
 		if _, err := l.Resolve(); err != nil {
 			return fmt.Errorf("source history limits: objects must be 1–%d and bytes 1–%d (0 uses the default)", snapshothistory.MaxSourceArchiveObjects, snapshothistory.MaxSourceArchiveBytes)
 		}
-	}
-	if c.RemoteRegistryDir != "" && !validAbsPath(c.RemoteRegistryDir) {
-		return fmt.Errorf("the old HTTPS targets directory must be a clean absolute path")
 	}
 	if c.StagingSocket != "" || c.StagingIdentity != "" {
 		if c.NoAuth || !filepath.IsAbs(c.StagingSocket) || filepath.Clean(c.StagingSocket) != c.StagingSocket || strings.IndexByte(c.StagingSocket, 0) >= 0 || !regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`).MatchString(c.StagingIdentity) {

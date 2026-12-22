@@ -1,18 +1,14 @@
 package server
 
 import (
-	"bytes"
 	"context"
-	"log"
 	"net/http/httptest"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
-	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -182,45 +178,6 @@ func TestLocalTriggerThroughTheAgentNeverTakesOver(t *testing.T) {
 	}
 }
 
-// A trigger for a stack on this machine is refused, when it is saved and when
-// it runs, where the dill program's legacy secret gate or the record's source
-// protection refuses; a stop uses no project, so it is not.
-func TestLocalTriggerThroughTheAgentKeepsTheLegacyGates(t *testing.T) {
-	s, st, runner, _ := dispatcherServer(t)
-	d := s.webhookDispatcher.(*webhookDispatcher)
-	host := &syntheticHost{outcome: "succeeded", actions: []string{"up", "start", "stop", "restart", "recover"}}
-	s.EnableLocalAgent(host)
-	stack, _ := st.Get("example")
-	ctx := context.Background()
-	for name, protect := range map[string]func(){
-		"legacy gate": func() {
-			runner.BeforeLegacyAction = func(context.Context, string) error { return dill.ErrSecretUnavailable }
-		},
-		"source protection": func() { runner.CheckSourceProtection = func(string) error { return dill.ErrSecretUnavailable } },
-		"no legacy gate":    func() { runner.BeforeLegacyAction = nil },
-	} {
-		gate, source := runner.BeforeLegacyAction, runner.CheckSourceProtection
-		protect()
-		for _, action := range []string{"plan", "deploy", "start", "restart"} {
-			tr := webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: action}
-			if d.Validate(ctx, tr) == nil {
-				t.Fatalf("%s: %s admitted", name, action)
-			}
-			if got := run(d, tr, name+"-"+action); got.Status != "rejected" || got.Reason != "admission_denied" {
-				t.Fatalf("%s: %s ran: %+v", name, action, got)
-			}
-		}
-		stop := webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "stop"}
-		if err := d.Validate(ctx, stop); err != nil {
-			t.Fatalf("%s: stop refused: %v", name, err)
-		}
-		runner.BeforeLegacyAction, runner.CheckSourceProtection = gate, source
-	}
-	if host.plans != 0 || host.applies != 0 {
-		t.Fatalf("the agent was asked: plans %d, applies %d", host.plans, host.applies)
-	}
-}
-
 // When Brine stops during a local deploy a trigger started, the request waits
 // for the deploy, which Brine lets finish, and reports its outcome, so the
 // request and the deploy agree in Activity.
@@ -312,34 +269,5 @@ func TestAwaitStoppingIsBounded(t *testing.T) {
 	awaitStopping([]stoppingWorker{{"a stuck worker", never}}, 50*time.Millisecond)
 	if took := time.Since(started); took > 2*time.Second {
 		t.Fatalf("waited %s", took)
-	}
-}
-
-// Offering the trigger form's choices is not a request: a stack the legacy
-// secret gate refuses is left out without a "webhooks:" refusal in the log. A
-// request is still logged as one.
-func TestWebhookChoicesDoNotLogTheGatesRefusal(t *testing.T) {
-	s, st, runner, _ := dispatcherServer(t)
-	d := s.webhookDispatcher.(*webhookDispatcher)
-	s.EnableLocalAgent(&syntheticHost{outcome: "succeeded", actions: []string{"up", "stop"}})
-	runner.BeforeLegacyAction = func(context.Context, string) error { return dill.ErrSecretUnavailable }
-	var logged bytes.Buffer
-	log.SetOutput(&logged)
-	defer log.SetOutput(os.Stderr)
-	opts, _ := d.WebhookOptions(context.Background())
-	for _, o := range opts {
-		if o.StackName == "example" {
-			t.Fatalf("a refused stack was offered: %+v", o)
-		}
-	}
-	if strings.Contains(logged.String(), "refused by the legacy secret gate") {
-		t.Fatalf("offering choices logged a refusal: %s", logged.String())
-	}
-	stack, _ := st.Get("example")
-	if d.Validate(context.Background(), webhooks.Trigger{StackID: webhookStackID(stack), TargetID: d.localTargetID(), Action: "deploy"}) == nil {
-		t.Fatal("admitted")
-	}
-	if !strings.Contains(logged.String(), `webhooks: deploy on stack "example" refused by the legacy secret gate`) {
-		t.Fatalf("a request's refusal was not logged: %s", logged.String())
 	}
 }

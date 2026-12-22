@@ -55,11 +55,4 @@ func TestSecretContainerRoutesDenyStartAndPlainStopAllowEmergencyStop(t *testing
 	if w.Code != http.StatusOK || e.stops != 1 || e.starts != 0 || e.restarts != 0 {
 		t.Fatal("emergency cleanup or gate failed")
 	}
-	delete(e.info.Labels, "dill.secret-enabled")
-	a.SetSecretRecordLookup(func(string) (bool, error) { return true, nil })
-	w = httptest.NewRecorder()
-	h.start(w, request())
-	if w.Code == http.StatusOK || e.starts != 0 {
-		t.Fatal("persisted record ignored")
-	}
 }

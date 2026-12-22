@@ -279,19 +279,6 @@ func (h *stackHandler) job(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// planTagHeader carried a displayed plan's tag to the retired local runner. A
-// request that still sends one is refused: no tag can be checked here.
-const planTagHeader = "X-Brine-Plan-Inputs"
-
-// refusePlanTag answers a request that carries a plan tag.
-func refusePlanTag(w http.ResponseWriter, r *http.Request) bool {
-	if r.Header.Get(planTagHeader) == "" {
-		return false
-	}
-	writeError(w, http.StatusConflict, "A plan tag cannot be checked; review a plan on the stack page instead. Nothing was sent.")
-	return true
-}
-
 // hostRun plans the action on the stack's host and applies it in one call, and
 // reports the answer as the local routes report theirs.
 func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *store.Stack, action, confirm string) {
@@ -302,9 +289,6 @@ func (h *stackHandler) hostRun(w http.ResponseWriter, r *http.Request, stack *st
 
 // hostAnswer makes one call that plans and applies, and writes its answer.
 func (h *stackHandler) hostAnswer(w http.ResponseWriter, r *http.Request, action string, call func(*http.Request) HostRun) {
-	if refusePlanTag(w, r) {
-		return
-	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	writeHostRun(w, action, call(r.WithContext(ctx)))

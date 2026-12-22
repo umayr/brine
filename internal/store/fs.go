@@ -115,9 +115,6 @@ func (s *FSStore) readMeta(name string) (*Stack, error) {
 	if !stack.SourceHistory.valid() {
 		return nil, ErrSourceUnavailable
 	}
-	if !stack.RemoteGit.valid() || !stack.RetiredRemoteGit.valid() {
-		return nil, ErrRemoteGit
-	}
 	// Recompute the entrypoint path from the current data directory so that a
 	// moved data dir (or a containerised brine) does not keep stale absolute paths.
 	stack.PklPath = filepath.Join(s.filesDir(name, stack.Git), entrypointOrDefault(stack.Entrypoint))
@@ -268,18 +265,14 @@ func (s *FSStore) Delete(name string) error {
 	if err := ValidateStackName(name); err != nil {
 		return err
 	}
-	stack, err := s.readMeta(name)
-	if err != nil {
+	if _, err := s.readMeta(name); err != nil {
 		return fmt.Errorf("stack %q not found", name)
-	}
-	if stack.protectsRemoteGit() {
-		return ErrRemoteGit
 	}
 	commit, e := s.prepareMetadata(nil, "delete", name)
 	if e != nil {
 		return e
 	}
-	err = os.RemoveAll(s.stackDir(name))
+	err := os.RemoveAll(s.stackDir(name))
 	if err == nil {
 		err = s.syncInventory()
 	}
@@ -724,9 +717,6 @@ func (s *FSStore) SetEntrypoint(name, filename string) error {
 	if stack.Git != nil && stack.Git.ReadOnly {
 		return fmt.Errorf("stack %q is read-only (git-backed)", name)
 	}
-	if stack.protectsRemoteGit() {
-		return ErrRemoteGit
-	}
 	dir := s.filesDir(name, stack.Git)
 	fd, err := s.workspaceFD(name, stack.Git)
 	if err != nil {
@@ -763,9 +753,6 @@ func (s *FSStore) SetHost(name, host string) error {
 	if err != nil {
 		return fmt.Errorf("stack %q not found", name)
 	}
-	if stack.protectsRemoteGit() {
-		return ErrRemoteGit
-	}
 	if stack.Host == host {
 		return nil
 	}
@@ -784,9 +771,6 @@ func (s *FSStore) SetAutoRollback(name string, on bool) error {
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return fmt.Errorf("stack %q not found", name)
-	}
-	if stack.protectsRemoteGit() {
-		return ErrRemoteGit
 	}
 	if stack.AutoRollback == on {
 		return nil
@@ -898,9 +882,6 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 	}
 	if stack.Git == nil {
 		return fmt.Errorf("stack %q is not git-backed", name)
-	}
-	if stack.protectsRemoteGit() {
-		return ErrRemoteGit
 	}
 	fd, err := s.workspaceFD(name, src)
 	if err != nil {

@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -26,7 +24,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/recoverymail"
-	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -36,10 +33,6 @@ var version = "dev"
 
 func main() {
 	if err := run(); err != nil {
-		var status exitStatus
-		if errors.As(err, &status) {
-			os.Exit(int(status))
-		}
 		fmt.Fprintf(os.Stderr, "error: %s\n", err)
 		os.Exit(1)
 	}
@@ -74,9 +67,6 @@ func run() error {
 		// listens, whatever --port and --bind it was given.
 		return server.Healthcheck(context.Background(), 4*time.Second)
 	}
-	if err := rejectRetiredFlags(os.Args[1:]); err != nil {
-		return err
-	}
 	pkl.UseVersion(version)
 	cfg := config.Default()
 
@@ -86,23 +76,16 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
-	retiredAttempts := flag.String("local-attempt-history-dir", "", "ignored and will be removed: every local deploy is a deploy record")
-	retiredInitAttempts := flag.Bool("init-local-attempt-history", false, "removed with local attempt history")
-	retiredDill := flag.String("dill", "", "ignored and will be removed: stacks on this machine deploy through Brine's own agent")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
-	retiredPolicy := flag.String("broker-policy", "", "removed: renamed to --secret-providers")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
-	retiredInit := flag.Bool("init-broker-state", false, "removed: the secret broker no longer exists")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to a scoped API key with metrics:read")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
-	flag.StringVar(&cfg.RemoteRegistryDir, "remote-registry-dir", "", "directory of the HTTPS targets an earlier release paired: read only to list them for re-pairing with Brine's agent")
-	retiredHTTPS := registerRetiredHTTPSFlags(flag.CommandLine)
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
 	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
 	flag.IntVar(&cfg.SourceHistoryLimits.Objects, "source-history-max-objects", 0, fmt.Sprintf("maximum source archive objects across all stacks (0: %d, maximum %d)", snapshothistory.DefaultSourceArchiveObjects, snapshothistory.MaxSourceArchiveObjects))
@@ -139,8 +122,6 @@ func run() error {
 	restoreDrill := flag.String("restore-drill", "", "restore this snapshot into --restore-drill-dir, load it, report what matched and exit")
 	restoreDrillDir := flag.String("restore-drill-dir", "", "new or empty private directory for --restore-drill")
 
-	quarantineAction := registerQuarantineFlags(flag.CommandLine, &cfg.DataDir, os.Stdout, func(dir string) (io.Closer, error) { return lockInstance(dir, false) })
-	localInventoryFlag := flag.Bool("local-agent-inventory", false, "read-only: list what would be refused or behave differently once local stacks use Brine's own agent, then exit")
 	ver := flag.Bool("version", false, "print version and exit")
 	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
@@ -149,25 +130,6 @@ func run() error {
 	if keepImages < 0 {
 		return fmt.Errorf("--keep-images must be 0 or more")
 	}
-	if err := retiredHTTPS.check(); err != nil {
-		return err
-	}
-	if *retiredDill != "" {
-		log.Printf("--dill is ignored and will be removed: stacks on this machine deploy through Brine's own agent, which uses the Dill library built into Brine")
-	}
-	if *retiredInitAttempts {
-		return fmt.Errorf("--init-local-attempt-history was removed: every local deploy is a deploy record, so there is no history directory to provision")
-	}
-	if *retiredAttempts != "" {
-		log.Printf("--local-attempt-history-dir is ignored and will be removed: every local deploy is a deploy record, shown in the stack's History; the directory is not read")
-	}
-	if *retiredPolicy != "" {
-		return fmt.Errorf("--broker-policy was renamed to --secret-providers; the secret broker has been removed, so only the providers in that file are used")
-	}
-	if *retiredInit {
-		return fmt.Errorf("--init-broker-state was removed with the secret broker")
-	}
-
 	if *resetPassword {
 		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdin)
 	}
@@ -220,13 +182,6 @@ func run() error {
 		defer instance.Close()
 		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
 	}
-	if handled, err := quarantineAction(); handled {
-		return err
-	}
-	if *localInventoryFlag {
-		return runLocalAgentInventory(cfg, os.Stdout)
-	}
-
 	var emptyOption bool
 	flag.Visit(func(f *flag.Flag) {
 		if (strings.HasPrefix(f.Name, "staging-")) && f.Value.String() == "" {
@@ -289,42 +244,14 @@ func run() error {
 	runner.Socket = strings.TrimPrefix(effectiveHost, "unix://")
 	runner.ResolveStack = stackPathResolver(st)
 	runner.CheckSource = stackSourceCheck(st)
-	quarantine, err := secretbindings.NewQuarantine(cfg.DataDir)
-	if err != nil {
-		return fmt.Errorf("local process quarantine unavailable: %w", err)
-	}
-	runner.ConfigureQuarantine(quarantine)
 	variableStore, err := configvars.New(cfg.DataDir, st)
 	if err != nil {
 		return fmt.Errorf("init configuration variables: %w", err)
 	}
 	runner.Variables = variableStore
 
-	// Wire up local agent. Persisted restrictions continue to apply even when
-	// secret support is not configured for new operations.
+	// Wire up local agent.
 	ag := agent.NewLocalAgent(eng, runner)
-	secretState, err := openSecretState(cfg.DataDir, false)
-	if err != nil {
-		return fmt.Errorf("secret state unavailable")
-	}
-	if cfg.SourceHistoryDir != "" {
-		if secretState == nil {
-			return fmt.Errorf("source history requires the existing private protection-state directory; verify it offline")
-		}
-		runner.CheckSourceProtection = func(name string) error {
-			return secretState.RequireNoSourceProtection(secretbindings.DeploymentID(name), filepath.Join(cfg.DataDir, "stacks"))
-		}
-	}
-	if secretState != nil {
-		defer secretState.Close()
-		ag.SetSecretRecordLookup(func(stack string) (bool, error) {
-			return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
-		})
-	}
-	runner.BeforeLegacyAction = legacySecretGate(st, eng, secretState)
-	if secretState != nil {
-		runner.BeforeLegacyValidate = legacySecretRecordGate(st, secretState)
-	}
 	if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
 		log.Printf("the editor cannot validate or format stacks on this machine: %v", err)
 	}
@@ -361,18 +288,6 @@ func run() error {
 	default:
 		srv.EnableLocalAgent(own.Client())
 		srv.SetShutdownDrain(own.Drain)
-		// What the agent refuses or handles differently is logged and shown,
-		// never silent. It is found again at every start, after the stores it
-		// reads are open, and finishes before they close.
-		// Leaving run for any reason, an error included, stops the look first.
-		var secretRecord func(string) (bool, error)
-		if secretState != nil {
-			secretRecord = func(stack string) (bool, error) {
-				return secretState.SecretEnabled(secretbindings.DeploymentID(stack))
-			}
-		}
-		in, closeInventory := openLocalInventory(cfg.DataDir, st, docker.ListContainers, docker.BindSources, secretRecord, filepath.Join(cfg.DataDir, "local-agent", "pkl-cache"))
-		defer startLocalInventory(ctx, in, closeInventory, srv.NoteLocalInventory, log.Printf, time.Now)()
 	}
 	if cfg.AgentsEnabled {
 		paired, err := openHosts(cfg)
@@ -410,30 +325,6 @@ func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 	}
 	paired.SetBrineVersion(version)
 	return paired, nil
-}
-
-// openSecretState keeps known-secret restrictions even if strict mode is later
-// disabled. Existing unsafe state is never silently ignored.
-func openSecretState(dataDir string, create bool) (*secretbindings.Store, error) {
-	data, err := filepath.Abs(dataDir)
-	if err != nil {
-		return nil, err
-	}
-	root := filepath.Join(data, "secret-state")
-	_, err = os.Lstat(root)
-	if os.IsNotExist(err) {
-		if !create {
-			return nil, nil
-		}
-		if err := os.Mkdir(root, 0700); err != nil {
-			return nil, err
-		}
-		err = nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return secretbindings.Open(root, filepath.Join(data, "stacks"))
 }
 
 // buildAuth resolves credentials and constructs the authenticator. Explicit
@@ -482,30 +373,4 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 		}
 	}
 	return authn, nil
-}
-
-// retiredFlags were removed with the SSH remote path and remote reveal. Fail
-// with an explanation instead of the generic "flag provided but not defined".
-var retiredFlags = map[string]bool{
-	"remote-forward-dir":      true,
-	"remote-reveal-enabled":   true,
-	"remote-reveal-seed-path": true,
-	"remote-reveal-audit-dir": true,
-}
-
-func rejectRetiredFlags(args []string) error {
-	for _, arg := range args {
-		if arg == "--" {
-			return nil
-		}
-		name := strings.TrimLeft(arg, "-")
-		if len(name) == len(arg) || len(arg)-len(name) > 2 {
-			continue
-		}
-		name, _, _ = strings.Cut(name, "=")
-		if retiredFlags[name] {
-			return fmt.Errorf("-%s was removed: the SSH remote path and remote reveal are no longer supported; pair targets over HTTPS (existing registry and audit files are left untouched)", name)
-		}
-	}
-	return nil
 }

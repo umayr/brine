@@ -35,9 +35,9 @@ func TestHooksPartialDiscoveryRetainsValidOptions(t *testing.T) {
 	}
 }
 
-// The page is told which triggers are bound to an old HTTPS target, and why
-// they are disabled, so it offers only Delete for them.
-func TestHooksInventoryNamesTheRetiredTargets(t *testing.T) {
+// A trigger's stack with no current choice is named from local inventory, and
+// only the stacks the triggers name are listed.
+func TestHooksInventoryNamesTriggerStacks(t *testing.T) {
 	s, e := webhooks.Open(webhooks.Config{Directory: filepath.Join(t.TempDir(), "hooks"), EncryptionKey: bytes.Repeat([]byte{1}, 32)})
 	if e != nil {
 		t.Fatal(e)
@@ -51,14 +51,11 @@ func TestHooksInventoryNamesTheRetiredTargets(t *testing.T) {
 	w := httptest.NewRecorder()
 	h.hooksInventory(w, httptest.NewRequest("GET", "/api/webhooks/", nil))
 	var got struct {
-		Retired    struct{ Prefix, Reason string }
 		StackNames map[string]string `json:"stack_names"`
 	}
-	if e = json.Unmarshal(w.Body.Bytes(), &got); e != nil || got.Retired.Prefix != RetiredTargetPrefix || got.Retired.Reason != RetiredTargetReason {
+	if e = json.Unmarshal(w.Body.Bytes(), &got); e != nil {
 		t.Fatal(e, w.Body.String())
 	}
-	// A trigger's stack with no current choice is named from local inventory,
-	// and only the stacks the triggers name are listed.
 	if len(got.StackNames) != 1 || got.StackNames["stk_bound"] != "edge-app" {
 		t.Fatalf("stack names %v", got.StackNames)
 	}

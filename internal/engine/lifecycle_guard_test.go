@@ -51,9 +51,8 @@ func TestLifecycleGuardRejectsDillMarkerInEitherRestartObservation(t *testing.T)
 func TestLifecycleGuardWaitsForDeploymentBeforeClassification(t *testing.T) {
 	var lock sync.Mutex
 	lock.Lock()
-	enabled := false
 	e := &guardEngine{info: &ContainerInfo{ID: "immutable-id", Stack: "demo", Labels: map[string]string{"dill.managed": "true", "dill.stack": "demo", "dill.service": "web"}}}
-	g := &LifecycleGuard{Engine: e, LockStack: func(context.Context, string) (func(), error) { lock.Lock(); return lock.Unlock, nil }, SecretEnabled: func(string) (bool, error) { return enabled, nil }}
+	g := &LifecycleGuard{Engine: e, LockStack: func(context.Context, string) (func(), error) { lock.Lock(); return lock.Unlock, nil }}
 	done := make(chan error, 1)
 	go func() { done <- g.StartContainer(context.Background(), "name") }()
 	select {
@@ -61,12 +60,11 @@ func TestLifecycleGuardWaitsForDeploymentBeforeClassification(t *testing.T) {
 		t.Fatal("direct start bypassed deployment lock")
 	case <-time.After(30 * time.Millisecond):
 	}
-	enabled = true
 	lock.Unlock()
 	select {
 	case err := <-done:
 		if err == nil || e.started != "" {
-			t.Fatal("new secret record ignored")
+			t.Fatal("managed container started directly")
 		}
 	case <-time.After(time.Second):
 		t.Fatal("direct start blocked")
@@ -82,15 +80,13 @@ func TestLifecycleGuard(t *testing.T) {
 		name       string
 		info       *ContainerInfo
 		inspectErr error
-		recorded   bool
-		lookupErr  error
 		allow      bool
 	}{
-		{"ordinary", &ContainerInfo{ID: "ordinary"}, nil, false, nil, true}, {"managed", managed(), nil, false, nil, false}, {"record", managed(), nil, true, nil, false}, {"record-error", managed(), nil, false, errors.New("bad"), false}, {"ambiguous", &ContainerInfo{ID: "id", Stack: "demo", Labels: map[string]string{"dill.stack": "demo"}}, nil, false, nil, false}, {"missing-id", &ContainerInfo{}, nil, false, nil, false}, {"inspect", nil, errors.New("synthetic"), false, nil, false},
+		{"ordinary", &ContainerInfo{ID: "ordinary"}, nil, true}, {"managed", managed(), nil, false}, {"ambiguous", &ContainerInfo{ID: "id", Stack: "demo", Labels: map[string]string{"dill.stack": "demo"}}, nil, false}, {"missing-id", &ContainerInfo{}, nil, false}, {"inspect", nil, errors.New("synthetic"), false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			e := &guardEngine{info: tc.info, inspectErr: tc.inspectErr}
-			g := &LifecycleGuard{Engine: e, SecretEnabled: func(string) (bool, error) { return tc.recorded, tc.lookupErr }}
+			g := &LifecycleGuard{Engine: e}
 			err := g.StartContainer(ctx, "mutable-name")
 			if (err == nil) != tc.allow {
 				t.Fatalf("start %v", err)

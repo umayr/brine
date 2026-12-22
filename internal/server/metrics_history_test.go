@@ -68,7 +68,7 @@ func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
 	stop() // a second stop is harmless
 
 	s.cfg.MetricsHistoryEnabled = false
-	source := s.backupSource(nil)
+	source := s.backupSource()
 	copyTo, ok := source.Databases[file]
 	if !ok {
 		t.Fatal("a history left from an earlier run is not in backups")
@@ -86,7 +86,7 @@ func TestMetricsHistoryRunsAndIsBackedUp(t *testing.T) {
 	// No history file, no database entry; a named folder is captured.
 	empty := historyServer(t, true)
 	empty.cfg.MetricsHistoryDir = t.TempDir()
-	source = empty.backupSource(nil)
+	source = empty.backupSource()
 	if len(source.Databases) != 0 {
 		t.Fatalf("databases %v", source.Databases)
 	}

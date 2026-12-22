@@ -1,7 +1,5 @@
 # Brine
 
-> Brine rejects retired local Alpha and strict-secret workflows. Never delete protected state or bypass downgrade checks to force a legacy deployment.
-
 See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
 See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
 Dill contracts, and phases. Planned capabilities are explicitly separate from the
@@ -38,8 +36,7 @@ Brine talks to the container engine directly for container and image views.
 - **Recipes**: ready-made stacks (PostgreSQL, Redis, a web service) and reusable Pkl building blocks for the editor. A ready-made stack is created from a short form as `main.pkl` with its values in `inputs.pkl`; it only creates, never replaces, and deploys nothing. Secrets are named, never typed in; Redis reads its password on standard input, so it must be one line. PostgreSQL and Redis have health checks, so a failed update is noticed and can be rolled back; the web service has none. The first deploy of a stack asks before it uses a volume already on the host under the name it would give one (`<stack>_<volume>`), such as one Compose left.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
   and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
-- **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md). The old secret broker is gone: [migrate its stacks](docs/broker-migration.md).
-- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
+- **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md).- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
 - **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
@@ -252,8 +249,8 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Run only one Brine process per data directory. Brine holds `brine.lock` in it
   for as long as it runs, and a second Brine started on the same directory
   refuses with "the data folder is in use by another Brine (pid …)". So do
-  the offline commands: `--reset-owner-password`, `--process-quarantine
-  recover`, `--init-webhooks` and `--init-source-history`. Brine v0.15.0 and
+  the offline commands: `--reset-owner-password`, `--init-webhooks` and
+  `--init-source-history`. Brine v0.15.0 and
   older take no lock and cannot be detected: stop them before starting this
   release. If you edit or replace the
   credentials file outside Brine, restart Brine with the verified file before
@@ -292,10 +289,8 @@ local processes and non-browser clients can still control it.
 | `--data-dir` | | `~/.brine` | Stack files, recipes, credentials |
 | `--engine` | | `docker` | `docker` or `podman` |
 | `--engine-socket` | | auto | Engine host/socket, e.g. `unix:///var/run/docker.sock` |
-| `--dill` | | unset | Ignored, and removed in a later release: stacks on this machine deploy through Brine's own agent |
 | `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
 | `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
-| `--remote-registry-dir` | | unset | The HTTPS targets an earlier release paired: read only to list them for re-pairing; see [old HTTPS targets](docs/hosts.md#old-https-targets) |
 | `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Admin username |
 | `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Admin password |
 | `--api-token` | `BRINE_API_TOKEN` | generated | Bearer token for API clients |
@@ -305,7 +300,7 @@ local processes and non-browser clients can still control it.
 | `--request-timeout` | | `30s` | Timeout for ordinary HTTP handlers |
 | `--deploy-timeout` | | `30m` | Timeout for deploy/teardown/git commands |
 | `--dev` | | `false` | Re-parse templates on every request |
-| `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. Replaces `--broker-policy`, which is refused; see [secrets](docs/secrets.md) |
+| `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. See [secrets](docs/secrets.md) |
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
 | `--host-helper-socket` | | off | Socket of the [host helper](docs/host-helper.md), so that a service's snapshot block can run a script listed on this host |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
@@ -320,12 +315,6 @@ local processes and non-browser clients can still control it.
 ## Remote hosts
 
 Other hosts pair with Brine's agent from **Hosts**; see [hosts](docs/hosts.md).
-HTTPS targets were removed: Brine lists the ones an earlier release paired for
-re-pairing, and does not start while one of their requests has no verified
-outcome; see [old HTTPS targets](docs/hosts.md#old-https-targets). The SSH
-remote path and the audited environment reveal were removed earlier;
-`--remote-forward-dir`, `--remote-reveal-enabled`, `--remote-reveal-seed-path`
-and `--remote-reveal-audit-dir` fail at startup with a message saying so.
 
 ## Local snapshot staging
 

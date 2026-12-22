@@ -662,9 +662,9 @@ func snapshotPlanError(info *agentapi.DeployInfo, req *agentapi.DeployRequest) e
 }
 
 // ConfirmedByName reports whether applying the record needs the stack's name
-// typed: a teardown, a restore, accepted data or an acknowledged broker.
+// typed: a teardown, a restore or accepted data.
 func (r *Record) ConfirmedByName() bool {
-	return r.ActionName() == ActionTeardown || r.BrokerRemoval() || len(r.Restores())+len(r.Accepts()) > 0
+	return r.ActionName() == ActionTeardown || len(r.Restores())+len(r.Accepts()) > 0
 }
 
 // DescribeRestores names what a record restores, for a log or a note.

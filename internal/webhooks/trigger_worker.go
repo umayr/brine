@@ -230,9 +230,6 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 		}
 	}()
 	validationErr := d.Validate(runCtx, t)
-	if errors.Is(validationErr, ErrTargetRetired) {
-		result.Reason = "target_retired"
-	}
 	if validationErr == nil {
 		admitted, err := s.admitIncoming(runCtx, &r, t)
 		if err != nil {
