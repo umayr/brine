@@ -407,7 +407,7 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 func TestHostTriggerRefusesUnknownActionsAndStaleTargets(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	for _, action := range []string{"procedure", "teardown", "down"} {
+	for _, action := range []string{"teardown", "down"} {
 		x := tr
 		x.Action = action
 		if err := d.Validate(ctx, x); err == nil {

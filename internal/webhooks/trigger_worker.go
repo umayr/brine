@@ -269,10 +269,7 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 		result.Outcome = "unknown"
 	}
 	r.Status = result.Status
-	// An uncertain response cannot replace the slot ID persisted at admission.
-	if result.Status != "unknown" || r.OperationID == "" {
-		r.OperationID = result.OperationID
-	}
+	r.OperationID = result.OperationID
 	r.Outcome = result.Outcome
 	r.Reason = result.Reason
 	r.UpdatedAt = s.now()
