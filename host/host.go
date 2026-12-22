@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/umayr/dill/internal/coordination"
+	"github.com/umayr/dill/internal/orchestrator"
 	"github.com/umayr/dill/internal/secretfiles"
 )
 
@@ -60,7 +61,9 @@ type Host struct {
 	pkl      ValidateOptions
 	secrets  secretfiles.Root
 
-	snapshots  SnapshotRunner // nil: no host command is run
+	snapshots SnapshotRunner // nil: no host command is run
+	// engines, when set, opens the engine in place of the socket. Tests only.
+	engines    func(context.Context) (orchestrator.Engine, error)
 	keepImages int
 }
 

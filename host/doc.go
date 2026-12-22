@@ -194,11 +194,24 @@
 // restore has marked its data. At most 10 go in a request, those never tried
 // first, oldest first, then the ones to try again.
 //
+// A command that finds nothing reports the copy gone, so it has to be looking
+// in the right place. Each save notes a keyed fingerprint of its block's mounts
+// (type, source, target and a volume's driver options) and environment, and a
+// snapshot is removed only while the block's are the same. One saved with
+// others, or by Dill 0.31.0, which noted none, is never removed, and
+// Plan.Removals says so. A place named only in the command's text is not in the
+// fingerprint: do not change it there. Where the copies are on storage that has
+// to be mounted, give that mount expect (a StorageMarker): the marker is read
+// before the command runs, and without it nothing is removed. Without it, an
+// unmounted share looks like copies that are already gone.
+//
 // The command runs as a save does, with DILL_SNAPSHOT_OPERATION remove, while
 // the service runs on. Each volume the service mounts is mounted read-only, as
 // is each bind at, above or below one of its binds, and each volume Dill can
 // tell is one of these under another name: by the options of its driver and by
-// where the engine keeps it. So copies kept in the service's own volume cannot
+// where the engine keeps it. Network shares are compared by folder alone, the
+// same, above or below, whatever their server, protocol and options, so a share
+// that only looks like the service's is mounted read-only too. So copies kept in the service's own volume cannot
 // be removed. The command is to exit 0 only when nothing of the ID is left,
 // also when it was already gone, and to touch no other ID.
 //
@@ -228,11 +241,12 @@
 //	may still be running                     [SnapshotRemoveUnknown] [ResourceUnknown]
 //
 // A snapshot whose removal started and did not succeed cannot be restored. A
-// later request lists it again, as a Retry. One that may still be running is
-// left alone until its container has ended, or its request is acknowledged,
-// after which it is told to stop. Until then it holds back a save or a restore
-// of that service, which tell it to stop and fail if it does not, and nothing
-// else. A killed process leaves the whole request unknown, as at any step.
+// later request lists it again, as a Retry. A removal that may still be running
+// leaves nothing to acknowledge: the next request that removes, saves or
+// restores the service tells it to stop, and does nothing of the service until
+// its container is gone. Nothing else waits for it. A killed process leaves the
+// whole request unknown, as at any step, and the stack blocked until it is
+// acknowledged.
 //
 // A host of v0.31.0 keeps the new states, refuses to restore such a snapshot,
 // and takes a running remove container for a save's: it does not start the

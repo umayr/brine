@@ -63,7 +63,8 @@ type volumeInspector interface {
 type storage struct {
 	volume string   // the engine's name of a volume
 	paths  []string // on the engine's host
-	device string   // what a volume's driver mounts, when not a path
+	share  string   // the folder of a network export a volume mounts
+	device string   // what else a volume's driver mounts, when not a path
 }
 
 func storageOf(m config.VolumeMount, stack string) storage {
@@ -82,16 +83,32 @@ func storageOf(m config.VolumeMount, stack string) storage {
 
 // backing adds what a volume's options say it mounts.
 func (s *storage) backing(driver string, options map[string]string) {
+	kind := options["type"]
 	switch device := options["device"]; {
-	case device == "" || options["type"] == "tmpfs":
+	case device == "" || kind == "tmpfs":
+	case strings.HasPrefix(kind, "nfs") || kind == "cifs" || strings.HasPrefix(kind, "smb") ||
+		strings.HasPrefix(device, "//") || !strings.HasPrefix(device, "/") && strings.Contains(device, ":"):
+		s.share = shareOf(device)
 	case strings.HasPrefix(device, "/"):
 		s.paths = append(s.paths, device)
 	default:
 		if driver == "" {
 			driver = "local"
 		}
-		s.device = strings.Join([]string{driver, options["type"], options["o"], device}, "\x00")
+		s.device = strings.Join([]string{driver, kind, options["o"], device}, "\x00")
 	}
+}
+
+// shareOf is the folder a network device names, without the server: a name and
+// an address can be the same machine.
+func shareOf(device string) string {
+	device = strings.ReplaceAll(device, `\`, "/")
+	if rest, ok := strings.CutPrefix(device, "//"); ok {
+		_, folder, _ := strings.Cut(rest, "/")
+		// Names on such a share do not differ by case.
+		return path.Clean("/" + strings.ToLower(folder))
+	}
+	return path.Clean("/" + device[strings.LastIndex(device, ":")+1:])
 }
 
 func inside(child, parent string) bool {
@@ -102,6 +119,9 @@ func inside(child, parent string) bool {
 // shares reports that writing to one can change what the other holds.
 func (s storage) shares(o storage) bool {
 	if s.volume != "" && s.volume == o.volume || s.device != "" && s.device == o.device {
+		return true
+	}
+	if s.share != "" && o.share != "" && (inside(s.share, o.share) || inside(o.share, s.share)) {
 		return true
 	}
 	for _, a := range s.paths {
@@ -292,6 +312,15 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	if err != nil {
 		return not("its image could not be pulled")
 	}
+	// Storage that is not mounted would leave the command nothing to find, and
+	// it would report the copy gone.
+	only, err := spec.Workload().ExpectedStorage()
+	if err == nil && only != nil {
+		err = storageAs(engine.ProbeService(ctx, workload, only, stack), orchestrator.StorageOfSnapshot, name)
+	}
+	if err != nil {
+		return not("%v", err)
+	}
 	container := orchestrator.SnapshotContainerName(stack, name)
 	switch left, err := jobs.InspectJob(ctx, container); {
 	case errors.Is(err, orchestrator.ErrNotFound):
@@ -363,13 +392,22 @@ func RemoveSnapshot(ctx context.Context, engine orchestrator.Engine, cfg *Config
 	}
 	check, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
 	defer done()
-	if state, err := jobs.InspectJob(check, created); err == nil && state.Created && !state.Running && !state.Exited {
-		discard()
+	// The engine may yet act on the start. Only once the container is removed,
+	// which is not forced, can it not run.
+	if state, err := jobs.InspectJob(check, created); err == nil && state.Created && !state.Running && !state.Exited &&
+		jobs.RemoveJob(check, created) == nil {
 		return not("the command never started")
 	}
+	unknown := RemovalResult{State: RemovalUnknown, Detail: detail + ", and its container may still be running: " + container}
 	if !r.stop(ctx, jobs, created) {
-		return RemovalResult{State: RemovalUnknown, Detail: detail + ", and its container may still be running: " + container}
+		return unknown
 	}
-	discard()
+	cleanup, cleaned := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)
+	defer cleaned()
+	if jobs.RemoveJob(cleanup, created) != nil {
+		if _, err := jobs.InspectJob(cleanup, created); !errors.Is(err, orchestrator.ErrNotFound) {
+			return unknown
+		}
+	}
 	return RemovalResult{State: RemovalFailed, Detail: detail + readOnly}
 }

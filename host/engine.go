@@ -14,6 +14,9 @@ const modulePath = "github.com/umayr/dill"
 func (h *Host) connect(ctx context.Context) (orchestrator.Engine, error) {
 	var engine orchestrator.Engine
 	var err error
+	if h.engines != nil {
+		return h.engines(ctx)
+	}
 	if h.kind == Docker {
 		engine, err = orchestrator.NewDockerEngineAt(h.socket)
 	} else {

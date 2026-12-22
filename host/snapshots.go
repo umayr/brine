@@ -65,6 +65,10 @@ type SnapshotRecord struct {
 	Kind SnapshotKind `json:"kind,omitempty"`
 	// RemoveRequestID is the Apply that last started to remove it.
 	RemoveRequestID string `json:"removeRequestId,omitempty"`
+	// Place is a keyed fingerprint of the mounts and environment the snapshot
+	// block had when it was saved. A remove command is run only for one saved
+	// with those the block has now.
+	Place string `json:"place,omitempty"`
 }
 
 // SnapshotKind is why a snapshot was saved.
@@ -553,10 +557,12 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 	if r.a.req.Request.Restore[service] != "" {
 		kind = SnapshotSafety
 	}
+	// One whose place cannot be told is saved all the same, and never removed.
+	place := r.a.h.place(r.a.ev.cfg, r.a.stack, service)
 	err := r.change(func(f *snapshotFile) {
 		f.Records = append(f.Records, SnapshotRecord{ID: id, Service: service, State: SnapshotSaving, Kind: kind,
 			Created: time.Now().UTC(), RequestID: r.a.req.RequestID, ImageID: imageID,
-			Host: r.a.ev.cfg.Services[service].Snapshot.Host})
+			Host: r.a.ev.cfg.Services[service].Snapshot.Host, Place: place})
 	})
 	if err != nil {
 		r.a.with(func() {

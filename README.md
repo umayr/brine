@@ -247,8 +247,10 @@ remove = List("sh", "-c", "rm -f /backups/$DILL_SNAPSHOT_ID.sql")
 ```
 
 The service's own volumes and binds are read-only to that command, so keep the
-copies somewhere else. It must exit 0 only when nothing is left of that ID. The
-limits of the read-only protection, and what a failed removal leaves, are under
+copies somewhere else. It must exit 0 only when nothing is left of that ID: put
+`expect` on the mount that holds the copies, so that an unmounted share does not
+look empty. Only snapshots saved with the block's present mounts and environment
+are removed. The limits of the read-only protection, and what a failed removal leaves, are under
 "Removing stored snapshots" in the [host package](host/doc.go).
 
 ### Restore a snapshot

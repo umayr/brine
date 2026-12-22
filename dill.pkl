@@ -334,7 +334,10 @@ class ContainerSnapshot {
   ///
   /// Exit 0 only when nothing is left of that ID, also when it was already gone
   /// or half removed; any other status when that cannot be told. It never
-  /// touches another ID.
+  /// touches another ID. Give a mount that holds copies `expect`, so that
+  /// storage that is not mounted does not pass for copies already gone. Only
+  /// snapshots saved with the mounts and environment the block has now are
+  /// removed.
   remove: List<Arg>((!isEmpty && !first.isBlank))?
   user: ProcessUser?
   pullPolicy: "always" | "missing" | "never" = "missing"
