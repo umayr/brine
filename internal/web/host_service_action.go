@@ -20,7 +20,7 @@ import (
 // and the container stays Dill's, with only the emergency stop. A container that
 // carries a secret-enabled label is never offered, as on this machine.
 func (h *Handler) hostService(host hosts.Host, c *engine.ContainerInfo) (stack, service string, ok bool) {
-	if c == nil || !h.hostDeployOn() || !engine.DillAssociated(c) {
+	if c == nil || !h.hostDeployOn() || !engine.DillAssociated(c) || engine.SetAside(*c) {
 		return "", "", false
 	}
 	if _, secret := c.Labels["dill.secret-enabled"]; secret {
