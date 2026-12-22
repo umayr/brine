@@ -54,7 +54,7 @@ dump_docker_state() {
   docker network ls || true
 }
 
-if ! make integration-test; then
+if ! make -C "$(dirname "${BASH_SOURCE[0]}")/../.." integration-test; then
   dump_docker_state >&2
   exit 1
 fi
