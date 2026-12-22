@@ -63,8 +63,6 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 			r.Post("/containers/{id}/restart", ch.restart)
 			r.Post("/stacks/{name}/git/pull", sh.gitPull)
 			r.Post("/stacks/{name}/git/push", sh.gitPush)
-			r.Post("/stacks/{name}/secret-bindings/preview", retiredSecretBindings)
-			r.Post("/stacks/{name}/secret-bindings/confirm", retiredSecretBindings)
 		})
 
 		// Git creation supplies its own bounded request-cancellable deadline.
@@ -85,10 +83,6 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 					r.Get("/snapshots", sh.snapshots)
 					r.Get("/validate", sh.validate)
 					r.Get("/containers", sh.containers)
-					r.Get("/secret-bindings", retiredSecretBindings)
-					r.Put("/secret-bindings", retiredSecretBindings)
-					r.Post("/secret-bindings/status", retiredSecretBindings)
-					r.Get("/secret-bindings/status", retiredSecretBindings)
 
 					// Multi-file management
 					r.Get("/files", sh.listFiles)

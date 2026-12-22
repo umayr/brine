@@ -183,12 +183,6 @@ func TestStacksDoNotSeeEachOthersBindings(t *testing.T) {
 			t.Fatalf("%s shows another stack's binding", path)
 		}
 	}
-	// The retired API cannot be read for either stack.
-	for _, name := range []string{"example", "other"} {
-		if w := request(f.s, http.MethodGet, "/api/stacks/"+name+"/secret-bindings", "", bearer); w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "app/db") {
-			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
-		}
-	}
 	// A deploy of the bound stack writes its files under its own name.
 	if result := f.webhook(t, "deploy", "req_isolation"); result.Status != "completed" {
 		t.Fatalf("%+v", result)

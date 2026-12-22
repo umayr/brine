@@ -35,7 +35,6 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
-| `files/local-attempts` | That directory, when configured |
 | `files/data/metrics-history.db` (or `files/metrics-history`) | Metrics history, copied online. The data-folder file is also copied when the running Brine has history off; a custom `--metrics-history-dir` is not backed up once history is off |
 
 `manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.

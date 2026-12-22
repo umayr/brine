@@ -67,9 +67,6 @@ func run() error {
 		// listens, whatever --port and --bind it was given.
 		return server.Healthcheck(context.Background(), 4*time.Second)
 	}
-	if err := rejectRetiredFlags(os.Args[1:]); err != nil {
-		return err
-	}
 	pkl.UseVersion(version)
 	cfg := config.Default()
 
@@ -79,17 +76,12 @@ func run() error {
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
 	flag.StringVar(&cfg.LocalConsoleOrigin, "local-console-origin", "", "opt-in local Docker console: exact HTTPS or literal loopback browser origin")
-	retiredAttempts := flag.String("local-attempt-history-dir", "", "ignored and will be removed: every local deploy is a deploy record")
-	retiredInitAttempts := flag.Bool("init-local-attempt-history", false, "removed with local attempt history")
-	retiredDill := flag.String("dill", "", "ignored and will be removed: stacks on this machine deploy through Brine's own agent")
 	flag.StringVar(&cfg.StagingSocket, "staging-socket", "", "opt-in local dill-serve Unix socket")
 	flag.StringVar(&cfg.StagingIdentity, "staging-identity", "", "stable operator-asserted staging target identifier")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
-	retiredPolicy := flag.String("broker-policy", "", "removed: renamed to --secret-providers")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
-	retiredInit := flag.Bool("init-broker-state", false, "removed: the secret broker no longer exists")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to a scoped API key with metrics:read")
@@ -138,22 +130,6 @@ func run() error {
 	if keepImages < 0 {
 		return fmt.Errorf("--keep-images must be 0 or more")
 	}
-	if *retiredDill != "" {
-		log.Printf("--dill is ignored and will be removed: stacks on this machine deploy through Brine's own agent, which uses the Dill library built into Brine")
-	}
-	if *retiredInitAttempts {
-		return fmt.Errorf("--init-local-attempt-history was removed: every local deploy is a deploy record, so there is no history directory to provision")
-	}
-	if *retiredAttempts != "" {
-		log.Printf("--local-attempt-history-dir is ignored and will be removed: every local deploy is a deploy record, shown in the stack's History; the directory is not read")
-	}
-	if *retiredPolicy != "" {
-		return fmt.Errorf("--broker-policy was renamed to --secret-providers; the secret broker has been removed, so only the providers in that file are used")
-	}
-	if *retiredInit {
-		return fmt.Errorf("--init-broker-state was removed with the secret broker")
-	}
-
 	if *resetPassword {
 		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdin)
 	}
@@ -397,30 +373,4 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 		}
 	}
 	return authn, nil
-}
-
-// retiredFlags were removed with the SSH remote path and remote reveal. Fail
-// with an explanation instead of the generic "flag provided but not defined".
-var retiredFlags = map[string]bool{
-	"remote-forward-dir":      true,
-	"remote-reveal-enabled":   true,
-	"remote-reveal-seed-path": true,
-	"remote-reveal-audit-dir": true,
-}
-
-func rejectRetiredFlags(args []string) error {
-	for _, arg := range args {
-		if arg == "--" {
-			return nil
-		}
-		name := strings.TrimLeft(arg, "-")
-		if len(name) == len(arg) || len(arg)-len(name) > 2 {
-			continue
-		}
-		name, _, _ = strings.Cut(name, "=")
-		if retiredFlags[name] {
-			return fmt.Errorf("-%s was removed: the SSH remote path and remote reveal are no longer supported; pair targets over HTTPS (existing registry and audit files are left untouched)", name)
-		}
-	}
-	return nil
 }

@@ -23,8 +23,7 @@ without a binding is external: Brine never writes, replaces or removes it.
 ### Providers
 
 Bindings use the Vault KV v2 and Infisical connections under `providers` in the
-operator policy passed with `--secret-providers <absolute-private-file>`
-(the old `--broker-policy` name is refused). The file is private, owner-only
+operator policy passed with `--secret-providers <absolute-private-file>`. The file is private, owner-only
 JSON with `version` 1 and `providers` (Vault KV v2, Infisical or allowlisted
 file connections); any other field is refused. Local file sources are not offered
 for bindings, because Dill reads files directly. Providers need authentication, and their credential files

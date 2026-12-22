@@ -91,9 +91,6 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/settings/source-history", h.saveSourceHistorySettings)
 		r.Get("/variables", h.variablesPage)
 		r.Post("/variables", h.variablesSave)
-		// Keep previously shared bookmarks and form submissions working.
-		r.Get("/settings/variables", h.variablesPage)
-		r.Post("/settings/variables", h.variablesSave)
 		r.Get("/stacks/{name}/variables", h.variablesPage)
 		r.Post("/stacks/{name}/variables", h.variablesSave)
 		r.Get("/stacks", h.stackList)

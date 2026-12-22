@@ -281,9 +281,7 @@ them:
   in that case, and nothing automated ever runs by labels.
 
 History, Activity, Attention and the deployed revision read the agent's deploy
-records. The retired local attempt history is no longer read, so attempts it
-recorded before this release are not shown; `--local-attempt-history-dir` is
-ignored and will be removed. A local stack's containers are Brine's own whoever
+records. A local stack's containers are Brine's own whoever
 started them: they need no take-over review, and the API's up
 and down keep working without one. Only existing volumes of the stack's name, or
 named under it, are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's

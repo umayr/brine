@@ -36,13 +36,6 @@ their existing engine boundary. They are not a fallback for managed execution.
 See [source Restore](source-history.md). Keep these records linked by their
 existing identities rather than introducing another competing execution journal.
 
-## Retired paths
-
-Local Alpha execution, qualified coordination, operation history and strict-secret
-execution have been removed, along with their startup options. Passing one of
-those options stops startup with an unknown-flag error. The retired
-secret-binding API still answers with a denial and changes nothing.
-
 ## Unfinished infrastructure is not a supported feature
 
 Metrics history (`--metrics-history-enabled`, see the README) records host

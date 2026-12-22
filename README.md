@@ -288,7 +288,6 @@ local processes and non-browser clients can still control it.
 | `--data-dir` | | `~/.brine` | Stack files, recipes, credentials |
 | `--engine` | | `docker` | `docker` or `podman` |
 | `--engine-socket` | | auto | Engine host/socket, e.g. `unix:///var/run/docker.sock` |
-| `--dill` | | unset | Ignored, and removed in a later release: stacks on this machine deploy through Brine's own agent |
 | `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
 | `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
 | `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Admin username |
