@@ -32,6 +32,8 @@ type fakeUp struct {
 	// hang, when set, is the call's context: the upload never finishes, as on a
 	// slow link, until it ends.
 	hang context.Context
+	// refuse, when set, is the agent's answer to the upload.
+	refuse error
 	// sum is the SHA-256 the upload ended with, reported back as its digest
 	// as the agent does.
 	sum *[]byte
@@ -47,6 +49,9 @@ func (u fakeUp) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 	if u.hang != nil {
 		<-u.hang.Done()
 		return nil, status.FromContextError(u.hang.Err()).Err()
+	}
+	if u.refuse != nil {
+		return nil, u.refuse
 	}
 	digest := "0123456789abcdef"
 	if u.sum != nil && len(*u.sum) > 0 {
@@ -72,15 +77,16 @@ func (a *fakeApply) Recv() (*agentapi.ApplyResponse, error) {
 // deployHost is a host agent as far as deploying goes.
 type deployHost struct {
 	agentapi.HostServiceClient
-	agentVersion string
-	actions      []string // what Describe lists; "up" only when empty
-	planReqs     []*agentapi.PlanRequest
-	existing     []*agentapi.Container
-	status       *agentapi.RecordAnswer
-	uploads      int
-	applies      int
-	applied      *agentapi.ApplyRequest // the last request Apply was sent
-	verb         string
+	agentVersion  string
+	uploadRefusal error
+	actions       []string // what Describe lists; "up" only when empty
+	planReqs      []*agentapi.PlanRequest
+	existing      []*agentapi.Container
+	status        *agentapi.RecordAnswer
+	uploads       int
+	applies       int
+	applied       *agentapi.ApplyRequest // the last request Apply was sent
+	verb          string
 	// refusal, when set, is the host's answer to Plan.
 	refusal *agentapi.Refusal
 	// unevaluable refuses a plan that carries a recipe, as the host does when it
@@ -205,7 +211,7 @@ func (d *deployHost) UploadProject(ctx context.Context, _ ...grpc.CallOption) (g
 	if d.hangUpload {
 		return fakeUp{hang: ctx}, nil
 	}
-	return fakeUp{sum: new([]byte)}, nil
+	return fakeUp{sum: new([]byte), refuse: d.uploadRefusal}, nil
 }
 func (d *deployHost) brokerLabelled() bool {
 	for _, c := range d.existing {

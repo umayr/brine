@@ -377,6 +377,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "unresolved_request"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy"
 	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):

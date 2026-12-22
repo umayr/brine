@@ -42,6 +42,8 @@ const (
 // Errors that the pages show in their own words.
 var (
 	ErrNotDeployable = errors.New("this host cannot deploy right now")
+	// ErrHostBusy is an upload refused because the agent takes only two at once.
+	ErrHostBusy      = errors.New("the host is busy with other uploads; try again")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
 	ErrVariables     = errors.New("the variables changed since the review")
 	// ErrNotDeployedByBrine refuses an unattended down or teardown of a stack
@@ -1194,7 +1196,24 @@ type SourceError struct{ err error }
 func (e *SourceError) Error() string { return e.err.Error() }
 func (e *SourceError) Unwrap() error { return e.err }
 
-func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
+// uploadBusy reports whether an agent refused an upload because others are
+// running. Releases up to v0.19 say so as a limit, by these words.
+func uploadBusy(err error) bool {
+	switch agentapi.ReasonOf(err) {
+	case agentapi.ReasonBusy:
+		return true
+	case agentapi.ReasonLimitExceeded:
+		return status.Convert(err).Message() == "too many uploads are running"
+	}
+	return false
+}
+
+func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (_ *agentapi.UploadProjectResponse, err error) {
+	defer func() {
+		if uploadBusy(err) {
+			err = ErrHostBusy
+		}
+	}()
 	archive, err := in.Source.Archive()
 	if err != nil {
 		return nil, &SourceError{err}

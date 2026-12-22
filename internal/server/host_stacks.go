@@ -43,6 +43,8 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	var takeOver *hostdeploy.TakeOverError
 	var missing *hostdeploy.GoBackError
 	switch {
+	case errors.Is(err, hostdeploy.ErrHostBusy):
+		return "host_busy: " + hostdeploy.ErrHostBusy.Error()
 	case errors.Is(err, hostdeploy.ErrNoTakeOver):
 		return "take_over_not_needed"
 	case errors.As(err, &takeOver) && len(takeOver.Volumes) > 0:
