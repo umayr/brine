@@ -264,8 +264,9 @@
 // snapshots until the container is removed, or for a host command until the run
 // is seen to have ended: after Cancel, Lookup has to answer succeeded, failed,
 // stopped or not_started, unless the record shows that the command was never
-// sent. One then seen to have succeeded is [SnapshotRemoved]. A save or restore
-// that cannot settle it is declined, and a plan of one has an unknown
+// sent. A host command then seen to have succeeded is [SnapshotRemoved]; a
+// container's exit code does not show that. A save or restore that cannot settle
+// it is declined, and a plan of one has an unknown
 // [CheckSnapshot] while the marker is there.
 //
 // While a host command runs, an empty volume on the engine marks it, named as

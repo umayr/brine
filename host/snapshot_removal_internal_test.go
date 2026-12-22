@@ -621,13 +621,13 @@ func TestCheckRemoveSnapshots(t *testing.T) {
 	}
 }
 
-// A container that ended by itself with 0 had removed the snapshot: it is not
-// run again.
-func TestRemoveSnapshotAlreadyDone(t *testing.T) {
+// What an earlier removal's container left is removed again, whatever its exit
+// code: one that was told to stop can exit 0 having removed part.
+func TestRemoveSnapshotLeftContainer(t *testing.T) {
 	for name, test := range map[string]struct {
 		exit int
 		ran  int
-	}{"succeeded": {ran: 0}, "failed": {exit: 3, ran: 1}} {
+	}{"exited 0": {ran: 1}, "failed": {exit: 3, ran: 1}} {
 		first := snap("a", 1, SnapshotRemoving)
 		first.RemoveRequestID = strings.Repeat("7", 32)
 		a, ctx, engine := removingRun(t, first, snap("b", 2, SnapshotSaved))

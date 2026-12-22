@@ -533,11 +533,9 @@ func SettleRemoval(ctx context.Context, engine orchestrator.Engine, runner Snaps
 			if left.Running && !r.stop(ctx, jobs, left.ID) {
 				return fmt.Errorf("an earlier removal of a snapshot is still running: %s", name)
 			}
-			// Only one that ended by itself: a command that was told to stop
-			// may exit 0 having removed part.
-			if id := left.Labels[orchestrator.SnapshotIDLabel]; id != "" && left.Exited && left.ExitCode == 0 {
-				removed = append(removed, id)
-			}
+			// An exit code of 0 does not say that it succeeded: an earlier
+			// request may have told it to stop, and it can then have removed
+			// part. Removing again does no harm.
 			if err := jobs.RemoveJob(ctx, left.ID); err != nil {
 				return fmt.Errorf("cannot remove the container of an earlier removal %s: %w", name, err)
 			}
