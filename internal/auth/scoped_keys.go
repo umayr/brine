@@ -51,6 +51,7 @@ func (k KeySummary) validExpiry() bool {
 }
 
 func (k KeySummary) expired(now time.Time) bool { return !k.NoExpiry && !now.Before(k.Expires) }
+
 type storedKey struct {
 	KeySummary
 	Hash         string `json:"hash"`
