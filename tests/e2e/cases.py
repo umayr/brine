@@ -277,13 +277,15 @@ def remade(case):
     s, _ = deployed(case, brine, snapshot=True)
     data = s.checksums()
 
-    def make_again(dill=case.options.dill_pkl):
+    def make_again(dill=case.options.dill_pkl, deploy=True):
         s.teardown()
         status, body = brine.api("DELETE", f"/api/stacks/{s.name}")
         ensure(status in (200, 204), "deleted the stack", (status, body))
         ensure(s.checksums() == data, "teardown and delete keep the volume")
         s.build(1)
         s.create(dill)
+        if not deploy:
+            return
         answer = s.op()
         ensure(answer["outcome"] != "success" and not s.running(), "the first deploy is refused, nothing starts", answer["raw"])
         ensure(s.checksums() == data, "the refusal changes no data")
@@ -301,8 +303,22 @@ def remade(case):
     update_to(s, 2)
     broken_restore(s, s.snapshots()[0]["id"], "remade")
     data = s.checksums()
-    make_again()
-    accept_data(s, take_over="on")
+    make_again(deploy=False)
+    starts = s.starts()
+
+    def accept(**extra):
+        return s.op("accept-data", {"services": ["app"], "confirm": s.name, **extra})
+
+    answer = accept()
+    ensure("restore_may_still_be_writing" in answer["raw"], "the first call asks the host and finds the data unknown", answer["raw"])
+    answer = accept(may_be_writing=True)
+    found = re.search(r"take_over_needs_review: existing volumes ([\w.-]+(?:, [\w.-]+)*)", answer["raw"])
+    ensure(found, "it names the volumes to take over", answer["raw"])
+    ensure(not s.running() and s.starts() == starts and s.checksums() == data, "the refusals start and change nothing", s.service())
+    answer = accept(may_be_writing=True, take_over_volumes=found.group(1).split(", "))
+    ensure(answer["outcome"] == "success", "accepted with the volumes named", answer["raw"])
+    wait_for(s.running, 90, "the service to run on the accepted data")
+    ensure(s.checksums() == data, "accepting keeps the data as it is")
     s.ok()
 
 
