@@ -244,6 +244,20 @@ func TestLostRestoreAnswerSaysTheCommandMayStillWrite(t *testing.T) {
 	}
 }
 
+// Skipping a save on a review that accepts data plans the accept again, not an
+// ordinary update.
+func TestSkipKeepsTheAcceptedData(t *testing.T) {
+	r := dataRig(t, "paired")
+	r.host.outcome = hostdeploy.OutcomeFailed
+	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web"}}
+	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.plan(restorePlan()))}, "confirm": {"web"}})
+	r.host.steps = []*agentapi.PlannedSnapshot{{Service: "db", Action: "save"}}
+	out := r.plan(url.Values{"action": {"up"}, "accept": {"web"}})
+	if !strings.Contains(out, `data-accept="web" data-skip="" data-skip-toggle="db"`) {
+		t.Fatalf("review: %s", out)
+	}
+}
+
 // Data can only be accepted where Brine knows it is unknown.
 func TestAcceptNeedsUnknownData(t *testing.T) {
 	r := dataRig(t, "paired")

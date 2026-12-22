@@ -48,6 +48,7 @@ type hostDataReview struct {
 	Wait string
 	// SkipList and RestoreList carry the review's choices to its next plan.
 	SkipList, RestoreList string
+	AcceptList            string
 	Restoring             bool
 	Accepting             []string
 	MayBeWriting          bool
@@ -101,7 +102,7 @@ func dataChoices(r *http.Request, in *hostdeploy.PlanInput) error {
 func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *agentapi.DeployPlan) hostDataReview {
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
-		Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName()}
+		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName()}
 	for _, s := range plan.GetSnapshots() {
 		step := hostStep{Service: s.GetService(), Action: s.GetAction(), Detail: s.GetDetail(), Command: s.GetHost(),
 			WhileRunning: s.GetWhileRunning(), Shared: strings.Join(s.GetSharedWith(), ", "), Stops: strings.Join(s.GetStops(), ", "),
