@@ -142,6 +142,9 @@ func TestOlderAgentIsNeverSentRollbackOrRecover(t *testing.T) {
 				t.Fatalf("review: %s", review)
 			}
 			plans := len(r.host.planReqs)
+			if out := r.plan(url.Values{"rollback": {"on"}}); strings.Count(out, "Nothing was sent.") != 1 {
+				t.Fatalf("notice: %s", out)
+			}
 			for _, form := range []url.Values{{"rollback": {"on"}}, {"action": {"recover"}, "recover": {"previous"}}} {
 				if out := r.plan(form); strings.Contains(out, "data-host-apply-button") || len(r.host.planReqs) != plans {
 					t.Fatalf("%v: %d plans: %s", form, len(r.host.planReqs)-plans, out)

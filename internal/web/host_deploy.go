@@ -797,6 +797,8 @@ func offerWithoutRollback(n *hostNoticeData, action string, err error) {
 	if n.WithoutRollback = action; action == "" {
 		n.WithoutRollback = hostdeploy.ActionUp
 	}
+	// The offer says that nothing was sent.
+	n.Text = strings.TrimSuffix(n.Text, " Nothing was sent.")
 	if unsupported && refused.Refusal.GetDetail() != "" {
 		n.Text += ". " + sentence(refused.Refusal.GetDetail())
 		n.Detail = ""
