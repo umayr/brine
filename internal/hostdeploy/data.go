@@ -1,0 +1,423 @@
+package hostdeploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"time"
+
+	"google.golang.org/protobuf/proto"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+// Saved data is Dill's. A stack's snapshot blocks say what an update saves
+// before it replaces a service; a restore puts one save back. Brine asks, shows
+// what Dill answers and never restores by itself: only a person's review, or the
+// API call that names the stack, sends one.
+
+var (
+	ErrSnapshotsUnsupported = errors.New("this host's agent does not run snapshots; update the agent")
+	ErrRestoreUnsupported   = errors.New("this host's agent cannot restore saved data; update the agent")
+	ErrSnapshotGone         = errors.New("the host has no saved or expired snapshot of that service with that ID")
+	ErrNoBase               = errors.New("Brine has no successful deploy of this stack to restore onto")
+	ErrNotUnknown           = errors.New("Brine has no record that this service's data is unknown")
+	ErrDataRequest          = errors.New("a restore, accepted data or a skipped save cannot go with this action")
+)
+
+// ReasonDataUnknown is Dill's refusal over a service whose data a restore left
+// unknown.
+const ReasonDataUnknown = "data_unknown"
+
+// defaultWait is Dill's limit on a request that names none, which bounds a save.
+const defaultWait = 5 * time.Minute
+
+// SnapshotWait is the longest a save of the record's request can take.
+func (r *Record) SnapshotWait() time.Duration {
+	if t := r.request().GetTimeout(); t != nil {
+		return t.AsDuration()
+	}
+	return defaultWait
+}
+
+// Restores are the snapshots the request puts back, by service.
+func (r *Record) Restores() map[string]string { return r.request().GetRestore() }
+
+// Accepts are the services whose data the request takes as it is.
+func (r *Record) Accepts() []string { return r.request().GetAcceptData() }
+
+// Skips are the services the request replaces without their save.
+func (r *Record) Skips() []string { return r.request().GetSkipSnapshots() }
+
+// SnapshotResult is what Dill reports of one save or restore.
+type SnapshotResult struct {
+	Service string `json:"service"`
+	// Operation is "save" or "restore".
+	Operation string `json:"operation"`
+	// State is saved, restored, skipped, not needed, failed, unknown or not
+	// attempted: each is its own answer.
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+	// ID is the snapshot's, once a save has started and for a restore.
+	ID string `json:"-"`
+}
+
+// SnapshotWord is Brine's word for the state of a snapshot resource.
+func SnapshotWord(verb, state string) string {
+	switch state {
+	case "done":
+		if verb == "restore" {
+			return "restored"
+		}
+		return "saved"
+	case "not_needed":
+		return "not needed"
+	case "not_attempted":
+		return "not attempted"
+	}
+	return state
+}
+
+// SnapshotResults lists the saves and restores of the record's result.
+func SnapshotResults(r *Record) []SnapshotResult {
+	var out []SnapshotResult
+	for _, res := range ResultOf(r).GetResources() {
+		if res.GetResource().GetKind() != "snapshot" {
+			continue
+		}
+		x := SnapshotResult{Service: res.GetResource().GetService(), Operation: res.GetVerb(), State: SnapshotWord(res.GetVerb(), res.GetState()), Detail: res.GetDetail()}
+		// Until a save starts Dill names its resource for the service.
+		if name := res.GetResource().GetName(); name != x.Service {
+			x.ID = name
+		}
+		out = append(out, x)
+	}
+	return out
+}
+
+// SaveFailed are the services whose save did not succeed, so the update stopped.
+func SaveFailed(r *Record) []SnapshotResult {
+	var out []SnapshotResult
+	for _, x := range SnapshotResults(r) {
+		if x.Operation == "save" && (x.State == "failed" || x.State == "unknown") {
+			out = append(out, x)
+		}
+	}
+	return out
+}
+
+// What a service was doing when Brine read it after its save failed. An empty
+// answer is not known.
+const (
+	ServiceRunning = "running"
+	ServiceDown    = "down"
+)
+
+// afterSave reads whether the services whose save failed are running again.
+func (s *Service) afterSave(ctx context.Context, r *Record) map[string]string {
+	failed := SaveFailed(r)
+	if len(failed) == 0 {
+		return nil
+	}
+	out := map[string]string{}
+	for _, f := range failed {
+		out[f.Service] = ""
+	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), volumesTimeout)
+	defer cancel()
+	c, err := s.Dir.Client(r.Host)
+	if err != nil {
+		return out
+	}
+	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
+	if err != nil {
+		return out
+	}
+	for service := range out {
+		out[service] = ServiceDown
+		for _, ct := range list.GetContainers() {
+			if ct.GetStack() == r.Stack && ct.GetLabels()["dill.service"] == service && ct.GetState() == "running" {
+				out[service] = ServiceRunning
+			}
+		}
+	}
+	return out
+}
+
+// Unknown is a service whose data a restore left unknown.
+type Unknown struct {
+	Service string `json:"service"`
+	// SnapshotID and RequestID are of the restore that left it so, when known,
+	// and SafetyID of the copy saved before the first attempt.
+	SnapshotID string `json:"snapshot_id,omitempty"`
+	RequestID  string `json:"request_id,omitempty"`
+	SafetyID   string `json:"safety_id,omitempty"`
+	// Base is the deploy whose files and images that restore ran.
+	Base string `json:"base,omitempty"`
+	// Restored means the restore command succeeded, and ServiceCreated that the
+	// service has a container that may have written since: it can only be run
+	// on the data as it is.
+	Restored       bool `json:"restored,omitempty"`
+	ServiceCreated bool `json:"service_created,omitempty"`
+	// MayBeWriting means the host could not tell whether the restore command
+	// has stopped.
+	MayBeWriting bool `json:"may_be_writing,omitempty"`
+}
+
+// DataUnknown says whose data is unknown now, from a stack's records on one
+// host. What the host answered after a request is taken over what its result
+// lets Brine conclude.
+func DataUnknown(records []*Record, host string) []Unknown {
+	sorted := slices.Clone(records)
+	slices.SortStableFunc(sorted, func(a, b *Record) int { return a.CreatedAt.Compare(b.CreatedAt) })
+	known := map[string]Unknown{}
+	for _, r := range sorted {
+		if r.Host != host || r.State == StateReviewed || r.Fenced || r.Outcome == OutcomeDeclined {
+			continue
+		}
+		restores, accepts := r.Restores(), r.Accepts()
+		if r.Outcome == OutcomeSucceeded {
+			// An up that succeeded started every service it names, which Dill
+			// refuses for unknown data unless restored or accepted.
+			if IsDeploy(r.ActionName()) && len(r.Services()) == 0 {
+				clear(known)
+			}
+			for service := range restores {
+				delete(known, service)
+			}
+			for _, service := range accepts {
+				delete(known, service)
+			}
+			continue
+		}
+		if len(restores)+len(accepts) == 0 || r.Outcome == OutcomeRunning || r.Outcome == "" {
+			continue
+		}
+		next := maps.Clone(known)
+		for _, service := range slices.Sorted(maps.Keys(restores)) {
+			state, safety := "", ""
+			for _, x := range SnapshotResults(r) {
+				switch {
+				case x.Service != service:
+				case x.Operation == "restore":
+					state = x.State
+				case x.State == "saved":
+					safety = x.ID
+				}
+			}
+			before, was := known[service]
+			// A restore that was never reached changed nothing, as when its
+			// safety copy failed.
+			if state == "not attempted" && r.Outcome != OutcomeUnknown {
+				continue
+			}
+			u := Unknown{Service: service, SnapshotID: restores[service], RequestID: r.RequestID, SafetyID: safety, Base: r.Base,
+				Restored: state == "restored", MayBeWriting: r.Outcome == OutcomeUnknown}
+			if was && before.SafetyID != "" {
+				u.SafetyID = before.SafetyID
+			}
+			next[service] = u
+		}
+		if r.HostUnknown != nil {
+			answered := map[string]Unknown{}
+			for _, h := range *r.HostUnknown {
+				u := next[h.Service]
+				u.Service, u.Restored, u.ServiceCreated = h.Service, h.Restored, h.ServiceCreated
+				if h.SnapshotID != "" {
+					u.SnapshotID, u.RequestID = h.SnapshotID, h.RequestID
+				}
+				answered[h.Service] = u
+			}
+			next = answered
+		}
+		known = next
+	}
+	var out []Unknown
+	for _, service := range slices.Sorted(maps.Keys(known)) {
+		out = append(out, known[service])
+	}
+	return out
+}
+
+// askUnknown asks the host whose data is unknown after a restore or an accept
+// that did not succeed, by planning the same project without it, which changes
+// nothing. Nil means it could not be asked.
+func (s *Service) askUnknown(ctx context.Context, c agentapi.HostServiceClient, req *agentapi.DeployRequest) *[]Unknown {
+	probe := proto.Clone(req).(*agentapi.DeployRequest)
+	probe.Action = agentapi.DeployAction_DEPLOY_ACTION_UP
+	probe.Restore, probe.AcceptData, probe.SkipSnapshots, probe.Images, probe.JobImages = nil, nil, nil, nil, nil
+	probe.Pull, probe.Services = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED, nil
+	ctx, cancel := context.WithTimeout(ctx, PlanAnswerTimeout)
+	defer cancel()
+	resp, err := c.Plan(ctx, &agentapi.PlanRequest{Request: probe})
+	if err != nil {
+		return nil
+	}
+	var items []*agentapi.UnknownData
+	switch {
+	case resp.GetPlan() != nil:
+		items = resp.GetPlan().GetDataUnknown()
+	case resp.GetRefusal().GetReason() == ReasonDataUnknown:
+		items = resp.GetRefusal().GetDataUnknown()
+	default:
+		return nil
+	}
+	out := []Unknown{}
+	for _, u := range items {
+		out = append(out, Unknown{Service: u.GetService(), SnapshotID: u.GetSnapshotId(), RequestID: u.GetRequestId(), Restored: u.GetRestored(), ServiceCreated: u.GetServiceCreated()})
+	}
+	return &out
+}
+
+// Snapshots lists what the host has recorded as saved of a stack's data, newest
+// first. supported is false for an agent that does not report snapshots, which
+// is asked nothing. An error is never an empty list.
+func (s *Service) Snapshots(ctx context.Context, stack, host string) (items []*agentapi.DataSnapshot, supported, restores bool, err error) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return nil, false, false, err
+	}
+	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	if err != nil {
+		return nil, false, false, err
+	}
+	// Without deploying, as while its engine is down, the agent reports
+	// nothing of it, which is not a no.
+	if d.GetDeploy() == nil {
+		return nil, false, false, ErrNotDeployable
+	}
+	if !d.GetDeploy().GetSnapshots() {
+		return nil, false, false, nil
+	}
+	items, err = listSnapshots(ctx, c, stack)
+	return items, true, d.GetDeploy().GetRestore(), err
+}
+
+func listSnapshots(ctx context.Context, c agentapi.HostServiceClient, stack string) ([]*agentapi.DataSnapshot, error) {
+	resp, err := c.ListDataSnapshots(ctx, &agentapi.ListDataSnapshotsRequest{Stack: stack})
+	if err != nil {
+		return nil, err
+	}
+	if resp.GetSnapshots() == nil {
+		return nil, &Refused{Refusal: resp.GetRefusal()}
+	}
+	return resp.GetSnapshots().GetItems(), nil
+}
+
+// Restorable reports whether a snapshot can be put back.
+func Restorable(x *agentapi.DataSnapshot) bool {
+	return x.GetState() == "saved" || x.GetState() == "expired"
+}
+
+// prepareData turns a restore or an accept into the request that does it: which
+// action, which earlier deploy gives the files and images, and which image each
+// restored or accepted service runs. The caller holds the stack's lock.
+func (s *Service) prepareData(ctx context.Context, in *PlanInput, action string) (string, map[string]string, error) {
+	records, err := s.Store.List(in.Stack)
+	if err != nil {
+		return action, nil, err
+	}
+	unknown := DataUnknown(records, in.Host)
+	entry := func(service string) (Unknown, bool) {
+		i := slices.IndexFunc(unknown, func(u Unknown) bool { return u.Service == service })
+		if i < 0 {
+			return Unknown{}, false
+		}
+		return unknown[i], true
+	}
+	// The deploy that ran last and succeeded, unless a restore of one of these
+	// services chose its own.
+	base := in.GoBack
+	for _, service := range slices.Concat(slices.Sorted(maps.Keys(in.Restore)), in.AcceptData) {
+		if u, ok := entry(service); ok && base == "" {
+			base = u.Base
+		}
+	}
+	if base == "" {
+		var newest *Record
+		for _, r := range records {
+			if r.Host == in.Host && r.Succeeded() && (newest == nil || r.CreatedAt.After(newest.CreatedAt)) {
+				newest = r
+			}
+		}
+		if newest == nil {
+			return action, nil, ErrNoBase
+		}
+		base = newest.RequestID
+	}
+	c, err := s.Dir.Client(in.Host)
+	if err != nil {
+		return action, nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, PlanAnswerTimeout)
+	defer cancel()
+	list, err := listSnapshots(ctx, c, in.Stack)
+	if err != nil {
+		return action, nil, err
+	}
+	find := func(service, id string) *agentapi.DataSnapshot {
+		for _, x := range list {
+			if x.GetService() == service && x.GetId() == id {
+				return x
+			}
+		}
+		return nil
+	}
+	images := map[string]string{}
+	for service, id := range in.Restore {
+		x := find(service, id)
+		if x == nil || !Restorable(x) || x.GetImageId() == "" {
+			return action, nil, ErrSnapshotGone
+		}
+		images[service] = x.GetImageId()
+	}
+	for _, service := range in.AcceptData {
+		u, ok := entry(service)
+		if !ok {
+			return action, nil, ErrNotUnknown
+		}
+		// A container that may have written is started as it is: an up would
+		// replace it.
+		if u.ServiceCreated {
+			return ActionStart, nil, nil
+		}
+		// The data is that of the image it was last run with.
+		id := u.SafetyID
+		if u.Restored {
+			id = u.SnapshotID
+		}
+		if x := find(service, id); x.GetImageId() != "" {
+			images[service] = x.GetImageId()
+		}
+	}
+	in.base = base
+	return ActionUp, images, nil
+}
+
+// snapshotPlanError says which of a request's data fields the host cannot take.
+func snapshotPlanError(info *agentapi.DeployInfo, req *agentapi.DeployRequest) error {
+	if len(req.GetSkipSnapshots()) > 0 && !info.GetSnapshots() {
+		return ErrSnapshotsUnsupported
+	}
+	if len(req.GetRestore())+len(req.GetAcceptData()) > 0 && !info.GetRestore() {
+		return ErrRestoreUnsupported
+	}
+	return nil
+}
+
+// ConfirmedByName reports whether applying the record needs the stack's name
+// typed: a teardown, a restore, accepted data or an acknowledged broker.
+func (r *Record) ConfirmedByName() bool {
+	return r.ActionName() == ActionTeardown || r.BrokerRemoval() || len(r.Restores())+len(r.Accepts()) > 0
+}
+
+// DescribeRestores names what a record restores, for a log or a note.
+func (r *Record) DescribeRestores() string {
+	out := ""
+	for _, service := range slices.Sorted(maps.Keys(r.Restores())) {
+		out += fmt.Sprintf(" %s from %.8s", service, r.Restores()[service])
+	}
+	return out
+}

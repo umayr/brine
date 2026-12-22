@@ -138,6 +138,15 @@ type Record struct {
 	Acknowledged bool            `json:"acknowledged,omitempty"`
 	// Fenced is set when the request was fenced: Dill will refuse it forever.
 	Fenced bool `json:"fenced,omitempty"`
+	// Base is the earlier deploy whose files and images a restore or an accept
+	// runs.
+	Base string `json:"base,omitempty"`
+	// AfterSave is what each service whose save failed was doing when Brine
+	// read the result; empty is not known. HostUnknown is whose data the host
+	// called unknown after a restore or accept that did not succeed; nil means
+	// it was not asked.
+	AfterSave   map[string]string `json:"after_save,omitempty"`
+	HostUnknown *[]Unknown        `json:"host_unknown,omitempty"`
 	// CancelRequestedAt is when an operator asked to cancel. The cancel may
 	// still be running on the host; only Dill's record says what happened.
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"slices"
 	"sort"
 	"strings"
@@ -346,6 +347,17 @@ type PlanInput struct {
 	// an up of the files the host kept of it and the images it ran. Source and
 	// Entrypoint are not read. Only a person's review sets it.
 	GoBack string
+	// Restore puts snapshots back, by service and snapshot ID, and AcceptData
+	// runs services on data a restore left unknown. Each is an up of an earlier
+	// deploy's files and images, or a start. Only a person's review or the
+	// API's restore call sets them, and applying needs the stack's name.
+	Restore    map[string]string
+	AcceptData []string
+	// SkipSnapshots replaces these services without saving them: a person's
+	// choice on a review.
+	SkipSnapshots []string
+	// base is the earlier deploy a restore or accept runs, found by Plan.
+	base string
 	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
 	// secret broker protects. Only RemoveForBroker sets it.
 	brokerMigration bool
@@ -468,6 +480,12 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	req.Pull = pullPolicy(action, in.Pulled)
 	req.Rollback = in.Rollback && IsDeploy(action)
+	if IsDeploy(action) {
+		req.SkipSnapshots, req.Restore = in.SkipSnapshots, in.Restore
+	}
+	if IsDeploy(action) || action == ActionStart {
+		req.AcceptData = in.AcceptData
+	}
 	if action == ActionRecover {
 		req.Recover = protoChoices[in.Recover]
 	}
@@ -508,6 +526,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.GoBack != "" && (action != ActionUp || !ValidRequestID(in.GoBack)) {
 		return nil, &GoBackError{"only a deploy can go back to an earlier one"}
 	}
+	data := len(in.Restore) + len(in.AcceptData)
+	if data > 0 && (action != ActionUp || in.scoped() || in.Rollback || (len(in.Restore) > 0 && len(in.AcceptData) > 0)) {
+		return nil, ErrDataRequest
+	}
+	if len(in.SkipSnapshots) > 0 && !IsDeploy(action) {
+		return nil, ErrDataRequest
+	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
 	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || (in.Transient && !in.brokerMigration)) {
@@ -530,6 +555,18 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	}
 	if blocking != nil {
 		return nil, &BlockedError{blocking}
+	}
+	// Nothing that restores or accepts has rollback: it restores containers.
+	var dataImages map[string]string
+	if data > 0 {
+		in.RollbackIfSupported = false
+		if action, dataImages, err = s.prepareData(ctx, &in, action); err != nil {
+			return nil, err
+		}
+		// A start of accepted data takes the project as it is.
+		if action == ActionStart {
+			in.Services = slices.Clone(in.AcceptData)
+		}
 	}
 	// A stack that uses the broker never deploys to a host, so the actions that
 	// use the project say so, as the dill program's gate refuses them; stopping
@@ -572,7 +609,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 	if in.Rollback && !recovers(desc.GetDeploy()) {
 		return nil, ErrRollbackUnsupported
 	}
-	rollbackSupported := IsDeploy(action) && recovers(desc.GetDeploy())
+	rollbackSupported := IsDeploy(action) && data == 0 && recovers(desc.GetDeploy())
+	if err := snapshotPlanError(desc.GetDeploy(), &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData}); err != nil {
+		return nil, err
+	}
 	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
 	if in.AllowBrokerRemoval {
 		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
@@ -597,10 +637,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		fallback string
 		earlier  *Record
 	)
-	if in.GoBack != "" {
+	if from := cmp.Or(in.GoBack, in.base); from != "" && action == ActionUp {
 		var pinned map[string]string
 		var jobs map[string]string
-		if earlier, pinned, jobs, err = s.earlier(ctx, in); err != nil {
+		at := in
+		at.GoBack = from
+		if earlier, pinned, jobs, err = s.earlier(ctx, at); err != nil {
 			return nil, err
 		}
 		var old agentapi.DeployRequest
@@ -610,6 +652,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		in.Entrypoint = old.GetRecipe().GetEntrypoint()
 		upload = &agentapi.UploadProjectResponse{SnapshotId: earlier.SnapshotID, Digest: earlier.ArchiveDigest}
 		req = request(&in, action, earlier.SnapshotID)
+		maps.Copy(pinned, dataImages)
 		req.Images, req.JobImages = pinned, jobs
 		if plan, err = s.planProject(ctx, client, desc, in, action, req); err != nil {
 			return nil, err
@@ -692,7 +735,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (*Record, error) {
 		rec.Source, rec.Revision = earlier.Source, earlier.Revision
 		rec.SnapshotID, rec.ArchiveDigest = earlier.SnapshotID, earlier.ArchiveDigest
 		from := earlier.CreatedAt
-		rec.GoBack, rec.GoBackFrom = earlier.RequestID, &from
+		if in.GoBack != "" {
+			rec.GoBack, rec.GoBackFrom = earlier.RequestID, &from
+		}
+		if data > 0 {
+			rec.Base = earlier.RequestID
+		}
 	} else if upload != nil {
 		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
 		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
@@ -1279,6 +1327,9 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if r.Outcome != "" {
 		r.State = StateRecorded
 	}
+	if r.Final() && r.AfterSave == nil {
+		r.AfterSave = s.afterSave(context.Background(), r)
+	}
 	if err := s.Store.Save(r); err != nil {
 		return err
 	}
@@ -1347,7 +1398,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if acknowledged && !removes(rec.ActionName()) {
 		return nil, ErrUnreadable
 	}
-	if (rec.ActionName() == ActionTeardown || acknowledged) && (rec.Stack == "" || in.Confirm != rec.Stack) {
+	if rec.ConfirmedByName() && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
 	}
 	// Read again: the stack may have become protected since the review, and a
@@ -1382,6 +1433,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	// Likewise the images: without them it would deploy by tag.
 	if pinned(req) && !supportOf(desc).PinnedImages {
 		return nil, ErrPinnedUnsupported
+	}
+	// Likewise what it saves, restores or accepts: an older agent ignores them.
+	if err := snapshotPlanError(desc.GetDeploy(), req); err != nil {
+		return nil, err
 	}
 	// Asked again: the agent may have been replaced by an older one since the
 	// review, and it would run this without the rollback.
@@ -1470,7 +1525,17 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 		case m.GetEvent() != nil:
 			run.add(m.GetEvent())
 		case m.GetResult() != nil:
-			save(func(rec *Record) error { return s.keep(rec, m.GetResult()) })
+			var unknown *[]Unknown
+			if len(req.GetRestore())+len(req.GetAcceptData()) > 0 && m.GetResult().GetOutcome() != OutcomeSucceeded &&
+				m.GetResult().GetOutcome() != OutcomeDeclined && req.GetRecipe() != nil {
+				unknown = s.askUnknown(ctx, c, req)
+			}
+			save(func(rec *Record) error {
+				if unknown != nil {
+					rec.HostUnknown = unknown
+				}
+				return s.keep(rec, m.GetResult())
+			})
 			run.setResult(m.GetResult())
 			return
 		case m.GetRefusal() != nil:

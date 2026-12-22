@@ -40,6 +40,11 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if in.AllowBrokerRemoval {
 		return out, ErrBrokerRemoval
 	}
+	// A restore or an accept is only ever a person's: a trigger, a Git deploy
+	// and a retry name no stack to confirm it.
+	if len(in.Restore)+len(in.AcceptData) > 0 && (in.Confirm == "" || in.Confirm != in.Stack) {
+		return out, ErrConfirmStack
+	}
 	a, _ := normalAction(in.Action)
 	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
 	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {
