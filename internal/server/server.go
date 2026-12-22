@@ -70,6 +70,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Do not log request URLs: query strings may contain sensitive data.
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
+	// Before authentication, which reads the form for its CSRF token.
+	r.Use(middleware.RequestSize(maxRequestBody))
 
 	// The audit log is always on. It wraps the outermost handler (see
 	// installAudit), so it sees remote and webhook requests that never reach this
@@ -220,7 +222,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	listener, err := net.Listen("tcp", addr)
+	listener, err := listen(addr)
 	if err != nil {
 		return err
 	}
