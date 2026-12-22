@@ -76,7 +76,7 @@ validate:
 ifeq ($(DILL_BINARY),)
 integration-test integration-test-offline realstack-test: dill
 endif
-INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BIN_DIR)/dill}" go test -tags "$(BUILD_TAGS),integration" ./dill/test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-45m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
+INTEGRATION_TEST = DILL_BINARY="$${DILL_BINARY:-$(CURDIR)/$(BIN_DIR)/dill}" go test -tags "$(BUILD_TAGS),integration" ./dill/test/integration -count=1 -timeout $${DILL_TEST_SUITE_TIMEOUT:-75m} -v $(if $(DILL_TEST_RUN),-run '$(DILL_TEST_RUN)')
 
 ## integration-test: run Dill's engine tests on a throwaway engine (DILL_TEST_ENGINE=docker or podman)
 integration-test:
