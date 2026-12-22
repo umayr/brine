@@ -1,8 +1,7 @@
 # Snapshot staging admission budget
 
-Snapshot uploads to the authenticated `dill-agent` HTTPS listener and to local
-`dill-serve` share the same receiver rules. Per private staging root, a new stage
-must fit within **512 MiB of logical staged file data** and **64 stage trees**.
+Snapshot uploads to local `dill-serve` follow these receiver rules. Per private
+staging root, a new stage must fit within **512 MiB of logical staged file data** and **64 stage trees**.
 These are fixed limits in this slice, in addition to the existing per-upload
 limits. Capacity is checked before the receiver creates a directory or writes
 upload data to disk.
@@ -11,7 +10,7 @@ upload data to disk.
   holes in sparse files), plus the decoded lengths of the candidate files. This
   is not allocated-block, metadata, memory, or free-disk-space accounting.
 - **Registry:** the root's `.journals` file (and its replacement file) is
-  accepted and not counted; see [journal registry](snapshot-staging.md#journal-registry).
+  accepted and not counted.
 - **Count:** each `snapshot-<id>`, `.in-progress-<id>` and `.reclaim-<id>`
   directory consumes one slot, even when it has no files. IDs are 32 lowercase hexadecimal characters.
   Uncatalogued, partially written, and publication-unknown trees all count;
@@ -44,7 +43,5 @@ the existing sanitized **500** (`staging_failed`). None publishes a stage. A
 lost response still has unknown outcome; do not automatically retry it. Data
 already present is not deleted, quarantined, or rewritten, even if the root is
 already over budget. This is not a filesystem quota, retention policy,
-or background garbage collector. Continue to monitor free space. Reclamation is
-an explicit operator action; use the
-[maintenance commands](snapshot-staging.md#usage-report-and-reclamation), which
-check references under this same lock.
+or background garbage collector. Continue to monitor free space, and see
+[reclaiming stages](snapshot-staging.md#reclaiming-stages).

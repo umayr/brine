@@ -8,7 +8,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/umayr/brine/dill/internal/agentcmd"
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/digestkey"
 	"github.com/umayr/brine/dill/internal/log"
@@ -46,9 +45,6 @@ func main() {
 		fmt.Fprintln(os.Stderr, "dill:", err)
 		os.Exit(2)
 	}
-	if len(os.Args) > 1 && os.Args[1] == "agent" {
-		os.Exit(agentcmd.Main(os.Args[2:], os.Stdout, os.Stderr, true, executeSavedUpdate))
-	}
 	if len(os.Args) > 1 && os.Args[1] == "_managed-operation" {
 		logger.Init(0)
 		os.Exit(exitCodeFor(runManagedOperation(context.Background(), os.Args[2:])))
@@ -70,7 +66,7 @@ func main() {
 	}
 	if leading < len(args) {
 		namespace := args[leading]
-		named := namespace == "broker-profile-info" || namespace == "broker-local" || namespace == "broker-init" || namespace == "broker-retirement-prepare" || namespace == "broker-prepare" || namespace == "broker-preflight" || namespace == "broker-managed-operation" || namespace == "preflight" || namespace == "preflight-capabilities" || (namespace == cmdOperation && namedBindingIntent(args[leading+1:]))
+		named := namespace == "broker-profile-info" || namespace == "broker-init" || namespace == "broker-retirement-prepare" || namespace == "broker-prepare" || namespace == "broker-preflight" || namespace == "broker-managed-operation" || namespace == "preflight" || namespace == "preflight-capabilities" || (namespace == cmdOperation && namedBindingIntent(args[leading+1:]))
 		if named {
 			strict := append([]string{}, args[leading:]...)
 			if leading > 0 {
@@ -146,12 +142,6 @@ func run(args []string) (retErr error) {
 		switch args[0] {
 		case "broker-profile-info":
 			return runBrokerProfileInfo(args[1:], os.Stdout)
-		case "broker-local":
-			code := agentcmd.LocalBroker(context.Background(), args[1:], os.Stdin, os.Stdout)
-			if code != 0 {
-				return protocolExit{code}
-			}
-			return nil
 		case "broker-init", "broker-prepare", "broker-retirement-prepare", "broker-preflight", "broker-managed-operation":
 			return runBrokerCLI(context.Background(), args[0], args[1:], os.Stdin, os.Stdout)
 		}
@@ -234,7 +224,6 @@ Commands:
   doctor    Check local dill, Pkl, and engine readiness
   caps      Show known adapter limitations as JSON
   secrets   requirements|status|write|remove target secret files (JSON)
-  agent     Run the experimental host read and snapshot staging agent
   operation-capabilities  Discover the bounded local operation contract
   operation Execute an attended local operation (--contract dill.operation/1)
   coordination Inspect/acknowledge qualified local crash state (offline)

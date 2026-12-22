@@ -67,6 +67,32 @@ func TestPreparedStoreReopensImmutableRecord(t *testing.T) {
 	}
 }
 
+func TestPreparedStoreListsUnexpiredOnlyWhenEveryRecordReads(t *testing.T) {
+	p, r := privateDir(t), fixtureRecord(t)
+	s, err := OpenStore(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	id, err := s.Publish(r, r.IssuedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := s.Unexpired(r.IssuedAt); err != nil || len(got) != 1 {
+		t.Fatal(got, err)
+	}
+	if got, err := s.Unexpired(r.ExpiresAt); err != nil || len(got) != 0 {
+		t.Fatal("listed an expired candidate", got, err)
+	}
+	// Even after expiry, a record that cannot be read is not "none".
+	if err := os.WriteFile(filepath.Join(p, filename(id)), []byte("tampered"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Unexpired(r.ExpiresAt); err == nil {
+		t.Fatal("listed past a tampered record")
+	}
+}
+
 func TestPreparedStoreRefusesInterruptedOrUntrustedState(t *testing.T) {
 	for name, setup := range map[string]func(*testing.T, string) string{
 		"pending": func(t *testing.T, p string) string {

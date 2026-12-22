@@ -53,8 +53,8 @@ var (
 
 // RootDirEnv confines an evaluation to one directory: file reads and imports
 // outside it fail, and a PklProject's evaluator settings are ignored, so they
-// can neither widen that nor start an external reader. The host agent sets it
-// for every staged project.
+// can neither widen that nor start an external reader. A caller that evaluates
+// a project it did not write sets it.
 const RootDirEnv = "DILL_PKL_ROOT_DIR"
 
 // EvalArgs is the pkl command line that evaluates path.

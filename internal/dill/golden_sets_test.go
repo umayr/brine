@@ -9,9 +9,8 @@ import (
 
 // A new set in Dill's manifest needs a decoder test, or a reason not to have
 // one. The served-project tests
-// read serve and operation; cli, the agent sets, prepared-update and preflight
-// lost their decoders with the runner and HTTPS targets, and stay only because
-// the manifest lists them.
+// read serve and operation; cli and preflight lost their decoders with the
+// runner and HTTPS targets, and stay only because the manifest lists them.
 func TestGoldenManifestSets(t *testing.T) {
 	raw, err := os.ReadFile("../../dill/testdata/golden/manifest.json")
 	if err != nil {
@@ -25,7 +24,7 @@ func TestGoldenManifestSets(t *testing.T) {
 	for _, set := range manifest.Sets {
 		got = append(got, set.Name)
 	}
-	want := []string{"cli", "agent-capabilities", "agent-deploy", "agent-read", "prepared-update", "broker", "serve", "preflight", "operation"}
+	want := []string{"cli", "serve", "preflight", "operation"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("golden sets = %v", got)
 	}

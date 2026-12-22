@@ -136,27 +136,10 @@ jobs:
         run: docker version
       - name: Qualify local privileged approval on rootful Docker
         run: make dill && bash dill/scripts/qualify-privileged.sh docker
-      - name: Verify journal recovery after process death following an engine mutation
-        env:
-          DILL_TEST_DISPOSABLE_CRASH: "1"
-        run: go test ./dill/internal/agentcmd -run '^TestCrashAfterDockerEffect$' -count=1 -v
       - name: Verify locked preview and saved replacement on disposable native Docker
         env:
           DILL_TEST_PREPARED_EVIDENCE: "1"
         run: go test ./dill/cmd/dill -run '^TestNativeDockerLockedPreparedCaptureIntegration$' -count=1 -v
-      - name: Verify combined prepared HTTPS and exact-request restart recovery
-        env:
-          DILL_TEST_PREPARED_HTTPS: "1"
-        run: |
-          set -euo pipefail
-          python3 dill/scripts/qualify-prepared-https.py "$PWD/bin/dill" "$(command -v pkl)" 2>&1 | tee "$RUNNER_TEMP/dill-prepared-https.log"
-      - name: Preserve prepared HTTPS qualification log
-        if: ${{ always() }}
-        uses: actions/upload-artifact@v4
-        with:
-          name: prepared-https-qualification
-          path: ${{ runner.temp }}/dill-prepared-https.log
-          if-no-files-found: ignore
       - name: Qualify image lock across tag movement on a disposable engine
         env:
           IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER: "yes"
@@ -351,31 +334,12 @@ jobs:
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/brokersecret.test" ./dill/internal/brokersecret
           sudo "$RUNNER_TEMP/brokersecret.test" -test.v -test.timeout 120s
 
-  systemd-agent:
-    name: Dill systemd agent packaging
-    needs: changes
-    if: needs.changes.outputs.dill == 'true'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Build the matching combined Linux CLI
-        run: make dill
-      - name: Verify the unit and env example without starting the agent
-        run: python3 -B dill/scripts/check_systemd_agent.py bin/dill
-
   # The one check to require. It fails unless every job above passed, or was
   # skipped because nothing it covers changed.
   dill:
     name: Dill
     if: always()
-    needs: [changes, macos-offline, test, integration-docker, integration-podman, realstack-docker, realstack-podman, schema, broker-state, systemd-agent]
+    needs: [changes, macos-offline, test, integration-docker, integration-podman, realstack-docker, realstack-podman, schema, broker-state]
     runs-on: ubuntu-latest
     steps:
       - name: Check the results

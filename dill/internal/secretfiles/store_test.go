@@ -364,6 +364,9 @@ func TestRejectedNames(t *testing.T) {
 			if _, err := root.Remove(pair[0], pair[1]); !errors.Is(err, InvalidRequest) {
 				t.Fatal(pair, err)
 			}
+			if _, _, err := root.Read(pair[0], pair[1], grant); !errors.Is(err, InvalidRequest) {
+				t.Fatal(pair, err)
+			}
 		}
 	}
 	for _, p := range []string{"", "relative", "/", "/a/../b", "/a/", "/a//b"} {
