@@ -171,13 +171,12 @@ func TestHostCommandAllowed(t *testing.T) {
 	}
 }
 
-// Dill never sends remove, so it does not reach the helper, and nothing of it
-// is run.
-func TestHostCommandRefusesRemove(t *testing.T) {
+// An operation this does not know does not reach the helper.
+func TestHostCommandRefusesOtherOperations(t *testing.T) {
 	f := newFakeHelper(t)
 	commands := NewHostCommands(f.socket, t.Logf)
 	f.say(`{"state":"allowed"}`)
-	for _, op := range []host.SnapshotOperation{"remove", ""} {
+	for _, op := range []host.SnapshotOperation{"delete", ""} {
 		if ok, err := commands.Allowed(t.Context(), "data", "media", op); ok || err != nil {
 			t.Errorf("%q: %v %v", op, ok, err)
 		}
@@ -192,17 +191,28 @@ func TestHostCommandRefusesRemove(t *testing.T) {
 	}
 }
 
-func TestHostCommandRestoreIsSentAsRestore(t *testing.T) {
+// The operation is the only thing that tells a script to restore or to delete
+// rather than to save.
+func TestHostCommandOperationIsSent(t *testing.T) {
 	f := newFakeHelper(t)
 	commands := NewHostCommands(f.socket, t.Logf)
-	f.say(`{"state":"succeeded","run_id":"` + testRunID + `"}`)
-	run := testRun()
-	run.Operation = host.SnapshotOperationRestore
-	if state, err := commands.Run(t.Context(), run); state != host.HostSucceeded || err != nil {
-		t.Fatal(state, err)
-	}
-	if got := f.sent(); len(got) != 1 || got[0]["operation"] != "restore" {
-		t.Fatal("sent", got)
+	for _, op := range []host.SnapshotOperation{host.SnapshotOperationRestore, "remove"} {
+		f.say(`{"state":"succeeded","run_id":"` + testRunID + `"}`)
+		run := testRun()
+		run.Operation = op
+		if state, err := commands.Run(t.Context(), run); state != host.HostSucceeded || err != nil {
+			t.Fatal(state, err)
+		}
+		if got := f.sent(); len(got) != 1 || got[0]["operation"] != string(op) || got[0]["snapshot_id"] != testRunID {
+			t.Fatal("sent", got)
+		}
+		f.say(`{"state":"refused","detail":"no"}`)
+		if ok, err := commands.Allowed(t.Context(), "data", "media", op); ok || err != nil {
+			t.Fatal(ok, err)
+		}
+		if got := f.sent(); len(got) != 1 || got[0]["operation"] != string(op) {
+			t.Fatal("asked", got)
+		}
 	}
 }
 
