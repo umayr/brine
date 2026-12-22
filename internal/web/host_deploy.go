@@ -170,6 +170,10 @@ type hostHook struct {
 	Manual     bool
 }
 
+// hostOtherVolume is a volume Dill did not make, and the Compose project that
+// labelled it, if one did.
+type hostOtherVolume struct{ Name, Project string }
+
 type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
@@ -186,8 +190,11 @@ type hostReviewData struct {
 	TakeOverResources bool
 	Volumes           []string
 	VolumesUnknown    bool
-	CSRF              string
-	Hint              string
+	// Volumes split by who made them: Dill, for an earlier stack, or not.
+	EarlierVolumes []string
+	OtherVolumes   []hostOtherVolume
+	CSRF           string
+	Hint           string
 	// Action is deploy, update, start, stop, restart, down or teardown in the words of
 	// the page. Fallback says why the project was not used, and is empty when it
 	// was. Removal is any action but a deploy or update; Teardown asks for the stack's name.
@@ -345,6 +352,13 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
+	for _, name := range d.Volumes {
+		if project, ok := rec.OtherVolumes[name]; ok {
+			d.OtherVolumes = append(d.OtherVolumes, hostOtherVolume{name, project})
+		} else {
+			d.EarlierVolumes = append(d.EarlierVolumes, name)
+		}
+	}
 	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
 		d.HasData = hasData(plan)

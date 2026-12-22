@@ -137,6 +137,9 @@ type Record struct {
 	TakeOverContainers bool     `json:"take_over_containers,omitempty"`
 	TakeOverVolumes    []string `json:"take_over_volumes,omitempty"`
 	VolumesUnknown     bool     `json:"volumes_unknown,omitempty"`
+	// OtherVolumes are those of TakeOverVolumes that Dill did not make, each
+	// with the Compose project that labelled it, or empty.
+	OtherVolumes map[string]string `json:"other_volumes,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -538,6 +541,18 @@ func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
 		}
 	}
 	return false, nil
+}
+
+// DeployedOrMayHave is Deployed without the requests the host declined, which
+// ran nothing there.
+func (s *Store) DeployedOrMayHave(stack, host string, since time.Time) (bool, error) {
+	all, err := s.ListSince(stack, since)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(all, func(r *Record) bool {
+		return r.Host == host && r.State != StateReviewed && r.Outcome != OutcomeDeclined && IsDeploy(r.ActionName())
+	}), nil
 }
 
 // DeployedLocally reports whether this machine has deployed the stack made at

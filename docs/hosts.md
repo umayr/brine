@@ -340,8 +340,8 @@ records. The retired local attempt history is no longer read, so attempts it
 recorded before this release are not shown; `--local-attempt-history-dir` is
 ignored and will be removed. A local stack's containers are Brine's own whoever
 started them: they need no take-over review, and the API's up
-and down keep working without one. Only leftover volumes of an earlier stack
-of the name are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's
+and down keep working without one. Only existing volumes of the stack's name, or
+named under it, are asked about (see [Deploy a stack to a host](#deploy-a-stack-to-a-host)). A stack whose containers carry Dill's
 secret-broker or secret-enabled labels is still refused. So, before a deploy,
 start, restart or teardown, is one with a retired strict-secret record or
 containers whose secret history is unknown, as the retired `dill` gate
@@ -502,17 +502,22 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   for a later stack of the same name. That new stack gets nothing from them: it
   asks for take-over as any stack Brine has not deployed, and a review saved
   for the deleted one cannot be applied.
-- **Leftover volumes.** Deleting or tearing down a stack keeps its named
-  volumes. When a stack Brine has not deployed to a paired host finds volumes
-  there that Dill's labels mark as this stack name's, the first deploy, update or
+- **Existing volumes.** Deleting or tearing down a stack keeps its named
+  volumes, and other tools leave theirs. When a stack Brine has not deployed
+  finds volumes that Dill's labels mark as this stack name's, or volumes Dill
+  did not make that are named `<stack>_<volume>`, the first deploy, update or
   job asks for take-over and names them: the new stack uses them, with their
-  data, where its project names them. Remove or rename them on the host first to
-  start empty. Volumes the project declares as external do not ask. When the
-  volumes cannot be read, or the host's agent is too old to report their owners,
-  the review says so and asks too. A stack Brine has deployed and not deleted
-  since is not asked again, after a Teardown either. Webhooks, schedules, Git
-  auto-deploy and the API refuse instead. Volumes without Dill's labels, such as
-  ones Compose made, are not found this way.
+  data, where its project names them. The review says which come from an
+  earlier stack, and for the others the Compose project that made them, or "not
+  made by Dill" (also where the host's agent is too old to say). Because it goes
+  by name, it can ask about a volume the project turns out not to use. Remove or
+  rename the volumes on the host first to start empty. Volumes the project
+  declares as external do not ask, and neither do those this stack's own
+  containers already mount. When the volumes cannot be read, or the host's agent
+  is too old to report their owners, the review says so and asks too. A stack
+  Brine has deployed and not deleted since is not asked again, after a Teardown
+  or an upgrade either; a deploy the host declined does not count. Webhooks,
+  schedules, Git auto-deploy and the API refuse instead.
 
   On this machine the same question is asked, in fewer cases, because stacks
   here may come from an older Brine or the `dill` program, which left no deploy
@@ -703,7 +708,7 @@ and run in the background, with the outcome in Activity.
 - **This machine.** Stacks on this machine deploy through Brine's own agent, so
   a trigger for this machine runs **Plan**, **Deploy**, **Start**, **Stop** and
   **Restart** the same way, with every refusal above, except that only
-  [leftover volumes](#deploy-a-stack-to-a-host) are ever a take-over here
+  [existing volumes](#deploy-a-stack-to-a-host) are ever a take-over here
   (containers on this machine are Brine's own). **Git sync** pulls
   and deploys nothing. The trigger's target does
   not change when that happens, in either direction, so existing triggers and
@@ -799,6 +804,13 @@ Over the API, `POST /api/stacks/{name}/accept-data` with
 `"start_fresh":true` also skips the save, for deleted data. A
 `data_unknown` refusal or decline names the services and snapshots.
 
+It can be the first call for a stack made again: where Brine has no record that
+a named service's data is unknown, it first asks the host by planning the
+current files, which deploys nothing. Data only the host names counts as
+possibly still being written, so send `"may_be_writing":true` after checking the
+host, or the answer is `restore_may_still_be_writing`. A stack Brine has not
+deployed there may then be refused as below until you name its volumes.
+
 Over the API (the same role as a teardown): `GET /api/stacks/{name}/snapshots`,
 where `image_missing` says a snapshot's image is gone (absent when the host's
 images were not read), and `POST /api/stacks/{name}/restore-data` with
@@ -808,7 +820,8 @@ Git auto-deploy unless you untick that on the review or send
 
 ### Confirm a take-over over the API
 
-A stack Brine has not deployed that finds volumes of its name is refused with
+A stack Brine has not deployed that finds [existing volumes](#deploy-a-stack-to-a-host)
+it would use is refused with
 409 `take_over_needs_review: existing volumes app_data, app_logs`. To go ahead,
 send the request again with exactly those names:
 `"take_over_volumes":["app_data","app_logs"]`. `/up`, `/update/pull`,

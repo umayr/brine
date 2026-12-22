@@ -8,7 +8,6 @@ test('managed fixture servers receive bounded graceful shutdown', () => {
   process.env.BRINE_CREDENTIAL_FIXTURE_DIR = '/synthetic-browser-test-dir';
   const config = require('../playwright.config.js');
   assert.equal(config.webServer.length, 28);
-  assert.equal(new Set(config.webServer.map(server => server.url)).size, 28, 'two servers share a port');
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-big-stack')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--scenario unavailable')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-webhooks')).length, 2);
@@ -42,6 +41,8 @@ test('test ports keep their defaults and all follow BRINE_TEST_PORT_BASE', () =>
   const defaults = loadConfig({});
   const expected = [82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 131, 141, 150, 151, 152, 161, 260, 263, 270, 273, 276].map(o => 18000 + o);
   assert.deepEqual([...new Set(portsOf(defaults))].sort(), expected.sort());
+  const urls = defaults.servers.map(s => new URL(s.url).port);
+  assert.deepEqual(urls.filter((p, i) => urls.indexOf(p) !== i), [], 'two servers share a port');
   for (const server of defaults.servers) {
     const flag = server.command.match(/--port (\d+)/);
     if (flag) assert.equal(new URL(server.url).port, flag[1], server.command);

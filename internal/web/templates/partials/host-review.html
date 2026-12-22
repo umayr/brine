@@ -63,9 +63,13 @@
     <span class="ui-banner-title">Not deployed by Brine</span>
     <span class="ui-banner-text">The host already has resources for this stack that Brine did not deploy. {{if .Job}}The job runs against them, such as its volumes.{{else}}{{if .Changes}}Applying this plan changes them as listed below.{{else}}This plan changes nothing; applying it makes Brine manage them from now on.{{end}}{{end}} Restore, volumes and databases are not part of it.</span>
   </div>{{end}}
-  {{if .Volumes}}<div class="ui-banner ui-banner-warn" role="alert" data-host-volumes>
+  {{if .EarlierVolumes}}<div class="ui-banner ui-banner-warn" role="alert" data-host-volumes>
     <span class="ui-banner-title">Existing data on the host</span>
-    <span class="ui-banner-text">{{if eq (len .Volumes) 1}}This volume holds{{else}}These volumes hold{{end}} existing data from an earlier stack named {{.Stack}}: {{range $i, $n := .Volumes}}{{if $i}}, {{end}}<span class="stack-mono stack-break">{{$n}}</span>{{end}}. The new stack will use {{if eq (len .Volumes) 1}}it{{else}}them{{end}}, with that data, where its project names {{if eq (len .Volumes) 1}}it{{else}}them{{end}}. To start empty, discard this review and first remove or rename the {{if eq (len .Volumes) 1}}volume{{else}}volumes{{end}} on the host.</span>
+    <span class="ui-banner-text">{{if eq (len .EarlierVolumes) 1}}This volume holds{{else}}These volumes hold{{end}} existing data from an earlier stack named {{.Stack}}: {{range $i, $n := .EarlierVolumes}}{{if $i}}, {{end}}<span class="stack-mono stack-break">{{$n}}</span>{{end}}. The new stack will use {{if eq (len .EarlierVolumes) 1}}it{{else}}them{{end}}, with that data, where its project names {{if eq (len .EarlierVolumes) 1}}it{{else}}them{{end}}. To start empty, discard this review and first remove or rename the {{if eq (len .EarlierVolumes) 1}}volume{{else}}volumes{{end}} on the host.</span>
+  </div>{{end}}
+  {{if .OtherVolumes}}<div class="ui-banner ui-banner-warn" role="alert" data-host-volumes-other>
+    <span class="ui-banner-title">Existing volumes on the host</span>
+    <span class="ui-banner-text">Brine has not deployed this stack, and the host already has {{range $i, $v := .OtherVolumes}}{{if $i}}, {{end}}<span class="stack-mono stack-break">{{$v.Name}}</span> ({{if $v.Project}}from Compose project <span class="stack-mono stack-break">{{$v.Project}}</span>{{else}}not made by Dill{{end}}){{end}}. The new stack will use {{if eq (len .OtherVolumes) 1}}it{{else}}them{{end}}, with that data, where its project names {{if eq (len .OtherVolumes) 1}}it{{else}}them{{end}}. To start empty, discard this review and first remove or rename the {{if eq (len .OtherVolumes) 1}}volume{{else}}volumes{{end}} on the host.</span>
   </div>{{end}}
   {{if .VolumesUnknown}}<div class="ui-banner ui-banner-warn" role="alert" data-host-volumes-unknown>
     <span class="ui-banner-title">Existing data unknown</span>

@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -22,6 +24,17 @@ func madeAgain(t *testing.T) *deployRig {
 	r.host.saved = []*agentapi.DataSnapshot{{Id: savedID, Service: "web", State: "saved", ImageId: "sha256:old", Kind: "update", RequestId: otherRequest}}
 	r.host.dataUnknown = []*agentapi.UnknownData{{Service: "web", SnapshotId: savedID, RequestId: otherRequest}}
 	r.host.volumes = []*agentapi.Volume{{Name: "web_data", Stack: "web"}, {Name: "web_logs", Stack: "web"}}
+	return r
+}
+
+// madeAgainOn is madeAgain on the target given.
+func madeAgainOn(t *testing.T, target string) *deployRig {
+	t.Helper()
+	r := rollbackRig(t, target)
+	paired := madeAgain(t)
+	r.host.actions, r.host.pinned, r.host.saves, r.host.restoring = paired.host.actions, true, true, true
+	r.host.images, r.host.engineImages, r.host.saved = paired.host.images, paired.host.engineImages, paired.host.saved
+	r.host.dataUnknown, r.host.volumes = paired.host.dataUnknown, paired.host.volumes
 	return r
 }
 
@@ -67,11 +80,6 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 			r := madeAgain(t)
 			ctx := context.Background()
 			naming := func(v ...string) context.Context { return hostdeploy.WithTakeOverVolumes(ctx, v) }
-			// As a caller does, an up is tried first: its plan says whose data is
-			// unknown, which an accept needs.
-			if err := calls["up"](r, ctx); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) {
-				t.Fatalf("first up: %v", err)
-			}
 			for why, c := range map[string]context.Context{
 				"unnamed": ctx, "empty": naming(), "one of two": naming("web_data"),
 				"another": naming("web_data", "other"), "one more": naming("web_data", "web_logs", "other"),
@@ -115,5 +123,60 @@ func TestNamingVolumesWithNoTakeOverIsRefused(t *testing.T) {
 	_, err := r.handler.AutomateHostDeploy(ctx, "web", "api: k", hostdeploy.ActionUp, "", true, nil)
 	if !errors.Is(err, hostdeploy.ErrNoTakeOver) && !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || r.host.applies != 0 {
 		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	}
+}
+
+// Accepting is the first call of a stack made again: Brine knows nothing of its
+// data until it asks the host, which sends no deploy.
+func TestAcceptDataIsTheFirstCallOfAStackMadeAgain(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r := madeAgainOn(t, target)
+			accept := func(ctx context.Context, mayBeWriting bool) error {
+				_, err := r.handler.AutomateHostAccept(ctx, "web", "api: k", []string{"web"}, "web", mayBeWriting, false)
+				return err
+			}
+			ctx := context.Background()
+			// Only the host names the restore, so nothing says its command ended.
+			if err := accept(ctx, false); !errors.Is(err, ErrMayBeWriting) {
+				t.Fatalf("may be writing: %v", err)
+			}
+			var takeOver *hostdeploy.TakeOverError
+			if err := accept(ctx, true); !errors.As(err, &takeOver) || strings.Join(takeOver.Volumes, ",") != "web_data,web_logs" {
+				t.Fatalf("unnamed: %v", err)
+			}
+			if r.host.applies != 0 {
+				t.Fatalf("applies %d", r.host.applies)
+			}
+			if err := accept(hostdeploy.WithTakeOverVolumes(ctx, takeOver.Volumes), true); err != nil || r.host.applies != 1 {
+				t.Fatalf("named: %v (applies %d)", err, r.host.applies)
+			}
+		})
+	}
+}
+
+// A host that says nothing is unknown leaves accept refused, with nothing sent.
+func TestAcceptDataWhereTheHostKnowsNothingUnknown(t *testing.T) {
+	r := madeAgain(t)
+	r.host.dataUnknown = nil
+	_, err := r.handler.AutomateHostAccept(context.Background(), "web", "api: k", []string{"web"}, "web", true, false)
+	if !errors.Is(err, hostdeploy.ErrNotUnknown) || r.host.applies != 0 {
+		t.Fatalf("%v (applies %d)", err, r.host.applies)
+	}
+}
+
+// The review says where a volume Dill did not make came from.
+func TestReviewSaysWhereAVolumeCameFrom(t *testing.T) {
+	r, _ := updateRig(t, "paired", newImage())
+	r.host.answer = nil
+	r.host.volumes = []*agentapi.Volume{{Name: "web_pg", ComposeProject: "web"}, {Name: "web_logs"}}
+	review := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
+	for _, want := range []string{"data-host-volumes-other", "from Compose project", "not made by Dill", `name="take_over"`, "Use the existing data in these volumes"} {
+		if !strings.Contains(review, want) {
+			t.Fatalf("review lacks %q: %s", want, review)
+		}
+	}
+	if strings.Contains(review, "from an earlier stack") {
+		t.Fatalf("review calls it an earlier stack's: %s", review)
 	}
 }
