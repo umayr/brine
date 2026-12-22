@@ -687,7 +687,7 @@ var ErrNoQuarantine = errors.New("Brine's process quarantine is not configured, 
 var ErrQuarantined = errors.New("a process quarantine record that the dill program left before the upgrade names this stack, so Brine does not plan or run anything on it until the record is recovered offline (see docs/process-quarantine.md)")
 
 // admitLocal applies, on Brine's own host, the process quarantine to every
-// action and LocalGate to an action that uses the project. The page gets the
+// action and LocalGate to an action that uses the project, or is a recover. The page gets the
 // refusal's sentence only; the cause, which can name a path in the data
 // directory, goes to the log. A broker removal gets past no quarantine.
 func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
@@ -711,7 +711,8 @@ func (s *Service) admitLocalLogged(ctx context.Context, stack, host, action, act
 		}
 		return false, ErrQuarantined
 	}
-	if s.LocalGate == nil || !NeedsProject(action) {
+	// A recover takes no project, but can start the containers it puts back.
+	if s.LocalGate == nil || (!NeedsProject(action) && action != ActionRecover) {
 		return false, nil
 	}
 	if err := s.LocalGate(ctx, stack); err != nil {
