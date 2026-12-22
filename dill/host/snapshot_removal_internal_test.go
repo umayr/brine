@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -442,6 +443,48 @@ func TestRemoveSnapshotsCancelled(t *testing.T) {
 	}
 	if r := itemOf(a, "a"); !strings.Contains(r.Detail, "cancelled") || !r.Stopped {
 		t.Fatalf("%+v", r)
+	}
+}
+
+// closableEngine is a removingEngine that a run opens and closes.
+type closableEngine struct{ *removingEngine }
+
+func (closableEngine) Close() error { return nil }
+
+// Only a deployment that succeeded removes what the plan listed: not one that
+// failed, nor one that put the previous containers back.
+func TestRemoveSnapshotsOnlyAfterSuccess(t *testing.T) {
+	for name, test := range map[string]struct {
+		err  error
+		want SnapshotState
+	}{
+		"succeeded":   {nil, SnapshotRemoved},
+		"failed":      {errors.New("failed"), SnapshotExpired},
+		"rolled back": {&core.RolledBackError{Services: []string{"db"}, Err: errors.New("failed")}, SnapshotExpired},
+	} {
+		t.Run(name, func(t *testing.T) {
+			a, ctx, engine := removingRun(t, snap("a", 1, SnapshotExpired), snap("b", 2, SnapshotSaved))
+			a.h.engines = func(context.Context) (orchestrator.Engine, error) { return closableEngine{engine}, nil }
+			pending, _, err := a.h.state.Admit(ctx, a.req.RequestID, "fingerprint", "DAEMON", "app", string(Up))
+			if err != nil || pending == nil {
+				t.Fatal(err)
+			}
+			defer pending.Close()
+			if err := pending.Lock(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := pending.Start(); err != nil {
+				t.Fatal(err)
+			}
+			a.removals, a.pending, a.started = planned(t, a, ctx, engine), pending, true
+			if len(a.removals) != 1 || !slices.Equal(ids(a.removals[0]), []string{"a"}) {
+				t.Fatalf("%+v", a.removals)
+			}
+			a.tidyKept(ctx, test.err)
+			if got := states(t, a); got["a"] != test.want || got["b"] != SnapshotSaved || (len(engine.ran) == 1) != (test.err == nil) {
+				t.Fatal(got, engine.ran)
+			}
+		})
 	}
 }
 
