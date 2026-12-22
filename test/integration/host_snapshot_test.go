@@ -26,10 +26,13 @@ const (
 
 // snapshotDB is a service serving /data, with a snapshot block run by snapshot.
 func snapshotDB(image, snapshot string) string {
+	if !strings.Contains(snapshot, "keep {") {
+		snapshot = "keep { count = 1 }; " + snapshot
+	}
 	return fmt.Sprintf(`image = %q; command = List("sh", "-c", "trap 'exit 0' TERM; httpd -f -p 8080 -h /data & wait")
 environment { ["K"] = read("env:VALUE") }
 mounts { new VolumeMount { volume = "data"; target = "/data" } }
-snapshot { image = %q; keep { count = 1 }; %s }`, image, applyImage, snapshot)
+snapshot { image = %q; %s }`, image, applyImage, snapshot)
 }
 
 type snapshotFixture struct {
@@ -77,6 +80,9 @@ func (f snapshotFixture) removeVolumes() {
 	f.t.Cleanup(func() {
 		_, _ = runEngineRaw(f.t, f.env, "rm", "-f", f.name())
 		_, _ = runEngineRaw(f.t, f.env, "volume", "rm", "-f", f.stack+"_data", f.stack+"_backups")
+		for _, ref := range f.snapshotTags() {
+			_, _ = runEngineRaw(f.t, f.env, "rmi", ref)
+		}
 	})
 }
 

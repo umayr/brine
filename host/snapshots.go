@@ -543,6 +543,20 @@ func (r *snapshotRecords) Saving(service, imageID string) (string, error) {
 		})
 		return "", err
 	}
+	// Before the command, and so before anything is changed.
+	gone, err := r.holdImage(service, id, imageID)
+	if err != nil {
+		why := r.a.text(fmt.Errorf("cannot tag its image to keep it: %w", err))
+		// The save fails like any other, and its record says so.
+		_ = r.Saved(service, id, core.SnapshotFailed, why, true)
+		return "", errors.New(why)
+	}
+	if gone {
+		r.a.with(func() {
+			r.a.byKey[key(Snapshot, id)].res.Detail = imageGone
+			r.a.save()
+		})
+	}
 	return id, nil
 }
 
@@ -583,6 +597,10 @@ func (r *snapshotRecords) Saved(service, id string, state core.SnapshotState, de
 			}
 		}
 	})
+	// After the record says so. An unknown save may still be one to restore.
+	if keeper, ok := r.a.engine.(orchestrator.ImageKeeper); ok && err == nil && state == core.SnapshotFailed {
+		releaseImage(context.Background(), keeper, orchestrator.SnapshotImageRepository(r.a.stack, service)+":"+id)
+	}
 	r.a.with(func() {
 		it := r.a.byKey[key(Snapshot, id)]
 		if it != nil {

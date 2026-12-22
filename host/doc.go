@@ -146,6 +146,33 @@
 // themselves. Records are in the state folder, one file for a stack on an
 // engine, and no removal deletes them. They hold no output or values.
 //
+// # Images of snapshots
+//
+// The image of each saved snapshot, safety ones included, stays on the engine
+// while the snapshot is saved, whatever [Options.KeepImages] says, so that it
+// can be restored. Before a save's command runs, its image is tagged
+// localhost/dill-snapshot/STACK/SERVICE:ID, where ID is the snapshot's and
+// STACK and SERVICE are the first 16 hex digits of the SHA-256 of the names. A
+// save whose image cannot be tagged fails. One whose image is already gone from
+// the engine succeeds, and its Detail says that it cannot be restored. A save
+// that is unknown keeps its tag. The tag is removed, never forced, when the
+// save fails or the snapshot expires; one left behind goes after a later
+// successful Up of the stack. A tag Dill has no record of, as after the state
+// folder is lost, is never removed. An expired snapshot can still be restored
+// only while its image is on the engine by other means.
+//
+// Down, rm and teardown keep these tags, as they keep volumes and records.
+// Teardown, and dill's own, still untag the recipe's image.
+//
+// The images use disk space. List them with:
+//
+//	docker images | grep localhost/dill-snapshot/
+//
+// (or podman images). Once a stack is gone for good, remove its tags by name:
+//
+//	printf %s STACKNAME | shasum -a 256 | cut -c1-16
+//	docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
+//
 // The dill command has nowhere to record a save: up refuses to replace such a
 // service on another image unless --skip-snapshots names it. It does not know
 // what a removed service last ran: after down, it replaces without a save.

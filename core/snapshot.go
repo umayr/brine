@@ -414,7 +414,7 @@ func (r *snapshotRun) saveContainer(ctx context.Context, need *snapshotNeed) err
 	}
 	id, err := r.recorder.Saving(name, need.current)
 	if err != nil {
-		return refuse(SnapshotFailed, "cannot record the save: %v", err)
+		return refuse(SnapshotFailed, "cannot start the save: %v", err)
 	}
 	if err := r.stopService(ctx, need); err != nil {
 		return r.record(name, id, refuse(SnapshotFailed, "cannot stop the service: %v", err))
@@ -484,7 +484,7 @@ func (r *snapshotRun) saveHost(ctx context.Context, need *snapshotNeed) error {
 	}
 	id, err := r.recorder.Saving(name, need.current)
 	if err != nil {
-		return refuse(SnapshotFailed, "cannot record the save: %v", err)
+		return refuse(SnapshotFailed, "cannot start the save: %v", err)
 	}
 	// Before the service is stopped: without a marker, the dill command could
 	// start it beside the command.

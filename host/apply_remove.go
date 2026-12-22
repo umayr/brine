@@ -343,6 +343,15 @@ func (a *applyRun) removeImage(ctx context.Context, image imageRef) error {
 	if a.req.Request.ForceImageRemoval {
 		return a.engine.RemoveImage(ctx, image.Name, true)
 	}
+	if keeper, ok := a.engine.(orchestrator.ImageKeeper); ok {
+		held, err := orchestrator.HeldBySnapshot(ctx, keeper, image.ID)
+		if err != nil {
+			return err
+		}
+		if held {
+			return a.engine.RemoveImage(ctx, image.Name, true)
+		}
+	}
 	return a.engine.RemoveImage(ctx, image.ID, false)
 }
 

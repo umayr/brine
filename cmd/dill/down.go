@@ -438,13 +438,21 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			errs = append(errs, &orchestrator.ResourceError{Operation: "image changed since removal intent; retained", Resource: svc.Image, ID: id, Err: orchestrator.ErrOwnershipConflict})
 			continue
 		}
-		ref := id
-		if *force {
+		ref, forced := id, *force
+		if keeper, ok := engine.(orchestrator.ImageKeeper); ok && !forced && opts.operation == nil {
+			held, err := orchestrator.HeldBySnapshot(ctx, keeper, id)
+			if err != nil {
+				errs = append(errs, &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, ID: id, Err: err})
+				continue
+			}
+			forced = held
+		}
+		if forced {
 			// Forced, only the tag of this recipe goes, never the other
 			// names an image has.
 			ref = svc.Image
 		}
-		if err := engine.RemoveImage(ctx, ref, *force); err != nil {
+		if err := engine.RemoveImage(ctx, ref, forced); err != nil {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove image (resource may be retained)", Resource: svc.Image, ID: id, Err: err})
 		}
 	}
