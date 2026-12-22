@@ -77,6 +77,9 @@ func (f snapshotFixture) removeVolumes() {
 	f.t.Cleanup(func() {
 		_, _ = runEngineRaw(f.t, f.env, "rm", "-f", f.name())
 		_, _ = runEngineRaw(f.t, f.env, "volume", "rm", "-f", f.stack+"_data", f.stack+"_backups")
+		for _, ref := range f.snapshotTags() {
+			_, _ = runEngineRaw(f.t, f.env, "rmi", ref)
+		}
 	})
 }
 

@@ -175,7 +175,13 @@ func (a *applyRun) tidyKept(ctx context.Context, err error) {
 	if saves {
 		a.tidySnapshots(ctx, engine)
 	}
-	if keeper, ok := engine.(orchestrator.ImageKeeper); ok && a.h.keepImages > 0 {
+	keeper, ok := engine.(orchestrator.ImageKeeper)
+	if !ok {
+		return
+	}
+	// After the records say what has expired.
+	a.tidySnapshotImages(ctx, keeper)
+	if a.h.keepImages > 0 {
 		a.tidy(ctx, keeper, err)
 	}
 }
