@@ -41,7 +41,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	if err = s.queueSchedules(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	r, tg, err := s.claimIncoming(ctx)
+	r, tg, err := s.claimIncoming(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

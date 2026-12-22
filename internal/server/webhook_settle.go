@@ -9,7 +9,20 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-var _ webhooks.Settler = (*webhookDispatcher)(nil)
+var (
+	_ webhooks.Settler     = (*webhookDispatcher)(nil)
+	_ webhooks.BusyChecker = (*webhookDispatcher)(nil)
+)
+
+// Busy reports work of anyone's on the trigger's stack that ends by itself. A
+// stack that cannot be found is left for the run to refuse.
+func (d *webhookDispatcher) Busy(ctx context.Context, t webhooks.Trigger) bool {
+	if t.Action == "git-sync" {
+		return false
+	}
+	st, err := d.findStack(ctx, t.StackID)
+	return err == nil && d.s.hostDeploys().Occupied(st.Name, st.CreatedAt)
+}
 
 // webhookRequestKey carries the incoming request's ID to the deploy it sends,
 // whose ID the request then notes.

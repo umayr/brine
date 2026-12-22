@@ -150,7 +150,7 @@ func advanceScheduleMinute(last *time.Time, now time.Time) bool {
 	return forward
 }
 
-func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, error) {
+func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (IncomingRequest, Trigger, error) {
 	var r IncomingRequest
 	var t Trigger
 	tx, e := s.db.BeginTx(ctx, nil)
@@ -158,7 +158,7 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 		return r, t, errStorage
 	}
 	defer tx.Rollback()
-	r, t, binding, late, e := s.nextIncoming(ctx, tx)
+	r, t, binding, late, e := s.nextIncoming(ctx, tx, busy)
 	if e != nil {
 		return r, t, e
 	}
@@ -187,8 +187,9 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 
 // nextIncoming is the oldest queued request that can be claimed now, or one
 // that has waited too long to be. A stack runs one request at a time, none
-// after an unknown outcome, and a target perTarget besides backups.
-func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx) (r IncomingRequest, t Trigger, binding []byte, late bool, e error) {
+// after an unknown outcome, and a target perTarget besides backups. A
+// scheduled one also waits while busy says others work on its stack.
+func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigger) bool) (r IncomingRequest, t Trigger, binding []byte, late bool, e error) {
 	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
 	rows, e := tx.QueryContext(ctx, `SELECT record,binding,
  EXISTS(SELECT 1 FROM incoming_requests o WHERE o.status IN ('running','unknown') AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.stack_id')=json_extract(CAST(q.binding AS TEXT),'$.stack_id')),
@@ -206,9 +207,11 @@ func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx) (r IncomingReque
 		if rows.Scan(&record, &binding, &held, &running) != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &t) != nil {
 			return r, t, nil, false, errStorage
 		}
-		if late = s.now().Sub(r.CreatedAt) > lateLimit; late || !held && (t.Action == ActionBackup || running < perTarget) {
-			return r, t, binding, late, nil
+		late = s.now().Sub(r.CreatedAt) > lateLimit
+		if !late && (held || t.Action != ActionBackup && running >= perTarget || t.Schedule != nil && busy != nil && busy(t)) {
+			continue
 		}
+		return r, t, binding, late, nil
 	}
 	if rows.Err() != nil {
 		return r, t, nil, false, errStorage
@@ -232,7 +235,11 @@ const backupRunTimeout = 2 * time.Hour
 // startOne claims the next queued request and runs it beside the queue, so one
 // stack's long deploy or backup does not make another stack's wait.
 func (s *Service) startOne(ctx context.Context, d TriggerDispatcher) (bool, error) {
-	r, t, e := s.claimIncoming(ctx)
+	var busy func(Trigger) bool
+	if checker, ok := d.(BusyChecker); ok {
+		busy = func(t Trigger) bool { return checker.Busy(ctx, t) }
+	}
+	r, t, e := s.claimIncoming(ctx, busy)
 	if errors.Is(e, sql.ErrNoRows) {
 		return false, nil
 	}

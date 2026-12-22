@@ -16,6 +16,17 @@ const (
 	awaitAnswer     = 30 * time.Second
 )
 
+// Occupied reports whether the stack made at born has work on it that ends by
+// itself: a plan being made, or a request without an outcome yet. An unknown
+// outcome is not: it waits for a person.
+func (s *Service) Occupied(stack string, born time.Time) bool {
+	if s.busy(stack) {
+		return true
+	}
+	r, err := s.Store.UnresolvedSince(stack, born)
+	return err == nil && r != nil && r.Outcome != OutcomeUnknown
+}
+
 // Await follows a sent request until nothing more will be learned of it: Dill
 // gave a final answer, has no record of it, or its host or record is gone. It
 // only asks, never sends, and waits however long the request runs or its host

@@ -111,6 +111,42 @@ func TestScheduleWaitsForItsStackAtMostAnHour(t *testing.T) {
 	}
 }
 
+type busyDispatcher struct {
+	instantDispatcher
+	busy *bool
+}
+
+func (d busyDispatcher) Busy(context.Context, Trigger) bool { return *d.busy }
+
+// A backup that finds its stack busy stays queued and runs when it is free.
+func TestScheduleWaitsForOthersWorkOnItsStack(t *testing.T) {
+	ctx := context.Background()
+	s := testService(t, 10)
+	now := time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	tr := saveBackup(t, s, backupSchedule("demo", "10:00"))
+	now = now.Add(time.Hour)
+	if e := s.queueSchedules(ctx, now); e != nil {
+		t.Fatal(e)
+	}
+	busy := true
+	d := busyDispatcher{busy: &busy}
+	if ran, e := s.executeOne(ctx, d); ran || e != nil {
+		t.Fatal(ran, e)
+	}
+	if got := newest(t, s, tr.ID); got.Status != "accepted" {
+		t.Fatalf("%+v", got)
+	}
+	busy = false
+	now = now.Add(20 * time.Minute)
+	if ran, e := s.executeOne(ctx, d); !ran || e != nil {
+		t.Fatal(ran, e)
+	}
+	if got := newest(t, s, tr.ID); got.Status != "completed" {
+		t.Fatalf("%+v", got)
+	}
+}
+
 type instantDispatcher struct{}
 
 func (instantDispatcher) Validate(context.Context, Trigger) error { return nil }

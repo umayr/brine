@@ -85,6 +85,12 @@ type Settler interface {
 	Settle(context.Context, Trigger, IncomingRequest) (TriggerResult, bool)
 }
 
+// BusyChecker is a dispatcher that knows of other work on a trigger's stack.
+// While there is some, a scheduled request stays queued.
+type BusyChecker interface {
+	Busy(context.Context, Trigger) bool
+}
+
 // TriggerDispatcher MUST reapply ownership/protected-state/capability/approval
 // admission at execution. It cannot create browser identities or bypass review.
 // Execute is invoked at most once per durable accepted request. An uncertain
