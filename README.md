@@ -318,7 +318,7 @@ local processes and non-browser clients can still control it.
 [secrets](docs/secrets.md), [audit log](docs/audit-log.md),
 [source history](docs/source-history.md),
 [backup and restore drill](docs/control-plane-recovery.md),
-[metrics history](#metrics-history).
+and [metrics history](#metrics-history).
 
 ## Remote hosts
 
