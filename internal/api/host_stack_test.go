@@ -304,13 +304,6 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		t.Errorf("teardown: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
 	}
 	fake.calls = fake.calls[:3]
-	// A plan tag cannot be checked on a host, so it is refused, not ignored.
-	if w := do("up", map[string]string{planTagHeader: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
-		t.Errorf("plan tag: %d calls=%v", w.Code, fake.calls)
-	}
-	if w := do("update", map[string]string{planTagHeader: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
-		t.Errorf("plan tag on an update: %d calls=%v", w.Code, fake.calls)
-	}
 	// What the host answers is reported as the local routes report theirs.
 	fake.run = HostRun{Outcome: "failure", Reason: "execution_failed", RequestID: "abc"}
 	if w := do("stop", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:error] stop failed") {

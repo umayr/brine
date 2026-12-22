@@ -523,8 +523,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   `[brine:error]` or, when the host's answer is not final, `[brine:unknown]`. The
   roles and grants are the local ones for each action. Teardown needs
   `{"confirm":"exact-stack-name"}`, as locally, and the name is checked again
-  before the host is asked. A plan tag is refused, since it cannot be checked on
-  a host.
+  before the host is asked.
 - `GET /api/stacks/{name}/plan` on a host stack returns the host's own plan as
   `{"target":"host","host":…,"action":"up","plan":{…}}`, with the host's resource
   verbs and raw field changes rather than Dill's local service-shaped plan. It

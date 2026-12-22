@@ -122,7 +122,7 @@ func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
 // NeedsProject reports whether an action needs the stack's project. Dill runs
 // only a stop or down without one, by the stack's labels, so these are refused
 // when the project cannot be read, and they are the actions the engine check
-// and the retired broker's protection gate, as they are for the dill program.
+// holds back.
 func NeedsProject(action string) bool {
 	switch action {
 	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown, ActionJob:
