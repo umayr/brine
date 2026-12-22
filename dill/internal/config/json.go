@@ -120,6 +120,10 @@ func decodeStrictAt(data []byte, out any, path string) error {
 				if !ok {
 					return fmt.Errorf("%s: unknown property %q", path, name)
 				}
+				// A host command's "remove" is a switch, not a command.
+				if v := string(bytes.TrimSpace(value)); t == reflect.TypeOf(Snapshot{}) && name == "remove" && (v == "true" || v == "false") {
+					continue
+				}
 				if err := check(value, ft, path+"."+name, nullableSchemaField(t, name)); err != nil {
 					return err
 				}

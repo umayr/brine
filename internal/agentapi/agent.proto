@@ -176,6 +176,9 @@ message DeployInfo {
   // restore is host.Info.Restore: an up takes DeployRequest.restore, and an up
   // or start DeployRequest.accept_data.
   bool restore = 7;
+  // snapshot_removal is host.Info.SnapshotRemoval: an up takes
+  // DeployRequest.remove_snapshots, and its plan has DeployPlan.removals.
+  bool snapshot_removal = 8;
 }
 
 message HostInfo {
@@ -624,6 +627,10 @@ message DeployRequest {
   // or a start. Send them only to an agent whose DeployInfo.restore is set.
   map<string, string> restore = 20;
   repeated string accept_data = 21;
+  // remove_snapshots deletes, once an up has succeeded, the expired snapshots
+  // that DeployPlan.removals lists, by the recipe's own remove commands. Send it
+  // only to an agent whose DeployInfo.snapshot_removal is set.
+  bool remove_snapshots = 22;
 }
 
 // PlanCheck is host.Check: one thing looked at before a deployment. status is
@@ -719,6 +726,33 @@ message DeployPlan {
   repeated PlannedSnapshot snapshots = 8;
   // data_unknown lists the services a restore left with unknown data.
   repeated UnknownData data_unknown = 9;
+  // removals are of an up, one for each service whose snapshot block has a
+  // remove command and expired snapshots.
+  repeated PlannedRemoval removals = 10;
+}
+
+// PlannedRemoval is host.SnapshotRemoval.
+message PlannedRemoval {
+  string service = 1;
+  // snapshots are all that the request may delete, oldest first. It can delete
+  // fewer, never another. Empty without DeployRequest.remove_snapshots.
+  repeated RemovableSnapshot snapshots = 2;
+  // waiting counts the others that could be deleted now.
+  uint32 waiting = 3;
+  // why says why none, or some others, are left alone. It can come with
+  // snapshots.
+  string why = 4;
+}
+
+// RemovableSnapshot is host.RemovableSnapshot.
+message RemovableSnapshot {
+  string id = 1;
+  // kind is update or safety.
+  string kind = 2;
+  google.protobuf.Timestamp created = 3;
+  string image_id = 4;
+  // retry is one whose removal was started before and did not succeed.
+  bool retry = 5;
 }
 
 // PlannedSnapshot is host.SnapshotStep.
@@ -1026,8 +1060,10 @@ message DataSnapshots {
 message DataSnapshot {
   string id = 1;
   string service = 2;
-  // state is saving, saved, failed, unknown or expired. An expired one is past
-  // what its service keeps: Dill has removed nothing.
+  // state is saving, saved, failed, unknown or expired, or removing, removed,
+  // remove_failed or remove_unknown. An expired one is past what its service
+  // keeps: Dill has removed nothing. After a removal was started, none can be
+  // restored, whatever became of it.
   string state = 3;
   google.protobuf.Timestamp created = 4;
   string request_id = 5;
@@ -1035,6 +1071,8 @@ message DataSnapshot {
   string host = 7;
   // kind is update or safety.
   string kind = 8;
+  // remove_request_id is the request that last tried to remove it.
+  string remove_request_id = 9;
 }
 
 // ---- Snapshots and cancelling ----

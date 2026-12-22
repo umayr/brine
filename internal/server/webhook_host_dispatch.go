@@ -385,11 +385,17 @@ func eventSnapshots(rec *hostdeploy.Record) []webhooks.EventSnapshot {
 	if rec == nil {
 		return nil
 	}
-	var out []webhooks.EventSnapshot
+	var out, expired []webhooks.EventSnapshot
 	for _, x := range hostdeploy.SnapshotResults(rec) {
-		out = append(out, webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State})
+		e := webhooks.EventSnapshot{Service: x.Service, Operation: x.Operation, State: x.State, ID: x.ID}
+		if x.Operation == "expire" {
+			expired = append(expired, e)
+		} else {
+			out = append(out, e)
+		}
 	}
-	return out
+	// An event holds only so many: those only marked expired go last.
+	return append(out, expired...)
 }
 
 var errHostHistory = errors.New("operation history unavailable")

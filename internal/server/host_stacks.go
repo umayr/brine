@@ -76,6 +76,8 @@ func apiRefusalReason(w *web.Handler, err error) string {
 		return "unrecorded_snapshot_not_confirmed"
 	case errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotsUnsupported):
 		return "restore_unsupported"
+	case errors.Is(err, hostdeploy.ErrRemovalUnsupported):
+		return "snapshot_removal_unsupported"
 	case errors.Is(err, hostdeploy.ErrNoImages):
 		return "project_images_unavailable"
 	case errors.Is(err, hostdeploy.ErrImageMissing):
@@ -209,7 +211,11 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	}
 	if out.Record != nil {
 		for _, x := range hostdeploy.SnapshotResults(out.Record) {
-			run.Snapshots = append(run.Snapshots, x.Operation+" "+x.Service+": "+x.State)
+			name := x.Service
+			if x.Operation == "remove" { // one service can have several
+				name += " " + x.ID
+			}
+			run.Snapshots = append(run.Snapshots, x.Operation+" "+name+": "+x.State)
 		}
 		for _, c := range hostdeploy.ResultOf(out.Record).GetChecks() {
 			run.Checks = append(run.Checks, api.HostCheck{ID: c.GetId(), Status: c.GetStatus(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Detail: c.GetDetail(), Remedy: c.GetRemedy()})
@@ -238,6 +244,10 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 				run.Note += " If there is nothing worth saving, as after its volume was deleted, the review on the stack's page can skip the save."
 			}
 		}
+		run.Note = strings.TrimSpace(run.Note + " " + strings.Join(web.RemovalNotes(out.Record), " "))
+		if hostdeploy.HeldByRemoval(out.Record) {
+			run.Note = web.HeldByRemovalNote + " The host said: " + hostdeploy.ResultOf(out.Record).GetDetail()
+		}
 		// A declined deploy names nothing; what the host said as it planned does.
 		if run.Reason == hostdeploy.ReasonDataUnknown {
 			run.Note = h.s.web.DataUnknownNote(out.Record.Stack)
@@ -246,10 +256,10 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	return run
 }
 
-// RunRollback is Run for up with rollback.
-func (h hostStacks) RunRollback(r *http.Request, stack, actor string) api.HostRun {
+// RunUp is Run for up with rollback, the deletion of expired snapshots or both.
+func (h hostStacks) RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostRollback(ctx, stack, name)
+		return h.s.web.AutomateHostUp(ctx, stack, name, rollback, removeSnapshots)
 	})
 }
 
@@ -271,7 +281,7 @@ func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot
 	}
 	out := []api.HostSnapshot{}
 	for _, x := range items {
-		s := api.HostSnapshot{ID: x.GetId(), Service: x.GetService(), State: x.GetState(), Kind: x.GetKind(), ImageID: x.GetImageId()}
+		s := api.HostSnapshot{ID: x.GetId(), Service: x.GetService(), State: x.GetState(), Kind: x.GetKind(), ImageID: x.GetImageId(), RemoveRequestID: x.GetRemoveRequestId()}
 		if images != nil && x.GetImageId() != "" {
 			gone := images.Gone(x.GetImageId())
 			s.ImageMissing = &gone
@@ -292,7 +302,7 @@ func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api
 	})
 }
 
-func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback bool) (api.HostUpdate, string) {
+func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (api.HostUpdate, string) {
 	var none api.HostUpdate
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		return none, "host_not_deployable"
@@ -300,7 +310,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	if actor == "" {
 		actor = "api"
 	}
-	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback)
+	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback, removeSnapshots)
 	if err != nil {
 		return none, apiRefusalReason(h.s.web, err)
 	}
@@ -312,15 +322,21 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
 	if out.Pulled {
 		out.Images = review.Pulls.Refs()
-		out.UpToDate = len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
-			return c.GetVerb() != "none" && c.GetVerb() != "keep"
-		})
+		out.UpToDate = nothingToDo(plan)
 		if out.UpToDate {
 			h.s.web.DiscardUpdate(stack, rec.RequestID)
 			out.RequestID = ""
 		}
 	}
 	return out, ""
+}
+
+// nothingToDo reports whether a plan runs no hook, changes nothing and deletes no
+// expired snapshot.
+func nothingToDo(plan *agentapi.DeployPlan) bool {
+	return len(plan.GetHooks()) == 0 && !slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
+		return c.GetVerb() != "none" && c.GetVerb() != "keep"
+	}) && !slices.ContainsFunc(plan.GetRemovals(), func(r *agentapi.PlannedRemoval) bool { return len(r.GetSnapshots()) > 0 })
 }
 
 func (h hostStacks) UpdateApply(r *http.Request, stack, actor, request string) api.HostRun {

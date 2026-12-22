@@ -131,6 +131,10 @@ func restorable(cfg *config.DillConfig, r Request, file snapshotFile) error {
 		}
 		record := file.Records[i]
 		switch {
+		case record.State == SnapshotRemoved:
+			return refuse("the snapshot was removed")
+		case record.State == SnapshotRemoving || record.State == SnapshotRemoveFailed:
+			return refuse("its removal was started, or about to start, so its data may be incomplete")
 		case record.State != SnapshotSaved && record.State != SnapshotExpired:
 			return refuse("the snapshot is " + string(record.State) + ", not saved")
 		case record.Host != cfg.Services[name].Snapshot.Host:

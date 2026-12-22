@@ -502,6 +502,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.Networks, s.PortMappings, s.HostAdd = nil, nil, nil
 		s.DNSServers, s.DNSSearch, s.DNSOptions = nil, nil, nil
 		_, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
+		if err == nil {
+			err = checkMarkers(ctx, name, stackName, volumes, p.openProbe(probe))
+		}
 		return "", finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe)
 	}
 	res, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)

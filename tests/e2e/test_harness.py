@@ -208,6 +208,30 @@ class Running(unittest.TestCase):
 
 
 class Recipes(unittest.TestCase):
+    def test_the_remove_case_runs_the_guides_commands(self):
+        with open(os.path.join(run.ROOT, "docs", "snapshots.md")) as f:
+            guide = f.read()
+        self.assertIn(f'"{cases.GUIDE_SAVE}"', guide)
+        self.assertIn(f'"{cases.GUIDE_REMOVE}"', guide)
+
+    def test_the_guides_remove_command_deletes_one_snapshot_only(self):
+        for snapshot, left, done in (("aa", {"ab", "b", ""}, True), ("gone", {"aa", "ab", "b", ""}, True),
+                                     ("", {"aa", "ab", "b", ""}, False), ("a*", {"aa", "ab", "b", ""}, True),
+                                     ("aa b", {"aa", "ab", "b", ""}, True)):
+            with self.subTest(snapshot=snapshot), tempfile.TemporaryDirectory() as tmp:
+                for name in ("aa", "ab", "b", ""):
+                    for end in (".tar", ".tar.sha256"):
+                        open(os.path.join(tmp, name + end), "w").close()
+                command = cases.GUIDE_REMOVE.replace('\\"', '"').replace("/backups", tmp)
+                ran = subprocess.run(["sh", "-c", command], env={"PATH": os.environ["PATH"], "DILL_SNAPSHOT_ID": snapshot},
+                                     capture_output=True)
+                self.assertEqual({n.removesuffix(".sha256").removesuffix(".tar") for n in os.listdir(tmp)}, left)
+                self.assertEqual(ran.returncode == 0, done, ran.stderr)
+        # Without its folder nothing says that the copy is gone.
+        command = cases.GUIDE_REMOVE.replace('\\"', '"').replace("/backups", "/nonexistent-backups")
+        self.assertNotEqual(subprocess.run(["sh", "-c", command], env={"PATH": os.environ["PATH"], "DILL_SNAPSHOT_ID": "aa"},
+                                           capture_output=True).returncode, 0)
+
     @unittest.skipUnless(shutil.which("pkl") and shutil.which("go"), "pkl and go are needed to evaluate recipes")
     def test_recipes_evaluate_against_dill(self):
         health = ("test ! -f /tmp/bad", "interval = 1.s retries = 2")
@@ -215,7 +239,9 @@ class Recipes(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             shutil.copy(run.dill_pkl(), os.path.join(tmp, "dill.pkl"))
             for i, text in enumerate([harness.recipe("a", "docker", "x"),
-                                      harness.recipe("a", "podman", "x", snapshot=True, health=health, jobs=jobs, pull="missing")]):
+                                      harness.recipe("a", "podman", "x", snapshot=True, health=health, jobs=jobs, pull="missing"),
+                                      harness.recipe("a", "docker", "x", snapshot=cases.guide_snapshot()),
+                                      harness.recipe("a", "docker", "x", snapshot=cases.guide_snapshot(remove=True))]):
                 path = os.path.join(tmp, f"{i}.pkl")
                 with open(path, "w") as f:
                     f.write(text)

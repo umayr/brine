@@ -40,8 +40,10 @@ func imageIDForm(kind EngineKind, raw string) (string, bool) {
 func checkPins(r Request) error {
 	refuse := func(why string) error { return &Error{Reason: ReasonInvalidRequest, Detail: why} }
 	switch {
-	case len(r.SkipSnapshots) > 0 && r.Action != Up:
-		return refuse("SkipSnapshots applies to up only")
+	case (len(r.SkipSnapshots) > 0 || r.RemoveSnapshots) && r.Action != Up:
+		return refuse("SkipSnapshots and RemoveSnapshots apply to up only")
+	case r.RemoveSnapshots && len(r.Restore)+len(r.AcceptData) > 0:
+		return refuse("RemoveSnapshots takes neither Restore nor AcceptData: nothing is deleted while data is recovered")
 	case len(r.Restore) > 0 && r.Action != Up:
 		return refuse("Restore applies to up only")
 	case len(r.AcceptData) > 0 && r.Action != Up && r.Action != Start:

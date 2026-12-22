@@ -47,13 +47,58 @@ for (const theme of ['dark', 'light']) {
         await expect(skip).toBeChecked();
       });
 
+      test('a review lists what it deletes, and deletes nothing once turned off', async ({ page }, info) => {
+        await open(page, 'library');
+        await page.locator('#host-plan-button').click();
+        const review = page.locator('[data-host-review]');
+        const removals = review.locator('[data-host-removals]');
+        await expect(removals.locator('[data-removal]')).toHaveCount(2);
+        await expect(removals).toContainText('Tried before without success');
+        await expect(removals).toContainText('1 more of web waits for a later deploy');
+        await expect(removals.locator('[data-removal-why]')).toContainText('saved with other mounts');
+        await expect(review.locator('[data-host-removal-warning]')).toContainText('cannot be undone');
+        await expect(review.locator('[data-host-checks]')).toContainText('checked when deploying');
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        await review.screenshot({ path: info.outputPath('removals.png') });
+        const choice = review.getByRole('checkbox', { name: 'Delete expired snapshots after this succeeds' });
+        await expect(choice).toBeChecked();
+        await choice.uncheck();
+        await expect(removals.locator('[data-removal]')).toHaveCount(0);
+        await expect(removals).toContainText('This deletes none.');
+        await expect(review.locator('[data-host-removal-warning]')).toHaveCount(0);
+        await expect(choice).not.toBeChecked();
+        // Another choice on the review keeps it off.
+        await review.getByRole('checkbox', { name: 'Update web without saving it' }).check();
+        await expect(review.locator('[data-host-skip-warning]')).toBeVisible();
+        await expect(choice).not.toBeChecked();
+      });
+
+      test('a removal with no known end stays visible and cannot be acknowledged', async ({ page }, info) => {
+        await open(page, 'library');
+        await page.getByRole('tab', { name: 'History' }).click();
+        await page.waitForLoadState('networkidle');
+        const record = page.locator('[data-host-record]').filter({ has: page.locator('[data-host-removal-note]') }).first();
+        await expect(record).toContainText('Succeeded · snapshot removal unknown');
+        await expect(record.locator('[data-snapshot-result]')).toHaveAttribute('data-snapshot-result', 'remove_unknown');
+        await expect(record.getByRole('button', { name: /inspected|no longer running/ })).toHaveCount(0);
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        await record.screenshot({ path: info.outputPath('stuck.png') });
+        await page.goto(`${base}/attention`);
+        await expect(page.locator('main')).toContainText('Snapshot removal of web unknown');
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+      });
+
       test('a restore from the list is reviewed and needs the name', async ({ page }, info) => {
         await open(page, 'library');
         await page.getByRole('tab', { name: 'History' }).click();
         // Opening the tab reads the list again, which replaces it.
         await page.waitForLoadState('networkidle');
         const list = page.locator('[data-snapshot-list]');
-        await expect(list.locator('[data-snapshot]')).toHaveCount(3);
+        await expect(list.locator('[data-snapshot]')).toHaveCount(4);
+        const stuck = list.locator('[data-snapshot]').last();
+        await expect(stuck.locator('[data-snapshot-state]')).toHaveText('remove_unknown');
+        await expect(stuck.locator('[data-snapshot-removal]')).toContainText('can no longer be restored');
+        await expect(stuck.getByRole('button', { name: 'Restore data' })).toHaveCount(0);
         await expect(list.locator('[data-snapshot-foreign]')).toHaveText(['No record in Brine of who saved it. Restoring it takes its own confirmation.']);
         await expect(list).toContainText('Safety copy');
         await expect(list).toContainText('still stored');
@@ -74,7 +119,7 @@ for (const theme of ['dark', 'light']) {
         await open(page, 'library');
         await page.getByRole('tab', { name: 'History' }).click();
         await page.waitForLoadState('networkidle');
-        await page.locator('[data-snapshot-list] [data-snapshot]').last().getByRole('button', { name: 'Restore data' }).click();
+        await page.locator('[data-snapshot-list] [data-snapshot]').filter({ hasText: 'No record in Brine' }).getByRole('button', { name: 'Restore data' }).click();
         const review = page.locator('[data-host-review]');
         const confirm = review.locator('[data-host-unrecorded="web"]');
         await expect(confirm).toContainText('2026-03-04 05:06 UTC');

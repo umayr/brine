@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"encoding/json"
 
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -74,4 +75,43 @@ func (h *Host) RemovalPlan(ctx context.Context, request Request, engine orchestr
 		return Plan{}, err
 	}
 	return found.plan, nil
+}
+
+// SetEngine gives the Host an engine in place of the one at its socket.
+func (h *Host) SetEngine(engine orchestrator.Engine) {
+	h.engines = func(context.Context) (orchestrator.Engine, error) { return engine, nil }
+}
+
+// SeedLastImage notes the image a service without a container last ran.
+func (h *Host) SeedLastImage(ctx context.Context, request Request, engineID, service, image string) error {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return err
+	}
+	file, err := h.readSnapshots(engineID, ev.stack)
+	if err != nil {
+		return err
+	}
+	file.Images = map[string]string{service: image}
+	data, err := json.Marshal(file)
+	if err != nil {
+		return err
+	}
+	return h.state.WriteSnapshots(engineID, ev.stack, data)
+}
+
+// SeedSnapshots records snapshots of a request's stack as saved by its recipe.
+func (h *Host) SeedSnapshots(ctx context.Context, request Request, engineID string, records []SnapshotRecord) error {
+	ev, err := h.evaluate(ctx, request)
+	if err != nil {
+		return err
+	}
+	for i := range records {
+		records[i].Place = h.place(ev.cfg, ev.stack, records[i].Service)
+	}
+	data, err := json.Marshal(snapshotFile{Records: records})
+	if err != nil {
+		return err
+	}
+	return h.state.WriteSnapshots(engineID, ev.stack, data)
 }

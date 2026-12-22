@@ -53,6 +53,8 @@ type syntheticHost struct {
 	existing []*agentapi.Container
 	verb     string
 	outcome  string // what Apply reports; "" ends the stream with no answer
+	reason   string // of the outcome, as is detail
+	detail   string
 	applies  int
 	plans    int
 	// gate, when set, holds Apply's answer until it is closed.
@@ -70,10 +72,16 @@ type syntheticHost struct {
 	volumes     []*agentapi.Volume
 	// resources are what Apply's result says of each.
 	resources []*agentapi.ResourceResult
+	// removal says the host deletes expired snapshots.
+	removal bool
 }
 
 func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
 	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: h.volumes, StacksReported: true}}, nil
+}
+
+func (h *syntheticHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
+	return nil, errors.New("not listed")
 }
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
@@ -86,7 +94,7 @@ func (h *syntheticHost) listed() []string {
 }
 
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed()}}, nil
+	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed(), SnapshotRemoval: h.removal}}, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
@@ -114,7 +122,7 @@ func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ..
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
 	if h.outcome != "" {
-		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Resources: h.resources}}})
+		msgs = append(msgs, &agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: h.outcome, Reason: h.reason, Detail: h.detail, Resources: h.resources}}})
 	}
 	return &applyStream{msgs: msgs, gate: h.gate}, nil
 }

@@ -174,6 +174,7 @@ func (a *applyRun) tidyKept(ctx context.Context, err error) {
 	defer engine.Close()
 	if saves {
 		a.tidySnapshots(ctx, engine)
+		a.removeSnapshots(ctx, engine)
 	}
 	keeper, ok := engine.(orchestrator.ImageKeeper)
 	if !ok {

@@ -2,8 +2,10 @@ package web
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -281,6 +283,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	items = append(items, unknownDataAttention(in.Deploys, in.Noted)...)
+	items = append(items, stuckRemovalAttention(in.Deploys)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
 	items = append(items, backupAttention(in)...)
 	items = append(items, backupItems...)
@@ -493,6 +496,32 @@ func unknownDataAttention(deploys []stackDeploy, noted []stackNoted) []attention
 			items = append(items, attentionItem{Sev: attentionErr, Title: stack, Kind: "Data unknown: " + u.Service + " is down",
 				Reason: cause + " Open the stack to choose a way on.",
 				Meta:   hostNames[stack], Href: stackHref(stack), Action: "Open", At: at, AtLabel: "restore"})
+		}
+	}
+	return items
+}
+
+// stuckRemovalAttention is an item for each expired snapshot whose removal
+// failed or has no known end. The deploy it ran with is not failed by it, so
+// nothing else would say so.
+func stuckRemovalAttention(deploys []stackDeploy) []attentionItem {
+	records := map[string][]*hostdeploy.Record{}
+	hostNames := map[string]string{}
+	for _, d := range deploys {
+		records[d.Stack] = append(records[d.Stack], d.Record)
+		hostNames[d.Stack] = d.HostName
+	}
+	var items []attentionItem
+	for _, stack := range slices.Sorted(maps.Keys(records)) {
+		for _, x := range hostdeploy.StuckRemovals(records[stack], records[stack][0].Host) {
+			item := attentionItem{Sev: attentionWarn, Title: stack, Kind: "Expired snapshot of " + x.Service + " not deleted",
+				Reason: "Deleting snapshot " + x.ID + " failed, and it can no longer be restored. A later deploy that deletes expired snapshots tries again.",
+				Meta:   hostNames[stack], Href: stackHref(stack) + "?tab=history", Action: "Open", At: x.At, AtLabel: "deploy"}
+			if x.State == "remove_unknown" {
+				item.Sev, item.Kind = attentionUnknown, "Snapshot removal of "+x.Service+" unknown"
+				item.Reason = "Whether snapshot " + x.ID + " was deleted is unknown, and its remove command may still be running. The next deploy that saves, restores or removes for " + x.Service + " first stops what is left of it."
+			}
+			items = append(items, item)
 		}
 	}
 	return items

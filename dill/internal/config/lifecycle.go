@@ -52,11 +52,14 @@ func (s *Service) ImageRef() string { return cmp.Or(s.PinnedImage, s.Image) }
 // Snapshot saves a service's data before its image changes.
 type Snapshot struct {
 	// Host names a command of the host instead of a container. With it, only
-	// SaveWhile, Keep and Timeout are set.
-	Host        string            `json:"host,omitempty"`
-	Image       string            `json:"image"`
-	Save        []string          `json:"save"`
-	Restore     []string          `json:"restore,omitempty"`
+	// SaveWhile, Keep, Timeout and RemoveHost are set.
+	Host    string   `json:"host,omitempty"`
+	Image   string   `json:"image"`
+	Save    []string `json:"save"`
+	Restore []string `json:"restore,omitempty"`
+	Remove  []string `json:"remove,omitempty"`
+	// RemoveHost is a host command's "remove: true".
+	RemoveHost  bool              `json:"removeHost,omitempty"`
 	User        string            `json:"user,omitempty"`
 	PullPolicy  string            `json:"pullPolicy,omitempty"`
 	Environment map[string]string `json:"environment,omitempty"`
@@ -69,6 +72,30 @@ type Snapshot struct {
 	// Set by the loader, as on a service.
 	DeclaredVolumes map[string]VolumeDeclaration `json:"-"`
 	BaseDir         string                       `json:"-"`
+}
+
+// Removes reports that the block can delete a stored snapshot.
+func (s *Snapshot) Removes() bool { return len(s.Remove) != 0 || s.RemoveHost }
+
+// UnmarshalJSON reads "remove", which is a command in a container block and a
+// switch in a host one.
+func (s *Snapshot) UnmarshalJSON(data []byte) error {
+	type plain Snapshot
+	out := struct {
+		*plain
+		Remove json.RawMessage `json:"remove"`
+	}{plain: (*plain)(s)}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return err
+	}
+	switch string(out.Remove) {
+	case "", "null", "false":
+		return nil
+	case "true":
+		s.RemoveHost = true
+		return nil
+	}
+	return json.Unmarshal(out.Remove, &s.Remove)
 }
 
 // SnapshotKeep says which saved snapshots stay. Zero and nil are no limit.
@@ -114,13 +141,17 @@ func validateSnapshots(cfg *DillConfig) error {
 			if !snapshotHostName.MatchString(s.Host) {
 				return refuse("invalid host name")
 			}
-			if s.Image != "" || len(s.Save)+len(s.Restore) != 0 || s.User != "" || len(s.Environment)+len(s.Mounts)+len(s.Secrets) != 0 {
+			if s.Image != "" || len(s.Save)+len(s.Restore)+len(s.Remove) != 0 || s.User != "" || len(s.Environment)+len(s.Mounts)+len(s.Secrets) != 0 {
 				return refuse("a host command takes none of a container's settings")
 			}
+		case s.RemoveHost:
+			return refuse("a container's remove is a command")
 		case strings.TrimSpace(s.Image) == "" || len(s.Save) == 0 || strings.TrimSpace(s.Save[0]) == "":
 			return refuse("it requires image and save, or host")
 		case s.Restore != nil && (len(s.Restore) == 0 || strings.TrimSpace(s.Restore[0]) == ""):
 			return refuse("restore requires a command")
+		case s.Remove != nil && (len(s.Remove) == 0 || strings.TrimSpace(s.Remove[0]) == ""):
+			return refuse("remove requires a command")
 		}
 		if _, err := s.Workload().NormalizedVolumes(); err != nil {
 			return refuse("%w", err)

@@ -35,6 +35,9 @@ type VolumeMount struct {
 	Name        string // explicit engine volume name
 	// Tmpfs holds the normalized options of a tmpfs mount; nil for other types.
 	Tmpfs *TmpfsOptions `json:"-"`
+	// Expect is the marker the storage must hold before a container is created
+	// on it. It is not part of the container, so no hash or diff covers it.
+	Expect *StorageMarker `json:"-"`
 }
 
 // NormalizePorts converts the raw Port objects into concrete PortBinding values.
@@ -243,7 +246,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 	vm := VolumeMount{Type: m.Type, Target: m.Target, ReadOnly: m.ReadOnly}
 	switch m.Type {
 	case "volume":
-		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation"); err != nil {
+		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation", "expect"); err != nil {
 			return VolumeMount{}, err
 		}
 		if m.Volume == nil || len(*m.Volume) > 255 || !resourceName.MatchString(*m.Volume) {
@@ -266,9 +269,12 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		if err := validateBindSource(*m.Source); err != nil {
 			return VolumeMount{}, err
 		}
-		vm.Source = resolveBindSource(*m.Source, baseDir)
+		if err := expectBind(m); err != nil {
+			return VolumeMount{}, err
+		}
+		vm.Source, vm.Expect = resolveBindSource(*m.Source, baseDir), m.Expect
 	case "tmpfs":
-		if err := forbid("volume", "source", "readOnly", "propagation"); err != nil {
+		if err := forbid("volume", "source", "readOnly", "propagation", "expect"); err != nil {
 			return VolumeMount{}, err
 		}
 		opts := TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}

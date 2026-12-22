@@ -173,7 +173,8 @@ type Engine interface {
 	// mounts, devices, image and options and no network, then removes it with its
 	// anonymous volumes. It creates and fills no named volume: a missing one
 	// is stood in for by an anonymous volume. A rejected create returns a
-	// *ProbeError.
+	// *ProbeError, and a mount without the storage marker it expects a
+	// *StorageError.
 	ProbeService(ctx context.Context, name string, svc *config.Service, stackName string) error
 
 	// RemoveProbes removes probe containers an earlier run of the stack left.

@@ -143,6 +143,23 @@ class BindMount {
   /// before the container is created. "rslave" lets host mounts appear in the
   /// container (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern).
   propagation: BindPropagation?
+
+  /// Refuse to create a container unless this marker file is at the root of the
+  /// source, as proof that the right storage is mounted there. Needs an absolute
+  /// `source`.
+  expect: StorageMarker(source.startsWith("/"))?
+}
+
+/// A file that shows which storage is mounted. Create it once, on the storage
+/// itself: `printf nas-photos > /mnt/nas/photos/.dill-storage`. Dill reads it
+/// before it changes anything, and never writes it.
+class StorageMarker {
+  /// What the file must contain, apart from spaces and newlines around it.
+  id: String(length <= 128, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
+  /// The file's name, at the root of the bind or volume.
+  file: String(length <= 255, matches(Regex(#"[A-Za-z0-9_.-]+"#)), this != ".", this != "..") =
+    ".dill-storage"
 }
 
 /// Bind mount propagation modes. The `r` modes apply to the whole mount tree.
@@ -311,6 +328,18 @@ class ContainerSnapshot {
   /// `DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without
   /// it the service cannot be restored.
   restore: List<Arg>((!isEmpty && !first.isBlank))?
+  /// Deletes the stored copy `DILL_SNAPSHOT_ID` names, run like `save` with
+  /// `DILL_SNAPSHOT_OPERATION=remove`, while the service runs on. It runs only
+  /// for an expired snapshot, when the request asks. The service's own volumes
+  /// and binds are mounted read-only, so copies kept there cannot be removed.
+  ///
+  /// Exit 0 only when nothing is left of that ID, also when it was already gone
+  /// or half removed; any other status when that cannot be told. It never
+  /// touches another ID. Give a mount that holds copies `expect`, so that
+  /// storage that is not mounted does not pass for copies already gone. Only
+  /// snapshots saved with the mounts and environment the block has now are
+  /// removed.
+  remove: List<Arg>((!isEmpty && !first.isBlank))?
   user: ProcessUser?
   pullPolicy: "always" | "missing" | "never" = "missing"
   environment: Mapping<EnvName, String>?
@@ -324,8 +353,8 @@ class ContainerSnapshot {
   /// "running": it is left running, as for a database dump.
   saveWhile: "stopped" | "running" = "stopped"
 
-  /// Which saved snapshots stay. An expired one is only marked: Dill removes
-  /// no data.
+  /// Which saved snapshots stay. An expired one is only marked, unless there
+  /// is a `remove` and a request asks for it.
   keep: SnapshotKeep((this.count != null) || (this.age != null))
 
   /// Longest the save may run, in whole seconds; a longer one is stopped and
@@ -340,6 +369,15 @@ typealias SnapshotRunnerName = String(matches(Regex("[a-z0-9][a-z0-9._-]{0,62}")
 /// host that embeds Dill and configures the name can run it.
 class HostSnapshot {
   host: SnapshotRunnerName
+
+  /// Ask the host to delete the stored copy of an expired snapshot, in a
+  /// request that asks for it, as a ContainerSnapshot's `remove` does. The host
+  /// has to allow the command to remove for the stack. Only snapshots saved
+  /// since Dill notes where they are, under the same name, are removed; a
+  /// change in the host's own configuration of the command is not seen. The
+  /// host's runner has to refuse an operation it does not know: one that takes
+  /// "remove" for a save writes over the copy.
+  remove: Boolean = false
 
   /// As a ContainerSnapshot's.
   saveWhile: "stopped" | "running" = "stopped"
@@ -786,6 +824,11 @@ class Volume {
   driver: String(!isBlank)?
   driverOptions: Mapping<String(!isEmpty), String>?
   labels: Mapping<LabelKey, String>?
+
+  /// Refuse to create a container that mounts the volume unless this marker file
+  /// is at its root. A volume that does not exist yet has none, so it is
+  /// refused too.
+  expect: StorageMarker?
 }
 
 class DillConfig {

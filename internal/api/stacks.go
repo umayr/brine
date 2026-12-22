@@ -455,6 +455,7 @@ func (h *stackHandler) lifecycle(w http.ResponseWriter, r *http.Request, action 
 // upOptions is up's optional body.
 type upOptions struct {
 	Rollback        bool
+	RemoveSnapshots bool
 	TakeOverVolumes []string
 }
 
@@ -490,6 +491,8 @@ func decodeUpOptions(w http.ResponseWriter, r *http.Request) (opts upOptions, ok
 		switch key {
 		case "rollback":
 			target = &opts.Rollback
+		case "remove_snapshots":
+			target = &opts.RemoveSnapshots
 		case "take_over_volumes":
 			target = &opts.TakeOverVolumes
 		default:
@@ -515,7 +518,8 @@ func confirmTakeOver(r *http.Request, volumes []string) *http.Request {
 }
 
 // up takes {"rollback": true} to put the previous containers back if the deploy
-// fails. Without it there is no rollback, as before.
+// fails, and {"remove_snapshots": true} to delete expired snapshots once it has
+// succeeded. Without them it does neither, as before.
 func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 	opts, ok := decodeUpOptions(w, r)
 	if !ok {
@@ -524,13 +528,13 @@ func (h *stackHandler) up(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r = confirmTakeOver(r, opts.TakeOverVolumes)
-	if !opts.Rollback {
+	if !opts.Rollback && !opts.RemoveSnapshots {
 		h.lifecycle(w, r, "up")
 		return
 	}
 	h.withStack(w, r, func(stack *store.Stack) {
 		h.hostAnswer(w, r, "up", func(r *http.Request) HostRun {
-			return h.hosts.RunRollback(r, stack.Name, auth.Identity(r))
+			return h.hosts.RunUp(r, stack.Name, auth.Identity(r), opts.Rollback, opts.RemoveSnapshots)
 		})
 	})
 }

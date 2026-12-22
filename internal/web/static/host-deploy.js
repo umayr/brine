@@ -67,7 +67,7 @@
   const replanForm = document.getElementById('host-replan-form');
   function replan(control) {
     if (!replanForm) return;
-    for (const field of ['action', 'rollback', 'recover', 'request', 'goback', 'skip', 'restore', 'accept']) replanForm.elements[field].value = control.dataset[field] || '';
+    for (const field of ['action', 'rollback', 'recover', 'request', 'goback', 'skip', 'restore', 'accept', 'remove']) replanForm.elements[field].value = control.dataset[field] || '';
     // Skipping a save adds its service to the list, or takes it off.
     if (control.dataset.skipToggle) {
       const skip = new Set(replanForm.elements.skip.value.split(',').filter(Boolean));

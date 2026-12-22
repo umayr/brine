@@ -26,6 +26,12 @@ container or network has changed. A probe error names the service and the field
 the engine rejected, such as `mounts[0].source`, and never its value. There is
 no flag to skip probing; `plan` and `--dry-run` do not probe.
 
+A bind with `expect`, or a volume declared with it, must also hold a storage
+marker: a small file at its root with the given ID. Dill reads it from the probe
+and stops before any change when it is missing, different or unreadable. So an
+unmounted NAS stops the run, rather than an empty folder being used in its place.
+See [storage markers](../README.md#storage-markers).
+
 Images pulled for a failed run remain. Probes create and fill no named volume:
 an existing one is mounted without copying the image's files into it, and an
 anonymous volume stands in for a missing one.

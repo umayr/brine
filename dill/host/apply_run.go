@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"regexp"
 	"slices"
@@ -146,6 +147,8 @@ type applyRun struct {
 	kept []keptTag
 	// steps are the saves of the plan the gate compared.
 	steps []SnapshotStep
+	// removals are what that plan listed to be removed.
+	removals []SnapshotRemoval
 	// notes are added to the result's detail of a service's container.
 	notes map[string]string
 
@@ -307,6 +310,11 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		// has been looked at.
 		a.with(func() { a.unsure(nil, ReasonSnapshotFailed, err) })
 	}
+	var storage *orchestrator.StorageError
+	if errors.As(err, &storage) && !a.started {
+		refusal := ev.storageFailure(storage)
+		a.failed, err = refusal.Checks, refusal
+	}
 	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }
@@ -356,7 +364,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if err != nil {
 		return err
 	}
-	a.steps = reviewed.Snapshots
+	a.steps, a.removals = reviewed.Snapshots, reviewed.Removals
 	if reviewed.Digest != a.req.Digest {
 		return &Error{Reason: ReasonReviewChanged}
 	}
@@ -378,6 +386,16 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 			clear.saving[step.Service] = true
 		case SnapshotRestore:
 			clear.restoring[step.Service] = true
+		}
+	}
+	// Also before anything is changed: a save or restore that an earlier
+	// removal holds back declines the request.
+	for _, step := range a.steps {
+		if step.Action != SnapshotSave && step.Action != SnapshotRestore {
+			continue
+		}
+		if err := core.SettleRemoval(ctx, a.engine, a.h.snapshots, &snapshotRecords{a: a}, a.stack, step.Service); err != nil {
+			return &Error{Reason: ReasonSnapshotFailed, Detail: a.text(fmt.Errorf("service %q: an earlier removal of its stored snapshots is not settled: %w", step.Service, err))}
 		}
 	}
 	if err := a.clearLeftovers(ctx, a.engine, slices.Sorted(maps.Keys(found.left)), clear); err != nil {

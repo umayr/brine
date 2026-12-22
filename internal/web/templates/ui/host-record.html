@@ -15,13 +15,14 @@
   {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
   {{if .Restored}}<p class="ui-notice ui-notice-info stack-break" data-host-restored>{{.Restored}}</p>{{end}}
   {{range .SaveNotes}}<p class="ui-notice ui-notice-warning stack-break" data-host-save-note>{{.}}</p>{{end}}
+  {{range .RemovalNotes}}<p class="ui-notice ui-notice-warning stack-break" data-host-removal-note>{{.}}</p>{{end}}
   {{if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{else if .Detail}}<p class="stack-help stack-break">{{.Detail}}</p>{{end}}
   {{if .TakeOver}}<p class="stack-help">Taken over from outside Brine.</p>{{end}}
   {{if .Fallback}}<p class="stack-help">{{.Fallback}}</p>{{end}}
   {{if .Acknowledged}}<p class="stack-help">Acknowledged: someone inspected the host. The outcome stays unknown.</p>{{end}}
   {{if .Resources}}<table class="ui-table ui-table-sm"><thead><tr><th>Resource</th><th class="stack-nowrap">Action</th><th class="stack-nowrap">State</th></tr></thead><tbody>
     {{range .Resources}}<tr{{if eq .Kind "snapshot"}} data-snapshot-result="{{.State}}"{{end}}><td class="stack-break">{{.Kind}} {{.Name}}</td><td class="stack-nowrap">{{.Verb}}</td><td><span class="stack-nowrap">{{if eq .State "kept"}}kept{{else}}{{.State}}{{end}}</span>{{if .Reason}} · <span class="stack-mono stack-break">{{.Reason}}</span>{{end}}</td></tr>
-    {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if eq .State "kept"}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
+    {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if and (eq .State "kept") (not (and (eq .Kind "snapshot") (eq .Verb "remove")))}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
   </tbody></table>{{end}}
   {{if .GoBackMissing}}<p class="stack-help stack-break" data-host-no-go-back>Cannot go back to this version: {{.GoBackMissing}}.</p>{{end}}
   <div class="ui-actions">

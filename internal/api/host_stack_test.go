@@ -144,10 +144,13 @@ func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMes
 	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
 }
 
-func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials, rollback bool) (HostUpdate, string) {
+func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (HostUpdate, string) {
 	call := fmt.Sprintf("update/pull:%s:%d", stack, len(logins))
 	if rollback {
 		call += ":rollback"
+	}
+	if removeSnapshots {
+		call += ":remove"
 	}
 	f.calls = append(f.calls, call)
 	if f.run.Refused != "" {
@@ -185,8 +188,8 @@ func (f *fakeHostStacks) RunService(r *http.Request, stack, actor, action, servi
 	return f.run
 }
 
-func (f *fakeHostStacks) RunRollback(r *http.Request, stack, actor string) HostRun {
-	return f.Run(r, stack, actor, "rollback up", "")
+func (f *fakeHostStacks) RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) HostRun {
+	return f.Run(r, stack, actor, map[bool]string{true: "rollback "}[rollback]+map[bool]string{true: "remove "}[removeSnapshots]+"up", "")
 }
 
 func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor, choice string) HostRun {
@@ -194,7 +197,8 @@ func (f *fakeHostStacks) RunRecover(r *http.Request, stack, actor, choice string
 }
 
 // Rollback is asked for in the body of up and update/pull, and recover needs a
-// choice. Without them nothing changes.
+// choice. Without them nothing changes. Expired snapshots are deleted only when
+// the call says so.
 func TestAPIRollbackAndRecover(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())
 	if err != nil {
@@ -226,6 +230,14 @@ func TestAPIRollbackAndRecover(t *testing.T) {
 		{h.up, `{"rollback":false}`, 200, "up:demo"},
 		{h.up, `{"rollback":true}`, 200, "rollback up:demo"},
 		{h.up, `{"rollbak":true}`, 400, ""},
+		{h.up, `{"remove_snapshots":false}`, 200, "up:demo"},
+		{h.up, `{"remove_snapshots":true}`, 200, "remove up:demo"},
+		{h.up, `{"rollback":true,"remove_snapshots":true}`, 200, "rollback remove up:demo"},
+		{h.up, `{"remove_snapshots":true,"remove_snapshots":true}`, 400, ""},
+		{h.up, `{"remove_snapshots":"yes"}`, 400, ""},
+		{h.up, `{"remove_snapshots":null}`, 400, ""},
+		{h.up, `{"remove_snapshots":true}{}`, 400, ""},
+		{h.up, `{"remove_snapshots":true`, 400, ""},
 		{h.recover, `{"choice":"previous"}`, 200, "recover previous:demo"},
 		{h.recover, `{"choice":"current"}`, 200, "recover current:demo"},
 		{h.recover, "", 400, ""},
@@ -241,7 +253,7 @@ func TestAPIRollbackAndRecover(t *testing.T) {
 		}
 	}
 	// An update chooses when it plans; the apply takes the plan as it is.
-	for body, call := range map[string]string{"": "update/pull:demo:0", `{"rollback":true}`: "update/pull:demo:0:rollback"} {
+	for body, call := range map[string]string{"": "update/pull:demo:0", `{"rollback":true}`: "update/pull:demo:0:rollback", `{"remove_snapshots":true}`: "update/pull:demo:0:remove"} {
 		fake.calls, fake.run = nil, HostRun{RequestID: "abc"}
 		w := do(h.updatePull, body)
 		if got := strings.Join(fake.calls, ","); w.Code != 200 || got != call {

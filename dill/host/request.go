@@ -152,6 +152,11 @@ type Request struct {
 	// SkipSnapshots names services with a snapshot block that are replaced
 	// without their save. Up only.
 	SkipSnapshots []string `json:",omitempty"`
+	// RemoveSnapshots has an Up that succeeds delete the stored copies of
+	// expired snapshots, with each block's remove command: those of
+	// [Plan.Removals], and no others. It cannot be undone. Up only, without
+	// Restore or AcceptData. See "Removing stored snapshots".
+	RemoveSnapshots bool `json:",omitempty"`
 	// Restore puts a saved snapshot back, by service and [SnapshotRecord.ID].
 	// Up only. It needs Images, which must give each restored service the
 	// record's ImageID, and takes no Rollback and no NoDeps. The current data

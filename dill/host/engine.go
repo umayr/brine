@@ -11,6 +11,9 @@ import (
 func (h *Host) connect(ctx context.Context) (orchestrator.Engine, error) {
 	var engine orchestrator.Engine
 	var err error
+	if h.engines != nil {
+		return h.engines(ctx)
+	}
 	if h.kind == Docker {
 		engine, err = orchestrator.NewDockerEngineAt(h.socket)
 	} else {
@@ -63,7 +66,7 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, HostSnapshots: true, Restore: true, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
+	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, HostSnapshots: true, Restore: true, SnapshotRemoval: true, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
 	switch err := orchestrator.CheckSecretFilesSupported(ctx, engine); {
 	case err == nil:
 		info.SecretFiles = true

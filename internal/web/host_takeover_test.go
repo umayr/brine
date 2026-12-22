@@ -59,7 +59,7 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 			return err
 		},
 		"rollback": func(r *deployRig, ctx context.Context) error {
-			_, err := r.handler.AutomateHostRollback(ctx, "web", "api: k")
+			_, err := r.handler.AutomateHostUp(ctx, "web", "api: k", true, false)
 			return err
 		},
 		"job": func(r *deployRig, ctx context.Context) error {
@@ -67,7 +67,7 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 			return err
 		},
 		"update": func(r *deployRig, ctx context.Context) error {
-			review, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false)
+			review, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, false)
 			if err != nil {
 				return err
 			}
@@ -105,7 +105,7 @@ func TestTakeOverIsConfirmedByNamingTheVolumes(t *testing.T) {
 func TestUpdateApplyRechecksTheNamedVolumes(t *testing.T) {
 	r := madeAgain(t)
 	ctx := hostdeploy.WithTakeOverVolumes(context.Background(), []string{"web_data", "web_logs"})
-	review, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false)
+	review, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

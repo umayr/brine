@@ -242,6 +242,30 @@ without saving. After `dill down`, `dill up` has no container to compare with
 and replaces without a save. The package documentation of `host` says what a
 failed save leaves.
 
+### Remove stored copies
+
+`keep` only marks old snapshots expired. A snapshot block can also say how to
+delete a copy, and the host library does so when an `up` asks for it
+(`RemoveSnapshots`); `dill` cannot. It cannot be undone. A container block names
+a command:
+
+```pkl
+remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
+```
+
+The service's own volumes and binds are read-only to that command, so keep the
+copies somewhere else. It must exit 0 only when nothing is left of that ID: put
+`expect` on the mount that holds the copies, so that an unmounted share does not
+look empty. Only snapshots saved with the block's present mounts and environment
+are removed.
+
+A host block has `remove = true`, and the host has to allow its command to
+remove. Dill knows such a command only by name, so a change in what the host
+does under it is not seen, and nothing keeps it from the service's data.
+
+The limits of the read-only protection, and what a failed removal leaves, are
+under "Removing stored snapshots" in the [host package](host/doc.go).
+
 ### Restore a snapshot
 
 The host library puts a saved snapshot back when an `up` asks for it; `dill`
@@ -638,6 +662,38 @@ and ensuring that no other process can replace them. See
 volumes are unlabelled and are left untouched by teardown. If the stack name matches
 the Compose project name, the default `<stack>_<volume>` already points at the
 existing volume.
+
+### Storage markers
+
+An unmounted NAS leaves an empty folder, and a service would start on it. To
+prevent that, write a marker file once, on the storage itself:
+
+```sh
+printf nas-photos > /mnt/nas/photos/.dill-storage
+```
+
+and expect it on the bind, or on the declaration of a volume:
+
+```pkl
+mounts {
+  new BindMount {
+    source = "/mnt/nas/photos"; target = "/data"
+    expect = new StorageMarker { id = "nas-photos" }   // file = ".dill-storage"
+  }
+}
+```
+
+Before it creates or recreates a container, `up` reads the file through the
+engine and stops, with nothing changed, if it is missing, different or
+unreadable. Jobs with mounts and `snapshot` blocks are checked too. The source must be an
+absolute path. `plan` does not check, and adding `expect` recreates nothing.
+
+- It is no guard while a container runs, nor when one is only started or restarted.
+  Make the mount a boot dependency of the engine as well.
+- The marker shows what is mounted, not the device: a copy of the storage has it too.
+- A volume that does not exist yet has no marker, so make and mark it first.
+- A restore that empties the folder removes the marker. Leave it out of what
+  your command deletes.
 
 ### Networks
 

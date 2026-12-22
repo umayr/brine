@@ -356,22 +356,93 @@ func TestLongestNames(t *testing.T) {
 	}
 }
 
-func TestServiceScriptsCannotRestore(t *testing.T) {
+func TestServiceScriptsCannotRestoreOrRemove(t *testing.T) {
 	f := newFixture(t)
-	f.script("x", `echo run >> "$1"`, map[string]any{"starts_services": true}, f.path("count"))
+	f.script("x", `echo run >> "$1"`, map[string]any{"starts_services": true, "allow_remove": true}, f.path("count"))
 	_, c := f.start()
 	ctx := context.Background()
 	f.must(c.Allowed(ctx, "x", "media", Save))
-	f.must(c.Allowed(ctx, "x", "media", Remove))
-	if err := c.Allowed(ctx, "x", "media", Restore); !errors.Is(err, ErrRefused) {
-		t.Errorf("allowed: %v", err)
+	for _, op := range []Operation{Restore, Remove} {
+		if err := c.Allowed(ctx, "x", "media", op); !errors.Is(err, ErrRefused) {
+			t.Errorf("%s allowed: %v", op, err)
+		}
+		req := request("x"+string(op), "x")
+		req.Operation = op
+		out, err := c.Run(ctx, req)
+		want(t, out, err, NotStarted)
+		if f.lines("count") != 0 || !strings.Contains(f.log.String(), "cannot "+op.String()) {
+			t.Errorf("%s ran, or the owner is not told why", op)
+		}
 	}
-	req := request("x", "x")
-	req.Operation = Restore
+}
+
+// The plain word is what an older helper took without an opt-in, so this one
+// takes it from nobody, nor any operation it does not know.
+func TestOtherOperationsAreRefused(t *testing.T) {
+	f := newFixture(t)
+	f.script("x", `echo run >> "$1"`, map[string]any{"allow_remove": true}, f.path("count"))
+	_, c := f.start()
+	for _, op := range []string{"remove", "delete", ""} {
+		for _, action := range []string{actionCheck, actionRun} {
+			req := request("x", "x")
+			if action == actionCheck {
+				req = Request{Name: "x", Stack: "media"}
+			}
+			req.Operation = Operation(op)
+			conn, err := net.Dial("unix", c.Socket)
+			f.must(err)
+			f.must(json.NewEncoder(conn).Encode(message{action, req}))
+			var res response
+			f.must(json.NewDecoder(conn).Decode(&res))
+			conn.Close()
+			if res.State != stateRefused {
+				t.Errorf("%s %q: %+v", action, op, res)
+			}
+		}
+	}
+	if f.lines("count") != 0 {
+		t.Error("the script ran")
+	}
+}
+
+// Removal needs the owner's word: a script that ignores the operation's name
+// would run its save.
+func TestRemoveNeedsOptIn(t *testing.T) {
+	f := newFixture(t)
+	f.script("old", `echo run >> "$1"`, nil, f.path("old"))
+	f.script("off", `echo run >> "$1"`, map[string]any{"allow_remove": false}, f.path("off"))
+	f.script("new", `echo "$BRINE_OPERATION $BRINE_SNAPSHOT_ID" >> "$1"`, map[string]any{"allow_remove": true}, f.path("new"))
+	f.script("other", `echo run >> "$1"`, map[string]any{"allow_remove": true, "stacks": []string{"photos"}}, f.path("other"))
+	_, c := f.start()
+	ctx := context.Background()
+	for _, name := range []string{"old", "off", "other"} {
+		if err := c.Allowed(ctx, name, "media", Remove); !errors.Is(err, ErrRefused) || strings.Contains(err.Error(), "allow_remove") {
+			t.Errorf("%s: %v", name, err)
+		}
+		req := request(name, name)
+		req.Operation = Remove
+		out, err := c.Run(ctx, req)
+		want(t, out, err, NotStarted)
+		// The refusal is the run's result: it never runs.
+		out, err = c.Lookup(ctx, req.RunID)
+		want(t, out, err, NotStarted)
+		if f.lines(name) != 0 {
+			t.Errorf("%s ran", name)
+		}
+	}
+	if !strings.Contains(f.log.String(), "not marked allow_remove") {
+		t.Error("the owner is not told why")
+	}
+	f.must(c.Allowed(ctx, "old", "media", Save))
+	f.must(c.Allowed(ctx, "new", "media", Remove))
+	req := request("new", "new")
+	req.Operation = Remove
 	out, err := c.Run(ctx, req)
-	want(t, out, err, NotStarted)
-	if f.lines("count") != 0 || !strings.Contains(f.log.String(), "cannot restore") {
-		t.Error("ran, or the owner is not told why")
+	want(t, out, err, Succeeded)
+	out, err = c.Lookup(ctx, req.RunID)
+	want(t, out, err, Succeeded)
+	if data, _ := os.ReadFile(f.path("new")); string(data) != "remove snap-1\n" {
+		t.Errorf("ran %q", data)
 	}
 }
 
@@ -828,11 +899,23 @@ func TestLeftoverProcessIsStopped(t *testing.T) {
 }
 
 func TestCancel(t *testing.T) {
+	for _, op := range []Operation{Save, Remove} {
+		t.Run(string(op), func(t *testing.T) { testCancel(t, op) })
+	}
+}
+
+func testCancel(t *testing.T, op Operation) {
 	f := newFixture(t)
+	request := func(id, name string) Request {
+		req := request(id, name)
+		req.Operation = op
+		return req
+	}
 	alive, never := f.fifo("alive"), f.fifo("never")
 	g := gate{f, f.fifo("started"), ""}
-	f.script("x", `exec 3> "$1"; cat "$2" & echo up > "$3"; wait`, nil, alive, never, g.started)
-	f.script("quick", "exit 0", nil)
+	removes := map[string]any{"allow_remove": true}
+	f.script("x", `exec 3> "$1"; cat "$2" & echo up > "$3"; wait`, removes, alive, never, g.started)
+	f.script("quick", "exit 0", removes)
 	_, c := f.start()
 	gone := make(chan error, 1)
 	go func() { _, err := os.ReadFile(alive); gone <- err }()

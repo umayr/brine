@@ -378,6 +378,14 @@ type PlanInput struct {
 	// SkipSnapshots replaces these services without saving them: a person's
 	// choice on a review.
 	SkipSnapshots []string
+	// RemoveSnapshots asks a deploy or update to delete, once it has succeeded,
+	// the expired snapshots its plan lists, by the recipe's own remove commands.
+	// A host whose agent does not report it is refused, never sent one without.
+	RemoveSnapshots bool
+	// RemoveSnapshotsIfSupported asks for it where the host supports it and the
+	// request can carry it, and for none otherwise: the review page's default
+	// and that of an automatic deploy.
+	RemoveSnapshotsIfSupported bool
 	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
 	// this stack saved. Automate passes it to Apply, which checks it.
 	RestoreUnrecorded []string
@@ -482,6 +490,8 @@ type Support struct {
 	PinnedImages bool
 	// PullPlatform says a pull can ask for a platform.
 	PullPlatform bool
+	// SnapshotRemoval says an up can delete expired snapshots.
+	SnapshotRemoval bool
 }
 
 // Supports asks the host what its agent supports.
@@ -499,9 +509,10 @@ func (s *Service) Supports(ctx context.Context, host string) (Support, error) {
 
 func supportOf(d *agentapi.DescribeResponse) Support {
 	return Support{
-		PlanImages:   d.GetDeploy().GetPlanImages(),
-		PinnedImages: d.GetDeploy().GetPinnedImages(),
-		PullPlatform: slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
+		PlanImages:      d.GetDeploy().GetPlanImages(),
+		PinnedImages:    d.GetDeploy().GetPinnedImages(),
+		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
+		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
 	}
 }
 
@@ -518,7 +529,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.Pull = pullPolicy(action, in.Pulled)
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if IsDeploy(action) {
-		req.SkipSnapshots, req.Restore = in.SkipSnapshots, in.Restore
+		req.SkipSnapshots, req.Restore, req.RemoveSnapshots = in.SkipSnapshots, in.Restore, in.RemoveSnapshots
 	}
 	if IsDeploy(action) || action == ActionStart {
 		req.AcceptData = in.AcceptData
@@ -571,6 +582,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	if len(in.SkipSnapshots) > 0 && !IsDeploy(action) {
 		return nil, ErrDataRequest
+	}
+	// Going back may need what is stored, so it deletes nothing either.
+	removable := IsDeploy(action) && data == 0 && in.GoBack == ""
+	if in.RemoveSnapshots && !removable {
+		return nil, ErrRemovalRequest
 	}
 	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
 	// plans that carry it: they are never saved or sent.
@@ -659,10 +675,12 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		return nil, ErrRollbackUnsupported
 	}
 	rollbackSupported := IsDeploy(action) && data == 0 && recovers(desc.GetDeploy())
-	if err := snapshotPlanError(desc.GetDeploy(), &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData}); err != nil {
+	if err := snapshotPlanError(desc.GetDeploy(), &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData, RemoveSnapshots: in.RemoveSnapshots}); err != nil {
 		return nil, err
 	}
 	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
+	removalSupported := removable && desc.GetDeploy().GetSnapshotRemoval()
+	in.RemoveSnapshots = in.RemoveSnapshots || (in.RemoveSnapshotsIfSupported && removalSupported)
 	if in.AllowBrokerRemoval {
 		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
 			return listLabelled(ctx, client, in.Stack)
@@ -800,8 +818,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
-		RollbackSupported: rollbackSupported,
-		Unrecorded:        in.unrecorded,
+		RollbackSupported: rollbackSupported, RemovalSupported: removalSupported,
+		Unrecorded: in.unrecorded,
 	}
 	if earlier != nil {
 		// The source is the earlier deploy's, not the workspace or checkout now.
@@ -1502,6 +1520,9 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	if r.Final() && r.AfterSave == nil {
 		r.AfterSave = s.afterSave(context.Background(), r)
 	}
+	if r.Final() && r.HostRemovals == nil {
+		r.HostRemovals = s.hostRemovals(context.Background(), r)
+	}
 	if err := s.Store.Save(r); err != nil {
 		return err
 	}
@@ -1617,7 +1638,8 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if pinned(req) && !supportOf(desc).PinnedImages {
 		return nil, ErrPinnedUnsupported
 	}
-	// Likewise what it saves, restores or accepts: an older agent ignores them.
+	// Likewise what it saves, restores, accepts or removes: an older agent
+	// ignores them.
 	if err := snapshotPlanError(desc.GetDeploy(), req); err != nil {
 		return nil, err
 	}
