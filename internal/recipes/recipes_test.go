@@ -9,10 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/dill/host"
 )
 
-const amends = `amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"`
+const amends = `amends "` + pkl.SchemaURI + `"`
 
 func pklPath(t *testing.T) string {
 	t.Helper()
@@ -144,6 +145,50 @@ func TestRecipesEvaluateAgainstTheBundledSchema(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// The databases say whether they answer, so that a failed update is noticed and
+// rolled back, without a password on a command line. Brine cannot know a web
+// image's path, so that recipe has no health check.
+func TestRecipeHealthChecks(t *testing.T) {
+	pkl := pklPath(t)
+	want := map[string]string{
+		"postgres": "CMD pg_isready -h 127.0.0.1 -U postgres",
+		"redis":    `CMD-SHELL REDISCLI_AUTH="$(cat /run/secrets/password)" redis-cli ping | grep -qx PONG`,
+		"web":      "",
+	}
+	for _, r := range All() {
+		files, _, problems := r.Build("my-app", "docker", func(name string) string {
+			for _, f := range r.Fields {
+				if f.Name == name {
+					return f.Value()
+				}
+			}
+			return ""
+		})
+		if len(problems) > 0 {
+			t.Fatal(problems)
+		}
+		var got struct {
+			Config struct {
+				Services map[string]struct {
+					Healthcheck *struct {
+						Test []string
+					}
+				}
+			}
+		}
+		eval(t, pkl, filepath.Join(project(t, files), MainFile), &got)
+		for _, s := range got.Config.Services {
+			check := ""
+			if h := s.Healthcheck; h != nil {
+				check = strings.Join(h.Test, " ")
+			}
+			if check != want[r.ID] {
+				t.Errorf("%s health check %q, want %q", r.ID, check, want[r.ID])
+			}
 		}
 	}
 }

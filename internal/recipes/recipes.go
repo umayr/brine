@@ -31,6 +31,9 @@ const (
 	InputsFile = "inputs.pkl"
 )
 
+// schemaMark stands in a recipe's main.pkl for the schema it amends.
+const schemaMark = "@dill-schema@"
+
 // Field is one input of a recipe's form. Every field is required.
 type Field struct {
 	Name  string `json:"name"`
@@ -217,7 +220,7 @@ func (r Recipe) Build(name, engine string, value func(field string) string) (out
 	if len(problems) > 0 {
 		return nil, nil, problems
 	}
-	main := pkl.WithStackName(r.main, name)
+	main := strings.Replace(pkl.WithStackName(r.main, name), schemaMark, pkl.SchemaURI, 1)
 	if engine == "podman" {
 		main = strings.Replace(main, `engine = "docker"`, `engine = "podman"`, 1)
 	}

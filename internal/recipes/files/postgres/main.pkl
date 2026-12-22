@@ -1,4 +1,4 @@
-amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+amends "@dill-schema@"
 
 import "inputs.pkl" as inputs
 
@@ -11,6 +11,15 @@ config {
       image = "docker.io/library/postgres:17"
       restart = "unless-stopped"
       environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/password" }
+      // Over TCP, which the server that sets up a new data folder does not open.
+      // It needs no password.
+      healthcheck {
+        test = new ExecTest { argv { "pg_isready"; "-h"; "127.0.0.1"; "-U"; "postgres" } }
+        interval = 10.s
+        timeout = 5.s
+        retries = 5
+        startPeriod = 30.s
+      }
       ports { new Port { target = 5432; published = inputs.port; hostIp = "127.0.0.1" } }
       secrets { new { name = inputs.password; target = "/run/secrets/password" } }
       mounts { new VolumeMount { volume = inputs.dataVolume; target = "/var/lib/postgresql/data" } }

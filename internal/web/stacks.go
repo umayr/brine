@@ -124,7 +124,7 @@ func defaultStackPkl(engine string) string {
 	if engine == "" {
 		engine = "docker"
 	}
-	return fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
+	return fmt.Sprintf(`amends "%s"
 
 config {
   name = "my-app"
@@ -137,7 +137,7 @@ config {
       }
     }
   }
-}`, engine)
+}`, pkl.SchemaURI, engine)
 }
 
 func (h *Handler) stackDetail(w http.ResponseWriter, r *http.Request) {
