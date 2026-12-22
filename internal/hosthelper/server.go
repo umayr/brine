@@ -202,6 +202,7 @@ func (s *Server) listen() (*net.UnixListener, error) {
 // Serve answers requests until Close.
 func (s *Server) Serve() error {
 	slots := make(chan struct{}, maxConns)
+	var delay time.Duration
 	for {
 		slots <- struct{}{}
 		conn, err := s.listener.AcceptUnix()
@@ -209,8 +210,17 @@ func (s *Server) Serve() error {
 			if errors.Is(err, net.ErrClosed) {
 				return nil
 			}
-			return err
+			if !passing(err) {
+				return err
+			}
+			// Exiting would kill the running scripts. Wait, longer each time.
+			<-slots
+			delay = min(max(2*delay, 5*time.Millisecond), time.Second)
+			s.log.Printf("accept: %v; trying again in %s", err, delay)
+			time.Sleep(delay)
+			continue
 		}
+		delay = 0
 		s.mu.Lock()
 		if s.closing {
 			s.mu.Unlock()
@@ -224,6 +234,17 @@ func (s *Server) Serve() error {
 			s.handle(conn)
 		}()
 	}
+}
+
+// passing reports an accept error that goes away when the host has descriptors
+// or memory again.
+func passing(err error) bool {
+	for _, errno := range []syscall.Errno{syscall.EMFILE, syscall.ENFILE, syscall.ENOBUFS, syscall.ENOMEM, syscall.ECONNABORTED} {
+		if errors.Is(err, errno) {
+			return true
+		}
+	}
+	return false
 }
 
 // Close stops listening and waits for running scripts. When ctx ends first it

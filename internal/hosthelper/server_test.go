@@ -805,6 +805,82 @@ func TestSocketGroup(t *testing.T) {
 	}
 }
 
+// lines passes each log line on, for a test that waits for one.
+type lines chan string
+
+func (l lines) Write(p []byte) (int, error) {
+	select {
+	case l <- string(p):
+	default:
+	}
+	return len(p), nil
+}
+
+// Running out of descriptors must not end the helper: systemd would then kill
+// the scripts that are running.
+func TestServeOutlastsTooManyOpenFiles(t *testing.T) {
+	f := newFixture(t)
+	f.writeConfig()
+	logged := make(lines, 100)
+	s, err := open(f.config, f.dir, log.New(logged, "", 0))
+	f.must(err)
+	served := make(chan error, 1)
+	go func() { served <- s.Serve() }()
+	t.Cleanup(func() { s.Close(context.Background()) })
+
+	// The clients' sockets exist before the descriptors run out. There are two
+	// because macOS drops the connection that it could not accept.
+	var clients [2]int
+	for i := range clients {
+		clients[i], err = unix.Socket(unix.AF_UNIX, unix.SOCK_STREAM, 0)
+		f.must(err)
+		defer unix.Close(clients[i])
+	}
+
+	var limit, low unix.Rlimit
+	f.must(unix.Getrlimit(unix.RLIMIT_NOFILE, &limit))
+	low = limit
+	low.Cur = 256
+	f.must(unix.Setrlimit(unix.RLIMIT_NOFILE, &low))
+	var fill []*os.File
+	release := func() {
+		for _, file := range fill {
+			file.Close()
+		}
+		fill = nil
+		f.must(unix.Setrlimit(unix.RLIMIT_NOFILE, &limit))
+	}
+	defer release()
+	for {
+		file, err := os.Open(os.DevNull)
+		if errors.Is(err, syscall.EMFILE) {
+			break
+		}
+		f.must(err)
+		fill = append(fill, file)
+	}
+
+	// The second error shows that it goes on, and waits longer.
+	for i, wait := range []string{"in 5ms", "in 10ms"} {
+		f.must(unix.Connect(clients[i], &unix.SockaddrUnix{Name: f.path("s")}))
+		select {
+		case line := <-logged:
+			if !strings.Contains(line, "too many open files") || !strings.Contains(line, wait) {
+				t.Fatalf("logged %q", line)
+			}
+		case err := <-served:
+			t.Fatalf("stopped serving: %v", err)
+		case <-time.After(20 * time.Second):
+			t.Fatal("no accept error")
+		}
+	}
+	release()
+
+	if _, err := (Client{f.path("s")}).Lookup(context.Background(), "run-unseen-0000"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("lookup: %v", err)
+	}
+}
+
 // service is a script line that leaves a process behind as `podman run -d`
 // does: outside the process group, without the output, with the inherited
 // descriptors. It runs until the test ends. Job control gives it its own group.

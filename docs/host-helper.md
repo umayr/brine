@@ -226,6 +226,9 @@ runs already in progress, or another run for the same stack and service.
   Cancelling does: the helper kills the process group and reports whether every
   process ended. A cancelled run is unknown.
 - A timeout kills the process group.
+- When the host runs out of file descriptors or memory, the helper keeps its
+  running scripts and tries to accept connections again, at most a second apart.
+  A request may get no answer in that time; look its run ID up.
 - Stopping or restarting the helper waits for running scripts, up to 15 minutes
   with the shipped unit. The socket is gone meanwhile, so nothing can be looked
   up or cancelled. To end the scripts instead of waiting, run
