@@ -4,6 +4,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -23,7 +24,6 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
-	"github.com/umayr/brine/internal/recoverymail"
 	"github.com/umayr/brine/internal/server"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -84,7 +84,7 @@ func run() error {
 	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
-	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to a scoped API key with metrics:read")
+	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
 	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
 	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
@@ -124,14 +124,14 @@ func run() error {
 
 	ver := flag.Bool("version", false, "print version and exit")
 	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
-	resetPassword := flag.Bool("reset-owner-password", false, "offline: replace only the existing file-backed owner password from redirected stdin, then exit")
+	resetPassword := flag.Bool("reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
 	flag.Parse()
 
 	if keepImages < 0 {
 		return fmt.Errorf("--keep-images must be 0 or more")
 	}
 	if *resetPassword {
-		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdin)
+		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdout)
 	}
 	if *ver {
 		fmt.Println(version)
@@ -205,7 +205,7 @@ func run() error {
 	defer instance.Close()
 	log.Printf("warning: container engine socket access can grant host-level privileges; use an isolated target")
 
-	authn, err := buildAuth(cfg)
+	authn, err := buildAuth(cfg, os.Stderr)
 	if err != nil {
 		return err
 	}
@@ -329,14 +329,15 @@ func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 
 // buildAuth resolves credentials and constructs the authenticator. Explicit
 // flags/env win; otherwise credentials are loaded from (or created in) the
-// data directory so restarts do not lock the operator out.
-func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
+// data directory so restarts do not lock the operator out. Secrets made now are
+// written to out, not the log, and never again.
+func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if cfg.NoAuth {
 		log.Printf("warning: authentication disabled (--no-auth); do not expose this instance")
 		return auth.New(auth.Config{NoAuth: true})
 	}
 
-	authn, created, path, err := auth.NewWithCredentials(auth.Config{
+	authn, generated, path, err := auth.NewWithCredentials(auth.Config{
 		User:          cfg.AuthUser,
 		Password:      cfg.AuthPassword,
 		APIToken:      cfg.APIToken,
@@ -346,31 +347,20 @@ func buildAuth(cfg *config.Config) (*auth.Authenticator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials: %w", err)
 	}
-	if created {
-		log.Printf("auth enabled: generated credentials at %s", path)
-		log.Printf("  read credentials from the private file; they are not printed in logs")
-	} else if path != "" {
+	if path != "" {
 		log.Printf("auth enabled: using credentials from %s", path)
 	} else {
 		log.Printf("auth enabled: using credentials from flags/env")
 	}
-
-	mailCfg := recoverymail.Config{Address: os.Getenv("BRINE_RECOVERY_SMTP_ADDR"), From: os.Getenv("BRINE_RECOVERY_SMTP_FROM"), Username: os.Getenv("BRINE_RECOVERY_SMTP_USER"), Password: os.Getenv("BRINE_RECOVERY_SMTP_PASSWORD")}
-	ca := os.Getenv("BRINE_RECOVERY_SMTP_CA_PEM")
-	if mailCfg != (recoverymail.Config{}) || ca != "" {
-		var sender *recoverymail.Sender
-		var e error
-		if ca != "" {
-			sender, e = recoverymail.NewWithRelayCA(mailCfg, ca)
-		} else {
-			sender, e = recoverymail.New(mailCfg)
+	if generated.Password != "" || generated.APIToken != "" {
+		fmt.Fprintf(out, "\nSave these now. Brine stores only hashes and will not show them again.\n  username:  %s\n", generated.User)
+		if generated.Password != "" {
+			fmt.Fprintf(out, "  password:  %s\n", generated.Password)
 		}
-		if e != nil {
-			return nil, e
+		if generated.APIToken != "" {
+			fmt.Fprintf(out, "  API token: %s\n", generated.APIToken)
 		}
-		if e = authn.EnableRecovery(sender); e != nil {
-			return nil, e
-		}
+		fmt.Fprintln(out)
 	}
 	return authn, nil
 }

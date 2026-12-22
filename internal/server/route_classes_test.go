@@ -3,7 +3,6 @@
 package server
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -31,14 +30,8 @@ import (
 //
 //   - public: no sign-in.
 //   - owner: the owner's browser session, with a CSRF token on a change, or the
-//     owner's API token. Every route that is not public admits the owner, so
-//     the classes below only add to it.
-//   - member-read: a signed-in member of any role with a grant on the stack.
-//   - member-operate: an operator or admin member with a grant on the stack.
-//   - member-admin: an admin member.
-//   - member-any: any signed-in member.
-//   - key:<scope>: a scoped API key with that scope. A member key
-//     (containers:list) is bound to one member and one stack.
+//     owner's API token. Every route that is not public admits the owner.
+//   - metrics: the owner, and the metrics key.
 //
 // The decisions are made in auth.Middleware, before any handler. Some owner
 // routes also refuse the API token in their handler (credentials, backups,
@@ -46,22 +39,18 @@ import (
 // webhook changes): that narrows the owner class, and each handler's own tests
 // cover it. docs/security.md lists them.
 var routeClasses = map[string]string{
-	"GET /accept-invitation":  "public",
-	"POST /accept-invitation": "public",
-	"GET /login":              "public",
-	"POST /login":             "public",
-	"GET /recover-member":     "public",
-	"POST /recover-member":    "public",
-	"GET /api/health":         "public",
-	"POST /logout":            "owner member-any",
+	"GET /login":      "public",
+	"POST /login":     "public",
+	"GET /api/health": "public",
+	"POST /logout":    "owner",
+	"GET /metrics":    "metrics",
 
-	"GET /api/stacks/":                  "owner member-admin key:stacks:list",
-	"GET /api/recipes/":                 "owner key:recipes:list",
-	"GET /metrics":                      "owner key:metrics:read",
-	"GET /api/stacks/{name}/containers": "owner member-read key:containers:list",
-	"POST /api/stacks/{name}/start":     "owner member-operate",
-	"POST /api/stacks/{name}/stop":      "owner member-operate",
-	"POST /api/stacks/{name}/restart":   "owner member-operate",
+	"GET /api/stacks/":                  "owner",
+	"GET /api/recipes/":                 "owner",
+	"GET /api/stacks/{name}/containers": "owner",
+	"POST /api/stacks/{name}/start":     "owner",
+	"POST /api/stacks/{name}/stop":      "owner",
+	"POST /api/stacks/{name}/restart":   "owner",
 
 	"DELETE /api/images/{id}":                     "owner",
 	"DELETE /api/recipes/{slug}/":                 "owner",
@@ -247,17 +236,10 @@ var routeClasses = map[string]string{
 //
 //   - POST /hooks/trg_<id>: signed webhook delivery (TestWebhookIngressBypassesOnlyItsPath).
 //   - GET /agent/connect: an agent proves its key inside the connection (TestAgentLinkBypassesOnlyItsPath).
-//   - GET / and POST /member/recovery for a signed-in member: served by auth.Middleware itself.
 
-// routePath fills a route's parameters for a request. Stack routes use the stack
-// a member is granted, so a refusal is about the role or the route.
-func routePath(pattern, stack string) string {
-	path := regexp.MustCompile(`\{[^}]+\}`).ReplaceAllStringFunc(pattern, func(p string) string {
-		if p == "{name}" {
-			return stack
-		}
-		return "example"
-	})
+// routePath fills a route's parameters for a request.
+func routePath(pattern string) string {
+	path := regexp.MustCompile(`\{[^}]+\}`).ReplaceAllString(pattern, "example")
 	path = strings.ReplaceAll(path, "*", "example")
 	if path != "/" {
 		path = strings.TrimSuffix(path, "/")
@@ -278,20 +260,13 @@ type classFixture struct {
 	authn      *auth.Authenticator
 	owner      principal
 	ownerToken string
-	members    map[string]principal // by role
-	listKey    string               // stacks:list and recipes:list
-	memberKey  string               // containers:list for the viewer on "demo"
-	metricsKey string               // metrics:read
+	metricsKey string
 }
 
 type principal struct {
 	cookie *http.Cookie
 	csrf   string
 }
-
-type nopSender struct{}
-
-func (nopSender) Send(context.Context, string, string) error { return nil }
 
 var fixtureAddr atomic.Int64
 
@@ -313,14 +288,7 @@ func newClassFixture(t *testing.T) *classFixture {
 	if err := os.Mkdir(dataDir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	authn, _, _, err := auth.NewWithCredentials(auth.Config{}, dataDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := authn.EnableRecovery(nopSender{}); err != nil {
-		t.Fatal(err)
-	}
-	creds, _, _, err := auth.LoadOrCreate(dataDir, "", "", "")
+	authn, creds, _, err := auth.NewWithCredentials(auth.Config{}, dataDir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -328,55 +296,25 @@ func newClassFixture(t *testing.T) *classFixture {
 	cfg.DataDir = dataDir
 	cfg.BackupDir = filepath.Join(root, "backups")
 	cfg.Console = true
-	f := &classFixture{authn: authn, ownerToken: creds.APIToken, members: map[string]principal{}}
+	f := &classFixture{authn: authn, ownerToken: creds.APIToken}
 	f.s = New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, authn)
 	f.owner = f.signIn(t, creds.User, creds.Password)
 
-	manage := func(change auth.CredentialChange) auth.CredentialResult {
-		t.Helper()
-		change.CurrentPassword = creds.Password
-		var result auth.CredentialResult
-		var mErr error
-		h := authn.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			result, mErr = authn.ManageCredentials(r, change)
-		}))
-		r := fixtureRequest(http.MethodPost, "/settings/general", "")
-		r.AddCookie(f.owner.cookie)
-		r.Header.Set("X-CSRF-Token", f.owner.csrf)
-		h.ServeHTTP(httptest.NewRecorder(), r)
-		if mErr != nil {
-			t.Fatalf("%s: %v", change.Action, mErr)
-		}
-		return result
+	var result auth.CredentialResult
+	var mErr error
+	h := authn.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		result, mErr = authn.ManageCredentials(r, auth.CredentialChange{Action: auth.CreateMetricsKey, CurrentPassword: creds.Password})
+	}))
+	r := fixtureRequest(http.MethodPost, "/settings/general", "")
+	r.AddCookie(f.owner.cookie)
+	r.Header.Set("X-CSRF-Token", f.owner.csrf)
+	h.ServeHTTP(httptest.NewRecorder(), r)
+	if mErr != nil || result.Token == "" {
+		t.Fatalf("metrics key was not created: %v", mErr)
 	}
-	const password = "synthetic member password"
-	for _, grant := range []auth.MemberGrant{{Login: "vic", Role: "viewer", Stacks: []string{"demo"}}, {Login: "oli", Role: "operator", Stacks: []string{"demo"}}, {Login: "ada", Role: "admin"}} {
-		invite := manage(auth.CredentialChange{Action: "invite_member", Member: &grant})
-		form := url.Values{"login": {grant.Login}, "code": {invite.InviteToken}, "password": {password}}
-		w := httptest.NewRecorder()
-		authn.HandleMemberInvite(w, fixtureRequest(http.MethodPost, "/accept-invitation", form.Encode()))
-		if w.Code >= 400 {
-			t.Fatalf("accept %s: %d %s", grant.Login, w.Code, w.Body)
-		}
-		f.members[grant.Role] = f.signIn(t, grant.Login, password)
-	}
-	members := manage(auth.CredentialChange{Action: "list_members"})
-	var viewerID string
-	for _, m := range *members.Members {
-		if m.Role == "viewer" {
-			viewerID = m.ID
-		}
-	}
-	f.listKey = manage(auth.CredentialChange{Action: auth.CreateScopedKey, Scopes: []string{"stacks:list", "recipes:list"}, TTLDays: 1}).Token
-	f.memberKey = manage(auth.CredentialChange{Action: auth.CreateScopedKey, Subject: &auth.MemberKeySubject{MemberID: viewerID, Stack: "demo"}, Scopes: []string{"containers:list"}, TTLDays: 1}).Token
-	f.metricsKey = manage(auth.CredentialChange{Action: auth.CreateScopedKey, Scopes: []string{"metrics:read"}, TTLDays: 1}).Token
-	if f.listKey == "" || f.memberKey == "" || f.metricsKey == "" {
-		t.Fatal("scoped keys were not created")
-	}
+	f.metricsKey = result.Token
 	return f
 }
-
-var csrfValue = regexp.MustCompile(`name="_csrf" value="([^"]+)"`)
 
 func (f *classFixture) signIn(t *testing.T, user, password string) principal {
 	t.Helper()
@@ -391,19 +329,15 @@ func (f *classFixture) signIn(t *testing.T, user, password string) principal {
 	if p.cookie == nil {
 		t.Fatalf("sign-in as %s failed: %d", user, w.Code)
 	}
-	// The owner's token comes from a handler behind the middleware; a member's
-	// from the page the middleware serves them.
 	w = httptest.NewRecorder()
 	r := fixtureRequest(http.MethodGet, "/", "")
 	r.AddCookie(p.cookie)
 	f.authn.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`name="_csrf" value="` + f.authn.CSRFFor(r) + `"`))
+		p.csrf = f.authn.CSRFFor(r)
 	})).ServeHTTP(w, r)
-	m := csrfValue.FindStringSubmatch(w.Body.String())
-	if m == nil || m[1] == "" {
+	if p.csrf == "" {
 		t.Fatalf("no CSRF token for %s", user)
 	}
-	p.csrf = m[1]
 	return p
 }
 
@@ -469,15 +403,15 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		classes := strings.Fields(routeClasses[route])
 		has := func(c string) bool { return slices.Contains(classes, c) }
 		public := has("public")
-		if !public && !has("owner") {
-			t.Errorf("%s: a route that is not public is the owner's", route)
+		if len(classes) != 1 || !public && !has("owner") && !has("metrics") {
+			t.Errorf("%s: unknown class %q", route, classes)
 		}
 		switch method {
 		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
 		default:
 			t.Errorf("%s: unexpected method", route)
 		}
-		path := routePath(pattern, "demo")
+		path := routePath(pattern)
 		check := func(who string, r *http.Request, want bool) {
 			t.Helper()
 			if got := f.admits(r); got != want {
@@ -504,77 +438,7 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		check("owner token", withToken(f.ownerToken, method, path), true)
 		check("invalid token", withToken("not-a-token", method, path), false)
 
-		grantedStack := strings.Contains(pattern, "{name}")
-		memberAdmits := map[string]bool{
-			"viewer":   has("member-any") || has("member-read"),
-			"operator": has("member-any") || has("member-read") || has("member-operate"),
-			"admin":    has("member-any") || has("member-read") || has("member-operate") || has("member-admin"),
-		}
-		for role, want := range memberAdmits {
-			m := f.members[role]
-			check(role, f.as(m, true, method, path), want)
-			if want && mutatingMethod(method) {
-				check(role+" without CSRF", f.as(m, false, method, path), false)
-			}
-			if grantedStack && role != "admin" {
-				check(role+" on a stack without a grant", f.as(m, true, method, routePath(pattern, "other")), false)
-			}
-		}
-
-		check("list key", withToken(f.listKey, method, path), has("key:stacks:list") || has("key:recipes:list"))
-		check("member key", withToken(f.memberKey, method, path), has("key:containers:list"))
-		check("metrics key", withToken(f.metricsKey, method, path), has("key:metrics:read"))
-		if grantedStack && has("key:containers:list") {
-			check("member key on another stack", withToken(f.memberKey, method, routePath(pattern, "other")), false)
-		}
-	}
-}
-
-// An emergency stop and a forced image removal are the owner's: no member and
-// no scoped key reaches them, on any route, even the stop a member may use.
-// The owner's API token does, as the owner's credential for automation.
-func TestOnlyTheOwnerReachesEmergencyAndForce(t *testing.T) {
-	f := newClassFixture(t)
-	for _, tc := range []struct{ method, path string }{
-		{http.MethodPost, "/api/containers/abc/stop?emergency=true"},
-		{http.MethodPost, "/api/containers/abc/stop?host=h1&emergency=true"},
-		{http.MethodDelete, "/api/images/sha256:def?force=true"},
-		{http.MethodDelete, "/api/images/sha256:def?host=h1&force=true"},
-		{http.MethodPost, "/api/stacks/demo/stop?emergency=true"},
-	} {
-		for role, m := range f.members {
-			if f.admits(f.as(m, true, tc.method, tc.path)) {
-				t.Errorf("%s member reached %s %s", role, tc.method, tc.path)
-			}
-		}
-		for name, key := range map[string]string{"list key": f.listKey, "member key": f.memberKey} {
-			if f.admits(withToken(key, tc.method, tc.path)) {
-				t.Errorf("%s reached %s %s", name, tc.method, tc.path)
-			}
-		}
-		if !f.admits(withToken(f.ownerToken, tc.method, tc.path)) {
-			t.Errorf("the owner's token was refused %s %s", tc.method, tc.path)
-		}
-	}
-}
-
-// Going back is a deploy, so no one but the owner may: not over the API and not
-// on the page, whose review and apply routes carry it.
-func TestOnlyTheOwnerGoesBack(t *testing.T) {
-	f := newClassFixture(t)
-	for _, path := range []string{"/api/stacks/demo/goback", "/web/stacks/demo/host/plan", "/web/stacks/demo/host/apply"} {
-		for role, m := range f.members {
-			r := f.as(m, true, http.MethodPost, path)
-			r.Header.Set("Accept", "application/json")
-			w := httptest.NewRecorder()
-			f.s.router.ServeHTTP(w, r)
-			if w.Code != http.StatusForbidden {
-				t.Errorf("%s member POST %s: %d, want 403", role, path, w.Code)
-			}
-		}
-		if !f.admits(f.as(f.owner, true, http.MethodPost, path)) {
-			t.Errorf("the owner was refused %s", path)
-		}
+		check("metrics key", withToken(f.metricsKey, method, path), has("metrics"))
 	}
 }
 

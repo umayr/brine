@@ -3,7 +3,6 @@
 package auth
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -24,7 +23,42 @@ func putCredentials(t *testing.T, path, data string) {
 	}
 }
 
-const syntheticCredentials = `{"user":"admin","password":"synthetic-login","api_token":"synthetic-api"}`
+var syntheticCredentials = syntheticDocument(storedCredentials{User: "admin", Password: mustHash("synthetic-login"), APIToken: hashToken("synthetic-api")})
+
+func mustHash(password string) passwordHash {
+	h, err := hashPassword(password)
+	if err != nil {
+		panic(err)
+	}
+	return h
+}
+
+func syntheticDocument(c storedCredentials) string {
+	data, err := encodeCredentials(c)
+	if err != nil {
+		panic(err)
+	}
+	return string(data)
+}
+
+// startOn is one startup on a data folder: what it generated and the file it used.
+func startOn(dir, user, password, token string) (Generated, string, error) {
+	_, generated, path, err := NewWithCredentials(Config{User: user, Password: password, APIToken: token}, dir)
+	return generated, path, err
+}
+
+func storedAt(t *testing.T, dir string) storedCredentials {
+	t.Helper()
+	data, err := os.ReadFile(CredentialsPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := parseCredentials(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
 
 func TestCredentialStateRejectsUnsafeFilesBeforeReading(t *testing.T) {
 	for _, kind := range []string{"symlink", "symlink-missing-secret", "hardlink", "directory", "fifo", "permissive", "malformed", "oversize"} {
@@ -37,7 +71,7 @@ func TestCredentialStateRejectsUnsafeFilesBeforeReading(t *testing.T) {
 			target := filepath.Join(base, "external-synthetic-login")
 			original := syntheticCredentials
 			if kind == "symlink-missing-secret" {
-				original = `{"password":"synthetic-login"}`
+				original = `{"user":"synthetic-login"}`
 			}
 			putCredentials(t, target, original)
 			// A symlink must never cause either an external read or chmod/write.
@@ -68,8 +102,8 @@ func TestCredentialStateRejectsUnsafeFilesBeforeReading(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, created, p, err := LoadOrCreate(state, "", "", "")
-			if err == nil || c != (Credentials{}) || created || p != "" {
+			g, p, err := startOn(state, "", "", "")
+			if err == nil || g != (Generated{}) || p != "" {
 				t.Fatal("unsafe credential file accepted")
 			}
 			if strings.Contains(err.Error(), base) || strings.Contains(err.Error(), "synthetic-") {
@@ -133,7 +167,7 @@ func TestCredentialStateRejectsUnsafeDirectories(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if _, _, _, err := LoadOrCreate(path, "", "", ""); err == nil {
+			if _, _, err := startOn(path, "", "", ""); err == nil {
 				t.Fatal("unsafe state ancestry accepted")
 			}
 		})
@@ -145,7 +179,7 @@ func TestCredentialStateRejectsUnsafeDirectories(t *testing.T) {
 				t.Skip("/tmp is not writable on this host")
 			}
 			path := filepath.Join("/tmp", "brine-unsafe-not-created")
-			if _, _, _, err := LoadOrCreate(path, "", "", ""); err == nil {
+			if _, _, err := startOn(path, "", "", ""); err == nil {
 				t.Fatal("writable /tmp accepted")
 			}
 		} else {
@@ -153,7 +187,7 @@ func TestCredentialStateRejectsUnsafeDirectories(t *testing.T) {
 			if err != nil || info.Mode()&os.ModeSymlink == 0 {
 				t.Skip("/var is not an alias on this host")
 			}
-			if _, _, _, err := LoadOrCreate("/var/brine-unsafe-not-created", "", "", ""); err == nil {
+			if _, _, err := startOn("/var/brine-unsafe-not-created", "", "", ""); err == nil {
 				t.Fatal("macOS /var alias followed")
 			}
 		}
@@ -177,40 +211,43 @@ func TestCredentialStateOwnershipChecks(t *testing.T) {
 }
 
 func TestCredentialMissingSecretFillAndOverrides(t *testing.T) {
-	for _, document := range []string{`{"password":"synthetic-password"}`, `{"api_token":"synthetic-token"}`} {
+	password, token := mustHash("synthetic-password"), hashToken("synthetic-token")
+	for _, partial := range []storedCredentials{{Password: password}, {APIToken: token}} {
 		state := credentialTestDir(t)
 		path := CredentialsPath(state)
-		putCredentials(t, path, document)
+		putCredentials(t, path, syntheticDocument(partial))
 		before, err := os.Stat(path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		c, created, _, err := LoadOrCreate(state, "admin", "", "")
-		if err != nil || created || c.Password == "" || c.APIToken == "" {
-			t.Fatal("missing secret not filled")
+		g, _, err := startOn(state, "admin", "", "")
+		if err != nil || (g.Password == "") == (g.APIToken == "") {
+			t.Fatal("exactly the missing secret was not filled", err)
 		}
-		var old Credentials
-		if json.Unmarshal([]byte(document), &old) != nil {
-			t.Fatal("bad fixture")
-		}
-		if old.Password != "" && c.Password != old.Password || old.APIToken != "" && c.APIToken != old.APIToken {
+		filled := storedAt(t, state)
+		if !partial.Password.empty() && string(filled.Password.Key) != string(password.Key) || partial.APIToken != nil && string(filled.APIToken) != string(token) {
 			t.Fatal("existing secret changed")
 		}
 		after, err := os.Stat(path)
 		if err != nil || os.SameFile(before, after) {
 			t.Fatal("fill was not atomic replacement")
 		}
-		again, _, _, err := LoadOrCreate(state, "admin", "", "")
-		if err != nil || again != c {
-			t.Fatal("filled credentials not reused")
+		complete, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
 		}
-		overridden, _, _, err := LoadOrCreate(state, "admin", "explicit-password", "")
-		if err != nil || overridden.Password != "explicit-password" || overridden.APIToken != c.APIToken {
-			t.Fatal("partial override broken")
-		}
-		again, _, _, err = LoadOrCreate(state, "admin", "", "")
-		if err != nil || again != c {
-			t.Fatal("complete stored credentials unexpectedly overwritten")
+		for _, override := range []string{"", "explicit-password"} {
+			a, g, _, err := NewWithCredentials(Config{User: "admin", Password: override}, state)
+			if err != nil || g.Password != "" || g.APIToken != "" {
+				t.Fatal("filled credentials not reused", err)
+			}
+			if override != "" && !a.login.verify("admin", override) {
+				t.Fatal("partial override broken")
+			}
+			got, err := os.ReadFile(path)
+			if err != nil || string(got) != string(complete) {
+				t.Fatal("complete stored credentials unexpectedly overwritten")
+			}
 		}
 	}
 	// Both explicit secrets bypass even a deliberately unsafe state path.
@@ -218,8 +255,8 @@ func TestCredentialMissingSecretFillAndOverrides(t *testing.T) {
 	if err := os.Symlink("/does-not-exist", unsafe); err != nil {
 		t.Fatal(err)
 	}
-	c, created, path, err := LoadOrCreate(unsafe, "me", "pw", "tok")
-	if err != nil || created || path != "" || c.Password != "pw" {
+	a, g, path, err := NewWithCredentials(Config{User: "me", Password: "pw", APIToken: "tok"}, unsafe)
+	if err != nil || g != (Generated{}) || path != "" || !a.login.verify("me", "pw") {
 		t.Fatal("explicit credentials touched storage")
 	}
 }
@@ -231,29 +268,28 @@ func TestCredentialConcurrentCreateAndFill(t *testing.T) {
 			if err := os.Mkdir(state, 0700); err != nil {
 				t.Fatal(err)
 			}
-			putCredentials(t, CredentialsPath(state), `{"password":"synthetic-existing"}`)
+			putCredentials(t, CredentialsPath(state), syntheticDocument(storedCredentials{Password: mustHash("synthetic-existing")}))
 		}
 		const count = 16
 		var wg sync.WaitGroup
-		results := make([]Credentials, count)
+		results := make([]Generated, count)
 		errs := make([]error, count)
-		created := make([]bool, count)
 		for i := range results {
 			wg.Add(1)
-			go func(i int) { defer wg.Done(); results[i], created[i], _, errs[i] = LoadOrCreate(state, "", "", "") }(i)
+			go func(i int) { defer wg.Done(); results[i], _, errs[i] = startOn(state, "", "", "") }(i)
 		}
 		wg.Wait()
 		n := 0
 		for i := range results {
-			if errs[i] != nil || results[i] != results[0] {
-				t.Fatal("concurrent callers disagreed or failed")
+			if errs[i] != nil {
+				t.Fatal("concurrent caller failed", errs[i])
 			}
-			if created[i] {
+			if results[i].APIToken != "" {
 				n++
 			}
 		}
-		if (!fill && n != 1) || (fill && n != 0) {
-			t.Fatal("incorrect creation count")
+		if n != 1 {
+			t.Fatal("secrets were generated other than once")
 		}
 		entries, err := os.ReadDir(state)
 		if err != nil || len(entries) != 1 || entries[0].Name() != "credentials.json" {
@@ -266,15 +302,11 @@ func TestCredentialConcurrentCreateAndFill(t *testing.T) {
 // writes its result to a private test fixture, never to test/service output.
 func TestCredentialProcessLock(t *testing.T) {
 	if state := os.Getenv("BRINE_TEST_CREDENTIAL_PROCESS_STATE"); state != "" {
-		c, _, _, err := LoadOrCreate(state, "", "", "")
+		g, _, err := startOn(state, "", "", "")
 		if err != nil {
 			t.Fatal("child credential resolution failed")
 		}
-		b, err := json.Marshal(c)
-		if err != nil {
-			t.Fatal("child encode failed")
-		}
-		if err := os.WriteFile(os.Getenv("BRINE_TEST_CREDENTIAL_PROCESS_RESULT"), b, 0600); err != nil {
+		if err := os.WriteFile(os.Getenv("BRINE_TEST_CREDENTIAL_PROCESS_RESULT"), []byte(g.APIToken), 0600); err != nil {
 			t.Fatal("child result failed")
 		}
 		return
@@ -297,17 +329,18 @@ func TestCredentialProcessLock(t *testing.T) {
 			t.Fatal("child failed")
 		}
 	}
-	var expected []byte
+	n := 0
 	for i := range commands {
 		b, err := os.ReadFile(filepath.Join(base, string(rune('a'+i))))
 		if err != nil {
 			t.Fatal("child result missing")
 		}
-		if i == 0 {
-			expected = b
-		} else if string(b) != string(expected) {
-			t.Fatal("processes generated different credentials")
+		if len(b) != 0 {
+			n++
 		}
+	}
+	if n != 1 {
+		t.Fatal("processes generated credentials other than once")
 	}
 }
 
@@ -329,7 +362,7 @@ func TestCredentialStartupNamesAHeldLock(t *testing.T) {
 	defer func(wait time.Duration) { startupLockWait = wait }(startupLockWait)
 	startupLockWait = 300 * time.Millisecond
 	start := time.Now()
-	if _, _, _, err := LoadOrCreate(state, "", "", ""); !errors.Is(err, ErrDataLocked) {
+	if _, _, err := startOn(state, "", "", ""); !errors.Is(err, ErrDataLocked) {
 		t.Fatalf("held lock: %v", err)
 	}
 	if time.Since(start) > 3*time.Second {
@@ -337,7 +370,7 @@ func TestCredentialStartupNamesAHeldLock(t *testing.T) {
 	}
 	// Released in time, startup goes on.
 	go func() { time.Sleep(100 * time.Millisecond); unix.Flock(fd, unix.LOCK_UN) }()
-	if _, _, _, err := LoadOrCreate(state, "", "", ""); err != nil {
+	if _, _, err := startOn(state, "", "", ""); err != nil {
 		t.Fatalf("after release: %v", err)
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"flag"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -144,16 +145,7 @@ func TestOfflineCommandsRefuseADataFolderInUse(t *testing.T) {
 		if err := fs.Parse([]string{"--data-dir", dir, "--reset-owner-password"}); err != nil {
 			t.Fatal(err)
 		}
-		input := filepath.Join(t.TempDir(), "password")
-		if err := os.WriteFile(input, []byte("synthetic-new-password-0123\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		f, err := os.Open(input)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer f.Close()
-		if err := resetOwnerPassword(fs, dir, "", f); err == nil || err.Error() != want {
+		if err := resetOwnerPassword(fs, dir, "", io.Discard); err == nil || err.Error() != want {
 			t.Fatalf("reset: %v", err)
 		}
 	})

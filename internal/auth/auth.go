@@ -1,6 +1,6 @@
-// Package auth provides Brine's single-admin authentication: a login form with
-// server-side sessions, CSRF protection for cookie-authenticated requests, and
-// a bearer token for API clients.
+// Package auth provides Brine's single-owner authentication: a login form with
+// server-side sessions, CSRF protection for cookie-authenticated requests, a
+// bearer token for API clients and a read-only key for metrics.
 package auth
 
 import (
@@ -46,13 +46,11 @@ type Config struct {
 
 // Authenticator validates credentials and guards HTTP handlers.
 type Authenticator struct {
-	recovery  recoverySender // configured before the server starts
-	mailSlots chan struct{}
-	// mu protects the live login, token, file digest, and sessions.
-	login      loginCredential
-	tokenHash  [sha256.Size]byte
-	hasToken   bool
-	management *credentialManagement
+	// mu protects the live login, token, key, file digest, and sessions.
+	login       loginCredential
+	tokenHash   []byte
+	metricsHash []byte // nil: no metrics key
+	management  *credentialManagement
 
 	noAuth bool
 	secure bool
@@ -61,18 +59,15 @@ type Authenticator struct {
 	delay time.Duration // failed-login delay (tests set this to 0)
 	now   func() time.Time
 
-	mu           sync.Mutex
-	sessions     map[string]*session
-	memberWrites map[string]int // protected by mu; admitted lifecycle handlers by stable member ID
-	attemptMu    sync.Mutex     // independent of session operations
-	attempts     map[string]*attempt
-	expirations  attemptHeap
-	derivations  chan struct{} // bounds concurrent password checks across all clients
+	mu          sync.Mutex
+	sessions    map[string]*session
+	attemptMu   sync.Mutex // independent of session operations
+	attempts    map[string]*attempt
+	expirations attemptHeap
+	derivations chan struct{} // bounds concurrent password checks across all clients
 }
 
 type session struct {
-	memberEpoch [sha256.Size]byte // fingerprint of salt at login, not a password verifier
-	memberID    string
 	// submission serializes logout with the start and completion of an authorized transfer.
 	submission chan struct{}
 	done       chan struct{} // closed under a.mu when the session is revoked
@@ -115,7 +110,7 @@ func (h *attemptHeap) Pop() any {
 type ctxKey struct{}
 
 type requestInfo struct {
-	method string // "cookie", "bearer" or "none"
+	method string // "cookie", "bearer", "key" or "none"
 	user   string
 	csrf   string
 }
@@ -123,6 +118,28 @@ type requestInfo struct {
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
 // CSRF checks are disabled; use it only for local development.
 func New(cfg Config) (*Authenticator, error) {
+	a := newAuthenticator(cfg)
+	if cfg.NoAuth {
+		return a, nil
+	}
+	if strings.TrimSpace(cfg.User) == "" {
+		return nil, fmt.Errorf("auth user is required")
+	}
+	if cfg.Password == "" {
+		return nil, fmt.Errorf("auth password is required")
+	}
+	password, err := hashPassword(cfg.Password)
+	if err != nil {
+		return nil, err
+	}
+	a.login = loginCredential{user: cfg.User, passwordHash: password}
+	if cfg.APIToken != "" {
+		a.tokenHash = hashToken(cfg.APIToken)
+	}
+	return a, nil
+}
+
+func newAuthenticator(cfg Config) *Authenticator {
 	a := &Authenticator{
 		noAuth:      cfg.NoAuth,
 		secure:      cfg.SecureCookies,
@@ -136,26 +153,7 @@ func New(cfg Config) (*Authenticator, error) {
 	if a.ttl <= 0 {
 		a.ttl = 12 * time.Hour
 	}
-	if cfg.NoAuth {
-		return a, nil
-	}
-	if strings.TrimSpace(cfg.User) == "" {
-		return nil, fmt.Errorf("auth user is required")
-	}
-	if cfg.Password == "" {
-		return nil, fmt.Errorf("auth password is required")
-	}
-	login := loginCredential{user: cfg.User}
-	if err := login.setPassword(cfg.Password); err != nil {
-		return nil, err
-	}
-	a.login = login
-
-	if cfg.APIToken != "" {
-		a.tokenHash = sha256.Sum256([]byte(cfg.APIToken))
-		a.hasToken = true
-	}
-	return a, nil
+	return a
 }
 
 // Enabled reports whether authentication is active.
@@ -179,39 +177,27 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 		}
 
 		if token := bearerToken(r); token != "" {
-			user, valid := a.tokenIdentity(token)
-			if !valid && strings.HasPrefix(token, scopedPrefix) {
-				id, status := a.scopedIdentity(token, r)
-				if status != http.StatusOK {
-					if id != "" {
-						noteIdentity(r.Context(), "scoped", id)
-					}
-					writeJSONError(w, status, "scoped API key not admitted")
-					return
-				}
-				next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "scoped", user: id})))
-				return
-			}
-			if !valid {
+			user, owner, metrics := a.tokenIdentity(token)
+			switch {
+			case owner:
+				next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user})))
+			case !metrics:
 				writeJSONError(w, http.StatusUnauthorized, "invalid API token")
-				return
+			// The metrics key reads that one page and nothing else.
+			case r.Method != http.MethodGet || r.URL.Path != "/metrics" || r.URL.RawPath != "" || r.URL.RawQuery != "":
+				noteIdentity(r.Context(), "key", metricsActor)
+				writeJSONError(w, http.StatusForbidden, "the metrics key only reads /metrics")
+			default:
+				next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
 			}
-			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user})))
 			return
 		}
 
 		sess := a.sessionFromRequest(r)
 		if sess != nil {
-			if r.URL.Path == "/member/recovery" {
-				r.Body = http.MaxBytesReader(w, r.Body, 4096)
-			}
 			if requiresCSRF(r.Method) && !a.checkCSRF(r, sess) {
 				noteIdentity(r.Context(), "cookie", sess.user)
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
-				return
-			}
-			if sess.memberID != "" {
-				a.serveMember(w, r, sess, next)
 				return
 			}
 			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{
@@ -269,7 +255,7 @@ func localDevRequest(r *http.Request) bool {
 // Authenticated reports an authenticated session or bearer token, excluding no-auth mode.
 func Authenticated(r *http.Request) bool {
 	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
-	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "scoped" || info.method == "member")
+	return ok && (info.method == "cookie" || info.method == "bearer" || info.method == "key")
 }
 
 // CookieAuthenticated reports whether middleware authenticated this request by cookie.
@@ -327,7 +313,7 @@ func (a *Authenticator) HandleLogin(w http.ResponseWriter, r *http.Request) {
 
 func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) {
 	// Login has no session yet, so no CSRF token: refuse browser-marked
-	// cross-site submissions (login CSRF), as invitation and recovery do.
+	// cross-site submissions (login CSRF).
 	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
 		http.Error(w, "cross-site login rejected", http.StatusForbidden)
 		return
@@ -355,11 +341,6 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 	password := r.PostFormValue("password")
 	a.mu.Lock()
 	login := a.login
-	if user != login.user {
-		if m, ok := a.lookupMemberLocked(user); ok {
-			login = loginCredential{user: m.Login, memberID: m.ID, salt: m.Salt, passKey: m.Verifier, revision: login.revision}
-		}
-	}
 	a.mu.Unlock()
 	valid := func() bool {
 		defer func() { <-a.derivations }()
@@ -393,11 +374,7 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(a.ttl.Seconds()),
 	})
-	dest := safeNext(r.PostFormValue("next"))
-	if login.memberID != "" {
-		dest = "/"
-	}
-	http.Redirect(w, r, dest, http.StatusSeeOther)
+	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther)
 }
 
 // SubmissionLease revalidates the cookie session and serializes a submission
@@ -527,13 +504,11 @@ func (a *Authenticator) ClearSessionCookie(w http.ResponseWriter) {
 
 func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errMsg string, status int) {
 	data := struct {
-		Recovery bool
-		Error    string
-		Next     string
+		Error string
+		Next  string
 	}{
-		Recovery: a.recovery != nil,
-		Error:    errMsg,
-		Next:     safeNext(r.URL.Query().Get("next")),
+		Error: errMsg,
+		Next:  safeNext(r.URL.Query().Get("next")),
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -544,41 +519,32 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 // A snapshot's slices are read-only; password updates replace rather than
 // modify them. The revision binds a verified login to session creation.
 type loginCredential struct {
-	memberID      string
-	user          string
-	salt, passKey []byte
-	revision      uint64
-}
-
-func (c *loginCredential) setPassword(password string) error {
-	salt := make([]byte, 16)
-	if _, err := rand.Read(salt); err != nil {
-		return fmt.Errorf("generate salt: %w", err)
-	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, passwordKeyLength)
-	if err != nil {
-		return fmt.Errorf("derive password key: %w", err)
-	}
-	c.salt, c.passKey = salt, key
-	return nil
+	user string
+	passwordHash
+	revision uint64
 }
 
 func (c loginCredential) verify(user, password string) bool {
 	// Always derive a key so that a wrong username does not return faster.
-	candidate, err := pbkdf2.Key(sha256.New, password, c.salt, passwordIterations, passwordKeyLength)
+	candidate, err := pbkdf2.Key(sha256.New, password, c.Salt, passwordIterations, passwordKeyLength)
 	if err != nil {
 		return false
 	}
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(c.user)) == 1
-	passOK := subtle.ConstantTimeCompare(candidate, c.passKey) == 1
+	passOK := subtle.ConstantTimeCompare(candidate, c.Key) == 1
 	return userOK && passOK
 }
 
-func (a *Authenticator) tokenIdentity(token string) (string, bool) {
-	got := sha256.Sum256([]byte(token))
+// metricsActor names the metrics key in the audit log.
+const metricsActor = "metrics-key"
+
+// tokenIdentity says whether a bearer token is the owner's API token or the
+// metrics key, and the owner's name.
+func (a *Authenticator) tokenIdentity(token string) (user string, owner, metrics bool) {
+	got := hashToken(token)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.login.user, a.hasToken && subtle.ConstantTimeCompare(got[:], a.tokenHash[:]) == 1
+	return a.login.user, subtle.ConstantTimeCompare(got, a.tokenHash) == 1, subtle.ConstantTimeCompare(got, a.metricsHash) == 1
 }
 
 func (a *Authenticator) createSession(login loginCredential) (string, error) {
@@ -595,7 +561,6 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 		submission: make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		user:       login.user,
-		memberID:   login.memberID,
 		csrf:       base64.RawURLEncoding.EncodeToString(csrfRaw),
 		expires:    a.now().Add(a.ttl),
 	}
@@ -603,15 +568,6 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 	defer a.mu.Unlock()
 	if a.login.revision != login.revision {
 		return "", errLoginChanged
-	}
-	if login.memberID != "" {
-		m, ok := a.lookupMemberLocked(login.user)
-		if !ok || m.ID != login.memberID || subtle.ConstantTimeCompare(m.Verifier, login.passKey) != 1 {
-			return "", errLoginChanged
-		}
-	}
-	if login.memberID != "" {
-		sess.memberEpoch = sha256.Sum256(login.salt)
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess
@@ -702,7 +658,7 @@ func (a *Authenticator) allowAttempt(ip string) bool {
 
 func isPublicPath(path string) bool {
 	switch path {
-	case "/login", "/recover-member", "/accept-invitation", "/api/health", "/favicon.ico", "/robots.txt":
+	case "/login", "/api/health", "/favicon.ico", "/robots.txt":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/")
@@ -810,7 +766,7 @@ func (s *IdentitySink) set(method, user string) {
 	s.mu.Unlock()
 }
 
-// Get returns the authentication method (cookie, bearer, scoped, member or none)
+// Get returns the authentication method (cookie, bearer, key or none)
 // and account label, or empty strings when the request was not identified.
 func (s *IdentitySink) Get() (method, user string) {
 	s.mu.Lock()
@@ -825,8 +781,8 @@ func WithIdentitySink(ctx context.Context) (context.Context, *IdentitySink) {
 }
 
 // IsOwner reports whether the request was authenticated as the owner account:
-// a browser session of the owner or the owner API token. Members, scoped keys
-// and unauthenticated development mode are not owners.
+// a browser session of the owner or the owner API token. The metrics key and
+// unauthenticated development mode are not owners.
 func IsOwner(r *http.Request) bool {
 	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
 	return ok && (info.method == "cookie" || info.method == "bearer")
@@ -853,7 +809,6 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
     <div class="login-brand"><span class="login-dot" aria-hidden="true">B</span><span>Brine / Control plane</span></div>
     <h1>Welcome back.</h1>
     <p class="login-intro">Sign in to manage your self-hosted services.</p>
-    {{if .Recovery}}<p><a href="/recover-member">Forgot your member password?</a></p>{{end}}
     <form method="post" action="/login">
     {{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
     <input type="hidden" name="next" value="{{.Next}}">
@@ -863,7 +818,7 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button type="submit">Sign in</button>
     </form>
-    <p class="login-hint">First run? Credentials are in <span class="mono">~/.brine/credentials.json</span> (or your configured data directory).</p>
+    <p class="login-hint">First run? Brine printed the password when it first started. Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password --data-dir &lt;dir&gt;</span> on its machine.</p>
   </main>
 </body>
 </html>

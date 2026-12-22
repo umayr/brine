@@ -61,8 +61,8 @@ func credentialLinuxBaseline(t *testing.T, state string) {
 	t.Helper()
 	path := CredentialsPath(state)
 	putCredentials(t, path, syntheticCredentials)
-	c, created, p, err := LoadOrCreate(state, "", "", "")
-	if err != nil || created || p != path || c.Password != "synthetic-login" || c.APIToken != "synthetic-api" {
+	g, p, err := startOn(state, "", "", "")
+	if err != nil || g != (Generated{}) || p != path {
 		t.Fatalf("positive ACL-free credential baseline rejected: %v", err)
 	}
 	t.Log("positive baseline: actual state ancestry and credential read accepted")
@@ -95,8 +95,8 @@ func TestCredentialLinuxAccessAndDefaultACLBoundary(t *testing.T) {
 			case "file-access":
 				setCredentialLinuxACL(t, path, "system.posix_acl_access", credentialLinuxACL(0, false))
 			}
-			c, created, p, err := LoadOrCreate(state, "", "", "")
-			if err == nil || c != (Credentials{}) || created || p != "" {
+			g, p, err := startOn(state, "", "", "")
+			if err == nil || g != (Generated{}) || p != "" {
 				t.Fatal("extended POSIX ACL accepted")
 			}
 			if kind != "file-access" {

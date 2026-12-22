@@ -106,10 +106,6 @@ func lockCredentialState(path string, startup bool) (*credentialState, error) {
 	return &credentialState{name: "credentials.json", dir: os.NewFile(uintptr(fd), "credential state")}, nil
 }
 
-// selectAPIKeys reuses the held directory lock for a second independent document.
-func (s *credentialState) selectMembers() { s.name, s.loaded = "members.json", nil }
-func (s *credentialState) selectAPIKeys() { s.name, s.loaded = "api-keys.json", nil }
-
 func (s *credentialState) close() { s.dir.Close() }
 
 func credentialFileSafe(st *unix.Stat_t) bool {
