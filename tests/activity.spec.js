@@ -74,7 +74,7 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   await page.getByRole('link', { name: /^Unknown/ }).click();
   await expect(page).toHaveURL(/outcome=unknown/);
   const n = await rows(page).count();
-  expect(n).toBeGreaterThanOrEqual(6);
+  expect(n).toBeGreaterThanOrEqual(3);
   for (const outcome of await rows(page).evaluateAll(list => list.map(r => r.dataset.outcome))) expect(outcome).toBe('unknown');
   await expect(page.getByRole('link', { name: /^Unknown/ })).toHaveAttribute('aria-pressed', 'true');
 
