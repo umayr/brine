@@ -415,6 +415,14 @@ func TestSafeNext(t *testing.T) {
 		"https://evil.io":     "/",
 		"../etc/passwd":       "/",
 		"javascript:alert(1)": "/",
+		`/\evil.example/x`:    "/",
+		`/\\evil.example`:     "/",
+		`/stacks\..\x`:        "/",
+		"/\t/evil.example":    "/",
+		"/\n/evil.example":    "/",
+		"/stacks\x00":         "/",
+		"/stacks\x7f":         "/",
+		"/stacks\u0085":       "/",
 	}
 	for in, want := range cases {
 		if got := safeNext(in); got != want {

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 )
 
 const (
@@ -738,7 +739,9 @@ func isFormContentType(r *http.Request) bool {
 }
 
 func safeNext(next string) string {
-	if next == "" {
+	// Browsers read a backslash as a slash and drop tabs and newlines, so
+	// "/\host" and the like would leave this site.
+	if next == "" || strings.ContainsFunc(next, func(r rune) bool { return r == '\\' || unicode.IsControl(r) }) {
 		return "/"
 	}
 	u, err := url.Parse(next)
