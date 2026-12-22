@@ -363,7 +363,7 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 	if failed := checkFailure(reviewed.Checks); failed != nil {
 		for _, c := range failed.Checks {
 			if l := found.left[c.Resource.Service]; c.ID == CheckSnapshot && l != nil && l.restore {
-				failed.Reason = ReasonDataUnknown
+				failed.Reason, failed.DataUnknown = ReasonDataUnknown, dataUnknown(found.left)
 			}
 		}
 		a.failed = failed.Checks

@@ -281,6 +281,7 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	found.ship = ev.ship.changes()
 	result := Plan{Stack: stack, Action: Up, Changes: changes(cfg, stack, computed, found), Hooks: []Hook{}, Images: found.images}
 	result.Snapshots = snapshotSteps(cfg, request, computed, found)
+	result.DataUnknown = dataUnknown(found.left)
 	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, request, result.Snapshots, computed, found)...)
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
@@ -415,6 +416,7 @@ type observed struct {
 	left       map[string]*leftover // what earlier saves and restores left behind
 	stops      map[string][]string  // running containers a restore stops
 	anonymous  map[string]bool      // services with anonymous volumes
+	records    map[string]SnapshotRecord
 	allowed    map[string]runnerAnswer
 	stack      string
 	// published and sight are what holds host ports.

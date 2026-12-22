@@ -13,6 +13,29 @@ import (
 	"github.com/umayr/dill/internal/config"
 )
 
+// DataUnknown is a service whose data a restore left unknown.
+type DataUnknown struct {
+	Service string
+	// SnapshotID and RequestID are of the restore that left it so, when known.
+	SnapshotID string `json:",omitempty"`
+	RequestID  string `json:",omitempty"`
+	// Restored means that restore's command succeeded, and ServiceCreated that
+	// the service was also created on the data, and may have written since.
+	Restored       bool `json:",omitempty"`
+	ServiceCreated bool `json:",omitempty"`
+}
+
+func dataUnknown(left map[string]*leftover) []DataUnknown {
+	var out []DataUnknown
+	for _, name := range slices.Sorted(maps.Keys(left)) {
+		if l := left[name]; l.restore {
+			out = append(out, DataUnknown{Service: name, SnapshotID: l.snapshotID, RequestID: l.requestID,
+				Restored: l.restored, ServiceCreated: l.exists})
+		}
+	}
+	return out
+}
+
 // restoreNote says the data of a service is unknown: from before a restore
 // touches it until its container exists again, or the data is accepted.
 type restoreNote struct {
@@ -105,12 +128,16 @@ func restorable(cfg *config.DillConfig, r Request, file snapshotFile) error {
 
 // restoreChecks are what a plan says about restores and unknown data.
 func restoreChecks(request Request, steps []SnapshotStep, found observed, add func(string, CheckStatus, string, string)) {
+	skipped := map[string]bool{}
 	for _, step := range steps {
+		if step.Kind == SnapshotSafety {
+			skipped[step.Service] = step.Action == SnapshotSkip
+		}
 		if step.Action != SnapshotRestore {
 			continue
 		}
 		name := step.Service
-		if !step.Safety {
+		if skipped[name] {
 			text := "the current data of " + name + " is not saved before restoring " + step.SnapshotID +
 				": if the restore fails there is no way back to it"
 			if l := found.left[name]; l != nil && l.restore {
@@ -120,9 +147,6 @@ func restoreChecks(request Request, steps []SnapshotStep, found observed, add fu
 				}
 			}
 			add(name, CheckUnknown, text, "")
-		}
-		if step.Safety && step.WhileRunning && !found.runs[name] {
-			add(name, CheckFail, "service "+name+" saves its data while running and is not running", "start it first, or name it in SkipSnapshots")
 		}
 		if len(step.SharedWith) > 0 {
 			add(name, CheckFail, "containers that keep running mount what service "+name+" mounts: "+strings.Join(step.SharedWith, ", "), "stop them")

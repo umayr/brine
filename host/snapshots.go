@@ -98,10 +98,15 @@ type SnapshotStep struct {
 	// this service or its snapshot mounts. Stopping the service does not stop
 	// them.
 	SharedWith []string `json:",omitempty"`
-	// SnapshotID is what a [SnapshotRestore] puts back.
-	SnapshotID string `json:",omitempty"`
-	// Safety means the current data is saved before the restore.
-	Safety bool `json:",omitempty"`
+	// Kind is [SnapshotSafety] on the step that saves, or leaves out, the
+	// current data of a restored service. It comes before the restore's step.
+	Kind SnapshotKind `json:",omitempty"`
+	// SnapshotID, Created and ImageID are of the snapshot a [SnapshotRestore]
+	// puts back: what was written after Created is lost, and ImageID is the
+	// image the service is created on.
+	SnapshotID string    `json:",omitempty"`
+	Created    time.Time `json:",omitzero"`
+	ImageID    string    `json:",omitempty"`
 	// Stops are the running containers that depend on a restored service and
 	// are stopped for the restore.
 	Stops []string `json:",omitempty"`
@@ -173,6 +178,12 @@ func checkSkips(cfg *config.DillConfig, r Request) error {
 	return nil
 }
 
+// Why a safety save is left out.
+const (
+	unknownData      = "the current data is unknown after an earlier restore"
+	skippedByRequest = "named in SkipSnapshots"
+)
+
 // snapshotSteps is what an Up does about the services it creates or replaces
 // that have a snapshot block. A service is saved when the image its data was
 // run with may not be the one it will run: that is not known of an image that
@@ -186,11 +197,21 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 		}
 		if id := request.Restore[change.Service]; id != "" {
 			l := found.left[change.Service]
+			safety := SnapshotStep{Service: change.Service, Action: SnapshotSave, Host: s.Snapshot.Host, Kind: SnapshotSafety}
+			switch {
+			case l != nil && l.restore:
+				safety.Action, safety.Detail = SnapshotSkip, unknownData
+			case slices.Contains(request.SkipSnapshots, change.Service):
+				safety.Action, safety.Detail = SnapshotSkip, skippedByRequest
+			default:
+				safety.WhileRunning = s.Snapshot.WhileRunning()
+			}
 			step := SnapshotStep{Service: change.Service, Action: SnapshotRestore, Host: s.Snapshot.Host, SnapshotID: id,
-				Safety: (l == nil || !l.restore) && !slices.Contains(request.SkipSnapshots, change.Service),
-				Stops:  found.stops[change.Service], SharedWith: found.shared[change.Service]}
-			step.WhileRunning = step.Safety && s.Snapshot.WhileRunning()
-			out = append(out, step)
+				Stops: found.stops[change.Service], SharedWith: found.shared[change.Service]}
+			if record, ok := found.records[id]; ok {
+				step.Created, step.ImageID = record.Created, record.ImageID
+			}
+			out = append(out, safety, step)
 			continue
 		}
 		current := found.lastImages[change.Service]
@@ -219,7 +240,7 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 		}
 		out = append(out, step)
 	}
-	slices.SortFunc(out, func(a, b SnapshotStep) int { return cmp.Compare(a.Service, b.Service) })
+	slices.SortStableFunc(out, func(a, b SnapshotStep) int { return cmp.Compare(a.Service, b.Service) })
 	return out
 }
 
@@ -322,6 +343,10 @@ func (h *Host) observeSnapshots(ctx context.Context, engine orchestrator.Engine,
 	}
 	if err := restorable(cfg, ev.request, file); err != nil {
 		return err
+	}
+	out.records = map[string]SnapshotRecord{}
+	for _, record := range file.Records {
+		out.records[record.ID] = record
 	}
 	out.lastImages = file.Images
 	running := map[string]bool{}

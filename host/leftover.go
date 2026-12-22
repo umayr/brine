@@ -166,6 +166,9 @@ func (h *Host) restoreLeftover(ctx context.Context, engine orchestrator.Engine, 
 func blocking(left map[string]*leftover, stack string) error {
 	for _, service := range slices.Sorted(maps.Keys(left)) {
 		if l := left[service]; l.blocks() {
+			if l.restore {
+				return &Error{Reason: ReasonDataUnknown, Detail: cut(l.refusal(stack).Error(), MaxDetailBytes), DataUnknown: dataUnknown(left)}
+			}
 			return l.refusal(stack)
 		}
 	}
@@ -207,7 +210,11 @@ func (a *applyRun) clearLeftovers(ctx context.Context, engine orchestrator.Engin
 			if errors.Is(err, orchestrator.ErrDataUnknown) {
 				reason = ReasonDataUnknown
 			}
-			return &Error{Reason: reason, Detail: a.text(err)}
+			failure := &Error{Reason: reason, Detail: a.text(err)}
+			if reason == ReasonDataUnknown {
+				failure.DataUnknown = dataUnknown(left)
+			}
+			return failure
 		}
 	}
 	return nil

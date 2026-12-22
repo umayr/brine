@@ -84,6 +84,9 @@ func (f snapshotFixture) dataUnknown() {
 	}
 	up := f.use(applyImage, restoreData)
 	p := f.plan(up)
+	if len(p.DataUnknown) != 1 || p.DataUnknown[0].Service != "db" || p.DataUnknown[0].SnapshotID == "" || p.DataUnknown[0].RequestID == "" {
+		f.t.Fatal(p.DataUnknown)
+	}
 	if !slices.ContainsFunc(p.Checks, func(c host.Check) bool { return c.ID == host.CheckSnapshot && c.Status == host.CheckFail }) {
 		f.t.Fatal(p.Checks)
 	}
@@ -103,6 +106,11 @@ func TestHostApplyRestore(t *testing.T) {
 	f.removeMarks()
 	first := updated(t, f)
 
+	steps := f.plan(f.restore(first, restoreData)).Snapshots
+	if len(steps) != 2 || steps[0].Kind != host.SnapshotSafety || steps[0].Action != host.SnapshotSave || steps[1].Action != host.SnapshotRestore ||
+		steps[1].SnapshotID != first.ID || steps[1].ImageID != first.ImageID || !steps[1].Created.Equal(first.Created) {
+		t.Fatal(steps)
+	}
 	f.succeed(f.restore(first, restoreData))
 	if got := f.data(); got != "old" {
 		t.Fatal("restored", got)

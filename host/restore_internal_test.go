@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/dill/internal/config"
 	"github.com/umayr/dill/internal/orchestrator"
+	"github.com/umayr/dill/internal/plan"
 )
 
 // restoring is a request that meets the note and mark of a restore that another
@@ -168,6 +169,44 @@ func TestUnknownData(t *testing.T) {
 	}
 	if err := created.refusal("app"); !errors.Is(err, orchestrator.ErrDataUnknown) || !strings.Contains(err.Error(), "may have written") {
 		t.Error(err)
+	}
+}
+
+// A plan names the snapshot, its time and image, and the safety save as a step
+// of its own.
+func TestRestoreSteps(t *testing.T) {
+	created := time.Unix(100, 0)
+	cfg := &config.DillConfig{Services: map[string]*config.Service{"db": {Image: "a", Snapshot: &config.Snapshot{Host: "zfs"}}}}
+	computed := &plan.Plan{Changes: []plan.Change{{Service: "db", Kind: plan.KindCreate}}}
+	request := Request{Action: Up, Restore: map[string]string{"db": "snap"}}
+	found := observed{records: map[string]SnapshotRecord{"snap": {ID: "snap", Created: created, ImageID: "image"}}}
+	for name, test := range map[string]struct {
+		left    *leftover
+		skip    []string
+		action  SnapshotAction
+		why     string
+		unknown []DataUnknown
+	}{
+		"saved first": {action: SnapshotSave},
+		"skipped":     {skip: []string{"db"}, action: SnapshotSkip, why: skippedByRequest},
+		"marked": {left: &leftover{service: "db", restore: true, stopped: true, snapshotID: "other", requestID: "r"},
+			action: SnapshotSkip, why: unknownData, unknown: []DataUnknown{{Service: "db", SnapshotID: "other", RequestID: "r"}}},
+	} {
+		request.SkipSnapshots = test.skip
+		found.left = map[string]*leftover{}
+		if test.left != nil {
+			found.left["db"] = test.left
+		}
+		steps := snapshotSteps(cfg, request, computed, found)
+		if len(steps) != 2 || steps[0].Kind != SnapshotSafety || steps[0].Action != test.action || steps[0].Detail != test.why {
+			t.Fatal(name, steps)
+		}
+		if s := steps[1]; s.Action != SnapshotRestore || s.SnapshotID != "snap" || !s.Created.Equal(created) || s.ImageID != "image" {
+			t.Error(name, s)
+		}
+		if got := dataUnknown(found.left); !slices.Equal(got, test.unknown) {
+			t.Error(name, got)
+		}
 	}
 }
 

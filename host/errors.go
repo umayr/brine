@@ -103,6 +103,8 @@ type Error struct {
 	// Checks lists what failed, for ReasonCheckFailed, and what the engine
 	// lacks for a recipe it refuses with ReasonEngineError.
 	Checks []Check
+	// DataUnknown says, for ReasonDataUnknown, whose data is unknown.
+	DataUnknown []DataUnknown
 }
 
 // Error returns a fixed text naming the reason, without Detail, so that logging

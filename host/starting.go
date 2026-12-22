@@ -208,7 +208,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 		changes = append(changes, Change{Resource: Resource{Kind: Container, Name: container, Service: name}, Verb: verb})
 		items = append(items, reviewed{container, name, ids[container], string(verb)})
 	}
-	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}}
+	out.plan = Plan{Stack: stack, Action: request.Action, Changes: changes, Hooks: []Hook{}, DataUnknown: dataUnknown(left)}
 	for _, name := range order {
 		if l := left[name]; l != nil && l.restore && accept[name] {
 			status, text, remedy := unknownCheck(request, l)
