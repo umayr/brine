@@ -219,7 +219,7 @@ func (a *applyRun) remove(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 		if a.halted() || ctx.Err() != nil {
-			return errors.Join(errs...)
+			return errors.Join(append(errs, a.cancelled(ctx))...)
 		}
 	}
 	if len(errs) > 0 {
@@ -239,7 +239,7 @@ func (a *applyRun) remove(ctx context.Context) error {
 			errs = append(errs, err)
 		}
 		if a.halted() || ctx.Err() != nil {
-			return errors.Join(errs...)
+			return errors.Join(append(errs, a.cancelled(ctx))...)
 		}
 	}
 	// Volumes go only once every container has.
@@ -262,6 +262,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 	var errs []error
 	for _, k := range a.removal.tags {
 		if ctx.Err() != nil || a.halted() {
+			errs = append(errs, a.cancelled(ctx))
 			break
 		}
 		var it *item
@@ -296,6 +297,7 @@ func (a *applyRun) dropImages(ctx context.Context) error {
 	}
 	for _, image := range a.removal.images {
 		if ctx.Err() != nil || a.halted() {
+			errs = append(errs, a.cancelled(ctx))
 			break
 		}
 		var it *item
@@ -408,12 +410,13 @@ var errVolumeKept = errors.New("a volume that was to be deleted is still there")
 func (a *applyRun) dropOwned(ctx context.Context, gone bool) error {
 	var errs []error
 	for _, o := range a.removal.owned {
-		if ctx.Err() != nil || a.halted() {
-			break
-		}
 		volume := o.Kind == string(Volume)
 		if o.Keep != "" || volume && !gone {
 			continue
+		}
+		if ctx.Err() != nil || a.halted() {
+			errs = append(errs, a.cancelled(ctx))
+			break
 		}
 		var it *item
 		var started error
@@ -444,6 +447,15 @@ func (a *applyRun) dropOwned(ctx context.Context, gone bool) error {
 		a.halt()
 	}
 	return errors.Join(errs...)
+}
+
+// cancelled is why a run that stops here stops, if a cancel is why. A run that
+// stopped for a cancel has not succeeded.
+func (a *applyRun) cancelled(ctx context.Context) error {
+	if a.halted() {
+		return nil
+	}
+	return ctx.Err()
 }
 
 // holdVolumes reports every volume that was to be deleted and was not reached.
