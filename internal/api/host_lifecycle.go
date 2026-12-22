@@ -38,7 +38,7 @@ type HostStacks interface {
 	// HostRun.
 	RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) HostRun
 	// RunAcceptData runs services on data a restore left unknown.
-	RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting bool) HostRun
+	RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) HostRun
 	Snapshots(r *http.Request, stack string) (list []HostSnapshot, refused string)
 	// GoBack deploys again the earlier successful deploy with that request ID:
 	// its files and images, never its data. pause turns Git auto-deploy off
@@ -414,6 +414,7 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 		Services     []string `json:"services"`
 		Confirm      string   `json:"confirm"`
 		MayBeWriting bool     `json:"may_be_writing"`
+		StartFresh   bool     `json:"start_fresh"`
 	}
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxStackActionOptionsBytes))
 	dec.DisallowUnknownFields()
@@ -440,6 +441,6 @@ func (h *stackHandler) acceptData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.hostAnswer(w, r, "accept data", func(r *http.Request) HostRun {
-		return h.hosts.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting)
+		return h.hosts.RunAcceptData(r, stack.Name, auth.Identity(r), in.Services, in.Confirm, in.MayBeWriting, in.StartFresh)
 	})
 }

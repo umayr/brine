@@ -373,9 +373,9 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 }
 
 // RunAcceptData is Run for accepting data a restore left unknown.
-func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting bool) api.HostRun {
+func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) api.HostRun {
 	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
-		return h.s.web.AutomateHostAccept(ctx, stack, name, services, confirm, mayBeWriting)
+		return h.s.web.AutomateHostAccept(ctx, stack, name, services, confirm, mayBeWriting, fresh)
 	})
 }
 

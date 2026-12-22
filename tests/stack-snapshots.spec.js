@@ -93,11 +93,26 @@ for (const theme of ['dark', 'light']) {
         await review.screenshot({ path: info.outputPath('accept.png') });
       });
 
-      test('unknown data offers three ways on', async ({ page }, info) => {
+      test('deleted data can start fresh, explained on its own', async ({ page }, info) => {
+        await open(page, 'reports');
+        const banner = page.locator('[data-data-unknown="web"]');
+        await expect(banner.locator('[data-unknown-fresh-help]')).toContainText('only if you deleted the old data');
+        await banner.getByRole('button', { name: 'start fresh' }).click();
+        const review = page.locator('[data-host-review]');
+        await expect(review.locator('[data-host-start-fresh]')).toContainText('Nothing is saved first');
+        await expect(review.locator('[data-host-accept-data]')).toHaveCount(0);
+        await expect(review.getByRole('button', { name: 'Start fresh on' })).toBeVisible();
+        expect(await overflow(page)).toBeLessThanOrEqual(0);
+        await review.screenshot({ path: info.outputPath('fresh.png') });
+      });
+
+      test('unknown data offers its ways on', async ({ page }, info) => {
         await open(page, 'reports');
         const banner = page.locator('[data-data-unknown="web"]');
         await expect(banner).toContainText('web is down: its data is unknown');
-        await expect(banner.getByRole('button')).toHaveText([/Retry the restore/, /Restore the safety copy/, /Use the data as it is/]);
+        await expect(banner.getByRole('button')).toHaveText([/Retry the restore/, /Use the data as it is/, /The old data was deleted, start fresh/]);
+        // The fixture's safety copy is expired and its image is gone.
+        await expect(banner.locator('[data-unknown-image-gone]')).toContainText('image of the safety copy');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await banner.screenshot({ path: info.outputPath('unknown.png') });
         await page.goto(`${base}/attention`);

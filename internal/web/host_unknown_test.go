@@ -67,6 +67,74 @@ func TestUnknownDataBrineHasNoRestoreOf(t *testing.T) {
 	}
 }
 
+// Data the operator deleted is started fresh: accepted, with nothing saved
+// first, on its own explanation and the stack's name.
+func TestDeletedDataStartsFresh(t *testing.T) {
+	for _, target := range bothTargets {
+		t.Run(target, func(t *testing.T) {
+			r := foreignUnknown(t, target, "web")
+			review := r.plan(nil)
+			for name, page := range map[string]string{"review": review, "stack page": r.page("/stacks/web")} {
+				for _, want := range []string{"data-unknown-fresh", "The old data was deleted, start fresh", "data-unknown-fresh-help", "nothing is saved first"} {
+					if !strings.Contains(page, want) {
+						t.Fatalf("%s lacks %q: %s", name, want, page)
+					}
+				}
+			}
+			review = r.plan(url.Values{"action": {"up"}, "accept": {"web"}, "skip": {"web"}})
+			for _, want := range []string{"data-host-start-fresh", "Start fresh on", `name="confirm"`} {
+				if !strings.Contains(review, want) {
+					t.Fatalf("review lacks %q: %s", want, review)
+				}
+			}
+			for _, not := range []string{"data-host-accept-data", "data-host-skip-warning", "data-host-data-unknown"} {
+				if strings.Contains(review, not) {
+					t.Fatalf("review says %q: %s", not, review)
+				}
+			}
+			id, applies := requestID(t, review), r.host.applies
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code == 200 || r.host.applies != applies {
+				t.Fatalf("without the name: %d", w.Code)
+			}
+			if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.applies != applies+1 {
+				t.Fatalf("apply: %d %s", w.Code, w.Body.String())
+			}
+			sent := r.host.applied.GetRequest()
+			if strings.Join(sent.GetAcceptData(), ",") != "web" || strings.Join(sent.GetSkipSnapshots(), ",") != "web" {
+				t.Fatalf("applied: %v", sent)
+			}
+		})
+	}
+}
+
+// Over the API it is start_fresh, and never a service whose container may have
+// written.
+func TestStartFreshOverTheAPI(t *testing.T) {
+	r := foreignUnknown(t, "paired", "web")
+	r.plan(nil)
+	if note := r.handler.DataUnknownNote("web"); !strings.Contains(note, "start_fresh") {
+		t.Fatalf("note: %s", note)
+	}
+	applies := r.host.applies
+	if _, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, "web", true, true); err != nil || r.host.applies != applies+1 {
+		t.Fatalf("start fresh: %v", err)
+	}
+	if sent := r.host.applied.GetRequest(); strings.Join(sent.GetSkipSnapshots(), ",") != "web" {
+		t.Fatalf("applied: %v", sent)
+	}
+
+	r = foreignUnknown(t, "paired", "web")
+	r.host.dataUnknown[0].ServiceCreated = true
+	r.plan(nil)
+	if page := r.page("/stacks/web"); strings.Contains(page, "data-unknown-fresh") {
+		t.Fatalf("page: %s", page)
+	}
+	applies = r.host.applies
+	if _, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, "web", true, true); !errors.Is(err, hostdeploy.ErrDataRequest) || r.host.applies != applies {
+		t.Fatalf("with a container: %v", err)
+	}
+}
+
 // Restoring the snapshot the host names is restoring one Brine did not record,
 // so it takes that confirmation.
 func TestUnknownDataRetryTakesTheUnrecordedConfirmation(t *testing.T) {
@@ -123,7 +191,7 @@ func TestAcceptUnknownDataOverTheAPI(t *testing.T) {
 	r.plan(nil)
 	applies := r.host.applies
 	accept := func(confirm string, writing bool) error {
-		_, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, confirm, writing)
+		_, err := r.handler.AutomateHostAccept(context.Background(), "web", "api", []string{"web"}, confirm, writing, false)
 		return err
 	}
 	if err := accept("web", false); !errors.Is(err, ErrMayBeWriting) || r.host.applies != applies {

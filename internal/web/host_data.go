@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -64,6 +65,9 @@ type hostDataReview struct {
 	Unrecorded    []hostdeploy.Unrecorded
 	Skipped       []string
 	ConfirmByName bool
+	// Accepting is split into Fresh, whose save is skipped too because the old
+	// data was deleted, and AsItIs. Unsaved is every other skipped service.
+	Fresh, AsItIs, Unsaved []string
 }
 
 // restoreList is how a form names the snapshots to restore: service:id, joined
@@ -109,6 +113,18 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
 		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName(), Unrecorded: rec.Unrecorded}
+	for _, service := range d.Accepting {
+		if slices.Contains(d.Skipped, service) {
+			d.Fresh = append(d.Fresh, service)
+		} else {
+			d.AsItIs = append(d.AsItIs, service)
+		}
+	}
+	for _, service := range d.Skipped {
+		if !slices.Contains(d.Fresh, service) {
+			d.Unsaved = append(d.Unsaved, service)
+		}
+	}
 	for _, s := range plan.GetSnapshots() {
 		step := hostStep{Service: s.GetService(), Action: s.GetAction(), Detail: s.GetDetail(), Command: s.GetHost(),
 			WhileRunning: s.GetWhileRunning(), Shared: strings.Join(s.GetSharedWith(), ", "), Stops: strings.Join(s.GetStops(), ", "),
@@ -123,7 +139,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 	}
 	stopped := map[string]bool{}
 	if stack, err := h.store.Get(rec.Stack); err == nil {
-		views := h.unknownData(stack, rec.Restores(), rec.Accepts())
+		views := h.unknownData(stack, rec.Restores(), rec.Accepts(), rec.Skips())
 		for _, v := range views {
 			stopped[v.Service] = !v.MayBeWriting
 		}
@@ -278,17 +294,26 @@ type unknownView struct {
 	// What each way on asks to plan, beside what a review already chose. An
 	// empty one is not offered.
 	RetryVals, SafetyVals, AcceptVals string
+	// FreshVals accepts the data and saves nothing first, for data that the
+	// operator deleted.
+	FreshVals string
+	// Gone names the snapshots that cannot be restored because the host no
+	// longer has their image.
+	Gone []string
 }
 
 // wayOn is the plan request that adds one service's choice to restores and
 // accepts.
-func wayOn(restores map[string]string, accepts []string) string {
+func wayOn(restores map[string]string, accepts, skips []string) string {
 	vals := map[string]string{"action": "up"}
 	if len(restores) > 0 {
 		vals["restore"] = restoreList(restores)
 	}
 	if len(accepts) > 0 {
 		vals["accept"] = strings.Join(accepts, ",")
+	}
+	if len(skips) > 0 {
+		vals["skip"] = strings.Join(skips, ",")
 	}
 	out, _ := json.Marshal(vals)
 	return string(out)
@@ -297,7 +322,7 @@ func wayOn(restores map[string]string, accepts []string) string {
 // unknownData lists a stack's services with unknown data, from its records and
 // what its host last said. It asks no host. restores and accepts are what a
 // review already chose, which each way on keeps.
-func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts []string) []unknownView {
+func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, accepts, skips []string) []unknownView {
 	host, deploys := h.deployHost(stack)
 	if !deploys {
 		return nil
@@ -324,13 +349,48 @@ func (h *Handler) unknownData(stack *store.Stack, restores map[string]string, ac
 				next = map[string]string{}
 			}
 			next[u.Service] = id
-			return wayOn(next, accepts)
+			return wayOn(next, accepts, skips)
 		}
 		v.RetryVals, v.SafetyVals = restore(u.SnapshotID), restore(u.SafetyID)
-		v.AcceptVals = wayOn(restores, append(slices.Clone(accepts), u.Service))
+		accepted := append(slices.Clone(accepts), u.Service)
+		v.AcceptVals = wayOn(restores, accepted, skips)
+		// A container that may have written is only ever started as it is.
+		if v.CanRestore {
+			v.FreshVals = wayOn(restores, accepted, append(slices.Clone(skips), u.Service))
+		}
 		out = append(out, v)
 	}
+	if len(out) > 0 {
+		h.withoutGone(stack.Name, host, out)
+	}
 	return out
+}
+
+// withoutGone takes away the restores of snapshots whose image the host no
+// longer has. A host that cannot be asked leaves them offered: a plan of one is
+// still refused.
+func (h *Handler) withoutGone(stack, host string, views []unknownView) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	list, _, _, err := h.hostDeploy.Snapshots(ctx, stack, host)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	images := h.hostDeploy.HostImages(ctx, host)
+	gone := func(id string) bool {
+		return slices.ContainsFunc(list, func(x *agentapi.DataSnapshot) bool {
+			return x.GetId() == id && images.Gone(x.GetImageId())
+		})
+	}
+	for i := range views {
+		v := &views[i]
+		if v.RetryVals != "" && gone(v.SnapshotID) {
+			v.RetryVals, v.Gone = "", append(v.Gone, "the snapshot")
+		}
+		if v.SafetyVals != "" && gone(v.SafetyID) {
+			v.SafetyVals, v.Gone = "", append(v.Gone, "the safety copy")
+		}
+	}
 }
 
 type snapshotRow struct {
@@ -514,19 +574,25 @@ var ErrMayBeWriting = errors.New("the restore command may still be writing; chec
 // AutomateHostAccept plans and applies running services on data a restore left
 // unknown, for the API's call, which carries the stack's name. Nothing else
 // calls it.
-func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, services []string, confirm string, mayBeWriting bool) (hostdeploy.AutomateResult, error) {
+func (h *Handler) AutomateHostAccept(ctx context.Context, name, actor string, services []string, confirm string, mayBeWriting, fresh bool) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, confirm, nil)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
 	in.AcceptData = services
+	if fresh {
+		in.SkipSnapshots = services
+	}
 	stack, err := h.store.Get(name)
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	for _, v := range h.unknownData(stack, nil, nil) {
+	for _, v := range h.unknownData(stack, nil, nil, nil) {
 		if v.MayBeWriting && !mayBeWriting && slices.Contains(services, v.Service) {
 			return hostdeploy.AutomateResult{}, ErrMayBeWriting
+		}
+		if fresh && !v.CanRestore && slices.Contains(services, v.Service) {
+			return hostdeploy.AutomateResult{}, fmt.Errorf("%w: %s has a container that may have written, so it cannot start fresh", hostdeploy.ErrDataRequest, v.Service)
 		}
 	}
 	return h.hostDeploy.Automate(ctx, in, nil)
@@ -540,7 +606,7 @@ func (h *Handler) DataUnknownNote(name string) string {
 		return ""
 	}
 	var out []string
-	for _, v := range h.unknownData(stack, nil, nil) {
+	for _, v := range h.unknownData(stack, nil, nil, nil) {
 		words := "The data of " + v.Service + " is unknown."
 		if v.SnapshotID != "" && v.CanRestore {
 			words += " Restore snapshot " + v.SnapshotID
@@ -552,6 +618,9 @@ func (h *Handler) DataUnknownNote(name string) string {
 			words += " Use it"
 		}
 		words += " as it is with accept-data."
+		if v.CanRestore {
+			words += " If the old data was deleted, start_fresh with accept-data starts it on what the volume holds now, with nothing saved first."
+		}
 		if v.MayBeWriting {
 			words += " The restore command may still be writing."
 		}

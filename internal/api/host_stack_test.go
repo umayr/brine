@@ -668,8 +668,8 @@ func TestRestoreDataPassesTheUnrecordedConfirmation(t *testing.T) {
 	}
 }
 
-func (f *fakeHostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting bool) HostRun {
-	return f.Run(r, stack, actor, fmt.Sprintf("accept %s writing=%t", strings.Join(services, "+"), mayBeWriting), confirm)
+func (f *fakeHostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) HostRun {
+	return f.Run(r, stack, actor, fmt.Sprintf("accept %s writing=%t fresh=%t", strings.Join(services, "+"), mayBeWriting, fresh), confirm)
 }
 
 // Accepting data takes the stack's name, the services and, to pass on, the
@@ -701,7 +701,8 @@ func TestAcceptDataRoute(t *testing.T) {
 		}
 	}
 	do(`{"services":["db","web"],"confirm":"demo","may_be_writing":true}`)
-	if got := strings.Join(fake.calls, ","); got != "accept db+web writing=true:demo:demo" {
+	do(`{"services":["db"],"confirm":"demo","start_fresh":true}`)
+	if got := strings.Join(fake.calls, ","); got != "accept db+web writing=true fresh=false:demo:demo,accept db writing=false fresh=true:demo:demo" {
 		t.Errorf("calls: %s", got)
 	}
 }

@@ -6,6 +6,23 @@ import (
 	"testing"
 )
 
+// The ways on over unknown data leave out a restore whose image is gone, and
+// say so.
+func TestUnknownDataOffersNoRestoreWithoutItsImage(t *testing.T) {
+	r := foreignUnknown(t, "paired", "web")
+	r.host.engineImages = []string{"sha256:old"} // the safety copy's is sha256:new
+	r.plan(nil)
+	page := r.page("/stacks/web")
+	for _, want := range []string{"data-unknown-retry", "data-unknown-accept", "image of the safety copy is no longer on"} {
+		if !strings.Contains(page, want) {
+			t.Fatalf("page lacks %q: %s", want, page)
+		}
+	}
+	if strings.Contains(page, "data-unknown-safety") {
+		t.Fatalf("page offers the safety copy: %s", page)
+	}
+}
+
 // A snapshot whose image the host no longer has is not offered for restore, and
 // an expired one only while its image is read as there.
 func TestSnapshotWithoutItsImageIsNotOffered(t *testing.T) {

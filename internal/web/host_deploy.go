@@ -542,7 +542,7 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 		return n
 	}
 	if refused.Refusal.GetReason() == hostdeploy.ReasonDataUnknown {
-		n.Unknown = h.unknownData(stack, nil, nil)
+		n.Unknown = h.unknownData(stack, nil, nil, nil)
 	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {
@@ -1551,7 +1551,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
-	d.DataUnknown = h.unknownData(stack, nil, nil)
+	d.DataUnknown = h.unknownData(stack, nil, nil, nil)
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.LocalInventory, d.LocalInventoryChecked = h.localInventoryFor(stack)
