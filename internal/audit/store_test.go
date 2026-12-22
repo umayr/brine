@@ -2,8 +2,10 @@ package audit
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -57,62 +59,84 @@ func TestEmptyIsOKAndMissingDirectoryIsNotUnavailable(t *testing.T) {
 	}
 }
 
-func TestBoundNearFullAndFullStopsRecording(t *testing.T) {
+// A full log drops its oldest entries and goes on recording. Reading, export
+// and backup cover both files.
+func TestFullLogDropsTheOldestAndGoesOn(t *testing.T) {
 	s := Open(t.TempDir(), MinMaxBytes)
-	var state State
 	n := 0
-	for ; n < 2000 && state != StateFull; n++ {
-		s.Record(entry(n))
-		state = s.Status().State
-		if state == StateNearFull {
-			break
-		}
-	}
-	if state != StateNearFull {
-		t.Fatalf("never near full: %v after %d", state, n)
-	}
-	if st := s.Status(); st.Percent() < 90 {
-		t.Fatalf("near-full below 90%%: %+v", st)
-	}
-	for ; n < 2000 && s.Status().State != StateFull; n++ {
+	for ; n < 3000; n++ {
 		s.Record(entry(n))
 	}
 	st := s.Status()
-	if st.State != StateFull || st.Used > st.Max {
+	if st.State != StateOK || st.Dropped != 0 || st.Used > st.Max || st.Entries >= n || st.Entries == 0 {
 		t.Fatalf("%+v", st)
 	}
-	before := st.Entries
-	s.Record(entry(9999))
-	after := s.Status()
-	if after.Entries != before || after.Dropped == 0 || after.Used > after.Max {
-		t.Fatalf("recorded past the limit: %+v -> %+v", st, after)
+	for _, path := range []string{s.Path(), s.OlderPath()} {
+		if info, err := os.Stat(path); err != nil || info.Size() == 0 || info.Size() > MinMaxBytes/2 {
+			t.Fatal(path, info, err)
+		}
 	}
-	// Nothing was deleted: the oldest entry is still first.
-	page, err := s.Read("", before-1, 1)
-	if err != nil || page.Entries[0].Object != "stack-0" {
-		t.Fatalf("oldest entry lost: %+v %v", page, err)
+	oldest := fmt.Sprintf("stack-%d", n-st.Entries)
+	page, err := s.Read("", 0, st.Entries)
+	if err != nil || len(page.Entries) != st.Entries || page.Entries[0].Object != fmt.Sprintf("stack-%d", n-1) || page.Entries[st.Entries-1].Object != oldest {
+		t.Fatal(len(page.Entries), err)
+	}
+	if last, err := s.Read("", st.Entries-1, 1); err != nil || last.Entries[0].Object != oldest || last.Total != st.Entries {
+		t.Fatal(last, err)
+	}
+	if found, err := s.Read(oldest, 0, 5); err != nil || found.Total == 0 {
+		t.Fatal("the older file was not searched", err)
+	}
+	var out bytes.Buffer
+	if err := s.Export(&out); err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(t.TempDir(), FileName)
+	if err := s.BackupTo(t.Context(), backup); err != nil {
+		t.Fatal(err)
+	}
+	copied, err := os.ReadFile(backup)
+	if err != nil || !bytes.Equal(copied, out.Bytes()) || bytes.Count(copied, []byte("\n")) != st.Entries {
+		t.Fatal(len(copied), out.Len(), err)
+	}
+	// A restored copy holds it all in one file, and goes on.
+	restored := Open(filepath.Dir(backup), MinMaxBytes)
+	restored.Record(entry(n))
+	if st := restored.Status(); st.State != StateOK || st.Dropped != 0 {
+		t.Fatalf("%+v", st)
 	}
 }
 
-func TestAnonymousEntriesAreBoundedAndCannotFillTheLog(t *testing.T) {
+// Unauthenticated traffic alone never sets the file aside, so it cannot push
+// out what others did.
+func TestAnonymousEntriesCannotPushOutTheLog(t *testing.T) {
 	s := Open(t.TempDir(), MinMaxBytes)
 	clock := time.Now()
 	s.now = func() time.Time { return clock }
-	for i := 0; i < 700; i++ {
+	s.Record(entry(0))
+	anonymous := func() {
 		clock = clock.Add(anonymousEvery)
-		e := entry(i)
+		e := entry(1)
 		e.Actor, e.Untrusted = Anonymous, true
 		s.Record(e)
 	}
+	for range 2000 {
+		anonymous()
+	}
 	st := s.Status()
-	if st.State == StateFull || st.Used > st.Max/2 {
-		t.Fatalf("anonymous entries exhausted the log: %+v", st)
-	}
-	for i := 0; i < 5; i++ {
-		s.Record(entry(i))
-	}
-	if st := s.Status(); st.Entries == 0 || st.State == StateUnavailable {
+	if st.State != StateOK || st.Used > st.Max/2 || st.Throttled == 0 || st.WriteFailed {
 		t.Fatalf("%+v", st)
+	}
+	if _, err := os.Stat(s.OlderPath()); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatal("anonymous entries set the log aside", err)
+	}
+	// The share holds after a restart.
+	again := Open(filepath.Dir(s.Path()), MinMaxBytes)
+	e := entry(2)
+	e.Actor, e.Untrusted = Anonymous, true
+	again.Record(e)
+	if again.Status().Entries != st.Entries {
+		t.Fatal("the share was forgotten")
 	}
 	// A burst is limited without any time passing.
 	s2 := Open(t.TempDir(), 0)

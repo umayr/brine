@@ -269,13 +269,8 @@ func buildAttention(in attentionInput) []attentionItem {
 		if a.WriteFailed {
 			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Cannot record", Reason: "The last attempt to write the audit log failed, so recent operations may not be recorded. Operations continue; check disk space and permissions on the host.", Href: "/settings/audit", Action: "Open", At: in.Now})
 		}
-		switch a.State {
-		case audit.StateUnavailable:
+		if a.State == audit.StateUnavailable {
 			add(attentionItem{Sev: attentionUnknown, Title: "Audit log", Kind: "Unavailable", Reason: a.Reason + " Operations continue, but their records may be missing.", Href: "/settings/audit", Action: "Open", At: in.Now})
-		case audit.StateFull:
-			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Full", Reason: "The audit log reached its size limit. New operations are not being recorded. Export it, then provision more space.", Href: "/settings/audit", Action: "Open", At: in.Now})
-		case audit.StateNearFull:
-			add(attentionItem{Sev: attentionWarn, Title: "Audit log", Kind: "Nearly full", Reason: fmt.Sprintf("The audit log is %d%% full. Recording stops at the limit; nothing is deleted.", a.Percent()), Href: "/settings/audit", Action: "Open", At: in.Now})
 		}
 	}
 	if in.HooksUnavailable {
