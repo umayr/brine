@@ -25,7 +25,7 @@ func privilegeAuthorized(ctx context.Context, e Engine) bool { return ctx.Value(
 func AuthorizePrivileged(ctx context.Context, engine Engine) (context.Context, error) {
 	switch e := engine.(type) {
 	case *DockerEngine:
-		if e.disposable || !strings.HasPrefix(e.cli.DaemonHost(), "unix:///") {
+		if !strings.HasPrefix(e.cli.DaemonHost(), "unix:///") {
 			return ctx, ErrPrivilegeDenied
 		}
 		info, err := e.cli.Info(ctx)
@@ -38,7 +38,7 @@ func AuthorizePrivileged(ctx context.Context, engine Engine) (context.Context, e
 			}
 		}
 	case *PodmanEngine:
-		if e.disposable || !strings.HasPrefix(e.socket, "unix:///") {
+		if !strings.HasPrefix(e.socket, "unix:///") {
 			return ctx, ErrPrivilegeDenied
 		}
 		if rootless, err := e.rootless(ctx); err != nil || rootless {

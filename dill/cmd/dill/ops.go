@@ -288,9 +288,9 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 			return fmt.Errorf("listing stack: %w", err)
 		}
 	}
-	// Only a whole-stack ordinary rm clears job records.
+	// Only a whole-stack rm clears job records.
 	var jobs []string
-	if len(args) == 0 && opts.operation == nil {
+	if len(args) == 0 {
 		if je, ok := any(engine).(orchestrator.JobEngine); ok {
 			if jobs, err = je.ListJobs(ctx, sn); err != nil {
 				return fmt.Errorf("listing job containers: %w", err)
@@ -324,9 +324,6 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	order.SortResources(intent.Resources)
-	if err := opts.replaceRemovalIntent(intent, "removeStoppedCandidate", nil); err != nil {
-		return err
-	}
 	if !opts.DryRun {
 		msg := fmt.Sprintf("This will remove stopped containers for stack %s: %s", sn, removalSummary(intent))
 		if len(jobs) > 0 {

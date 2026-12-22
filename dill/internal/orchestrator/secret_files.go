@@ -12,6 +12,14 @@ import (
 // deliberately not SecretEnabledLabel, which keeps meaning broker delivery.
 const SecretFilesLabel = "dill.secret-files"
 
+// The labels a secret broker put on the containers it created. Nothing writes
+// them any more; a container that carries one is still refused.
+const (
+	BrokerRegistrationLabel = "dill.broker-registration"
+	BrokerGenerationLabel   = "dill.broker-generation"
+	BrokerHandleLabel       = "dill.broker-handle"
+)
+
 // ErrSecretFilesUnsupported: file ownership means nothing to the container
 // unless the engine is rootful and does not remap users.
 var ErrSecretFilesUnsupported = errors.New("SECRET_FILES_UNSUPPORTED: secret files need a rootful engine without user namespace remapping")
@@ -84,12 +92,6 @@ func withoutSecretFiles(ctx context.Context, cfg *config.DillConfig) *config.Dil
 		out.Services[name] = svc
 	}
 	return &out
-}
-
-// ValidateDisposableProfile is ValidateDisposableConfig allowing the secret
-// files resolved on ctx.
-func ValidateDisposableProfile(ctx context.Context, cfg *config.DillConfig) error {
-	return ValidateDisposableConfig(withoutSecretFiles(ctx, cfg))
 }
 
 func (d *DockerEngine) secretFilesSupported(ctx context.Context) error {

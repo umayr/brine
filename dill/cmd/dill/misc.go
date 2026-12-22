@@ -135,11 +135,7 @@ func runValidate(ctx context.Context, opts commandOptions, args []string) (retEr
 	}
 	var cfg *config.DillConfig
 	var validateErr error
-	if opts.operation != nil && opts.operation.config != nil {
-		cfg = opts.operation.config
-	} else {
-		cfg, validateErr = configLoader(ctx, target)
-	}
+	cfg, validateErr = configLoader(ctx, target)
 	if validateErr == nil {
 		validateErr = validateTrustedStack(opts, cfg)
 	}

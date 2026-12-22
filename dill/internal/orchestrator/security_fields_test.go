@@ -149,18 +149,6 @@ func TestSecurityFieldInspect(t *testing.T) {
 	}
 }
 
-func TestDisposableAndBrokerRejectSecurityFields(t *testing.T) {
-	for _, svc := range []*config.Service{{CapDrop: []string{"ALL"}}, {NoNewPrivileges: true}, {PidMode: "host"}} {
-		svc.Image, svc.PullPolicy = "synthetic", "never"
-		if err := ValidateDisposableConfig(&config.DillConfig{Services: map[string]*config.Service{"app": svc}}); err == nil {
-			t.Errorf("disposable accepted %+v", svc)
-		}
-		if err := validateBrokerService(svc); err == nil {
-			t.Errorf("broker accepted %+v", svc)
-		}
-	}
-}
-
 func TestJobSecurityFieldCreateRequest(t *testing.T) {
 	id := strings.Repeat("a", 64)
 	for _, adapter := range []string{"docker", "podman"} {

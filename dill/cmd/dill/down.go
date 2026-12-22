@@ -6,29 +6,14 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"slices"
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
 	logger "github.com/umayr/brine/dill/internal/log"
-	"github.com/umayr/brine/dill/internal/operation"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
-
-// orderedResources returns a copy of a captured removal set in name order, then
-// dependents first: by the recipe's edges, or without them by shared networks.
-// It orders the compared set; it never adds or drops members.
-func orderedResources(order *dag.RemovalOrder, intent *orchestrator.RemovalIntent) []orchestrator.OwnedResource {
-	out := slices.Clone(intent.Resources)
-	slices.SortStableFunc(out, func(a, b orchestrator.OwnedResource) int { return strings.Compare(a.Name, b.Name) })
-	order.SortResources(out)
-	if order == nil {
-		orchestrator.ConsumersFirst(out, intent.SharedNetworks)
-	}
-	return out
-}
 
 func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	fs := flag.NewFlagSet("down", flag.ContinueOnError)
@@ -61,13 +46,6 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		ctx = opts.filelessContext(ctx, st.Config)
 	}
 	sn := st.Name
-	capture, captureErr := opts.checkedCapture("down", sn)
-	if captureErr != nil {
-		return captureErr
-	}
-	if capture != nil && (len(args) != 0 || opts.DryRun || capture.removal == nil || capture.removal.Stack != sn) {
-		return errNamedCaptureUnavailable
-	}
 	engine, err := newEngine(ctx, st.Engine, opts)
 	if err != nil {
 		return err
@@ -100,13 +78,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 			return err
 		}
 		order.SortResources(intent.Resources)
-		if err := opts.replaceRemovalIntent(intent, "remove", nil); err != nil {
-			return err
-		}
 		if !opts.DryRun {
-			if opts.operation != nil && len(cfg.Jobs) > 0 {
-				return errors.New("checked down hooks unavailable")
-			}
 			after, err := core.PrepareDownHooks(ctx, engine, intent, cfg)
 			if err != nil {
 				return err
@@ -136,66 +108,6 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 		return nil
 	}
 
-	if opts.operation != nil {
-		if st.Config != nil && len(st.Config.Jobs) > 0 {
-			return errors.New("checked down hooks unavailable")
-		}
-		var intent *orchestrator.RemovalIntent
-		if capture != nil {
-			intent = capture.removal
-		} else {
-			names, err := engine.ListStack(ctx, sn)
-			if err != nil {
-				return err
-			}
-			targets := make([]orchestrator.RemovalTarget, 0, len(names))
-			for _, name := range names {
-				targets = append(targets, orchestrator.RemovalTarget{Name: name})
-			}
-			intent, err = orchestrator.CaptureRemovalIntent(ctx, engine, sn, targets)
-			if err != nil {
-				return err
-			}
-		}
-		order, err := dag.NewRemovalOrder(st.Config, sn)
-		if err != nil {
-			return err
-		}
-		ordered := *intent
-		ordered.Resources = orderedResources(order, intent)
-		if err := opts.replaceRemovalIntent(&ordered, "remove", []operation.Intent{{Kind: "network", Identity: sn, Action: "retain"}}); err != nil {
-			return err
-		}
-		if opts.DryRun {
-			return nil
-		}
-		if _, err := core.PrepareDownHooks(ctx, engine, intent, nil); err != nil {
-			return err
-		}
-		if opts.operation.managed != nil {
-			// Managed removal applies the exact compared container intent only.
-			// Never call RemoveNetwork, even if the network is empty.
-			if capture == nil || opts.operation.managed.Mode != "remove" {
-				return errNamedCaptureUnavailable
-			}
-			var errs []error
-			for _, resource := range ordered.Resources {
-				if ctx.Err() != nil {
-					return errors.Join(errors.Join(errs...), ctx.Err())
-				}
-				if err := order.Check(resource.Service); err != nil {
-					errs = append(errs, err)
-					continue
-				}
-				if err := intent.Remove(ctx, engine, resource); err != nil {
-					order.KeepPrerequisites(resource.Service)
-					errs = append(errs, err)
-				}
-			}
-			return errors.Join(errs...)
-		}
-		return dag.DownIntent(ctx, engine, &ordered, order, opts.downProgress(sn))
-	}
 	if opts.DryRun {
 		names, err := engine.ListStack(ctx, sn)
 		if err != nil {
@@ -279,9 +191,6 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	vols, listErr := engine.ListStackVolumes(ctx, sn)
 	if listErr != nil {
 		listErr = fmt.Errorf("list volumes for stack %q: %w", sn, listErr)
-		if opts.operation != nil {
-			return listErr
-		}
 	}
 
 	names, err := engine.ListStack(ctx, sn)
@@ -304,18 +213,15 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		return err
 	}
 	order.SortResources(intent.Resources)
-	// Checked operations never run jobs and act only on their compared set.
 	var jobs []string
-	if opts.operation == nil {
-		if je, ok := any(engine).(orchestrator.JobEngine); ok {
-			if jobs, err = je.ListJobs(ctx, sn); err != nil {
-				return errors.Join(listErr, fmt.Errorf("listing job containers: %w", err))
-			}
+	if je, ok := any(engine).(orchestrator.JobEngine); ok {
+		if jobs, err = je.ListJobs(ctx, sn); err != nil {
+			return errors.Join(listErr, fmt.Errorf("listing job containers: %w", err))
 		}
 	}
 	imageIDs := map[string]string{}
 	var imageErrors []error
-	if !opts.DryRun || opts.operation != nil {
+	if !opts.DryRun {
 		for _, svc := range cfg.Services {
 			if svc.Image == "" {
 				continue
@@ -332,21 +238,6 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 				imageErrors = append(imageErrors, &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, Err: err})
 			}
 		}
-	}
-	if opts.operation != nil && len(imageErrors) > 0 {
-		return errors.Join(imageErrors...)
-	}
-	extraIntents := []operation.Intent{{Kind: "network", Identity: sn, Action: "retain"}}
-	for _, id := range imageIDs {
-		if id != "" {
-			extraIntents = append(extraIntents, operation.Intent{Kind: "image", Identity: id, Action: "remove"})
-		}
-	}
-	for _, volume := range vols {
-		extraIntents = append(extraIntents, operation.Intent{Kind: "volume", Identity: volume, Action: "retain"})
-	}
-	if err := opts.replaceRemovalIntent(intent, "remove", extraIntents); err != nil {
-		return err
 	}
 	networkAction := "retain the network"
 	if !opts.DryRun {
@@ -388,10 +279,8 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	errs := []error{listErr, dag.DownIntent(ctx, engine, intent, order, opts.downProgress(sn))}
 	errs = append(errs, imageErrors...)
 	// Before images: job containers still reference theirs.
-	if opts.operation == nil {
-		_, jobErr := orchestrator.RemoveJobs(ctx, engine, sn, true)
-		errs = append(errs, jobErr)
-	}
+	_, jobErr := orchestrator.RemoveJobs(ctx, engine, sn, true)
+	errs = append(errs, jobErr)
 
 	for _, name := range vols {
 		if !opts.Quiet {
@@ -404,7 +293,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 
 	// First the tags a host agent made of replaced images: the engine removes
 	// none by ID while it has another name.
-	if keeper, ok := engine.(orchestrator.ImageKeeper); ok && opts.operation == nil {
+	if keeper, ok := engine.(orchestrator.ImageKeeper); ok {
 		kept, err := orchestrator.KeptImages(ctx, keeper, sn)
 		if err != nil {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "list kept images", Resource: sn, Err: err})
@@ -439,7 +328,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			continue
 		}
 		ref, forced := id, *force
-		if keeper, ok := engine.(orchestrator.ImageKeeper); ok && !forced && opts.operation == nil {
+		if keeper, ok := engine.(orchestrator.ImageKeeper); ok && !forced {
 			held, err := orchestrator.HeldBySnapshot(ctx, keeper, id)
 			if err != nil {
 				errs = append(errs, &orchestrator.ResourceError{Operation: "inspect image", Resource: svc.Image, ID: id, Err: err})

@@ -2,7 +2,6 @@ package dillserve
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -12,38 +11,20 @@ import (
 	"testing"
 )
 
-// A dill serve endpoint answering with a dill.operation result, as health or
-// status, must be refused.
-func TestGoldenOperationResultsRefusedFromDillServe(t *testing.T) {
-	paths, err := filepath.Glob("../../dill/internal/operation/testdata/*.json")
-	if err != nil || len(paths) == 0 {
-		t.Fatal("no goldens", err)
-	}
-	for _, path := range paths {
-		raw, err := os.ReadFile(path)
+// A dill serve endpoint answering with some other JSON document that reports
+// success, as health or status, must be refused.
+func TestForeignResultsRefusedFromDillServe(t *testing.T) {
+	const raw = `{"version":"dill.operation/1","operation":"status","outcome":"succeeded","effects":"none"}`
+	for _, answers := range [][2]string{{raw, goodStatus}, {goodHealth, raw}} {
+		socket, calls := server(t, answers[0], answers[1])
+		c, err := NewLocal(Target{socket, "demo", "docker"})
 		if err != nil {
 			t.Fatal(err)
 		}
-		var fixture struct {
-			Expected json.RawMessage `json:"expected"`
+		if _, err := c.Status(context.Background()); err == nil || calls.Load() == 0 {
+			t.Error("accepted or never read", err)
 		}
-		if err := json.Unmarshal(raw, &fixture); err != nil {
-			t.Fatal(path, err)
-		}
-		if fixture.Expected != nil {
-			raw = fixture.Expected
-		}
-		for _, answers := range [][2]string{{string(raw), goodStatus}, {goodHealth, string(raw)}} {
-			socket, calls := server(t, answers[0], answers[1])
-			c, err := NewLocal(Target{socket, "demo", "docker"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if _, err := c.Status(context.Background()); err == nil || calls.Load() == 0 {
-				t.Error(filepath.Base(path), "accepted or never read", err)
-			}
-			c.Close()
-		}
+		c.Close()
 	}
 }
 

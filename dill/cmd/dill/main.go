@@ -39,51 +39,17 @@ type usageError struct{ msg string }
 
 func (e usageError) Error() string { return e.msg }
 
+// protocolExit sets the exit code of a command whose JSON answer is already
+// written (or cannot be delivered), so nothing more is logged.
+type protocolExit struct{ code int }
+
+func (protocolExit) Error() string { return "command failed" }
+
 func main() {
 	// Before any dispatch: the key must be out of the environment before Pkl runs.
 	if err := digestkey.FromEnv(); err != nil {
 		fmt.Fprintln(os.Stderr, "dill:", err)
 		os.Exit(2)
-	}
-	if len(os.Args) > 1 && os.Args[1] == "_managed-operation" {
-		logger.Init(0)
-		os.Exit(exitCodeFor(runManagedOperation(context.Background(), os.Args[2:])))
-	}
-	if len(os.Args) > 1 && os.Args[1] == "_prepared-capture" {
-		logger.Init(0)
-		os.Exit(exitCodeFor(runPreparedCaptureChild(context.Background(), os.Args[2:], os.Stdin, os.Stdout)))
-	}
-	// Strict named argv must see raw tokens before global verbosity stripping.
-	// In particular, a value that resembles -v or a binding flag is still a value.
-	args := os.Args[1:]
-	leading := 0
-	for leading < len(args) {
-		_, rest := logger.ParseVerbosity([]string{args[leading]})
-		if len(rest) != 0 {
-			break
-		}
-		leading++
-	}
-	if leading < len(args) {
-		namespace := args[leading]
-		named := namespace == "broker-profile-info" || namespace == "broker-init" || namespace == "broker-retirement-prepare" || namespace == "broker-prepare" || namespace == "broker-preflight" || namespace == "broker-managed-operation" || namespace == "preflight" || namespace == "preflight-capabilities" || (namespace == cmdOperation && namedBindingIntent(args[leading+1:]))
-		if named {
-			strict := append([]string{}, args[leading:]...)
-			if leading > 0 {
-				// Prefix verbosity is forbidden too. Put a flag in the strict
-				// namespace rather than silently stripping it as a global option.
-				at := 1
-				if namespace != "preflight-capabilities" && len(strict) > 1 {
-					at = 2
-				}
-				strict = append(strict[:at], append([]string{"-v"}, strict[at:]...)...)
-			}
-			logger.Init(0)
-			os.Exit(exitCodeFor(run(strict)))
-		}
-	}
-	if isProtocolInvocation(os.Args[1:]) {
-		os.Exit(runProtocol(os.Args[1:]))
 	}
 	// External commands receive their arguments unchanged, including flags
 	// that Dill would otherwise interpret as global verbosity options.
@@ -101,7 +67,7 @@ func main() {
 		case errors.Is(err, config.ErrSecretUnavailable):
 			fmt.Fprintln(os.Stderr, config.ErrSecretUnavailable.Error())
 		case errors.As(err, &pe):
-			// Protocol output is already complete or undeliverable; no prose.
+			// The JSON answer is already complete or undeliverable; no prose.
 		case errors.Is(err, errPlanHasChanges) || errors.Is(err, errDoctorFoundIssues) || errors.Is(err, errCutoverActionRequired):
 			// The command already rendered its result. The non-zero exit code
 			// is the machine-readable signal (plan drift / failing checks).
@@ -138,32 +104,6 @@ func exitCodeFor(err error) int {
 }
 
 func run(args []string) (retErr error) {
-	if len(args) > 0 {
-		switch args[0] {
-		case "broker-profile-info":
-			return runBrokerProfileInfo(args[1:], os.Stdout)
-		case "broker-init", "broker-prepare", "broker-retirement-prepare", "broker-preflight", "broker-managed-operation":
-			return runBrokerCLI(context.Background(), args[0], args[1:], os.Stdin, os.Stdout)
-		}
-	}
-	// New value-free broker discovery never activates retired secret execution.
-	if len(args) > 0 && args[0] == "broker-requirements" {
-		return runBrokerRequirements(context.Background(), args[1:], os.Stdout)
-	}
-	if len(args) > 0 && args[0] == "preflight" {
-		return runNamedPreview(context.Background(), args[1:], os.Stdout)
-	}
-	if len(args) > 0 && args[0] == "preflight-capabilities" {
-		return runPreflightCapabilities(args[1:], os.Stdout)
-	}
-	// The executable operation namespace has its own fixed diagnostics and
-	// negotiation. Keep it outside legacy secret/protocol result rewriting.
-	if len(args) > 0 && args[0] == cmdOperation {
-		return runOperation(context.Background(), args[1:])
-	}
-	if len(args) > 0 && args[0] == cmdOperationCapabilities {
-		return runOperationCapabilities(args[1:])
-	}
 	if len(args) > 0 && args[0] == "coordination" {
 		return runCoordination(context.Background(), args[1:])
 	}
@@ -175,12 +115,6 @@ func run(args []string) (retErr error) {
 		}
 	}()
 
-	if isProtocolInvocation(args) {
-		if code := runProtocol(args); code != 0 {
-			return protocolExit{code}
-		}
-		return nil
-	}
 	fs := flag.NewFlagSet("dill", flag.ContinueOnError)
 	opts := commandOptions{secretDiagnostics: diagnostics}
 	opts.ConfigFile = "compose.pkl"
@@ -224,10 +158,7 @@ Commands:
   doctor    Check local dill, Pkl, and engine readiness
   caps      Show known adapter limitations as JSON
   secrets   requirements|status|write|remove target secret files (JSON)
-  operation-capabilities  Discover the bounded local operation contract
-  operation Execute an attended local operation (--contract dill.operation/1)
   coordination Inspect/acknowledge qualified local crash state (offline)
-  protocol  Discover the experimental metadata-only operation protocol
   rm        Remove stopped containers in the stack
   wait      Wait for services to become ready
   port      Print published ports for a service
