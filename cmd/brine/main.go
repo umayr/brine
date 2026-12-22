@@ -93,6 +93,7 @@ func run() error {
 	retiredPolicy := flag.String("broker-policy", "", "removed: renamed to --secret-providers")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
+	flag.StringVar(&cfg.HostHelperSocket, "host-helper-socket", "", "absolute path of brine-host-helper's socket, for snapshot blocks of stacks on this machine (default: none is run)")
 	retiredInit := flag.Bool("init-broker-state", false, "removed: the secret broker no longer exists")
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.AgentsEnabled, "agents-enabled", false, "let other hosts connect to this Brine with their own agent")
@@ -332,7 +333,7 @@ func run() error {
 	// then respect. It is closed before the engine it reads. If it cannot start,
 	// Brine still does, and nothing on this machine can be run: there is no
 	// other way to deploy.
-	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
+	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.HostHelperSocket, cfg.Engine, effectiveHost, docker, log.Printf)
 	if err != nil {
 		log.Printf("Brine's own agent did not start, so stacks on this machine cannot deploy: %v", err)
 	} else {

@@ -298,6 +298,7 @@ local processes and non-browser clients can still control it.
 | `--dev` | | `false` | Re-parse templates on every request |
 | `--secret-providers` | | off | Absolute private owner-only policy file of Vault KV v2, Infisical and allowlisted file connections for managed secrets; needs authentication. Replaces `--broker-policy`, which is refused; see [secrets](docs/secrets.md) |
 | `--audit-dir` / `--audit-max-bytes` | | `<data-dir>/audit` / 4 MiB | Audit log location and size limit (64 KiB to 32 MiB); [Audit log](docs/audit-log.md) |
+| `--host-helper-socket` | | off | Socket of the [host helper](docs/host-helper.md), so that a service's snapshot block can run a script listed on this host |
 | `--source-history-dir` / `--source-history-key` | | off | Existing private source archive and external key; [Linux setup](docs/source-history.md) |
 | `--source-history-max-objects` / `--source-history-max-bytes` | | 100 objects / 256 MiB | Restart-time source archive write limits shared across stacks; existing revisions stay readable after lowering |
 | `--metrics-history-enabled` | | `false` | Record this machine's and every connected host's CPU, memory, disk and load once a minute, for the 1 h, 24 h and 7 d charts on each host page; see [Metrics history](#metrics-history). Read at startup |

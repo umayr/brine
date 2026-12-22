@@ -8,6 +8,11 @@ pulls and removes images and, with deploy access, deploys stacks with Dill. It
 replaces the HTTPS targets of earlier releases: see
 [old HTTPS targets](#old-https-targets).
 
+A separate [host helper](host-helper.md), which runs scripts the host's owner
+lists, can save a service's data before an update. It is optional and off by
+default: the pairing command neither mounts its socket nor names it. See
+[connecting Brine to the helper](host-helper.md#connecting-brine-to-the-helper).
+
 ## Turn it on
 
 Start Brine with `--agents-enabled`. It needs sign-in, so it can't be combined
