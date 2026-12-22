@@ -823,12 +823,10 @@ func TestHostApplyStartNoAnswer(t *testing.T) {
 	}
 }
 
-// A start that never becomes healthy fails as unhealthy and removes nothing.
+// A start that never becomes healthy fails as unhealthy and removes nothing. The
+// check has no timeout, which Podman once took as none at all.
 func TestHostApplyStartUnhealthy(t *testing.T) {
 	f := newApplyFixture(t)
-	if f.env == "podman" {
-		t.Skip("Podman marks the first run of this check unhealthy; the check needs another way to pass once there")
-	}
 	// The first run makes the marker the check looks for, a later one removes it.
 	command := `command = List("sh", "-c", "if [ -e /seen ]; then rm -f /ok; else touch /seen /ok; fi; trap 'exit 0' TERM; while true; do sleep 1; done")`
 	f.recipe(map[string]string{"web": `image = "` + applyImage + `"; pullPolicy = "missing"; ` + command + `; environment { ["K"] = read("env:VALUE") }; healthcheck { test = new ExecTest { argv { "test"; "-f"; "/ok" } }; interval = 1.s; retries = 2 }`})

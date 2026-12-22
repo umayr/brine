@@ -491,22 +491,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.ResourceLimits = linuxRes
 	}
 	if svc.HealthCheck != nil {
-		test, err := config.NormalizeHealthCheckTest(svc.HealthCheck.Test)
-		if err == nil && len(test) > 0 {
-			s.HealthConfig = &manifest.Schema2HealthConfig{Test: test}
-			if svc.HealthCheck.Retries != nil {
-				s.HealthConfig.Retries = *svc.HealthCheck.Retries
-			}
-			if d, err := config.ParsePklDuration(svc.HealthCheck.Interval); err == nil && d > 0 {
-				s.HealthConfig.Interval = d
-			}
-			if d, err := config.ParsePklDuration(svc.HealthCheck.Timeout); err == nil && d > 0 {
-				s.HealthConfig.Timeout = d
-			}
-			if d, err := config.ParsePklDuration(svc.HealthCheck.StartPeriod); err == nil && d > 0 {
-				s.HealthConfig.StartPeriod = d
-			}
-		}
+		s.HealthConfig = podmanHealth(svc.HealthCheck)
 	}
 
 	if probe != "" {
@@ -1352,4 +1337,29 @@ func (p *PodmanEngine) PreviewResources(ctx context.Context, stack string, names
 		out = append(out, f)
 	}
 	return out, nil
+}
+
+// podmanHealth is a declared health check as Podman takes it. Docker gives what
+// is left out its defaults. Podman takes the zero as it is: a run fails at once
+// without a timeout, is never made without an interval, and one failure is
+// enough without retries. So Docker's defaults are sent.
+func podmanHealth(hc *config.HealthCheck) *manifest.Schema2HealthConfig {
+	test, err := config.NormalizeHealthCheckTest(hc.Test)
+	if err != nil || len(test) == 0 {
+		return nil
+	}
+	out := &manifest.Schema2HealthConfig{Test: test, Interval: 30 * time.Second, Timeout: 30 * time.Second, Retries: 3}
+	if hc.Retries != nil {
+		out.Retries = *hc.Retries
+	}
+	if d, err := config.ParsePklDuration(hc.Interval); err == nil && d > 0 {
+		out.Interval = d
+	}
+	if d, err := config.ParsePklDuration(hc.Timeout); err == nil && d > 0 {
+		out.Timeout = d
+	}
+	if d, err := config.ParsePklDuration(hc.StartPeriod); err == nil && d > 0 {
+		out.StartPeriod = d
+	}
+	return out
 }
