@@ -343,7 +343,7 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 			ctx := context.Background()
 			if target == "paired" { // a stack Brine did not deploy needs a person
 				r.host.existing = []*agentapi.Container{{Stack: "web"}}
-				if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || reviewed(t, r) != 0 {
+				if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil); !errors.Is(err, hostdeploy.ErrNeedsTakeOver) || reviewed(t, r) != 0 || len(r.host.pulled) != 0 {
 					t.Fatalf("take-over: %v", err)
 				}
 				r.host.existing = nil
@@ -371,5 +371,15 @@ func TestUpdateWithoutThePagePullsThenApplies(t *testing.T) {
 				t.Fatalf("a deploy applied as an update: %v", err)
 			}
 		})
+	}
+}
+
+// A stop for Brine's own reasons is not reported as a failed call to the host.
+func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
+	h := &Handler{}
+	for _, err := range []error{ErrHostVariables, ErrHostEngine} {
+		if n := h.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
+			t.Errorf("%v: %q", err, n.Text)
+		}
 	}
 }

@@ -86,40 +86,40 @@ func (h *Handler) projectImages(ctx context.Context, stack *store.Stack) (map[st
 // updateDiscover asks the host, without saving anything, what an update would
 // pull. The plan's checks, an unresolved request among them, apply before any
 // image is fetched.
-func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes *[]string) (hostdeploy.PlanInput, hostdeploy.UpdatePulls, error) {
+func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes *[]string) (hostdeploy.PlanInput, hostdeploy.UpdatePulls, bool, error) {
 	var none hostdeploy.UpdatePulls
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
 	if err != nil {
-		return in, none, err
+		return in, none, false, err
 	}
 	stack, err := h.store.Get(name)
 	if err != nil {
-		return in, none, err
+		return in, none, false, err
 	}
 	if notes != nil {
 		if in.Source, err = h.hostSourceNoted(ctx, stack, notes); err != nil {
-			return in, none, fmt.Errorf("%w: %v", ErrHostSource, err)
+			return in, none, false, fmt.Errorf("%w: %v", ErrHostSource, err)
 		}
 	}
 	probe := in
 	probe.Transient = true
 	rec, err := h.hostDeploy.Plan(ctx, probe)
 	if err != nil {
-		return in, none, err
+		return in, none, false, err
 	}
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
-		return in, none, err
+		return in, none, false, err
 	}
 	services, err := h.projectImages(ctx, stack)
 	if err != nil {
-		return in, none, fmt.Errorf("%w: %v", ErrProjectImages, err)
+		return in, none, false, fmt.Errorf("%w: %v", ErrProjectImages, err)
 	}
 	pulls, err := hostdeploy.PullsOf(plan, services)
 	if err != nil {
-		return in, none, fmt.Errorf("%w: %v", ErrProjectImages, err)
+		return in, none, false, fmt.Errorf("%w: %v", ErrProjectImages, err)
 	}
-	return in, pulls, nil
+	return in, pulls, rec.TakeOver, nil
 }
 
 func registryOf(ref string) string {
@@ -227,9 +227,12 @@ func (p *layerProgress) Write(b []byte) (int, error) {
 // plan, and save the plan to be applied by its request ID. A plan that needs a
 // take-over confirmation is discarded.
 func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []engine.RegistryPullCredentials) (UpdateReview, error) {
-	in, pulls, err := h.updateDiscover(ctx, name, actor, nil)
+	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
 	if err != nil {
 		return UpdateReview{}, err
+	}
+	if takeOver { // nobody here to confirm it, so nothing is pulled either
+		return UpdateReview{}, hostdeploy.ErrNeedsTakeOver
 	}
 	rec, err := h.updatePlan(ctx, in, pulls, logins, func(string) {})
 	if err != nil {
@@ -284,6 +287,10 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 		return hostNoticeData{Tone: "err", Title: "Not updated", Text: ErrProjectImages.Error() + ". Nothing was pulled."}
 	case errors.Is(err, ErrHostSource):
 		return hostNoticeData{Tone: "err", Title: "The source cannot be read", Text: safeError(err)}
+	case errors.Is(err, ErrHostVariables):
+		return hostNoticeData{Tone: "err", Title: "Variables unavailable", Text: "Nothing was sent."}
+	case errors.Is(err, ErrHostEngine):
+		return hostNoticeData{Tone: "warn", Title: "Engine mismatch", Text: sentence(err.Error()) + ". Nothing was sent."}
 	}
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		return hostNoticeData{Tone: "warn", Title: planTimeoutTitles[timeout.Phase], Text: "Nothing was planned; try again."}
@@ -297,7 +304,7 @@ func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, sta
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes, d.NeverPulled, d.PlatformServices = notes, pulls.Kept, pulls.Platform
+	d.Notes, d.NeverPulled, d.PlatformServices = notes, pulls.NotPulled, pulls.Platform
 	h.renderPartial(w, r, "host-review", d)
 }
 
@@ -305,7 +312,7 @@ func (h *Handler) renderUpdateReview(w http.ResponseWriter, r *http.Request, sta
 // by the person, or the review at once when there is nothing to pull first.
 func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
 	var notes []string
-	in, pulls, err := h.updateDiscover(r.Context(), stack.Name, auth.Identity(r), &notes)
+	in, pulls, _, err := h.updateDiscover(r.Context(), stack.Name, auth.Identity(r), &notes)
 	if err != nil {
 		h.hostNotice(w, r, h.updateFailure(stack, err))
 		return
@@ -319,7 +326,7 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 		h.renderUpdateReview(w, r, stack, rec, pulls, notes)
 		return
 	}
-	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Images: pulls.Images, Kept: pulls.Kept}
+	d := hostUpdateData{Stack: stack.Name, HostName: h.hostName(in.Host), Images: pulls.Images, Kept: pulls.NotPulled}
 	for _, ref := range pulls.Images {
 		registry := registryOf(ref)
 		probe := engine.RegistryPullCredentials{Registry: registry, Username: "u", Password: "p"}
@@ -379,7 +386,7 @@ func (h *Handler) hostUpdatePull(w http.ResponseWriter, r *http.Request) {
 	}
 	var notes []string
 	var rec *hostdeploy.Record
-	in, pulls, err := h.updateDiscover(ctx, stack.Name, auth.Identity(r), &notes)
+	in, pulls, _, err := h.updateDiscover(ctx, stack.Name, auth.Identity(r), &notes)
 	if err == nil {
 		rec, err = h.updatePlan(ctx, in, pulls, logins, progress)
 	}
