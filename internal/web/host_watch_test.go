@@ -41,6 +41,8 @@ func TestSlowHostDoesNotBlockOthersAndIsReadOnce(t *testing.T) {
 	rig := newGroupsRig(t)
 	slow := hosttest.NewEngine("es", running("s"))
 	slow.SetListDelay(time.Hour)
+	arrived := make(chan struct{}, 4)
+	slow.OnList = func() { arrived <- struct{}{} }
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, slow)
 	rig.pair("beta", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ef", running("f")))
 	reads := make(chan HostRead, 4)
@@ -55,6 +57,12 @@ func TestSlowHostDoesNotBlockOthersAndIsReadOnce(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("the other host was not read")
+	}
+	// The other host answering says nothing of how far the slow read has got.
+	select {
+	case <-arrived:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the slow host was not read")
 	}
 	// A pass while the slow read runs starts no second one.
 	watch.Pass(ctx)
