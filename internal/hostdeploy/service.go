@@ -766,7 +766,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
-		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
+		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
 		Unrecorded:        in.unrecorded,
@@ -1227,6 +1227,7 @@ type onHost struct {
 	resources      bool     // containers, or resources the plan acts on or reuses
 	volumes        []string // volumes of the stack's name, with their data
 	volumesUnknown bool     // whether there are any could not be read
+	others         bool     // containers of the stack that no update set aside
 }
 
 func (o onHost) needsTakeOver() bool {
@@ -1309,7 +1310,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		if engine.SetAside(engine.ContainerInfo{Name: ct.GetName(), Stack: ct.GetStack()}) {
 			aside[ct.GetName()] = true
 		} else {
-			found.resources = true
+			found.resources, found.others = true, true
 		}
 		for k := range ct.GetLabels() {
 			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
