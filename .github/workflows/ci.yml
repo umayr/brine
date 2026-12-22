@@ -77,8 +77,8 @@ jobs:
         # run; Brine only uses the Docker client. Drop this ID once a fix ships.
         #
         # Dill, with which the agent deploys, links Podman's client libraries.
-        # Three advisories with no fix come with them, reached only through
-        # package initialisation, not through any code Brine or Dill runs.
+        # Three advisories with no fix come with them; none concerns what Brine
+        # or Dill does with those libraries:
         # - GO-2026-5932 (x/crypto/openpgp is unmaintained): linked by
         #   containers/image for signature checks. Brine and Dill never verify
         #   image signatures. Drop this ID once containers/image stops using it.
