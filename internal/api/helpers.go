@@ -37,3 +37,12 @@ func refuseStaleSave(w http.ResponseWriter, r *http.Request, current func() (str
 	}
 	return false
 }
+
+// maxJSONBody is more than a stack's source can take up as JSON, each byte
+// escaped.
+const maxJSONBody = 32 << 20
+
+// decodeJSON reads a request's body into v, no more than maxJSONBody of it.
+func decodeJSON(w http.ResponseWriter, r *http.Request, v any) error {
+	return json.NewDecoder(http.MaxBytesReader(w, r.Body, maxJSONBody)).Decode(v)
+}
