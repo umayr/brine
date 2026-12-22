@@ -129,9 +129,11 @@ type Record struct {
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.
-	TakeOverResources bool     `json:"take_over_resources,omitempty"`
-	TakeOverVolumes   []string `json:"take_over_volumes,omitempty"`
-	VolumesUnknown    bool     `json:"volumes_unknown,omitempty"`
+	TakeOverResources bool `json:"take_over_resources,omitempty"`
+	// TakeOverContainers is set when containers of the stack are on the host.
+	TakeOverContainers bool     `json:"take_over_containers,omitempty"`
+	TakeOverVolumes    []string `json:"take_over_volumes,omitempty"`
+	VolumesUnknown     bool     `json:"volumes_unknown,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -162,6 +164,9 @@ type Record struct {
 type TakeOverError struct {
 	Volumes []string
 	Unknown bool // whether the stack has volumes on the host could not be read
+	// Containers says the host has containers of the stack too, which a
+	// take-over covers as well.
+	Containers bool
 }
 
 func (e *TakeOverError) Error() string {
@@ -183,7 +188,7 @@ func (r *Record) NeedsTakeOver() error {
 	if !r.TakeOver {
 		return nil
 	}
-	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown}
+	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown, Containers: r.TakeOverContainers}
 }
 
 // BrokerRemoval reports whether the reviewed request acknowledges Dill's secret
@@ -428,6 +433,23 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 		return nil, ErrUnreadable
 	}
 	return &r, nil
+}
+
+// Stamp changes whenever the stack's records do: each is written or removed
+// under its folder. It is fs.ErrNotExist for a stack with none.
+func (s *Store) Stamp(stack string) (time.Time, error) {
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return time.Time{}, err
+	}
+	info, err := os.Stat(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, err
+	}
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	return info.ModTime(), nil
 }
 
 // List returns the stack's records, newest first. A record that cannot be read

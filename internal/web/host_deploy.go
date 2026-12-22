@@ -605,6 +605,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 			// The reason as reported stays beside the sentence.
 			n.Text = sentence + " Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 		}
+		if refused.Upgrade != "" {
+			n.Text += ". " + refused.Upgrade
+		}
 		if refused.Refusal.GetReason() == "bind_conflict" {
 			// Dill's detail names the paths, relative to the stack's folder on the host.
 			n.Title = "Files on the host would be overwritten"
@@ -687,7 +690,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrRollbackUnsupported), errors.Is(err, hostdeploy.ErrRollbackAction), errors.Is(err, hostdeploy.ErrRecoverChoice), errors.Is(err, hostdeploy.ErrNothingToRecover),
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
-		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest):
+		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1231,6 +1234,28 @@ func (h *Handler) HostName(id string) string { return h.hostName(id) }
 // typed for a teardown; automation passes none, so it never tears down.
 func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, confirm string, apply bool, before func() error) (hostdeploy.AutomateResult, error) {
 	return h.automate(ctx, name, actor, action, confirm, nil, apply, before)
+}
+
+// AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
+// triggers and schedules, which have no person to choose rollback: the stack's
+// setting chooses. A host that cannot roll back, or a Dill that refuses to for
+// this recipe, gets nothing sent, never a deploy without it. before is run once
+// the plan is made, as in AutomateHostDeploy.
+func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return hostdeploy.AutomateResult{}, err
+	}
+	in.Rollback = stack.AutoRollback
+	out, err := h.hostDeploy.Automate(ctx, in, before)
+	if refused := (*hostdeploy.Refused)(nil); in.Rollback && !out.Sent && errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported {
+		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
+	}
+	return out, err
 }
 
 // AutomateHostRestore plans and applies the restore of one snapshot, for the

@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 )
 
@@ -44,7 +45,9 @@ var (
 	// ErrNotReady is ErrNotDeployable where asking again can be answered
 	// otherwise: the agent may deploy, and has not said yet what it can. It
 	// has just started, or its engine did not answer in time.
-	ErrNotReady      = fmt.Errorf("%w: it is not ready yet", ErrNotDeployable)
+	ErrNotReady = fmt.Errorf("%w: it is not ready yet", ErrNotDeployable)
+	// ErrHostBusy is an upload refused because the agent takes only two at once.
+	ErrHostBusy      = errors.New("the host is busy with other uploads; try again")
 	ErrEngineChanged = errors.New("the host's engine is not the one that was reviewed")
 	ErrVariables     = errors.New("the variables changed since the review")
 	// ErrNotDeployedByBrine refuses an unattended down or teardown of a stack
@@ -174,6 +177,17 @@ type Refused struct {
 	// those labels, as the host listed them: "web-1 (dill.secret-enabled)".
 	// Never a label's value.
 	Labelled []string
+	// Upgrade says, when the recipe was refused by an agent of an older
+	// release than this Brine, that upgrading it may be what is needed.
+	Upgrade string
+}
+
+// upgradeHint is Refused.Upgrade for a refusal to read the recipe.
+func upgradeHint(reason, agent, brine string) string {
+	if reason != "invalid_config" && reason != "evaluation_failed" || !hosts.OlderRelease(agent, brine) {
+		return ""
+	}
+	return "This host's agent runs Brine " + agent + ", older than this Brine (" + brine + "), and may not know everything in the recipe: upgrade the agent"
 }
 
 func (e *Refused) Error() string {
@@ -198,6 +212,9 @@ type Service struct {
 	Dir     Directory
 	Store   *Store
 	Secrets *secretfiles.Manager
+	// BrineVersion is this Brine's release, to say when an agent is older.
+	// Set at startup.
+	BrineVersion string
 	// LocalGate, when set, admits an action that uses the project (deploy,
 	// start, restart, teardown) on a stack of Brine's own host. It is the gate
 	// the dill program had: a stack with a retired strict-secret record, a
@@ -631,8 +648,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	// A refusal over unknown data says whose, which no record may.
 	defer func() {
 		var refused *Refused
-		if errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonDataUnknown {
-			s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
+		if errors.As(err, &refused) {
+			if refused.Refusal.GetReason() == ReasonDataUnknown {
+				s.note(ctx, client, in.Stack, in.Host, unknownOf(refused.Refusal.GetDataUnknown()), false)
+			}
+			refused.Upgrade = upgradeHint(refused.Refusal.GetReason(), desc.GetAgentVersion(), s.BrineVersion)
 		}
 	}()
 	if in.Rollback && !recovers(desc.GetDeploy()) {
@@ -778,7 +798,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
-		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
+		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported,
 		Unrecorded:        in.unrecorded,
@@ -1188,7 +1208,24 @@ type SourceError struct{ err error }
 func (e *SourceError) Error() string { return e.err.Error() }
 func (e *SourceError) Unwrap() error { return e.err }
 
-func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (*agentapi.UploadProjectResponse, error) {
+// uploadBusy reports whether an agent refused an upload because others are
+// running. Releases up to v0.19 say so as a limit, by these words.
+func uploadBusy(err error) bool {
+	switch agentapi.ReasonOf(err) {
+	case agentapi.ReasonBusy:
+		return true
+	case agentapi.ReasonLimitExceeded:
+		return status.Convert(err).Message() == "too many uploads are running"
+	}
+	return false
+}
+
+func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) (_ *agentapi.UploadProjectResponse, err error) {
+	defer func() {
+		if uploadBusy(err) {
+			err = ErrHostBusy
+		}
+	}()
 	archive, err := in.Source.Archive()
 	if err != nil {
 		return nil, &SourceError{err}
@@ -1239,6 +1276,7 @@ type onHost struct {
 	resources      bool     // containers, or resources the plan acts on or reuses
 	volumes        []string // volumes of the stack's name, with their data
 	volumesUnknown bool     // whether there are any could not be read
+	others         bool     // containers of the stack that no update set aside
 }
 
 func (o onHost) needsTakeOver() bool {
@@ -1321,7 +1359,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		if engine.SetAside(engine.ContainerInfo{Name: ct.GetName(), Stack: ct.GetStack()}) {
 			aside[ct.GetName()] = true
 		} else {
-			found.resources = true
+			found.resources, found.others = true, true
 		}
 		for k := range ct.GetLabels() {
 			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {

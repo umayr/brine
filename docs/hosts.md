@@ -81,6 +81,10 @@ what to do ("upgrade the agent"), and Brine uses nothing on it until the agent
 is replaced; the pairing is kept. An agent whose version is not a release, such
 as a development build, is not checked.
 
+Agents from v0.15.0 on are accepted even when older than Brine, but may not know
+newer recipe settings, such as `snapshot`. When such an agent refuses a recipe,
+the page and the API also say to upgrade it, naming both versions.
+
 ## What the agent reads
 
 - It talks to the engine through its socket: `brine agent --engine docker` (the
@@ -528,7 +532,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   whether the stack is stopped, and does not clear a failed deploy from
   Attention. On a paired host that already has containers of a stack Brine never
   deployed there, a job asks for the same take-over confirmation as a first
-  deploy: the page shows the checkbox, and the API refuses the job.
+  deploy: the page shows the checkbox, and the API refuses the job until you
+  [confirm it](#confirm-a-take-over-over-the-api).
 - **API for jobs.** `POST /api/stacks/{name}/job` with `{"job":"name"}`, and
   `"retry_job": true` to retry, needs the same role as `/up`. The response has a
   `[brine] job <name>: <state>` line per job. A retry that is needed is refused
@@ -607,8 +612,28 @@ old containers are not put back.
 - **API.** `/up` and `/update/pull` take `"rollback": true`; without it there is
   no rollback. `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}`
   or `{"choice":"current"}` and needs the same role as a deploy. Like stop and
-  down, `/up` refuses a body it does not know. Git auto-deploy
-  and triggers do not roll back.
+  down, `/up` refuses a body it does not know.
+
+#### Automatic deploys
+
+Git auto-deploy, incoming triggers and schedules have no one to choose, so each
+stack has a setting: **Put the old containers back if an automatic deploy
+fails**, under **Git settings** (a Git stack) or **Automatic deploys** (a
+workspace stack). Only the owner can change it, on the page or with
+`PUT /api/stacks/{name}/auto-rollback` and `{"auto_rollback":true}` or `false`.
+`GET /api/stacks/{name}` reports `auto_rollback` when it is on.
+
+- It is **on** for a new stack, as a review's choice is. A stack made before the
+  setting existed keeps deploying without rollback until it is turned on.
+- When it is on and the host's agent does not support rollback, or Dill refuses
+  it for this recipe, nothing is deployed and the reason is
+  `rollback_unsupported`. Brine never deploys without it instead: update the
+  agent, or turn the setting off. A review on the page shows Dill's own words.
+  A new stack on an older agent therefore does not deploy automatically until
+  one of those is done.
+- A rolled-back deploy is a failure with reason `rolled_back`. It does not
+  advance the deployed revision, and Git auto-deploy does not send that commit
+  again.
 
 ### Automation for host stacks
 
@@ -745,6 +770,21 @@ images were not read), and `POST /api/stacks/{name}/restore-data` with
 `{"service":"db","snapshot":"<id>","confirm":"<stack name>"}`. A restore pauses
 Git auto-deploy unless you untick that on the review or send
 `"pause_auto_deploy":false`.
+
+### Confirm a take-over over the API
+
+A stack Brine has not deployed that finds volumes of its name is refused with
+409 `take_over_needs_review: existing volumes app_data, app_logs`. To go ahead,
+send the request again with exactly those names:
+`"take_over_volumes":["app_data","app_logs"]`. `/up`, `/update/pull`,
+`/update`, `/job`, `/goback`, `/restore-data` and `/accept-data` take it. It is
+refused if the host now has other volumes or they cannot be read, and as
+`take_over_not_needed` when nothing is left to take over. Send it to
+`/update/pull` and again to `/update`.
+
+If the refusal also says the host has containers of this stack, confirming takes
+those over too. A take-over with no volumes, only containers, is confirmed on the
+page. Triggers, schedules and Git auto-deploy never confirm one.
 
 ## Removing a stack that uses the secret broker's labels
 
