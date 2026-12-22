@@ -103,6 +103,9 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 
 func (h *stackHandler) updateApply(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
+	if refusePlanTag(w, r) {
+		return
+	}
 	var body struct {
 		Request string `json:"request"`
 	}
