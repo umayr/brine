@@ -155,32 +155,32 @@ func recordedImages(r *Record) (services, jobs map[string]string, err error) {
 			ran[service] = res.GetImageId()
 		}
 	}
-	// The services the deploy covered, and the entries each is listed in.
-	entries := map[string]int{}
+	// The services the deploy covered.
+	covered := map[string]bool{}
 	for _, image := range images {
 		for _, service := range image.GetServices() {
-			entries[service]++
+			covered[service] = true
 		}
 	}
 	for _, c := range plan.GetChanges() {
 		if res := c.GetResource(); res.GetKind() == "container" && res.GetService() != "" && c.GetVerb() != "remove" {
-			entries[res.GetService()] += 0
+			covered[res.GetService()] = true
 		}
 	}
-	if len(entries) == 0 {
+	if len(covered) == 0 {
 		return nil, nil, &GoBackError{"which services it ran was not recorded"}
 	}
 	services = map[string]string{}
-	for service := range entries {
+	for service := range covered {
 		if ran[service] == "" {
 			return nil, nil, &GoBackError{"the image that service " + service + " ran was not recorded"}
 		}
 		services[service] = ran[service]
 	}
 
-	// Dill's results give no image for a job. It is the one a service of the
-	// same image ran, else the one the plan found for it, unless the job pulls
-	// each time.
+	// Dill reports the image of a job's container. A job that got none, as one
+	// that had already succeeded, has the one the plan found for it, unless it
+	// pulls each time.
 	required := map[string]bool{}
 	for _, hook := range plan.GetHooks() {
 		if !hook.GetManual() {
@@ -193,23 +193,14 @@ func recordedImages(r *Record) (services, jobs map[string]string, err error) {
 	jobs = map[string]string{}
 	for _, image := range images {
 		for _, job := range image.GetJobs() {
-			shared := ""
-			for _, other := range images {
-				if other.GetReference() != image.GetReference() || other.GetPlatform() != image.GetPlatform() {
-					continue
-				}
-				for _, service := range other.GetServices() {
-					if entries[service] == 1 {
-						shared = services[service]
-					}
-				}
-			}
-			switch {
-			case shared != "":
-				jobs[job] = shared
-			case image.GetId() != "" && image.GetPull() != "always":
+			if image.GetId() != "" && image.GetPull() != "always" {
 				jobs[job] = image.GetId()
 			}
+		}
+	}
+	for _, res := range result.GetResources() {
+		if res.GetResource().GetKind() == "job" && res.GetImageId() != "" {
+			jobs[res.GetResource().GetName()] = res.GetImageId()
 		}
 	}
 	for job := range required {

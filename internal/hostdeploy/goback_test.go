@@ -11,10 +11,10 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// A job runs again with the image a service of the same image ran, or the one
-// the plan found for it; a job that pulls each time has neither.
+// A job runs again with the image its container ran, or without one with the
+// image the plan found for it; a job that pulls each time has no such image.
 func TestRecordedImagesOfJobs(t *testing.T) {
-	record := func(images []*agentapi.PlannedImage) *Record {
+	record := func(images []*agentapi.PlannedImage, more ...*agentapi.ResourceResult) *Record {
 		t.Helper()
 		plan, err := protojson.Marshal(&agentapi.DeployPlan{
 			Images: &agentapi.PlanImages{Items: images},
@@ -23,9 +23,9 @@ func TestRecordedImagesOfJobs(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		result, err := protojson.Marshal(&agentapi.DeployResult{Resources: []*agentapi.ResourceResult{
+		result, err := protojson.Marshal(&agentapi.DeployResult{Resources: append([]*agentapi.ResourceResult{
 			{Resource: &agentapi.DeployResource{Kind: "container", Name: "s-web", Service: "web"}, Verb: "none", State: "done", ImageId: "sha256:ran"},
-		}})
+		}, more...)})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -35,8 +35,12 @@ func TestRecordedImagesOfJobs(t *testing.T) {
 	services, jobs, err := recordedImages(record([]*agentapi.PlannedImage{web,
 		{Reference: "tool:1", Pull: "missing", Id: "sha256:tool", Jobs: []string{"byhand"}},
 	}))
-	if err != nil || services["web"] != "sha256:ran" || jobs["migrate"] != "sha256:ran" || jobs["byhand"] != "sha256:tool" {
+	if err != nil || services["web"] != "sha256:ran" || jobs["migrate"] != "sha256:planned" || jobs["byhand"] != "sha256:tool" {
 		t.Fatalf("%v %v %v", services, jobs, err)
+	}
+	ran := &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "job", Name: "migrate"}, Verb: "run", State: "done", ImageId: "sha256:job"}
+	if _, jobs, err = recordedImages(record([]*agentapi.PlannedImage{web}, ran)); err != nil || jobs["migrate"] != "sha256:job" {
+		t.Fatalf("%v %v", jobs, err)
 	}
 
 	web.Jobs = nil
