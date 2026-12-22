@@ -640,7 +640,7 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if !hosted {
 			continue
 		}
-		recs, err := h.hostDeploy.Store.List(st.Name)
+		recs, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}

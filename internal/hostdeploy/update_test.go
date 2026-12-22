@@ -3,6 +3,7 @@ package hostdeploy
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -44,7 +45,7 @@ func TestUpdateIsAReviewedUpThatPulls(t *testing.T) {
 			if err != nil || got.Outcome != OutcomeSucceeded {
 				t.Fatalf("saved %+v %v", got, err)
 			}
-			if deployed, err := s.Store.Deployed("web", host); err != nil || !deployed {
+			if deployed, err := s.Store.Deployed("web", host, time.Time{}); err != nil || !deployed {
 				t.Fatalf("deployed: %v %v", deployed, err)
 			}
 			// The drift check plans the deployed files without the pull, or every
@@ -122,4 +123,17 @@ func planDigest(t *testing.T, r *Record) string {
 		t.Fatal(err)
 	}
 	return p.GetDigest()
+}
+
+// A never-pull service whose image another service pulls is not listed as
+// left alone, but still counts against overriding never.
+func TestPullsOfAnImageSharedWithANeverService(t *testing.T) {
+	plan := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{
+		{Verb: "pull", Resource: &agentapi.DeployResource{Kind: "image", Name: "shared:1"}, Services: []string{"a", "b"}},
+		{Verb: "pull", Resource: &agentapi.DeployResource{Kind: "image", Name: "local:1"}, Services: []string{"c"}},
+	}}
+	got, err := PullsOf(plan, map[string]ServiceImage{"a": {}, "b": {PullPolicy: "never"}, "c": {PullPolicy: "never"}})
+	if err != nil || !slices.Equal(got.Images, []string{"shared:1"}) || !slices.Equal(got.Kept, []string{"b", "c"}) || !slices.Equal(got.NotPulled, []string{"c"}) {
+		t.Fatalf("%+v %v", got, err)
+	}
 }

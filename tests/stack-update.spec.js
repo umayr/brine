@@ -1,27 +1,61 @@
 const { test, expect } = require('@playwright/test');
 
-// A stack on this machine. The server's answer to Plan is scripted here; what
-// it renders is checked by the Go tests.
-const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
+// A stack on this machine, on the signed-in fixture whose synthetic agent
+// answers an update's two plans and its pull. Nothing is fetched or applied.
+const base = process.env.BRINE_UPDATE_BASE_URL;
+const image = 'registry.example.com/synthetic/dashboard:stable';
+const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+async function open(page) {
+  await page.goto(`${base}/login?next=%2Fstacks%2Fhomepage`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL('**/stacks/homepage');
+}
 
 for (const theme of ['dark', 'light']) {
   for (const width of [390, 1440]) {
-    test(`Update is visible and plans an update (${theme}, ${width}px)`, async ({ page }) => {
+    test(`Update pulls, then shows the image change to review (${theme}, ${width}px)`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
-      let sent;
-      await page.route('**/web/stacks/media/host/plan', route => {
-        sent = route.request().postData();
-        return route.fulfill({ contentType: 'text/html', body: '<p>Synthetic review</p>' });
-      });
-      await page.goto(`${base}/stacks/media`);
+      await open(page);
       const update = page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'Update', exact: true });
       await expect(update).toBeInViewport();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(0);
       await update.click();
-      await expect(page.locator('#plan-result')).toHaveText('Synthetic review');
       await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
-      expect(sent).toBe('action=update');
+      const step = page.locator('[data-host-update]');
+      await expect(step.locator('[data-host-update-images]')).toHaveText(image);
+      await expect(step).toContainText('Pulled images stay on the host even if you cancel.');
+      await expect(step.getByLabel('Registry username')).toBeVisible();
+      await expect(step.getByLabel('Registry password or token')).toBeVisible();
+      await expect(page.locator('[data-host-apply-button]')).toHaveCount(0);
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await step.getByRole('button', { name: 'Pull images' }).click();
+      const review = page.locator('[data-host-review]');
+      await expect(review).toContainText('1f0c9a7b44de');
+      await expect(review).toContainText('9be2d1c03a5f');
+      await expect(review.locator('[data-host-update-note]')).toHaveText('Pulled images stay on the host even if you cancel.');
+      await expect(review.getByRole('button', { name: 'Update on this machine' })).toBeVisible();
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
     });
   }
 }
+
+test('a failed pull shows why and offers nothing to apply', async ({ page }) => {
+  await page.route('**/host/update-pull', route => route.fulfill({ contentType: 'text/plain', body: `Pulling 1 of 1: ${image}\n[brine] html\n<div role="alert">Update stopped</div>` }));
+  await open(page);
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await page.getByRole('button', { name: 'Pull images' }).click();
+  await expect(page.locator('#plan-result')).toHaveText('Update stopped');
+});
+
+test('Cancel before pulling pulls nothing', async ({ page }) => {
+  let pulls = 0;
+  page.on('request', request => { if (request.url().includes('/host/update-pull')) pulls++; });
+  await open(page);
+  await page.getByRole('button', { name: 'Update', exact: true }).click();
+  await page.locator('[data-host-update]').getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('#plan-result')).toContainText('Nothing was pulled or recreated.');
+  expect(pulls).toBe(0);
+});

@@ -65,9 +65,12 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 		s.deploys = hostdeploy.New(s.deployDirectory(), hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
 		s.deploys.LocalGate = s.localGate
 		s.deploys.Quarantine = s.quarantined
-		s.deploys.Known = func(stack string) error {
-			_, err := s.store.Get(stack)
-			return err
+		s.deploys.Known = func(stack string) (time.Time, error) {
+			st, err := s.store.Get(stack)
+			if err != nil {
+				return time.Time{}, err
+			}
+			return st.CreatedAt, nil
 		}
 		s.deploys.Journal = webhookDeployJournal{s}
 	}

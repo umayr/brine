@@ -42,6 +42,11 @@ func startPaired(t *testing.T) *pairedRig {
 	if address == "" {
 		t.Skip("set BRINE_DEPLOY_TEST_HOST to a throwaway engine")
 	}
+	return startPairedOn(t, address, kindName)
+}
+
+// startPairedOn is startPaired on the engine API at address.
+func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 	pkl, err := exec.LookPath("pkl")
 	if err != nil {
 		t.Skip("pkl is not installed")

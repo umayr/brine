@@ -55,19 +55,13 @@ operation on each target that received it.
 - **Owner and mode** come from the grant in the source. All grants of one name
   must agree on `uid`, `gid` and `mode` (`0400` or `0440`; the Pkl defaults are
   `0`, `0`, `0400`). Dill refuses a file whose owner or mode differs.
-- **Remote hosts** must enable the agent's `secrets` grant, which needs the
-  deployment credential. Brine stages the source, the target evaluates it for
-  owners and modes, Brine writes the values over the pinned HTTPS session, and
-  only then is the preview or apply requested. Brine never evaluates remote
-  source on its own host.
-- **Upgrade Brine before enabling the `secrets` grant.** Older Brine releases
-  cannot read the capabilities of an agent with every grant enabled including
-  `secrets`.
-- **Remote start and restart** from a webhook reuse the owners and modes of the
-  last successful deploy to that host. Without one they are refused.
-- **A stack on a host's agent**, or on this machine's agent, takes owners and
-  modes for start and restart from the project sent with them, as a deploy does.
-  They do not count as a deploy, so they do not change the recorded grants.
+- **Paired hosts** need a host that can take secret files (a rootful engine
+  without user-namespace remapping) and an agent paired with deploy access.
+  Brine uploads the project, the host's agent says which files its services
+  grant, with their owners and modes, and Brine sends the values over the
+  agent's pinned connection before it asks for the plan or sends the request.
+- **Start and restart**, on this machine or a paired host, take owners and modes
+  from the project sent with them, as a deploy does.
 - **Startup** rewrites the files Brine had written for local stacks, because
   `/run` is usually cleared on reboot. It skips protected stacks and never
   starts containers, so a container the

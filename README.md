@@ -14,19 +14,20 @@ It gives Dill a UI, a REST API, a Pkl editor, and Git-backed stacks without turn
 your homelab into a Kubernetes cluster.
 
 Dill remains the source of truth for configuration and lifecycle. Brine stores stack
-files, renders the UI, and shells out to the `dill` binary for deploy/teardown/plan;
-it talks to the container engine directly for container and image views.
+files and renders the UI. Plans, deploys and other lifecycle actions go through
+Brine's agent, on this machine or a paired host, which runs the Dill library;
+Brine talks to the container engine directly for container and image views.
 
 ## Features
 
 - **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
-- **Update**: a reviewed deploy that pulls images first, then recreates what changed (Dill's `up` with pull policy `always`), on this machine and on paired hosts. The plan does not pull, so it cannot say whether a newer image exists, and a service shown as unchanged may still be recreated. The policy applies to every service, including one set to `pullPolicy = "never"`, so a stack with an image that exists only on the host fails to update. A success is a deploy: it advances the deployed revision.
+- **Update**: pull newer images, review exactly what changes, then recreate, on this machine and on paired hosts. See [Updating a stack](#updating-a-stack).
 - **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
 - **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
 - **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
 - **Self-backup**: opt-in consistent, hash-verified snapshots of Brine's own state, on demand or scheduled, with retention and a restore drill. See [setup, coverage and recovery](docs/control-plane-recovery.md).
 - **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
-- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for local stacks on the dill program.
+- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for a stack that cannot deploy.
 - **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. For a Dill-managed container on a local stack, Start, Stop and Restart run the Dill operation for that one service of its owning stack (same lock, history and secret refusals as stack actions; Dill decides dependencies), and refuse if the stack, its identity or the service labels cannot be confirmed. A Dill outcome that cannot be confirmed is shown as unknown, not success. **Emergency stop** is the explicit exception: it stops that one managed container directly through the engine and is logged. Unmanaged containers are controlled directly through the engine. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An [opt-in local Docker console](docs/local-container-console.md) is available for individually labeled, eligible unmanaged containers.
 - **Networks & volumes**: read-only local inventory under **More**, with observed container attachments and advisory engine-reported unused candidates. Not a deletion or prune workflow.
 - **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
@@ -38,6 +39,22 @@ it talks to the container engine directly for container and image views.
 - **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
+
+### Updating a stack
+
+**Update** on the stack page is owner-only and has two steps.
+
+1. **Pull.** Brine asks the stack's host which images an update uses and lists them. **Pull images** pulls each one on that host, through its agent, showing progress. For a registry other than Docker Hub you can give a username and password or token; they are used for that registry's pulls only and are never stored, logged or audited.
+2. **Review and apply.** The plan is made with pull policy `never`, so it shows the old and new image ID of every container that will be recreated, and applying it pulls nothing. If a tag has moved on the host since the review, Dill refuses the review and you update again. If nothing would change, the page says the stack is already up to date.
+
+A pull that fails, or cannot be confirmed, stops the update before the plan and names the image. Pulled images stay on the host when an update is cancelled or abandoned. A success is a deploy: it advances the deployed revision.
+
+- A service with `pullPolicy = "never"` is not pulled for. A digest-pinned image stays at its digest.
+- A pull through the agent cannot ask for a platform. When a service that would be pulled sets `platform`, nothing is pulled beforehand: the review says so, the images are pulled as it is applied, and the plan cannot show newer images. Pulling at apply applies to every service, so a stack that also has a service set to `pullPolicy = "never"` cannot be updated: Update names both and does nothing.
+- A job with `pullPolicy = "always"` is pulled again by Dill when its hook runs. The review does not show a job's image change.
+- Dill's plan gives no image ID for a container it creates, or one whose image reference changed, so a tag that moves after such a review is not detected. The review says so on each such container.
+
+Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy is refused; review that one on the page.
 
 ## Configuration variables
 
@@ -502,7 +519,9 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET/POST` | `/api/stacks` | List or create stacks |
 | `POST` | `/api/stacks/git` | Create a stack from a Git repository |
 | `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
-| `POST` | `/api/stacks/{name}/{up,update,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
+| `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
+| `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
 | `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |
 | `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
@@ -619,7 +638,7 @@ cmd/brine            CLI entrypoint and flags
 internal/agent       Local (and future remote) agent abstraction
 internal/api         REST handlers
 internal/auth        Sessions, CSRF, bearer token, credentials
-internal/dill        Dill binary runner and JSON contracts
+internal/dill        Validation, formatting and source checks with the Dill library
 internal/engine      Docker-compatible engine adapter
 internal/git         git CLI wrapper
 internal/httpx       Request timeouts and detached command contexts
@@ -633,7 +652,7 @@ internal/web         HTMX handlers, templates, embedded assets
 - One local engine per Brine process. Each paired host runs its own agent and engine, and each stack deploys to one target: this machine or one paired host.
 - No container stats where the engine reports none (Podman without cgroups), and no prune. The console is Docker only (this host, or a paired host that allows it) and does not support Dill-managed containers.
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
-- No notifications. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
+- Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.
 
 ### Git trust boundary

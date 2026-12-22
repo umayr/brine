@@ -68,6 +68,19 @@ func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.
 	req := r.GetRequest()
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
 	drift := req.GetRecipe().GetSnapshotId() == driftSnapshot
+	// An update of "homepage": what it would pull, then what the pull changed.
+	if req.GetStack() == "homepage" && req.GetPull() != agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED {
+		web := &agentapi.DeployResource{Kind: "container", Name: "homepage-web", Service: "web"}
+		if req.GetPull() == agentapi.PullPolicy_PULL_POLICY_ALWAYS {
+			plan.Changes = []*agentapi.PlannedChange{
+				{Resource: web, Verb: "none"},
+				{Resource: &agentapi.DeployResource{Kind: "image", Name: fixtureUpdateImage}, Verb: "pull", Services: []string{"web"}},
+			}
+		} else {
+			plan.Changes = []*agentapi.PlannedChange{{Resource: web, Verb: "recreate", Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "1f0c9a7b44de", After: "9be2d1c03a5f"}}}}
+		}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+	}
 	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
 		return fixtureJobPlan(req, plan), nil
 	}
@@ -93,6 +106,21 @@ func (fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.
 		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: req.GetStack() + "-web", Service: "web"}, Verb: "create"}}
 	}
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+}
+
+const fixtureUpdateImage = "registry.example.com/synthetic/dashboard:stable"
+
+// PullImage answers with a synthetic pull. Nothing is fetched.
+func (fixtureAgent) PullImage(_ *agentapi.PullImageRequest, stream grpc.ServerStreamingServer[agentapi.PullImageResponse]) error {
+	if err := stream.SendHeader(nil); err != nil {
+		return err
+	}
+	for _, line := range []string{`{"status":"Pulling from synthetic"}`, `{"status":"Pull complete","id":"0123456789ab"}`} {
+		if err := stream.Send(&agentapi.PullImageResponse{Progress: []byte(line + "\n")}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // fixtureJobPlan answers a job: "migrate" runs, "seed" last ended with no
@@ -171,6 +199,9 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	// The fixture's data has no process quarantine record.
 	svc.Quarantine = func(string) error { return nil }
 	h.EnableHostDeploys(svc)
+	h.SetServiceImages(func(context.Context, *store.Stack) (map[string]hostdeploy.ServiceImage, error) {
+		return map[string]hostdeploy.ServiceImage{"web": {PullPolicy: "missing"}}, nil
+	})
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
 }
