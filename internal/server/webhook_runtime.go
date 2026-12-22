@@ -105,7 +105,9 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 		target: webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.agent.Dill().Engine},
 		listed: listed, listErr: e,
 		inspect: func(id string) (*engine.ContainerInfo, error) { return s.agent.Engine().InspectContainer(readCtx, id) },
-		deploys: func(*store.Stack) bool { return true },
+		// A stack that deploys to a paired host does not own this machine's
+		// containers, whatever their name says.
+		deploys: func(st *store.Stack) bool { return st.Host == "" },
 	})
 }
 
