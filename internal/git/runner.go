@@ -304,7 +304,7 @@ func (r *Runner) runWriter(ctx context.Context, workDir string, w io.Writer, arg
 	stdout, stderr := &redactingWriter{w: output}, &redactingWriter{w: output}
 	cmd.Stdout = stdout
 	cmd.Stderr = io.MultiWriter(stderr, &errBuf)
-	err := cmd.Run()
+	err := runCmd(cmd)
 	stdout.flush()
 	stderr.flush()
 	if err != nil {
@@ -350,12 +350,12 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 	var out, errBuf bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &errBuf
-	if err := cmd.Run(); err != nil {
+	if err := runCmd(cmd); err != nil {
 		msg := strings.TrimSpace(errBuf.String())
 		if msg == "" {
 			msg = err.Error()
 		}
-		return "", fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
+		return "",fmt.Errorf("git %s: %s", args[0], store.RedactURLs(msg))
 	}
 	return out.String(), nil
 }
@@ -375,7 +375,17 @@ func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	}
 	cmd := exec.CommandContext(ctx, r.Binary, args...)
 	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file"), auth.env...)
+	ownGroup(cmd)
 	return cmd
+}
+
+// runCmd runs a Git command. A helper still holding the output open after Git
+// itself succeeded does not make it a failure.
+func runCmd(cmd *exec.Cmd) error {
+	if err := cmd.Run(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
+		return err
+	}
+	return nil
 }
 
 // lockedWriter serializes stdout and stderr writes to the same output stream.
