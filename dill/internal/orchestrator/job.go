@@ -286,6 +286,9 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		if err := p.secretFilesSupported(ctx); err != nil {
 			return "", err
 		}
+		// As for a service: containers.conf may default to a remapped
+		// namespace, where the secret files cannot be read.
+		spec.UserNS = specgen.Namespace{NSMode: specgen.Host}
 	}
 	if err := p.addMounts(ctx, spec, s.Labels[JobNameLabel], s.Mounts, s.Stack, ""); err != nil {
 		return "", err

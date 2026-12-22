@@ -81,6 +81,7 @@ func TestJobContainersMountAsServicesDo(t *testing.T) {
 			`{"destination":"/data","type":"bind","source":"/srv/data","options":["ro"]}`,
 			`"destination":"/scratch","type":"tmpfs"`,
 			`{"destination":"/run/secrets/db","type":"bind","source":"/run/dill/secrets/app/db","options":["ro"]}`,
+			`"userns":{"nsmode":"host"}`,
 		},
 	}
 	for name, engine := range jobCreateEngines(t, false, &body) {
