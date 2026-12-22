@@ -2,10 +2,10 @@
 // requests. It records who asked for what and the HTTP outcome, never request
 // bodies, variable values, secrets, tokens or query strings.
 //
-// The log is a single private JSON-lines file. Entries are never deleted or
-// rewritten. At the size limit new entries are dropped and the store reports
-// itself full; requests are never blocked. A file that cannot be read or parsed
-// is reported as unavailable, never as empty.
+// The log is two private JSON-lines files, the current one and one older one,
+// each half of the size limit. When the current file is full it becomes the
+// older one, which drops the oldest entries, and recording goes on. A file that
+// cannot be read or parsed is reported as unavailable, never as empty.
 package audit
 
 import (
@@ -26,25 +26,25 @@ import (
 )
 
 const (
-	// DefaultMaxBytes is the log size limit when none is configured.
+	// DefaultMaxBytes is the size limit of both files together when none is
+	// configured.
 	DefaultMaxBytes int64 = 4 << 20
 	// MinMaxBytes and MaxMaxBytes bound the configurable limit.
 	MinMaxBytes int64 = 64 << 10
 	MaxMaxBytes int64 = 32 << 20
 
-	// FileName is the log file inside the audit directory.
-	FileName = "audit.jsonl"
+	// FileName is the current log file inside the audit directory, and
+	// OlderFileName the one before it.
+	FileName      = "audit.jsonl"
+	OlderFileName = FileName + ".1"
 
-	// maxLine is the largest encoded entry; recording stops once fewer than
-	// maxLine bytes remain, so the limit is never exceeded.
+	// maxLine is the largest encoded entry.
 	maxLine = 1024
 	// reserve is the room kept for one entry plus a recovery marker.
 	reserve = 2 * maxLine
-	// nearFull is the used fraction (percent) that raises the warning.
-	nearFull = 90
-	// anonymousShare is the largest share (percent) of the limit that entries
+	// anonymousShare is the largest share (percent) of a file that entries
 	// without an authenticated actor may use, so unauthenticated traffic can
-	// never exhaust the log. Anonymous entries are also rate limited.
+	// never push the others out by itself. They are also rate limited.
 	anonymousShare = 50
 	anonymousBurst = 20
 	anonymousEvery = 3 * time.Second
@@ -105,8 +105,6 @@ type State string
 
 const (
 	StateOK          State = "ok"
-	StateNearFull    State = "near-full"
-	StateFull        State = "full"
 	StateUnavailable State = "unavailable"
 )
 
@@ -118,25 +116,17 @@ type Status struct {
 	Max     int64
 	Entries int
 	// Dropped counts entries not recorded since this process started because
-	// the log was full or the write failed.
+	// the write failed.
 	Dropped int
 	// Throttled counts unauthenticated entries not recorded since this process started.
 	Throttled int
-	// WriteFailed is true when the latest attempt to record failed (not for a
-	// full log). The log itself may still be readable; recording will be retried
-	// with the next request.
+	// WriteFailed is true when the latest attempt to record failed. The log
+	// itself may still be readable; recording will be retried with the next
+	// request.
 	WriteFailed bool
 	// Recovered is true when the log contains a torn entry that was terminated.
 	Recovered bool
 	Reason    string // a fixed, non-sensitive description when unavailable
-}
-
-// Percent is the used share of the limit.
-func (s Status) Percent() int {
-	if s.Max <= 0 {
-		return 0
-	}
-	return int(s.Used * 100 / s.Max)
 }
 
 // Store is the audit log.
@@ -145,9 +135,9 @@ type Store struct {
 	max int64
 	now func() time.Time
 	// mu serializes appends and guards the counters and the validated-state
-	// cache. It is never held while history is read, exported or backed up.
-	mu   sync.Mutex
-	last cache
+	// caches. It is never held while history is read, exported or backed up.
+	mu          sync.Mutex
+	last, older cache
 
 	dropped, throttled int
 	writeFailed        bool
@@ -157,13 +147,10 @@ type Store struct {
 
 // cache remembers a fully validated log, so only a changed file is rescanned.
 type cache struct {
-	size      int64
-	mod       time.Time
-	valid     bool
-	entries   int
-	recovered bool
-	torn      bool
-	tornValid bool // the unterminated tail parses as an entry
+	size  int64
+	mod   time.Time
+	valid bool
+	scanResult
 }
 
 // Open returns a store rooted at dir with the given limit (0 uses the default).
@@ -184,8 +171,11 @@ func ValidateMax(max int64) bool {
 	return max == 0 || (max >= MinMaxBytes && max <= MaxMaxBytes)
 }
 
-// Path is the log file.
+// Path is the current log file.
 func (s *Store) Path() string { return filepath.Join(s.dir, FileName) }
+
+// OlderPath is the file before it, which may not exist.
+func (s *Store) OlderPath() string { return filepath.Join(s.dir, OlderFileName) }
 
 func clean(v string, n int) string {
 	v = strings.Map(func(r rune) rune {
@@ -247,7 +237,10 @@ func (s *Store) Record(e Entry) {
 		s.throttled++
 		return
 	}
-	if err := s.appendLocked(line, e.Untrusted); err != nil {
+	switch err := s.appendLocked(line, e.Untrusted); {
+	case errors.Is(err, errShare):
+		s.throttled++
+	case err != nil:
 		s.dropped++
 	}
 }
@@ -268,47 +261,61 @@ func (s *Store) allowUntrusted() bool {
 	return true
 }
 
-var errFull = errors.New("audit log full")
+// errShare means unauthenticated entries used their part of the current file.
+var errShare = errors.New("unauthenticated share used")
 
 func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
-	defer func() { s.writeFailed = err != nil && !errors.Is(err, errFull) }()
+	defer func() { s.writeFailed = err != nil && !errors.Is(err, errShare) }()
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
 	}
-	if li, err := os.Lstat(s.Path()); err == nil && !privateFile(li) {
-		return errors.New("audit file is not a private regular file")
-	}
-	f, err := os.OpenFile(s.Path(), os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+	f, info, err := s.openCurrent()
 	if err != nil {
 		return err
 	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	info, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !privateFile(info) {
-		return errors.New("audit file is not a private regular file")
-	}
-	limit := s.max
-	if untrusted {
-		limit = s.max * anonymousShare / 100
-	}
-	// Room for the entry and, if needed, the recovery marker.
-	if info.Size()+reserve > limit {
-		return errFull
-	}
-	// Never extend a log that cannot be read back: validate it first (once; the
-	// result is cached and kept current by our own appends).
-	if !s.known(info) {
-		res, err := scanFile(s.Path(), info.Size(), nil)
+	defer func() {
+		if f != nil {
+			err = errors.Join(err, f.Close())
+		}
+	}()
+	// Never extend or set aside a log that cannot be read back: validate it
+	// first (once; the result is cached and kept current by our own appends).
+	if !s.last.matches(info) {
+		res, err := scanFile(f, info.Size(), nil)
 		if err != nil {
 			s.last = cache{}
 			return errors.New("audit log is damaged")
 		}
-		s.last = cache{size: info.Size(), mod: info.ModTime(), valid: true, entries: res.entries, recovered: res.recovered, torn: res.torn, tornValid: res.tornValid}
+		s.last = cache{size: info.Size(), mod: info.ModTime(), valid: true, scanResult: res}
 	}
-	payload, added, recovered := line, 1, s.last.recovered
+	limit := s.max / 2
+	// A torn line is terminated where it is, before the file is set aside.
+	if info.Size()+reserve > limit && !s.last.torn {
+		if err := f.Close(); err != nil {
+			f = nil
+			return err
+		}
+		f = nil
+		if err := os.Rename(s.Path(), s.OlderPath()); err != nil {
+			return err
+		}
+		s.older, s.last = s.last, cache{}
+		if f, info, err = s.openCurrent(); err != nil {
+			return err
+		}
+		if err := syncDir(s.dir); err != nil {
+			return err
+		}
+		s.last = cache{size: info.Size(), mod: info.ModTime(), valid: true}
+	}
+	if untrusted && s.last.anonymous+int64(len(line)) > limit*anonymousShare/100 {
+		return errShare
+	}
+	payload, added := line, s.last.scanResult
+	added.entries++
+	if untrusted {
+		added.anonymous += int64(len(line))
+	}
 	if s.last.torn {
 		// A crash or full disk left an unterminated last line. Terminate it so it
 		// is one skipped line, and say so. Nothing is deleted.
@@ -317,10 +324,11 @@ func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
 			return merr
 		}
 		payload = append(append([]byte("\n"), marker...), line...)
-		added, recovered = 2, true
+		added.entries++
 		if s.last.tornValid {
-			added++ // the fragment was a complete entry missing only its newline
+			added.entries++ // the fragment was a complete entry missing only its newline
 		}
+		added.recovered, added.torn, added.tornValid = true, false, false
 	}
 	if n, err := f.Write(payload); err != nil || n != len(payload) {
 		s.last = cache{}
@@ -335,88 +343,141 @@ func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
 		s.last = cache{}
 		return nil
 	}
-	s.last = cache{size: after.Size(), mod: after.ModTime(), valid: true, entries: s.last.entries + added, recovered: recovered}
+	s.last = cache{size: after.Size(), mod: after.ModTime(), valid: true, scanResult: added}
 	return nil
 }
 
-// Status inspects the log. It validates the whole file (cached while the file is
+// openCurrent opens the current file for appending, making it if need be.
+func (s *Store) openCurrent() (*os.File, fs.FileInfo, error) {
+	notPrivate := errors.New("audit file is not a private regular file")
+	if li, err := os.Lstat(s.Path()); err == nil && !privateFile(li) {
+		return nil, nil, notPrivate
+	}
+	f, err := os.OpenFile(s.Path(), os.O_RDWR|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, nil, err
+	}
+	info, err := f.Stat()
+	if err == nil && !privateFile(info) {
+		err = notPrivate
+	}
+	if err != nil {
+		return nil, nil, errors.Join(err, f.Close())
+	}
+	return f, info, nil
+}
+
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
+
+// Status inspects the log. It validates both files (cached while a file is
 // unchanged), so a corrupt log is reported, not assumed empty.
 func (s *Store) Status() Status {
-	st, _, _ := s.snapshot(true)
+	st, parts, _ := s.snapshot(true)
+	closeParts(parts)
 	return st
 }
 
-// snapshot returns the status and the number of bytes that make up the log at
-// this moment. Appends only add bytes, so a reader may read [0, size) without
-// holding the lock. With validate, an unparseable log is unavailable.
-func (s *Store) snapshot(validate bool) (Status, int64, error) {
+// part is one file of the log as it was at a moment: appends only add bytes and
+// a rotation only renames, so f can be read up to size without the lock.
+type part struct {
+	f     *os.File
+	info  fs.FileInfo
+	older bool
+	cache cache
+}
+
+func (p part) section() *io.SectionReader { return io.NewSectionReader(p.f, 0, p.info.Size()) }
+
+func closeParts(parts []part) {
+	for _, p := range parts {
+		p.f.Close()
+	}
+}
+
+// snapshot returns the status and the files that make up the log at this
+// moment, oldest first, for the caller to close. With validate, an unparseable
+// log is unavailable.
+func (s *Store) snapshot(validate bool) (Status, []part, error) {
 	var (
 		st      Status
-		info    fs.FileInfo
-		missing bool
-		known   bool
+		parts   []part
 		failure string
-		c       cache
-		wrote   bool
 	)
 	func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		st = Status{Max: s.max, Dropped: s.dropped, Throttled: s.throttled}
-		fi, err := os.Lstat(s.Path())
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			// A missing file is an empty log only if the directory itself is readable.
-			if _, derr := os.Stat(s.dir); derr != nil && !errors.Is(derr, fs.ErrNotExist) {
-				failure = "The audit directory cannot be read."
+		st = Status{Max: s.max, Dropped: s.dropped, Throttled: s.throttled, WriteFailed: s.writeFailed}
+		for _, file := range []struct {
+			path  string
+			last  *cache
+			older bool
+		}{{s.OlderPath(), &s.older, true}, {s.Path(), &s.last, false}} {
+			info, err := os.Lstat(file.path)
+			switch {
+			case errors.Is(err, fs.ErrNotExist):
+				// A missing file is an empty log only if the directory itself is readable.
+				if _, derr := os.Stat(s.dir); derr != nil && !errors.Is(derr, fs.ErrNotExist) {
+					failure = "The audit directory cannot be read."
+				}
+				*file.last = cache{}
+				continue
+			case err != nil:
+				failure = "The audit log cannot be read."
+				continue
+			case !privateFile(info):
+				failure = "The audit file is not a private regular file."
+				continue
 			}
-			missing = true
-			s.last = cache{}
-		case err != nil:
-			failure = "The audit log cannot be read."
-		case !privateFile(fi):
-			failure = "The audit file is not a private regular file."
-		default:
-			info, known, c = fi, s.known(fi), s.last
+			f, err := os.Open(file.path)
+			if err != nil {
+				failure = "The audit log cannot be read."
+				continue
+			}
+			c := cache{}
+			if file.last.matches(info) {
+				c = *file.last
+			}
+			parts = append(parts, part{f, info, file.older, c})
 		}
-		wrote = s.writeFailed
 	}()
-	fail := func(reason string) (Status, int64, error) {
-		st.State, st.Used, st.Entries, st.Reason = StateUnavailable, 0, 0, reason
-		return st, 0, ErrUnavailable
+	fail := func(reason string) (Status, []part, error) {
+		closeParts(parts)
+		st.State, st.Used, st.Entries, st.WriteFailed, st.Reason = StateUnavailable, 0, 0, false, reason
+		return st, nil, ErrUnavailable
 	}
-	switch {
-	case failure != "":
+	if failure != "" {
 		return fail(failure)
-	case missing:
-		st.State, st.WriteFailed = StateOK, wrote
-		return st, 0, nil
 	}
-	size := info.Size()
-	if !known && validate {
-		res, err := scanFile(s.Path(), size, nil)
-		s.mu.Lock()
-		if err != nil {
-			s.last = cache{}
-		} else {
-			c = cache{size: size, mod: info.ModTime(), valid: true, entries: res.entries, recovered: res.recovered, torn: res.torn, tornValid: res.tornValid}
-			s.last = c
+	for i, p := range parts {
+		if !p.cache.valid && validate {
+			res, err := scanFile(p.f, p.info.Size(), nil)
+			if err != nil {
+				return fail("The audit log is damaged or unreadable.")
+			}
+			// Kept for the file's size and time, so one set aside meanwhile is
+			// only scanned again.
+			c := cache{size: p.info.Size(), mod: p.info.ModTime(), valid: true, scanResult: res}
+			parts[i].cache = c
+			s.mu.Lock()
+			if p.older {
+				s.older = c
+			} else {
+				s.last = c
+			}
+			s.mu.Unlock()
 		}
-		s.mu.Unlock()
-		if err != nil {
-			return fail("The audit log is damaged or unreadable.")
-		}
+		st.Used += p.info.Size()
+		st.Entries += parts[i].cache.entries
+		st.Recovered = st.Recovered || parts[i].cache.recovered || parts[i].cache.torn
 	}
-	st.Used, st.Entries, st.Recovered, st.WriteFailed = size, c.entries, c.recovered || c.torn, wrote
-	switch {
-	case st.Used+reserve > s.max:
-		st.State = StateFull
-	case st.Used*100 >= s.max*nearFull:
-		st.State = StateNearFull
-	default:
-		st.State = StateOK
-	}
-	return st, size, nil
+	st.State = StateOK
+	return st, parts, nil
 }
 
 // privateFile reports a regular file that only its owner can access, and can.
@@ -424,15 +485,16 @@ func privateFile(info fs.FileInfo) bool {
 	return info.Mode().IsRegular() && info.Mode().Perm() == 0o600
 }
 
-func (s *Store) known(info fs.FileInfo) bool {
-	return s.last.valid && s.last.size == info.Size() && s.last.mod.Equal(info.ModTime())
+func (c cache) matches(info fs.FileInfo) bool {
+	return c.valid && c.size == info.Size() && c.mod.Equal(info.ModTime())
 }
 
 type scanResult struct {
 	entries   int
-	recovered bool // a torn line was terminated and marked earlier
-	torn      bool // the file ends in an unterminated line
-	tornValid bool // ...and that line parses as an entry (it is not counted)
+	recovered bool  // a torn line was terminated and marked earlier
+	torn      bool  // the file ends in an unterminated line
+	tornValid bool  // ...and that line parses as an entry (it is not counted)
+	anonymous int64 // bytes of entries without an authenticated actor
 }
 
 func decode(line []byte) (Entry, bool) {
@@ -451,12 +513,7 @@ var errCorrupt = errors.New("audit log damaged")
 // order. An unparseable line is tolerated only as a terminated torn fragment
 // that is followed by a recovery marker, and an unterminated final line is a
 // torn tail; anything else is damage.
-func scanFile(path string, size int64, each func(Entry) bool) (scanResult, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return scanResult{}, err
-	}
-	defer f.Close()
+func scanFile(f io.ReaderAt, size int64, each func(Entry) bool) (scanResult, error) {
 	var res scanResult
 	r := bufio.NewReaderSize(io.NewSectionReader(f, 0, size), 64<<10)
 	bad := false
@@ -487,6 +544,9 @@ func scanFile(path string, size int64, each func(Entry) bool) (scanResult, error
 			bad, res.recovered = false, true
 		}
 		res.entries++
+		if e.Actor == Anonymous {
+			res.anonymous += int64(len(line))
+		}
 		if each != nil && !each(e) {
 			return res, nil
 		}
@@ -514,42 +574,37 @@ func (e Entry) matches(filter string) bool {
 // Read returns entries newest first, skipping offset and returning at most
 // limit, after an optional case-insensitive filter over actor, action, object,
 // via and result. An unavailable log returns ErrUnavailable and no entries.
-// It reads a snapshot of the file without blocking appends.
+// It reads a snapshot of the files without blocking appends.
 func (s *Store) Read(filter string, offset, limit int) (Page, error) {
-	st, size, err := s.snapshot(true)
+	st, parts, err := s.snapshot(true)
 	if err != nil {
 		return Page{Status: st}, ErrUnavailable
 	}
+	defer closeParts(parts)
 	page := Page{Status: st}
-	if size == 0 {
-		return page, nil
-	}
-	f, err := os.Open(s.Path())
-	if err != nil {
-		st.State, st.Reason = StateUnavailable, "The audit log cannot be read."
-		return Page{Status: st}, ErrUnavailable
-	}
-	defer f.Close()
 	filter = strings.ToLower(strings.TrimSpace(filter))
 	lower := []byte(filter)
-	matched := 0
-	err = reverseLines(f, size, func(line []byte) bool {
-		if filter != "" && !bytes.Contains(bytes.ToLower(line), lower) {
-			return true // cheap pre-filter on the raw line
+	matched, more := 0, true
+	for i := len(parts) - 1; i >= 0 && more; i-- {
+		err = reverseLines(parts[i].f, parts[i].info.Size(), func(line []byte) bool {
+			if filter != "" && !bytes.Contains(bytes.ToLower(line), lower) {
+				return true // cheap pre-filter on the raw line
+			}
+			e, ok := decode(line)
+			if !ok || (filter != "" && !e.matches(filter)) {
+				return true
+			}
+			if matched >= offset && len(page.Entries) < limit {
+				page.Entries = append(page.Entries, e)
+			}
+			matched++
+			more = filter != "" || len(page.Entries) < limit // unfiltered: the total is known
+			return more
+		})
+		if err != nil {
+			st.State, st.Reason = StateUnavailable, "The audit log cannot be read."
+			return Page{Status: st}, ErrUnavailable
 		}
-		e, ok := decode(line)
-		if !ok || (filter != "" && !e.matches(filter)) {
-			return true
-		}
-		if matched >= offset && len(page.Entries) < limit {
-			page.Entries = append(page.Entries, e)
-		}
-		matched++
-		return filter != "" || len(page.Entries) < limit // unfiltered: the total is known
-	})
-	if err != nil {
-		st.State, st.Reason = StateUnavailable, "The audit log cannot be read."
-		return Page{Status: st}, ErrUnavailable
 	}
 	page.Total = matched
 	if filter == "" {
@@ -558,35 +613,29 @@ func (s *Store) Read(filter string, offset, limit int) (Page, error) {
 	return page, nil
 }
 
-// Snapshot returns a reader over the log as it is now, for export. An
-// unavailable log is refused rather than exported as an empty file. Entries
-// appended afterwards are not included.
-func (s *Store) Snapshot() (io.ReadCloser, error) { return s.open(true) }
-
-func (s *Store) open(validate bool) (io.ReadCloser, error) {
-	_, size, err := s.snapshot(validate)
-	if err != nil && validate {
-		return nil, ErrUnavailable
-	}
+// Snapshot returns a reader over the whole log as it is now, oldest first, for
+// export. An unavailable log is refused rather than exported as an empty file.
+// Entries appended afterwards are not included.
+func (s *Store) Snapshot() (io.ReadCloser, error) {
+	_, parts, err := s.snapshot(true)
 	if err != nil {
-		// Backup keeps even a damaged log, but never a file that is not private or regular.
-		li, lerr := os.Lstat(s.Path())
-		if lerr != nil || !privateFile(li) {
-			return nil, ErrUnavailable
-		}
-		size = li.Size()
-	}
-	f, ferr := os.Open(s.Path())
-	if errors.Is(ferr, fs.ErrNotExist) {
-		return io.NopCloser(bytes.NewReader(nil)), nil
-	}
-	if ferr != nil {
 		return nil, ErrUnavailable
 	}
-	return struct {
-		io.Reader
-		io.Closer
-	}{io.NewSectionReader(f, 0, size), f}, nil
+	var readers []io.Reader
+	for _, p := range parts {
+		readers = append(readers, p.section())
+	}
+	return partsReader{io.MultiReader(readers...), parts}, nil
+}
+
+type partsReader struct {
+	io.Reader
+	parts []part
+}
+
+func (r partsReader) Close() error {
+	closeParts(r.parts)
+	return nil
 }
 
 // Export streams the raw JSON lines, oldest first, after validating the log.
@@ -600,18 +649,33 @@ func (s *Store) Export(w io.Writer) error {
 	return err
 }
 
-// BackupTo writes a copy of the log as of one append boundary to destination,
-// without blocking appends. A missing log is captured as an empty file. The log
-// is copied as bytes even if damaged, so evidence is preserved.
+// BackupTo writes a copy of the whole log, both files in one, as of one append
+// boundary to destination, without blocking appends. A missing log is captured
+// as an empty file. The log is copied as bytes even if damaged, so evidence is
+// preserved, but never a file that is not private and regular.
 func (s *Store) BackupTo(ctx context.Context, destination string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	rc, err := s.open(false)
+	_, parts, err := s.snapshot(false)
 	if err != nil {
 		return err
 	}
-	defer rc.Close()
+	defer closeParts(parts)
+	var readers []io.Reader
+	for _, p := range parts {
+		readers = append(readers, p.section())
+	}
+	return writeCopy(destination, io.MultiReader(readers...))
+}
+
+// BackupOlderTo stands for the older file in a backup: BackupTo holds its
+// entries, so that a restore does not have them twice.
+func (s *Store) BackupOlderTo(_ context.Context, destination string) error {
+	return writeCopy(destination, strings.NewReader(""))
+}
+
+func writeCopy(destination string, from io.Reader) error {
 	if err := os.MkdirAll(filepath.Dir(destination), 0o700); err != nil {
 		return err
 	}
@@ -619,7 +683,7 @@ func (s *Store) BackupTo(ctx context.Context, destination string) error {
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(out, rc); err != nil {
+	if _, err := io.Copy(out, from); err != nil {
 		return errors.Join(err, out.Close())
 	}
 	return errors.Join(out.Sync(), out.Close())

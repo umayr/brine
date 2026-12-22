@@ -47,7 +47,7 @@ func main() {
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
 	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable or many (default: the standard four containers)")
-	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok, near-full or unavailable (requires --auth)")
+	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")

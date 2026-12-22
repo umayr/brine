@@ -38,6 +38,7 @@ func (s *Server) backupSource() backup.Source {
 			dir("audit", auditDir)
 		}
 		source.Databases[s.audit.Path()] = s.audit.BackupTo
+		source.Databases[s.audit.OlderPath()] = s.audit.BackupOlderTo
 	}
 	dir("source-history", cfg.SourceHistoryDir)
 	key("source history key", cfg.SourceHistoryKey)

@@ -732,6 +732,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.Is(err, hostdeploy.ErrUnreadable):
 		n.Title, n.Tone = "Saved deploy state is unreadable", "err"
 		n.Text = "Nothing was changed. Brine will not deploy this stack until the state under host-deploys can be read."
+		if unreadable := (*hostdeploy.UnreadableError)(nil); errors.As(err, &unreadable) {
+			n.Text = "Cannot read " + strings.Join(unreadable.Files, ", ") + ". It may be a request that is not resolved, so Brine will not deploy this stack until it can be read or is removed."
+		}
 	case errors.Is(err, hostdeploy.ErrEngineChanged), errors.Is(err, hostdeploy.ErrVariables), errors.Is(err, hostdeploy.ErrNeedsTakeOver),
 		errors.Is(err, hostdeploy.ErrTakeOverLabel), errors.Is(err, hostdeploy.ErrNotReviewed),
 		errors.Is(err, hostdeploy.ErrConfirmStack),
@@ -1194,7 +1197,8 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	all, err := h.hostDeploy.Store.ListSince(stack.Name, stack.CreatedAt)
-	if err != nil {
+	var unreadable *hostdeploy.UnreadableError
+	if err != nil && !errors.As(err, &unreadable) {
 		h.hostNotice(w, r, h.hostMessage(err))
 		return
 	}
@@ -1203,7 +1207,12 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		Stack, HostName string
 		Rows            []*hostRecordView
 		Blocking        *hostRecordView
+		// Unreadable names the records that are not among Rows.
+		Unreadable string
 	}{Stack: stack.Name, HostName: h.hostName(host)}
+	if unreadable != nil {
+		data.Unreadable = h.hostMessage(err).Text
+	}
 	for _, rec := range all {
 		if rec.State == hostdeploy.StateReviewed {
 			continue

@@ -32,7 +32,7 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 | Directory in the snapshot | Source |
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, deployment state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
-| `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
+| `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, both files in one, copied under its own append lock so a request in flight cannot tear it |
 | `files/webhooks` | Webhook database and lock |
 | `files/source-history` | Encrypted source revision archive |
 | `files/data/metrics-history.db` (or `files/metrics-history`) | Metrics history, copied online. The data-folder file is also copied when the running Brine has history off; a custom `--metrics-history-dir` is not backed up once history is off |

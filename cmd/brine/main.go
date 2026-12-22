@@ -115,7 +115,7 @@ func run() error {
 	flag.DurationVar(&cfg.DeployTimeout, "deploy-timeout", cfg.DeployTimeout, "timeout for deploy/teardown/git commands")
 
 	flag.StringVar(&cfg.AuditDir, "audit-dir", "", "absolute directory for the audit log (default: <data-dir>/audit)")
-	flag.Int64Var(&cfg.AuditMaxBytes, "audit-max-bytes", 0, "audit log size limit in bytes (0: 4 MiB; 64 KiB to 32 MiB); recording stops at the limit, nothing is deleted")
+	flag.Int64Var(&cfg.AuditMaxBytes, "audit-max-bytes", 0, "audit log size limit in bytes (0: 4 MiB; 64 KiB to 32 MiB); the oldest entries are dropped when full")
 	flag.StringVar(&cfg.BackupDir, "backup-dir", "", "opt-in absolute private directory for snapshots of Brine's own state")
 	flag.DurationVar(&cfg.BackupInterval, "backup-interval", 0, "scheduled snapshot interval, at least 1m (0: manual only)")
 	flag.IntVar(&cfg.BackupKeep, "backup-keep", 0, "verified snapshots to retain; required with --backup-dir")
