@@ -86,6 +86,8 @@ A restore rolls back Brine's host deploy records and, for local stacks deployed 
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
 - Off-host copies, encryption of the snapshot and notifications.
 
+Known limits for a homelab owner, including the reinstalled-engine case: [known limits](known-limits.md).
+
 ## Offline fallback: scope and backup checklist
 
 Use this when built-in snapshots are not enabled, refuse, or you also need ownership, ACLs or xattrs preserved; snapshots record file modes only.

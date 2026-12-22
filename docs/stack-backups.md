@@ -5,6 +5,8 @@ and on **Back up now**, and records how it ended. (This is not Brine's
 [backup of its own state](control-plane-recovery.md), and not
 [snapshots](snapshots.md), which save data before an update.)
 
+Known limits for backups and snapshots, with what to do: [known limits](known-limits.md).
+
 **Not proven.** A successful backup means the job's command reported success.
 Brine does not restore anything and tests no restore. It does not know where or
 how the data is kept, or whether what was written can be read back.

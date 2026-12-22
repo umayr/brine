@@ -6,6 +6,8 @@ A host connects to Brine with a Brine agent: the same image, started with
 The agent answers reads about its host, starts, stops and restarts containers,
 pulls and removes images and, with deploy access, deploys stacks with Dill.
 
+Known limits and what to do about them, including the Docker `live-restore` case: [known limits](known-limits.md).
+
 ## Before you pair
 
 The **Hosts** page lists this machine first, then the paired hosts. There is
