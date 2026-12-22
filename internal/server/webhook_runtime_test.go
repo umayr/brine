@@ -92,3 +92,30 @@ func TestAggregateHealthNeverTurnsMissingOrUncheckedIntoHealthy(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalSamplerDoesNotAttachAContainerToAPairedHostsStack(t *testing.T) {
+	ctx := context.Background()
+	s, st, _, _ := dispatcherServer(t)
+	runtime := &observationEngine{state: "running", health: "healthy"}
+	s.agent = agent.NewLocalAgent(runtime, s.agent.Dill())
+	if err := st.SetHost("example", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	ep, _, err := s.webhooks.SaveEndpoint(ctx, webhooks.Endpoint{Name: "runtime", URL: "https://hooks.example.test/runtime", Enabled: true, Events: []string{"container.state_changed", "stack.health_changed"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, state := range []string{"running", "exited"} {
+		runtime.state = state
+		if err := s.sampleLocalRuntime(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.webhooks.ReconcileMetadata(ctx); err != nil {
+		t.Fatal(err)
+	}
+	ds, err := s.webhooks.Deliveries(ctx, ep.ID)
+	if err != nil || len(ds) != 1 || ds[0].Event.Type != "container.state_changed" || ds[0].Event.Stack.Name != "" {
+		t.Fatalf("deliveries: %+v %v", ds, err)
+	}
+}

@@ -40,7 +40,7 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 			t.Fatalf("%s: %s", id, b)
 		}
 	}
-	if !strings.Contains(body, "Start, stop, restart, down and teardown are offered when the host lists them") {
+	if !strings.Contains(body, "Update, start, stop, restart, down and teardown are offered when the host lists them") {
 		t.Fatal("the note does not say what is offered")
 	}
 
@@ -127,7 +127,7 @@ func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 			t.Fatalf("page still offers %s", unwanted)
 		}
 	}
-	if !strings.Contains(body, "Plan, start, stop, restart, down and teardown are reviewed before anything is sent") {
+	if !strings.Contains(body, "Plan, update, start, stop, restart, down and teardown are reviewed before anything is sent") {
 		t.Fatal("the note does not say what is reviewed")
 	}
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})

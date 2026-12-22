@@ -132,24 +132,17 @@ func (h *Handler) deployedRevision(ctx context.Context, st *store.Stack) deploye
 // deployState decides the stack's deployed marker from the deploy records of
 // host.
 func (h *Handler) deployState(st *store.Stack, host string) (deployed, error) {
-	recs, err := h.hostDeploy.Store.List(st.Name)
+	mine, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
 	if err != nil {
 		return deployed{}, err
-	}
-	// Records outlive a deleted stack; one made before this stack was is
-	// another stack's.
-	mine := recs[:0:0]
-	for _, rec := range recs {
-		if !rec.CreatedAt.Before(st.CreatedAt) {
-			mine = append(mine, rec)
-		}
 	}
 	attempts := hostAttempts(mine, host)
 	slices.SortStableFunc(attempts, func(a, b deployAttempt) int { return b.StartedAt.Compare(a.StartedAt) })
 	d := deriveDeployed(attempts, time.Now().UTC(), h.pendingAfter())
 	var newest *hostdeploy.Record
 	for _, rec := range mine {
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
+		// A job changes neither what is deployed nor whether it is stopped.
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.ActionName() == hostdeploy.ActionJob {
 			continue
 		}
 		if newest == nil || sentAt(rec).After(sentAt(newest)) {
@@ -172,7 +165,7 @@ func sentAt(rec *hostdeploy.Record) time.Time {
 }
 
 // hostAttempts puts the deploy records for host in the terms deriveDeployed
-// decides by. Only up, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
+// decides by. Only up, update, down, teardown and their outcomes count. A request Dill declined or fenced changed nothing. A revision
 // is kept only from a workspace record, where it is the retained revision the
 // files were read from; any other success leaves the revision unknown.
 func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
@@ -180,7 +173,7 @@ func hostAttempts(recs []*hostdeploy.Record, host string) []deployAttempt {
 	for _, rec := range recs {
 		action := ""
 		switch rec.ActionName() {
-		case hostdeploy.ActionUp:
+		case hostdeploy.ActionUp, hostdeploy.ActionUpdate:
 			action = "deploy"
 		case hostdeploy.ActionDown:
 			action = "down"

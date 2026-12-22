@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"log"
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -80,11 +82,89 @@ func observationKey(e webhooks.Event) string {
 	sum := sha256.Sum256([]byte(e.Type + "\x00" + e.Target.ID + "\x00" + e.Stack.ID + "\x00" + container))
 	return fmt.Sprintf("%x", sum)
 }
+
+// runtimeSample is one read of a target's containers, this machine's or a
+// paired host's.
+type runtimeSample struct {
+	target  webhooks.Resource
+	listed  []engine.ContainerInfo
+	listErr error
+	inspect func(id string) (*engine.ContainerInfo, error)
+	// deploys says whether the stack's containers on this target are its own.
+	deploys func(*store.Stack) bool
+}
+
 func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 	if s.agent == nil || s.agent.Engine() == nil || s.agent.Dill() == nil {
 		return webhooks.ErrInvalid
 	}
-	target := webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.agent.Dill().Engine}
+	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	listed, e := s.agent.Engine().ListContainers(readCtx)
+	return s.observeRuntime(ctx, runtimeSample{
+		target: webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Name: "Local", Kind: s.agent.Dill().Engine},
+		listed: listed, listErr: e,
+		inspect: func(id string) (*engine.ContainerInfo, error) { return s.agent.Engine().InspectContainer(readCtx, id) },
+		// A stack that deploys to a paired host does not own this machine's
+		// containers, whatever their name says.
+		deploys: func(st *store.Stack) bool { return st.Host == "" },
+	})
+}
+
+// hostInspectTimeout bounds the health reads of one host's containers.
+const hostInspectTimeout = 20 * time.Second
+
+// observeHost turns the background read of a paired host into the same
+// observations as this machine's sample. A host that cannot be read is one
+// connectivity change: what was last seen of its containers and stacks is kept,
+// not replaced, so that coming back reports only what differs and a host that
+// is offline is never said to have stopped anything.
+func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
+	if s.webhooks == nil {
+		return
+	}
+	// Health is read before anything is recorded, so a connection lost half way
+	// is one offline host and not a host of containers with unknown health.
+	type answer struct {
+		info *engine.ContainerInfo
+		err  error
+	}
+	inspected := map[string]answer{}
+	if read.Err == nil && len(read.Containers) <= maxSampledContainers {
+		readCtx, cancel := context.WithTimeout(ctx, hostInspectTimeout)
+		defer cancel()
+		for _, c := range read.Containers {
+			info, err := read.Engine.InspectContainer(readCtx, c.ID)
+			inspected[c.ID] = answer{info, err}
+		}
+	}
+	paired, connected := read.Current()
+	if ctx.Err() != nil || !paired {
+		return
+	}
+	target := webhooks.Resource{ID: hostTargetID(read.Host.ID), Name: read.Host.Name, Kind: "host"}
+	if read.Err != nil || !connected {
+		event := webhooks.Event{Type: "target.connectivity_changed", Target: target}
+		if err := s.webhooks.Observe(ctx, observationKey(event), event, unavailable()); err != nil {
+			log.Printf("webhooks: host %s was not observed: %v", read.Host.ID, err)
+		}
+		return
+	}
+	err := s.observeRuntime(ctx, runtimeSample{
+		target: target, listed: read.Containers,
+		inspect: func(id string) (*engine.ContainerInfo, error) { return inspected[id].info, inspected[id].err },
+		deploys: func(st *store.Stack) bool { return st.Host == read.Host.ID },
+	})
+	if err != nil && ctx.Err() == nil {
+		log.Printf("webhooks: host %s was not observed: %v", read.Host.ID, err)
+	}
+}
+
+// maxSampledContainers is the most containers of one target that are observed.
+const maxSampledContainers = 256
+
+func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error {
+	target := sample.target
 	seen := map[string]bool{}
 	observe := func(e webhooks.Event, v webhooks.Observation) error {
 		e.Target = target
@@ -92,9 +172,7 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 		seen[key] = true
 		return s.webhooks.Observe(ctx, key, e, v)
 	}
-	readCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	listed, e := s.agent.Engine().ListContainers(readCtx)
+	listed, e := sample.listed, sample.listErr
 	connection := reported("available")
 	if e != nil {
 		connection = unavailable()
@@ -108,7 +186,7 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 		}
 		return webhooks.ErrInvalid
 	}
-	if len(listed) > 256 {
+	if len(listed) > maxSampledContainers {
 		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
 			return err
 		}
@@ -143,7 +221,7 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 	}
 	byName := map[string]*store.Stack{}
 	for _, st := range stacks {
-		if !blocked[st.Name] && (st.RemoteGit == nil || (!st.RemoteGit.Enabled && st.RemoteGit.Request == "")) {
+		if sample.deploys(st) && !blocked[st.Name] && (st.RemoteGit == nil || (!st.RemoteGit.Enabled && st.RemoteGit.Request == "")) {
 			byName[st.Name] = st
 		}
 	}
@@ -170,7 +248,7 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 		if e = observe(base, reported(c.State)); e != nil {
 			return e
 		}
-		inspected, err := s.agent.Engine().InspectContainer(readCtx, c.ID)
+		inspected, err := sample.inspect(c.ID)
 		h := unavailable()
 		if err == nil && inspected != nil && inspected.ID == c.ID && inspected.State == c.State {
 			h = containerHealth(inspected)
@@ -185,8 +263,8 @@ func (s *Server) sampleLocalRuntime(ctx context.Context) error {
 		}
 	}
 	for name, st := range byName {
-		// A workspace alone does not attest a local execution target. Missing
-		// prior local membership is invalidated below, never invented as empty.
+		// A workspace alone does not attest an execution target. Missing
+		// prior membership is invalidated below, never invented as empty.
 		if len(grouped[name]) == 0 {
 			continue
 		}

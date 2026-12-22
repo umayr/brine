@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -65,6 +66,11 @@ type syntheticHost struct {
 	// unevaluable answers a plan of the project as Dill does when it cannot
 	// evaluate it.
 	unevaluable bool
+	volumes     []*agentapi.Volume
+}
+
+func (h *syntheticHost) ListResources(context.Context, *agentapi.ListResourcesRequest, ...grpc.CallOption) (*agentapi.ListResourcesResponse, error) {
+	return &agentapi.ListResourcesResponse{Volumes: &agentapi.Volumes{Items: h.volumes, StacksReported: true}}, nil
 }
 
 func (h *syntheticHost) appliesNow() int { h.mu.Lock(); defer h.mu.Unlock(); return h.applies }
@@ -492,5 +498,26 @@ func TestSignedRequestDeploysToAHost(t *testing.T) {
 			t.Fatalf("not executed: %+v", rows)
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// A trigger does not use an earlier stack's volumes, and the API's refusal
+// names them.
+func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
+	_, d, host, tr := hostAutomationRig(t)
+	host.volumes = []*agentapi.Volume{{Name: "example_data", Stack: "example"}}
+	got := run(d, tr, "one")
+	if got.Status != "rejected" || got.Reason != "take_over_needs_review" || host.applies != 0 {
+		t.Fatalf("%+v", got)
+	}
+	for want, err := range map[string]error{
+		"take_over_needs_review: existing volumes a, b": &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
+		"take_over_needs_review: volumes unknown":       &hostdeploy.TakeOverError{Unknown: true},
+		"pull_login_required: example.com/a:1":          &web.PullError{Image: "example.com/a:1", Login: true},
+		"platform_with_registry_login: platform set by db; registry login needed by web; pull the images on the host first, then deploy": &web.PlatformLoginError{Platform: []string{"db"}, Login: []string{"web"}},
+	} {
+		if got := apiRefusalReason(nil, err); got != want {
+			t.Errorf("%q, want %q", got, want)
+		}
 	}
 }

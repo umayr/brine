@@ -36,6 +36,12 @@ func (f *fakeHistory) Read(_ context.Context, host string, from, to time.Time, s
 	return points, nil
 }
 
+func (f *fakeHistory) Hosts(context.Context) ([]string, error) { return nil, nil }
+func (f *fakeHistory) Preview(context.Context, string, time.Time) (metricshistory.Clearing, error) {
+	return metricshistory.Clearing{}, nil
+}
+func (f *fakeHistory) Clear(context.Context, string, time.Time) (int64, error) { return 0, nil }
+
 func pairedID(t *testing.T, m *hosts.Manager, name string) string {
 	t.Helper()
 	for _, h := range m.List() {

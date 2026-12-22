@@ -131,7 +131,7 @@ func hostsNotAnswering(n int) string {
 // hostAttention is one item for each host that is refused, disconnected, or
 // connected with no engine, and the container problems of the others from
 // Brine's newest read of them. It uses only what the directory knows and what
-// pages have already read: nothing here asks a host anything, so the pill and
+// pages and the background watcher have read: nothing here asks a host anything, so the pill and
 // the lists never wait on one. A host whose containers were not read has no
 // container items; hostsNotRead names it, and it is never said to be fine.
 func hostAttention(in attentionInput) []attentionItem {

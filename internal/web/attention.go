@@ -82,7 +82,7 @@ func (d stackDeploy) sentAt() time.Time {
 // within the timeout, a success and a fenced request (nothing ran) are none.
 func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (attentionItem, bool) {
 	r := d.Record
-	action := capitalize(r.ActionName())
+	action := capitalize(recordAction(r))
 	item := attentionItem{Title: d.Stack, Href: stackHref(d.Stack) + "?tab=history", Action: "Inspect", At: r.UpdatedAt,
 		Meta: action + " · " + r.Actor + " · " + d.HostName}
 	switch r.Outcome {
@@ -132,7 +132,7 @@ type attentionInput struct {
 	// Hosts are the paired hosts, for the owner only, as the directory knows them.
 	Hosts []hosts.Host
 	// HostContainers is Brine's newest read of each host's containers, by host
-	// ID, from reads pages already made.
+	// ID, from reads already made by pages and the background watcher.
 	HostContainers map[string]hostContainers
 
 	// Deploys are the records of the host that deploys each stack, Brine's own
@@ -193,8 +193,13 @@ func buildAttention(in attentionInput) []attentionItem {
 
 	latestDeploy := map[string]stackDeploy{}
 	for _, d := range in.Deploys {
-		if cur, ok := latestDeploy[d.Stack]; !ok || d.sentAt().After(cur.sentAt()) {
-			latestDeploy[d.Stack] = d
+		// A job is not a deploy: neither hides the other's failure.
+		key := d.Stack
+		if job, _ := d.Record.Job(); job != "" {
+			key += "\x00" + job
+		}
+		if cur, ok := latestDeploy[key]; !ok || d.sentAt().After(cur.sentAt()) {
+			latestDeploy[key] = d
 		}
 	}
 	for _, d := range latestDeploy {
@@ -419,7 +424,7 @@ func recentLifecycle(deploys []stackDeploy, now time.Time, pendingAfter time.Dur
 	var out []recentAttempt
 	for _, d := range deploys {
 		r := d.Record
-		row := recentAttempt{Stack: d.Stack, Action: capitalize(r.ActionName()), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
+		row := recentAttempt{Stack: d.Stack, Action: capitalize(recordAction(r)), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
 		switch {
 		case r.Fenced:
 			row.Tone, row.Outcome = "err", "Fenced"
@@ -635,7 +640,7 @@ func (h *Handler) readDeploys(stacks []*store.Stack) ([]stackDeploy, bool) {
 		if !hosted {
 			continue
 		}
-		recs, err := h.hostDeploy.Store.List(st.Name)
+		recs, err := h.hostDeploy.Store.ListSince(st.Name, st.CreatedAt)
 		if err != nil {
 			return nil, true
 		}

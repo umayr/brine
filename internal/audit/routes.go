@@ -28,17 +28,24 @@ var Routes = map[string]Rule{
 	"POST /api/backup":          {"backup.run", nil},
 	"POST /settings/backup/run": {"backup.run", nil},
 
+	// Metrics history: an owner clears samples older than an age.
+	"POST /api/metrics-history/clear":      {"metrics-history.clear", nil},
+	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},
+
 	// Stacks: REST API.
 	"POST /api/stacks":                                {"stack.create", nil},
 	"POST /api/stacks/git":                            {"stack.create.git", nil},
 	"PUT /api/stacks/{name}":                          {"stack.update", []string{"name"}},
 	"DELETE /api/stacks/{name}":                       {"stack.delete", []string{"name"}},
 	"POST /api/stacks/{name}/up":                      {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/update":                  {"stack.deploy", []string{"name"}},
+	"POST /api/stacks/{name}/update/pull":             {"stack.host_update_pull", []string{"name"}},
 	"POST /api/stacks/{name}/down":                    {"stack.down", []string{"name"}},
 	"POST /api/stacks/{name}/stop":                    {"stack.stop", []string{"name"}},
 	"POST /api/stacks/{name}/start":                   {"stack.start", []string{"name"}},
 	"POST /api/stacks/{name}/restart":                 {"stack.restart", []string{"name"}},
 	"POST /api/stacks/{name}/teardown":                {"stack.teardown", []string{"name"}},
+	"POST /api/stacks/{name}/job":                     {"stack.job", []string{"name"}},
 	"POST /api/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
 	"POST /api/stacks/{name}/git/push":                {"stack.git.push", []string{"name"}},
 	"PATCH /api/stacks/{name}/git":                    {"stack.git.source", []string{"name"}},
@@ -65,6 +72,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
 	"POST /web/stacks/{name}/host/plan":               {"stack.host_plan", []string{"name"}},
 	"POST /web/stacks/{name}/host/apply":              {"stack.host_deploy", []string{"name"}},
+	"POST /web/stacks/{name}/host/update-pull":        {"stack.host_update_pull", []string{"name"}},
 	"POST /web/stacks/{name}/host/cancel":             {"stack.host_cancel", []string{"name"}},
 	"POST /web/stacks/{name}/host/acknowledge":        {"stack.host_acknowledge", []string{"name"}},
 	"POST /web/stacks/{name}/host/fence":              {"stack.host_fence", []string{"name"}},

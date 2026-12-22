@@ -18,6 +18,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -111,6 +112,12 @@ type Record struct {
 	// TakeOver is set when the stack was found on the host without any record
 	// of a deploy by Brine. Applying then needs the operator's explicit word.
 	TakeOver bool `json:"take_over,omitempty"`
+	// Why TakeOver is set: resources of the stack on the host, the volumes of
+	// its name that hold data a deploy would use, or volumes that could not be
+	// read. A record with none of them means resources.
+	TakeOverResources bool     `json:"take_over_resources,omitempty"`
+	TakeOverVolumes   []string `json:"take_over_volumes,omitempty"`
+	VolumesUnknown    bool     `json:"volumes_unknown,omitempty"`
 
 	State   string `json:"state"`
 	Outcome string `json:"outcome,omitempty"`
@@ -125,11 +132,47 @@ type Record struct {
 	CancelRequestedAt *time.Time `json:"cancel_requested_at,omitempty"`
 }
 
+// TakeOverError is ErrNeedsTakeOver with the volumes it is about, for a caller
+// that has no review to read.
+type TakeOverError struct {
+	Volumes []string
+	Unknown bool // whether the stack has volumes on the host could not be read
+}
+
+func (e *TakeOverError) Error() string {
+	msg := ErrNeedsTakeOver.Error()
+	if len(e.Volumes) > 0 {
+		msg += "; volumes with existing data: " + strings.Join(e.Volumes, ", ")
+	}
+	if e.Unknown {
+		msg += "; the volumes on the host could not be read"
+	}
+	return msg
+}
+
+func (e *TakeOverError) Is(target error) bool { return target == ErrNeedsTakeOver }
+
+// NeedsTakeOver is the refusal of a record that needs the take-over
+// confirmation, or nil.
+func (r *Record) NeedsTakeOver() error {
+	if !r.TakeOver {
+		return nil
+	}
+	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown}
+}
+
 // BrokerRemoval reports whether the reviewed request acknowledges Dill's secret
 // broker labels. A request that cannot be read does not.
 func (r *Record) BrokerRemoval() bool {
 	var req agentapi.DeployRequest
 	return protojson.Unmarshal(r.Request, &req) == nil && req.GetAllowBrokerRemoval()
+}
+
+// PulledFirst reports whether the record is an update whose images were pulled
+// before it was planned.
+func (r *Record) PulledFirst() bool {
+	var req agentapi.DeployRequest
+	return r.ActionName() == ActionUpdate && protojson.Unmarshal(r.Request, &req) == nil && req.GetPull() == agentapi.PullPolicy_PULL_POLICY_NEVER
 }
 
 // ActionName is the record's action, up for records made before there were others.
@@ -154,6 +197,16 @@ func (r *Record) Services() []string {
 		return nil
 	}
 	return req.GetServices()
+}
+
+// Job is the job a job request runs, and whether it was asked to retry it; ""
+// for another action or a request that cannot be read.
+func (r *Record) Job() (name string, retry bool) {
+	var req agentapi.DeployRequest
+	if r.ActionName() != ActionJob || protojson.Unmarshal(r.Request, &req) != nil {
+		return "", false
+	}
+	return req.GetJobName(), req.GetRetryJob()
 }
 
 // Final reports whether Dill gave an outcome that is not running. Such a record
@@ -415,15 +468,22 @@ func (s *Store) Delete(r *Record) error {
 	return nil
 }
 
-// Deployed reports whether Brine has a record of a request that changed or may
-// have changed this stack on host: anything sent.
-func (s *Store) Deployed(stack, host string) (bool, error) {
+// ListSince is List without the records made before since, which belong to a
+// deleted stack of the same name.
+func (s *Store) ListSince(stack string, since time.Time) ([]*Record, error) {
 	all, err := s.List(stack)
+	return slices.DeleteFunc(all, func(r *Record) bool { return r.CreatedAt.Before(since) }), err
+}
+
+// Deployed reports whether Brine has a record, made since the stack was, of a
+// request that changed or may have changed it on host: anything sent.
+func (s *Store) Deployed(stack, host string, since time.Time) (bool, error) {
+	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return false, err
 	}
 	for _, r := range all {
-		if r.Host == host && r.State != StateReviewed && r.ActionName() == ActionUp {
+		if r.Host == host && r.State != StateReviewed && IsDeploy(r.ActionName()) {
 			return true, nil
 		}
 	}

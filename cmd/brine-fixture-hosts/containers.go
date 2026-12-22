@@ -4,12 +4,15 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
 
@@ -75,7 +78,7 @@ func (c *fixtureControl) wrap(next http.Handler) http.Handler {
 
 // enableFixtureContainers pairs hosts that serve containers through the real
 // agent over synthetic engines, and turns on the Hosts pages.
-func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, error) {
+func enableFixtureContainers(handler *web.Handler, stacks *store.FSStore) (func(), *fixtureControl, error) {
 	root, err := os.MkdirTemp("", "brine-fixture-containers-")
 	if err != nil {
 		return nil, nil, err
@@ -145,6 +148,19 @@ func enableFixtureContainers(handler *web.Handler) (func(), *fixtureControl, err
 	// The slow host answers after more than the read deadline.
 	control.engines["slow"].SetListDelay(8 * time.Second)
 	handler.EnableHosts(lab.Manager(), lab.Manager())
+	// A stack that deploys to alpha and has no container there, for its page and
+	// its Delete. This fixture mounts no API, so a test answers that itself.
+	if _, err := stacks.Create("media", "// synthetic\n"); err != nil {
+		return fail(err)
+	}
+	for _, h := range lab.Manager().List() {
+		if h.Name == "alpha" {
+			if err := stacks.SetHost("media", h.ID); err != nil {
+				return fail(err)
+			}
+		}
+	}
+	handler.EnableHostDeploys(hostdeploy.New(lab.Manager(), hostdeploy.NewStore(filepath.Join(root, "host-deploys")), nil))
 	return cleanup, control, nil
 }
 
@@ -161,7 +177,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 	case "local":
 		eng.AddImage(img("caddy:2", 45))
 		eng.AddImage(img("nginx:1.27", 192))
-		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{{ID: "cccccccccccc1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, Volumes: []engine.VolumeResource{{Name: "caddy-data", Driver: "local", Scope: "local", Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, AttachmentsComplete: true})
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{{ID: "cccccccccccc1111", Name: "bridge", Driver: "bridge", Scope: "local", Subnets: []string{"172.17.0.0/16"}, Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, Volumes: []engine.VolumeResource{{Name: "caddy-data", Driver: "local", Scope: "local", Containers: []string{"local-proxy"}, UnusedCandidate: &used}}, AttachmentsComplete: true, StacksReported: true})
 	case "alpha":
 		for _, i := range []engine.ImageInfo{img("nginx:1.27", 192), img("alpine:3.20", 8), img("grafana/grafana:11", 410)} {
 			eng.AddImage(i)
@@ -174,6 +190,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 			},
 			Volumes:             []engine.VolumeResource{{Name: "grafana-data", Driver: "local", Scope: "local", Containers: []string{"grafana"}, UnusedCandidate: &used}, {Name: "old-cache", Driver: "local", Scope: "local", Containers: []string{}, UnusedCandidate: &unused}},
 			AttachmentsComplete: true,
+			StacksReported:      true,
 		})
 	case "beta":
 		for _, i := range []engine.ImageInfo{img("nginx:1.27", 188), img("postgres:16", 430), img("redis:7", 117)} {
@@ -185,7 +202,7 @@ func addInventory(name string, eng *hosttest.Engine) {
 		})
 	case "ephemeral":
 		eng.AddImage(img("alpine:3.20", 8))
-		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true})
+		eng.SetResources(engine.ResourceInventory{Networks: []engine.NetworkResource{}, Volumes: []engine.VolumeResource{}, AttachmentsComplete: true, StacksReported: true})
 	case "slow":
 		eng.AddImage(img("example/app:1", 55))
 	case "gone":
