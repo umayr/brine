@@ -116,6 +116,10 @@ var Routes = map[string]Rule{
 	"POST /variables":               {"variables.update", nil},
 	"POST /stacks/{name}/variables": {"variables.update", []string{"name"}},
 	"POST /settings/source-history": {"settings.source-history", nil},
+	// Git credentials: the form is never recorded, only that it was sent.
+	"POST /settings/git":             {"git.credential.save", nil},
+	"POST /settings/git/fingerprint": {"git.credential.check", nil},
+	"POST /settings/git/delete":      {"git.credential.delete", nil},
 
 	// Webhooks (configuration; signed ingress is not an operator request).
 	"POST /api/webhooks/endpoints":                 {"webhook.endpoint.create", nil},

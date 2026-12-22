@@ -163,7 +163,7 @@ const containerDataDir = "data/local-agent/stacks"
 // temporary reports Brine's own in-progress staging names, only where Brine
 // creates them; a repository file with such a name is kept.
 func temporary(name string) bool {
-	for _, pattern := range []string{"data/brine.lock", "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
+	for _, pattern := range []string{"data/brine.lock", "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.git-credentials-*", "data/.webhooks-new","data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}

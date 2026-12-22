@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -104,6 +105,13 @@ func loadData(inventory Inventory, data string) error {
 			inventory["recipes"] = append(inventory["recipes"], recipe.Slug)
 		}
 		slices.Sort(inventory["recipes"])
+	}
+	credentials, err := gitcred.Open(data).List()
+	if err != nil {
+		return err
+	}
+	for _, c := range credentials {
+		inventory["git credentials"] = append(inventory["git credentials"], c.Host+" ("+c.Kind+")")
 	}
 	members, err := auth.AccountInventory(data)
 	if err != nil {

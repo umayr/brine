@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -17,8 +18,11 @@ var ErrClone = errors.New("Git clone failed")
 
 // CreateFailure is the message for a Git stack that could not be created.
 func CreateFailure(err error) string {
+	if errors.Is(err, gitcred.ErrPasswordInURL) {
+		return gitcred.ErrPasswordInURL.Error()
+	}
 	if errors.Is(err, ErrClone) {
-		return "Git could not clone the repository; check the URL, the branch and that this server can read it, then retry"
+		return "Git could not clone the repository; check the URL, the branch and the credential in Settings → Git, then retry"
 	}
 	return "Git stack creation failed; check the stack name before retrying"
 }
@@ -40,6 +44,9 @@ func CreateStack(ctx context.Context, st store.StackStore, runner *Runner, name 
 	attempts, ok := st.(attemptStore)
 	if !ok || runner == nil {
 		return nil, errors.New("Git stack creation unavailable")
+	}
+	if err := gitcred.CheckURL(src.URL); err != nil {
+		return nil, err
 	}
 	return attempts.CreateGitAttempt(ctx, name, src, entrypoint, func(ctx context.Context, dest string) error {
 		if err := runner.Clone(ctx, src.URL, src.Branch, dest); err != nil {

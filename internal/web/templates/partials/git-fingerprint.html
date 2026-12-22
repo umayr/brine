@@ -1,0 +1,3 @@
+<p class="ui-form-hint">Compare with the fingerprints your Git host publishes.</p>
+{{range .List}}<code class="stack-mono stack-break">{{.}}</code><br>{{end}}
+<label><input type="checkbox" name="confirmed" value="{{.Value}}" required> These fingerprints are the host's</label>

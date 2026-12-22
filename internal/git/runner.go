@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -22,6 +23,7 @@ import (
 type Runner struct {
 	Binary      string              // path to git, default "git"
 	ObservePull PullObserverFactory // optional startup-only event journal
+	Credentials *gitcred.Store      // what clone, fetch and push sign in with
 }
 
 // New returns a Runner using the system git binary.
@@ -40,6 +42,14 @@ func (r *Runner) Clone(ctx context.Context, url, branch, destDir string) error {
 	if strings.HasPrefix(branch, "-") {
 		return fmt.Errorf("invalid git branch %q", branch)
 	}
+	if err := gitcred.CheckURL(url); err != nil {
+		return err
+	}
+	ctx, done, err := r.authorize(ctx, url)
+	if err != nil {
+		return err
+	}
+	defer done()
 	// "--" terminates option parsing so a crafted URL cannot be interpreted
 	// as a git clone flag (e.g. --upload-pack).
 	args := []string{"clone", "--branch", branch, "--depth", "1", "--", url, destDir}
@@ -106,7 +116,20 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 	// Fetch, check, then fast-forward, rather than `pull --ff-only`: Git
 	// overwrites an ignored file with an incoming tracked file of the same name,
 	// and bind-mount data is usually in an ignored folder.
-	if err := r.run(ctx, repoDir, append([]string{"fetch", "--quiet"}, source...)...); err != nil {
+	// The address Git will fetch from picks the credential: the reviewed one,
+	// or the branch's remote.
+	var remote string
+	if len(source) > 0 {
+		remote = source[1]
+	} else if out, err := r.output(ctx, repoDir, "ls-remote", "--get-url"); err == nil {
+		remote = strings.TrimSpace(out)
+	}
+	fetchCtx, done, err := r.authorize(ctx, remote)
+	if err != nil {
+		return false, err
+	}
+	defer done()
+	if err := r.run(fetchCtx, repoDir, append([]string{"fetch", "--quiet"}, source...)...); err != nil {
 		return false, err
 	}
 	// A reviewed pull fetches one named branch; otherwise the branch's upstream
@@ -168,7 +191,13 @@ func (r *Runner) Push(ctx context.Context, repoDir, message string, w io.Writer)
 	if err := r.runWriter(ctx, repoDir, w, "commit", "-m", message); err != nil {
 		return fmt.Errorf("git commit: %w", err)
 	}
-	if err := r.runWriter(ctx, repoDir, w, "push"); err != nil {
+	remote, _ := r.output(ctx, repoDir, "remote", "get-url", "--push", "origin")
+	pushCtx, done, err := r.authorize(ctx, strings.TrimSpace(remote))
+	if err != nil {
+		return fmt.Errorf("git push: %w", err)
+	}
+	defer done()
+	if err := r.runWriter(pushCtx, repoDir, w, "push"); err != nil {
 		return fmt.Errorf("git push: %w", err)
 	}
 	return nil
@@ -334,13 +363,15 @@ func (r *Runner) output(ctx context.Context, workDir string, args ...string) (st
 // local paths are transports: ext:: and the like, which run a command, are
 // refused whatever the environment or configuration says.
 func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, r.Binary, append([]string{"-c", "core.hooksPath=/dev/null"}, args...)...)
+	auth, _ := ctx.Value(authContextKey{}).(gitAuth)
+	args = slices.Concat([]string{"-c", "core.hooksPath=/dev/null"}, auth.args, args)
 	env := os.Environ()
 	if repo, _ := ctx.Value(reviewedSourceContextKey{}).(string); repo != "" {
-		cmd = exec.CommandContext(ctx, r.Binary, append([]string{"--git-dir=" + filepath.Join(repo, ".git"), "--work-tree=" + repo, "-c", "core.hooksPath=/dev/null"}, args...)...)
+		args = append([]string{"--git-dir=" + filepath.Join(repo, ".git"), "--work-tree=" + repo}, args...)
 		env = captureEnvironment(env)
 	}
-	cmd.Env = append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file")
+	cmd := exec.CommandContext(ctx, r.Binary, args...)
+	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file"), auth.env...)
 	return cmd
 }
 
