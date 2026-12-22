@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -55,7 +56,8 @@ type Server struct {
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            *backup.Runner
 	backupContext     context.Context
-	Version           string // recorded in backup manifests
+	history           metricshistory.History // nil when metrics history is off or was not opened
+	Version           string                 // recorded in backup manifests
 	secrets           *secretfiles.Manager
 }
 
@@ -114,6 +116,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		r.Get("/api/backup", s.backupRoutes)
 		r.Post("/api/backup", s.backupRoutes)
 	}
+	r.Get("/api/metrics-history/clear", s.metricsHistoryClear)
+	r.Post("/api/metrics-history/clear", s.metricsHistoryClear)
 	s.base = r
 	if cfg.WebhooksEnabled {
 		s.base = s.withWebhookIngress(r)
