@@ -109,7 +109,7 @@ Separate application secrets, registry/Git credentials and Brine login/session/A
 
 Per-deployment secret/environment bindings must not become global Brine environment variables. Operator-configured providers control where values come from. Existing host-mounted secret files remain viable; do not force users to upload secrets into Brine. Rotation is explicit and follows Dill's recreate/version policy.
 
-Members, stack roles and scoped API keys exist; keep their enforcement server-side and their scope honest. Preserve CSRF/auth protection and engine-socket privilege warnings. External identity and broader roles are a follow-up contract, enforced server-side for target/stack and binding access—not only UI visibility. Audit records identify actor/action/target/revision without values. Pairing pins each agent's identity and can revoke it. Never expose unauthenticated engine TCP.
+There is one owner, an API token and a read-only metrics key; keep their enforcement server-side. Preserve CSRF/auth protection and engine-socket privilege warnings. External identity and other accounts are a follow-up contract, enforced server-side for target/stack and binding access—not only UI visibility. Audit records identify actor/action/target/revision without values. Pairing pins each agent's identity and can revoke it. Never expose unauthenticated engine TCP.
 
 ## 7. Open recipes and control-plane integrations
 

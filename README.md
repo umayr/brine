@@ -37,7 +37,7 @@ Brine talks to the container engine directly for container and image views.
 - **Appearance settings**: browser-local theme, accent and table density, with live previews
   and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
 - **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md).- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
-- **Auth**: owner and invited member sessions, CSRF protection, stack-scoped member roles, and bearer credentials for API clients.
+- **Auth**: one owner login with CSRF protection, an API token for scripts, and a read-only key for metrics.
 - **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
   than the one Brine is connected to.
 
@@ -130,22 +130,42 @@ make build
 ./bin/brine
 ```
 
-On first start Brine generates an admin password and API token and writes them
-to `~/.brine/credentials.json` (mode `0600`); they are not printed to logs:
-
-```sh
-cat ~/.brine/credentials.json
-```
-
-**Optional member email recovery:** With file-managed owner credentials, configure `BRINE_RECOVERY_SMTP_ADDR` (implicit TLS host:port) and `BRINE_RECOVERY_SMTP_FROM` at startup. If required, inject `BRINE_RECOVERY_SMTP_USER` and `BRINE_RECOVERY_SMTP_PASSWORD` privately. TLS verifies the relay against system roots, or exclusively against `BRINE_RECOVERY_SMTP_CA_PEM` if set. Do not put relay credentials in project source. Members enroll on **My stacks** using their current password and confirm a code delivered to their mailbox. The **Forgot your member password?** link on the sign-in page submits a request without revealing membership. Codes expire in ten minutes and can only be used once. Repeated requests do not replace a current code. A lost mail acknowledgement is not proof that delivery failed. After reset, sign in normally; old sessions are invalid. This does not reset the owner or grant access to another stack. If a verified mailbox is lost, the owner can remove and re-invite the member under a new identity. Protect recovery mailboxes and use HTTPS for Brine.
-
-**Forgot the file-backed owner's password?** Stop every Brine process using that data directory first: a running process caches the old password and sessions. The reset refuses while one holds the directory's lock. As the service account, supply a new password (at least 15 characters) from a private password-manager pipe or mode-0600 input file, not a command-line argument. For example, `brine --reset-owner-password --data-dir /absolute/path/to/brine-data < /private/path/new-password`. Use a single line; stdin is never echoed and the command prints no credentials. It only replaces the password in an existing, complete credential file: it does not create accounts, rotate the API token or start a server. Restart normally and verify the new login. If directory sync fails after publication, inspect state before retrying. If the service uses `BRINE_AUTH_PASSWORD` or `--auth-password`, change the password in the deployment configuration instead; the file is not authoritative in that case.
+On first start Brine generates the owner's password and an API token and prints
+them once. Save them. `~/.brine/credentials.json` (mode `0600`) holds only
+their hashes. Change the password and token in **Settings → General**.
 
 Open <http://localhost:8080> and sign in. To set credentials explicitly:
 
 ```sh
 BRINE_AUTH_PASSWORD='choose-something' ./bin/brine
 ```
+
+### Forgotten password
+
+On the machine Brine runs on, stop Brine, run the reset as the account that runs
+it, and start Brine again:
+
+```sh
+brine --reset-owner-password --data-dir ~/.brine
+```
+
+It prints a new password once, keeps the username and API token, and revokes the
+metrics key. For the systemd and Docker installs below:
+
+```sh
+sudo systemctl stop brine
+sudo -u brine brine --reset-owner-password --data-dir /var/lib/brine
+sudo systemctl start brine
+```
+
+```sh
+docker stop brine
+docker run --rm --entrypoint brine -v brine-data:/data brine --reset-owner-password --data-dir /data
+docker start brine
+```
+
+A password set by `--auth-password` or `BRINE_AUTH_PASSWORD` is changed there
+instead.
 
 ## Docker
 
@@ -169,7 +189,8 @@ docker run -d --name brine --stop-timeout 200 \
 The container must bind its internal interface; publish only to host loopback.
 `--stop-timeout 200` gives Brine time to finish deploys its own agent is running
 when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200s`.
-Read generated credentials from the private data volume, not container logs.
+A password or token you don't set is generated and printed once, at first start:
+`docker logs brine`.
 The image's health check (`brine healthcheck`) asks `/api/health` at the address
 Brine wrote to `BRINE_HEALTHCHECK_ADDRESS_FILE` when it started listening, so it
 follows `--port` and `--bind`. The file is in `/tmp`: with `--read-only`, give the
@@ -224,27 +245,23 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 
 - Browser sessions use an `HttpOnly`, `SameSite=Lax` cookie. State-changing requests
   require a CSRF token (the UI adds it automatically).
-- API clients use `Authorization: Bearer <api-token>` and do not need CSRF.
-- **Settings → General → Members** is available to the file-managed owner. Invite a username, choose a role and assign stack names. Send the one-time invitation code privately; the member visits `/accept-invitation`, enters the code and sets a password, then signs in normally. Invitations expire after 24 hours. A viewer can read container inventory for assigned stacks; an operator can also start, stop or restart those named stacks using the existing CSRF-protected lifecycle API. An admin can use the same operations across stacks and list stack inventory. Member sessions are not owner sessions: settings, secret management, source changes, global container APIs and deploy/teardown are not granted. The member landing page lists assigned stacks; it is not the owner dashboard. **Remove** cancels a pending invitation or denies future member requests, including existing sessions. If a lifecycle request is in progress, removal returns a conflict without changing access. Retry after that request finishes; removal does not undo prior operations. To change grants, remove and re-invite; the new identity cannot revive the previous session. Back up the private `members.json` as credential state. Member email recovery is disabled unless a recovery relay is configured (see below).
-- Prefer **Settings → General → Scoped API keys** for inventory scripts on installations with a file-managed owner. Confirm the owner password, choose **List stacks** and/or **List recipes**, and set a lifetime of 1–90 days. Copy the new bearer once. **List unexpired keys** shows key IDs, scopes and expiry without asserting that a member-bound key currently has access. **Revoke** rejects future requests immediately. For a **member-bound** key, open **Settings → General → Members → List members**. For an active member, select an assigned stack (enter a stack name for an admin), choose **Issue one-day inventory key**, and confirm your password. Copy the bearer from **Scoped API keys**, then dismiss it. The key list shows its member ID, stack and expiry; revoke it there. To choose another lifetime, the authenticated settings POST accepts `action: "create_key"`, `scopes: ["containers:list"]`, `subject: {"member_id": "<stable member ID>", "stack": "media"}`, `ttl_days`, and the current owner password with normal CSRF protection. It permits only `GET /api/stacks/media/containers` and rechecks the active member’s current stack access on every request. It does not list stacks, recipes or other members. Removing the member denies future use; disabling a key permanently requires revoking the key (a temporary loss of stack assignment is not permanent revocation). Members cannot issue keys through this owner endpoint. The two owner inventory permissions cover instance-wide inventory (`GET /api/stacks` and `GET /api/recipes` respectively), not individual details, file reads or mutations. Up to 64 active keys are supported. Keep `api-keys.json` private alongside `credentials.json`; it stores hashes, not bearer values. Losing it denies scoped access; restoring old auth state can undo revocations, so revoke or rotate credentials after restoring a backup. Owner credential changes invalidate existing scoped keys. These keys are unavailable with deployment-supplied credentials or `--no-auth`. A third permission, **Read Prometheus metrics**, opens only `GET /metrics`, and is the only one whose key may have no end date: see [docs/metrics.md](docs/metrics.md).
-- The unrestricted legacy API token is in `credentials.json`:
+- API clients use `Authorization: Bearer <api-token>` and do not need CSRF:
 
   ```sh
-  TOKEN=$(jq -r .api_token ~/.brine/credentials.json)
-  curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/stacks
+  curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://localhost:8080/api/stacks
   ```
 
-- Member grants do not grant owner access. Only the owner can administer credentials, members and scoped keys.
-- In **Settings → General**, update the username and password, or show, copy, and
-  regenerate the API token. Each action asks for your current password in a
-  confirmation dialog. New passwords must have at least 15 characters. A
-  sign-in change signs out all browser sessions and
-  leaves the API token alone; regeneration immediately invalidates the old
-  token and does not sign out browsers. Changes take effect without a restart.
+- In **Settings → General**, change the username and password, regenerate the
+  API token, or create the metrics key. Each asks for your current password. New
+  passwords need at least 15 characters. A sign-in change signs out all browser
+  sessions and revokes the metrics key; the API token stays. Regenerating stops
+  the old token at once and signs no one out. A new token or key is shown once.
+- The metrics key opens `GET /metrics` and nothing else: see
+  [docs/metrics.md](docs/metrics.md).
 - Flags and environment settings take precedence and lock their individual
-  fields in General. An externally configured token is never shown in the app.
-  When both password and token are supplied at startup, no credentials file is
-  opened and the account is managed entirely outside the app. Without a
+  fields in General. When both password and token are supplied at startup, no
+  credentials file is opened, the account is managed entirely outside the app
+  and there is no metrics key. Without a
   username override, Brine uses the stored username, or `admin` if none exists.
 - Run only one Brine process per data directory. Brine holds `brine.lock` in it
   for as long as it runs, and a second Brine started on the same directory
@@ -291,8 +308,8 @@ local processes and non-browser clients can still control it.
 | `--engine-socket` | | auto | Engine host/socket, e.g. `unix:///var/run/docker.sock` |
 | `--staging-socket` | | unset | Opt-in absolute local dill-serve Unix socket; requires `--staging-identity` and authentication |
 | `--staging-identity` | | unset | Stable operator-asserted local staging target identifier; not receiver attestation |
-| `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Admin username |
-| `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Admin password |
+| `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Owner username |
+| `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Owner password |
 | `--api-token` | `BRINE_API_TOKEN` | generated | Bearer token for API clients |
 | `--no-auth` | | `false` | Disable auth (development only) |
 | `--secure-cookies` | | `false` | Set `Secure` on the session cookie |
@@ -566,13 +583,13 @@ All routes are under `/api` and require authentication (except `/api/health`).
 
 Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
 
-The container and image routes act on Brine's own host. Add `?host=<id>`, a paired host's ID from **Hosts**, to act on that host instead; without it the answers are unchanged. Only the owner may name a host, with a browser session or the owner API token. Members and scoped keys are refused (`403`), and an unknown host is `404`.
+The container and image routes act on Brine's own host. Add `?host=<id>`, a paired host's ID from **Hosts**, to act on that host instead; without it the answers are unchanged. Only the owner may name a host, with a browser session or the owner API token. The metrics key is refused (`403`), and an unknown host is `404`.
 - **Reads** wait at most 5 s. A host that doesn't answer in time is `504`, a disconnected one `503`, and an engine that isn't answering `502`.
 - **Changes** go only to a connected host whose agent has deploy access. A read-only host, or one whose access is unknown, is refused with `403`, and a disconnected one with `503`, with nothing sent. The agent's answer decides in the end.
 - A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
 - Registry credentials go only to the paired host's agent, for that one pull, and are never stored or sent to another host. Changes are recorded in the audit log with the host and object, as on the pages.
 
-`POST /api/containers/{id}/stop?emergency=true` stops a Dill-managed container directly, bypassing Dill, and `DELETE /api/images/{id}?force=true` removes an image even when containers use it (a paired host's agent on Podman refuses that). Both work on this machine and with `?host=`. Only the owner reaches them, by browser session or the owner API token, which is the owner's full credential for automation; members and scoped keys are refused before the route runs. Each is audited with the actor, `bearer` or `cookie`, the host and the option (`emergency`, `force`). Who may use each route, and which need a browser session, is in [docs/security.md](docs/security.md).
+`POST /api/containers/{id}/stop?emergency=true` stops a Dill-managed container directly, bypassing Dill, and `DELETE /api/images/{id}?force=true` removes an image even when containers use it (a paired host's agent on Podman refuses that). Both work on this machine and with `?host=`. Only the owner reaches them, by browser session or the owner API token, which is the owner's full credential for automation; the metrics key is refused before the route runs. Each is audited with the actor, `bearer` or `cookie`, the host and the option (`emergency`, `force`). Who may use each route, and which need a browser session, is in [docs/security.md](docs/security.md).
 
 For local stacks, deleting a stack accepts `{"remove_containers": true}` to take the stack down first; an omitted or empty body does not remove containers. The down goes through Brine's own agent, and an optional `"confirm":"exact-stack-name"` lets it run by the stack's labels when its project cannot be used; the answer is then `200` with `{"deleted":…,"containers":"stopped by labels, recipe unreadable"}` instead of `204`. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
 
@@ -676,7 +693,7 @@ dill                 Dill: schema, command line and engine work (Brine uses dill
 - No container stats where the engine reports none (Podman without cgroups), and no prune. The console refuses privileged containers, ones sharing a host namespace and ones that mount the engine socket.
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
 - Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
-- File-managed owner with invite-only, stack-scoped member roles; not a general-purpose RBAC system.
+- One owner. There are no other accounts or roles.
 
 ### Git trust boundary
 
