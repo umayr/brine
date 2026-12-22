@@ -4,7 +4,7 @@ import "regexp"
 
 // PublishedSchema is the newest published version of Dill's schema. Set it to
 // the new version after a release: a test fails until then.
-const PublishedSchema = "0.31.0"
+const PublishedSchema = "0.32.0"
 
 // SchemaURI is the Dill schema a new stack amends.
 var SchemaURI = schemaURI("")
