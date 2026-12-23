@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -79,6 +80,9 @@ func (p bindPlace) bindSource(at *yaml.Node, source string) (mount, error) {
 	bad := func(message string) (mount, error) { return mount{}, problem(at, message) }
 	if err := checkTemplate(source); err != nil {
 		return bad("mount source: " + strings.TrimPrefix(err.Error(), "invalid interpolation: "))
+	}
+	if strings.ContainsFunc(source, unicode.IsControl) {
+		return bad("bind paths cannot hold control characters")
 	}
 	if strings.HasPrefix(source, "~") {
 		return bad("bind paths cannot start with ~")

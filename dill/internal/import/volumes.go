@@ -334,9 +334,9 @@ type pinNote struct {
 }
 
 func (n pinNote) render(b *strings.Builder) {
-	fmt.Fprintf(b, "    // Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.\n", n.engine)
+	writeComment(b, "    ", "Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.", n.engine)
 	if len(n.dropped) > 0 {
-		fmt.Fprintf(b, "    // Compose settings dropped because external volumes cannot set them: %s.\n", strings.Join(n.dropped, ", "))
+		writeComment(b, "    ", "Compose settings dropped because external volumes cannot set them: %s.", strings.Join(n.dropped, ", "))
 	}
 }
 

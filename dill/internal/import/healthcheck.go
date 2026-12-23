@@ -121,7 +121,7 @@ func (h *importedHealthcheck) render(b *strings.Builder, service string) {
 	}
 	if h.disabled {
 		if h.ignored {
-			fmt.Fprintf(b, "      // %s: the health check is off, so its other settings are left out.\n", service)
+			writeComment(b, "      ", "%s: the health check is off, so its other settings are left out.", service)
 		}
 		b.WriteString("      healthcheck {\n        test = new NoTest {}\n      }\n")
 		return

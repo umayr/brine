@@ -773,6 +773,20 @@ func portObject(spec string) config.Port {
 	port.Published, port.Target = &published, target
 	return port
 }
+
+// writeComment writes one comment line of the recipe. It is the only place text
+// of the Compose file goes into a comment: without control characters, none of
+// it can end the line and be read as Pkl.
+func writeComment(b *strings.Builder, indent, format string, args ...any) {
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, fmt.Sprintf(format, args...))
+	b.WriteString(indent + "// " + text + "\n")
+}
+
 func pklString(s string) string { return `"` + pklEscape(s) + `"` }
 
 type recipeHead struct {
@@ -849,7 +863,7 @@ func render(head recipeHead, place bindPlace, services map[string]service, decla
 					rewrittenNote(&b, name, "environment "+k)
 				}
 				if variable := s.renamed[k]; variable != "" {
-					fmt.Fprintf(&b, "        // %s: %s reads the variable %s.\n", name, k, variable)
+					writeComment(&b, "        ", "%s: %s reads the variable %s.", name, k, variable)
 				}
 				fmt.Fprintf(&b, "        [%s] = %s\n", pklString(k), pklValue(s.env[k]))
 			}
@@ -883,7 +897,7 @@ func render(head recipeHead, place bindPlace, services map[string]service, decla
 					fmt.Fprintf(&b, "        new VolumeMount { volume = %s; target = %s; readOnly = %t }\n", pklString(m.source), pklString(m.target), m.readOnly)
 				} else {
 					if m.note != "" {
-						fmt.Fprintf(&b, "        // %s: %s\n", name, m.note)
+						writeComment(&b, "        ", "%s: %s", name, m.note)
 					}
 					fmt.Fprintf(&b, "        new BindMount { source = %s; target = %s; readOnly = %t%s }\n", place.sourcePkl(m), pklString(m.target), m.readOnly, propagationPkl(m.propagation))
 				}
@@ -922,7 +936,7 @@ func rewrittenNote(b *strings.Builder, service, what string) {
 		}
 		return r
 	}, what)
-	fmt.Fprintf(b, "        // %s %s: Compose passes this number or true/false written differently than the file, as here.\n", service, what)
+	writeComment(b, "        ", "%s %s: Compose passes this number or true/false written differently than the file, as here.", service, what)
 }
 
 func renderVolume(b *strings.Builder, key string, d config.VolumeDeclaration) {
