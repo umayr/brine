@@ -174,7 +174,7 @@ func TestAuditPageShowsAStartedOperationAsStarted(t *testing.T) {
 	store := audit.Open(t.TempDir(), 1<<20)
 	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Result: audit.ResultStarted})
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
-	if !strings.Contains(body, "Started") || strings.Contains(body, "HTTP 0") || strings.Contains(body, ">Error<") {
+	if !strings.Contains(body, "Started") || !strings.Contains(body, `<td class="stack-break" data-l="Object">`) || strings.Contains(body, "HTTP 0") || strings.Contains(body, ">Error<") {
 		t.Fatal(body)
 	}
 }
