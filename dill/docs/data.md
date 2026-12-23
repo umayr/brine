@@ -103,7 +103,7 @@ A save that fails or times out leaves the service on its old container and fails
 
 ### Restore
 
-`restore` is run like `save` while the service is stopped. The current data is saved first, and the service runs on the image the snapshot was taken from. **A restore that does not succeed leaves the data unknown**: nothing, including `dill up` and `dill start`, starts the service until Brine restores it again or accepts the data.
+`restore` is run like `save` while the service is stopped. The current data is saved first, and the service runs on the image the snapshot was taken from. **Data written after the snapshot is lost.** **A restore that does not succeed leaves the data unknown**: nothing, including `dill up` and `dill start`, starts the service until Brine restores it again (that snapshot or the safety save) or accepts the data. Stopping and removing still work. A service with anonymous volumes, or with volumes that a running container outside the restore also mounts, cannot be restored.
 
 Verify the copy before deleting anything:
 
@@ -121,5 +121,9 @@ remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
 ```
 
 Exit 0 only when nothing is left of that ID, also if it was already gone. The service's own volumes and binds are read-only to this command, so keep copies elsewhere, and put `expect` on that mount so an unmounted share does not look empty. Only snapshots saved with the block's current mounts and environment are removed.
+
+Read-only is not a sandbox: the command can still write to anonymous volumes and other services' volumes it mounts, reach a database through a socket, and on Podman or older Docker write to filesystems mounted below a read-only one.
+
+`down`, `rm` and `teardown` keep snapshot records and the `localhost/dill-snapshot/` images that restores need. These images use disk space.
 
 Exact behavior and limits are in the [`host` package documentation](../host/doc.go).

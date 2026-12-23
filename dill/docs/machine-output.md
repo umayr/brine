@@ -39,7 +39,8 @@ Select `--format json` (default `text`; `config`, `caps` and `catalog` default t
 ```
 
 - `kind`: `create`, `recreate`, `restart`, `remove`, `noop`. `diffs` may be null or empty. `summary` has `restart` only when nonzero.
-- Optional: `volumes`, `networks`, `hooks`, `snapshots` (actions), `keptVolumes` (`{name,target}` anonymous volumes a recreated container keeps), `orphans` (containers `up` keeps; not in `changes`, `summary` or the exit status).
+- Optional, at the top level: `volumes` and `networks` (`{name,action}`), `hooks` (`{phase,job,services,manual?}`), `snapshots` (services with a snapshot block that would be replaced on another image), `orphans` (`plan` only: containers `up` keeps; not in `changes`, `summary` or the exit status. `diff` lists them as `remove`).
+- Optional, in a change: `keptVolumes` (`{name,target}`, the anonymous volumes a recreated container keeps).
 - Env diffs never carry values: `[redacted]`, or `[unset]` for a key missing live.
 - `plan` exits 1 if anything would change; `diff` exits 0.
 

@@ -16,7 +16,7 @@ You need `dill` and `dill-import` on a machine with access to the engine that ru
 dill-import compose --compose-project shop --pin-volumes compose.yaml > compose.pkl
 ```
 
-`--pin-volumes` turns each Compose-managed volume into `ownership = "external"` with its real name (`name:` or `<project>_<key>`), so Dill uses it as it is and can never replace or delete it. `driver`, `driver_opts` and `labels` on such a volume are dropped, with a comment. `-` reads stdin. `--schema URI` changes the `amends` line (default: the `dill@0.23.0` package).
+`--pin-volumes` turns each Compose-managed volume into `ownership = "external"` with its real name (`name:` or `<project>_<key>`), so Dill uses it as it is and can never replace or delete it. `driver`, `driver_opts` and `labels` on such a volume are dropped, with a comment. `-` reads stdin. `--schema URI` changes the `amends` line (default: the newest published schema package).
 
 If the import fails, it names the line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
 
@@ -38,7 +38,7 @@ dill --env-file env -f compose.pkl cutover --compose-project shop
 dill --env-file env -f compose.pkl plan
 ```
 
-`cutover` is read-only, a snapshot of the moment: it checks ports of running containers only and does not inspect images. Always pass `--compose-project`: without it, running containers that hold neither a wanted name nor a wanted port are missed. `--format json` prints `{"ready", "stack", "items": [{"kind", "resource", "status", "detail", "action"}]}`. It exits 0 when ready, 3 when actions remain, 2 for bad input, 1 on an engine failure. Before the window, expect actions for the running containers.
+`cutover` is read-only, a snapshot of the moment: it checks ports of running containers only and does not inspect images. Always pass `--compose-project`: without it, running containers that hold neither a wanted name nor a wanted port are missed. `--format json` prints `{"ready", "stack", "items": [{"kind", "resource", "status", "detail", "action"}]}`. An item's `status` is `ok`, `action` or `info`; only `action` blocks. The report prints no environment values or secrets. It exits 0 when ready, 3 when actions remain, 2 for bad input, 1 on an engine failure. Before the window, expect actions for the running containers.
 
 | `kind` | What to do |
 |---|---|

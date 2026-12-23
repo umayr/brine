@@ -42,7 +42,7 @@ Replaced containers are stopped and renamed `NAME.dill-previous`, kept until eve
 | "the update is live, but the previous container … was not removed" | `dill recover --current` |
 | Dill was killed: `plan` and `up` refuse the stack | `dill recover --previous` (old back) or `--current` (keep new, remove old) |
 
-`dill recover` without a flag only lists. `--current` refuses a service with no replacement. **Until you recover, an engine restart can start an old `restart = "always"` container.**
+`dill recover` without a flag only lists, and exits 2 if there is something to choose. `--current` refuses a service with no replacement. **Until you recover, an engine restart can start an old `restart = "always"` container.**
 
 ## Unknown outcomes
 

@@ -22,7 +22,7 @@ Most commands also accept the first five after the command name.
 | `--quiet` | off | No progress output |
 | `--dry-run` | off | Say what would change |
 | `-y`, `--yes` | off | Answer yes to confirmations |
-| `-v` … `-vvvv`, `-v=N` | off | Info, debug, caller, timestamps |
+| `-v` … `-vvvv`, `-v=N` | off | Debug logs; `-vv` adds the caller, `-vvv` and more add timestamps |
 
 ## Deploy and remove
 
@@ -30,7 +30,7 @@ Most commands also accept the first five after the command name.
 |---|---|---|
 | `up [service…]` | `--prune`, `--no-prune`, `--no-deps`, `--rollback`, `--pull always\|missing\|never`, `--skip-snapshots a,b`, `--allow-privileged`, `--force-recreate`, `--timeout`, `--secrets-dir`, `--quiet`, `--dry-run` | Create or update |
 | `plan` | `--prune`, `--format text\|json`, `--secrets-dir` | Show what `up` would do; exit 1 if anything would change |
-| `diff` | as `plan` | Same, exit 0 on drift |
+| `diff` | as `plan` | Same, but services left out of the recipe show as removals even without `--prune`; exit 0 on drift |
 | `down [service…]` | `--quiet`, `--dry-run` | Stop and remove containers; keeps networks and volumes |
 | `teardown` | `--delete-volumes`, `--force`, `--yes`, `--dry-run` | Remove containers, images and the stack's networks. Asks first |
 | `rm [service…]` | `--yes`, `--dry-run` | Remove stopped containers. Asks first |
@@ -91,6 +91,8 @@ Engine type: `--engine`, then the recipe's `engine`, then Podman. Socket, first 
 
 With an explicit socket, `exec`, `top` and `cp` use it too and ignore `DOCKER_HOST`, `DOCKER_CONTEXT`, `CONTAINER_HOST` and their TLS settings. Dill never falls back to another socket. An empty or non-local value is an error. A socket path does not prove which daemon or host is behind it.
 
+Dill does not read Docker contexts (`docker context use`, `DOCKER_CONTEXT`): without an explicit socket or `DOCKER_HOST`, it talks to the default socket. Check which engine that is before a command that removes anything.
+
 ## Sharing a host with a deploy agent
 
 A program that deploys through Dill, such as Brine's agent, leaves a marker on the engine: an empty volume `dill-state-<hash>` naming its state folder. While a marker exists, `up`, `down`, `teardown`, `stop`, `start`, `restart`, `rm`, `recover` and `job` take that folder's lock for the stack. They wait up to `--timeout` if the agent holds it, and the agent reports the stack busy while the command holds it. Read-only commands, `pull` and `--dry-run` take no lock.
@@ -149,4 +151,4 @@ dill coordination acknowledge --state-dir DIR --daemon-id ID --stack STACK \
 | `DILL_SECRETS_DIR` | Root of secret files |
 | `DILL_PKL_PATH` | Pkl binary to use; not version-checked |
 
-Without `DILL_PKL_PATH`, Dill uses `pkl` on `PATH`, else downloads its pinned version (checksum verified) to `$XDG_DATA_HOME/dill/<version>/pkl` (default `~/.local/share`). `DILL_PKL_SHA256*` and `DILL_ALLOW_UNVERIFIED_PKL_DOWNLOAD` are errors.
+Without `DILL_PKL_PATH`, Dill uses `pkl` on `PATH`, else downloads its pinned version (checksum verified) to `$XDG_DATA_HOME/dill/<version>/pkl` (default `~/.local/share`). `DILL_PKL_SHA256*` and `DILL_ALLOW_UNVERIFIED_PKL_DOWNLOAD` are errors. An `--env-file` cannot set `DILL_PKL_PATH`.

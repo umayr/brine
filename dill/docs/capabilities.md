@@ -1,6 +1,6 @@
 # Docker and Podman differences
 
-A declared property behaves the same on both engines, is rejected before anything changes, or has a limit listed here. `dill caps --engine docker|podman` prints the adapter limits as JSON; it does not contact a host. CI tests Docker and Podman 4.9.
+A declared property behaves the same on both engines, is rejected before anything changes, or has a limit listed here. `dill caps --engine docker|podman` prints the adapter limits as JSON (`engine`, `devices`, `unpublishedPorts`, `networkModes` (null: any), `logDrivers`, `logRotation`); it does not contact a host. CI tests Docker and Podman 4.9.
 
 ## Rejected
 
