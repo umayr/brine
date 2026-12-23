@@ -54,8 +54,8 @@ stays in the existing volumes.
    never write to the same data, then redeploy the Compose stack from its owner.
    Dill never modifies or removes an external volume, so the Compose containers
    find their data, including what was written while Dill ran. `dill down` keeps
-   the stack network and exits non-zero saying so; this does not block the
-   rollback, and you can remove the network after checking it.
+   the stack network and says so; this does not block the rollback, and you can
+   remove the network after checking it.
 
 ## Run a parallel copy before cutover
 
@@ -65,7 +65,8 @@ A second Dill instance of the same stack can run beside the live one. For local 
 2. **Use different host ports.** Edit the copy's `published` ports (the importer rejects `$` in ports, but the Pkl accepts `read("env:PORT").toInt()`), or publish nothing.
 3. **Do not share storage by accident.** Run the copy without `--pin-volumes`: a pinned external volume is the live data, and both stacks would write to it. A managed volume is created empty as `<project>_<key>`; restore a backup into it if needed. A bind mount is the same host directory in both instances, so change its `source` in the copy.
 4. **Do not share names.** A `containerName`, a fixed network `name` or an external network or volume is the same resource in both instances. Remove or rename fixed container names in the copy; share external networks only on purpose.
-5. **Run with its own directory** if you also use `dill lock`, since `dill.lock` sits beside the configuration file.6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. `down` retains the copy's volumes and network and exits non-zero for the network; remove them yourself.
+5. **Run with its own directory** if you also use `dill lock`, since `dill.lock` sits beside the configuration file.
+6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. `down` retains the copy's volumes and network; remove them yourself.
 
 ## What the report checks
 
