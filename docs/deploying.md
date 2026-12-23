@@ -12,6 +12,28 @@ back to running `dill` or to this machine.
 On the stack page only the owner, signed in with a browser, can plan, apply,
 cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
 
+## Start from a Compose file
+
+**Stacks → New stack → From Compose** takes a pasted or chosen file of up to
+1 MiB, and the stack's name.
+
+- **Not running yet:** volumes are new and empty, except those marked
+  `external`.
+- **Running under Compose or Portainer:** give its project name. The recipe uses
+  the existing volumes by their real names and never creates, changes or deletes
+  them.
+
+**Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
+secrets written in plain text, the variables to set on the Variables tab and
+other notes. If it cannot convert, it lists each problem with its line and what
+to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
+**Create stack** saves the recipe.
+
+For a running stack, then back up, remove the old containers in Compose or
+Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
+remove or adopt them. See [Move from Compose](../dill/docs/move-from-compose.md)
+for the checks and the way back.
+
 ## Plan and apply
 
 1. **Plan** uploads the project and asks Dill on the target for a plan. Nothing

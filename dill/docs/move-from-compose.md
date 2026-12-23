@@ -2,7 +2,9 @@
 
 Works for any Compose or Portainer stack. The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
 
-You need `dill` and `dill-import` on a machine with access to the engine that runs the stack (`make dill` builds both into `bin/`). `dill-import` is offline: it reads one Compose file and writes Pkl.
+In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
+
+With the command line, you need `dill` and `dill-import` on a machine with access to the engine that runs the stack (`make dill` builds both into `bin/`). `dill-import` is offline: it reads one Compose file and writes Pkl.
 
 ## 1. Collect
 
@@ -18,7 +20,7 @@ dill-import compose --compose-project shop --pin-volumes compose.yaml > compose.
 
 `--pin-volumes` turns each Compose-managed volume into `ownership = "external"` with its real name (`name:` or `<project>_<key>`), so Dill uses it as it is and can never replace or delete it. `driver`, `driver_opts` and `labels` on such a volume are dropped, with a comment. `-` reads stdin. `--schema URI` changes the `amends` line (default: the newest published schema package).
 
-If the import fails, it names the line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
+If the import fails, it lists every problem it can find with its line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
 
 ## 3. Edit `compose.pkl`
 
@@ -114,7 +116,7 @@ Other supported fields, volumes and networks convert to their [Dill properties](
 
 ## Not converted
 
-The import stops on any of these; nothing is silently dropped.
+The import fails on any of these; nothing is silently dropped.
 
 | Compose | Instead |
 |---|---|
