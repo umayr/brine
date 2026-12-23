@@ -50,8 +50,12 @@ entry is flushed to disk before the request is answered.
 
 - At half its limit a journal's current file replaces the older one, **dropping
   its oldest entries**. A flood by one role pushes out nothing of another.
-- What an account does is always recorded. Refusals of one account are rate
-  limited.
+- An action that was allowed and did not fail is always recorded. Below owner,
+  one account's refusals and failed requests are rate limited together (20, then
+  one every 3 seconds) and those left out are counted. A request that starts an
+  operation and was let run keeps its entries; past the limit the account is
+  answered 429 and starts nothing until it may be recorded again. Requests that
+  succeed are not limited.
 - Anonymous refusals and webhook deliveries are rate limited and use at most half
   of each file.
 - A torn last line after a crash or full disk is skipped, noted with

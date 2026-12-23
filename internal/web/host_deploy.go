@@ -22,6 +22,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -1221,6 +1222,9 @@ func (h *Handler) csrf(r *http.Request) string {
 }
 
 func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
+	if n.Tone == "err" || n.Tone == "warn" {
+		audit.Failed(w)
+	}
 	h.renderPartial(w, r, "host-notice", n)
 }
 

@@ -105,8 +105,9 @@ type Entry struct {
 	// limited and may use only part of the limit. It is not stored.
 	Untrusted bool `json:"-"`
 	// Below is the role of an account below owner, whose entries are kept in
-	// that role's own files; Refusal limits how often its actor's entry is
-	// recorded. Neither is stored.
+	// that role's own files. Refusal limits how often its actor's entry is
+	// recorded, as a failure is limited too; an action that was allowed and did
+	// not fail is always written. Neither is stored.
 	Below   string `json:"-"`
 	Refusal bool   `json:"-"`
 }
@@ -130,7 +131,7 @@ type Status struct {
 	// the write failed.
 	Dropped int
 	// Throttled counts entries a limit left out since this process started: of
-	// strangers, or refusals that came too often.
+	// strangers, or an account's refusals and failures that came too often.
 	Throttled int
 	// WriteFailed is true when the latest attempt to record failed. The log
 	// itself may still be readable; recording will be retried with the next
@@ -282,7 +283,14 @@ func (s *Store) Record(e Entry) {
 		s.dropped++
 		return
 	}
-	if (e.Untrusted && !s.anonymous.take(s.now())) || (e.Refusal && !s.allowRefusal(e.Actor)) {
+	if e.Untrusted && !s.anonymous.take(s.now()) {
+		s.throttled++
+		return
+	}
+	failed := e.Below != "" && (e.Result == ResultInvalid || e.Result == ResultError)
+	// A request that started an operation was let run, so how it ended is kept;
+	// it still uses up the limit.
+	if (e.Refusal || failed) && !s.allowRefusal(e.Actor) && (e.Refusal || e.Op == "") {
 		s.throttled++
 		return
 	}
@@ -296,6 +304,19 @@ func (s *Store) Record(e Entry) {
 
 // errShare means unauthenticated entries used their part of the current file.
 var errShare = errors.New("unauthenticated share used")
+
+// limited reports whether actor has used up what is kept of its refusals and
+// failures for now.
+func (s *Store) limited(actor string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	b := s.refusals[actor]
+	if b == nil {
+		return false
+	}
+	peek := *b
+	return !peek.take(s.now())
+}
 
 func (s *Store) allowRefusal(actor string) bool {
 	// Actors are accounts, so there are only so many; the bound is for safety.

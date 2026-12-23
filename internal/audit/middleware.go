@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -86,6 +87,15 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 			op := ""
 			if StartsOperation(target.rule.Action) {
 				sink.OnAdmit(func() {
+					// An account whose requests keep failing starts nothing for a
+					// moment, so that what it did before is not pushed out by the
+					// records of what it starts. Owners are not held back.
+					if role := sink.Role(); role != 0 && role < auth.RoleOwner {
+						if _, user := sink.Get(); store.limited(user) {
+							note.hold()
+							return
+						}
+					}
 					op = NewOp() // set before the handler runs; read after it returns
 					e := entryFor(r, sink, target, 0, started)
 					e.Result, e.Op = ResultStarted, op
@@ -103,6 +113,12 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
 				note.fill(&e)
+				if ww.Header().Get(failedHeader) != "" && e.Result == ResultAccepted {
+					e.Result = ResultInvalid
+				}
+				if note.held() {
+					refused(&e)
+				}
 				if reason := sink.Reason(); reason != "" {
 					e.Object = noteText(reason)
 				}
@@ -161,6 +177,26 @@ func refused(e *Entry) {
 	e.Untrusted = true
 }
 
+// Throttle answers a request that was not let start. Install it after the
+// authentication middleware, which is where a request is admitted.
+func Throttle(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n, ok := r.Context().Value(objectNoteKey{}).(*objectNote); ok && n.held() {
+			w.Header().Set("Retry-After", strconv.Itoa(int(anonymousEvery/time.Second)))
+			http.Error(w, "Too many requests failed. Wait a moment, then try again. Nothing was done.", http.StatusTooManyRequests)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// failedHeader marks an answer that says in its page that the request failed,
+// under a status that says it did not.
+const failedHeader = "Brine-Failed"
+
+// Failed marks the answer being written to w as a failure for the log.
+func Failed(w http.ResponseWriter) { w.Header().Set(failedHeader, "1") }
+
 type objectNoteKey struct{}
 
 type objectNote struct {
@@ -168,7 +204,19 @@ type objectNote struct {
 	object                string
 	host, stack, revision string
 	options, volumes      []string
-	unrecorded            bool
+	unrecorded, stopped   bool
+}
+
+func (n *objectNote) hold() {
+	n.mu.Lock()
+	n.stopped = true
+	n.mu.Unlock()
+}
+
+func (n *objectNote) held() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.stopped
 }
 
 func (n *objectNote) quiet() bool {

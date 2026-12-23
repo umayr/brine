@@ -48,6 +48,7 @@ func main() {
 	auditLog := audit.Open(filepath.Join(dir, "audit"), audit.DefaultMaxBytes)
 	r := chi.NewRouter()
 	r.Use(authn.Middleware)
+	r.Use(audit.Throttle)
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)

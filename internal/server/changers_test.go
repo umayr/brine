@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -134,5 +136,40 @@ func TestChangersOfAGlobalVariable(t *testing.T) {
 	}
 	if who, err := stacks.Changers("two"); err == nil {
 		t.Fatalf("a set that cannot be read answered %q", who)
+	}
+}
+
+// What an account's failing requests leave behind is limited, so that they push
+// out nothing anyone did, its own included; past the limit it starts nothing.
+func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
+	f := withStack(t)
+	dir := t.TempDir()
+	f.s.audit = audit.Open(dir, audit.MinMaxBytes)
+	f.s.installAudit()
+	f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/web/restart"))
+	all := func() string {
+		var b strings.Builder
+		files, _ := filepath.Glob(filepath.Join(dir, "audit*"))
+		for _, name := range files {
+			raw, _ := os.ReadFile(name)
+			b.Write(raw)
+		}
+		return b.String()
+	}
+	if !strings.Contains(all(), `"action":"stack.restart"`) {
+		t.Fatal("the restart was not recorded: this test would prove nothing")
+	}
+	other := f.token(t, "other", auth.RoleDeployer)
+	held := 0
+	for range 2000 {
+		if w := f.send(withToken(other, http.MethodPost, "/api/stacks/nope/stop")); w.Code == http.StatusTooManyRequests {
+			held++
+		}
+	}
+	if !strings.Contains(all(), `"action":"stack.restart"`) {
+		t.Error("the restart is in no audit file")
+	}
+	if status := f.s.audit.Status(); held < 1900 || status.Throttled < 1900 {
+		t.Errorf("held %d, left out %d", held, status.Throttled)
 	}
 }
