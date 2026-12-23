@@ -160,7 +160,7 @@ sudo systemctl start brine
 
 ```sh
 docker stop brine
-docker run --rm --entrypoint brine -v brine-data:/data brine --reset-owner-password --data-dir /data
+docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine brine --reset-owner-password --data-dir /var/lib/brine
 docker start brine
 ```
 
@@ -178,14 +178,21 @@ The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** re
 
 ```sh
 docker build -t brine .
+sudo install -d -m 0700 /var/lib/brine
 docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  -v brine-data:/data \
+  -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
   -e BRINE_AUTH_PASSWORD='choose-something' \
-  brine --bind 0.0.0.0
+  brine --bind 0.0.0.0 --data-dir /var/lib/brine
 ```
+
+`/var/lib/brine` is Brine's data folder. It is a folder of the host, mounted **at
+the same path inside and outside**, and `--data-dir` names it: stacks keep their
+relative bind mounts and delivered files under it, and the engine looks for them
+at that path on the host. With a named volume, or two different paths, the review
+of such a stack fails and nothing is changed.
 
 The container must bind its internal interface; publish only to host loopback.
 `/var/lib/dill/secrets` holds the [secret files](docs/secrets.md) of your stacks,
@@ -207,13 +214,41 @@ enabled (`systemctl --user enable podman-restart` when rootless, which also need
 `loginctl enable-linger`):
 
 ```sh
-docker run -d --name brine --restart always --stop-timeout 200 \
+# Rootless: the folder is your user's.
+sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine
+podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /run/user/1000/podman/podman.sock:/run/podman/podman.sock \
-  -v brine-data:/data \
+  -v /var/lib/brine:/var/lib/brine \
   -e BRINE_AUTH_PASSWORD='choose-something' \
-  brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
+  brine --bind 0.0.0.0 --data-dir /var/lib/brine \
+  --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
+
+For rootful Podman, make the folder without `-o`, run with `sudo podman`, mount
+`/run/podman/podman.sock` and add
+`-v /var/lib/dill/secrets:/var/lib/dill/secrets`, after making that folder.
+
+### Moving from the `brine-data` volume
+
+Earlier instructions kept the data in the volume `brine-data`, where the engine
+cannot find the files of a stack. To move, stop Brine, copy the volume into the
+folder, and start a new container with the command above:
+
+```sh
+docker stop brine
+sudo install -d -m 0700 /var/lib/brine
+docker run --rm --entrypoint cp -v brine-data:/from:ro -v /var/lib/brine:/to brine -a /from/. /to/
+docker rm brine
+# now the docker run above
+```
+
+With Podman, use `podman` (and `-o "$(id -u)"` for the folder when rootless).
+Stacks, history and settings move with the folder, and running containers are
+left alone. Keep the volume until you have looked, then remove it with
+`docker volume rm brine-data`. A `dill` run by hand on this host is refused while
+the marker of the old folder remains; remove it with
+`docker volume rm dill-state-8881c5ddc649f5d7`.
 
 Build args: `PKL_VERSION` (default `0.31.1`; the download must match the digest
 in `dill/internal/loader/pkl-toolchain.json`), `VERSION` (the version string of

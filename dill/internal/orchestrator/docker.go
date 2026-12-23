@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strconv"
@@ -683,6 +684,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 	sortMounts(volumes)
 	sortMounts(anonymous)
+	added := d.addedPropagation(ctx, volumes)
 
 	// Labels: strip dill.* system labels.
 	userLabels := make(map[string]string)
@@ -793,6 +795,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Env:              env,
 		Ports:            ports,
 		Volumes:          volumes,
+		AddedPropagation: added,
 		AnonymousVolumes: anonymous,
 		VolumesUnread:    unread,
 		RestartPolicy:    string(info.HostConfig.RestartPolicy.Name),
@@ -1102,4 +1105,38 @@ func toDockerHealthCheck(hc *config.HealthCheck) *container.HealthConfig {
 		cfg.StartPeriod = d
 	}
 	return cfg
+}
+
+// addedPropagation is the targets of the binds Docker made rslave by itself:
+// it does so for a source inside its data root, or one that holds the root,
+// when none is asked. An engine that does not say where its root is adds
+// nothing here, so the difference still shows.
+func (d *DockerEngine) addedPropagation(ctx context.Context, volumes []config.VolumeMount) map[string]bool {
+	var out map[string]bool
+	root := ""
+	for _, v := range volumes {
+		if v.Type != "bind" || v.Propagation != string(mount.PropagationRSlave) {
+			continue
+		}
+		if root == "" {
+			info, err := d.cli.Info(ctx)
+			if err != nil || info.DockerRootDir == "" {
+				return nil
+			}
+			root = info.DockerRootDir
+		}
+		if holds(root, v.Source) || holds(v.Source, root) {
+			if out == nil {
+				out = map[string]bool{}
+			}
+			out[v.Target] = true
+		}
+	}
+	return out
+}
+
+// holds reports that path is dir or inside it, on the engine's host.
+func holds(dir, path string) bool {
+	rel, err := filepath.Rel(dir, path)
+	return err == nil && filepath.IsLocal(rel)
 }

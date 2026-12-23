@@ -28,20 +28,6 @@ function hostsHref() {
   return $('.ui-shell-nav a[data-nav="hosts"]')?.getAttribute('href') || '';
 }
 
-// Scroll the current section into view inside the (mobile) scrolling nav without
-// moving the page or focus.
-function revealCurrentNav() {
-  const nav = $('.ui-shell-nav');
-  const current = nav && $('[aria-current="page"]', nav);
-  if (!nav || !current || nav.scrollWidth <= nav.clientWidth) return;
-  const offset = current.getBoundingClientRect().left - nav.getBoundingClientRect().left;
-  nav.scrollLeft += offset - (nav.clientWidth - current.offsetWidth) / 2;
-}
-revealCurrentNav();
-window.addEventListener('load', revealCurrentNav);
-// Keyboard focus must show the whole link, not just part of it, in the scrolling nav.
-$('.ui-shell-nav')?.addEventListener('focusin', event => event.target.scrollIntoView?.({ inline: 'nearest', block: 'nearest' }));
-
 // ---------------------------------------------------------------- list rows
 
 let selectedKey = '';

@@ -153,6 +153,9 @@ func (s *Service) Plan(ctx context.Context, in *agentapi.PlanRequest) (*agentapi
 		}
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: refusal}}, nil
 	}
+	if request.Recipe != nil {
+		s.refuseUnseen(ctx, request.Recipe.BindRoot, &plan)
+	}
 	return fit(&agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: planMessage(plan)}})
 }
 
@@ -166,6 +169,10 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 	request, err := s.hostRequest(d, in.GetRequest())
 	if err != nil {
 		return err
+	}
+	// An automatic deploy applies without a person having seen the checks.
+	if refusal := s.unseenRefusal(stream.Context(), d, request); refusal != nil {
+		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}})
 	}
 	id := in.GetRequestId()
 	op := &operation{done: make(chan struct{}), snapshot: in.GetRequest().GetRecipe().GetSnapshotId(), stack: request.Stack}

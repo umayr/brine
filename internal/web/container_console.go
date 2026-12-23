@@ -119,6 +119,12 @@ func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
 // ticket is bound to: the container ID here, and the host and ID for a host.
 func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subject string) {
 	w.Header().Set("Cache-Control", "no-store")
+	// With --secure-cookies a page over plain HTTP cannot open a console. The
+	// dialog shows the text of a 409, so it can say why.
+	if h.localConsole.secure && h.localConsole.servable(r) && r.Header.Get("Origin") == "http://"+r.Host {
+		http.Error(w, "Console needs Brine opened over HTTPS when --secure-cookies is set", http.StatusConflict)
+		return
+	}
 	if !h.localConsole.allowsRequest(r) || r.Header.Get("X-CSRF-Token") == "" {
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return

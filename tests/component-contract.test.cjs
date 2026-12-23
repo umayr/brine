@@ -531,3 +531,27 @@ test('templates, Go fragments and JS use no Tailwind utility classes', () => {
     }
   }
 });
+
+test('a script that finds the session gone goes to sign-in and back', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../internal/web/static/ui.js'), 'utf8');
+  const run = async response => {
+    let went = '';
+    const window = { URL, fetch: async () => response, location: { pathname: '/stacks/web', search: '?tab=history', hash: '#a', assign: to => { went = to; } } };
+    require('node:vm').runInNewContext(source, { window, URL, module: {} });
+    await window.fetch('/x');
+    return went;
+  };
+  const back = '/login?signedout=1&next=' + encodeURIComponent('/stacks/web?tab=history#a');
+  const answer = (url, marked, redirected) => ({ url: 'http://brine.test' + url, redirected, headers: { get: () => (marked ? '1' : null) } });
+  assert.equal(await run(answer('/api/webhooks/', true, false)), back);
+  assert.equal(await run(answer('/login?next=%2Fx', false, true)), back);
+  assert.equal(await run(answer('/api/webhooks/', false, false)), '');
+});
+
+test('Down and Teardown have icons of their own', () => {
+  const page = read('internal/web/templates/stacks/detail.html');
+  const icons = label => new Set([...page.matchAll(new RegExp(`\\{\\{icon "([a-z0-9-]+)"\\}\\}<span>${label}</span>`, 'g'))].map(m => m[1]));
+  const down = icons('Down');
+  assert.equal(down.size, 1);
+  for (const icon of icons('Teardown')) assert.ok(!down.has(icon), icon);
+});

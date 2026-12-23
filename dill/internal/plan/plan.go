@@ -548,6 +548,16 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 			diffs = append(diffs, FieldDiff{Field: "secret_mounts", Before: "previous", After: "checked configuration"})
 		}
 	}
+	// What the engine added by itself is not drift. A recipe that asks for a
+	// propagation is still compared with what the container has.
+	liveVolumes = slices.Clone(liveVolumes)
+	for i, v := range liveVolumes {
+		if live.AddedPropagation[v.Target] && slices.ContainsFunc(desiredVols, func(d config.VolumeMount) bool {
+			return d.Target == v.Target && d.Propagation == ""
+		}) {
+			liveVolumes[i].Propagation = ""
+		}
+	}
 	// Tmpfs mounts are compared separately from their inspected options. Podman
 	// does not list them among the mounts at all.
 	volumeDiffs := diffVolumes(withoutTmpfs(desiredVols), withoutTmpfs(liveVolumes))

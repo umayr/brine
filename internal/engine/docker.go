@@ -240,7 +240,7 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 		info.Mounts = make([]MountAttachment, 0, len(resp.Mounts))
 		for _, mount := range resp.Mounts {
 			info.Mounts = append(info.Mounts, MountAttachment{
-				Destination: mount.Destination, Type: string(mount.Type), Volume: mount.Name, Writable: mount.RW,
+				Destination: mount.Destination, Type: string(mount.Type), Volume: mount.Name, Writable: mount.RW, Source: mount.Source,
 			})
 		}
 		sort.SliceStable(info.Mounts, func(i, j int) bool { return info.Mounts[i].Destination < info.Mounts[j].Destination })

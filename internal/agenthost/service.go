@@ -67,6 +67,9 @@ type Service struct {
 	AllowConsole bool
 	// Self is the ID of the agent's own container, or "" if unknown.
 	Self string
+	// OwnDataFolder is that of Brine's own agent: what it deploys from is in
+	// Brine's data folder, so it refuses when the engine does not see it there.
+	OwnDataFolder bool
 	// Logf, if set, is told of what the agent decides that an operator should know.
 	Logf func(format string, args ...any)
 	// memoryTotal is the engine's last answer for its host's memory.

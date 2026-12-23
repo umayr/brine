@@ -91,14 +91,18 @@
   function setKey(value) {
     clearSecret();
     if (value) { keySecret.querySelector('code').textContent = value; keySecret.hidden = false; }
-    createKey.textContent = value ? 'Replace key' : 'Create key';
+    if (createKey) createKey.textContent = value ? 'Replace key' : 'Create key';
     revokeKey.hidden = !value;
     get('key-status').textContent = value ? 'Key created.' : 'Key revoked.';
   }
-  if (createKey) {
-    createKey.disabled = revokeKey.disabled = false;
-    createKey.addEventListener('click', () => confirm('create_metrics_key'));
+  // With /metrics off there is no Create key, only Revoke for a key made earlier.
+  if (revokeKey) {
+    revokeKey.disabled = false;
     revokeKey.addEventListener('click', () => confirm('revoke_metrics_key'));
+    if (createKey) {
+      createKey.disabled = false;
+      createKey.addEventListener('click', () => confirm('create_metrics_key'));
+    }
     keySecret.querySelector('button').addEventListener('click', clearSecret);
   }
   window.addEventListener('pagehide', () => {
@@ -134,10 +138,8 @@
         signal: flight.signal,
         body: JSON.stringify(payload),
       });
-      if (response.status === 401) {
-        location.assign(login);
-        return;
-      }
+      // ui.js is already on the way to sign-in.
+      if (response.status === 401) return;
       const result = await response.json();
       if (flight.signal.aborted) return;
       if (!response.ok) {
