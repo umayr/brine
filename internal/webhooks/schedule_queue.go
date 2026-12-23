@@ -2,7 +2,9 @@ package webhooks
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"time"
 )
 
@@ -92,9 +94,24 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(t), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(now)); e != nil {
 			return errStorage
 		}
+		if r.Status == "cancelled" {
+			if e = s.publishSkipped(ctx, tx, r, t); e != nil {
+				return e
+			}
+		}
 	}
 	if tx.Commit() != nil {
 		return errStorage
 	}
 	return nil
+}
+
+// publishSkipped says that a scheduled time passed without a run. A full
+// outbox does not stop the schedules.
+func (s *Service) publishSkipped(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) error {
+	e := s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
+	if errors.Is(e, ErrCapacity) {
+		return nil
+	}
+	return e
 }

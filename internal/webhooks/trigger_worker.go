@@ -179,6 +179,11 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 	if _, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
 		return r, t, errStorage
 	}
+	if r.Reason == "queued_too_long" && t.Schedule != nil {
+		if e = s.publishSkipped(ctx, tx, r, t); e != nil {
+			return r, t, e
+		}
+	}
 	if tx.Commit() != nil {
 		return r, t, errStorage
 	}

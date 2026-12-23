@@ -1,0 +1,406 @@
+package webhooks
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+type received struct {
+	method, host, path string
+	header             http.Header
+	body               string
+}
+
+type fakeReceiver struct {
+	got    []received
+	status int
+}
+
+func (f *fakeReceiver) last(t *testing.T) received {
+	t.Helper()
+	if len(f.got) == 0 {
+		t.Fatal("nothing was sent")
+	}
+	return f.got[len(f.got)-1]
+}
+
+// alertService sends everything to a local TLS server, whatever the address,
+// and keeps its own clock.
+func alertService(t *testing.T) (*Service, *fakeReceiver, *time.Time) {
+	t.Helper()
+	f := &fakeReceiver{status: 204}
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		f.got = append(f.got, received{r.Method, r.Host, r.URL.Path, r.Header.Clone(), string(body)})
+		w.WriteHeader(f.status)
+	}))
+	t.Cleanup(server.Close)
+	s := testService(t, 10)
+	transport := server.Client().Transport.(*http.Transport).Clone()
+	transport.TLSClientConfig.InsecureSkipVerify = true // the fake server stands in for every host
+	transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, server.Listener.Addr().String())
+	}
+	s.client = &http.Client{Transport: transport}
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	return s, f, &now
+}
+
+func allKinds() (out []string) {
+	for _, k := range AlertKinds() {
+		out = append(out, k.ID)
+	}
+	return
+}
+
+func addDestination(t *testing.T, s *Service, in AlertInput) AlertDestination {
+	t.Helper()
+	if in.Kinds == nil {
+		in.Kinds = allKinds()
+	}
+	if in.Origin == "" {
+		in.Origin = "https://brine.example.com"
+	}
+	d, e := s.SaveAlertDestination(context.Background(), in)
+	if e != nil {
+		t.Fatal(e)
+	}
+	return d
+}
+
+func deployEvent(id, outcome, reason string) Event {
+	e := testEvent(id)
+	e.Stack = Resource{ID: "stack-1", Name: "blog", Kind: "stack"}
+	e.Target = Resource{ID: "host_1", Name: "nas", Kind: "host"}
+	e.Outcome, e.Reason = outcome, reason
+	return e
+}
+
+func publish(t *testing.T, s *Service, e Event) {
+	t.Helper()
+	if err := s.Publish(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// drain lets the batch window pass and sends everything that is due.
+func drain(t *testing.T, s *Service, now *time.Time) {
+	t.Helper()
+	*now = now.Add(alertWindow)
+	for i := 0; i < 10; i++ {
+		sent, err := s.sendAlerts(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !sent {
+			return
+		}
+	}
+	t.Fatal("alerts never ran out")
+}
+
+func TestAlertRequestFormats(t *testing.T) {
+	const line = "blog on nas: deploy failed. Open the stack's History before retrying."
+	const link = "https://brine.example.com/stacks/blog?tab=history"
+	for name, tc := range map[string]struct {
+		in    AlertInput
+		check func(t *testing.T, r received)
+	}{
+		// https://docs.ntfy.sh/publish/
+		"ntfy": {AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/alerts", Key: "tk_secret"}, func(t *testing.T, r received) {
+			if r.host != "ntfy.example.com" || r.path != "/alerts" || r.body != line || r.header.Get("Title") != "Brine" || r.header.Get("Click") != link || r.header.Get("Authorization") != "Bearer tk_secret" {
+				t.Fatalf("%+v", r)
+			}
+		}},
+		// https://pushover.net/api
+		"pushover": {AlertInput{Kind: AlertPushover, Address: "userkey", Key: "apptoken"}, func(t *testing.T, r received) {
+			form, err := url.ParseQuery(r.body)
+			if err != nil || r.host != "api.pushover.net" || r.path != "/1/messages.json" || r.header.Get("Content-Type") != "application/x-www-form-urlencoded" {
+				t.Fatalf("%+v", r)
+			}
+			if form.Get("token") != "apptoken" || form.Get("user") != "userkey" || form.Get("message") != line || form.Get("title") != "Brine" || form.Get("url") != link || form.Get("url_title") == "" {
+				t.Fatalf("%v", form)
+			}
+		}},
+		// https://docs.discord.com/developers/resources/webhook
+		"discord": {AlertInput{Kind: AlertDiscord, Address: "https://discord.example.com/api/webhooks/1/tok"}, func(t *testing.T, r received) {
+			var body struct {
+				Content  string `json:"content"`
+				Mentions struct {
+					Parse []string `json:"parse"`
+				} `json:"allowed_mentions"`
+			}
+			if json.Unmarshal([]byte(r.body), &body) != nil || body.Content != line+"\n"+link || body.Mentions.Parse == nil || len(body.Mentions.Parse) != 0 || r.path != "/api/webhooks/1/tok" || r.header.Get("Content-Type") != "application/json" || r.header.Get("Authorization") != "" {
+				t.Fatalf("%+v", r)
+			}
+		}},
+		// https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks
+		"slack": {AlertInput{Kind: AlertSlack, Address: "https://slack.example.com/services/T/B/x"}, func(t *testing.T, r received) {
+			var body map[string]string
+			if json.Unmarshal([]byte(r.body), &body) != nil || len(body) != 1 || body["text"] != line+"\n"+link || r.path != "/services/T/B/x" || r.header.Get("Content-Type") != "application/json" {
+				t.Fatalf("%+v", r)
+			}
+		}},
+		"webhook": {AlertInput{Kind: AlertWebhook, Address: "https://in.example.com/brine", Key: "bearer"}, func(t *testing.T, r received) {
+			var body alertMessage
+			if json.Unmarshal([]byte(r.body), &body) != nil || body.Text != line || body.Link != link || len(body.Lines) != 1 || body.Lines[0].Kind != "deploy_failed" || body.Lines[0].Stack != "blog" || body.Lines[0].Host != "nas" || r.header.Get("Authorization") != "Bearer bearer" {
+				t.Fatalf("%+v", r)
+			}
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, f, now := alertService(t)
+			addDestination(t, s, tc.in)
+			publish(t, s, deployEvent("evt_1", "failure", "execution_failed"))
+			drain(t, s, now)
+			if len(f.got) != 1 || f.got[0].method != http.MethodPost {
+				t.Fatalf("%+v", f.got)
+			}
+			tc.check(t, f.got[0])
+		})
+	}
+}
+
+func TestAlertsSayOnceAndGatherBursts(t *testing.T) {
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"deploy_failed", "rollback", "snapshot_failed"}})
+
+	publish(t, s, deployEvent("evt_1", "failure", "execution_failed"))
+	elsewhere := deployEvent("evt_ok_other", "success", "")
+	elsewhere.Stack = Resource{ID: "stack-9", Name: "other", Kind: "stack"}
+	publish(t, s, elsewhere)
+	drain(t, s, now)
+	publish(t, s, deployEvent("evt_2", "failure", "execution_failed"))
+	drain(t, s, now)
+	if len(f.got) != 1 {
+		t.Fatalf("the same failure after a success of another stack: %+v", f.got)
+	}
+	// A success is not chosen here, but ends the state.
+	publish(t, s, deployEvent("evt_3", "success", ""))
+	publish(t, s, deployEvent("evt_4", "failure", "rolled_back"))
+	other := deployEvent("evt_5", "failure", "execution_failed")
+	other.Stack = Resource{ID: "stack-2", Name: "mail", Kind: "stack"}
+	other.Snapshots = []EventSnapshot{{Service: "db", Operation: "save", State: "failed"}}
+	publish(t, s, other)
+	if sent, _ := s.sendAlerts(context.Background()); sent {
+		t.Fatal("sent before the burst could gather")
+	}
+	drain(t, s, now)
+	got := f.last(t).body
+	if len(f.got) != 2 || got != "blog on nas: the update failed and was rolled back. Data was not restored; check the stack.\nmail on nas: a snapshot save failed (db). Open the stack's History." {
+		t.Fatalf("burst: %q", got)
+	}
+	if f.last(t).header.Get("Click") != "https://brine.example.com/attention" {
+		t.Fatal(f.last(t).header)
+	}
+}
+
+func TestAlertsHostGoneAndBack(t *testing.T) {
+	ctx := context.Background()
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
+	observe := func(availability string) {
+		t.Helper()
+		value := Observation{Availability: availability}
+		if availability == "reported" {
+			up := "available"
+			value.Value = &up
+		}
+		base := Event{Type: "target.connectivity_changed", Target: Resource{ID: "host_1", Name: "nas", Kind: "host"}}
+		if err := s.Observe(ctx, "nas", base, value); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ReconcileMetadata(ctx); err != nil {
+			t.Fatal(err)
+		}
+		*now = now.Add(time.Second)
+	}
+	observe("reported")
+	observe("unavailable")
+	*now = now.Add(2 * time.Minute)
+	drain(t, s, now)
+	observe("reported")
+	drain(t, s, now)
+	if len(f.got) != 0 {
+		t.Fatalf("a short absence was told: %+v", f.got)
+	}
+	observe("unavailable")
+	*now = now.Add(hostGrace)
+	drain(t, s, now)
+	if f.last(t).body != "nas: cannot be reached for over 5 minutes. Check the host and its agent." {
+		t.Fatal(f.last(t).body)
+	}
+	observe("reported")
+	drain(t, s, now)
+	if len(f.got) != 2 || f.last(t).body != "nas: connected again." {
+		t.Fatalf("%+v", f.got)
+	}
+}
+
+func TestAlertsRetryAreBoundedAndSurviveRestart(t *testing.T) {
+	ctx := context.Background()
+	s, f, now := alertService(t)
+	d := addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Key: "tk_secret"})
+	f.status = 503
+	publish(t, s, deployEvent("evt_1", "failure", ""))
+	drain(t, s, now)
+	list, err := s.AlertDestinations(ctx)
+	if err != nil || list[0].Error != "The service answered HTTP 503." || list[0].Waiting != 1 {
+		t.Fatalf("%+v %v", list, err)
+	}
+
+	// What waits and its attempts are stored.
+	var attempts int
+	if s.db.QueryRow("SELECT attempts FROM alert_destinations WHERE id=?", d.ID).Scan(&attempts) != nil || attempts != 1 {
+		t.Fatal(attempts)
+	}
+	for i := 0; i < maxAttempts+3; i++ {
+		*now = now.Add(2 * time.Hour)
+		drain(t, s, now)
+	}
+	list, _ = s.AlertDestinations(ctx)
+	if len(f.got) != maxAttempts || list[0].Waiting != 0 || list[0].Error == "" {
+		t.Fatalf("%d sends, %+v", len(f.got), list)
+	}
+
+	f.status = 401
+	refused := deployEvent("evt_2", "failure", "")
+	refused.Stack = Resource{ID: "stack-2", Name: "mail", Kind: "stack"}
+	publish(t, s, refused)
+	drain(t, s, now)
+	list, _ = s.AlertDestinations(ctx)
+	if len(f.got) != maxAttempts+1 || list[0].Waiting != 0 || list[0].Error != "The service answered HTTP 401." {
+		t.Fatalf("a refusal is not retried: %d %+v", len(f.got), list)
+	}
+
+	f.status = 200
+	if failure, err := s.TestAlert(ctx, d.ID); err != nil || failure != "" {
+		t.Fatal(failure, err)
+	}
+	list, _ = s.AlertDestinations(ctx)
+	if list[0].Error != "" {
+		t.Fatal("a delivered test clears the failure")
+	}
+}
+
+func TestAlertKeysStayWriteOnly(t *testing.T) {
+	ctx := context.Background()
+	s, f, _ := alertService(t)
+	d := addDestination(t, s, AlertInput{Kind: AlertDiscord, Address: "https://discord.example.com/api/webhooks/1/super-secret"})
+	n := addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Key: "tk_super"})
+	list, _ := s.AlertDestinations(ctx)
+	shown, _ := json.Marshal(list)
+	if strings.Contains(string(shown), "super") {
+		t.Fatalf("%s", shown)
+	}
+	for _, column := range []string{"config", "secret"} {
+		var count int
+		if s.db.QueryRow("SELECT COUNT(*) FROM alert_destinations WHERE instr(CAST("+column+" AS TEXT),'super')>0").Scan(&count) != nil || count != 0 {
+			t.Fatal("key stored in the clear in", column)
+		}
+	}
+	// An edit that leaves them empty keeps them; a new address drops the key.
+	addDestination(t, s, AlertInput{ID: d.ID, Kinds: []string{"host"}})
+	addDestination(t, s, AlertInput{ID: n.ID, Address: "https://elsewhere.example.com/a"})
+	for _, id := range []string{d.ID, n.ID} {
+		if failure, err := s.TestAlert(ctx, id); err != nil || failure != "" {
+			t.Fatal(failure, err)
+		}
+	}
+	if f.got[0].path != "/api/webhooks/1/super-secret" || f.got[1].host != "elsewhere.example.com" || f.got[1].header.Get("Authorization") != "" {
+		t.Fatalf("%+v", f.got)
+	}
+}
+
+func TestAlertDestinationsAreChecked(t *testing.T) {
+	s := testService(t, 10)
+	ctx := context.Background()
+	for name, in := range map[string]AlertInput{
+		"plain http": {Kind: AlertNtfy, Address: "http://ntfy.example.com/a"},
+		"loopback":   {Kind: AlertWebhook, Address: "https://127.0.0.1/a"},
+		"metadata":   {Kind: AlertSlack, Address: "https://169.254.169.254/latest"},
+		"user info":  {Kind: AlertDiscord, Address: "https://a:b@example.com/x"},
+		"no kind":    {Address: "https://ntfy.example.com/a"},
+		"no token":   {Kind: AlertPushover, Address: "user"},
+		"header":     {Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Key: "a\r\nX: y"},
+		"unknown":    {Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"nonsense.thing"}},
+	} {
+		if in.Kinds == nil {
+			in.Kinds = []string{"host"}
+		}
+		if _, err := s.SaveAlertDestination(ctx, in); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// The guard is the webhooks' own: a private address needs the operator's word.
+func TestAlertsUseTheGuardedClient(t *testing.T) {
+	s := testService(t, 10)
+	d := addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://192.168.1.10/a"})
+	failure, err := s.TestAlert(context.Background(), d.ID)
+	if err != nil || !strings.Contains(failure, "--webhooks-allow-private-cidr") || strings.Contains(failure, "192.168") {
+		t.Fatal(failure, err)
+	}
+}
+
+// A new event type is a kind a destination can choose, with no change here.
+func TestAlertsOfferLaterEventTypes(t *testing.T) {
+	saved := Catalog
+	Catalog = append(Catalog[:len(Catalog):len(Catalog)], "stack.update_available")
+	t.Cleanup(func() { Catalog = saved })
+	var offered *AlertKind
+	for _, k := range AlertKinds() {
+		if k.ID == "stack.update_available" {
+			offered = &k
+		}
+	}
+	if offered == nil || offered.Default || offered.Label != "Update available" {
+		t.Fatalf("%+v", offered)
+	}
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{offered.ID}})
+	e := deployEvent("evt_u", "", "")
+	e.Type, e.Action = offered.ID, ""
+	publish(t, s, e)
+	drain(t, s, now)
+	if f.last(t).body != "blog on nas: update available. Open the stack." {
+		t.Fatal(f.last(t).body)
+	}
+}
+
+func TestAlertsSkippedSchedules(t *testing.T) {
+	ctx := context.Background()
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"schedule_skipped"}})
+	skip := func(id string) {
+		t.Helper()
+		tx, err := s.db.BeginTx(ctx, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback()
+		if err = s.publishSkipped(ctx, tx, IncomingRequest{ID: id, Reason: "schedule_missed"}, Trigger{StackID: "stack-1", TargetID: "host_1", Action: "deploy"}); err != nil {
+			t.Fatal(err)
+		}
+		if tx.Commit() != nil {
+			t.Fatal("commit")
+		}
+	}
+	skip("req_1")
+	skip("req_2")
+	drain(t, s, now)
+	if len(f.got) != 1 || f.last(t).body != "A stack: a scheduled deploy was skipped. Run it by hand if needed." {
+		t.Fatalf("%+v", f.got)
+	}
+}

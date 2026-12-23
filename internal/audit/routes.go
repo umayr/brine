@@ -121,6 +121,12 @@ var Routes = map[string]Rule{
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
 
+	// Alerts: the form, which holds keys, is never recorded.
+	"POST /settings/alerts":             {"alert.destination.create", nil},
+	"POST /settings/alerts/{id}":        {"alert.destination.update", []string{"id"}},
+	"POST /settings/alerts/{id}/test":   {"alert.destination.test", []string{"id"}},
+	"POST /settings/alerts/{id}/delete": {"alert.destination.delete", []string{"id"}},
+
 	// Webhooks (configuration; signed ingress is not an operator request).
 	"POST /api/webhooks/endpoints":                 {"webhook.endpoint.create", nil},
 	"PUT /api/webhooks/endpoints/{id}":             {"webhook.endpoint.update", []string{"id"}},

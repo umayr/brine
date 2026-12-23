@@ -47,6 +47,7 @@ type Service struct {
 	pushReads         chan struct{}
 	metadataObserve   MetadataObservationFunc
 	sample            func(context.Context) error
+	alertNames        AlertNameFunc
 	samplingStatus    atomic.Int32
 	closed            bool
 	closeOnce         sync.Once
@@ -164,7 +165,7 @@ func Open(cfg Config) (*Service, error) {
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
 	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
 	s.sink = httpSink{s}
-	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema); e != nil {
+	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + alertSchema); e != nil {
 		s.Close()
 		return nil, errStorage
 	}
@@ -172,7 +173,7 @@ func Open(cfg Config) (*Service, error) {
 	e = db.QueryRow("SELECT value FROM metadata WHERE key='key-check'").Scan(&verifier)
 	if errors.Is(e, sql.ErrNoRows) {
 		var populated int
-		if db.QueryRow("SELECT (SELECT COUNT(*) FROM endpoints)+(SELECT COUNT(*) FROM events)+(SELECT COUNT(*) FROM triggers)+(SELECT COUNT(*) FROM incoming_requests)+(SELECT COUNT(*) FROM lifecycle_records)+(SELECT COUNT(*) FROM metadata_mutations)").Scan(&populated) != nil || populated != 0 {
+		if db.QueryRow("SELECT (SELECT COUNT(*) FROM endpoints)+(SELECT COUNT(*) FROM events)+(SELECT COUNT(*) FROM triggers)+(SELECT COUNT(*) FROM incoming_requests)+(SELECT COUNT(*) FROM lifecycle_records)+(SELECT COUNT(*) FROM metadata_mutations)+(SELECT COUNT(*) FROM alert_destinations)").Scan(&populated) != nil || populated != 0 {
 			s.Close()
 			return nil, errStorage
 		}

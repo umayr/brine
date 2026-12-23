@@ -54,7 +54,9 @@ func (s *Service) Run(ctx context.Context) error {
 		var send error
 		sent, send = s.sendOne(ctx)
 		stranded = send != nil
-		return errors.Join(pruned, metadata, operations, send)
+		told, alerts := s.sendAlerts(ctx)
+		sent = sent || told
+		return errors.Join(pruned, metadata, operations, send, alerts)
 	}
 	for {
 		if ctx.Err() != nil || s.untilStored(ctx, &s.deliveryFailing, pass) != nil {
