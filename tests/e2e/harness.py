@@ -262,6 +262,19 @@ def operation(status, body):
     return answer
 
 
+# What a review and an apply say when the host's agent did not answer in time.
+NOT_READY = "This host is not ready to deploy yet"
+
+
+def applied(status, body, sent):
+    """what a reviewed apply answered. Only a request that was sent and ended as
+    succeeded counts: a refusal, a decline and a stream that stopped do not."""
+    lines = body.strip().splitlines()
+    ok = status == 200 and sent == "sent" and bool(lines) and lines[-1].startswith("[brine] result outcome=succeeded ")
+    return {"outcome": "success" if ok else "not-success", "status": status, "sent": sent,
+            "raw": " | ".join(lines[-6:])[-800:]}
+
+
 class Brine:
     """one Brine server in a container, with its own data volume"""
 
@@ -444,6 +457,7 @@ class Stack:
         self.image = f"localhost/{name}:current"
         self.images = {}  # version -> image id
         self.options = {}  # recipe options of the last put
+        self.applied = None  # the answer to the last reviewed apply
 
     # -- images
 
@@ -503,7 +517,7 @@ class Stack:
         def answered():
             status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host/plan", form)
             # As op does: nothing was sent, so ask again, as the page says to.
-            return None if "This host is not ready to deploy yet" in page_text(body) else (status, body)
+            return None if NOT_READY in page_text(body) else (status, body)
         status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to review {form['action']}")
         found =re.search(r'name="request" value="([^"]+)"', body)
         return {"status": status, "html": body, "text": page_text(body), "request": found.group(1) if found else None}
@@ -513,12 +527,28 @@ class Stack:
         form = {"request": plan["request"], **extra}
         if confirm:
             form["confirm"] = self.name
-        status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
-        return {"status": status, "sent": headers.get("X-Brine-Host-Apply") if headers else None,
-                "raw": " | ".join(body.strip().splitlines()[-6:])[-800:]}
+        def answered():
+            status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
+            self.applied = applied(status, body, headers.get("X-Brine-Host-Apply") if headers else None)
+            # As plan does. Brine says that nothing was sent, and the review is
+            # still there to apply: only then is it asked again.
+            return None if self.applied["sent"] == "not-sent" and NOT_READY in self.applied["raw"] else self.applied
+        return wait_for(answered, 90, f"the host of {self.name} to be ready to apply")
 
     def review(self, confirm=True, extra=None, **form):
         return self.apply(self.plan(**form), confirm, **(extra or {}))
+
+    def reviewed(self, confirm=True, extra=None, **form):
+        """a reviewed apply that has to succeed: what follows it is not waited for otherwise"""
+        answer = self.review(confirm, extra, **form)
+        ensure(answer["outcome"] == "success", f"the reviewed apply of {self.name} succeeded", answer)
+        return answer
+
+    def refused(self, plan, what, confirm=True, **extra):
+        """an apply that lacks a confirmation: nothing may be sent"""
+        answer = self.apply(plan, confirm, **extra)
+        ensure(answer["sent"] != "sent" and answer["outcome"] != "success", f"an apply without the {what} is not sent", answer)
+        return answer
 
     def page(self):
         return self.brine.get(f"/stacks/{self.name}")
@@ -531,7 +561,10 @@ class Stack:
         return page_text(self.brine.get(f"/web/stacks/{self.name}/host/history"))
 
     def snapshots(self):
-        status, body = self.brine.api("GET", f"/api/stacks/{self.name}/snapshots")
+        def answered():
+            status, body = self.brine.api("GET", f"/api/stacks/{self.name}/snapshots")
+            return None if re.search(r"\(host_not_(ready|deployable)", body) else (status, body)  # as op does
+        status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to list snapshots")
         ensure(status == 200, "listed the snapshots", (status, body))
         return json.loads(body)
 
@@ -562,7 +595,10 @@ class Stack:
         return self.service().startswith("running")
 
     def expect(self, version, seconds=60):
-        wait_for(lambda: self.on(version), seconds, f"v{version} of {self.name} to run")
+        try:
+            wait_for(lambda: self.on(version), seconds, f"v{version} of {self.name} to run")
+        except Failure as e:
+            raise Failure(f"{e} (it is {self.service()!r}; last apply: {self.applied})") from None
 
     def in_volume(self, volume, script, write=False):
         name = f"{self.name}_{volume}"
