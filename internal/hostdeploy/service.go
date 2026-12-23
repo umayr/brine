@@ -374,6 +374,8 @@ type PlanInput struct {
 	unrecorded []Unrecorded
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
+	// SkipUnchanged makes Automate send nothing when the plan changes nothing.
+	SkipUnchanged bool
 }
 
 // scoped reports whether the input names services.

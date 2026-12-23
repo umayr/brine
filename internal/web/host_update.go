@@ -167,19 +167,28 @@ func checkLogins(images []string, logins []engine.RegistryPullCredentials) error
 // needs a login, which refuse the update. Any pull that does not finish stops
 // the update before the plan.
 func (h *Handler) updatePlan(ctx context.Context, in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, logins []engine.RegistryPullCredentials, progress func(string)) (*hostdeploy.Record, error) {
+	in, err := h.updateImages(ctx, in, pulls, logins, progress)
+	if err != nil {
+		return nil, err
+	}
+	return h.hostDeploy.Plan(ctx, in)
+}
+
+// updateImages pulls what an update plans with, and returns the input to plan.
+func (h *Handler) updateImages(ctx context.Context, in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, logins []engine.RegistryPullCredentials, progress func(string)) (hostdeploy.PlanInput, error) {
 	if len(pulls.Platform) > 0 && len(pulls.Kept) > 0 {
-		return nil, &PlatformNeverError{Platform: pulls.Platform, Never: pulls.Kept}
+		return in, &PlatformNeverError{Platform: pulls.Platform, Never: pulls.Kept}
 	}
 	if len(pulls.Platform) == 0 {
 		if err := checkLogins(pulls.Refs(), logins); err != nil {
-			return nil, err
+			return in, err
 		}
 		host := hostengine.New(h.hostDeploy.Dir, in.Host)
 		for i, pull := range pulls.Images {
 			position := fmt.Sprintf("%d of %d: %s", i+1, len(pulls.Images), pullName(pull))
 			progress("Pulling " + position)
 			if err := pullImage(ctx, host, pull, logins, progress); err != nil {
-				return nil, err
+				return in, err
 			}
 			progress("Pulled " + position)
 		}
@@ -187,18 +196,18 @@ func (h *Handler) updatePlan(ctx context.Context, in hostdeploy.PlanInput, pulls
 	} else {
 		if len(logins) > 0 {
 			if err := checkLogins(pulls.Refs(), logins); err != nil {
-				return nil, err
+				return in, err
 			}
 		}
 		if need := loginNeeded(ctx, hostengine.New(h.hostDeploy.Dir, in.Host), pulls, logins); len(need) > 0 {
-			return nil, &PlatformLoginError{Platform: pulls.Platform, Login: need}
+			return in, &PlatformLoginError{Platform: pulls.Platform, Login: need}
 		}
 		// A login for an image that needs none has nothing to be used for.
 		if len(logins) > 0 {
-			return nil, ErrRegistryLogin
+			return in, ErrRegistryLogin
 		}
 	}
-	return h.hostDeploy.Plan(ctx, in)
+	return in, nil
 }
 
 // pullImage makes one pull. Only progress that ended cleanly is a success.
@@ -315,6 +324,44 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 		return UpdateReview{}, err
 	}
 	return UpdateReview{Record: rec, Pulls: pulls, Unsettled: h.unsettled(name)}, nil
+}
+
+// AutomateUnattendedUpdate is Update for triggers and schedules: it pulls on
+// the stack's host, saves data as a review would, and applies, with rollback as
+// the stack's setting chooses. An image that needs a login stops it, as there is
+// nobody to give one. It sends nothing when nothing is newer.
+func (h *Handler) AutomateUnattendedUpdate(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	var out hostdeploy.AutomateResult
+	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
+	if err != nil {
+		return out, err
+	}
+	if takeOver != nil {
+		return out, takeOver
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return out, err
+	}
+	in.Rollback, in.RollbackBySetting = stack.AutoRollback, true
+	if in.Rollback {
+		actions, err := h.hostDeploy.Actions(ctx, in.Host)
+		if err != nil {
+			return out, err
+		}
+		if !slices.Contains(actions, hostdeploy.ActionRecover) {
+			return out, hostdeploy.ErrRollbackUnsupported
+		}
+	}
+	in.RemoveSnapshotsIfSupported, in.SkipUnchanged = true, true
+	if in, err = h.updateImages(ctx, in, pulls, nil, func(string) {}); err != nil {
+		return out, err
+	}
+	out, err = h.hostDeploy.Automate(ctx, in, before)
+	if refused := (*hostdeploy.Refused)(nil); in.Rollback && !out.Sent && errors.As(err, &refused) && refused.Refusal.GetReason() == hostdeploy.ReasonUnsupported {
+		err = fmt.Errorf("%w: %w", hostdeploy.ErrRollbackRefused, err)
+	}
+	return out, err
 }
 
 // ApplyUpdate is the second step: it applies the update UpdatePull planned.

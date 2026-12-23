@@ -21,8 +21,12 @@ deleting and rotating take effect at once. Deleting a stack deletes its
 triggers; one left over from a stack that is gone says **stack deleted**, runs
 nothing and can only be deleted.
 
-Actions: **plan**, **deploy**, **start**, **stop**, **restart**, **git-sync**
-(Git stacks) and **git push**. Down and teardown are never offered. Stop, start
+Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
+**git-sync** (Git stacks) and **git push**. **Deploy** runs the images the
+engine has, pulling only missing ones (or all with `pullPolicy = "always"`).
+**Update** fetches newer images first, then deploys as a reviewed update does:
+data is saved before it is replaced, and the stack's rollback setting applies.
+It sends nothing when nothing is newer, and cannot use a registry login. Down and teardown are never offered. Stop, start
 and restart need a target that lists them.
 
 - A trigger runs only on the target it was made for. If the stack moved, it is

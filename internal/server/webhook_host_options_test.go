@@ -114,9 +114,9 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 		t.Fatalf("offered %d host stacks, want %d: %v", len(got), 3*perHost, got)
 	}
 	for name, actions := range got {
-		want := "plan,deploy,stop"
+		want := "plan,deploy,update,stop"
 		if strings.HasPrefix(name, "slow-") {
-			want = "plan,deploy"
+			want = "plan,deploy,update"
 		}
 		if actions != want {
 			t.Errorf("%s offers %s, want %s", name, actions, want)
