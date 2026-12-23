@@ -83,6 +83,9 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "The checkout was not replaced: "+err.Error())
 		return
 	}
+	// The button that sent this is replaced by the answer, so its own event
+	// never reaches the page's Git state.
+	w.Header().Set("HX-Trigger", "git-refresh")
 	message := "The checkout is now at the remote's " + commit + ". Nothing was deployed."
 	if paused {
 		message += " Git auto-deploy is off."
