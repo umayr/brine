@@ -74,7 +74,8 @@ func (c faultCase) rig(t *testing.T) (*upRig, host.Plan) {
 	if c.file {
 		r.write("app/app.conf", "2")
 	}
-	r.rollback, r.timeout = c.rollback, 2*time.Second
+	// Short, as every hang is waited out.
+	r.rollback, r.timeout = c.rollback, time.Second
 	plan, err := r.plan()
 	if err != nil {
 		t.Fatal(err, detailOf(err))
@@ -193,7 +194,7 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 		t.Skip("applies once for each engine call")
 	}
 	// A faulted apply mostly waits, so more run at once than -parallel allows.
-	slots := make(chan struct{}, 16)
+	slots := make(chan struct{}, 32)
 	for name, c := range map[string]faultCase{
 		"plain":    {recipe: faultPlain, file: true},
 		"rollback": {recipe: faultRollback, rollback: true},
@@ -240,6 +241,7 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 					}
 					return
 				}
+				r.timeout = 30 * time.Second // nothing is faulted now
 				if err := r.again(); err != nil {
 					t.Fatalf("after %q at %q (%s %s): a second Up: %v", how, what, res.Outcome, res.Reason, err)
 				}

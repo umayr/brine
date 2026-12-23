@@ -164,10 +164,12 @@ func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image st
 // longer of the old container's and the new recipe's, ten seconds if neither
 // is set) and two minutes more; every other change gets two minutes.
 const (
-	changeDeadline    = 2 * time.Minute
-	defaultStopGrace  = 10 * time.Second
-	readRetryInterval = time.Second
+	changeDeadline   = 2 * time.Minute
+	defaultStopGrace = 10 * time.Second
 )
+
+// readRetryInterval is a variable so that tests need not sit through it.
+var readRetryInterval = time.Second
 
 // detached is the context of one change.
 func detached(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {

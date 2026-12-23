@@ -20,6 +20,7 @@ import (
 	"syscall"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -138,7 +139,7 @@ func (h *Host) writeLedger(l bindLedger) error {
 	}
 	defer os.Remove(tmp.Name())
 	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
+		err = coordination.Sync(tmp)
 	}
 	if cerr := tmp.Close(); err == nil {
 		err = cerr
@@ -155,7 +156,7 @@ func syncDirectory(dir string) error {
 		return err
 	}
 	defer d.Close()
-	return d.Sync()
+	return coordination.Sync(d)
 }
 
 // keyed is the digest that goes in the record.
@@ -1022,7 +1023,7 @@ func (h *Host) replaceFile(upload, target *os.Root, f shipFile) error {
 	}
 	cleanup := func() { _ = target.Remove(tmpName) }
 	if _, err = io.Copy(out, in); err == nil {
-		err = out.Sync()
+		err = coordination.Sync(out)
 	}
 	if cerr := out.Close(); err == nil {
 		err = cerr

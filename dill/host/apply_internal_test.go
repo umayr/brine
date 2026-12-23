@@ -107,6 +107,7 @@ func TestApplyUnknownJobResult(t *testing.T) {
 // A read the engine does not answer is repeated only until the request's
 // timeout has passed, whatever context it runs on.
 func TestApplyRetryIsBounded(t *testing.T) {
+	t.Parallel()
 	a := &applyRun{started: true, readUntil: time.Now().Add(-time.Second)}
 	calls := 0
 	_, err := retried(a, context.Background(), func() (int, error) {

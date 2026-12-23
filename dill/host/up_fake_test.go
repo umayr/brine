@@ -64,7 +64,7 @@ const (
 )
 
 // hangLimit is past every deadline the test requests set.
-const hangLimit = 8 * time.Second
+const hangLimit = 4 * time.Second
 
 type upContainer struct {
 	id, name  string
