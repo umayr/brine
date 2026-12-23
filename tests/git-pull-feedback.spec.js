@@ -41,9 +41,12 @@ for (const failure of ['network', 'http']) {
     await expect(result).toContainText('Inspect the working tree and revision before retrying');
     expect(requests).toBe(1);
     const push = page.getByRole('button', { name: 'Commit and push', exact: true }).first();
-    await expect(push).toBeVisible(); // the Git panel loads after the page
-    const pushBox = await push.boundingBox();
-    expect(pushBox.x + pushBox.width).toBeLessThanOrEqual(390);
+    // The page puts in the button again after a pull, so one look can miss it.
+    await expect(async () => {
+      const box = await push.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box.x + box.width).toBeLessThanOrEqual(390);
+    }).toPass({ timeout: 5000 });
     expect(await page.locator('.git-source-grid').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('git-pull-uncertain.png') });
   });
