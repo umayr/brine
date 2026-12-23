@@ -20,10 +20,12 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, backups and source history, managed secret bindings, Git credentials,
-pairing and revoking hosts, consoles, host deploys (plan, apply, cancel,
-acknowledge, fence, target), and webhook endpoints and triggers. Reads without
-secrets accept it, including audit export.
+key, source history, managed secret bindings, Git credentials, pairing and
+revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
+acknowledge, fence, target), and changes to webhooks. The token does deploy,
+stop and tear down stacks through [the API](api.md#actions), and starts
+[backups](control-plane-recovery.md). Reads without secrets accept it, including
+audit export.
 
 Browser changes (`POST`, `PUT`, `PATCH`, `DELETE`) need the CSRF token. No `GET`
 starts anything, except the console WebSocket, which needs a one-time ticket from
