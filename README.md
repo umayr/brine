@@ -7,33 +7,84 @@ with Docker or Podman.
 
 Brine is a self-hosted web UI and REST API. You write a stack in
 [Pkl](https://pkl-lang.org), a configuration language with types, instead of
-YAML. You see exactly what a deploy will change before it runs, and Brine tells
-you what really happened after.
+YAML. You see what a deploy will change before it runs, and Brine tells you what
+really happened after.
 
-## Why
+## Why Brine
 
-**YAML is a weak language for this job.** It has no types of its own and no real
-way to reuse or compute anything, so mistakes show up when the containers start,
-or later. A Brine stack is checked before anything is touched:
+Most of us run our services the same way: a folder of YAML files, `compose up`,
+and hope. It works until an update takes a service down, a typo starts an empty
+database, or a deploy dies halfway and nobody can say what is running.
 
-```text
-Cannot find property `restrat` in object of type `dill#Service`.
-Expected value of type `"no"|"always"|"on-failure"|"unless-stopped"`, but got `"allways"`.
-services "api" and "web" both publish host port 8080/tcp
+### YAML is the wrong language for this
+
+It is a data format, asked to do the job of a language. Compose checks the names
+of settings, but it accepts all of these:
+
+| In the file | With Compose | With Brine |
+|---|---|---|
+| `restart: allways` | Accepted; the engine refuses it at start | Refused: only `"no"`, `"always"`, `"on-failure"` or `"unless-stopped"` |
+| Two services on host port 8080 | Accepted; the second fails to start | Refused, naming both services |
+| `mem_limit: 512` | Accepted as 512 **bytes** | Refused: write `512.mib` |
+| `image: app:${TAG}` with `TAG` unset | A warning, then `app:` | Refused |
+| `VERSION: 1.10` | Becomes `1.1` | Refused: write `"1.10"` |
+| A bind folder that does not exist | Can be created, empty, and the service starts on it | The review shows it and disables Apply |
+
+Pkl also gives you what a language should: you define something once and reuse
+it, with no anchors or copied blocks, and its editor plugins know every setting.
+
+```pkl
+local webApp: Service = new {
+  image = "unset"
+  restart = "unless-stopped"
+  memLimit = 256.mib
+  noNewPrivileges = true
+}
+
+config {
+  name = "media"
+  engine = "docker"
+  services {
+    ["books"] = (webApp) {
+      image = "ghcr.io/example/books:2.4"
+      ports { new Port { target = 8080; published = 8081 } }
+    }
+    ["comics"] = (webApp) {
+      image = "ghcr.io/example/comics:1.9"
+      memLimit = 1.gib
+      ports { new Port { target = 8080; published = 8082 } }
+    }
+  }
+}
 ```
 
-**Deploying should not be a leap of faith.**
+### Deploying should not be a leap of faith
 
-- You approve a plan, field by field. If the stack or the host changed since, it
-  does not run.
-- A failed deploy can put the old containers back.
-- A service's data can be saved before its image changes.
-- When the outcome is not known, Brine says **unknown** and waits for you. It
-  does not guess.
+Tools that wrap Compose can tell you that a command failed. Brine has its own
+engine, [Dill](dill/README.md), so it knows each step:
 
-[Dill](dill/README.md) is the engine that does this. It is a command-line program
-that also works without Brine. Both live in this repository and share one
-version. Already on Compose? [Convert a stack](dill/docs/move-from-compose.md).
+- **Before:** you approve a plan, field by field. If the stack or the host
+  changed since, it does not run.
+- **During:** a service's data can be saved before its image changes. If the
+  deploy fails, the old containers can be put back.
+- **After:** you get a result for each container. When it cannot be known, Brine
+  says **unknown** and waits for you. It does not guess.
+- **Later:** you can go back to an earlier deploy with the images it ran, and see
+  when a host no longer matches what you deployed.
+
+Podman is supported directly, not through a Docker alias. There is no database to
+run, and hosts connect out to Brine, so they open no port.
+
+### When not to use it
+
+- You want to keep your Compose files as they are. Brine
+  [converts them](dill/docs/move-from-compose.md), once, and does not run them.
+- You need several users, image builds, Swarm or Kubernetes.
+- You need something long proven. Brine is young: try it on a stack you can
+  afford to lose first, and keep backups.
+
+Dill is also a command-line program that works without Brine. Both live in this
+repository and share one version.
 
 ## What you can do
 
