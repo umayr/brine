@@ -222,3 +222,9 @@ test('the chord hint does not advertise Activity without sign-in', async ({ page
   await expect(page.locator('#chord-hint')).toContainText('hosts');
   await expect(page.locator('#chord-hint')).not.toContainText('activity');
 });
+
+test('the lede is set apart from what follows it', async ({ browser }) => {
+  const { page, context } = await open(browser, 'full', '/activity');
+  await expect(page.locator('.activity-lede')).toHaveCSS('margin-bottom', '16px');
+  await context.close();
+});
