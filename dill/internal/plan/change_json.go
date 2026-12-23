@@ -5,8 +5,8 @@ import (
 	"errors"
 )
 
-// ChangeKind is emitted as a string by the native planner. Decode the same
-// closed vocabulary at the agent boundary, never numeric or unknown defaults.
+// ChangeKind is written as a string in the plan's JSON. Decode the same closed
+// vocabulary, never numbers or unknown defaults.
 func (k *ChangeKind) UnmarshalJSON(raw []byte) error {
 	var name string
 	if k == nil || json.Unmarshal(raw, &name) != nil {
@@ -18,6 +18,8 @@ func (k *ChangeKind) UnmarshalJSON(raw []byte) error {
 		value = KindCreate
 	case "recreate":
 		value = KindRecreate
+	case "restart":
+		value = KindRestart
 	case "remove":
 		value = KindRemove
 	case "noop":
