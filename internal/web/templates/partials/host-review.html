@@ -6,9 +6,12 @@
   </div>
   <div class="ui-meta" role="group" aria-label="Review facts">
     <span><span class="ui-meta-l">Target</span>{{.HostName}}</span>
-    <span><span class="ui-meta-l">Engine</span><span class="stack-mono stack-break">{{.Engine}}</span></span>
-    {{if .Source}}<span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>
-    <span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
+    <span><span class="ui-meta-l">Engine</span>{{.EngineKind}}</span>
+    {{if .Source}}<span><span class="ui-meta-l">Source</span>{{if eq .Source "git"}}Git{{if .Revision}} · {{.Revision}}{{end}}{{else}}Workspace{{end}}</span>{{else}}<span><span class="ui-meta-l">Found by</span>labels, without the project</span>{{end}}
+    <details class="stack-help" data-host-ids><summary>IDs</summary>
+      <span><span class="ui-meta-l">Engine</span><span class="stack-mono stack-break">{{.Engine}}</span></span>
+      {{if .Source}}<span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{end}}
+    </details>
   </div>
   {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>{{if .Pulled}}Pulled images stay on the host even if you cancel.{{else}}Brine cannot pull for the platform set by {{range $i, $n := .PlatformServices}}{{if $i}}, {{end}}{{$n}}{{end}}, so images are pulled when you apply, for every service: the plan cannot show newer images, and a service shown as unchanged may still be recreated.{{end}}</span></p>{{end}}
   {{if and .Pulled .NeverPulled}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .NeverPulled}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}

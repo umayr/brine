@@ -812,3 +812,20 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 		}
 	}
 }
+
+// The review names the engine by its kind. The engine's ID and the upload's
+// digest are kept as reported, under IDs.
+func TestReviewKeepsIDsOutOfTheFacts(t *testing.T) {
+	r := newDeployRig(t)
+	if err := r.store.SetHost("web", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	body := r.post("/web/stacks/web/host/plan", nil).Body.String()
+	facts, ids, ok := strings.Cut(body, "data-host-ids")
+	if !ok || !strings.Contains(facts, `<span class="ui-meta-l">Engine</span>docker<`) || strings.Contains(facts, "docker:one") || strings.Contains(facts, ">Upload<") {
+		t.Fatalf("facts: %s", body)
+	}
+	if ids, _, _ = strings.Cut(ids, "</details>"); !strings.Contains(ids, "docker:one") || !strings.Contains(ids, ">Upload<") {
+		t.Fatalf("ids: %s", ids)
+	}
+}

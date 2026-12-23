@@ -2010,3 +2010,9 @@ func (h *Handler) hostStackSummary(ctx context.Context, stack *store.Stack) Stac
 	}
 	return summarizeStack(stack.Name, all[stack.Name], true)
 }
+
+// EngineKind is "docker" of the engine ID "docker:…".
+func (d *hostReviewData) EngineKind() string {
+	kind, _, _ := strings.Cut(d.Engine, ":")
+	return kind
+}
