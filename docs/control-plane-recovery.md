@@ -76,7 +76,7 @@ Git tokens and SSH keys, and the webhook database **with its key**. Folders are
 | `files/data/audit` or `files/audit` | Audit log, as one `audit.jsonl` |
 | `files/data/webhooks` | Webhook database, lock and key |
 | `files/data/git-credentials.json` | Git credentials |
-| `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes. A restore brings revoked tokens back |
+| `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
 | `files/source-history` | Encrypted source archive |
 | `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |
 

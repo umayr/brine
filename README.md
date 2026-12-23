@@ -326,5 +326,6 @@ engine on <http://127.0.0.1:18082>.
 
 - [Documentation index](docs/README.md)
 - [REST API](docs/api.md)
+- [Sign-in through a provider](docs/sign-in.md)
 - [Known limits](docs/known-limits.md)
 - [Roadmap](ROADMAP.md)

@@ -23,6 +23,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.
+- [Sign-in through a provider](sign-in.md): OpenID Connect and People.
 - [Audit log](audit-log.md): what is recorded.
 - [Metrics](metrics.md): Prometheus page, alerts and host charts.
 - [Known limits](known-limits.md): symptoms and fixes.

@@ -26,7 +26,11 @@ A refused role or token is in the audit log, by route, without the token.
 ### Personal tokens
 
 **Settings → API tokens** makes one, with a role and an end date of at most a
-year, after your password. It is shown once; `<data-dir>/people.json` keeps only
+year, after your password. Someone who signed in [through a
+provider](sign-in.md) makes their own, up to their role, within ten minutes of
+signing in (or with the owner's password). Such a token does no more than its
+person may now, and works only while they are enabled and signed in within the
+last 30 days. You revoke your own; an owner revokes anyone's. It is shown once; `<data-dir>/people.json` keeps only
 its hash. It ends at its date or when revoked, open streams with it. Changing the
 sign-in does not revoke it. If `people.json` is damaged or unreadable, no personal
 token is accepted and Brine does not rewrite it; the password, the API token and
@@ -40,7 +44,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 These need a browser session and refuse the token: credentials and the metrics
 key, source history, managed secret bindings, Git credentials, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
-acknowledge, fence, target), and changes to webhooks. The token does deploy,
+acknowledge, fence, target), changes to People, and changes to webhooks. The token does deploy,
 stop and tear down stacks through [the API](api.md#actions), and starts
 [backups](control-plane-recovery.md). Reads without secrets accept it, including
 audit export.
@@ -49,6 +53,30 @@ Browser changes (`POST`, `PUT`, `PATCH`, `DELETE`) need the CSRF token. No `GET`
 starts anything, except the console WebSocket, which needs a one-time ticket from
 a CSRF-checked `POST` and the right origin. Reading a host request's status saves
 the host's answer.
+
+## Sign-in through a provider
+
+Off unless [its flags](sign-in.md) are given; a session cannot add or change a
+provider.
+
+- Authorization code with PKCE, `state` and `nonce`, held by Brine and tied to a
+  10-minute, single-use `HttpOnly` cookie. The ID token's signature (asymmetric
+  only), issuer, audience, authorized party, expiry and nonce are checked, and
+  UserInfo must name the same subject.
+- The provider's answers are limited to 1 MiB and 10 seconds, redirects stay on
+  one host, and only `https` is used (`http` for a loopback issuer).
+- The client secret is read from a private file and never shown or logged.
+- A failed sign-in tells the browser nothing but that; the reason, without codes
+  or tokens, goes to the log and the audit log.
+- `<data-dir>/people.json` holds each person's handle, issuer, subject, name,
+  role, whether disabled and last sign-in. If it is damaged, nobody signs in
+  through the provider. Restoring a backup brings back disabled people and
+  revoked tokens.
+- **Disable**, or a role change, stops that person's sessions, tokens, open
+  streams and consoles at once. An operation already sent to a host finishes.
+- Signing out ends Brine's session only. Brine is not told when someone signs out
+  or is removed at the provider: see [when roles apply](sign-in.md#roles).
+- The local owner cannot be disabled, lowered or removed from People.
 
 ## Sign-in
 
