@@ -266,13 +266,12 @@ def operation(status, body):
 NOT_READY = "This host is not ready to deploy yet"
 
 
-def applied(status, body, sent):
-    """what a reviewed apply answered. Only a request that was sent and ended as
-    succeeded counts: a refusal, a decline and a stream that stopped do not."""
-    lines = body.strip().splitlines()
-    ok = status == 200 and sent == "sent" and bool(lines) and lines[-1].startswith("[brine] result outcome=succeeded ")
+def applied(status, body, sent, record=""):
+    """what a reviewed apply answered. Only a request that was sent and whose
+    record says it succeeded counts: the stream before it is only progress."""
+    ok = status == 200 and sent == "sent" and re.match(r"Succeeded\b", record) is not None
     return {"outcome": "success" if ok else "not-success", "status": status, "sent": sent,
-            "raw": " | ".join(lines[-6:])[-800:]}
+            "raw": " | ".join(body.strip().splitlines()[-6:] + [record])[-800:]}
 
 
 class Brine:
@@ -527,11 +526,19 @@ class Stack:
             form["confirm"] = self.name
         def answered():
             status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
-            self.applied = applied(status, body, headers.get("X-Brine-Host-Apply") if headers else None)
+            sent = headers.get("X-Brine-Host-Apply") if headers else None
+            self.applied = applied(status, body, sent, self.record(plan["request"]) if sent == "sent" else "")
             # As plan does. Brine says that nothing was sent, and the review is
             # still there to apply: only then is it asked again.
             return None if self.applied["sent"] == "not-sent" and NOT_READY in self.applied["raw"] else self.applied
         return wait_for(answered, 90, f"the host of {self.name} to be ready to apply")
+
+    def record(self, request):
+        """what the page shows of a request that was sent, once it has ended; it starts with the outcome"""
+        def ended():
+            text = page_text(self.brine.get(f"/web/stacks/{self.name}/host/status?request={request}"))
+            return None if re.match(r"(Running|Sent, no answer yet)\b", text) else text
+        return wait_for(ended, 90, f"the request of {self.name} to end")
 
     def review(self, confirm=True, extra=None, **form):
         return self.apply(self.plan(**form), confirm, **(extra or {}))

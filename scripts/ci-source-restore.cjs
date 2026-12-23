@@ -59,7 +59,7 @@ async function main(){
   assert.equal(fs.readFileSync(slot,'utf8'),original);
   await page.goto(base+stack+'/edit');const editor=page.locator('.cm-content');
   await editor.click();await editor.press('Control+End');await page.keyboard.insertText('\n// edited-B');
-  await btn('Update').click();await page.waitForURL(base+stack);
+  await btn('Save').click();await page.waitForURL(base+stack);
   assert.match(fs.readFileSync(slot,'utf8'),/edited-B/);
   await btn('Restore').click();await btn('Review restore from r1').click();
   await btn('Show diff').click();
@@ -117,13 +117,13 @@ async function main(){
   await expect(autoSummary).toContainText('Off · Stack override');
   await page.goto(base+stack+'/edit');await editor.click();await editor.press('Control+End');
   await page.keyboard.insertText('\n// browser-override-off');
-  await btn('Update').click();await page.waitForURL(base+stack);
+  await btn('Save').click();await page.waitForURL(base+stack);
   assert.equal(objects(),4);
   await btn('Restore').click();await autoSummary.click();await btn('Use global default').click();
   await expect(autoSummary).toContainText('On · Global default');
   await page.goto(base+stack+'/edit');await editor.click();await editor.press('Control+End');
   await page.keyboard.insertText('\n// browser-auto-E');
-  await btn('Update').click();await page.waitForURL(base+stack);
+  await btn('Save').click();await page.waitForURL(base+stack);
   await btn('Restore').click();await btn('View diff for r5').click();
   await expect(page.locator('.ui-diff-src .ui-diff-src-add').filter({hasText:'browser-auto-E'})).toBeVisible();
   const beforeWarning=fs.readFileSync(slot,'utf8');
@@ -133,7 +133,7 @@ async function main(){
   fs.chmodSync(local('archive'),0o500);
   await page.goto(base+stack+'/edit');await editor.click();await editor.press('Control+End');
   await page.keyboard.insertText('\n// browser-saved-with-warning');
-  await btn('Update').click();
+  await btn('Save').click();
   await expect(page.getByText('Source saved, but the automatic checkpoint was not retained.',{exact:false})).toBeVisible();
   assert.match(fs.readFileSync(slot,'utf8'),/browser-saved-with-warning/);
   fs.chmodSync(local('archive'),0o700);
