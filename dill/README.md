@@ -22,7 +22,7 @@ Dill uses `DILL_PKL_PATH`, then `pkl` on `PATH`, else downloads its pinned Pkl a
 `compose.pkl`:
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.33.0#/dill.pkl"
 
 config {
   name = "web"
