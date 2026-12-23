@@ -73,6 +73,10 @@ func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
 // unmanaged containers (and explicit emergency stops) fall through to the engine.
 func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, action, done string) bool {
 	if action == "stop" && r.URL.Query().Get("emergency") == "true" {
+		if !auth.OwnerAct(r.Context()) {
+			writeError(w, http.StatusForbidden, "only an owner may make an emergency stop")
+			return true
+		}
 		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		}

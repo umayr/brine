@@ -56,7 +56,7 @@ func (p *pairedHosts) pairedHost(w http.ResponseWriter, r *http.Request) (_ *rem
 		return nil, true
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if !auth.IsOwner(r) {
+	if !auth.IsAccount(r) {
 		writeError(w, http.StatusForbidden, "Only the owner can use paired hosts")
 		return nil, false
 	}
@@ -247,6 +247,10 @@ func (p *pairedHosts) changeContainer(w http.ResponseWriter, r *http.Request, rm
 		return
 	}
 	managed := engine.DillAssociated(c)
+	if verb == "stop" && r.URL.Query().Get("emergency") == "true" && !auth.OwnerAct(r.Context()) {
+		writeError(w, http.StatusForbidden, "only an owner may make an emergency stop")
+		return
+	}
 	if managed {
 		if verb != "stop" || r.URL.Query().Get("emergency") != "true" {
 			if viaDill != nil && viaDill(w, r, rm, c, verb, done) {

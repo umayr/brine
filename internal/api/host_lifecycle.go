@@ -341,6 +341,8 @@ func hostRefusalStatus(reason string) int {
 		return http.StatusServiceUnavailable
 	}
 	switch reason {
+	case "owner_only":
+		return http.StatusForbidden
 	case "admission_denied":
 		return http.StatusNotFound
 	case "host_unavailable", "host_not_deployable":

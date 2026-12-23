@@ -23,6 +23,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -562,6 +563,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	if in.DeleteData && action != ActionTeardown {
 		return nil, ErrDeleteDataRequest
+	}
+	if (action == ActionTeardown || in.DeleteData || data+len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || TakeOverVolumes(ctx) != nil) && !auth.OwnerAct(ctx) {
+		return nil, ErrOwnerOnly
 	}
 	// Going back may need what is stored, so it deletes nothing either.
 	removable := IsDeploy(action) && data == 0 && in.GoBack == ""
@@ -1388,6 +1392,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		return nil, ErrNotReviewed
 	}
 	noteRecord(ctx, rec)
+	// A deployer may send a review an owner made, so the record is asked too.
+	if (rec.ActionName() == ActionTeardown || rec.DeletesData() || len(rec.Restores())+len(rec.Accepts())+len(rec.Skips())+len(rec.Unrecorded)+len(in.RestoreUnrecorded) > 0 || rec.TakeOver || in.TakeOver) && !auth.OwnerAct(ctx) {
+		return nil, ErrOwnerOnly
+	}
 	if rec.State != StateReviewed {
 		return nil, ErrNotReviewed
 	}
