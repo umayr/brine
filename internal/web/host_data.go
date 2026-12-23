@@ -164,6 +164,11 @@ func (d *hostDataReview) removalReview(rec *hostdeploy.Record, plan *agentapi.De
 			}
 			one.Snapshots = append(one.Snapshots, row)
 		}
+		// A service with nothing expired says nothing, so a review with no such
+		// service has no choice to offer.
+		if len(one.Snapshots) == 0 && one.Waiting == 0 && one.Why == "" {
+			continue
+		}
 		d.Removing = d.Removing || len(one.Snapshots) > 0
 		d.Removals = append(d.Removals, one)
 	}
