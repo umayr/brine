@@ -29,6 +29,13 @@ func (h *Handler) usesManagedSecrets(string) bool { return h.secrets != nil }
 type managedSecretRow struct {
 	Name, Connection, Reference, Status string
 	Declared, Managed                   bool
+	// Typed is a typed value, by whom and when. Retype says why it has to be
+	// typed again.
+	Typed   bool
+	By      string
+	At      time.Time
+	Retype  string
+	Removed bool // Brine's file, to be removed by the next operation
 }
 
 type managedSecretsData struct {
@@ -43,6 +50,10 @@ type managedSecretsData struct {
 	Unavailable, DeclaredUnavailable bool
 	// NameRefused is why the stack can have no secret files, or "".
 	NameRefused string
+	// CanType offers the field to type a value in.
+	CanType bool
+	// Notice answers a typed value's save, in the tone Tone.
+	Notice, Tone string
 }
 
 // secretsNameRefused says why a stack of this name can have no secret files,
@@ -67,6 +78,12 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
+	h.renderPartial(w, r, "managed-secrets", h.secretsPanel(r, stack))
+}
+
+// secretsPanel is the stack's Secrets panel. The caller holds the stack.
+func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack) managedSecretsData {
+	name := stack.Name
 	d := managedSecretsData{Name: name, Where: "this host", NameRefused: secretsNameRefused(name)}
 	if h.auth != nil {
 		d.CSRF = h.auth.CSRFFor(r)
@@ -77,8 +94,7 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	snapshot, err := h.secrets.Store.Load(name)
 	if err != nil {
 		d.Unavailable = true
-		h.renderPartial(w, r, "managed-secrets", d)
-		return
+		return d
 	}
 	d.Revision = snapshot.Revision
 	// The files are on the stack's host: a paired host, or this machine.
@@ -87,26 +103,55 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 	if stack.Host != "" {
 		d.Where = h.hostName(stack.Host)
 	}
-	if host, deploys := h.deployHost(stack); err == nil && deploys {
+	host, deploys := h.deployHost(stack)
+	if err == nil && deploys {
 		h.hostSecretStatus(r.Context(), host, name, declared)
 	}
+	d.CanType = deploys && d.NameRefused == "" && h.auth != nil && auth.CookieAuthenticated(r)
 	rows := map[string]*managedSecretRow{}
 	for _, s := range declared {
 		rows[s.Name] = &managedSecretRow{Name: s.Name, Declared: true, Status: s.Status}
 	}
-	for secret, b := range snapshot.Bindings {
-		row := rows[secret]
-		if row == nil {
-			row = &managedSecretRow{Name: secret}
-			rows[secret] = row
+	row := func(secret string) *managedSecretRow {
+		if rows[secret] == nil {
+			rows[secret] = &managedSecretRow{Name: secret}
 		}
-		row.Managed, row.Connection, row.Reference = true, b.Connection, bindingReference(b)
+		return rows[secret]
+	}
+	for secret, b := range snapshot.Bindings {
+		row := row(secret)
+		if !b.Typed() {
+			row.Managed, row.Connection, row.Reference = true, b.Connection, bindingReference(b)
+			continue
+		}
+		row.Typed, row.By, row.At = true, b.Actor, b.UpdatedAt
+		switch {
+		case !deploys:
+		case b.Target != hostdeploy.SecretTarget(host):
+			row.Retype = "Typed for another host. Type it again for " + d.Where + "."
+		case !b.Confirmed:
+			row.Retype = "Not known whether it was written. Type it again."
+		case row.Status != "" && row.Status != "present":
+			row.Retype = "Type it again."
+		}
+	}
+	if deploys {
+		written, err := h.secrets.Store.Written(name, hostdeploy.SecretTarget(host))
+		if err != nil {
+			d.Unavailable = true
+			return d
+		}
+		for _, secret := range written {
+			if _, ok := snapshot.Bindings[secret]; !ok {
+				row(secret).Removed = true
+			}
+		}
 	}
 	for _, row := range rows {
 		d.Rows = append(d.Rows, *row)
 	}
 	slices.SortFunc(d.Rows, func(a, b managedSecretRow) int { return strings.Compare(a.Name, b.Name) })
-	h.renderPartial(w, r, "managed-secrets", d)
+	return d
 }
 
 // hostSecretStatus fills in the status the stack's host reports for each file.
@@ -294,6 +339,8 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	switch err := h.secrets.Store.Set(name, form.Get("name"), revision, h.auth.User(r), binding); {
+	case errors.Is(err, secretfiles.ErrTyped):
+		http.Error(w, "That secret has a typed value. Remove it first.", http.StatusConflict)
 	case errors.Is(err, secretfiles.ErrBadBinding):
 		http.Error(w, "Invalid reference. Secret names use lowercase letters, digits and hyphens, starting with a letter.", http.StatusBadRequest)
 	case errors.Is(err, secretfiles.ErrRevision), errors.Is(err, secretfiles.ErrNoSuchEntry):

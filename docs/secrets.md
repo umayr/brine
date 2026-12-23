@@ -1,8 +1,8 @@
 # Managed secrets
 
-Bind a secret your stack grants to a Vault KV v2 or Infisical reference, and
-Brine writes the file Dill reads on the target (the `dill.secrets/1` contract).
-Dill never contacts a provider. You can also [write the files
+Give a secret your stack grants a source, a Vault KV v2 or Infisical reference or
+a [value you type](#type-a-value), and Brine writes the file Dill reads on the
+target (the `dill.secrets/1` contract). Dill never contacts a provider. You can also [write the files
 yourself](#files-written-by-others).
 
 Files are `/var/lib/dill/secrets/<stack>/<name>` on Brine's machine (a paired
@@ -106,17 +106,41 @@ docker run ... -v /etc/brine/providers:/etc/brine/providers:ro \
 On the stack's **Variables** tab, the **Secrets** panel lists granted secrets,
 whether Brine manages them, and the file status Dill reports for this machine
 (unknown for hosts that are not connected, read-only or silent). Pick a
-connection and reference; values are never typed. Secret and stack names match
+connection and reference, or [type the value](#type-a-value). Secret and stack
+names match
 `^[a-z][a-z0-9-]{0,62}$`, and the stack's `name` must equal the stack name. A
 stack whose name has `_` or starts with a digit cannot use secrets; the panel
 says so.
 
-A name with a binding is **managed**: Brine writes its file. Any other is
-**external**: Brine never writes, replaces or removes it.
+A name with a binding or a typed value is **managed**: Brine writes its file.
+Any other is **external**: Brine never writes, replaces or removes it.
+
+## Type a value
+
+An owner can type the value of a granted secret (1 to 65536 bytes, several lines
+allowed). **Save** writes it at once to the stack's host with the grant's owner and
+mode. Nothing is deployed or restarted; **Plan** shows which services are
+recreated. No provider is needed.
+
+- Brine records that it was typed, by whom, when and for which host. It never
+  keeps the value, its length or a digest, and never shows it.
+- A browser's CRLF is stored as LF. Otherwise the file is exactly what you typed;
+  Brine says if it ends in a newline or space.
+- Open Brine over HTTPS. Otherwise the value crosses the network unencrypted.
+- Success means the host answered so. With no answer the page says **not known**,
+  and nothing runs on that file until you type it again.
+- Brine cannot write it again. Plan, Deploy, Start, Restart, jobs, triggers and
+  schedules refuse, naming the secret, when the file is missing or its owner or
+  mode no longer matches, or after the stack moves to another host: type it again.
+- To switch a secret from typed to bound, remove the value first. Typing over a
+  binding replaces it.
+- On a stack that [needs a second person](deploying.md#needs-a-second-person),
+  typing counts as changing a secret binding.
 
 ## When files are written
 
-Before Plan, Deploy, Start and Restart, including Git and webhook runs. Any
+Bound values are written before Plan, Deploy, Start and Restart, including Git and
+webhook runs; typed values only when you save them. Any
 failure stops the operation and names only the secret and a fixed reason, never a
 value, for example `secrets_unavailable: db-password (secret not found)`. A
 granted secret with no binding and no usable file is named `db-password
@@ -129,7 +153,7 @@ granted secret with no binding and no usable file is named `db-password
   host over the agent's connection.
 - **Startup** rewrites local files Brine wrote. It never starts containers.
   Remote files are rewritten at their next operation.
-- Brine stores references, names, owners and modes in
+- Brine stores references, names, owners, modes and who typed what, in
   `<data-dir>/managed-secrets/`, never values.
 
 **Rotate:** change the value or version pin, then **Plan**. Brine writes it
@@ -138,10 +162,10 @@ until you deploy, and without that running containers keep the old value.
 
 ### Removing files
 
-Removing a binding removes its managed file before the next operation on each
-target that got it. **Deleting a stack deletes its files only if you tick the
+Removing a binding or a typed value removes its managed file before the next
+operation on each target that got it. **Deleting a stack deletes its files only if you tick the
 box on the stack page.** Otherwise local ones stay until you remove them, or the
-name is reused and the next operation removes those the new stack does not bind.
+name is reused and the next operation removes those the new stack has no source for.
 Remote ones stay until the next operation on that host or until you remove them.
 
 When a plan fails for a file, the page names it and why (`owner_mismatch`,
@@ -171,7 +195,8 @@ the container for stacks with secrets.
 (`--secrets-dir /run/dill/secrets`, mounted at the same path). Values never touch
 disk, but the engine starts containers at boot before Brine writes files again: a
 service with a missing file stays stopped, even afterwards, until you start it
-from its stack's page. Files you placed must be placed again, and the provider
+from its stack's page. Typed values must be typed again. Files you placed must be
+placed again, and the provider
 login is still on Brine's disk.
 
 Changing the folder: mount the new one, set the flag, then deploy each stack with

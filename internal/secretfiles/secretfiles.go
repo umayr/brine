@@ -44,9 +44,12 @@ type Status struct {
 	Status string `json:"status"`
 }
 
-// Writer writes and removes managed files on one target.
+// Writer writes, checks and removes files on one target.
 type Writer interface {
 	Write(ctx context.Context, stack string, r Requirement, value []byte) error
+	// Status is what the target says of the file, as Dill words it, and
+	// whether Dill wrote it.
+	Status(ctx context.Context, stack string, r Requirement) (status string, managed bool, err error)
 	Remove(ctx context.Context, stack, name string) error
 }
 
@@ -55,10 +58,19 @@ var (
 	ErrExternal    = errors.New("an external file already exists at this path")
 	ErrInvalid     = errors.New("Dill refused the request")
 	ErrUnavailable = errors.New("the secret writer is unavailable")
+	// ErrBusy means another operation of the stack holds its files.
+	ErrBusy = errors.New("the stack is busy on the host")
+	// ErrRetype matches an Error that only typing the value again cures.
+	ErrRetype = errors.New("type it again")
 )
 
 // Error is safe to show: a secret name and a fixed reason, never a value.
 type Error struct{ Name, Reason string }
+
+// Is matches ErrRetype.
+func (e *Error) Is(target error) bool {
+	return target == ErrRetype && strings.HasSuffix(e.Reason, ErrRetype.Error())
+}
 
 func (e *Error) Error() string {
 	if e.Name == "" {
@@ -108,8 +120,9 @@ func (m *Manager) HasWork(stack, target string) (bool, error) {
 	return len(bindings) > 0 || len(written) > 0, nil
 }
 
-// Prepare writes every managed binding of the stack and removes managed files
-// whose binding was deleted. open and requirements are only called when there
+// Prepare writes every provider binding of the stack, checks the files of its
+// typed values, which it never writes, and removes managed files whose binding
+// or typed value was removed. open and requirements are only called when there
 // is something to do, so stacks without bindings never reach Dill. It returns
 // the requirements it used, or nil when requirements were not needed. The
 // caller holds the stack's operation lock.
@@ -189,13 +202,28 @@ func (m *Manager) write(ctx context.Context, stack, target string, writer Writer
 	// A binding no service is granted has no owner or mode to write with.
 	var pending []Requirement
 	for _, r := range required {
-		if _, ok := bindings[r.Name]; ok {
+		if b, ok := bindings[r.Name]; ok && !b.Typed() {
 			pending = append(pending, r)
 		}
 	}
-	if len(pending) == 0 {
-		return nil
+	// The provider's values first: a rewrite after a reboot restores them even
+	// where a typed one is gone.
+	if len(pending) > 0 {
+		if err := m.writeBound(ctx, stack, target, writer, bindings, pending); err != nil {
+			return err
+		}
 	}
+	for _, r := range required {
+		if b, ok := bindings[r.Name]; ok && b.Typed() {
+			if err := checkTyped(ctx, stack, target, writer, b, r); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (m *Manager) writeBound(ctx context.Context, stack, target string, writer Writer, bindings map[string]Binding, pending []Requirement) error {
 	if m.Providers == nil {
 		return &Error{pending[0].Name, reasonNoProviders}
 	}

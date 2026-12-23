@@ -7,7 +7,7 @@
 {{if .CheckpointNotice}}<p class="ui-notice ui-notice-warning" role="status">{{.CheckpointNotice}}</p>{{end}}
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) (or (and .ReadOnlyStack "Files") "Edit") ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{.Stack.Name}}</h1></div>
-{{if .NeededSecrets}}<p class="ui-notice ui-notice-info" role="status">This stack needs {{if eq (len .NeededSecrets) 1}}a secret{{else}}secrets{{end}} before you deploy it: {{range $i, $s := .NeededSecrets}}{{if $i}}, {{end}}<span class="ui-mono">{{$s}}</span>{{end}}. {{if .ManagedSecrets}}Bind each one under Secrets on the <a href="/stacks/{{.Stack.Name}}">stack page</a>'s Variables tab, or put the secret file on the host that runs the stack.{{else}}Put the secret file on the host that runs the stack.{{end}}</p>{{end}}
+{{if .NeededSecrets}}<p class="ui-notice ui-notice-info" role="status">This stack needs {{if eq (len .NeededSecrets) 1}}a secret{{else}}secrets{{end}} before you deploy it: {{range $i, $s := .NeededSecrets}}{{if $i}}, {{end}}<span class="ui-mono">{{$s}}</span>{{end}}. {{if .ManagedSecrets}}Set each one under Secrets on the <a href="/stacks/{{.Stack.Name}}">stack page</a>'s Variables tab, or put the secret file on the host that runs the stack.{{else}}Put the secret file on the host that runs the stack.{{end}}</p>{{end}}
 {{if .ComposeProject}}<div class="ui-notice ui-notice-warning nf-compose-note" role="status">
   <div>
     <strong>Next: move from Compose</strong>

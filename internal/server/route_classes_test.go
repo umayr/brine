@@ -213,6 +213,7 @@ var routeClasses = map[string]string{
 	"POST /api/stacks/{name}/updates":                 "deployer",
 	"POST /settings/source-history":                   "owner",
 	"POST /stacks/{name}/managed-secrets":             "owner",
+	"POST /stacks/{name}/managed-secrets/typed":       "owner",
 	"POST /stacks/{name}/variables":                   "owner",
 	"POST /variables":                                 "owner",
 	"POST /web/containers/{id}/console":               "owner",

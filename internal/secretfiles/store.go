@@ -23,9 +23,17 @@ var (
 	ErrRevision    = errors.New("bindings changed; reload before saving")
 	ErrBadBinding  = errors.New("invalid secret binding")
 	ErrNoSuchEntry = errors.New("binding no longer exists")
+	ErrTyped       = errors.New("the name has a typed value; remove it first")
 )
 
-// Binding is a provider reference for one secret name. It holds no value.
+// KindTyped marks a name whose value the owner typed.
+const KindTyped secrets.Kind = "typed"
+
+// MaxValue is the largest value Dill writes.
+const MaxValue = 65536
+
+// Binding is where one secret name's value comes from: a provider reference,
+// or that it was typed. It holds no value.
 type Binding struct {
 	Connection string       `json:"connection"`
 	Kind       secrets.Kind `json:"kind"`
@@ -35,7 +43,14 @@ type Binding struct {
 	Revision   uint64       `json:"revision,omitempty"` // zero selects the current version
 	Actor      string       `json:"actor"`
 	UpdatedAt  time.Time    `json:"updated_at"`
+	// Target and Confirmed are of a typed value: where it was written, and
+	// whether that target said it was.
+	Target    string `json:"target,omitempty"`
+	Confirmed bool   `json:"confirmed,omitempty"`
 }
+
+// Typed reports whether the owner typed the value.
+func (b Binding) Typed() bool { return b.Kind == KindTyped }
 
 // Selector builds the provider reference. An unknown kind yields an invalid one.
 func (b Binding) Selector() secrets.Selector {
@@ -201,51 +216,109 @@ func (s *Store) Load(stack string) (Snapshot, error) {
 	return out, nil
 }
 
-// Set saves (or with nil removes) one binding if expected is still current.
+// Set saves (or with nil removes) one provider binding if expected is still
+// current. A typed value is replaced or removed only as itself.
 func (s *Store) Set(stack, name string, expected int64, actor string, binding *Binding) error {
+	if binding != nil {
+		b := *binding
+		if (b.Kind != secrets.KindVault && b.Kind != secrets.KindInfisical) || !secrets.ValidSelector(b.Selector()) {
+			return ErrBadBinding
+		}
+		b.Target, b.Confirmed = "", false
+		binding = &b
+	}
+	_, _, err := s.change(stack, name, expected, actor, func(old *Binding) (*Binding, error) {
+		switch {
+		case old != nil && old.Typed():
+			return nil, ErrTyped
+		case old == nil && binding == nil:
+			return nil, ErrNoSuchEntry
+		case binding == nil:
+			return nil, nil
+		}
+		b := *binding
+		b.Actor, b.UpdatedAt = actor, time.Now().UTC()
+		return &b, nil
+	})
+	return err
+}
+
+// RemoveTyped removes a typed value's entry; the next operation removes its
+// file.
+func (s *Store) RemoveTyped(stack, name string, expected int64, actor string) error {
+	_, _, err := s.change(stack, name, expected, actor, func(old *Binding) (*Binding, error) {
+		if old == nil || !old.Typed() {
+			return nil, ErrNoSuchEntry
+		}
+		return nil, nil
+	})
+	return err
+}
+
+// replace puts entry under name, and returns what was there and the new
+// revision.
+func (s *Store) replace(stack, name string, expected int64, actor string, entry *Binding) (*Binding, int64, error) {
+	return s.change(stack, name, expected, actor, func(*Binding) (*Binding, error) {
+		b := *entry
+		b.Actor, b.UpdatedAt = actor, time.Now().UTC()
+		return &b, nil
+	})
+}
+
+// restore puts back what replace found.
+func (s *Store) restore(stack, name string, expected int64, previous *Binding) error {
+	actor := ""
+	if previous != nil {
+		actor = previous.Actor
+	}
+	_, _, err := s.change(stack, name, expected, actor, func(*Binding) (*Binding, error) { return previous, nil })
+	return err
+}
+
+// change edits one name of the stack at the expected revision. edit is given
+// what is there, nil for nothing, and returns what is to be, nil to remove it.
+func (s *Store) change(stack, name string, expected int64, actor string, edit func(*Binding) (*Binding, error)) (previous *Binding, revision int64, err error) {
 	if store.ValidateStackName(stack) != nil || !ValidName(stack) || !ValidName(name) {
-		return ErrBadBinding
+		return nil, 0, ErrBadBinding
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	d, err := s.read()
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	id, err := s.identity(stack)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	entry, err := s.current(d, stack)
 	if err != nil {
-		return err
+		return nil, 0, err
 	}
 	if entry.Revision != expected {
-		return ErrRevision
+		return nil, 0, ErrRevision
 	}
 	if entry.Bindings == nil {
 		entry.Bindings = map[string]Binding{}
 	}
-	now := time.Now().UTC()
-	if binding == nil {
-		if _, ok := entry.Bindings[name]; !ok {
-			return ErrNoSuchEntry
-		}
+	if old, ok := entry.Bindings[name]; ok {
+		previous = &old
+	}
+	next, err := edit(previous)
+	if err != nil {
+		return nil, 0, err
+	}
+	if next == nil {
 		delete(entry.Bindings, name)
 	} else {
-		b := *binding
-		if (b.Kind != secrets.KindVault && b.Kind != secrets.KindInfisical) || !secrets.ValidSelector(b.Selector()) {
-			return ErrBadBinding
-		}
-		b.Actor, b.UpdatedAt = actor, now
-		entry.Bindings[name] = b
+		entry.Bindings[name] = *next
 		if len(entry.Bindings) > maxStackSecret {
-			return ErrBadBinding
+			return nil, 0, ErrBadBinding
 		}
 	}
-	entry.CreatedAt, entry.Revision, entry.Actor, entry.UpdatedAt = id, entry.Revision+1, actor, now
+	entry.CreatedAt, entry.Revision, entry.Actor, entry.UpdatedAt = id, entry.Revision+1, actor, time.Now().UTC()
 	d.Stacks[stack] = entry
-	return s.save(d)
+	return previous, entry.Revision, s.save(d)
 }
 
 // Stacks lists the stacks that currently have bindings.

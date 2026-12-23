@@ -53,12 +53,12 @@ func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requi
 		switch ref.GetReason() {
 		case "stack_busy":
 			if attempt >= busyRetries {
-				return secretfiles.ErrUnavailable
+				return secretfiles.ErrBusy
 			}
 			select {
 			case <-time.After(busyWait):
 			case <-ctx.Done():
-				return secretfiles.ErrUnavailable
+				return secretfiles.ErrBusy
 			}
 		case "secret_file_external":
 			return secretfiles.ErrExternal
@@ -68,6 +68,23 @@ func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requi
 			return secretfiles.ErrUnavailable
 		}
 	}
+}
+
+func (w hostWriter) Status(ctx context.Context, stack string, r secretfiles.Requirement) (string, bool, error) {
+	grant, err := grantOf(r)
+	if err != nil {
+		return "", false, err
+	}
+	resp, err := w.c.SecretStatus(ctx, &agentapi.SecretStatusRequest{Stack: stack, Grants: []*agentapi.SecretGrant{grant}})
+	if err != nil || resp.GetRefusal() != nil {
+		return "", false, secretfiles.ErrUnavailable
+	}
+	for _, st := range resp.GetStates().GetItems() {
+		if st.GetGrant().GetName() == r.Name {
+			return st.GetStatus(), st.GetManaged(), nil
+		}
+	}
+	return "", false, secretfiles.ErrUnavailable
 }
 
 func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
@@ -139,6 +156,41 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 	_, err = s.writeSecrets(ctx, c, desc, in.Stack, in.Host, req.Recipe)
 	return err
 }
+
+// TypeSecret writes a value the owner typed to the file of one secret the
+// stack's recipe grants, on the host it deploys to. Nothing is planned or
+// started. See [secretfiles.Manager.Type] for what its errors say.
+func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, revision int64, actor string, value []byte) error {
+	if s.Secrets == nil {
+		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
+	}
+	unlock, err := s.lockCtx(ctx, in.Stack)
+	if err != nil {
+		return secretfiles.ErrBusy
+	}
+	defer unlock()
+	c, desc, err := s.describe(ctx, in.Host, ActionUp)
+	if err != nil {
+		return err
+	}
+	if !desc.GetDeploy().GetSecretFiles() {
+		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
+	}
+	upload, err := s.upload(ctx, c, in)
+	if err != nil {
+		return err
+	}
+	req := request(&in, ActionUp, upload.GetSnapshotId())
+	req.Recipe.Variables = in.Variables
+	required, err := secretRequirements(ctx, c, in.Stack, req.Recipe)
+	if err != nil {
+		return err
+	}
+	return s.Secrets.Type(ctx, in.Stack, secretTarget(in.Host), name, revision, actor, required, hostWriter{c}, value)
+}
+
+// SecretTarget names a host in the records of secret files.
+func SecretTarget(host string) string { return secretTarget(host) }
 
 // Requirements asks the stack's host which secret files its recipe needs. The
 // project is uploaded as for a plan; nothing is planned, written or saved.

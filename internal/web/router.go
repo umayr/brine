@@ -95,6 +95,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/settings/git/delete", h.gitDelete)
 		r.Get("/web/stacks/{name}/managed-secrets", h.managedSecrets)
 		r.Post("/stacks/{name}/managed-secrets", h.saveManagedSecret)
+		r.Post("/stacks/{name}/managed-secrets/typed", h.typedSecret)
 		r.Get("/settings/general", h.settingsGeneral)
 		r.Post("/settings/general", h.settingsCredentials)
 		r.Get("/settings/tokens", h.settingsTokens)

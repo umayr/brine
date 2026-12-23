@@ -116,7 +116,8 @@ deploy**.
   the token's holder cannot approve it either.
 - An automatic plan, or a token's, can be approved by anyone who has not changed what it reads since
   the last deploy that was approved and succeeded: the stack's files, its
-  variables, the global variables (they count on every stack), secret bindings,
+  variables, the global variables (they count on every stack), secret bindings and
+  typed secret values,
   target or backup job, or a pull they asked for. So editing and then firing a
   trigger is not two people. A pull that Brine makes adds and removes nobody.
   A deploy of an earlier version or of some services ends nothing. The review

@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -15,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"google.golang.org/grpc"
@@ -46,6 +48,22 @@ type fixtureAgent struct {
 	*agenthost.Service
 	access   func() agentapi.Access
 	rollback bool // also reports recover, and rollback with it
+	// written are the secret files "written" since the start, by name. Nothing
+	// is stored: the values are dropped.
+	written *sync.Map
+}
+
+// WriteSecret answers success, a refusal for the value "refused" and a failure
+// with no outcome for "unknown".
+func (a fixtureAgent) WriteSecret(_ context.Context, r *agentapi.WriteSecretRequest) (*agentapi.WriteSecretResponse, error) {
+	switch string(r.GetValue()) {
+	case "refused":
+		return &agentapi.WriteSecretResponse{Refusal: &agentapi.Refusal{Reason: "secret_file_external"}}, nil
+	case "unknown":
+		return nil, errors.New("no answer")
+	}
+	a.written.Store(r.GetGrant().GetName(), true)
+	return &agentapi.WriteSecretResponse{}, nil
 }
 
 func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
@@ -60,7 +78,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	return &agentapi.DescribeResponse{
 		Features: features,
 		Engine:   &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy:   &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true},
+		Deploy:   &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true, SecretFiles: true},
 		Access:   a.access(),
 	}, nil
 }
@@ -180,14 +198,15 @@ func (fixtureAgent) SecretRequirements(context.Context, *agentapi.SecretRequirem
 	}}}}, nil
 }
 
-func (fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequest) (*agentapi.SecretStatusResponse, error) {
+func (a fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequest) (*agentapi.SecretStatusResponse, error) {
 	states := &agentapi.SecretStates{}
 	for _, g := range r.GetGrants() {
 		status := "present"
-		if g.GetName() == "api-token" {
+		_, written := a.written.Load(g.GetName())
+		if g.GetName() == "api-token" && !written {
 			status = "missing"
 		}
-		states.Items = append(states.Items, &agentapi.SecretState{Grant: g, Managed: g.GetName() == "db-password", Status: status})
+		states.Items = append(states.Items, &agentapi.SecretState{Grant: g, Managed: written || g.GetName() == "db-password", Status: status})
 	}
 	return &agentapi.SecretStatusResponse{Answer: &agentapi.SecretStatusResponse_States{States: states}}, nil
 }
@@ -226,7 +245,7 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
+func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager) (func(), *hostdeploy.Store, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack} {
 			if _, err := st.Create(name, fixturePkl(name)); err != nil {
@@ -260,13 +279,13 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
-	service := fixtureAgent{rollback: rollback, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	service := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
 	local, err := agentlink.ServeLocal(service, access, log.Printf)
 	if err != nil {
 		return nil, nil, err
 	}
 	records := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
-	svc := hostdeploy.New(fixtureLocalDir{local}, records, nil)
+	svc := hostdeploy.New(fixtureLocalDir{local}, records, secrets)
 	if rollback {
 		if err := seedUnknownData(records); err != nil {
 			local.Close()
