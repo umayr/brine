@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -36,11 +37,17 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	defer engine.Close()
-	release, err := lockHostStack(ctx, opts, engine, st.Engine, st.Name)
+	held, err := lockHostState(ctx, opts, engine, st.Engine, st.Name)
 	if err != nil {
 		return err
 	}
-	defer release()
+	defer held.release()
+	if held.dir != "" {
+		// Its previous containers must not start on the new files.
+		if keeps, err := host.KeepsFiles(held.dir, st.Name); err != nil || keeps {
+			return fmt.Errorf("the interrupted update of stack %s also replaced bound files, and the program that deployed it keeps the previous ones in %s: recover the stack there (in Brine), which settles files and containers together", st.Name, held.dir)
+		}
+	}
 
 	found, err := core.FindPrevious(ctx, engine, st.Name)
 	if err != nil {

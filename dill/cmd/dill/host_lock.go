@@ -42,6 +42,7 @@ type hostStack struct {
 	release  func()
 	state    *coordination.State
 	engineID string
+	dir      string // the state folder
 }
 
 // lockHostState is lockHostStack with the folder.
@@ -83,7 +84,7 @@ func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator
 	case id != "":
 		fmt.Fprintf(hostLockOutput, "Warning: an earlier host deploy of stack %s (request %s) ended with an unknown outcome. Brine refuses new deploys of this stack until someone acknowledges it there; this command goes ahead.\n", stack, id)
 	}
-	return hostStack{release: func() { lock.Release(); state.Close() }, state: state, engineID: engineID}, nil
+	return hostStack{release: func() { lock.Release(); state.Close() }, state: state, engineID: engineID, dir: marker.Dir}, nil
 }
 
 // openHostFolder opens the state folder the engine's marker names, without

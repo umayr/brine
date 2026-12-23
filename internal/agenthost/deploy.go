@@ -112,6 +112,11 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 		return
 	}
 	info, err := d.Deployer.Info(ctx)
+	if err != nil && ctx.Err() != nil {
+		// The caller left while Dill asked, which says nothing about the engine:
+		// what the last answer said of it stands, and nobody reads this one.
+		return
+	}
 	s.noteOffer(err)
 	if err != nil || info.API == "" {
 		return

@@ -124,9 +124,10 @@ type Request struct {
 	// until every service is ready, and put them all back if one fails or the
 	// request is cancelled. The outcome is still failed or cancelled, and the
 	// resources that are back are [ResourceRestored]. It restores containers,
-	// not data. Plan refuses it with [ReasonUnsupported] where that is not
-	// enough: with a service in a shared network, lifecycle jobs, or a shipped
-	// file that would replace one on the host.
+	// not data, and with them the bound files that [Recipe.ShipBinds] replaced.
+	// Plan refuses it with [ReasonUnsupported] where that is not enough: with a
+	// service in a shared network, lifecycle jobs, or a shipped file whose
+	// previous content cannot be kept.
 	Rollback bool `json:",omitempty"`
 	// Recover is the choice a [Recover] needs, and no other action takes. There
 	// is no default: Dill cannot tell which containers are good.

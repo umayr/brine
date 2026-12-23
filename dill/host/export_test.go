@@ -17,6 +17,9 @@ func init() {
 	coordination.Sync = func(*os.File) error { return nil }
 }
 
+// KeepMaxBytes is how much previous content one rollback keeps.
+const KeepMaxBytes = keepMaxBytes
+
 // SetApplyHook makes Apply call f at its named points, for tests.
 func SetApplyHook(f func(point string)) { applyHook = f }
 

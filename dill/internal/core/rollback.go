@@ -63,11 +63,8 @@ func checkRollback(cfg *Config, p *plan.Plan, engine DeployEngine) error {
 		change := hookChange(dag.ActionCreate)
 		if ch.Kind == plan.KindRecreate {
 			change = hookChange(dag.ActionRecreate)
-			if consumer := owns[ch.Service]; consumer != "" {
-				return refuse("service %q shares its network with %q", ch.Service, consumer)
-			}
-			if svc.NetworkOwner != "" {
-				return refuse("service %q uses the network of %q", ch.Service, svc.NetworkOwner)
+			if why := sharedNetwork(ch.Service, svc, owns); why != "" {
+				return refuse("%s", why)
 			}
 			mounts, err := svc.NormalizedVolumes()
 			if err != nil {
@@ -88,6 +85,40 @@ func checkRollback(cfg *Config, p *plan.Plan, engine DeployEngine) error {
 		logger.Warn("a rollback restores containers, not data: back up first if the new version changes its data", "services", strings.Join(writable, ", "))
 	}
 	return nil
+}
+
+func sharedNetwork(name string, svc *config.Service, owns map[string]string) string {
+	if consumer := owns[name]; consumer != "" {
+		return fmt.Sprintf("service %q shares its network with %q", name, consumer)
+	}
+	if svc.NetworkOwner != "" {
+		return fmt.Sprintf("service %q uses the network of %q", name, svc.NetworkOwner)
+	}
+	return ""
+}
+
+// ReplaceRefusal says why replacing a service that has a container cannot be
+// rolled back, as a deployment with Rollback would refuse it, or "".
+func ReplaceRefusal(cfg *Config, name string) string {
+	svc := cfg.Services[name]
+	if svc == nil {
+		return ""
+	}
+	owns := map[string]string{}
+	for other, s := range cfg.Services {
+		if s.NetworkOwner != "" {
+			owns[s.NetworkOwner] = other
+		}
+	}
+	if why := sharedNetwork(name, svc, owns); why != "" {
+		return why
+	}
+	for _, phase := range []string{"beforeUp", "afterUp"} {
+		if jobs := config.MatchedJobs(svc.Hooks, phase, hookChange(dag.ActionRecreate)); len(jobs) > 0 {
+			return fmt.Sprintf("service %q runs job %q, whose effects stay", name, jobs[0])
+		}
+	}
+	return ""
 }
 
 // FindPrevious lists the containers of a stack that updates set aside. While an

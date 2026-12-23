@@ -216,6 +216,11 @@ func TestHostPlanUp(t *testing.T) {
 		for _, h := range p.Hooks {
 			got = append(got, fmt.Sprint("hook ", h.Phase, h.Job, h.Services, h.Manual))
 		}
+		// The host also lists the stack's own network and the plain volumes that
+		// are created with the containers, which dill plan does not.
+		got = slices.DeleteFunc(got, func(line string) bool {
+			return (strings.HasPrefix(line, "network ") || strings.HasPrefix(line, "volume ")) && strings.HasSuffix(line, " true false") && !slices.Contains(want, line)
+		})
 		slices.Sort(want)
 		slices.Sort(got)
 		if !slices.Equal(got, want) {
@@ -226,6 +231,11 @@ func TestHostPlanUp(t *testing.T) {
 	empty := plan(request())
 	agrees(request())
 	expect(empty, "old:create", "web:create")
+	if !slices.ContainsFunc(empty.Changes, func(c host.Change) bool {
+		return c.Resource.Kind == host.Network && c.Resource.Name == stack && c.Verb == host.VerbCreate
+	}) {
+		t.Fatal("a first plan does not list the stack's network", empty.Changes)
+	}
 	if len(empty.Digest) != 64 || plan(request()).Digest != empty.Digest {
 		t.Fatal("digest is not repeatable", empty.Digest)
 	}

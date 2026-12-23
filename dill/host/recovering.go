@@ -1,8 +1,11 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/dag"
@@ -16,6 +19,10 @@ type recovering struct {
 	engineID string
 	found    []dag.Previous
 	live     []liveState
+	// kept is what the interrupted update kept of the bound files it changed,
+	// and restart the containers that read them and were not set aside.
+	kept    *keptRecord
+	restart []string
 }
 
 // checkRecover refuses fields that recover does not have.
@@ -83,9 +90,27 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 			return fail(err)
 		}
 	}
+	if out.kept, err = h.readKept(stack); err != nil {
+		return nil, err
+	}
 	type reviewed struct{ Name, Service, ID, Verb string }
 	var items []reviewed
 	changes := []Change{}
+	// The files first, as they are put back first.
+	var files []reviewed
+	if out.kept != nil {
+		for _, f := range out.kept.Files {
+			verb, why := VerbRestore, "as it was before the interrupted update"
+			switch {
+			case request.Recover == RecoverCurrent:
+				verb, why = VerbKeep, "stays as the interrupted update left it"
+			case f.Blob == "":
+				verb, why = VerbRemove, "the interrupted update created it"
+			}
+			changes = append(changes, Change{Resource: Resource{Kind: File, Name: f.Rel}, Verb: verb, Detail: why})
+			files = append(files, reviewed{Name: f.Rel, ID: out.kept.RequestID, Verb: string(verb)})
+		}
+	}
 	add := func(name, service string, verb Verb, live *orchestrator.LiveConfig) {
 		changes = append(changes, Change{
 			Resource:  Resource{Kind: Container, Name: name, Service: service},
@@ -124,13 +149,47 @@ func (h *Host) observeRecover(ctx context.Context, request Request, engine orche
 		}
 		add(p.Name, p.Service, current, live)
 	}
+	// A container that was not set aside may have read the new files.
+	if out.kept != nil && request.Recover != RecoverCurrent {
+		for _, service := range slices.Sorted(maps.Keys(out.kept.Containers)) {
+			name := out.kept.Containers[service]
+			if slices.ContainsFunc(out.found, func(p dag.Previous) bool { return p.Name == name }) {
+				continue
+			}
+			id, err := orchestrator.OwnedID(ctx, engine, name, stack, service)
+			if err != nil {
+				return fail(err)
+			}
+			if id == "" {
+				continue
+			}
+			status, err := engine.ServiceStatus(ctx, id)
+			if err != nil {
+				return fail(err)
+			}
+			if status == nil || status.State == "" {
+				return fail(errors.New("the engine gave no state of " + name))
+			}
+			if status.State != "running" && status.State != "restarting" && status.State != "paused" {
+				continue // it reads the files when it is started
+			}
+			live, err := engine.InspectConfig(ctx, id)
+			if err != nil {
+				return fail(err)
+			}
+			add(name, service, VerbRestart, live)
+			changes[len(changes)-1].Detail = "it reads the files that are put back"
+			out.restart = append(out.restart, id)
+		}
+	}
 	out.plan = Plan{Stack: stack, Action: Recover, Changes: changes, Hooks: []Hook{}}
 	review := marshal(struct {
 		Request    Request
 		Stack      string
 		Engine     string
 		Containers []reviewed
-	}{request, stack, engineID, items})
+		Files      []reviewed `json:",omitempty"`
+	}{request, stack, engineID, items, files})
 	if review == nil {
 		return nil, &Error{Reason: ReasonInternal}
 	}
@@ -223,7 +282,82 @@ func (a *applyRun) runRecover(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("started")
 	}
-	return a.finish(ctx, a.recoverAll(ctx, found.found))
+	return a.finish(ctx, a.recoverFiles(ctx, found))
+}
+
+// recoverFiles settles the bound files with the containers. For the previous
+// ones the files go back first, so that no container starts on the wrong ones,
+// and nothing else is done if they cannot. What was kept is forgotten only once
+// the containers are settled too.
+func (a *applyRun) recoverFiles(ctx context.Context, found *recovering) error {
+	current := a.req.Request.Recover == RecoverCurrent
+	file := func(rel string) *item { return a.byKey[key(File, rel)] }
+	if found.kept != nil && !current {
+		a.with(func() {
+			for _, f := range found.kept.Files {
+				a.begin(file(f.Rel))
+			}
+			a.save()
+		})
+		// The record stays until the containers are settled.
+		rec := *found.kept
+		back, err := a.h.restoreKeptFiles(&rec)
+		a.with(func() {
+			for _, f := range found.kept.Files {
+				if it := file(f.Rel); err == nil {
+					it.res.Detail = cmp.Or(back[f.Rel], "it was as before the update already")
+					a.done(it)
+				} else if back[f.Rel] == "" {
+					a.fail(it, ReasonBindConflict, err)
+				}
+			}
+		})
+		if err != nil {
+			return &Error{Reason: ReasonBindConflict, Detail: a.text(err)}
+		}
+	}
+	if err := a.recoverAll(ctx, found.found); err != nil {
+		return err
+	}
+	if err := a.restartAll(ctx, found.restart); err != nil {
+		return err
+	}
+	if found.kept != nil {
+		if err := a.h.dropKept(a.stack); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// restartAll restarts the containers that were running on the files of the
+// interrupted update.
+func (a *applyRun) restartAll(ctx context.Context, ids []string) error {
+	c, cancel := context.WithTimeout(ctx, a.timeout)
+	defer cancel()
+	engine := a.wrap(a.engine)
+	if a.wrapErr != nil {
+		return a.wrapErr
+	}
+	var errs []error
+	for _, id := range ids {
+		err := engine.StopService(c, id)
+		if err == nil {
+			err = engine.StartExisting(c, id)
+		}
+		a.with(func() {
+			if it := a.byKey[key(Container, a.known[id])]; err == nil {
+				a.done(it)
+			}
+		})
+		if err != nil {
+			errs = append(errs, err)
+		}
+		if a.halted() || c.Err() != nil {
+			break
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // buildRecover lists what the request does. a.mu is held.
@@ -238,14 +372,16 @@ func (a *applyRun) buildRecover(found *recovering) {
 	}
 	a.live = found.live // for how long each may take to stop
 	for _, change := range found.plan.Changes {
-		it := &item{res: ResourceResult{Resource: change.Resource, Verb: change.Verb, State: ResourceNotAttempted,
-			ContainerID: change.Container.ID, ImageID: change.Container.ImageID}}
+		it := &item{res: ResourceResult{Resource: change.Resource, Verb: change.Verb, State: ResourceNotAttempted}}
 		if change.Verb == VerbKeep {
 			it.res.State = ResourceKept
 		}
 		a.items = append(a.items, it)
-		a.byKey[key(Container, change.Resource.Name)] = it
-		a.known[change.Container.ID] = change.Resource.Name
+		a.byKey[key(change.Resource.Kind, change.Resource.Name)] = it
+		if change.Container != nil {
+			it.res.ContainerID, it.res.ImageID = change.Container.ID, change.Container.ImageID
+			a.known[change.Container.ID] = change.Resource.Name
+		}
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -19,6 +20,21 @@ const (
 	ansiYellow = "\033[33m"
 	ansiDim    = "\033[2m"
 )
+
+// Readable is the differences of a change as a person reads them. The two
+// configuration hashes say only that something differs: beside a difference
+// that says what, they are left out, and alone they are put in words. What the
+// plan does is decided from the differences themselves, never from these.
+func Readable(diffs []FieldDiff) []FieldDiff {
+	at := slices.IndexFunc(diffs, func(d FieldDiff) bool { return d.Field == "config_hash" })
+	if at < 0 {
+		return diffs
+	}
+	if len(diffs) > 1 {
+		return slices.Delete(slices.Clone(diffs), at, at+1)
+	}
+	return []FieldDiff{{Field: "configuration", Before: "as deployed", After: "changed in a setting the engine does not report"}}
+}
 
 // Render writes the text plan and returns the first write error, if any.
 // orphans are containers of omitted services that this plan leaves in place.
@@ -59,10 +75,11 @@ func Render(p *Plan, w io.Writer, orphans ...string) error {
 			fmt.Fprintf(w, "  %s %-20s will be recreated\n",
 				colour("~", ansiYellow), ch.Service)
 			fieldWidth := 16
-			for _, d := range ch.Diffs {
+			diffs := Readable(ch.Diffs)
+			for _, d := range diffs {
 				fieldWidth = max(fieldWidth, utf8.RuneCountInString(d.Field))
 			}
-			for _, d := range ch.Diffs {
+			for _, d := range diffs {
 				renderDiff(w, d, fieldWidth, colour)
 			}
 			for _, v := range ch.Kept {

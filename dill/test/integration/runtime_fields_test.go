@@ -71,14 +71,16 @@ func TestDillRuntimeFields(t *testing.T) {
 	unchanged()
 
 	// A changed definition is reported field by field. Podman does not report
-	// sysctls, so only the configuration hash shows that change there.
+	// sysctls: there the change is in the configuration hash alone, which the
+	// text leaves out beside the other fields, and the up below still applies it.
 	f.write(t, fields("SIGUSR1", 4, 1000, "4321", 16, "other.test"))
 	out := plan()
 	want := []string{"stopGracePeriod", "ulimits.nofile", "shmSize", "dnsSearch"}
 	if env.engine == "docker" {
 		want = append(want, "sysctls.net.core.somaxconn")
-	} else {
-		want = append(want, "config_hash")
+	}
+	if strings.Contains(out, "config_hash") {
+		t.Errorf("plan shows the raw hashes beside other fields:\n%s", out)
 	}
 	for _, field := range want {
 		if !strings.Contains(out, field) {

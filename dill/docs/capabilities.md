@@ -21,7 +21,7 @@ A declared property behaves the same on both engines, is rejected before anythin
 
 ## Changes Podman hides from `plan`
 
-Its API does not report these. A recipe change is still planned (as `config_hash`); a change made outside Dill is not seen.
+Its API does not report these. A recipe change is still planned (as `configuration`, in JSON `config_hash`); a change made outside Dill is not seen.
 
 | Property | What Podman reports |
 |---|---|
