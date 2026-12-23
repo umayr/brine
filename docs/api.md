@@ -2,6 +2,8 @@
 
 Routes are under `/api` and need `Authorization: Bearer <api-token>` or a
 signed-in session (with its CSRF token for changes). `/api/health` is public.
+The token is the owner's API token or a personal one, whose
+[role](security.md#who-reaches-what) may refuse the route with `403`.
 Some actions need a browser session: see [security](security.md).
 
 ```sh

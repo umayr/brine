@@ -2,7 +2,8 @@
 
 ## Who reaches what
 
-Sign-in admits by an explicit list; anything else is the owner's.
+One table, `internal/auth/roles.go`, names the lowest role for each route. A
+route it does not list is the owner's.
 
 | Who | Reaches |
 | --- | --- |
@@ -10,11 +11,28 @@ Sign-in admits by an explicit list; anything else is the owner's.
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
+| A viewer | What is running, logs, deploy history and saved-data lists. No source, variables or secrets |
+| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull |
 | The owner | Everything, by browser session or owner API token |
 
-`TestEveryRouteIsClassified` fails the build on an unclassified route.
+`TestEveryRouteIsClassified` asks every route as each of them.
 
-There is one owner. The **API token is the owner's full credential**, including
+Teardown, deleting, restoring or accepting data, skipping a save, taking over
+and an emergency stop are the owner's, though they travel on a deployer's routes.
+Container labels and mounts are shown to every role.
+
+A refused role or token is in the audit log, by route, without the token.
+
+### Personal tokens
+
+**Settings → API tokens** makes one, with a role and an end date of at most a
+year, after your password. It is shown once; `<data-dir>/people.json` keeps only
+its hash. It ends at its date or when revoked, open streams with it. Changing the
+sign-in does not revoke it. If `people.json` is damaged or unreadable, no personal
+token is accepted and Brine does not rewrite it; the password, the API token and
+the metrics key still work.
+
+The **API token is the owner's full credential**, including
 an emergency stop (`POST /api/containers/{id}/stop?emergency=true`) and forced
 image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
@@ -76,7 +94,8 @@ after a successful deploy.
 
 ## Backups
 
-A backup contains credential hashes, pairing and agent keys, Git credentials and
+Restoring a backup also restores `people.json`, so **revoked tokens work again**
+until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials and
 the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a
 restore, regenerate the API token and revoke the metrics key.
