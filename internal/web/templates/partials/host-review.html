@@ -119,7 +119,7 @@
     <div class="ui-diff-svc" data-host-kept>
       <div class="ui-diff-head">
         <span class="ui-status ui-status-neutral ui-status-sm">{{if eq .Kind "job"}}required{{else}}kept{{end}}</span>
-        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span><span class="ui-cell-sub">{{if .Detail}}Kept: {{.Detail}}.{{else if eq .Kind "job"}}A manual job that has already succeeded. It is not run again.{{else}}Left in place on purpose, not a failure.{{end}}{{if and (not .Detail) (eq $.ActionName "down") (eq .Kind "network")}} The host does not remove networks, because the engine cannot guarantee identity-safe removal. Remove it by hand after checking that it belongs to this stack.{{end}}</span>
+        <span class="ui-diff-name">{{.Kind}} {{.Name}}</span><span class="ui-cell-sub">{{if .Detail}}Kept: {{.Detail}}.{{else if and (eq $.ActionName "down") (eq .Kind "network")}}Down keeps it.{{if $.TeardownRemovesNetworks}} Teardown removes it.{{end}}{{else if eq .Kind "job"}}A manual job that has already succeeded. It is not run again.{{else}}Left in place on purpose, not a failure.{{end}}</span>
       </div>
     </div>
     {{end}}

@@ -312,9 +312,10 @@ type hostReviewData struct {
 	Source, Revision, Digest           string
 	Changes                            []hostChange
 	// Kept are resources the host leaves in place on purpose: those it plans
-	// as keep, and networks a removal leaves, since the engine cannot guarantee
-	// identity-safe removal of a network.
+	// as keep, and the networks of a down.
 	Kept []hostChange
+	// TeardownRemovesNetworks lets a down's review say what would remove them.
+	TeardownRemovesNetworks bool
 	// Gone are the services a deploy's review names as no longer in the recipe,
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
@@ -516,6 +517,13 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.Approval = h.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
+	if rec.ActionName() == hostdeploy.ActionDown {
+		// The teardown of an agent that deletes no volumes keeps networks too.
+		if c, err := h.hostDeploy.Dir.Client(rec.Host); err == nil {
+			desc, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+			d.TeardownRemovesNetworks = err == nil && desc.GetDeploy().GetDeleteVolumes()
+		}
+	}
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
 	d.RemovesGone = rec.RemovesServices()
