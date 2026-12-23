@@ -444,6 +444,7 @@ class Stack:
         self.image = f"localhost/{name}:current"
         self.images = {}  # version -> image id
         self.options = {}  # recipe options of the last put
+        self.applied = None  # the answer to the last reviewed apply
 
     # -- images
 
@@ -514,8 +515,9 @@ class Stack:
         if confirm:
             form["confirm"] = self.name
         status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
-        return {"status": status, "sent": headers.get("X-Brine-Host-Apply") if headers else None,
-                "raw": " | ".join(body.strip().splitlines()[-6:])[-800:]}
+        self.applied = {"status": status, "sent": headers.get("X-Brine-Host-Apply") if headers else None,
+                        "raw": " | ".join(body.strip().splitlines()[-6:])[-800:]}
+        return self.applied
 
     def review(self, confirm=True, extra=None, **form):
         return self.apply(self.plan(**form), confirm, **(extra or {}))
@@ -562,7 +564,10 @@ class Stack:
         return self.service().startswith("running")
 
     def expect(self, version, seconds=60):
-        wait_for(lambda: self.on(version), seconds, f"v{version} of {self.name} to run")
+        try:
+            wait_for(lambda: self.on(version), seconds, f"v{version} of {self.name} to run")
+        except Failure as e:
+            raise Failure(f"{e} (it is {self.service()!r}; last apply: {self.applied})") from None
 
     def in_volume(self, volume, script, write=False):
         name = f"{self.name}_{volume}"
