@@ -97,3 +97,10 @@ test('every name written by hand is in the schema', () => {
     }
   }
 });
+
+test('an argument list that takes either form is one list of arguments', () => {
+  const model = createModel(data);
+  for (const [cls, name] of [['Service', 'command'], ['Job', 'entrypoint'], ['ExecTest', 'argv']]) {
+    assert.deepEqual(model.container(model.propOf(cls, name).type), { kind: 'list', of: 'Arg' }, `${cls}.${name}`);
+  }
+});

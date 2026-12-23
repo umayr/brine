@@ -27,7 +27,8 @@ export function createModel(data, { strict = true } = {}) {
       if (!(to.includes('|') || to.startsWith('"') || has(classes, to) || has(aliases, to))) break;
       t = bare(to);
     }
-    return t;
+    // A list that takes either form is offered as the shorter one.
+    return t.replace(/^Listing<(.+)>\|List<\1>$/, 'List<$1>');
   }
   function literals(type) {
     const e = expand(type);
