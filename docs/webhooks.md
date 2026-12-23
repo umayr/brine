@@ -122,6 +122,7 @@ Events never carry source, environment values, secrets or logs.
 | `git.sync.started`, `.completed`, `.failed`, `.outcome_unknown` | Git sync; `completed` has `changes_detected` |
 | `stack.created`, `.updated`, `.deleted` | Stack records changed; `reconciled: true` if recovered after a crash |
 | `source.revision_created`, `source.restored` | Source history; implies no deploy |
+| `schedule.skipped`, `brine.backup_succeeded`, `brine.backup_failed` | A scheduled time passed without a run; Brine's own backup ended |
 | `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed` | Observed, not commands |
 
 A terminal operation event that saved, restored or removed saved data has
