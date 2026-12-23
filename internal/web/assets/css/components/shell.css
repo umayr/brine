@@ -1,5 +1,5 @@
 /* App shell header: brand, primary navigation, search trigger and the right-hand cluster.
-   Mobile (<= 680px): brand and icons share one line, the navigation scrolls beneath. */
+   Mobile (<= 680px): brand and icons share one line, the navigation wraps beneath. */
 .ui-shell {
   --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-5);
   --shell-pad-x: clamp(13px, 3vw, 46px); --shell-link: var(--text-muted); --shell-link-on: var(--text-default);
@@ -54,8 +54,9 @@
 @media (max-width: 680px) {
   .ui-shell { flex-wrap: wrap; row-gap: 0; padding-top: var(--space-1-5); }
   .ui-shell-navrow { order: 3; flex: 1 0 100%; align-self: auto; }
-  .ui-shell-nav { flex: 1; overflow-x: auto; scrollbar-width: none; min-height: var(--control-height); }
-  .ui-shell-nav::-webkit-scrollbar { display: none; }
+  .ui-shell-nav { flex: 1; flex-wrap: wrap; row-gap: 0; column-gap: var(--space-4); }
+  .ui-shell-nav a { min-height: var(--control-height); }
+  .ui-shell-more { align-self: flex-end; }
   .ui-shell-search kbd, .ui-shell-signout-user { display: none; }
   .ui-shell-more .ui-menu-pop { left: auto; right: 0; }
 }

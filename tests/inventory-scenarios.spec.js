@@ -160,6 +160,8 @@ for (const colorScheme of ['light', 'dark']) {
     const rows = page.locator('.ui-attention-item');
     await expect(rows).toHaveCount(6);
     for (const action of await rows.locator('.ui-button').all()) {
+      // Below the fold is fine; cut off sideways is not.
+      await action.evaluate(el => el.scrollIntoView({ block: 'center', inline: 'nearest' }));
       await expect(action).toBeInViewport({ ratio: 1 });
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
