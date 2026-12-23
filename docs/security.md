@@ -11,32 +11,41 @@ route it does not list is the owner's.
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
-| A viewer | What is running, logs, deploy history and saved-data lists. No source, variables or secrets |
-| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull |
+| A viewer | What is running, logs, deploy history and saved-data lists. No source, variables, secrets or label values |
+| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull. A go back can also pause Git auto-deploy |
 | The owner | Everything, by browser session or owner API token |
 
 `TestEveryRouteIsClassified` asks every route as each of them.
 
 Teardown, deleting, restoring or accepting data, skipping a save, taking over
 and an emergency stop are the owner's, though they travel on a deployer's routes.
-Container labels and mounts are shown to every role.
+So is checking a draft that has not been saved: evaluating Pkl reads the stack's
+and global variables and can reach the network. Below deployer, containers carry
+label names without their values; mounts are shown to every role.
 An owner can also make a stack [need a second
 person](deploying.md#needs-a-second-person).
 
 A refused role or token is in the audit log, by route, without the token.
+Deployers and viewers each have a share of that log (a quarter and a tenth of a
+file), so that what they send cannot push the rest out; past its share, and until
+other entries rotate the file, what that role does is not recorded. Refusals are
+also limited for each account.
 
 ### Personal tokens
 
-**Settings → API tokens** makes one, with a role and an end date of at most a
-year, after your password. Someone who signed in [through a
-provider](sign-in.md) makes their own, up to their role, within ten minutes of
-signing in (or with the owner's password). Such a token does no more than its
-person may now, and works only while they are enabled and signed in within the
-last 30 days. You revoke your own; an owner revokes anyone's. It is shown once; `<data-dir>/people.json` keeps only
-its hash. It ends at its date or when revoked, open streams with it. Changing the
-sign-in does not revoke it. If `people.json` is damaged or unreadable, no personal
-token is accepted and Brine does not rewrite it; the password, the API token and
-the metrics key still work.
+**Settings → API tokens** makes one, with a name of lowercase letters, digits,
+`.`, `-` and `_`, a role and an end date of at most a year, after your password.
+The audit log calls it `token:<name>`, followed by whose it is for a person's.
+Someone who signed in [through a provider](sign-in.md) makes their own, up to
+their role, within ten minutes of proving who they are there (or with the
+owner's password). Such a token does no more than its person may now, and works
+only while they are enabled and signed in within the last 30 days. You revoke
+your own; an owner revokes anyone's. It is shown once; `<data-dir>/people.json`
+keeps only its hash. It ends at its date or when revoked, open streams with it.
+Changing the sign-in does not revoke it. If `people.json` is damaged, unreadable
+or changed while Brine runs, no personal token is accepted, nobody signs in
+through the provider and Brine does not rewrite it, until it is restarted; the
+password, the API token and the metrics key still work.
 
 The **API token is the owner's full credential**, including
 an emergency stop (`POST /api/containers/{id}/stop?emergency=true`) and forced
@@ -71,8 +80,8 @@ provider.
 - A failed sign-in tells the browser nothing but that; the reason, without codes
   or tokens, goes to the log and the audit log.
 - `<data-dir>/people.json` holds each person's handle, issuer, subject, name,
-  role, whether disabled and last sign-in. If it is damaged, nobody signs in
-  through the provider. Restoring a backup brings back disabled people and
+  e-mail, role, whether disabled and last sign-in, and the handles of people no
+  longer listed, so that no one else gets them. Restoring a backup brings back disabled people and
   revoked tokens.
 - **Disable**, or a role change, stops that person's sessions, tokens, open
   streams and consoles at once. An operation already sent to a host finishes.
@@ -90,10 +99,17 @@ provider.
   Flags and environment lock their fields; with both password and token set that
   way there is no credentials file and no metrics key.
 - Sessions are in memory; a restart signs you out.
-- 20 login or confirmation attempts per client IP in 5 minutes, successes
-  included. Brine ignores forwarded headers, so **behind a proxy all users share
-  one budget** and can lock each other out. Limit per client at the proxy. With
-  10,000 addresses tracked, new ones are refused.
+- `/login/oidc` does not follow a link from another site.
+- 20 sign-in attempts per client IP in 5 minutes, successes included; sign-ins
+  through a provider are counted apart. A password given to confirm something is
+  counted for the session or person giving it. With 10,000 tracked, new ones are
+  refused.
+- Brine ignores forwarded headers, so **behind a proxy all users share one
+  address** and can lock each other out, unless you name the proxy with
+  `--trusted-proxy` (an address or CIDR, repeatable). From those addresses alone
+  `X-Forwarded-For` is read, from the right, up to the first address that is not
+  one of them; limits and the audit log use that one. Name only proxies that set
+  the header themselves or add to it.
 - `--no-auth` disables sign-in and CSRF. Loopback only, for development. Never
   proxy it.
 

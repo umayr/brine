@@ -28,14 +28,30 @@ person's [tokens](security.md#personal-tokens) up to 30 days after their last
 sign-in. To act at once, disable them in **Settings → People**.
 
 **Without group flags** (a provider that sends none), a new person waits with no
-access until an owner gives a role in People. At most 50 wait.
+access until an owner gives a role in People, which shows their e-mail, whether
+the provider says it checked it, and their subject: the name alone is whatever
+the person chose. At most 50 wait. **Remove everyone who waits** empties the
+list, and Attention says when it is nearly full.
 
 A person is matched on the provider's issuer and subject, never on name or
-e-mail, and is called `sso:<username>` in Brine and its audit log. Changing
+e-mail, and is called `sso:<username>` in Brine and its audit log. No one else is
+ever given that name, and the same person gets it back. Changing
 `--oidc-issuer` leaves the old people and their tokens without access.
 
 When a sign-in fails, the page says only that it did; Brine's log and audit log
 say why.
+
+## Signing in again
+
+Making a token, giving the owner role and turning a protection off ask for the
+owner password, or proof that the person signed in at the provider within the
+last ten minutes. Brine takes that only from the ID token's `auth_time`; a
+provider that is still signed in can otherwise answer without the person.
+**Sign in again** asks with `max_age=0` and `prompt=login`, for which OpenID
+Connect requires `auth_time`. A provider that does not send it, or does not ask
+the person again, leaves only the owner password.
+
+Brine also reads `email` and `email_verified`, to show them in People.
 
 ## Authelia
 

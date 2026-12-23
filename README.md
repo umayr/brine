@@ -275,6 +275,7 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--auth-password` (`BRINE_AUTH_PASSWORD`) | generated | Owner password |
 | `--api-token` (`BRINE_API_TOKEN`) | generated | API bearer token |
 | `--secure-cookies` | off | `Secure` session cookie; use behind TLS |
+| `--trusted-proxy` | none | Reverse proxy (address or CIDR) whose `X-Forwarded-For` is [believed](docs/security.md#sign-in); repeatable |
 | `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
 | `--session-ttl` | `12h` | Login lifetime |
 | `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md) |

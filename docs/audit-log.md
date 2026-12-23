@@ -17,7 +17,11 @@ Filter by actor, action, object, host, stack or revision.
   `delete data`;
   `volumes` names what a data-deleting teardown was sent to delete (not whether
   it did; see History).
-- `remote` is the direct peer (your proxy, behind one).
+- `remote` is the direct peer, or behind a
+  [trusted proxy](security.md#sign-in) the address it gives.
+- A person's token is `token:<name> (sso:<handle>)`. Entries of deployers and
+  viewers have `as deployer` or `as viewer` among their `options`.
+- A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),
   `refused` (401, 403, 429), `invalid` (other 4xx), `error` (5xx). An accepted
   deploy can still fail.
@@ -38,7 +42,9 @@ query strings (beyond the host and options above) or file contents.
 - At half the limit the current file replaces the older one, **dropping the
   oldest entries**.
 - Anonymous refusals and webhook deliveries are rate limited and use at most half
-  of each file.
+  of each file. Deployers' entries use at most a quarter and viewers' a tenth;
+  what is over is not recorded. Refusals of a deployer or viewer are rate limited
+  for each account.
 - A torn last line after a crash or full disk is skipped, noted with
   `audit.recovered`, and recording continues.
 - A failed write shows **Cannot record** and Needs attention, and is retried.
