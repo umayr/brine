@@ -86,3 +86,24 @@ test('Webhooks manages real persisted configuration without executing or fabrica
  await page.route('**/api/webhooks/',r=>r.fulfill({status:503,contentType:'application/json',body:'{"error":"Fixture read unavailable"}'}));await page.getByRole('button',{name:'Refresh',exact:true}).click();await expect(page.getByRole('heading',{name:'Webhook configuration unavailable'})).toBeVisible();
  expect(errors).toEqual([]);expect(csrf).toBeTruthy();await context.close();
 });
+
+test('Create trigger names every action in words', async ({ browser }) => {
+  const context = await browser.newContext(), page = await context.newPage();
+  await page.goto(root + '/login?next=%2Fsettings%2Fwebhooks');
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL('**/settings/webhooks');
+  await page.route('**/api/webhooks/', async route => {
+    const response = await route.fetch(), json = await response.json();
+    for (const option of json.options) option.actions = ['git-sync', 'git-push', 'plan'];
+    await route.fulfill({ response, json });
+  });
+  await page.goto(root + '/settings/webhooks#incoming');
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await page.getByRole('button', { name: '+ Create trigger', exact: true }).click();
+  const action = page.getByLabel('Allowed action', { exact: true });
+  await expect(action.locator('option')).toHaveText(['Git sync', 'Git push', 'plan']);
+  await expect(page.locator('#hooks-permission')).toContainText('may request Git sync for');
+  await context.close();
+});
