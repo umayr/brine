@@ -788,3 +788,24 @@ func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
 		t.Fatal(w.Body.String())
 	}
 }
+
+// A stack of a revoked host is not shown with the host's ID as its name.
+func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
+	r := deployedRig(t)
+	const gone = "6907e24abab09f84"
+	if err := r.store.SetHost("web", gone); err != nil {
+		t.Fatal(err)
+	}
+	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	for _, want := range []string{"Deploys to its removed host", "Nothing is sent to its removed host"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("page lacks %q", want)
+		}
+	}
+	// The target choices and request paths may carry the ID; no words do.
+	for _, shown := range []string{"Target</span>" + gone, "Deploys to " + gone, "on " + gone} {
+		if strings.Contains(page, shown) {
+			t.Errorf("page says %q", shown)
+		}
+	}
+}

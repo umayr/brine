@@ -401,12 +401,18 @@ type hostNoticeData struct {
 	Unknown []unknownView
 }
 
+// hostName is how the pages name a stack's host. One that was revoked has no
+// name left, and its ID says nothing to a person.
 func (h *Handler) hostName(id string) string {
 	if id == hostdeploy.LocalHost {
 		return "this machine"
 	}
 	if h.hosts != nil {
-		if host, ok := h.hosts.dir.Get(id); ok && host.Name != "" {
+		host, ok := h.hosts.dir.Get(id)
+		switch {
+		case !ok:
+			return "its removed host"
+		case host.Name != "":
 			return host.Name
 		}
 	}

@@ -54,7 +54,8 @@ on the `_readable` metrics.
 All are gauges. `host` is the paired host's name, or `local` for Brine's own
 machine. Hosts with the same name, or one named `local`, get `#2`, `#3` in the
 order they were paired. Renaming a host starts new series. Deleted stacks and
-revoked hosts disappear.
+revoked hosts disappear. Stacks of a revoked host are not reported either, until
+they are moved to another target.
 
 | Metric | Labels | Value |
 | --- | --- | --- |

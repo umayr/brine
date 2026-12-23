@@ -60,7 +60,7 @@
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
     </div>{{end}}
     <div class="ui-actions-danger">
-      {{if .ForgetOffered}}{{$lost := .HostName}}{{if .HostGone}}{{$lost = "its removed host"}}{{end}}<button type="button" id="stack-move-button" class="ui-button ui-button-outline" data-stack-action title="Keep the recipe and files and deploy to another target instead. Asks you to type the stack name." onclick="document.getElementById('move-host-dialog').showModal()">{{icon "arrow-right"}}<span>Move to another host</span></button>
+      {{if .ForgetOffered}}{{$lost := .HostName}}<button type="button" id="stack-move-button" class="ui-button ui-button-outline" data-stack-action title="Keep the recipe and files and deploy to another target instead. Asks you to type the stack name." onclick="document.getElementById('move-host-dialog').showModal()">{{icon "arrow-right"}}<span>Move to another host</span></button>
       <dialog id="move-host-dialog" class="ui-dialog" aria-labelledby="move-host-title">
         <div class="ui-dialog-panel">
           <h3 id="move-host-title" class="ui-dialog-title">Move to another host</h3>
