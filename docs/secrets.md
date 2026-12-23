@@ -71,7 +71,7 @@ Put both under one `connections` to use both.
 | Field | Meaning |
 | --- | --- |
 | `version`, `providers.version` | `1` |
-| `connections.<name>` | Letters, digits, `_`, `-`, `.`, not starting with `.`; up to 256. Holds one of `vault`, `infisical`, `files` |
+| `connections.<name>` | Up to 128 letters, digits, `_`, `-`, `.`, not starting with `.`; at most 256 connections. Holds one of `vault`, `infisical`, `files` |
 | `endpoint` | `https://` host and optional port only. No plain HTTP |
 | `vault.mount` | KV v2 mount |
 | `vault.pathPrefix` | Required. Binding `web/db` reads `kv/data/brine/web/db` |
