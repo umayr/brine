@@ -254,7 +254,23 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 		return discardSink{}
 	})
-	compute := func() (*plan.Plan, error) { return plan.Compute(ctx, &copyCfg, engine, o.Stack) }
+	// reading bounds a step that only reads the engine: one that never answers
+	// would otherwise hold the caller, and its locks, until cancelled.
+	reading := func(f func(context.Context) error) error {
+		if o.Timeout <= 0 {
+			return f(ctx)
+		}
+		c, cancel := context.WithTimeout(ctx, o.Timeout)
+		defer cancel()
+		return f(c)
+	}
+	compute := func() (computed *plan.Plan, err error) {
+		err = reading(func(ctx context.Context) error {
+			computed, err = plan.Compute(ctx, &copyCfg, engine, o.Stack)
+			return err
+		})
+		return computed, err
+	}
 	p, err := compute()
 	if err != nil {
 		return fmt.Errorf("computing plan: %w", err)
@@ -267,8 +283,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 				targets = append(targets, orchestrator.RemovalTarget{Name: ch.Service})
 			}
 		}
-		intent, err = orchestrator.CaptureRemovalIntent(ctx, engine, o.Stack, targets)
-		if err != nil {
+		if err := reading(func(ctx context.Context) (err error) {
+			intent, err = orchestrator.CaptureRemovalIntent(ctx, engine, o.Stack, targets)
+			return err
+		}); err != nil {
 			return err
 		}
 	}
@@ -381,7 +399,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if o.DryRun {
 		return nil
 	}
-	if err := plan.CheckPreparedImages(ctx, filtered, selected, engine); err != nil {
+	if err := reading(func(ctx context.Context) error {
+		return plan.CheckPreparedImages(ctx, filtered, selected, engine)
+	}); err != nil {
 		return err
 	}
 	actions := make(map[string]dag.Action, len(selected))
@@ -407,12 +427,14 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 	}
 	hooked := &jobRun{cfg: cfg, engine: engine, stack: o.Stack}
-	if err := hooked.preflight(ctx, hookJobs); err != nil {
-		return err
-	}
 	// Images first, with the other pulls; the probes with the services' probes,
 	// once what a job binds has been put there.
-	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
+	if err := reading(func(ctx context.Context) error {
+		if err := hooked.preflight(ctx, hookJobs); err != nil {
+			return err
+		}
+		return hooked.pullMounting(ctx, hookJobs)
+	}); err != nil {
 		return err
 	}
 	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, request: o.RequestID,
@@ -424,7 +446,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	})
 	containers := append(slices.Clone(candidates), restored...)
 	if saves.recorder != nil {
-		if err := saves.pull(ctx, selected, containers); err != nil {
+		if err := reading(func(ctx context.Context) error {
+			return saves.pull(ctx, selected, containers)
+		}); err != nil {
 			return err
 		}
 	}
@@ -454,10 +478,12 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
 	}
-	if err := saves.find(ctx, selected, actions, candidates); err != nil {
-		return err
-	}
-	if err := saves.findRestores(ctx, cfg, selected, restored); err != nil {
+	if err := reading(func(ctx context.Context) error {
+		if err := saves.find(ctx, selected, actions, candidates); err != nil {
+			return err
+		}
+		return saves.findRestores(ctx, cfg, selected, restored)
+	}); err != nil {
 		return err
 	}
 	// A service that saves below stops what was left behind; no other is
@@ -468,7 +494,15 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			idle = append(idle, name)
 		}
 	}
-	if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, idle...); err != nil {
+	var detach *orchestrator.RemovalIntent
+	var owners map[string]string
+	if err := reading(func(ctx context.Context) (err error) {
+		if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, idle...); err != nil {
+			return err
+		}
+		detach, owners, err = prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered)
+		return err
+	}); err != nil {
 		return err
 	}
 	observe := map[string]bool{}
@@ -476,10 +510,6 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		observe[name] = true
 	}
 	graph.ObserveFirst(observe)
-	detach, owners, err := prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered)
-	if err != nil {
-		return err
-	}
 	graph.PinNamespaceOwners(owners)
 	var errs []error
 	for _, r := range intent.Resources {

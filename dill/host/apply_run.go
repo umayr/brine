@@ -216,12 +216,16 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return a.finish(ctx, err)
 	}
-	engineID, daemonID, err := h.identifyDaemon(ctx, engine)
-	if err == nil {
+	a.timeout = ev.timeout()
+	var engineID, daemonID string
+	err = a.bounded(ctx, func(ctx context.Context) (err error) {
+		if engineID, daemonID, err = h.identifyDaemon(ctx, engine); err != nil {
+			return err
+		}
 		// Before the stack's lock: a marker someone removed comes back, so a dill
 		// command started from now on waits for this request.
-		err = h.markOn(ctx, engine)
-	}
+		return h.markOn(ctx, engine)
+	})
 	engine.Close()
 	if err != nil {
 		return a.finish(ctx, err)
@@ -261,11 +265,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	}
 	ctx, a.stop = context.WithCancel(ctx)
 	defer a.stop()
-	timeout := r.Timeout
-	if timeout == 0 {
-		timeout = defaultTimeout
-	}
-	a.timeout = timeout
+	timeout := a.timeout
 	var recorder core.SnapshotRecorder
 	var restoreNotes core.RestoreRecorder
 	if len(ev.cfg.SnapshotServices()) > 0 {
@@ -390,7 +390,9 @@ func (a *applyRun) gate(ctx context.Context, p *core.Plan) error {
 		if step.Action != SnapshotSave && step.Action != SnapshotRestore {
 			continue
 		}
-		if err := core.SettleRemoval(ctx, a.engine, &snapshotRecords{a: a}, a.stack, step.Service); err != nil {
+		if err := a.bounded(ctx, func(ctx context.Context) error {
+			return core.SettleRemoval(ctx, a.engine, &snapshotRecords{a: a}, a.stack, step.Service)
+		}); err != nil {
 			return &Error{Reason: ReasonSnapshotFailed, Detail: a.text(fmt.Errorf("service %q: an earlier removal of its stored snapshots is not settled: %w", step.Service, err))}
 		}
 	}

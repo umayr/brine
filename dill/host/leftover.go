@@ -170,13 +170,17 @@ type clearing struct {
 // service whose command may still be writing, and one whose data is unknown
 // unless the request restores or accepts it. a holds the stack's lock.
 func (a *applyRun) clearLeftovers(ctx context.Context, engine orchestrator.Engine, services []string, c clearing) error {
-	left, err := a.h.leftovers(ctx, engine, a.engineID, a.stack, services)
-	if err != nil {
+	var left map[string]*leftover
+	if err := a.bounded(ctx, func(ctx context.Context) (err error) {
+		left, err = a.h.leftovers(ctx, engine, a.engineID, a.stack, services)
+		return err
+	}); err != nil {
 		return planError(ctx, err, a.valuesOrNil())
 	}
 	for _, service := range slices.Sorted(maps.Keys(left)) {
 		l := left[service]
 		saving := c.saving[service] || c.restoring[service]
+		var err error
 		switch {
 		case l.restore:
 			err = a.clearRestore(ctx, engine, l, c)

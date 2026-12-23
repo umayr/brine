@@ -3,6 +3,7 @@
 package host_test
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -370,6 +371,11 @@ next:
 				continue next
 			}
 		}
+		for id := range filters["id"] {
+			if !strings.HasPrefix(c.id, id) {
+				continue next
+			}
+		}
 		for name := range filters["name"] {
 			if !strings.Contains(c.name, strings.Trim(name, "^$/")) {
 				continue next
@@ -392,6 +398,7 @@ type upRig struct {
 	prune          bool
 	restore        map[string]string
 	images         map[string]string // pins, which a restore needs
+	timeout        time.Duration
 }
 
 func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
@@ -434,7 +441,7 @@ func (r *upRig) write(rel, body string) {
 }
 
 func (r *upRig) request() host.Request {
-	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Restore: maps.Clone(r.restore), Images: maps.Clone(r.images),Timeout: 3 * time.Second,
+	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Restore: maps.Clone(r.restore), Images: maps.Clone(r.images),Timeout: cmp.Or(r.timeout, 3*time.Second),
 		Recipe: &host.Recipe{Root: r.root, Entrypoint: "app/main.pkl", BindRoot: r.bindRoot, ShipBinds: true, Variables: maps.Clone(r.vars)}}
 }
 

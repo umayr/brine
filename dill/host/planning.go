@@ -192,6 +192,9 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			return nil, err
 		}
 		check := func() error {
+			// An engine that never answers would otherwise keep the locks.
+			ctx, cancel := context.WithTimeout(ctx, ev.timeout())
+			defer cancel()
 			var err error
 			if *engineID, err = h.identify(ctx, opened); err != nil {
 				return err
