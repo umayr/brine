@@ -1,0 +1,16 @@
+# A film and television server that runs as an ordinary user.
+services:
+  screen:
+    restart: unless-stopped
+    image: registry.example/video-library:10
+    volumes:
+      - /srv/screen/settings:/config
+      - /tank/films:/media/films:ro
+      - /tank/shows:/media/shows:ro
+    ports:
+      - "8096:8096"
+      - "7359:7359/udp" # finds players on the home network
+    environment:
+      TZ: Europe/Lisbon
+      PUID: 1001
+      PGID: 1001

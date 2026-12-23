@@ -38,7 +38,7 @@ func TestImportRejectsUnrepresentableSemantics(t *testing.T) {
 		{"dependency on an undeclared service", "services:\n  app:\n    image: a\n    depends_on: [nope]\n", 4, "depends_on"},
 		{"dependency on itself", "services:\n  app:\n    image: a\n    depends_on: [app]\n", 4, "depends_on"},
 		{"unknown dependency condition", "services:\n  db: {image: d}\n  app:\n    image: a\n    depends_on:\n      db: {condition: service_exited}\n", 6, "condition"},
-		{"deploy block", "services:\n  app:\n    image: a\n    deploy: {replicas: 0}\n", 4, "unsupported service field"},
+		{"deploy block", "services:\n  app:\n    image: a\n    deploy: {replicas: 0}\n", 4, "unsupported deploy field"},
 		{"scale", "services:\n  app:\n    image: a\n    scale: 2\n", 4, "unsupported service field"},
 		{"profiles", "services:\n  app:\n    image: a\n    profiles: [debug]\n", 4, "unsupported service field"},
 		// Entrypoint and command.

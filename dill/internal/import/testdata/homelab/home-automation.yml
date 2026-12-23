@@ -1,0 +1,13 @@
+services:
+  hub:
+    image: registry.example/automation-hub:stable
+    privileged: true
+    network_mode: host
+    stop_grace_period: 90s
+    restart: unless-stopped
+    environment:
+      TZ: Pacific/Auckland
+    volumes:
+      - /run/dbus:/run/dbus:ro
+      - /etc/localtime:/etc/localtime:ro
+      - /srv/hub:/config

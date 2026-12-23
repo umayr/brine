@@ -1,0 +1,13 @@
+services:
+  gateway:
+    image: registry.example/web-gateway:2
+    restart: unless-stopped
+    environment:
+      TZ: "America/Lima"
+    volumes:
+      - ./state:/data
+      - ./certificates:/etc/certificates
+    ports:
+      - "81:81"   # admin page
+      - "80:80"
+      - "443:443"

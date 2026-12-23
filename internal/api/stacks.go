@@ -41,6 +41,8 @@ type stackHandler struct {
 	localDeploys    bool
 	localDeploysOff string
 	hostReads       *pairedHosts
+	// engine is the engine of this machine, which a converted recipe names.
+	engine string
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -142,12 +144,19 @@ func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 type createRequest struct {
 	Name       string `json:"name"`
 	PklContent string `json:"pkl_content"`
+	// Compose, when given, is what the stack is converted from: the values of
+	// its env files are saved with the stack, and pkl_content may be left out.
+	Compose *composeRequest `json:"compose"`
 }
 
 func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 	var req createRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Compose != nil {
+		h.createFromCompose(w, r, req.Name, req.PklContent, *req.Compose)
 		return
 	}
 	if req.Name == "" || req.PklContent == "" {

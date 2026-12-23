@@ -14,6 +14,7 @@ import (
 // An image-only probe cannot be verified by an offline importer. Only accept
 // explicit tests and options whose meaning survives a round trip through Dill.
 type importedHealthcheck struct {
+	disabled, ignored              bool // ignored: other settings were given too
 	test                           []string
 	interval, timeout, startPeriod time.Duration
 	retries                        *int
@@ -23,12 +24,31 @@ func parseHealthcheck(n *yaml.Node) (*importedHealthcheck, error) {
 	if n == nil {
 		return nil, nil
 	}
-	opts, err := mapping(n, "healthcheck", "test", "interval", "timeout", "start_period", "retries")
+	opts, err := mapping(n, "healthcheck", "test", "interval", "timeout", "start_period", "retries", "disable")
 	if err != nil {
 		return nil, err
 	}
 	h := &importedHealthcheck{}
 	test := opts["test"]
+	if d := opts["disable"]; d != nil {
+		if d.Tag != "!!bool" {
+			return nil, problem(d, "healthcheck.disable must be true or false")
+		}
+		var disable bool
+		if d.Decode(&disable) != nil {
+			return nil, problem(d, "healthcheck.disable must be true or false")
+		}
+		if disable {
+			return &importedHealthcheck{disabled: true, ignored: len(opts) > 1}, nil
+		}
+		// false alone leaves the image's own health check.
+		if len(opts) == 1 {
+			return nil, nil
+		}
+	}
+	if test != nil && test.Kind == yaml.SequenceNode && len(test.Content) == 1 && test.Content[0].Value == "NONE" {
+		return &importedHealthcheck{disabled: true, ignored: len(opts) > 1 && opts["disable"] == nil}, nil
+	}
 	if test == nil {
 		return nil, problem(n, "healthcheck requires an explicit test")
 	}
@@ -81,6 +101,9 @@ func (h *importedHealthcheck) runtimeConfig() *config.HealthCheck {
 	if h == nil {
 		return nil
 	}
+	if h.disabled {
+		return &config.HealthCheck{Test: json.RawMessage(`["NONE"]`)}
+	}
 	test, _ := json.Marshal(samples(h.test))
 	duration := func(d time.Duration) *json.RawMessage {
 		if d == 0 {
@@ -92,8 +115,15 @@ func (h *importedHealthcheck) runtimeConfig() *config.HealthCheck {
 	return &config.HealthCheck{Test: test, Interval: duration(h.interval), Timeout: duration(h.timeout), StartPeriod: duration(h.startPeriod), Retries: h.retries}
 }
 
-func (h *importedHealthcheck) render(b *strings.Builder) {
+func (h *importedHealthcheck) render(b *strings.Builder, service string) {
 	if h == nil {
+		return
+	}
+	if h.disabled {
+		if h.ignored {
+			fmt.Fprintf(b, "      // %s: the health check is off, so its other settings are left out.\n", service)
+		}
+		b.WriteString("      healthcheck {\n        test = new NoTest {}\n      }\n")
 		return
 	}
 	b.WriteString("      healthcheck {\n")

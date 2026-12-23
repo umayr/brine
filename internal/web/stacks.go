@@ -432,6 +432,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.engineAlignmentFor(stack, fileContents),
 		NeededSecrets:      neededSecrets(r),
+		ComposeProject:     composeProject(r),
+		ComposeVariables:   composeVariables(r),
 		ManagedSecrets:     h.usesManagedSecrets(name),
 	})
 }
@@ -568,7 +570,11 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit")
+	location := "/stacks/" + name + "/edit"
+	if query := composeNotice(r.PostForm); query != "" {
+		location += "?" + query
+	}
+	w.Header().Set("HX-Redirect", location)
 	w.WriteHeader(http.StatusOK)
 }
 

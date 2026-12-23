@@ -47,6 +47,14 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 				t.Fatalf("empty folder: %s", out)
 			}
 
+			// Another service writing the volume warns and leaves the choice.
+			shared := check("unknown", "old_data")
+			shared.Id = "data.in-use"
+			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{shared}}
+			if out = r.plan(nil); !strings.Contains(out, `ui-status-warning ui-status-sm">warning<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") {
+				t.Fatalf("shared data: %s", out)
+			}
+
 			// A data folder not seen from here reads calmly and asks nothing.
 			folder := check("unknown", "82")
 			folder.Id = "bind.source"

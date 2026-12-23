@@ -78,7 +78,8 @@ run, and hosts connect out to Brine, so they open no port.
 ### When not to use it
 
 - You want to keep your Compose files as they are. Brine
-  [converts them](dill/docs/move-from-compose.md), once, and does not run them.
+  [converts them](docs/deploying.md#start-from-a-compose-file), once, and does
+  not run them.
 - You need several users, image builds, Swarm or Kubernetes.
 - You need something long proven. Brine is young: try it on a stack you can
   afford to lose first, and keep backups.
@@ -246,6 +247,11 @@ flag or environment is changed there instead.
    Keep `config.name` equal to the stack's name, and `engine` equal to the
    target's engine; Brine refuses to plan a mismatch. Change `published` if
    Brine is on port 8080.
+
+   **Coming from Compose or Portainer?** Choose **From Compose**, paste the file
+   and say whether the stack is running. Brine shows the recipe and what needs
+   attention, or every line it cannot convert
+   ([details](docs/deploying.md#start-from-a-compose-file)).
 2. **Plan**, read the review, then **Apply**. See [deploying](docs/deploying.md)
    and [removing](docs/removing.md).
 

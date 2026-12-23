@@ -12,6 +12,44 @@ back to running `dill` or to this machine.
 On the stack page only the owner, signed in with a browser, can plan, apply,
 cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
 
+## Start from a Compose file
+
+**Stacks → New stack → From Compose** takes a pasted or chosen file of up to
+1 MiB, and the stack's name.
+
+- **Not running yet:** volumes are new and empty, except those marked
+  `external`.
+- **Running under Compose or Portainer:** give its project name. The recipe uses
+  the existing volumes by their real names and never creates, changes or deletes
+  them. If the file mounts relative paths such as `./data`, also give the full
+  path on the target of the folder the Compose file is in.
+
+A new stack keeps relative paths, in its
+[own folder](stack-files.md#relative-bind-mounts); add the files the app reads
+from there, such as a config file, to the stack. `${VAR}` becomes the variable
+`VAR` of the Variables tab, which is [not for passwords](stack-files.md).
+
+If the file has `env_file`, **Convert** asks for each file: paste it or choose
+it; one marked `required: false` may be left empty. **Create stack** saves the
+stack and those values as its variables, or nothing
+([how they are read](../dill/docs/move-from-compose.md#env-files)).
+**Variables are not secrets**: Brine keeps them unencrypted and in its backups,
+and the containers' environment shows them. Where the app can read a password
+from a file, use [secrets](secrets.md).
+
+**Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
+secrets written in plain text, the variables to set on the Variables tab and
+other notes. If it cannot convert, it lists each problem with its line and what
+to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
+**Create stack** saves the recipe.
+
+For a running stack, then back up, remove the old containers in Compose or
+Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
+remove or adopt them. Plan fails while a Compose container of the same service
+still writes to a volume or folder of the stack. If the app then starts empty,
+the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
+for the checks and the way back.
+
 ## Plan and apply
 
 1. **Plan** uploads the project and asks Dill on the target for a plan. Nothing
@@ -25,7 +63,10 @@ host, 10 minutes of upload, or 2 minutes waiting for another request on the
 stack. If variables changed since the review, nothing is sent; plan again.
 
 **Checks** show what Dill tested on the target, such as a free port or an
-existing bind source. A failed check disables Apply; an unknown one only warns.
+existing bind source, or that no running Compose copy of a service writes to the
+same data. A failed check disables Apply; an unknown one only warns. A volume
+that a Compose service of another name is writing to is a warning: it may be the
+same service renamed, so stop it unless both are meant to share the volume.
 An agent without checks shows **not checked**. An automatic deploy declined for a
 check records `check_failed` and is not retried.
 

@@ -1,0 +1,15 @@
+services:
+  hello:
+    image: registry.example/hello-page:1
+    labels:
+      router.hello.entrypoint: web
+      router.hello.rule: Host(`hello.home.test`)
+  edge:
+    image: registry.example/label-proxy:3
+    ports: ["80:80", "127.0.0.1:8081:8080"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    command:
+      - --providers.docker=true
+      - --providers.docker.exposedbydefault=false
+      - --entrypoints.web.address=:80

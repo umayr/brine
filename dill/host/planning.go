@@ -439,6 +439,8 @@ type observed struct {
 	// published and sight are what holds host ports.
 	published []orchestrator.PublishedPort
 	sight     visibility
+	// composed is what running Compose containers have mounted.
+	composed []orchestrator.ComposeMount
 }
 
 func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *plan.Plan) (observed, error) {
@@ -470,11 +472,15 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	}
 	ports, ok := engine.(interface {
 		ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error)
+		ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error)
 	})
 	if !ok {
 		return out, &Error{Reason: ReasonInternal}
 	}
 	if out.published, err = ports.ListPublishedPorts(ctx); err != nil {
+		return out, err
+	}
+	if out.composed, err = ports.ListComposeMounts(ctx); err != nil {
 		return out, err
 	}
 	out.sight = look(ctx, engine)

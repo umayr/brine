@@ -14,6 +14,7 @@ import (
 type serviceFields struct {
 	command, entrypoint []string
 	labels              map[string]string
+	rewritten           map[string]bool // labels Compose writes differently
 	user, restart       string
 	restartRetries      *int
 	resources           resourceFields
@@ -53,7 +54,7 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 	// all reset the image command when the entrypoint is overridden, and Dill
 	// sends no command in that case.
 	if n := m["labels"]; n != nil {
-		f.labels = make(map[string]string)
+		f.labels, f.rewritten = make(map[string]string), map[string]bool{}
 		switch n.Kind {
 		case yaml.MappingNode:
 			for i := 0; i < len(n.Content); i += 2 {
@@ -62,14 +63,18 @@ func parseServiceFields(m map[string]*yaml.Node) (serviceFields, error) {
 				if err != nil {
 					return f, err
 				}
-				value, err := interpolated(v, "label value")
+				value, rewritten, err := "", false, error(nil)
+				// Compose passes a label with no value as empty.
+				if v.Kind != yaml.ScalarNode || v.Tag != "!!null" {
+					value, rewritten, err = composeText(v, "label value")
+				}
 				if err != nil {
 					return f, err
 				}
 				if key == "" || strings.HasPrefix(key, "dill.") {
 					return f, problem(k, "empty or reserved label key")
 				}
-				f.labels[key] = value
+				f.labels[key], f.rewritten[key] = value, rewritten
 			}
 		case yaml.SequenceNode:
 			for _, item := range n.Content {
