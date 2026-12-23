@@ -96,7 +96,8 @@ and what it names: stacks and their Git clones, variables, the hashes of the
 owner's password, API token and metrics key, paired hosts and the key
 agents know Brine by, Brine's own agent's identity key and Dill journal, host
 deploy records, the webhook
-database **and its key**, the saved Git tokens and SSH keys, the encrypted source
+database **and its key**, which lies beside it (so the database's encryption does
+not protect a backup), the saved Git tokens and SSH keys, the encrypted source
 history and the audit log. **It is secret material**: encrypt it before it leaves
 the host. It does not hold the source history key, which is provisioned outside
 the data directory, or anything given as a flag or environment variable. See
