@@ -1,0 +1,64 @@
+const { test, expect } = require('@playwright/test');
+const root = process.env.BRINE_WEBHOOK_FIXTURE_BASE_URL;
+test.skip(!root, 'Requires the disposable authenticated webhook fixture');
+
+async function signIn(page) {
+  await page.goto(`${root}/login?next=${encodeURIComponent('/settings/alerts')}`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL('**/settings/alerts');
+}
+
+test('Alert destinations are added, tested, edited and removed; keys are never shown', async ({ page }) => {
+  await signIn(page);
+  const add = page.getByRole('region', { name: 'Add a destination' });
+  const saved = page.getByRole('region', { name: 'Destinations' });
+  const token = 'synthetic-token-not-a-secret';
+
+  // A private address, so a test never leaves this machine.
+  await add.getByLabel('Topic address').fill('https://192.168.77.1/alerts');
+  await add.getByLabel('Access token').fill(token);
+  await add.getByLabel('Name').fill('Home ntfy');
+  await expect(add.getByRole('checkbox', { name: 'A deploy succeeded' })).not.toBeChecked();
+  await expect(add.getByRole('checkbox', { name: 'A backup failed' })).toBeChecked();
+  await add.getByRole('button', { name: 'Add', exact: true }).click();
+  const home = saved.getByRole('article', { name: 'Home ntfy' });
+  await expect(home).toContainText('https://192.168.77.1/alerts');
+
+  // Keyboard alone: the fields follow the kind.
+  await add.getByLabel('Kind').focus();
+  await page.keyboard.press('s');
+  await expect(add.getByLabel('Webhook URL')).toBeVisible();
+  await add.getByLabel('Webhook URL').fill('https://192.168.77.2/services/synthetic-hook');
+  await add.getByRole('button', { name: 'Add', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(saved.getByRole('article', { name: 'Slack' })).toBeVisible();
+  expect(await page.content()).not.toContain('synthetic-hook');
+  expect(await page.content()).not.toContain(token);
+
+  await home.getByRole('button', { name: 'Send a test to Home ntfy' }).click();
+  await expect(home).toContainText('--webhooks-allow-private-cidr');
+
+  await home.getByText('Edit', { exact: true }).click();
+  await home.getByRole('checkbox', { name: 'A deploy succeeded' }).check();
+  await Promise.all([page.waitForEvent('load'), home.getByRole('button', { name: 'Save' }).click()]);
+  await home.getByText('Edit', { exact: true }).click();
+  await expect(home.getByRole('checkbox', { name: 'A deploy succeeded' })).toBeChecked();
+
+  for (const theme of ['light', 'dark']) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(value => { localStorage.setItem('theme', value); document.documentElement.dataset.theme = value; }, theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`alerts-${theme}-${width}.png`), fullPage: true });
+    }
+  }
+
+  page.on('dialog', d => d.accept());
+  for (const name of ['Home ntfy', 'Slack']) {
+    await page.getByRole('button', { name: `Remove ${name}` }).click();
+    await expect(saved.getByRole('article', { name })).toHaveCount(0);
+  }
+  await expect(saved).toContainText('No destinations.');
+});
