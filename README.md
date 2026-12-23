@@ -237,7 +237,7 @@ flag or environment is changed there instead.
    one ([recipes](docs/recipes.md)).
 
    ```pkl
-   amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
+   amends "package://pkg.ushd.ca/dill@0.33.0#/dill.pkl"
 
    config {
      name = "my-app"

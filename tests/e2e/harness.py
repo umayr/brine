@@ -301,8 +301,6 @@ class Brine:
         flags = ["--bind", "0.0.0.0", "--port", str(self.port)]
         if self.agents:
             flags += ["--agent-image", self.image]
-            if self.image == getattr(self.case.options, "previous_image", None):
-                flags.append("--agents-enabled")  # releases up to v0.32 start without hosts
         if self.engine.kind == "podman":
             args += ["--entrypoint", "brine"]
             flags = ["--data-dir", "/data", "--engine", "podman", "--engine-socket", "unix://" + engine_socket] + flags
