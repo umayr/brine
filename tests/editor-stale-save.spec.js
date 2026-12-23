@@ -14,6 +14,8 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   const result = page.locator('#edit-result');
   await expect(result).toContainText('This file changed since you opened it.');
   await expect(result.getByRole('link', { name: 'Load the new one' })).toBeVisible();
+  // The result area keeps raw output's line breaks; a notice must not keep its template's.
+  expect(await result.getByText('This file changed since you opened it.').evaluate(el => getComputedStyle(el).whiteSpace)).toBe('normal');
   await expect(page.locator('.cm-content')).toContainText('// draft');
 
   let sent;
