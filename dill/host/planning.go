@@ -855,7 +855,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 				item.Verb = VerbStart
 			}
 		}
-		for _, diff := range change.Diffs {
+		for _, diff := range plan.Readable(change.Diffs) {
 			item.Fields = append(item.Fields, Field{Name: diff.Field, Before: diff.Before, After: diff.After,
 				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
 		}
