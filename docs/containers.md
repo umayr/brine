@@ -5,7 +5,9 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 ## Containers
 
 **Containers** lists and inspects containers, starts, stops and restarts them,
-and streams logs.
+and streams logs. **Logs** on a row of a stack's Containers tab opens them
+directly. A long image reference shows its digest cut short; hover, focus or tap
+shows it whole, and copying it takes all of it.
 
 A container that the engine restarted and that has not yet stayed up for two
 minutes is **Restarting**, not Running, everywhere including the API. A crash

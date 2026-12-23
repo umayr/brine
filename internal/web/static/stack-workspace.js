@@ -181,3 +181,42 @@
   if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })();
+
+// An action that cannot do anything, by the state the page shows, is off and says
+// why. A state that is not known leaves every action on.
+(() => {
+  const statusline = document.getElementById('stack-statusline');
+  if (!statusline) return;
+  // Start and restart create no container, so none leaves all four nothing to do.
+  const idle = { start: 'start', stop: 'stop', restart: 'restart', down: 'remove' };
+  function apply() {
+    const observed = document.querySelector('#stack-state [data-observed]');
+    const { total, up } = observed?.dataset || {};
+    for (const [action, verb] of Object.entries(idle)) {
+      const button = document.getElementById(`host-${action}-button`);
+      if (!button) continue;
+      const why = total === '0' ? `Nothing to ${verb}: this stack has no containers.`
+        : action === 'start' && total !== undefined && total === up ? 'Every container is already running.' : '';
+      button.dataset.title ??= button.title;
+      button.title = why || button.dataset.title;
+      if (why) {
+        button.setAttribute('aria-disabled', 'true');
+        button.dataset.idle = why;
+      } else {
+        button.removeAttribute('aria-disabled');
+        delete button.dataset.idle;
+      }
+    }
+  }
+  // Ahead of the button's own handlers: pressing one that is off says why.
+  document.addEventListener('click', event => {
+    const button = event.target.closest?.('[data-idle]');
+    if (!button) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.showToast?.(button.dataset.idle);
+  }, true);
+  // The state is replaced by inventory reads and by whole-statusline reads.
+  new MutationObserver(apply).observe(statusline.parentElement, { childList: true, subtree: true });
+  apply();
+})();

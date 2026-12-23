@@ -22,7 +22,10 @@ for (const action of ['start', 'stop', 'restart', 'down', 'teardown']) {
       return route.fulfill({ contentType: 'text/html', body: review(action) });
     });
     await page.goto(new URL(`/stacks/${stack}`, base).href);
+    // Everything runs in the fixture, where Start is off: tell the page that a part does.
+    await page.evaluate(() => { document.getElementById('stack-state').innerHTML = '<span data-observed data-total="2" data-up="1">1 of 2 running</span>'; });
     const button = page.locator(`#host-${action}-button`);
+    await expect(button).not.toHaveAttribute('aria-disabled');
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('#plan-result [data-host-review]')).toBeVisible();
