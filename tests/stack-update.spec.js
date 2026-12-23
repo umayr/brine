@@ -122,3 +122,14 @@ test('unticking delete data stops the review on screen from being sent', async (
   await choice.click();
   expect(await old.evaluate(button => button.disabled)).toBe(true);
 });
+
+// A change with nothing beside its name, such as a removal or the pull of a
+// digest-pinned image, has the width of the review.
+test('a change that is only a name is not wrapped into the first column', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await open(page);
+  await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'Teardown', exact: true }).click();
+  const change = page.locator('[data-host-review] .ui-diff-svc').filter({ hasText: 'homepage-web' });
+  const width = async locator => (await locator.boundingBox()).width;
+  expect(await width(change.locator('.ui-diff-head'))).toBeGreaterThan(await width(change) / 2);
+});

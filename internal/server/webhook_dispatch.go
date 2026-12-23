@@ -85,7 +85,8 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	}
 	allowed := false
 	for _, a := range webhooks.Actions {
-		if a == t.Action {
+		// Update pulls through an agent; the direct runner cannot.
+		if a == t.Action && a != webhooks.ActionUpdate {
 			allowed = true
 		}
 	}
@@ -149,7 +150,7 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 						continue
 					}
 				}
-				if a != "git-sync" || (st.Git != nil && d.s.git != nil) {
+				if (a != "git-sync" || (st.Git != nil && d.s.git != nil)) && (a != webhooks.ActionUpdate || d.localViaAgent()) {
 					actions = append(actions, a)
 				}
 			}

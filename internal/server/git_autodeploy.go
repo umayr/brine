@@ -49,6 +49,9 @@ type gitAutoDeployer struct {
 	logged  map[string]string
 	running map[string]chan struct{} // closed when the pass ends
 	owed    map[string]bool          // a push not yet acted on
+	// tell, when set, hears why a pass was refused before anything was sent,
+	// or "" for one that was not.
+	tell    func(ctx context.Context, name, reason string)
 	workers sync.WaitGroup
 	// stopped is set before workers is waited for; no pass is added after.
 	stopped bool
@@ -161,6 +164,17 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAutoDeployResult, err error) {
 	defer g.workers.Done()
 	out, err = g.web.AutoDeployGit(ctx, name)
+	// Told once the lock is free: it reads the stack and writes the store.
+	defer func() {
+		if g.tell == nil || ctx.Err() != nil || errors.Is(err, web.ErrGitAutoDeployOff) {
+			return
+		}
+		reason := ""
+		if err != nil && !out.Deploy.Sent {
+			reason = g.reason(err)
+		}
+		g.tell(ctx, name, reason)
+	}()
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	close(g.running[name])

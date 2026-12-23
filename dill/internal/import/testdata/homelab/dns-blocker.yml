@@ -1,0 +1,17 @@
+services:
+  blocker:
+    image: registry.example/dns-blocker:6
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - SYS_NICE
+    ports:
+      - "53:53/udp"
+      - "53:53/tcp"
+      - "8053:80"
+    environment:
+      ADMIN_PASSWORD: "made up admin words"
+      LISTEN_ON: all
+      TZ: Asia/Tbilisi
+    volumes:
+      - ./blocker-data:/etc/blocker

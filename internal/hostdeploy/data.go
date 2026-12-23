@@ -464,8 +464,9 @@ func (s *Service) Snapshots(ctx context.Context, stack, host string) (items []*a
 	}
 	// Without deploying, as while its engine is down, the agent reports
 	// nothing of it, which is not a no.
+	// Asking again can be answered where the agent may deploy.
 	if d.GetDeploy() == nil {
-		return nil, false, false, ErrNotDeployable
+		return nil, false, false, notDeployable(d)
 	}
 	if !d.GetDeploy().GetSnapshots() {
 		return nil, false, false, nil

@@ -65,6 +65,10 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			if c.GetId() == "bind.source" {
 				v.Tone, v.Label = "neutral", "not checked"
 			}
+			// A running container was seen writing the data.
+			if c.GetId() == "data.in-use" {
+				v.Label = "warning"
+			}
 			// Dill says what is left, and has no remedy of its own for it.
 			if c.GetId() == "snapshot.ready" && v.Remedy == "" && strings.HasPrefix(v.Detail, "an earlier removal of a stored snapshot") {
 				v.Remedy = "deploy: the host stops what is left of the removal first, and changes nothing if it cannot. If it declines, see on the host that the remove command has ended and deploy again, or leave this save out"

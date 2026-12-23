@@ -1,0 +1,28 @@
+services:
+  forge:
+    image: registry.example/git-forge:1.9
+    restart: always
+    networks: [forge-net]
+    depends_on: [ledger]
+    ports:
+      - "2222:22"
+      - "3080:3000"
+    volumes:
+      - ./repositories:/data
+      - /etc/timezone:/etc/timezone:ro
+    environment:
+      - RUN_AS_UID=1008
+      - DATABASE_ADDRESS=ledger:5432
+      - DATABASE_PASSWORD=made-up-forge-password
+  ledger:
+    image: registry.example/postgres:16
+    restart: always
+    networks: [forge-net]
+    environment:
+      - POSTGRES_PASSWORD=made-up-forge-password
+      - POSTGRES_USER=forge
+    volumes:
+      - ./ledger:/var/lib/postgresql/data
+networks:
+  forge-net:
+    external: false

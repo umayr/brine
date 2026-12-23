@@ -168,6 +168,11 @@ type attentionInput struct {
 	Hooks            []hookOutcome
 	HooksUnavailable bool
 
+	// Alerts are the alert destinations, for the owner only.
+	Alerts            []webhooks.AlertDestination
+	AlertsUnavailable bool
+	AlertsLost        bool
+
 	// Backups is every recorded snapshot outcome; BackupInterval is the configured
 	// schedule (0: manual only, so nothing can be overdue).
 	Backups            []backup.Record
@@ -179,6 +184,8 @@ type attentionInput struct {
 	PeopleFree int
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
+	// toldJobs is set by buildAttention: see containerPlace.Told.
+	toldJobs map[string]bool
 }
 
 func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
@@ -206,6 +213,43 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: s.Name, Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: "/stacks/" + s.Name, Action: "Open", At: in.Now})
 	}
 
+	latestDeploy := map[string]stackDeploy{}
+	for _, d := range in.Deploys {
+		// A job is not a deploy: neither hides the other's failure.
+		key := d.Stack
+		if job, _ := d.Record.Job(); job != "" {
+			key += "\x00" + job
+		}
+		if cur, ok := latestDeploy[key]; !ok || d.sentAt().After(cur.sentAt()) {
+			latestDeploy[key] = d
+		}
+	}
+	// A backup's own item stands for the record of the job it ran.
+	backupItems := stackBackupAttention(in)
+	covered := map[string]bool{}
+	for _, b := range in.StackBackups {
+		if _, _, _, _, ok := stackBackupConcern(b, in.Now); ok {
+			covered[b.Stack+"\x00"+b.Schedule.Job] = true
+		}
+	}
+	in.toldJobs = map[string]bool{}
+	for key, d := range latestDeploy {
+		if covered[key] && d.Record.Actor == backupActor {
+			continue
+		}
+		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
+			add(item)
+			in.toldJobs[key] = true
+		}
+	}
+	if in.DeploysUnavailable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Deploy records", Kind: "Unavailable", Reason: "Recorded deploy outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
+	}
+
+	for key := range covered {
+		in.toldJobs[key] = true
+	}
+
 	if !in.ContainersUnavailable {
 		known := map[string]bool{}
 		for _, s := range in.Stacks {
@@ -213,6 +257,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 		items = append(items, containerAttention(in.Containers, known, containerPlace{
 			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
+			Told: in.toldJobs,
 		})...)
 	}
 
@@ -234,37 +279,6 @@ func buildAttention(in attentionInput) []attentionItem {
 			item.Kind, item.Reason = "Approval expired", "The automatic deploy was not approved in 7 days, so this commit is not deployed. Plan again."
 		}
 		add(item)
-	}
-
-	latestDeploy := map[string]stackDeploy{}
-	for _, d := range in.Deploys {
-		// A job is not a deploy: neither hides the other's failure.
-		key := d.Stack
-		if job, _ := d.Record.Job(); job != "" {
-			key += "\x00" + job
-		}
-		if cur, ok := latestDeploy[key]; !ok || d.sentAt().After(cur.sentAt()) {
-			latestDeploy[key] = d
-		}
-	}
-	// A backup's own item stands for the record of the job it ran.
-	backupItems := stackBackupAttention(in)
-	covered := map[string]bool{}
-	for _, b := range in.StackBackups {
-		if _, _, _, _, ok := stackBackupConcern(b, in.Now); ok {
-			covered[b.Stack+"\x00"+b.Schedule.Job] = true
-		}
-	}
-	for key, d := range latestDeploy {
-		if covered[key] && d.Record.Actor == backupActor {
-			continue
-		}
-		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
-			add(item)
-		}
-	}
-	if in.DeploysUnavailable {
-		add(attentionItem{Sev: attentionUnknown, Title: "Deploy records", Kind: "Unavailable", Reason: "Recorded deploy outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
 	}
 
 	newestHook := map[string]hookOutcome{}
@@ -296,6 +310,19 @@ func buildAttention(in attentionInput) []attentionItem {
 			item.Reason = "No delivery detail was recorded."
 		}
 		add(item)
+	}
+	if in.AlertsLost {
+		add(attentionItem{Sev: attentionUnknown, Title: "Alerts", Kind: "An alert was lost", Reason: "An alert could not be recorded or sent. Check Brine's log.", Href: "/settings/alerts", Action: "Open", At: in.Now})
+	}
+	for _, d := range in.Alerts {
+		if d.Broken {
+			add(attentionItem{Sev: attentionUnknown, Title: d.Name, Kind: "Alert destination unreadable", Reason: d.Error, Href: "/settings/alerts", Action: "Open", At: in.Now})
+		} else if d.Error != "" {
+			add(attentionItem{Sev: attentionWarn, Title: d.Name, Kind: "Alerts not delivered", Reason: d.Error, Href: "/settings/alerts", Action: "Open", At: d.FailedAt})
+		}
+	}
+	if in.AlertsUnavailable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Alerts", Kind: "Unavailable", Reason: "The alert destinations could not be read, so none can be assumed to work.", Href: "/settings/alerts", Action: "Open", At: in.Now})
 	}
 	if a := in.Audit; a != nil {
 		if a.WriteFailed {
@@ -368,6 +395,9 @@ type containerPlace struct {
 	Host string // the paired host's name; empty for this host
 	Href func(engine.ContainerInfo) string
 	At   time.Time
+	// Told is each stack and job, joined by a NUL, that a request's own item
+	// already names.
+	Told map[string]bool
 }
 
 // containerAttention is an item for each stack with a container problem, with
@@ -392,6 +422,16 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		// interruptedAttention reports these: they are neither strays nor
 		// stopped services.
 		if engine.SetAside(c) {
+			continue
+		}
+		if stack, job := c.Labels["dill.job-stack"], c.Labels["dill.job-name"]; stack != "" && job != "" {
+			if p, ok := problemOf(c); ok && !place.Told[stack+"\x00"+job] {
+				kind := "Job " + strings.ToLower(p.Kind)
+				if classifyContainer(c).Class == "failed" {
+					kind = "Job failed"
+				}
+				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Meta: "Job " + job, Href: place.Href(c), Action: "Inspect"})
+			}
 			continue
 		}
 		managedKnown := c.Stack != "" && known[c.Stack]
@@ -727,6 +767,9 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				in.Triggers, err = h.webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
 				in.Automation = h.webhooks.Health()
+				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
+				in.AlertsUnavailable = err != nil
+				in.AlertsLost = h.webhooks.AlertsLost()
 			}
 		}
 	}

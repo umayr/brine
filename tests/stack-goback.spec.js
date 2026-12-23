@@ -46,7 +46,7 @@ for (const theme of ['dark', 'light']) {
       test('an earlier version is reviewed as not restoring data', async ({ page }, info) => {
         await open(page);
         await page.getByRole('tab', { name: 'History' }).click();
-        const back = page.locator('#stack-host-history').getByRole('button', { name: 'Go back to this version' });
+        const back = page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / });
         await expect(back.first()).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         await back.last().click();
@@ -68,7 +68,7 @@ test('going back is applied and the stack says an earlier version runs', async (
   await page.setViewportSize({ width: 390, height: 900 });
   await open(page);
   await page.getByRole('tab', { name: 'History' }).click();
-  await page.locator('#stack-host-history').getByRole('button', { name: 'Go back to this version' }).last().click();
+  await page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / }).last().click();
   const review = page.locator('[data-host-review]');
   await review.locator('[data-host-apply-button]').click();
   await expect(review.locator('[data-host-final]')).toContainText('Deploy of revision a1b2c3d');

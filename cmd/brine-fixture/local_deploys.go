@@ -53,10 +53,15 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	if a.rollback {
 		actions = append(actions, "recover")
 	}
+	var features []agentapi.Feature
+	if a.rollback {
+		features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
+	}
 	return &agentapi.DescribeResponse{
-		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true},
-		Access: a.access(),
+		Features: features,
+		Engine:   &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
+		Deploy:   &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true},
+		Access:   a.access(),
 	}, nil
 }
 
@@ -130,6 +135,11 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: req.GetStack() + "-web", Service: "web"}, Verb: "create"}}
 	}
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+}
+
+// CheckImageUpdate answers that a newer image exists. No registry is asked.
+func (fixtureAgent) CheckImageUpdate(context.Context, *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
+	return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Digest: "sha256:" + hexRun("9", 64), ImageId: "sha256:" + hexRun("1", 64)}, nil
 }
 
 const fixtureUpdateImage = "registry.example.com/synthetic/dashboard:stable"
@@ -268,6 +278,9 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 		}
 	}
 	h.EnableHostDeploys(svc)
+	if rollback {
+		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
+	}
 	h.EnableLocalDeploys()
 	return local.Close, records, nil
 }

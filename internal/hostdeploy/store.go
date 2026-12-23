@@ -134,6 +134,9 @@ type Record struct {
 	// VariableDigests is the same digest of each variable alone, so that the
 	// names of those that changed since can be said.
 	VariableDigests map[string]string `json:"variable_digests,omitempty"`
+	// Versions are the versions the plan's images say they are, by the first 12
+	// characters of their ID. Records made before it was kept have none.
+	Versions map[string]string `json:"versions,omitempty"`
 	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
 	Plan json.RawMessage `json:"plan"`
 
@@ -651,6 +654,27 @@ func (s *Store) DeployedLocally(stack string, since time.Time) (bool, error) {
 		return r.Host == LocalHost && r.State != StateReviewed &&
 			(r.StackOnHost || IsDeploy(r.ActionName()) && r.Outcome == OutcomeSucceeded)
 	}), nil
+}
+
+// MadeLocally is those of volumes that were not on this machine when a deploy,
+// update or job of the stack made at since was reviewed, one that was then sent
+// and not declined. A review that could not read the volumes shows nothing.
+func (s *Store) MadeLocally(stack string, since time.Time, volumes []string) ([]string, error) {
+	all, err := s.ListSince(stack, since)
+	if err != nil {
+		return nil, err
+	}
+	var made []string
+	for _, name := range volumes {
+		if slices.ContainsFunc(all, func(r *Record) bool {
+			return r.Host == LocalHost && r.State != StateReviewed && r.Outcome != OutcomeDeclined &&
+				(IsDeploy(r.ActionName()) || r.ActionName() == ActionJob) &&
+				!r.VolumesUnknown && !slices.Contains(r.TakeOverVolumes, name)
+		}) {
+			made = append(made, name)
+		}
+	}
+	return made, nil
 }
 
 // Summary counts every stack's records and how many of them are unresolved. It

@@ -80,6 +80,8 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
 		Created: at(c.GetCreatedAt()), Self: c.GetSelf(),
 	}
+	// An older agent reports a container between restarts as running.
+	engine.SettleState(&info)
 	// The local engine reports empty lists here, never nil ones.
 	if info.Ports == nil {
 		info.Ports = []string{}
@@ -347,7 +349,7 @@ func (e *Engine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 		if tags == nil {
 			tags = []string{}
 		}
-		out = append(out, engine.ImageInfo{ID: short, FullID: image.GetId(), Tags: tags, Size: image.GetSizeBytes(), Created: at(image.GetCreatedAt())})
+		out = append(out, engine.ImageInfo{ID: short, FullID: image.GetId(), Tags: tags, Size: image.GetSizeBytes(), Created: at(image.GetCreatedAt()), Version: image.GetVersion()})
 	}
 	return out, nil
 }

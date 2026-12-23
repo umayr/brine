@@ -27,6 +27,7 @@ type removalStack struct {
 	started  int
 	markers  map[string]map[string]string
 	services int // how many were started
+	composed []orchestrator.ComposeMount
 }
 
 func (e *removalStack) Identity(context.Context) (string, string, uint32, error) {
@@ -86,6 +87,9 @@ func (e *removalStack) EnsureStateMarker(context.Context, orchestrator.StateMark
 }
 func (e *removalStack) ListPublishedPorts(context.Context) ([]orchestrator.PublishedPort, error) {
 	return nil, nil
+}
+func (e *removalStack) ListComposeMounts(context.Context) ([]orchestrator.ComposeMount, error) {
+	return e.composed, nil
 }
 func (e *removalStack) InspectVolume(_ context.Context, name string) (*orchestrator.VolumeInfo, error) {
 	if labels := e.markers[name]; labels != nil {
@@ -397,5 +401,46 @@ config { services { ["db"] { image = "app"
 	}
 	if engine.services != 0 || engine.started != 0 || engine.helper == nil {
 		t.Fatal(engine.services, engine.started, engine.helper)
+	}
+}
+
+// A running Compose copy of a service fails its plan, and Apply changes nothing.
+func TestApplyDeclinedWhileComposeWritesTheData(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	schema, err := os.ReadFile("../dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := project(t, map[string]string{"dill.pkl": string(schema), "main.pkl": `amends "dill.pkl"
+config {
+  services { ["db"] { image = "app"; mounts { new BindMount { source = "/srv/old/data"; target = "/data" } } } }
+}
+`})
+	pkl := pklOptions(t)
+	options := engineOptions(t, host.Docker, newFakeEngine(t).Socket)
+	options.PklPath, options.PklCacheDir = pkl.PklPath, pkl.PklCacheDir
+	h, err := host.Open(ctx, options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	engine := &removalStack{composed: []orchestrator.ComposeMount{
+		{Container: "old-db-1", Project: "old", Service: "db", Type: "bind", Source: "/srv/old/data"}}}
+	h.SetEngine(engine)
+	request := host.Request{Action: host.Up, Stack: "app", Recipe: &host.Recipe{Root: root, Entrypoint: "main.pkl"}, Timeout: time.Minute}
+	p, err := h.Plan(ctx, request)
+	if err != nil {
+		t.Fatal(err, detailOf(err))
+	}
+	if !slices.ContainsFunc(p.Checks, func(c host.Check) bool {
+		return c.ID == host.CheckData && c.Status == host.CheckFail && c.Resource.Name == "/srv/old/data"
+	}) {
+		t.Fatalf("checks = %+v", p.Checks)
+	}
+	res, err := h.Apply(ctx, host.ApplyRequest{RequestID: strings.Repeat("1", 32), Request: request, Digest: p.Digest}, nil)
+	var failure *host.Error
+	if !errors.As(err, &failure) || failure.Reason != host.ReasonCheckFailed || res.Outcome != host.OutcomeDeclined || engine.services != 0 {
+		t.Fatal(err, detailOf(err), res, engine.services)
 	}
 }

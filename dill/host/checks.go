@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
@@ -44,6 +45,9 @@ const (
 	// CheckBindSource is whether the source of a bind mount is there, and of the
 	// kind the project has at that place.
 	CheckBindSource = "bind.source"
+	// CheckData is whether a running Compose container writes the data of a
+	// service. It never passes: it is made only when one does.
+	CheckData = "data.in-use"
 	// CheckSnapshot is whether a save can run. It reports only a failure.
 	CheckSnapshot = "snapshot.ready"
 	// CheckStorage is whether a mount holds the storage marker the recipe expects
@@ -453,10 +457,44 @@ func (p bindPaths) check(source string) (CheckStatus, string, string) {
 	return CheckPass, "it exists", ""
 }
 
+// runUsers is who each service and job of a plan runs as: the recipe's user, or
+// else the image's where the image is on the engine.
+type runUsers struct{ services, jobs map[string]string }
+
+// cannotWrite reports a user that is known not to be able to write a folder of
+// mode 0755 that owner, or root, has. A name is only compared with "root".
+func cannotWrite(user string, owner *config.FolderOwner) bool {
+	name, _, _ := strings.Cut(user, ":")
+	if name == "" || name == "root" {
+		return false
+	}
+	uid, err := strconv.Atoi(name)
+	switch {
+	case err == nil && uid == 0:
+		return false
+	case owner == nil:
+		return true
+	}
+	return err == nil && uid != owner.UID
+}
+
+// owner is who the folder Dill makes at source is given to, or nil for root.
+func (p bindPaths) owner(source string) *config.FolderOwner {
+	if p.ship == nil {
+		return nil
+	}
+	for _, f := range p.ship.folders {
+		if filepath.Join(p.bindRoot, filepath.FromSlash(f.rel)) == source {
+			return f.owner
+		}
+	}
+	return nil
+}
+
 // bindChecks looks at the binds of the containers this Up starts and of the hook
 // jobs it runs, and names the storage markers Apply will look for. unsaved are the
 // services whose snapshot is skipped.
-func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes []Change, hooks []plan.HookStep, paths bindPaths) []Check {
+func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes []Change, hooks []plan.HookStep, paths bindPaths, users runUsers) []Check {
 	var out []Check
 	// expected adds the storage markers that Apply will look for.
 	expected := func(service, prefix string, workload *config.Service) {
@@ -472,7 +510,11 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 		}
 	}
 	add := func(service, job string, workload *config.Service) {
-		out = append(out, sourceChecks(service, job, workload, paths)...)
+		user := users.services[service]
+		if job != "" {
+			user = users.jobs[job]
+		}
+		out = append(out, sourceChecks(service, job, workload, user, paths)...)
 	}
 	for _, c := range changes {
 		if service := cfg.Services[c.Resource.Service]; c.Resource.Kind == Container && startsContainer(c.Verb) && service != nil {
@@ -507,8 +549,9 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 	return out
 }
 
-// sourceChecks looks at the bind sources of a service, or of a job.
-func sourceChecks(service, job string, workload *config.Service, paths bindPaths) []Check {
+// sourceChecks looks at the bind sources of a service, or of a job, which runs
+// as user; empty is root or not known.
+func sourceChecks(service, job string, workload *config.Service, user string, paths bindPaths) []Check {
 	mounts, err := workload.NormalizedVolumes()
 	if err != nil {
 		return nil // validated before
@@ -519,11 +562,90 @@ func sourceChecks(service, job string, workload *config.Service, paths bindPaths
 			continue
 		}
 		status, text, remedy := paths.check(m.Source)
+		if _, empty := paths.shipped(filepath.Clean(m.Source)); empty {
+			owner := paths.owner(filepath.Clean(m.Source))
+			of := "root"
+			if owner != nil {
+				of = fmt.Sprintf("%d:%d", owner.UID, owner.GID)
+			}
+			text = "neither the project nor the engine's host has it; Dill makes an empty folder there, owned by " + of
+			if !m.ReadOnly && cannotWrite(user, owner) {
+				text = fmt.Sprintf("Dill makes this folder owned by %s, and the container runs as %q, which cannot write it", of, user)
+				remedy = "name the folder's owner on the mount (owner { uid = …; gid = … }), or make the folder on the engine's host first"
+			}
+		}
 		if job != "" {
 			text = "job " + job + ": " + text
 		}
 		out = append(out, Check{ID: CheckBindSource, Status: status,
 			Resource: Resource{Kind: Bind, Name: m.Source, Service: service}, Detail: text, Remedy: remedy})
+	}
+	return out
+}
+
+// systemFolders hold what containers of one host ordinarily share, such as the
+// time zone or the engine's socket, and no app's own data.
+var systemFolders = []string{"/dev", "/etc", "/proc", "/run", "/sys", "/usr", "/var/run"}
+
+// dataChecks fails a service that Up starts while a running Compose container of
+// the same service writes to a volume or folder it would write to too: two
+// copies of a database on one set of files destroy it. A volume written by
+// another service may be the same one renamed, or shared on purpose, which a
+// recipe cannot say: that is left to the user.
+func dataChecks(cfg *config.DillConfig, stack string, changes []Change, composed []orchestrator.ComposeMount) []Check {
+	// An engine in a virtual machine reports the machine's own folders under /host_mnt.
+	clean := func(path string) string { return filepath.Clean(strings.TrimPrefix(path, "/host_mnt")) }
+	var out []Check
+	for _, c := range changes {
+		service := cfg.Services[c.Resource.Service]
+		if c.Resource.Kind != Container || !startsContainer(c.Verb) || service == nil {
+			continue
+		}
+		workload := *service
+		if workload.DeclaredVolumes == nil {
+			workload.DeclaredVolumes = cfg.Volumes
+		}
+		mounts, err := workload.NormalizedVolumes()
+		if err != nil {
+			continue // validated before
+		}
+		for _, m := range mounts {
+			if m.ReadOnly {
+				continue
+			}
+			for _, other := range composed {
+				if other.ReadOnly || other.Type != m.Type {
+					continue
+				}
+				same := other.Service == c.Resource.Service
+				var resource Resource
+				switch m.Type {
+				case "volume":
+					if name := m.EngineName(stack); name != "" && other.Name == name {
+						resource = Resource{Kind: Volume, Name: name, Service: c.Resource.Service}
+					}
+				case "bind":
+					source := clean(m.Source)
+					system := slices.ContainsFunc(systemFolders, func(dir string) bool {
+						_, inside := within(dir, source)
+						return inside
+					})
+					// Different apps ordinarily share a folder, such as their media.
+					if same && !system && clean(other.Source) == source {
+						resource = Resource{Kind: Bind, Name: m.Source, Service: c.Resource.Service}
+					}
+				}
+				if resource.Name != "" {
+					status, which, remedy := CheckFail, ", the same service,", "stop and remove that container, keeping its volumes"
+					if !same {
+						status, which, remedy = CheckUnknown, ", service "+other.Service+",", remedy+", unless both are meant to share it"
+					}
+					out = append(out, Check{ID: CheckData, Status: status, Resource: resource,
+						Detail: "container " + other.Container + " of Compose project " + other.Project + which + " is running and writes to it; two copies can destroy the data",
+						Remedy: remedy})
+				}
+			}
+		}
 	}
 	return out
 }
@@ -535,7 +657,7 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 	var out []Check
 	for _, step := range steps {
 		if job := ev.cfg.Jobs[step.Name]; job != nil && !step.Manual {
-			out = append(out, sourceChecks("", step.Name, job.Workload(), paths)...)
+			out = append(out, sourceChecks("", step.Name, job.Workload(), job.User, paths)...)
 		}
 	}
 	for i := range out {
@@ -549,7 +671,8 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 // checks are those of an Up, in a fixed order.
 func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
-	return ev.presented(append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...))
+	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...)
+	return ev.presented(append(out, dataChecks(ev.cfg, ev.stack, changes, found.composed)...))
 }
 
 // presented are checks without the recipe's values, sorted.

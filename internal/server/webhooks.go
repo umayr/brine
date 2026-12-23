@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -67,6 +68,7 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		return e
 	}
 	s.webhooks = svc
+	svc.ConfigureAlerts(s.alertName)
 	if s.webhookDispatcher == nil {
 		s.webhookDispatcher = &webhookDispatcher{s: s}
 	}
@@ -78,6 +80,11 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		}
 	}
 	s.web.EnableWebhooks(svc, s.webhookDispatcher)
+	if s.mount != nil {
+		s.mount.OnStackDeleted(func(ctx context.Context, st *store.Stack) error {
+			return svc.DeleteStackTriggers(ctx, webhookStackID(st))
+		})
+	}
 	go func() {
 		if e := svc.Run(ctx); e != nil {
 			log.Print("webhook delivery worker stopped; inspect webhook storage before retrying delivery")

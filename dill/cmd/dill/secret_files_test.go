@@ -72,6 +72,7 @@ func TestSecretFilesCLI(t *testing.T) {
 		{"", []string{"requirements", "-f", "compose.pkl", "-p", "other"}, ok(`"error":"invalid_request"`), 1},
 		{"", []string{"remove", "-p", "app", "--name", "db", "--secrets-dir", "relative"}, ok(`"error":"invalid_request"`), 1},
 		{"", []string{secretFileSentinel}, "", 2},
+		{secretFileSentinel, []string{"write", "-p", "app", "--name", "db", "--mode", "0400", "--secrets-dir", root}, "", 2},
 		{"", append(write, secretFileSentinel), "", 2},
 		{"", []string{"write", "--value", secretFileSentinel}, "", 2},
 	} {

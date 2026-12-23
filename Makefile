@@ -11,7 +11,7 @@ BUILD_TAGS := containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_
 export GOFLAGS := -tags=$(BUILD_TAGS)
 BUF_VERSION := v1.76.0
 
-.PHONY: all build dill dist clean run web test test-race vet proto validate integration-test integration-test-offline realstack-test docker help
+.PHONY: all build dill dist clean run web test test-race vet proto schema validate integration-test integration-test-offline realstack-test docker help
 
 all: build
 
@@ -59,6 +59,10 @@ proto:
 	go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION) lint
 	go run github.com/bufbuild/buf/cmd/buf@$(BUF_VERSION) generate
 
+## schema: rewrite the stack editor's schema data from dill/dill.pkl
+schema:
+	PKL=$(PKL) go test ./internal/editorschema -run Matches -count=1 -update
+
 ## validate: check and package Dill's schema and examples (PKL=<the pinned pkl>)
 validate:
 	cd dill && PKL=$(PKL) python3 scripts/package-schema.py --version 0.0.0 --output /tmp/dill-out
@@ -69,6 +73,7 @@ validate:
 	cd dill && DB_USER=test DB_PASSWORD=test $(PKL) eval examples/overrides/my-server.pkl > /dev/null
 	cd dill && PKL=$(PKL) python3 docs/design/check_examples.py
 	cd dill && PKL=$(PKL) python3 -m unittest discover -s scripts -p 'test_*.py'
+	PKL=$(PKL) go test ./internal/editorschema -count=1
 
 # The engine tests share one fresh dill unless the caller supplied a binary.
 # They take close to Go's default 10m test timeout, so set one explicitly

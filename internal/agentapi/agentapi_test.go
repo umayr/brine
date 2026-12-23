@@ -54,6 +54,7 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_PullImage_FullMethodName:            true,
 		HostService_RemoveImage_FullMethodName:          true,
 		HostService_CheckImageAccess_FullMethodName:     true,
+		HostService_CheckImageUpdate_FullMethodName:     true,
 		HostService_Console_FullMethodName:              true,
 	}
 	for _, m := range fullMethods() {

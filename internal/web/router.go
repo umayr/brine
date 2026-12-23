@@ -55,6 +55,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
 		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
 		r.Post("/settings/backup/run", h.backupRun)
+		// A check asks a registry for each service, one after the other.
+		r.Post("/web/stacks/{name}/updates", h.stackUpdates)
+		r.Post("/api/stacks/{name}/updates", h.StackUpdates)
 		r.Post("/web/containers/{id}/start", h.containerStart)
 		r.Post("/web/containers/{id}/stop", h.containerStop)
 		r.Post("/web/containers/{id}/restart", h.containerRestart)
@@ -79,6 +82,13 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/activity/{id}", h.activityDetail)
 		r.Get("/settings", h.settingsAppearance)
 		r.Get("/settings/secrets", h.secretSettings)
+		r.Get("/settings/alerts", h.settingsAlerts)
+		r.Get("/settings/alerts/fields", h.alertFields)
+		r.Post("/settings/alerts", h.alertSave)
+		r.Post("/settings/alerts/{id}", h.alertSave)
+		r.Post("/settings/alerts/{id}/test", h.alertTest)
+		r.Post("/settings/alerts/{id}/delete", h.alertDelete)
+		r.Get("/api/alerts", h.apiAlerts)
 		r.Get("/settings/git", h.settingsGit)
 		r.Post("/settings/git", h.gitSave)
 		r.Post("/settings/git/fingerprint", h.gitFingerprint)
@@ -124,6 +134,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
 		r.Get("/recipe-stacks/{id}", h.recipeStackForm)
+		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
+		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {
@@ -132,9 +144,15 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			// Header attention pill (read-only fragment)
 			r.Get("/attention/count", h.attentionCount)
 
+			// The editor's data for the schema version a file amends
+			r.Get("/editor/schema", h.editorSchema)
+
 			// Stack partials
 			r.Get("/stacks", h.stackInventory)
 			r.Post("/stacks", h.stackCreate)
+			// Not under /stacks, so that no stack name is shadowed.
+			r.Post("/compose", h.stackCompose)
+			r.Post("/compose/stacks", h.composeCreate)
 			r.Put("/stacks/{name}", h.stackUpdate)
 			r.Post("/stacks/{name}/validate", h.stackValidate)
 			r.Post("/stacks/{name}/fmt", h.stackFmt)

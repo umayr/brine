@@ -57,3 +57,11 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .bak .ui-banner { margin-top: var(--space-2); }
 /* Host names keep their hyphens: "edge-1" never breaks across lines. */
 .audit-host { white-space: nowrap; }
+/* Alerts */
+.set-alert-fields { display: grid; grid-template-columns: subgrid; gap: inherit; align-items: center; }
+.set-checks { display: grid; gap: var(--space-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.set-checks legend { padding: 0; margin-bottom: var(--space-2); color: var(--text-muted); }
+.set-checks label { display: flex; align-items: center; gap: var(--space-2); }
+.set-alert-edit > summary { cursor: pointer; justify-self: start; }
+.set-alert-edit[open] > summary { margin-bottom: var(--space-3); }
+.set-provider p.set-alert-error { color: var(--status-err); }

@@ -269,7 +269,7 @@ func TestHostTriggerDeploysThroughTheReviewedPath(t *testing.T) {
 	for _, o := range opts {
 		if o.TargetID == tr.TargetID && o.TargetName == "edge" {
 			found = true
-			if strings.Join(o.Actions, ",") != "plan,deploy" {
+			if strings.Join(o.Actions, ",") != "plan,deploy,update" {
 				t.Fatalf("actions: %v", o.Actions)
 			}
 		}
@@ -511,14 +511,14 @@ func TestHostTriggerStopFollowsTheHostsList(t *testing.T) {
 		}
 		return nil
 	}
-	if got := strings.Join(options(), ","); got != "plan,deploy" {
+	if got := strings.Join(options(), ","); got != "plan,deploy,update" {
 		t.Fatalf("options for a host that lists up only: %s", got)
 	}
 	if got := run(d, tr, "unlisted"); got.Status != "rejected" || got.Reason != "action_unavailable" || host.plans != 0 || host.applies != 0 {
 		t.Fatalf("unlisted stop: %+v plans=%d applies=%d", got, host.plans, host.applies)
 	}
 	host.actions = []string{"up", "stop", "down"}
-	if got := strings.Join(options(), ","); got != "plan,deploy,stop" {
+	if got := strings.Join(options(), ","); got != "plan,deploy,update,stop" {
 		t.Fatalf("options for a host that lists stop: %s", got)
 	}
 	got := run(d, tr, "listed")
@@ -531,7 +531,7 @@ func TestHostTriggerStopFollowsTheHostsList(t *testing.T) {
 		t.Fatalf("unlisted start: %+v applies=%d", got, host.applies)
 	}
 	host.actions = []string{"up", "start", "stop", "restart", "down", "teardown"}
-	if got := strings.Join(options(), ","); got != "plan,deploy,start,stop,restart" {
+	if got := strings.Join(options(), ","); got != "plan,deploy,update,start,stop,restart" {
 		t.Fatalf("options for a host that lists start and restart: %s", got)
 	}
 	for i, action := range []string{"start", "restart"} {

@@ -319,6 +319,13 @@
 // unknown when missing, and also when present. A job run has this check for the
 // binds of the jobs it runs; it never fails there, and declines nothing.
 //
+// [CheckData] is made for a service that Up creates, recreates, starts or
+// restarts when a running container of a Compose project writes to a volume or
+// bind source the service would write to. With the same service name it is a
+// failure. With another name a volume is unknown, as the service may be renamed
+// or the volume shared on purpose, and a bind source is not reported. A bind of
+// a system folder such as /etc is left out.
+//
 // [CheckStorage] is made for each bind with `expect`, and each mount of a volume
 // declared with it, of the services Up creates or recreates, their snapshot
 // blocks and the hook jobs. It is about which storage is mounted, not whether a

@@ -99,17 +99,17 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	case rec.PlannedBy == who:
 		return "", ErrOwnPlan
 	}
-	if err := s.unchanged(ctx, rec); err != nil {
+	if err := s.stillOfStack(ctx, rec); err != nil {
 		return "", err
 	}
 	return who, nil
 }
 
-// unchanged refuses a second person's approval of a plan that is no longer of
+// stillOfStack refuses a second person's approval of a plan that is no longer of
 // the stack's files or secret bindings: what they see on the stack is not what
 // would be sent. A plan that deploys an earlier version keeps that version's
 // files. Variables and the host are checked for every apply.
-func (s *Service) unchanged(ctx context.Context, rec *Record) error {
+func (s *Service) stillOfStack(ctx context.Context, rec *Record) error {
 	revision, err := s.bindings(rec.Stack)
 	if err != nil {
 		return err

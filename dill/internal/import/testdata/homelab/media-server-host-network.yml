@@ -1,0 +1,12 @@
+services:
+  cinema:
+    image: registry.example/cinema-server:1
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      - CLAIM_CODE=
+      - PUID=1004
+      - PGID=1004
+    volumes:
+      - /srv/cinema:/config
+      - /tank/films:/films

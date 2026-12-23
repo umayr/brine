@@ -1,0 +1,27 @@
+# The downloader has no network of its own: everything goes through the tunnel.
+services:
+  downloader:
+    image: registry.example/downloader:5
+    network_mode: service:tunnel
+    depends_on: [tunnel]
+    stop_grace_period: 30s
+    volumes:
+      - ./downloader:/config
+      - /tank/incoming:/incoming
+    environment:
+      PUID: "1003"
+      PGID: "1003"
+      WEB_PORT: "8085"
+  tunnel:
+    image: registry.example/vpn-client:3
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    environment:
+      PROVIDER: example-vpn
+      PRIVATE_KEY: made-up-private-key
+      EXIT_CITY: Oslo
+    ports:
+      # published here for the downloader
+      - "8085:8085"
+      - "51413:51413"
+      - "51413:51413/udp"

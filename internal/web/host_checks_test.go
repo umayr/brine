@@ -42,9 +42,17 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 			empty.Remedy = "check the path if it should not be a new, empty folder"
 			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{empty, check("pass", "81")}}
 			out = r.plan(nil)
-			shown, folded := strings.Index(out, "Dill makes an empty folder there"), strings.Index(out, "<details")
+			shown, folded := strings.Index(out, "Dill makes an empty folder there"), strings.Index(out, "data-host-checks-passed")
 			if shown < 0 || folded >= 0 && folded < shown || !strings.Contains(out, "check the path if it should not be") || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") || strings.Contains(out, `name="confirm"`) || strings.Contains(out, "required") {
 				t.Fatalf("empty folder: %s", out)
+			}
+
+			// Another service writing the volume warns and leaves the choice.
+			shared := check("unknown", "old_data")
+			shared.Id = "data.in-use"
+			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{shared}}
+			if out = r.plan(nil); !strings.Contains(out, `ui-status-warning ui-status-sm">warning<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") {
+				t.Fatalf("shared data: %s", out)
 			}
 
 			// A data folder not seen from here reads calmly and asks nothing.

@@ -11,9 +11,9 @@ route it does not list is the owner's.
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
-| A viewer | What is running, logs, deploy history and saved-data lists. No source, variables, secrets or label values |
-| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull. A go back can also pause Git auto-deploy |
-| The owner | Everything, by browser session or owner API token |
+| A viewer | What is running, logs, deploy history, saved-data lists and update notices. No source, variables, secrets or label values |
+| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 
 `TestEveryRouteIsClassified` asks every route as each of them.
 

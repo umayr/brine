@@ -31,8 +31,8 @@ type driftView struct {
 	Running string
 	Changes []string
 	More    int
-	// Why says why Running is unknown or unchecked; Short says it in a few
-	// words beside "not compared", for a deploy running or without an answer.
+	// Why says why Running is unknown. Short says why it is unchecked, in a few
+	// words beside "not compared".
 	Why   string
 	Short string
 	// Source is same, changed or unknown, and What says what changed.
@@ -203,7 +203,7 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	// The running stack: Dill's plan of the last deploy's files. Brine stopped
 	// it since, so what Dill would start again is no drift.
 	if stopped {
-		v.Running, v.Why = "unchecked", "It was stopped through Brine after the last deploy."
+		v.Running, v.Short = "unchecked", "stopped through Brine"
 		return v
 	}
 	if varsErr != nil {
@@ -214,7 +214,7 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	var unchecked *hostdeploy.NotCheckedError
 	switch {
 	case errors.As(err, &unchecked):
-		v.Running, v.Why = "unchecked", unchecked.Why
+		v.Running, v.Short = "unchecked", unchecked.Why
 	case err != nil:
 		n := h.hostMessage(err)
 		v.Running, v.Why = "unknown", strings.TrimSuffix(n.Title, ".")+". "+n.Text
@@ -237,7 +237,7 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 }
 
 // outsideBrine takes from changes those that Brine's own records explain: an
-// image tag one of its updates moved, a secret file of a stack whose files it
+// image tag that moved, a secret file of a stack whose files it
 // writes, and a service that only follows one of these. explained says what the
 // running stack is when nothing is left: it matches, it runs what a restore put
 // back, the last update was rolled back, a newer image was pulled and not
@@ -269,7 +269,7 @@ func (h *Handler) outsideBrine(stack string, last *hostdeploy.Record, changes []
 	managed := h.hostDeploy.WritesSecretFiles(stack, last.Host)
 	ours := map[string]bool{}
 	for _, c := range changes {
-		moved, rolledBack := hostdeploy.MovedByUpdate(last, later, c)
+		moved, rolledBack := hostdeploy.TagMoved(last, later, c)
 		switch {
 		case moved && rolledBack:
 			say("rolledback")

@@ -2,7 +2,9 @@
 
 Works for any Compose or Portainer stack. The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
 
-You need `dill` and `dill-import` on a machine with access to the engine that runs the stack (`make dill` builds both into `bin/`). `dill-import` is offline: it reads one Compose file and writes Pkl.
+In [Brine](../../README.md), **Stacks → New stack → From Compose** does the import (steps 1 to 3) in the browser; [back up and switch](#5-switch) as below.
+
+With the command line, you need `dill` and `dill-import` on a machine with access to the engine that runs the stack (`make dill` builds both into `bin/`). `dill-import` is offline: it reads one Compose file and writes Pkl.
 
 ## 1. Collect
 
@@ -16,9 +18,11 @@ You need `dill` and `dill-import` on a machine with access to the engine that ru
 dill-import compose --compose-project shop --pin-volumes compose.yaml > compose.pkl
 ```
 
+If the file mounts relative paths such as `./data`, add `--project-dir /full/path/of/that/folder`: the folder the Compose file is in, on the engine's host. Its data is there, so they are written as paths in it. Without the flag they are refused.
+
 `--pin-volumes` turns each Compose-managed volume into `ownership = "external"` with its real name (`name:` or `<project>_<key>`), so Dill uses it as it is and can never replace or delete it. `driver`, `driver_opts` and `labels` on such a volume are dropped, with a comment. `-` reads stdin. `--schema URI` changes the `amends` line (default: the newest published schema package).
 
-If the import fails, it names the line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
+If the import fails, it lists every problem it can find with its line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
 
 ## 3. Edit `compose.pkl`
 
@@ -80,7 +84,12 @@ Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network
 
 ## Interpolation
 
-`${VAR}` becomes Pkl that reads the environment at deploy time; values are not written into the file. It works in `image`, `environment` and label values, `user`, `command` and `entrypoint` items and `healthcheck.test`.
+`${VAR}` becomes Pkl that reads the environment at deploy time; values are not written into the file. It works in `image`, `environment` and label values, `user`, `command` and `entrypoint` items, `healthcheck.test`, and in:
+
+- **Ports:** a whole host port, container port or host address, such as `"${PORT:-8080}:80"`. The port must be a number.
+- **Mount sources:** `${DIR}:/data`, `${DIR:-./config}/app:/config` or `./config/${NAME}:/config`. The result must be a path starting with `/` or `./`, without `..`. Compose would take a bare word as a volume name; here it is an error.
+
+In Brine, `${V}` is the variable `V` of the Variables tab (the recipe reads `env:BRINE_VAR_V`), so the name must be one the tab takes: capital letters, digits and `_`. That tab is not for passwords: move those to [secret files](secrets.md).
 
 | Compose | If unset | If empty |
 |---|---|---|
@@ -93,6 +102,12 @@ Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network
 | `${V+a}` | empty | `a` |
 
 `$$` is a literal `$`. Nesting goes four levels. `:?` messages are written into the file, so keep secrets out. Containers carry the resolved values, so `inspect` shows them. `plan` redacts environment values but shows command arguments and labels.
+
+## Env files
+
+Brine's **From Compose** asks for each file `env_file` names; `dill-import` does not read them. Each name stays the service's environment key and reads a variable of the stack; no value is written into the recipe. As in Compose, `environment` wins over `env_file`, a later file over an earlier one, and only `.env` also fills in `${...}`. A variable is named after the key in capitals. Where that name already holds another value, or is one the Compose file reads and `.env` does not set, it is named after the service too, and the recipe says so.
+
+Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quoted, with `#` comments; double quotes take `\\`, `\"`, `\n`, `\r` and `\t`. What Compose might read differently is refused with its line: a `$` outside single quotes, a value over several lines, a name without `=`, other escapes. `format` is not supported.
 
 ## What converts differently
 
@@ -107,34 +122,41 @@ Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network
 | `network_mode: service:x` | `networkOwner = "x"` |
 | `network_mode: host`, `none` | `networkMode` |
 | `tmpfs:` | `TmpfsMount` |
+| Number or boolean in `environment` or `labels` | The text Compose passes: `1.10` becomes `1.1` and `0777` becomes `511`, each with a comment |
+| Anchors, aliases, merges (`<<`) | Written out in each place; top-level `x-` blocks are dropped |
+| `healthcheck.disable: true`, `test: ["NONE"]` | `test = new NoTest {}` |
+| Relative bind, new stack | Kept relative to the recipe. A missing folder is made empty, so put a file the app reads there first |
+| Relative bind, running stack | An absolute path under `--project-dir` |
 | Shell-form `command` | Split into words without a shell. A quoted `${V}` stays one argument |
+| `deploy.resources.limits` `memory` and `cpus` | `memLimit` and `cpus` |
 | `privileged`, dangerous `cap_add`, `pid: host` | Converted; still need authorization at `up` |
 
 Other supported fields, volumes and networks convert to their [Dill properties](recipe.md). [Engine limits](capabilities.md) still apply.
 
 ## Not converted
 
-The import stops on any of these; nothing is silently dropped.
+The import fails on any of these; nothing is silently dropped.
 
 | Compose | Instead |
 |---|---|
 | `build` | Build and push an image first |
-| `env_file`, `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
-| `extends`, `include`, `x-` fields, anchors, aliases, merges | Flatten into one file by hand |
-| `profiles`, `deploy`, `scale`, `post_start`, `pre_stop` | Remove; use jobs for hooks |
+| `env_file` in `dill-import` (Brine [converts it](#env-files)) | `environment`, `--env-file`, or [secret files](secrets.md) |
+| `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
+| `extends`, `include`, `x-` fields below the top level | Flatten into one file by hand |
+| `profiles`, `scale`, `post_start`, `pre_stop`, `deploy` beyond its memory and CPU limits, or limits that differ from `mem_limit` and `cpus` | Remove; use jobs for hooks |
 | `expose`, `links`, `volumes_from`, `mac_address`, other unknown keys | Remove |
-| Relative, `~` or `$` bind sources | Absolute paths |
+| `~` bind sources; for a new stack, ones leading outside its folder or `.` itself | Absolute paths, or a folder such as `./data` |
 | Volume options `z`, `Z`, `nocopy`; anonymous volumes; long-form binds without `create_host_path: false` | Declared volume or short-form bind |
 | Ports without a host port, ranges, IPv6 host, long form | `"HOST:CONTAINER[/udp]"`, optionally with an IPv4 address first |
 | Network `ipam`, `driver_opts`, `labels`, `attachable`, `enable_ipv6`, static addresses, `priority`, non-bridge drivers, a configured `default` | Declare an external network made with the engine |
 | `network_mode: container:…` or other modes; a `service:` consumer with ports, networks, hostname or DNS settings, or privileged | Set ports on the owner |
 | Shell-string `entrypoint`; empty `entrypoint` or `command` | A list |
 | Unquoted `${VAR}` or `; & \| < > ( )` in a string `command` | A list, or quote the variable |
-| `healthcheck.disable`, `start_interval` | `healthcheck { test = new NoTest {} }` by hand |
-| Non-string or bare `KEY` environment entries | `KEY=value` |
+| `healthcheck.start_interval`; `service_healthy` on a disabled check | Remove it |
+| `KEY` environment entries without a value; dates | `KEY=value`, in quotes |
 | `security_opt` other than `no-new-privileges` | Remove |
 | `cap_add: [ALL]`; CDI `devices` | List capabilities; use `/dev/` paths |
-| `$` in ports, mounts, limits, `restart`, names or keys | Literal values |
+| `$` in mount targets and options, long-form ports, limits, durations, `restart`, names or keys | Literal values |
 | Logging drivers other than `json-file`, `local`, `journald`, `none` | One of those |
 | `depends_on` entries without `condition` (mapping form) | Add it |
 | `pid` other than `host` | Remove |

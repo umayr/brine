@@ -29,7 +29,7 @@ func hostActions(st *store.Stack, git bool, listed func(action string) bool) []s
 	if st.Git != nil && git {
 		out = append(out, "git-sync")
 	}
-	out = append(out, "deploy")
+	out = append(out, "deploy", webhooks.ActionUpdate)
 	for _, a := range []string{hostdeploy.ActionStart, hostdeploy.ActionStop, hostdeploy.ActionRestart} {
 		if listed(a) {
 			out = append(out, a)
@@ -49,7 +49,7 @@ func (d *webhookDispatcher) localViaAgent() bool {
 
 // agentActions are what a trigger for this machine runs through its own agent
 // when it deploys that way. Git sync stays where it was.
-var agentActions = []string{"plan", "deploy", "start", "stop", "restart", webhooks.ActionBackup}
+var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionBackup}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -256,6 +256,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	// The operation is already open, so the deploy it sends does not open another.
 	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
 	actor := "webhook: " + t.Name
+	if t.Schedule != nil {
+		actor = web.ScheduleActor + t.Name
+	}
 	before := func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
@@ -269,9 +272,16 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 			return d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
 		case "deploy":
 			return d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+		case webhooks.ActionUpdate:
+			return d.s.web.AutomateUnattendedUpdate(runCtx, st.Name, actor, before)
 		}
 		return d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
 	})
+	if errors.Is(err, hostdeploy.ErrNothingToUpdate) {
+		result.Status, result.Outcome, result.Reason = "completed", "success", ""
+		finish("operation.completed", "success", "none", "")
+		return result
+	}
 	if errors.Is(err, errHostHistory) {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
@@ -295,6 +305,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	ended, kind, outcome, effects, reason := recordResult(out.Record)
 	result.Status, result.Outcome, result.Reason = ended.Status, ended.Outcome, ended.Reason
+	if out.Sent && out.Record != nil {
+		result.Deploy = &webhooks.DeployRef{Stack: st.Name, ID: out.Record.RequestID}
+	}
 	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result
@@ -417,6 +430,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "engine_mismatch"
 	case errors.Is(err, hosts.ErrNotConnected):
 		return "host_unavailable"
+	case errors.Is(err, hostdeploy.ErrNotReady), errors.Is(err, hosts.ErrChecking):
+		return "host_not_ready"
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		return "host_not_deployable"
 	case errors.Is(err, hostdeploy.ErrActionUnavailable):

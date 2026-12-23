@@ -15,8 +15,31 @@ var SchemaURI = schemaURI("")
 
 var releaseVersion = regexp.MustCompile(`^v([0-9]+\.[0-9]+\.[0-9]+)$`)
 
+// OwnSchemaVersion is the version that this build of Brine publishes the schema
+// it was built from as, or empty for a build that is not a release.
+var OwnSchemaVersion = ""
+
+// NewSchemaVersion is the version SchemaURI names.
+func NewSchemaVersion() string {
+	if OwnSchemaVersion != "" {
+		return OwnSchemaVersion
+	}
+	return PublishedSchema
+}
+
+// VersionURI is the address of a published version of the schema.
+func VersionURI(version string) string {
+	return "package://pkg.ushd.ca/dill@" + version + "#/dill.pkl"
+}
+
 // UseVersion sets SchemaURI for this build of Brine. Call it once, at the start.
-func UseVersion(version string) { SchemaURI = schemaURI(version) }
+func UseVersion(version string) {
+	SchemaURI = schemaURI(version)
+	OwnSchemaVersion = ""
+	if m := releaseVersion.FindStringSubmatch(version); m != nil {
+		OwnSchemaVersion = m[1]
+	}
+}
 
 // schemaURI is the schema that a release publishes with itself; any other build
 // has none of its own and uses the newest published one.
@@ -25,5 +48,5 @@ func schemaURI(version string) string {
 	if m := releaseVersion.FindStringSubmatch(version); m != nil {
 		schema = m[1]
 	}
-	return "package://pkg.ushd.ca/dill@" + schema + "#/dill.pkl"
+	return VersionURI(schema)
 }

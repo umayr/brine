@@ -83,10 +83,15 @@ type stackNewData struct {
 type stackDetailData struct {
 	// Owner is set for the signed-in owner, who alone is given deploy history.
 	Owner bool
+	// SourceHistory is whether retained revisions are on, so that Restore has
+	// something to do.
+	SourceHistory bool
 	pageData
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool
+	// Updates is nil for a stack never deployed.
+	Updates *updateView
 	// Console is whether the Containers tab offers consoles.
 	Console         bool
 	GitRevision     string
@@ -197,6 +202,13 @@ type stackEditorData struct {
 	// ManagedSecrets says whether Brine can bind them.
 	NeededSecrets  []string
 	ManagedSecrets bool
+	// ComposeProject and ComposeVariables are set for a stack just made from
+	// a Compose file: the project it still runs under, and what it reads.
+	ComposeProject   string
+	ComposeVariables []string
+	// VariableNames are the stack's configuration variables, offered inside
+	// read("env:…"). Names only.
+	VariableNames []string
 }
 
 type recipeListData struct {

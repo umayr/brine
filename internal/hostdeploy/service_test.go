@@ -431,7 +431,12 @@ func TestNotReadyToDeploy(t *testing.T) {
 		s, in := setup(t, f)
 		_, planned := s.Plan(context.Background(), in)
 		_, listed := s.Actions(context.Background(), in.Host)
-		for _, err := range []error{planned, listed} {
+		answers := []error{planned, listed}
+		if c.deploy == nil { // the list of snapshots says the same
+			_, _, _, snapshots := s.Snapshots(context.Background(), in.Stack, in.Host)
+			answers = append(answers, snapshots)
+		}
+		for _, err := range answers {
 			if !errors.Is(err, ErrNotDeployable) || errors.Is(err, ErrNotReady) != c.notReady {
 				t.Errorf("%s: %v", c.name, err)
 			}

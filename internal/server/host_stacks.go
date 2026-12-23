@@ -213,6 +213,15 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 	}
 	if out.Record != nil {
 		run.RequestID = out.Record.RequestID
+		for _, o := range h.s.web.FailedOutput(r.Context(), out.Record) {
+			run.Output = append(run.Output, o.Of()+" failed: "+o.Detail)
+			if o.Unavailable {
+				run.Output = append(run.Output, o.Of()+": its output could not be read")
+			}
+			for _, line := range o.Lines {
+				run.Output = append(run.Output, o.Of()+" | "+line)
+			}
+		}
 	}
 	_, run.Outcome, _, run.Reason = hostOutcome(out)
 	if run.Outcome == "unavailable" { // declined by the host: nothing ran
@@ -260,6 +269,13 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 		// A declined deploy names nothing; what the host said as it planned does.
 		if run.Reason == hostdeploy.ReasonDataUnknown {
 			run.Note = h.s.web.DataUnknownNote(out.Record.Stack)
+		}
+		// Otherwise a decline says what the host did: its reason and its words.
+		if out.Record.Outcome == hostdeploy.OutcomeDeclined && run.Note == "" && len(run.Checks) == 0 && out.Record.Reason != "" {
+			run.Note = "Nothing was changed. The host said: " + out.Record.Reason
+			if detail := strings.Join(strings.Fields(hostdeploy.ResultOf(out.Record).GetDetail()), " "); detail != "" {
+				run.Note += ": " + detail
+			}
 		}
 	}
 	return run

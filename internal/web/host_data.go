@@ -334,7 +334,9 @@ func (h *Handler) deployTriggers(ctx context.Context, stack *store.Stack) string
 		return "unknown"
 	}
 	id := webhooks.StackID(stack.Name, stack.CreatedAt)
-	if slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.Enabled && t.Action == "deploy" && t.StackID == id }) {
+	if slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool {
+		return t.Enabled && (t.Action == "deploy" || t.Action == webhooks.ActionUpdate) && t.StackID == id
+	}) {
 		return "yes"
 	}
 	return ""

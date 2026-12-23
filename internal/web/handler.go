@@ -26,6 +26,7 @@ type Handler struct {
 	recipes           store.RecipeStore
 	git               *git.Runner
 	auth              *auth.Authenticator
+	schemas           schemaCache
 	dev               bool // read templates and static files from the source tree
 	devFS             fs.FS
 	engine            string
@@ -35,6 +36,7 @@ type Handler struct {
 	sourceHistory     *sourceHistoryAccess
 	driftCache        driftCache
 	metrics           metricsData
+	imageUpdates      imageUpdates
 	gitCredentials    *gitcred.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher

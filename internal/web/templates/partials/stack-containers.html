@@ -11,7 +11,7 @@
   <td class="ui-cell-muted" data-l="">{{range $r.Ports}}{{.}} {{end}}</td>
   <td class="ui-cell-act ui-cell-right">
     {{if and .Console (eq $r.State "running")}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-console-open data-console-url="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/console" data-console-name="{{$r.Name}}">{{icon "terminal"}}<span>Console</span></button>{{end}}
-    {{if not .CanRun}}{{else if eq $r.State "running"}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/stop" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Stop</button>
+    {{if not .CanRun}}{{else if or (eq $r.State "running") (eq $r.State "restarting")}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/stop" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Stop</button>
     {{else}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/start" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Start</button>{{end}}
   </td>
 </tr>{{end}}

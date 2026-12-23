@@ -30,6 +30,11 @@ var Routes = map[string]Rule{
 	"POST /settings/people/remove":         {"person.remove", nil},
 	"POST /settings/people/remove-waiting": {"person.remove_waiting", nil},
 
+	// Checks for newer images.
+	"POST /settings/general/image-updates": {"settings.image-updates", nil},
+	"POST /web/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
+	"POST /api/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
+
 	// Backup.
 	"POST /api/backup":          {"backup.run", nil},
 	"POST /settings/backup/run": {"backup.run", nil},
@@ -39,6 +44,7 @@ var Routes = map[string]Rule{
 	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},
 
 	// Stacks: REST API.
+	"POST /api/compose":                          {"compose.convert", nil},
 	"POST /api/stacks":                           {"stack.create", nil},
 	"POST /api/stacks/git":                       {"stack.create.git", nil},
 	"PUT /api/stacks/{name}":                     {"stack.update", []string{"name"}},
@@ -78,6 +84,8 @@ var Routes = map[string]Rule{
 	"DELETE /api/recipes/{slug}":                 {"snippet.delete", []string{"slug"}},
 
 	// Stacks: browser pages.
+	"POST /web/compose":                               {"compose.convert", nil},
+	"POST /web/compose/stacks":                        {"stack.create", nil},
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
@@ -131,6 +139,12 @@ var Routes = map[string]Rule{
 	"POST /settings/git":             {"git.credential.save", nil},
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
+
+	// Alerts: the form, which holds keys, is never recorded.
+	"POST /settings/alerts":             {"alert.destination.create", nil},
+	"POST /settings/alerts/{id}":        {"alert.destination.update", []string{"id"}},
+	"POST /settings/alerts/{id}/test":   {"alert.destination.test", []string{"id"}},
+	"POST /settings/alerts/{id}/delete": {"alert.destination.delete", []string{"id"}},
 
 	// Webhooks (configuration; signed ingress is not an operator request).
 	"POST /api/webhooks/endpoints":                 {"webhook.endpoint.create", nil},

@@ -12,6 +12,44 @@ back to running `dill` or to this machine.
 On the stack page only the owner, signed in with a browser, can plan, apply,
 cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
 
+## Start from a Compose file
+
+**Stacks → New stack → From Compose** takes a pasted or chosen file of up to
+1 MiB, and the stack's name.
+
+- **Not running yet:** volumes are new and empty, except those marked
+  `external`.
+- **Running under Compose or Portainer:** give its project name. The recipe uses
+  the existing volumes by their real names and never creates, changes or deletes
+  them. If the file mounts relative paths such as `./data`, also give the full
+  path on the target of the folder the Compose file is in.
+
+A new stack keeps relative paths, in its
+[own folder](stack-files.md#relative-bind-mounts); add the files the app reads
+from there, such as a config file, to the stack. `${VAR}` becomes the variable
+`VAR` of the Variables tab, which is [not for passwords](stack-files.md).
+
+If the file has `env_file`, **Convert** asks for each file: paste it or choose
+it; one marked `required: false` may be left empty. **Create stack** saves the
+stack and those values as its variables, or nothing
+([how they are read](../dill/docs/move-from-compose.md#env-files)).
+**Variables are not secrets**: Brine keeps them unencrypted and in its backups,
+and the containers' environment shows them. Where the app can read a password
+from a file, use [secrets](secrets.md).
+
+**Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
+secrets written in plain text, the variables to set on the Variables tab and
+other notes. If it cannot convert, it lists each problem with its line and what
+to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
+**Create stack** saves the recipe.
+
+For a running stack, then back up, remove the old containers in Compose or
+Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
+remove or adopt them. Plan fails while a Compose container of the same service
+still writes to a volume or folder of the stack. If the app then starts empty,
+the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
+for the checks and the way back.
+
 ## Plan and apply
 
 1. **Plan** uploads the project and asks Dill on the target for a plan. Nothing
@@ -25,7 +63,10 @@ host, 10 minutes of upload, or 2 minutes waiting for another request on the
 stack. If variables changed since the review, nothing is sent; plan again.
 
 **Checks** show what Dill tested on the target, such as a free port or an
-existing bind source. A failed check disables Apply; an unknown one only warns.
+existing bind source, or that no running Compose copy of a service writes to the
+same data. A failed check disables Apply; an unknown one only warns. A volume
+that a Compose service of another name is writing to is a warning: it may be the
+same service renamed, so stop it unless both are meant to share the volume.
 An agent without checks shows **not checked**. An automatic deploy declined for a
 check records `check_failed` and is not retried.
 
@@ -44,6 +85,11 @@ remove one.
   nothing is retried.
 - A request the host has no record of can be fenced with **It never arrived**:
   the host then refuses it for ever.
+- For a failed job, or a container that never became healthy, the request shows
+  the last 20 lines (4 KB at most) it wrote. Brine reads them from the host when
+  you open the request and stores them nowhere: not in history, the audit log or
+  alerts. There are none once the container is removed, as after a rollback or
+  the job's next run, or for a job on an older agent.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
@@ -106,6 +152,33 @@ images stay on the host** if you cancel. A successful update is a deploy.
   show its image change.
 - Update needs an agent that reports each service's image and pull policy.
 
+## Newer images
+
+Brine says when the registry has another image under a service's tag than the one
+that runs: on the stack list and stack page, in
+`GET /api/stacks/{name}/updates` and on [/metrics](metrics.md). Act on it with
+**Update**. Nothing is pulled or deployed by the check.
+
+- Deployed stacks are checked every six hours or so, again after a deploy, and
+  with **Check now**. **Settings → General** turns the background checks off. A
+  registry that does not answer is left alone for longer each time.
+- The stack's host asks the registry itself, from the agent, with the logins in
+  the agent's Docker `config.json` or containers `auth.json`, if it has any.
+  Engine settings such as mirrors or insecure registries are not used.
+- A check is a `HEAD` request, which Docker Hub does not count as a pull. When a
+  multi-platform tag has moved, up to three manifests are read once, to see
+  whether this platform's image changed; those do count.
+- A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
+  it is **pin outdated**: Update will not fetch it, so edit the digest in the
+  recipe to the one shown.
+- **Cannot tell**, with the reason: a digest without a tag or a locally built
+  image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
+  have, too) or does not answer. **Not
+  known**: not checked yet, or the host's agent is too old or read-only. Neither
+  means up to date.
+- Only the tag the recipe names is compared. A newer version tag (`1.5.0` for a
+  pinned `1.4.2`) is not looked for.
+
 ## Jobs
 
 **Run job** plans and runs one of the recipe's jobs, with the jobs before it
@@ -125,7 +198,8 @@ The first deploy, update or job of a stack Brine has not deployed asks you to
 - On a paired host: containers, and volumes labelled for the stack's name or
   named `<stack>_<volume>`.
 - On this machine: only such volumes, and only for a stack with no containers
-  and no earlier deploy or request on record.
+  and no earlier deploy or request on record. A volume that a deploy or job made
+  before it failed, labelled by Dill for the stack, is not asked about.
 
 The new stack **uses those volumes with their data**. To start empty, remove or
 rename them on the host first. External volumes are not asked about. If volumes
@@ -146,11 +220,11 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 |---|---|
 | matches the last deploy | Nothing would change |
 | running the restored image | The last deploy was a data restore |
-| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved |
+| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved, by an update or on the host, and the containers run what was deployed |
 | a secret file changed since the last deploy | Only secret files differ, in a stack where Brine writes at least one; Dill does not say which changed, or by whom |
 | changed outside Brine | Something else would change; resources and fields are named |
 | drift unknown | Host unreachable or check refused |
-| not compared | Variables or engine changed, files gone, a request is open, or after a stop |
+| not compared · why | Variables or engine changed, files gone, a request is open, or after a stop |
 | source changed since the last deploy | What you would send now differs |
 
 It is checked when the page opens, under Live Updates (at most every 30
@@ -171,3 +245,8 @@ newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
+
+A deploy also says who started it and what it changed against the deploy before
+it: each service's image, the Git commit or that files changed, and the names of
+changed variables. A version number is shown where the image has an
+`org.opencontainers.image.version` label.

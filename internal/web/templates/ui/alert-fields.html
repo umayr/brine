@@ -1,0 +1,17 @@
+{{/* ui/alert-fields: the address and key inputs of one kind of alert destination. */ -}}
+{{define "ui/alert-fields"}}{{$id := .ID}}
+{{if or (eq .Kind "ntfy") (eq .Kind "webhook")}}
+<label for="{{$id}}-address">{{if eq .Kind "ntfy"}}Topic address{{else}}Address{{end}}</label>
+<input class="ui-input ui-mono" id="{{$id}}-address" type="url" name="address" {{if not .Saved}}required{{else}}value="{{.Address}}"{{end}} placeholder="{{if eq .Kind "ntfy"}}https://ntfy.sh/your-topic{{else}}https://{{end}}" maxlength="2048" autocomplete="off" spellcheck="false">
+<label for="{{$id}}-key">Access token</label>
+<input class="ui-input" id="{{$id}}-key" type="password" name="key" placeholder="{{if .Saved}}Unchanged{{else}}Optional{{end}}" maxlength="512" autocomplete="new-password">
+{{else if eq .Kind "pushover"}}
+<label for="{{$id}}-address">User key</label>
+<input class="ui-input" id="{{$id}}-address" type="password" name="address" {{if .Saved}}placeholder="Unchanged"{{else}}required{{end}} maxlength="512" autocomplete="new-password">
+<label for="{{$id}}-key">API token</label>
+<input class="ui-input" id="{{$id}}-key" type="password" name="key" {{if .Saved}}placeholder="Unchanged"{{else}}required{{end}} maxlength="512" autocomplete="new-password">
+{{else}}
+<label for="{{$id}}-address">Webhook URL</label>
+<input class="ui-input" id="{{$id}}-address" type="password" name="address" {{if .Saved}}placeholder="Unchanged"{{else}}required{{end}} maxlength="2048" autocomplete="new-password">
+{{end}}
+{{end}}

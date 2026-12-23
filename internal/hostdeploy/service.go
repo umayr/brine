@@ -385,6 +385,8 @@ type PlanInput struct {
 	unrecorded []Unrecorded
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
+	// SkipUnchanged makes Automate send nothing when the plan changes nothing.
+	SkipUnchanged bool
 }
 
 // scoped reports whether the input names services.
@@ -473,6 +475,8 @@ type Support struct {
 	PullPlatform bool
 	// SnapshotRemoval says an up can delete expired snapshots.
 	SnapshotRemoval bool
+	// ImageUpdates says it can ask registries for newer images.
+	ImageUpdates bool
 }
 
 // Supports asks the host what its agent supports.
@@ -494,6 +498,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		PinnedImages:    d.GetDeploy().GetPinnedImages(),
 		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
 		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
+		ImageUpdates:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_UPDATES),
 	}
 }
 
@@ -818,6 +823,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		}
 	} else {
 		rec.Source, rec.Revision = "", ""
+	}
+	if !in.Transient {
+		rec.Versions = imageVersions(ctx, client, plan)
 	}
 	noteRecord(ctx, rec)
 	if in.Transient {
@@ -1230,7 +1238,8 @@ const volumesTimeout = 30 * time.Second
 // asked who deployed it: its containers are never a take-over, but are checked
 // for those labels on every deploy. Only volumes left from an earlier stack of
 // its name, or under it, are asked about, while the stack has no containers and this machine's
-// agent has neither deployed it nor seen its containers.
+// agent has neither deployed it nor seen its containers. A volume Dill labelled
+// for it that a sent deploy or job did not find there is its own too.
 func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, born time.Time, plan *agentapi.DeployPlan) (onHost, error) {
 	var found onHost
 	local := in.Host == LocalHost
@@ -1286,6 +1295,18 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 		}
 	}
 	found.volumes, found.other, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
+	if local && len(found.volumes) > 0 {
+		// A deploy or job that did not succeed still made volumes. Those Dill
+		// labelled for this stack, which were not there before it, are its own.
+		made, err := s.Store.MadeLocally(in.Stack, born, found.volumes)
+		if err != nil {
+			return found, err
+		}
+		found.volumes = slices.DeleteFunc(found.volumes, func(name string) bool {
+			_, notDill := found.other[name]
+			return !notDill && slices.Contains(made, name)
+		})
+	}
 	return found, nil
 }
 

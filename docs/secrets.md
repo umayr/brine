@@ -139,10 +139,10 @@ until you deploy, and without that running containers keep the old value.
 ### Removing files
 
 Removing a binding removes its managed file before the next operation on each
-target that got it. **Deleting a stack does not delete its files.** Local ones
-stay until you remove them, or the name is reused and the next operation removes
-those the new stack does not bind. Remote ones stay until the next operation on
-that host or until you remove them.
+target that got it. **Deleting a stack deletes its files only if you tick the
+box on the stack page.** Otherwise local ones stay until you remove them, or the
+name is reused and the next operation removes those the new stack does not bind.
+Remote ones stay until the next operation on that host or until you remove them.
 
 When a plan fails for a file, the page names it and why (`owner_mismatch`,
 `missing`). A file that Brine or Dill did not write is refused by name. When

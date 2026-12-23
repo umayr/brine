@@ -113,4 +113,32 @@ func TestPackagesFromCacheOffline(t *testing.T) {
 	if _, err := load(filepath.Join(t.TempDir(), "empty")); err == nil {
 		t.Fatal("evaluated without a cache or a package host")
 	}
+
+	// The check that may not use the network still loads what is cached: as a
+	// project's dependency, and by the package's own address, as a stack
+	// amends the published schema.
+	direct := filepath.Join(t.TempDir(), "direct.pkl")
+	if err := os.WriteFile(direct, []byte(`import "package://packages.invalid/lib@1.0.0#/flags.pkl"
+output { renderer = new JsonRenderer {} }
+config = new Dynamic {
+  name = "app"
+  engine = "docker"
+  services = new Mapping { ["web"] = new Dynamic { image = flags.image } }
+}
+`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{recipe, direct} {
+		dir, err := filepath.EvalSymlinks(filepath.Dir(path))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if path == recipe {
+			dir = filepath.Dir(dir)
+		}
+		ctx := WithConfinedEvaluation(context.Background(), &Confined{Pkl: pkl, CacheDir: cache, Root: dir, Variables: map[string]string{}, NoNetwork: true})
+		if cfg, err := Load(ctx, filepath.Join(filepath.Dir(path), filepath.Base(path))); err != nil || cfg.Services["web"].Image != "busybox" {
+			t.Fatalf("%s from the cache without the network: %v", filepath.Base(path), err)
+		}
+	}
 }

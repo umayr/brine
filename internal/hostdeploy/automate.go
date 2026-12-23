@@ -85,6 +85,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, err
 	}
 	out.Record = rec
+	if in.SkipUnchanged && s.unchanged(in, rec) {
+		_ = s.Discard(in.Stack, rec.RequestID)
+		return out, ErrNothingToUpdate
+	}
 	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, err
@@ -212,4 +216,24 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 		return out, lerr
 	}
 	return out, nil
+}
+
+// ErrNothingToUpdate means an update that was to skip when nothing is newer
+// found nothing to change, and sent nothing.
+var ErrNothingToUpdate = errors.New("nothing newer to update")
+
+// unchanged reports a plan that certainly changes nothing: its images were
+// pulled first, and the last deploy left nothing to settle.
+func (s *Service) unchanged(in PlanInput, rec *Record) bool {
+	plan, err := PlanOf(rec)
+	if err != nil || !in.Pulled || rec.TakeOver {
+		return false
+	}
+	for _, c := range plan.GetChanges() {
+		if c.GetVerb() != "none" && c.GetVerb() != "keep" {
+			return false
+		}
+	}
+	records, err := s.Store.List(in.Stack)
+	return err == nil && !Unsettled(records)
 }

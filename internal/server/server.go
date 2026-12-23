@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -101,6 +102,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
 	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	mount.UseEngine(cfg.Engine)
 	// Paired hosts give their own permission, so this is set up without --console.
 	if !cfg.Dev {
 		h.EnableConsole(cfg.Console, cfg.SecureCookies)
@@ -179,6 +181,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Made before the webhook worker, which runs passes for push triggers.
 	if s.web != nil && s.git != nil {
 		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
+		s.gitDeployer.tell = s.alertAutoDeploy
 	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
@@ -198,6 +201,14 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		watched := make(chan struct{})
 		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
 		defer func() { stopWorkers(); <-watched }()
+	}
+	// Newer images are looked for in the background, through each stack's host.
+	if s.store != nil && s.cfg.DataDir != "" {
+		checker := s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		s.web.PublishUpdates()
+		checkedUpdates := make(chan struct{})
+		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()
+		defer func() { stopWorkers(); <-checkedUpdates }()
 	}
 	// Scrapes never ask this machine's engine; this does, for them.
 	if s.cfg.Metrics {

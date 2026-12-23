@@ -35,13 +35,15 @@ type secretFileResult struct {
 var (
 	errSecretFilesUsage  = usageError{"usage: dill secrets requirements|status|write|remove -p STACK [flags]"}
 	errSecretFilesAction = usageError{"unknown command: dill secrets takes requirements, status, write or remove"}
+	errSecretFilesWrite  = usageError{"dill secrets write needs --name, --uid, --gid and --mode (0400 or 0440), as `dill secrets requirements` lists them"}
 )
 
 // runSecretFiles is machine-facing: apart from usage errors it prints one JSON
 // object, and it never repeats values or evaluator diagnostics.
 func runSecretFiles(ctx context.Context, opts commandOptions, args []string, in io.Reader, out io.Writer) error {
 	result, err := secretFiles(ctx, opts, args, in)
-	if errors.Is(err, errSecretFilesUsage) || errors.Is(err, errSecretFilesAction) {
+	var usage usageError
+	if errors.As(err, &usage) {
 		return err
 	}
 	if err != nil {
@@ -90,6 +92,9 @@ func secretFiles(ctx context.Context, opts commandOptions, args []string, in io.
 	}
 	if fs.Parse(args[1:]) != nil || fs.NArg() != 0 {
 		return none, errSecretFilesUsage
+	}
+	if command == "write" && (name == "" || uid == "" || gid == "" || mode == "") {
+		return none, errSecretFilesWrite
 	}
 	if config.ValidateSecretStackName(opts.StackName) != nil {
 		return none, secretfiles.InvalidRequest

@@ -59,10 +59,15 @@ type LiveConfig struct {
 	ImageHealthTest  []string // the HEALTHCHECK of the image the container was created from; nil when unknown or none
 	Entrypoint       []string
 	Command          []string
-	CapAdd           []string
-	Init             bool
-	Cpuset           string
-	Resources        config.ResourceLimits
+	// ImageUser and ImageVolumes are the USER and VOLUME folders of the image
+	// the container was created from, which the engine copied to the container;
+	// empty when unknown or none.
+	ImageUser    string   `json:"-"`
+	ImageVolumes []string `json:"-"`
+	CapAdd       []string
+	Init         bool
+	Cpuset       string
+	Resources    config.ResourceLimits
 
 	// Process fields, as inspected. Zero values mean unset or unknown; the plan
 	// compares only the fields the desired service sets.

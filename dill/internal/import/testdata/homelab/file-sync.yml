@@ -1,0 +1,13 @@
+services:
+  sync:
+    image: registry.example/file-sync:1
+    hostname: attic
+    network_mode: host
+    environment:
+      - PUID=1007
+      - GUI_ADDRESS=
+    volumes: ["/tank/sync:/var/sync"]
+    healthcheck:
+      test: wget -qO- 127.0.0.1:8384/health || exit 1
+      interval: 2m
+    restart: unless-stopped

@@ -152,15 +152,37 @@ func (m *Manager) Prepare(ctx context.Context, stack, target string, open func(c
 		if _, bound := bindings[name]; bound {
 			continue
 		}
-		// A file Dill no longer considers managed is not Brine's to remove.
-		if err := writer.Remove(ctx, stack, name); err != nil && !errors.Is(err, ErrExternal) {
-			return nil, &Error{name, "removal failed: " + writerReason(err)}
-		}
-		if err := m.Store.forget(stack, target, name); err != nil {
-			return nil, &Error{name, reasonStore}
+		if err := m.remove(ctx, stack, target, name, writer); err != nil {
+			return nil, err
 		}
 	}
 	return required, nil
+}
+
+// RemoveWritten removes every file Brine wrote for the stack on target, bound
+// or not. The caller holds the stack's operation lock.
+func (m *Manager) RemoveWritten(ctx context.Context, stack, target string, writer Writer) error {
+	written, err := m.Store.Written(stack, target)
+	if err != nil {
+		return &Error{Reason: reasonStore}
+	}
+	for _, name := range written {
+		if err := m.remove(ctx, stack, target, name, writer); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (m *Manager) remove(ctx context.Context, stack, target, name string, writer Writer) error {
+	// A file Dill no longer considers managed is not Brine's to remove.
+	if err := writer.Remove(ctx, stack, name); err != nil && !errors.Is(err, ErrExternal) {
+		return &Error{name, "removal failed: " + writerReason(err)}
+	}
+	if err := m.Store.forget(stack, target, name); err != nil {
+		return &Error{name, reasonStore}
+	}
+	return nil
 }
 
 func (m *Manager) write(ctx context.Context, stack, target string, writer Writer, bindings map[string]Binding, required []Requirement) error {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/audit"
@@ -46,6 +48,9 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		// AutoStatus is its last pass.
 		AutoDeploys bool
 		AutoStatus  *GitAutoDeployStatus
+		// Updates counts the services with a newer image, PinOutdated those
+		// whose tag moved past the pinned digest.
+		Updates, PinOutdated int
 	}
 	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
@@ -86,6 +91,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	hostErr := map[string]error{}
 	for _, stack := range stacks {
 		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable), AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack)}
+		row.Updates, row.PinOutdated = h.updateCounts(stack)
 		if stack.Host != "" {
 			// This machine's engine says nothing about another host's stack.
 			row.StackSummary = summarizeStack(stack.Name, nil, false)
@@ -269,6 +275,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		State:            state,
 		LastAttempt:      last,
 		Owner:            auth.IsAccount(r),
+		SourceHistory:    h.sourceHistory != nil,
 		Deployed:         deployed,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,
@@ -288,6 +295,12 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		detail.ManagedSecrets = h.usesManagedSecrets(name)
 	}
 	h.addHostTarget(r.Context(), detail, stack)
+	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
+		detail.Updates = h.shownUpdates(stack)
+		if detail.Updates != nil {
+			detail.Updates.MayCheck = mayOf(r).CanRun()
+		}
+	}
 	detail.Console = h.consoleShown(r, stack.Host)
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.Waiting = h.waitingOf(name)
@@ -452,8 +465,24 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		SnippetCompletions: h.snippetCompletions(),
 		EngineAlignment:    h.engineAlignmentFor(stack, fileContents),
 		NeededSecrets:      neededSecrets(r),
+		ComposeProject:     composeProject(r),
+		ComposeVariables:   composeVariables(r),
 		ManagedSecrets:     h.usesManagedSecrets(name),
+		VariableNames:      h.variableNames(name),
 	})
+}
+
+// variableNames are a stack's variable names, or none when they cannot be read.
+// Values stay on the Variables tab.
+func (h *Handler) variableNames(stack string) []string {
+	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
+		return nil
+	}
+	variables, err := h.agent.Dill().Variables.Effective(stack)
+	if err != nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(variables))
 }
 
 func (h *Handler) snippetCompletions() []map[string]string {
@@ -588,7 +617,11 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("HX-Redirect", "/stacks/"+name+"/edit")
+	location := "/stacks/" + name + "/edit"
+	if query := composeNotice(r.PostForm); query != "" {
+		location += "?" + query
+	}
+	w.Header().Set("HX-Redirect", location)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -641,7 +674,9 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer unlock()
+	// The lock is held to read and copy the files, not while they are evaluated.
+	release := sync.OnceFunc(unlock)
+	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
 		h.renderAlert(w, "error", "Stack not found")
@@ -649,6 +684,10 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
+		return
+	}
+	if r.PostFormValue("live") == "1" {
+		h.stackLiveCheck(w, r, stack, release)
 		return
 	}
 	content, submitted := r.Form["pkl_content"]
@@ -676,18 +715,30 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 			}
 			path = filepath.Join(filepath.Dir(stack.PklPath), filename)
 		}
-		if err := h.agent.Dill().ValidateContent(r.Context(), path, content[0]); err != nil {
+		if err := h.validateCopy(r.Context(), path, &content[0], release); err != nil {
 			h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(path), true)
 			return
 		}
 		h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
 		return
 	}
-	if err := h.agent.Dill().Validate(r.Context(), stack.PklPath); err != nil {
+	if err := h.validateCopy(r.Context(), stack.PklPath, nil, release); err != nil {
 		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
 		return
 	}
 	h.renderAlert(w, "success", "Saved entrypoint validated.")
+}
+
+// validateCopy checks a private copy of the file's folder, releasing the
+// stack's lock once it is made.
+func (h *Handler) validateCopy(ctx context.Context, path string, text *string, release func()) error {
+	copied, err := h.agent.Dill().Copy(path)
+	release()
+	if err != nil {
+		return err
+	}
+	defer copied.Close()
+	return copied.Validate(ctx, text)
 }
 
 func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
@@ -1131,7 +1182,7 @@ func (h *Handler) renderValidationFailure(w http.ResponseWriter, prefix string, 
 	if draft {
 		for _, d := range ev.Diagnostics {
 			if d.File == editorFile {
-				b.WriteString(`. F8 in the editor jumps to the next marked line`)
+				b.WriteString(`. F8 in the editor jumps to the next problem`)
 				break
 			}
 		}

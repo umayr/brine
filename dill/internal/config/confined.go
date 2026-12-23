@@ -34,9 +34,21 @@ type Confined struct {
 	// BindBase, when set, is the directory relative bind sources resolve
 	// against, in place of the loaded file's own directory.
 	BindBase string
+	// NoNetwork keeps the evaluation off the network: it may not load or read an
+	// https: address, which is also how Pkl downloads a package it does not have
+	// yet. Packages already in CacheDir still load.
+	NoNetwork bool
 
 	// Output is what the evaluator last printed.
 	Output []byte
+}
+
+// The allowlists of an evaluation without the network: Pkl's defaults without
+// https:, and a proxy where nothing listens in case one is ever reached anyway.
+var noNetworkArgs = []string{
+	"--allowed-modules", "pkl:,repl:,file:,modulepath:,package:,projectpackage:",
+	"--allowed-resources", "env:,prop:,modulepath:,file:,package:,projectpackage:",
+	"--http-proxy", "http://127.0.0.1:1",
 }
 
 type confinedKey struct{}
@@ -96,6 +108,9 @@ func (c *Confined) command(ctx context.Context, dir string, args ...string) (*ex
 
 func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 	args := []string{"eval", "--settings", "pkl:settings", "--cache-dir", c.CacheDir, "--root-dir", c.Root, "--omit-project-settings"}
+	if c.NoNetwork {
+		args = append(args, noNetworkArgs...)
+	}
 	if project := c.project(filepath.Dir(path)); project != "" {
 		args = append(args, "--project-dir", project)
 	} else {
@@ -110,6 +125,9 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return nil, fmt.Errorf("pkl eval: %w", err)
+		}
+		if plain, ok := missingImage(stderr.Bytes()); ok {
+			return nil, &EvaluatorError{Err: errors.New(plain)}
 		}
 		diagnostics := ParsePklDiagnostics(stderr.Bytes(), c.Root)
 		message := stderr.String()

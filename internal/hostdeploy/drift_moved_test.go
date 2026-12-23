@@ -6,9 +6,9 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 )
 
-// Only a tag that an update of Brine's moved, under a container that still runs
-// what was deployed, is not a change made outside Brine.
-func TestMovedByUpdate(t *testing.T) {
+// A tag that moved, by an update of Brine's or on the host, under a container
+// that still runs what was deployed, is not a change made outside Brine.
+func TestTagMoved(t *testing.T) {
 	const old, pulled, other = "sha256:aaaaaaaaaaaa1111", "sha256:bbbbbbbbbbbb2222", "cccccccccccc"
 	record := func(action, image string) *Record {
 		return &Record{Action: action, Result: []byte(`{"resources":[{"resource":{"kind":"container","service":"web"},"imageId":"` + image + `"}]}`)}
@@ -29,13 +29,13 @@ func TestMovedByUpdate(t *testing.T) {
 		moved  bool
 	}{
 		"the update's image":             {update, change("aaaaaaaaaaaa", "bbbbbbbbbbbb"), true},
-		"no update":                      {nil, change("aaaaaaaaaaaa", "bbbbbbbbbbbb"), false},
-		"another image under the tag":    {update, change("aaaaaaaaaaaa", other), false},
+		"pulled on the host":             {nil, change("aaaaaaaaaaaa", "bbbbbbbbbbbb"), true},
+		"another image under the tag":    {update, change("aaaaaaaaaaaa", other), true},
 		"another image in the container": {update, change(other, "bbbbbbbbbbbb"), false},
 		"something else changed too":     {update, change("aaaaaaaaaaaa", "bbbbbbbbbbbb", "env"), false},
-		"pulled by no update":            {[]*Record{record(ActionUp, pulled)}, change("aaaaaaaaaaaa", "bbbbbbbbbbbb"), false},
+		"a tag no plan named":            {nil, change("aaaaaaaaaaaa", ""), false},
 	} {
-		if moved, _ := MovedByUpdate(last, tc.later, tc.change); moved != tc.moved {
+		if moved, _ := TagMoved(last, tc.later, tc.change); moved != tc.moved {
 			t.Errorf("%s: moved=%t", name, moved)
 		}
 	}

@@ -7,6 +7,8 @@
 .ui-diff-svc + .ui-diff-svc { border-top: var(--border-width) solid var(--line-default); }
 .ui-diff-quiet { color: var(--text-dim); }
 .ui-diff-head { display: flex; align-items: center; gap: var(--space-2); min-width: 0; flex-wrap: wrap; }
+/* A block that is only a name has the whole width, or a long reference wraps in the first column. */
+.ui-diff-head:only-child { grid-column: 1 / -1; }
 .ui-diff-name { font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .ui-diff-body { display: grid; gap: var(--space-2); min-width: 0; }
 .ui-diff-wide { grid-column: 1 / -1; }

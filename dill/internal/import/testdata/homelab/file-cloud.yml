@@ -1,0 +1,30 @@
+volumes:
+  site: {}
+  tables: {}
+services:
+  files:
+    image: registry.example/file-cloud:30
+    depends_on:
+      - cache
+      - store
+    ports: ["8088:80"]
+    volumes: ["site:/var/www/html"]
+    environment:
+      DB_HOST: store
+      DB_NAME: cloud
+      DB_USER: cloud
+      DB_PASSWORD: made-up-database-password
+    restart: unless-stopped
+  cache:
+    image: registry.example/key-value:7
+    restart: unless-stopped
+  store:
+    image: registry.example/sql-server:11
+    command: --isolation=READ-COMMITTED --log-bin
+    restart: unless-stopped
+    environment:
+      DB_ROOT_PASSWORD: made-up-root-password
+      DB_PASSWORD: made-up-database-password
+      DB_USER: cloud
+      DB_NAME: cloud
+    volumes: ["tables:/var/lib/mysql"]

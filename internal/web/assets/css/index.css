@@ -44,6 +44,7 @@
 @import "./pages/settings.css" layer(pages);
 @import "./pages/webhooks.css" layer(pages);
 @import "./pages/compose-editor.css" layer(pages);
+@import "./pages/editor-assist.css" layer(pages);
 @import "./pages/library.css" layer(pages);
 @import "./pages/login.css" layer(pages);
 @import "./pages/dashboard.css" layer(pages);
