@@ -75,6 +75,9 @@ func (w writesAll) Write(_ context.Context, _ string, r secretfiles.Requirement,
 	return nil
 }
 func (writesAll) Remove(context.Context, string, string) error { return nil }
+func (writesAll) Status(context.Context, string, secretfiles.Requirement) (string, bool, error) {
+	return "present", true, nil
+}
 
 // managedSecrets records, as a deploy to h1 does, the files the deploy needed
 // and those Brine wrote of them.

@@ -683,7 +683,7 @@ func TestAPlanThatCannotBeReadSendsNothing(t *testing.T) {
 }
 
 // Dill answers stack_busy while another request of the stack runs; the write is
-// tried again a few times and then given up as unavailable, never as success.
+// tried again a few times and then given up as busy, never as success.
 func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 	old := busyWait
 	busyWait = time.Millisecond
@@ -699,7 +699,7 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 	for i := 0; i < 20; i++ {
 		f.writes = append(f.writes, busy)
 	}
-	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrUnavailable) || f.written != busyRetries+1 {
+	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrBusy) || f.written != busyRetries+1 {
 		t.Fatalf("write: %v after %d tries", err, f.written)
 	}
 }

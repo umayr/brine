@@ -70,7 +70,7 @@ func (s *Server) rewriteSecrets(ctx context.Context) {
 			err := s.web.RewriteSecrets(rctx, name)
 			cancel()
 			switch {
-			case errors.Is(err, hostdeploy.ErrNotDeployable):
+			case errors.Is(err, hostdeploy.ErrNotDeployable), errors.Is(err, secretfiles.ErrRetype):
 				// Refused, not busy: another attempt is refused too.
 				log.Printf("secrets: %s: managed files not rewritten: %v", name, err)
 				refused++

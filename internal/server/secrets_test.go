@@ -50,6 +50,12 @@ type secretHost struct {
 	stacks       []string
 	refuseWrite  bool
 	refuseRemove bool
+	// refusal and writeErr are how a write is answered, if not in success, and
+	// fileStatus and external what the host says of a file.
+	refusal    string
+	writeErr   error
+	fileStatus string
+	external   bool
 	// grants is what the recipe declares; db-password unless set.
 	grants []*agentapi.SecretGrant
 }
@@ -97,9 +103,15 @@ func (h *secretHost) SecretRequirements(context.Context, *agentapi.SecretRequire
 	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: grants}}}, nil
 }
 func (h *secretHost) SecretStatus(_ context.Context, in *agentapi.SecretStatusRequest, _ ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	status := h.fileStatus
+	if status == "" {
+		status = "present"
+	}
 	states := []*agentapi.SecretState{}
 	for _, g := range in.GetGrants() {
-		states = append(states, &agentapi.SecretState{Grant: g, Managed: true, Status: "present"})
+		states = append(states, &agentapi.SecretState{Grant: g, Managed: !h.external, Status: status})
 	}
 	return &agentapi.SecretStatusResponse{Answer: &agentapi.SecretStatusResponse_States{States: &agentapi.SecretStates{Items: states}}}, nil
 }
@@ -109,8 +121,14 @@ func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequ
 	h.mu.Lock()
 	h.values = append(h.values, string(in.GetValue()))
 	h.stacks = append(h.stacks, in.GetStack())
-	refuse := h.refuseWrite
+	refuse, refusal, writeErr := h.refuseWrite, h.refusal, h.writeErr
 	h.mu.Unlock()
+	if writeErr != nil {
+		return nil, writeErr
+	}
+	if refusal != "" {
+		return &agentapi.WriteSecretResponse{Refusal: &agentapi.Refusal{Reason: refusal}}, nil
+	}
 	if refuse {
 		return &agentapi.WriteSecretResponse{Refusal: &agentapi.Refusal{Reason: "secret_file_external"}}, nil
 	}

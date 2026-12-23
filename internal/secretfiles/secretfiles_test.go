@@ -48,6 +48,9 @@ type externalWriter struct{}
 
 func (externalWriter) Write(context.Context, string, Requirement, []byte) error { return ErrExternal }
 func (externalWriter) Remove(context.Context, string, string) error             { return nil }
+func (externalWriter) Status(context.Context, string, Requirement) (string, bool, error) {
+	return "present", false, nil
+}
 
 type oneValue struct{}
 
