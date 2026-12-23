@@ -1,14 +1,14 @@
-# Secrets from target files (`dill.secrets/1`)
+# Secret files
 
-A secret is a file on the machine that runs the containers. Dill reads it there, mounts it read-only into each service and [job](../README.md#mounts-and-secrets) that grants it, and never talks to a secret provider. Anything may write the files: `dill secrets write`, Brine through it, an operator, or an agent such as the Infisical Agent, Vault Agent or sops.
+A secret is a file on the machine that runs the containers. Dill mounts it read-only into services, jobs and snapshot commands that are granted it, and never talks to a secret provider. Write the files with `dill secrets write`, through Brine, by hand, or with an agent such as Infisical Agent, Vault Agent or sops.
 
 ```pkl
 config {
-  name = "app"
+  name = "app"   // required: a lowercase letter, then up to 62 of a-z, 0-9, -
   secrets { new { name = "db-password" } }
   services {
     ["db"] {
-      image = "docker.io/library/postgres:17"
+      image = "postgres:17"
       secrets { new { name = "db-password"; target = "/run/secrets/db-password"; uid = 999; gid = 999 } }
       environment { ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password" }
     }
@@ -16,62 +16,45 @@ config {
 }
 ```
 
-The stack needs a `name`, and `-p` must not contradict it.
-
-## Where files live
-
-`<root>/<stack>/<name>`. The root is `--secrets-dir` (on `up`, `plan`, `diff`, `start`, `restart`, `job` and `secrets status|write|remove`) or `DILL_SECRETS_DIR`, and defaults to `/var/lib/dill/secrets`. It must be an absolute, clean path without symlinks; on macOS `/var` is one, so set the root there.
-
-The engine resolves the mount source on its host, so Dill and the engine must see the same path. A container that runs Dill needs the directory mounted at that path, for example `-v /var/lib/dill/secrets:/var/lib/dill/secrets`.
-
-The files are on disk, unencrypted, so that they are there when the engine starts containers at boot. Root and each file's owner can read them; leave the folder out of backups. To keep them in memory instead, use a folder under `/run`. It is empty after a reboot: a container whose file is missing then stays stopped, and has to be started once the file is written again.
-
-## A valid file
-
-Every read requires all of:
-
-- a regular file of 1 to 65536 bytes, reached without any symlink;
-- no group or other write bits;
-- owner uid and gid, and permission bits, equal to the grant (`mode` 0400 or 0440; defaults 0, 0, 0400). Unlike Compose, Dill does not ignore these, so set them to what the container process needs;
-- a root and stack directory that only root or the user running Dill can change.
-
-A file that fails reports one of `missing`, `not_regular`, `symlink`, `empty`, `too_large`, `unsafe_mode`, `owner_mismatch`, `mode_mismatch`, `unreadable`, `unsafe_directory` or, when services grant one name with different ownership or mode, `conflicting_grants`.
-
 ## Commands
 
-All four print one JSON object with `"contract": "dill.secrets/1"`, never a value or a digest.
-
-```
+```sh
 dill secrets requirements -f compose.pkl -p app
 dill secrets status -f compose.pkl -p app
 dill secrets write -p app --name db-password --uid 999 --gid 999 --mode 0400 < value
 dill secrets remove -p app --name db-password
 ```
 
-`write` creates the file atomically and records a marker under `<stack>/.managed/`, which makes it managed. A file without a marker is external: `write` and `remove` refuse it with `external`. A refusal exits 1 with `{"error": "external" | "invalid_request" | "unavailable"}`; a usage error exits 2.
+`-p` is required and must match the recipe's `name`. `--env-file` works with `requirements` and `status`. Each prints one JSON object with `"contract": "dill.secrets/1"`, never a value or digest. A refusal exits 1 with `{"error": "external" | "invalid_request" | "unavailable"}`; a usage error exits 2.
 
-The marker is recorded after the file. A crash between the two leaves a file Dill treats as external; delete it by hand and write it again.
+Files written by `write` are **managed** (marked under `<stack>/.managed/`). Any other file is **external**, and `write` and `remove` refuse it. If `write` crashes between the file and the marker, delete the file by hand and write it again. Writing a file owned by another user needs root.
 
-Writing a file owned by another user needs root.
+## Where files live
+
+`<root>/<stack>/<name>`. The root is `--secrets-dir` or `DILL_SECRETS_DIR`, default `/var/lib/dill/secrets`. It must be absolute, clean and free of symlinks (`/var` is one on macOS). The engine and Dill must see the same path; if Dill runs in a container, mount the folder at that path.
+
+- **Files are unencrypted on disk** so containers can start at boot. Root and each file's owner can read them. Leave the folder out of backups.
+- To keep them in memory, use a folder under `/run`. It is empty after a reboot: a container whose file is missing stays stopped until you write it and start it again.
+
+## A valid file
+
+Every use requires: a regular file of 1 to 65536 bytes; no symlink anywhere on the path; no group or other write bits; owner and mode exactly as granted (defaults `0:0`, `0400`; Dill does not ignore these as Compose does); root and stack folders that only root or Dill's user can change.
+
+`status` reports `present` or one of `missing`, `not_regular`, `symlink`, `empty`, `too_large`, `unsafe_mode`, `owner_mismatch`, `mode_mismatch`, `unreadable`, `unsafe_directory`, `conflicting_grants` (one name granted with different ownership or mode).
 
 ## Deploying
 
-`up`, `plan`, `diff`, `start`, `restart`, `job`, and the agent's preview and managed operations check every granted file before they change anything. If one fails, the whole command fails:
+`up`, `plan`, `diff`, `start`, `restart` and `job` check every granted file first and fail as a whole:
 
 ```
 SECRET_FILE_UNAVAILABLE: Secret files unavailable: db-password (missing), api-key (owner_mismatch).
 ```
 
-A changed file recreates the services that grant it. `plan` shows the difference as `secret_files`, without any value or digest. Adding or removing a grant is a mount change like any other.
-
-`stop`, `down`, `rm`, `teardown`, `ps`, `status`, `logs`, `exec` and the other commands that create no container work without the files, as do the agent's stop and remove operations.
-
-Containers with secret files carry the label `dill.secret-files=1`.
+A changed file recreates the services that grant it; `plan` shows `secret_files`, without values, when nothing else explains the recreation. `stop`, `down`, `rm`, `teardown`, `ps`, `status`, `logs` and `exec` work without the files.
 
 ## Limits
 
-- The engine must be rootful and must not remap user namespaces. Otherwise deployment fails with `SECRET_FILES_UNSUPPORTED`.
-- Stacks that the removed secret broker managed are refused. The CLI recognises them by their containers' `dill.secret-enabled` and `dill.broker-*` labels.
-- To see which file is wrong, run `dill secrets status -f compose.pkl -p app` on the target.
-- A plan shows `secret_files` only when no other difference explains why the service is recreated.
-- `diagnostics`, `lock`, `cutover` and `catalog` do not accept configurations that declare secrets, and neither does the public Go `core` package.
+- The engine must be **rootful** without user-namespace remapping, else `SECRET_FILES_UNSUPPORTED`.
+- `diagnostics`, `lock` and `cutover` refuse recipes that declare secrets. `catalog` accepts them and lists no secret.
+- Stacks whose containers carry `dill.secret-enabled` or `dill.broker-*` labels are refused.
+- Containers with secret files carry the label `dill.secret-files=1`.
