@@ -42,8 +42,8 @@ var (
 	ErrFilesChanged    = errors.New("the stack's files changed since this was planned; plan again")
 	ErrBindingsChanged = errors.New("the stack's secret bindings changed since this was planned; plan again")
 	ErrApprovalOff     = errors.New("needing a second person was turned off after this was planned; plan again")
-	ErrPlanWaiting     = errors.New("a person's plan is waiting for approval, so nothing was planned")
 	ErrBackupWaits     = errors.New("the backup was skipped: the stack's files or variables are not those last approved and deployed")
+	ErrBackupChanged   = errors.New("the backup schedule names another job than when this was planned, so plan again")
 	errApprovalUnread  = errors.New("whether this stack needs a second person cannot be read")
 )
 
@@ -103,7 +103,7 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 	case rec.PlannedBy == who:
 		return "", ErrOwnPlan
 	}
-	if rec.PlannedBy == AutomaticPlanner {
+	if rec.PlannedBy == AutomaticPlanner || rec.ByToken {
 		// Who had changed it at the plan, and who has since.
 		var now []string
 		if s.Changers != nil {
@@ -113,6 +113,15 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 		}
 		if slices.Contains(rec.ChangedBy, who) || slices.Contains(now, who) {
 			return "", ErrOwnSource
+		}
+	}
+	if s.BackupJob != nil && IsDeploy(rec.ActionName()) {
+		job, err := s.BackupJob(ctx, rec.Stack)
+		if err != nil {
+			return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
+		}
+		if job != rec.BackupJob {
+			return "", ErrBackupChanged
 		}
 	}
 	if err := s.stillOfStack(ctx, rec); err != nil {
@@ -290,7 +299,7 @@ func samePlan(a, b *Record) bool {
 		}
 		return p.GetDigest()
 	}
-	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
+	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.BackupJob == b.BackupJob && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
 		a.ActionName() == b.ActionName() && a.ArchiveDigest == b.ArchiveDigest && a.Revision == b.Revision &&
 		a.VariablesDigest == b.VariablesDigest && a.BindingsRevision == b.BindingsRevision && digest(a) != "" && digest(a) == digest(b)
 }

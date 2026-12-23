@@ -34,9 +34,12 @@ the person chose. At most 50 wait: a new person then replaces the one who has
 waited longest among those who never had a role. **Remove everyone who waits**
 empties the list, and Attention says when it is nearly full.
 
+Anyone the provider lets in can then sign up, and enough of them push a newcomer
+off the list before you see them. Limit who may use Brine at the provider.
+
 A person is matched on the provider's issuer and subject, never on name or
-e-mail, and is called `sso:<username>` in Brine and its audit log. No one else is
-ever given that name, and the same person gets it back. Changing
+e-mail, and is called `sso:<username>` in Brine and its audit log. Once they have
+had a role, no one else is ever given that name, and they get it back. Changing
 `--oidc-issuer` leaves the old people and their tokens without access.
 
 When a sign-in fails, the page says only that it did; Brine's log and audit log

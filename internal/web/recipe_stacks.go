@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 )
@@ -63,6 +64,14 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	if _, err := creator.CreateFiles(name, recipes.MainFile, files); err != nil {
 		h.renderAlert(w, "error", err.Error())
+		return
+	}
+	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
+		state := "No stack was created"
+		if h.store.Delete(name) != nil {
+			state = "The stack was created"
+		}
+		h.renderAlert(w, "error", state+": who made it could not be saved")
 		return
 	}
 	location := "/stacks/" + url.PathEscape(name) + "/edit"

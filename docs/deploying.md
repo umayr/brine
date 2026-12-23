@@ -108,24 +108,30 @@ deploy**.
 - A new plan replaces your own waiting one, never another person's. The review
   lists the others and shows each; discarding one is allowed only from a review
   that says whose it is, and the [audit log](audit-log.md) says so.
-- Git auto-deploy and triggers plan and wait, one plan per commit, and never
-  replace a person's waiting plan. The plan shows on the stack and in Needs
-  attention, and `deploy.waiting_for_approval` is [sent](webhooks.md).
-- Such a plan can be approved by anyone who has not changed what it reads since
+- Git auto-deploy and triggers plan and wait, one plan per commit. They never
+  replace a person's waiting plan, and no person's waiting plan holds them up:
+  both wait. The plan shows on the stack and in Needs attention, and
+  `deploy.waiting_for_approval` is [sent](webhooks.md).
+- A plan made with a token was read by nobody, so it counts as an automatic one;
+  the token's holder cannot approve it either.
+- An automatic plan, or a token's, can be approved by anyone who has not changed what it reads since
   the last deploy that was approved and succeeded: the stack's files, its
   variables, the global variables (they count on every stack), secret bindings,
   target or backup job, or a pull they asked for. So editing and then firing a
   trigger is not two people. A pull that Brine makes adds and removes nobody.
   A deploy of an earlier version or of some services ends nothing. The review
-  names who changed it; if that cannot be read, nothing is approved.
+  names who changed it; if that cannot be read, nothing is approved. A plan a
+  person makes on a page can be approved by any other person, whoever changed
+  what it reads.
 - What is applied is exactly what was reviewed. A file, variable or secret
   binding changed since, or a changed host, means planning again. A secret's
   value changing at its provider does not. A plan expires after 7 days.
 - A scheduled or asked-for backup runs only while the stack's files, variables
   and secret bindings are those of its last deploy, and that deploy succeeded and was
   approved (or was sent before the setting was turned on), and the job is the
-  one that was the backup job when that deploy was sent. Otherwise it is skipped
-  and says so.
+  one that was the backup job when that deploy was planned: the review names it,
+  and naming another before the approval means planning again. Otherwise it is
+  skipped and says so.
 - Turning it off asks for what making a token asks. The stack says who turned it
   off and when, and a plan that was waiting cannot be applied.
 

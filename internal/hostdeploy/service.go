@@ -617,21 +617,11 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
-	planner, _, person := auth.Who(ctx)
+	planner, byToken, person := auth.Who(ctx)
 	if !person {
 		planner = AutomaticPlanner
 	}
 	protected := approval != nil && approval.Required
-	// An automatic deploy never replaces a person's waiting plan.
-	if protected && !person && !in.Transient && in.PerRunVariable == "" && (&Record{Action: action}).NeedsSecondPerson() {
-		w, err := s.Waiting(in.Stack)
-		if err != nil {
-			return nil, err
-		}
-		if w != nil && w.PlannedBy != AutomaticPlanner && !w.Expired(time.Now()) {
-			return nil, ErrPlanWaiting
-		}
-	}
 	// Nothing that restores or accepts has rollback: it restores containers.
 	var dataImages map[string]string
 	if data > 0 {
@@ -804,9 +794,17 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
+	// The job this deploy would let run with nobody asked, as the review names
+	// it. One that cannot be read is none, and no approval is then given.
+	var backupJob string
+	if s.BackupJob != nil && IsDeploy(action) {
+		if backupJob, err = s.BackupJob(ctx, in.Stack); err != nil {
+			backupJob = ""
+		}
+	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ChangedBy: changedBy, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ByToken: person && byToken, BackupJob: backupJob, ChangedBy: changedBy, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
@@ -1568,12 +1566,6 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	rec.State = StateSending
 	rec.Actor = in.Actor
 	rec.ApprovedBy = approver
-	if s.BackupJob != nil && IsDeploy(rec.ActionName()) {
-		// A job that cannot be read is none: a backup then waits for a person.
-		if rec.BackupJob, err = s.BackupJob(ctx, rec.Stack); err != nil {
-			rec.BackupJob = ""
-		}
-	}
 	sent := time.Now().UTC()
 	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {

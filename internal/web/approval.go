@@ -54,6 +54,14 @@ type otherPlan struct {
 	Planned       time.Time
 }
 
+// plannerName is who made rec, and that no person did where a token did.
+func plannerName(rec *hostdeploy.Record) string {
+	if rec.ByToken {
+		return personName(rec.PlannedBy) + " with a token"
+	}
+	return personName(rec.PlannedBy)
+}
+
 // approvalOf is nil where rec needs no second person.
 func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
 	stack, err := h.store.Get(rec.Stack)
@@ -65,25 +73,22 @@ func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *appro
 	if !stack.Approval.Required && err == nil {
 		return nil
 	}
-	v := &approvalView{PlannedBy: personName(rec.PlannedBy), By: rec.PlannedBy, Planned: rec.CreatedAt}
+	v := &approvalView{PlannedBy: plannerName(rec), By: rec.PlannedBy, Planned: rec.CreatedAt}
 	// Unread, none is named; the stack page says its records cannot be read.
 	others, _ := h.hostDeploy.WaitingPlans(rec.Stack)
 	for _, o := range others {
 		if o.RequestID != rec.RequestID && !o.Expired(time.Now()) {
-			v.Others = append(v.Others, otherPlan{ID: o.RequestID, PlannedBy: personName(o.PlannedBy), Planned: o.CreatedAt})
+			v.Others = append(v.Others, otherPlan{ID: o.RequestID, PlannedBy: plannerName(o), Planned: o.CreatedAt})
 		}
 	}
-	if rec.PlannedBy == hostdeploy.AutomaticPlanner {
+	if rec.PlannedBy == hostdeploy.AutomaticPlanner || rec.ByToken {
 		names := make([]string, len(rec.ChangedBy))
 		for i, who := range rec.ChangedBy {
 			names[i] = personName(who)
 		}
 		v.ChangedBy, v.Git = cmp.Or(strings.Join(names, ", "), "not recorded"), stack.Git != nil
 	}
-	if hostdeploy.IsDeploy(rec.ActionName()) && h.hostDeploy.BackupJob != nil {
-		// Unread, no job is allowed by this deploy.
-		v.Backup, _ = h.hostDeploy.BackupJob(ctx, rec.Stack)
-	}
+	v.Backup = rec.BackupJob
 	if err != nil {
 		v.Why = approvalWhy(err)
 	}
@@ -136,7 +141,7 @@ func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []wait
 		if rec == nil || (rec.Expired(now) && rec.PlannedBy != hostdeploy.AutomaticPlanner) {
 			continue
 		}
-		out = append(out, waitingPlan{Stack: s.Name, PlannedBy: personName(rec.PlannedBy), At: rec.CreatedAt, Expired: rec.Expired(now)})
+		out = append(out, waitingPlan{Stack: s.Name, PlannedBy: plannerName(rec), At: rec.CreatedAt, Expired: rec.Expired(now)})
 	}
 	return out
 }

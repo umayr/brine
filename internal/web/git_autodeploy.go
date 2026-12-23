@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -186,19 +187,15 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
-	// One plan waits for each commit, and a person's waiting plan is left as it
-	// is. Neither is planned again, which would upload and ask the host.
-	waiting, err := h.hostDeploy.Waiting(name)
+	// One plan waits for each commit, and is not planned again, which would
+	// upload and ask the host. A person's waiting plan holds nothing up.
+	waiting, err := h.hostDeploy.WaitingPlans(name)
 	if err != nil {
 		return out, err
 	}
-	switch {
-	case waiting == nil:
-	case waiting.PlannedBy != hostdeploy.AutomaticPlanner:
-		if !waiting.Expired(time.Now()) {
-			return out, hostdeploy.ErrPlanWaiting
-		}
-	case waiting.Host == host && waiting.Revision == out.Commit:
+	if slices.ContainsFunc(waiting, func(w *hostdeploy.Record) bool {
+		return w.PlannedBy == hostdeploy.AutomaticPlanner && w.Host == host && w.Revision == out.Commit
+	}) {
 		out.Waiting = true
 		return out, nil
 	}

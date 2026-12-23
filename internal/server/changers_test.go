@@ -173,3 +173,66 @@ func TestAFloodOfFailuresPushesNothingOut(t *testing.T) {
 		t.Errorf("held %d, left out %d", held, status.Throttled)
 	}
 }
+
+// Whoever makes a stack from a recipe is among those who changed it.
+func TestAStackFromARecipeRecordsItsMaker(t *testing.T) {
+	f := withStack(t)
+	r := f.post(f.owner, "/web/recipe-stacks/postgres", url.Values{"stack": {"pg"}, "port": {"5433"}, "dataVolume": {"pgdata"}, "password": {"pg-password"}})
+	if w := f.send(r); w.Code >= 300 {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	if _, err := f.s.store.Get("pg"); err != nil {
+		t.Fatal(err)
+	}
+	who, err := f.s.store.Changers("pg")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(who) == 0 {
+		t.Error("the local owner made the stack from a recipe and nobody is recorded as having changed it")
+	}
+}
+
+func journals(dir string) string {
+	var b strings.Builder
+	files, _ := filepath.Glob(filepath.Join(dir, "audit*"))
+	for _, name := range files {
+		raw, _ := os.ReadFile(name)
+		b.Write(raw)
+	}
+	return b.String()
+}
+
+// Failures are limited, not successes: none of the cheap requests that succeed
+// pushes a deploy out of the audit log.
+func TestADeployersSuccessesDoNotPushADeployOut(t *testing.T) {
+	for _, c := range []struct{ name, path string }{
+		{"validate the saved entrypoint", "/web/stacks/web/validate/saved"},
+		{"discard a review", "/web/stacks/web/host/discard"},
+		{"cancel", "/web/stacks/web/host/cancel"},
+		{"check for updates", "/web/stacks/web/updates"},
+		{"back up now", "/web/stacks/web/backups/run"},
+		{"pull", "/web/stacks/web/git/pull"},
+	} {
+		f := withRealPkl(t)
+		dir := t.TempDir()
+		f.s.audit = audit.Open(dir, audit.MinMaxBytes)
+		f.s.installAudit()
+		f.send(withToken(f.token(t, "ci", auth.RoleDeployer), http.MethodPost, "/api/stacks/web/restart"))
+		if !strings.Contains(journals(dir), `"action":"stack.restart"`) {
+			t.Fatal("the restart was not recorded: this test would prove nothing")
+		}
+		dee := f.session(t, "sso:dee", auth.RoleDeployer)
+		sent, held, last := 0, 0, 0
+		for ; sent < 1500 && strings.Contains(journals(dir), `"action":"stack.restart"`); sent++ {
+			w := f.send(f.submit(dee, c.path, url.Values{}))
+			if last = w.Code; last == http.StatusTooManyRequests {
+				held++
+			}
+		}
+		t.Logf("%s: sent %d, held %d, last answer %d", c.name, sent, held, last)
+		if !strings.Contains(journals(dir), `"action":"stack.restart"`) {
+			t.Errorf("%s: after %d requests of a deployer that were not held, the restart is in no audit file", c.name, sent)
+		}
+	}
+}

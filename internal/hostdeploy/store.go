@@ -105,7 +105,10 @@ type Record struct {
 	// deploy, and ReadAt when planning began to read it.
 	ChangedBy []string  `json:"changed_by,omitempty"`
 	ReadAt    time.Time `json:"read_at,omitzero"`
-	// BackupJob is the stack's backup job when this deploy was sent.
+	// ByToken says a token of PlannedBy made the plan, so nobody may have read
+	// what it deploys.
+	ByToken bool `json:"planned_by_token,omitempty"`
+	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
 	// BindingsRevision is the revision of the stack\'s secret bindings at the
 	// plan.

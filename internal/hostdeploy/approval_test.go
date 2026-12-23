@@ -183,15 +183,19 @@ func TestAutomaticDeploysPlanAndWait(t *testing.T) {
 	// removes neither.
 	person := signedIn(t, auth.RoleOwner)
 	mine := planAs(t, s, person, in)
-	if _, err := s.Automate(ctx, in, before); !errors.Is(err, ErrPlanWaiting) {
-		t.Fatalf("automatic over a person's: %v", err)
+	// Nor does it hold an automatic one up.
+	if _, err := s.Automate(ctx, in, before); !errors.Is(err, ErrNeedsApproval) {
+		t.Fatalf("automatic beside a person's: %v", err)
+	}
+	if all, err := s.WaitingPlans(in.Stack); err != nil || len(all) != 2 || all[0].PlannedBy != AutomaticPlanner || all[1].RequestID != mine.RequestID {
+		t.Fatalf("both should wait: %v %+v", err, all)
 	}
 	f.deploy.Actions = append(f.deploy.Actions, "restart")
 	restart := in
 	restart.Action = ActionRestart
 	planAs(t, s, person, restart)
-	if now, _ := s.Waiting(in.Stack); now == nil || now.RequestID != mine.RequestID {
-		t.Fatal("a restart removed the waiting plan")
+	if all, _ := s.WaitingPlans(in.Stack); len(all) != 2 {
+		t.Fatal("a restart removed a waiting plan")
 	}
 }
 
@@ -435,5 +439,71 @@ func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
 	wait(t, run)
 	if all, err := s.WaitingPlans(in.Stack); err != nil || len(all) != 0 {
 		t.Fatalf("still waiting: %v %+v", err, all)
+	}
+}
+
+// The job recorded for the deploy is the one its plan was shown with.
+func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
+	f := newFake()
+	f.apply = done()
+	f.deploy.Actions = append(f.deploy.Actions, "job")
+	s, in, _ := protect(t, f)
+	configured := "backup"
+	s.BackupJob = func(context.Context, string) (string, error) { return configured, nil }
+	approver := signedIn(t, auth.RoleOwner)
+
+	rec := planAs(t, s, context.Background(), in)
+	plannedBy(t, s, rec, "sso:bob") // Bob planned; the review names the job "backup"
+	configured = "drop-database"    // the schedule is changed while it waits
+	run, err := s.Apply(approver, applyIn(rec, in))
+	if !errors.Is(err, ErrBackupChanged) {
+		t.Fatalf("approved with another job than was shown: %v", err)
+	}
+	// Planned again, the job shown is the new one.
+	rec = planAs(t, s, context.Background(), in)
+	plannedBy(t, s, rec, "sso:bob")
+	if rec.BackupJob != "drop-database" {
+		t.Fatalf("the plan names %q", rec.BackupJob)
+	}
+	configured = "backup"
+	if _, err = s.MayApply(approver, rec); !errors.Is(err, ErrBackupChanged) {
+		t.Fatalf("approved with another job than was shown: %v", err)
+	}
+	configured = "drop-database"
+	run, err = s.Apply(approver, applyIn(rec, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+}
+
+// A plan a token made was read by nobody, so whoever changed what it reads may
+// not approve it, nor may the token's holder.
+func TestAChangerCannotApproveAPlanATokenMade(t *testing.T) {
+	f := newFake()
+	f.apply = done()
+	s, in, _ := protect(t, f)
+	alice := signedIn(t, auth.RoleOwner) // the local owner
+	s.Changers = func(string) ([]string, error) { return []string{auth.LocalOwner}, nil }
+
+	rec := planAs(t, s, tokenContext(t), in)
+	if !rec.ByToken {
+		t.Fatal("the plan does not say a token made it")
+	}
+	if _, err := s.MayApply(alice, rec); err == nil {
+		t.Error("the token's holder approves their token's plan")
+	}
+	plannedBy(t, s, rec, "sso:bob") // as a token of Bob's is recorded
+	if _, err := s.Apply(alice, applyIn(rec, in)); !errors.Is(err, ErrOwnSource) {
+		t.Fatalf("a changer approved what a token planned: %v", err)
+	}
+	// A person's plan is the way out.
+	rec = planAs(t, s, alice, in)
+	plannedBy(t, s, rec, "sso:bob")
+	if rec.ByToken {
+		t.Fatal("a person's plan is taken for a token's")
+	}
+	if _, err := s.MayApply(alice, rec); err != nil {
+		t.Fatalf("a plan a person made: %v", err)
 	}
 }
