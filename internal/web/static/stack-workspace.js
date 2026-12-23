@@ -116,6 +116,47 @@
     });
 
     fromURL();
+    keepCurrent();
+  }
+
+  // The page was drawn before an apply: read it again and put in
+  // the parts that change can have moved. A read that fails leaves them as they
+  // are.
+  function keepCurrent() {
+    const status = ['#stack-statusline', '#tab-count-containers'];
+    const wanted = new Set();
+    let reading = false;
+    async function read() {
+      if (reading) return;
+      reading = true;
+      while (wanted.size) {
+        const parts = [...wanted];
+        wanted.clear();
+        let page;
+        try {
+          const res = await fetch(location.pathname, { cache: 'no-store' });
+          if (!res.ok || res.redirected) break;
+          page = new DOMParser().parseFromString(await res.text(), 'text/html');
+        } catch { break; }
+        for (const part of parts) replace(part, page.querySelector(part));
+      }
+      reading = false;
+    }
+    function replace(part, next) {
+      const old = document.querySelector(part);
+      if (!old || !next) return;
+      const focused = old.contains(document.activeElement) ? document.activeElement.id : '';
+      old.replaceWith(next);
+      window.htmx?.process(next);
+      window.brineFormatTimes?.(next);
+      if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    }
+    const want = parts => { parts.forEach(part => wanted.add(part)); read(); };
+    document.body.addEventListener('brine:stack-changed', () => want(status));
+    // A record that goes on reading itself replaces itself when it changes.
+    document.addEventListener('htmx:afterSwap', event => {
+      if (event.detail.requestConfig?.elt?.matches?.('[data-host-record]')) want(status);
+    });
   }
 
   // This deferred script runs in the interactive state, before HTMX binds
