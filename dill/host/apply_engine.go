@@ -476,7 +476,10 @@ func (a *applyRun) createJob(ctx context.Context, inner jobReader, spec orchestr
 	}
 	a.with(func() {
 		if it != nil {
-			it.res.ImageID = image // of the last attempt
+			it.res.ImageID, it.res.ContainerID = image, "" // of the last attempt
+			if err == nil {
+				it.res.ContainerID = id
+			}
 		}
 		if err != nil {
 			// A create the engine failed may still have left the container.

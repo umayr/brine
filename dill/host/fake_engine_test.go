@@ -28,6 +28,10 @@ type fakeEngine struct {
 	stopped  map[string]string
 	networks map[string]map[string]string // name: labels
 	deleted  []string
+	// beforeCreate runs, once, as a volume create arrives: what another program
+	// did between this one's inspect and its create.
+	beforeCreate func()
+	creates      int
 }
 
 func (f *fakeEngine) set(change func()) {
@@ -122,7 +126,22 @@ func (f *fakeEngine) serveVolume(w http.ResponseWriter, r *http.Request, reply f
 			Labels map[string]string
 		}
 		json.NewDecoder(r.Body).Decode(&body)
-		f.volumes[body.Name] = body.Labels
+		f.creates++
+		if hook := f.beforeCreate; hook != nil {
+			f.beforeCreate = nil
+			hook()
+		}
+		// A name that is taken: Podman refuses, Docker answers with the volume
+		// that has it. Neither changes its labels.
+		_, taken := f.volumes[body.Name]
+		if taken && strings.Contains(r.URL.Path, "/libpod/") {
+			w.WriteHeader(http.StatusInternalServerError)
+			reply(map[string]any{"message": "volume with name " + body.Name + " already exists: volume already exists", "cause": "volume already exists", "response": 500})
+			return
+		}
+		if !taken {
+			f.volumes[body.Name] = body.Labels
+		}
 		w.WriteHeader(http.StatusCreated)
 		reply(volume(body.Name))
 	case (name == "" || name == "json") && r.Method == http.MethodGet:

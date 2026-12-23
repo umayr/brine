@@ -106,12 +106,12 @@ func Drifted(plan *agentapi.DeployPlan) []*agentapi.PlannedChange {
 	return out
 }
 
-// MovedByUpdate reports whether change is no more than an image tag that an
-// update of Brine's moved: the container still runs what the deploy last ran it
-// with, and its tag now names an image that one of the later updates pulled.
-// rolledBack says that update was rolled back. Anything else, or anything that
-// was not recorded, is a change made outside Brine.
-func MovedByUpdate(last *Record, later []*Record, change *agentapi.PlannedChange) (moved, rolledBack bool) {
+// TagMoved reports whether change is no more than an image tag that moved, by
+// an update or on the host: the container still runs what the deploy last ran
+// it with, and its tag now names another image. rolledBack says that one of the
+// later updates pulled that image and was rolled back. Anything else, or
+// anything that was not recorded, is a change made outside Brine.
+func TagMoved(last *Record, later []*Record, change *agentapi.PlannedChange) (moved, rolledBack bool) {
 	res, fields := change.GetResource(), change.GetFields()
 	if res.GetKind() != "container" || res.GetService() == "" || change.GetVerb() != "recreate" || len(fields) != 1 || fields[0].GetName() != "image_id" {
 		return false, false
@@ -122,22 +122,22 @@ func MovedByUpdate(last *Record, later []*Record, change *agentapi.PlannedChange
 			return strings.HasPrefix(strings.TrimPrefix(id, "sha256:"), strings.TrimPrefix(short, "sha256:"))
 		})
 	}
-	if !named(serviceImages(last, res.GetService()), fields[0].GetBefore()) {
+	if !named(serviceImages(last, res.GetService()), fields[0].GetBefore()) || fields[0].GetAfter() == "" {
 		return false, false
 	}
 	for _, rec := range later {
-		if rec.ActionName() == ActionUpdate && named(serviceImages(rec, res.GetService()), fields[0].GetAfter()) {
-			moved, rolledBack = true, rolledBack || rec.RollbackState() == RolledBack
+		if rec.ActionName() == ActionUpdate && rec.RollbackState() == RolledBack && named(serviceImages(rec, res.GetService()), fields[0].GetAfter()) {
+			rolledBack = true
 		}
 	}
-	return moved, rolledBack
+	return true, rolledBack
 }
 
-// ManagesSecretFiles reports whether every secret file the last successful
-// deploy of the stack on host needed is one Brine writes there. False when the
-// stack has a file from elsewhere, and when the record cannot be read. It does
-// not say who changed a file: Brine keeps no time or content of what it wrote.
-func (s *Service) ManagesSecretFiles(stack, host string) bool {
+// WritesSecretFiles reports whether Brine writes any of the secret files the
+// last successful deploy of the stack on host needed. False when the record
+// cannot be read. It does not say who changed a file: Dill does not name the
+// one that did, and Brine keeps no time or content of what it wrote.
+func (s *Service) WritesSecretFiles(stack, host string) bool {
 	if s.Secrets == nil {
 		return false
 	}
@@ -150,7 +150,7 @@ func (s *Service) ManagesSecretFiles(stack, host string) bool {
 	if err != nil {
 		return false
 	}
-	return !slices.ContainsFunc(required, func(r secretfiles.Requirement) bool { return !slices.Contains(written, r.Name) })
+	return slices.ContainsFunc(required, func(r secretfiles.Requirement) bool { return slices.Contains(written, r.Name) })
 }
 
 // serviceImages are the image IDs a record names for a service: what its plan

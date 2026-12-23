@@ -76,7 +76,7 @@ func newTestDeployer(f *fakeAutoDeployWeb, stacks listedStacks, now *time.Time, 
 		web: f, stacks: stacks, now: func() time.Time { return *now },
 		logf:   func(format string, a ...any) { *logs = append(*logs, fmt.Sprintf(format, a...)) },
 		reason: func(err error) string { return "fixed_reason" },
-		due:    map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{},
+		due:    map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
 	}
 	return g
 }
@@ -263,4 +263,61 @@ func TestGitAutoDeployRunNowAfterStopping(t *testing.T) {
 	if _, err := g.runNow(context.Background(), "late"); !errors.Is(err, web.ErrGitStackBusy) || f.count("late") != 0 {
 		t.Fatalf("a pass after stopping: %d, %v", f.count("late"), err)
 	}
+}
+
+// A push that could not be deployed at once is pulled on the next tick, however
+// long the stack's interval, and again while the stack is still busy.
+func TestGitAutoDeployOwesAPush(t *testing.T) {
+	f := &fakeAutoDeployWeb{passes: map[string]int{}}
+	now := time.Unix(1_700_000_000, 0)
+	var logs []string
+	g := newTestDeployer(f, listedStacks{autoStack("a", "1h", true)}, &now, &logs)
+	ctx := context.Background()
+	busy := errors.New("busy")
+	g.reason = func(err error) string {
+		if errors.Is(err, busy) {
+			return "stack_busy"
+		}
+		return "fixed_reason"
+	}
+	step := func(want int, why string) {
+		t.Helper()
+		now = now.Add(gitAutoDeployTick)
+		g.poll(ctx)
+		g.workers.Wait()
+		if got := f.count("a"); got != want {
+			t.Fatalf("%s: %d passes, want %d", why, got, want)
+		}
+	}
+	step(1, "first poll")
+	step(1, "nothing owed")
+
+	// The push's own pass finds the stack busy.
+	f.err = busy
+	_, _ = g.runNow(ctx, "a")
+	step(3, "after a busy push")
+	step(4, "still busy")
+	f.err = nil
+	step(5, "free")
+	step(5, "settled")
+
+	// The push gives up waiting for a pass that runs.
+	f.block, f.started = make(chan struct{}), make(chan string, 2)
+	g.owe("a")
+	g.poll(ctx)
+	<-f.started
+	gaveUp, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := g.runNow(gaveUp, "a"); !errors.Is(err, web.ErrGitStackBusy) {
+		t.Fatal(err)
+	}
+	step0 := f.count("a")
+	g.poll(ctx)
+	if f.count("a") != step0 {
+		t.Fatal("two passes at once")
+	}
+	close(f.block)
+	g.workers.Wait()
+	f.block, f.started = nil, nil
+	step(step0+1, "after the running pass")
 }

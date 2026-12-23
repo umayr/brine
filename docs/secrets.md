@@ -107,7 +107,9 @@ On the stack's **Variables** tab, the **Secrets** panel lists granted secrets,
 whether Brine manages them, and the file status Dill reports for this machine
 (unknown for hosts that are not connected, read-only or silent). Pick a
 connection and reference; values are never typed. Secret and stack names match
-`^[a-z][a-z0-9-]{0,62}$`, and the stack's `name` must equal the stack name.
+`^[a-z][a-z0-9-]{0,62}$`, and the stack's `name` must equal the stack name. A
+stack whose name has `_` or starts with a digit cannot use secrets; the panel
+says so.
 
 A name with a binding is **managed**: Brine writes its file. Any other is
 **external**: Brine never writes, replaces or removes it.

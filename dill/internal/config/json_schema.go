@@ -26,13 +26,13 @@ func nullableSchemaField(t reflect.Type, name string) bool {
 	case reflect.TypeOf(VolumeDeclaration{}):
 		return name != "ownership"
 	case reflect.TypeOf(Job{}):
-		return name == "user" || name == "environment" || name == "volumes" || name == "mounts" || name == "dependsOn" || name == "afterJobs" || name == "capDrop" || name == "timeout"
+		return name == "user" || name == "environment" || name == "volumes" || name == "mounts" || name == "dependsOn" || name == "afterJobs" || name == "capDrop" || name == "timeout" || name == "entrypoint"
 	case reflect.TypeOf(NetworkDeclaration{}):
 		return name == "engineName" || name == "driver"
 	case reflect.TypeOf(Port{}):
 		return name == "published" || name == "hostIp"
 	case reflect.TypeOf(Mount{}):
-		return name == "volume" || name == "source" || name == "size" || name == "mode" || name == "expect"
+		return name == "volume" || name == "source" || name == "size" || name == "mode" || name == "expect" || name == "owner"
 	case reflect.TypeOf(Logging{}):
 		return name != "driver"
 	case reflect.TypeOf(HealthCheck{}):

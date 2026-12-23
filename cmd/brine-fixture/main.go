@@ -38,6 +38,7 @@ import (
 
 func main() {
 	port := flag.String("port", "18082", "localhost port")
+	dev := flag.Bool("dev", false, "read templates and static files from the source tree on every request")
 	withAuth := flag.Bool("auth", false, "enable disposable admin login (fixture-only-not-a-secret)")
 	syntheticWebhooks := flag.Bool("synthetic-webhooks", false, "enable disposable webhook management fixture; never sends HTTP or runs actions")
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
@@ -210,7 +211,7 @@ func main() {
 		// long as the fixture serves, not turn stale deployTimeout+1m after start.
 		deployTimeout = 24 * time.Hour
 	}
-	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", true, authn, deployTimeout)
+	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
 	if *syntheticManaged {
 		manager := secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))

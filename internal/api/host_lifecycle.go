@@ -83,6 +83,9 @@ type HostRun struct {
 	ByLabels bool
 	// Jobs is what Dill reported for each job of a job run, as "name: state".
 	Jobs []string
+	// Output names each failed job and unready container of the request, with
+	// the last lines it wrote. It is read for this answer and never stored.
+	Output []string
 	// Note is a fixed sentence about what a failed or unknown update left.
 	Note string
 	// Checks are those the host declined the request over.
@@ -305,6 +308,10 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	fmt.Fprintf(w, "[brine] request %s\n", run.RequestID)
 	for _, job := range run.Jobs {
 		fmt.Fprintf(w, "[brine] job %s\n", job)
+	}
+	// Prefixed, so a line a container wrote is never read as one of Brine's.
+	for _, line := range run.Output {
+		fmt.Fprintf(w, "[brine] output %s\n", line)
 	}
 	if run.Note != "" {
 		fmt.Fprintf(w, "[brine] %s\n", run.Note)

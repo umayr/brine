@@ -27,6 +27,9 @@
     {{range .Resources}}<tr{{if eq .Kind "snapshot"}} data-snapshot-result="{{.State}}"{{end}}><td class="stack-break">{{.Kind}} {{.Name}}</td><td class="stack-nowrap">{{.Verb}}</td><td><span class="stack-nowrap">{{if eq .State "kept"}}kept{{else}}{{.State}}{{end}}</span>{{if .Reason}} · <span class="stack-mono stack-break">{{.Reason}}</span>{{end}}</td></tr>
     {{if or .Detail (eq .State "kept")}}<tr class="stack-host-detail"><td colspan="3" class="stack-help stack-break">{{if and (eq .State "kept") (not (and (eq .Kind "snapshot") (eq .Verb "remove")))}}Left in place on purpose, not a failure.{{end}}{{if .Detail}} {{.Detail}}{{end}}</td></tr>{{end}}{{end}}
   </tbody></table>{{end}}
+  {{range .Output}}{{if .Unavailable}}<p class="stack-help" data-host-output>The output of {{.Of}} could not be read.</p>{{else if .Lines}}<div class="ui-field-caption">Last output of {{.Of}}</div>
+  <pre class="ui-log" data-host-output tabindex="0" aria-label="Last output of {{.Of}}">{{range .Lines}}{{.}}
+{{end}}</pre>{{end}}{{end}}
   {{if .GoBackMissing}}<p class="stack-help stack-break" data-host-no-go-back>Cannot go back to this version: {{.GoBackMissing}}.</p>{{end}}
   <div class="ui-actions">
     {{if .CanGoBack}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-plan-button data-host-go-back-button aria-label="Go back to {{.GoBackName}}, request {{printf "%.8s" .RequestID}}" hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","goback":"{{.RequestID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span class="stack-break">Go back to {{.GoBackName}}</span></button>{{end}}

@@ -35,3 +35,28 @@ func (p *PodmanEngine) ImageHealthTest(ctx context.Context, image string) ([]str
 	}
 	return data.HealthCheck.Test, nil
 }
+
+// ImageUser returns the USER of a local image, or "" when it names none. It
+// never pulls.
+func (d *DockerEngine) ImageUser(ctx context.Context, image string) (string, error) {
+	data, _, err := d.cli.ImageInspectWithRaw(ctx, image)
+	if err != nil {
+		return "", fmt.Errorf("inspect image %q: %w", image, err)
+	}
+	if data.Config == nil {
+		return "", nil
+	}
+	return data.Config.User, nil
+}
+
+// ImageUser is DockerEngine.ImageUser for Podman.
+func (p *PodmanEngine) ImageUser(ctx context.Context, image string) (string, error) {
+	data, err := images.GetImage(p.operationContext(ctx), image, nil)
+	if err != nil {
+		return "", fmt.Errorf("inspect image %q: %w", image, err)
+	}
+	if data == nil || data.ImageData == nil {
+		return "", fmt.Errorf("inspect image %q returned no data", image)
+	}
+	return data.User, nil
+}

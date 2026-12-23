@@ -75,12 +75,52 @@ class Answers(unittest.TestCase):
                              (409, '{"outcome":"success"}')]:
             self.assertNotEqual(harness.operation(status, body)["outcome"], "success", (status, body))
 
+    def test_only_a_sent_and_succeeded_apply_counts(self):
+        done = "1 started\n[brine] result outcome=succeeded reason="
+        self.assertEqual(harness.applied(200, done, "sent")["outcome"], "success")
+        for status, body, sent in [(409, "Not done. Nothing was sent.", "not-sent"), (200, done, None), (409, done, "sent"),
+                                   (200, "[brine] result outcome=declined reason=engine_unavailable", "sent"),
+                                   (200, "[brine] refused reason=stale", "sent"), (200, "[brine] no-result", "sent"),
+                                   (200, "1 started", "sent"), (200, "", "sent"), (0, "refused", None)]:
+            self.assertNotEqual(harness.applied(status, body, sent)["outcome"], "success", (status, body, sent))
+
+    def test_a_reviewed_apply_that_is_declined_fails_the_case(self):
+        declined = (200, "[brine] result outcome=declined reason=engine_unavailable", {"X-Brine-Host-Apply": "sent"})
+        review = (200, '<input name="request" value="r1">', {})
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[review, declined]))
+        with self.assertRaises(harness.Failure) as raised:
+            harness.Stack(None, brine, "s", None).reviewed(restore="app:1")
+        self.assertIn("engine_unavailable", str(raised.exception))
+
+    def test_an_apply_to_a_host_that_is_not_ready_is_sent_again(self):
+        not_ready = (409, harness.NOT_READY + ". Nothing was sent; try again.", {"X-Brine-Host-Apply": "not-sent"})
+        done = (200, "[brine] result outcome=succeeded reason=", {"X-Brine-Host-Apply": "sent"})
+        unconfirmed = (409, "Not done. Type the stack's name. Nothing was sent.", {"X-Brine-Host-Apply": "not-sent"})
+        plan = {"request": "r1", "text": ""}
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[not_ready, done]))
+        with mock.patch("time.sleep"):
+            answer = harness.Stack(None, brine, "s", None).apply(plan)
+        self.assertEqual((answer["outcome"], brine.post.call_count), ("success", 2))
+        # Any other refusal is the answer: it is not asked twice.
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[unconfirmed, done]))
+        answer = harness.Stack(None, brine, "s", None).apply(plan)
+        self.assertEqual((answer["outcome"], brine.post.call_count), ("not-success", 1))
+
     def test_a_host_that_is_not_ready_is_asked_again(self):
         not_ready = (503, '{"error":"up was refused (host_not_ready: try again). No operation was started."}')
         brine = types.SimpleNamespace(api=mock.Mock(side_effect=[not_ready, (200, "[brine:done]")]))
         with mock.patch("time.sleep"):
             answer = harness.Stack(None, brine, "s", None).op()
         self.assertEqual((answer["outcome"], brine.api.call_count), ("success", 2))
+
+    def test_a_snapshot_list_from_a_host_that_is_not_ready_is_asked_again(self):
+        not_ready = (503, '{"error":"the snapshots are unavailable (host_not_ready: try again)."}')
+        brine = types.SimpleNamespace(api=mock.Mock(side_effect=[not_ready, (200, '[{"id":"a"}]')]))
+        with mock.patch("time.sleep"):
+            self.assertEqual(harness.Stack(None, brine, "s", None).snapshots(), [{"id": "a"}])
+        brine = types.SimpleNamespace(api=mock.Mock(side_effect=[(503, '{"error":"no"}')]))
+        with self.assertRaises(harness.Failure):
+            harness.Stack(None, brine, "s", None).snapshots()
 
     def test_a_failed_command_has_no_answer(self):
         engine = harness.Engine("docker", ["docker"], "", Runner(("inspect", 1, "Error: no such object")))

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"path"
 	"slices"
 	"sort"
 	"strconv"
@@ -538,7 +539,7 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 		if !live.MountsKnown || (live.UserNSMode != "" && live.UserNSMode != "host") || len(live.UIDMap) > 0 || len(live.GIDMap) > 0 {
 			return nil, config.ErrSecretUnavailable
 		}
-		ordinary, changed := secretMountDrift(secrets, desiredVols, live.Volumes)
+		ordinary, changed := secretMountDrift(secrets, desiredVols, withoutImageParents(live))
 		liveVolumes = ordinary
 		labelled := live.SystemLabels[orchestrator.SecretEnabledLabel] == "true"
 		if fileMode {
@@ -598,9 +599,13 @@ func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.Liv
 
 	diffs = append(diffs, diffNetworks(name, svc, live, stackName, gotHash != wantHash)...)
 
-	// user
-	if svc.User != live.User {
-		diffs = append(diffs, FieldDiff{Field: "user", Before: live.User, After: svc.User})
+	// user: the engine gives a container whose recipe names none the image's.
+	wantUser := svc.User
+	if wantUser == "" && live.User != "" {
+		wantUser = live.ImageUser
+	}
+	if wantUser != live.User {
+		diffs = append(diffs, FieldDiff{Field: "user", Before: live.User, After: wantUser})
 	}
 
 	// health_test: a check the container inherited from its image is not drift.
@@ -952,6 +957,17 @@ func formatBool(b bool) string {
 		return "true"
 	}
 	return "false"
+}
+
+// withoutImageParents is the live mounts without the anonymous volumes the image
+// declares on a folder that holds secret files, such as VOLUME /run. The files
+// are mounted over them, so they neither hide nor expose one.
+func withoutImageParents(live *orchestrator.LiveConfig) []config.VolumeMount {
+	return slices.DeleteFunc(slices.Clone(live.Volumes), func(m config.VolumeMount) bool {
+		return strings.HasPrefix("/run/secrets/", strings.TrimSuffix(m.Target, "/")+"/") &&
+			slices.ContainsFunc(live.AnonymousVolumes, func(a config.VolumeMount) bool { return a.Target == m.Target }) &&
+			slices.ContainsFunc(live.ImageVolumes, func(v string) bool { return path.Clean(v) == m.Target })
+	})
 }
 
 // Secret paths never flow into ordinary volume rendering, including drifted,

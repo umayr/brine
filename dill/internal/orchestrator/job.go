@@ -25,7 +25,9 @@ type JobSpec struct {
 	Network string
 	User    string
 	Command []string
-	Env     []string
+	// Entrypoint replaces the image's; nil keeps it.
+	Entrypoint []string
+	Env        []string
 
 	CapDrop         []string
 	NoNewPrivileges bool
@@ -140,7 +142,7 @@ func (d *DockerEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		return "", err
 	}
 	mounts = append(mounts, secretBinds(s.Secrets)...)
-	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Tmpfs: tmpfs}, nil, nil, s.Name)
+	r, e := d.cli.ContainerCreate(ctx, &container.Config{Image: s.Image, User: s.User, Entrypoint: s.Entrypoint, Cmd: s.Command, Env: s.Env, Labels: s.Labels}, &container.HostConfig{NetworkMode: container.NetworkMode(s.Network), RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}, CapDrop: s.CapDrop, SecurityOpt: securityOpt, Mounts: mounts, Tmpfs: tmpfs}, nil, nil, s.Name)
 	if e != nil || !validJobID(r.ID) {
 		return "", errJob
 	}
@@ -262,6 +264,7 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 	spec := specgen.NewSpecGenerator(image, false)
 	spec.Name = s.Name
 	spec.Command = s.Command
+	spec.Entrypoint = s.Entrypoint
 	spec.User = s.User
 	spec.CapDrop = s.CapDrop
 	spec.Labels = s.Labels

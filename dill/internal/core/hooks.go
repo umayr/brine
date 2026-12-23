@@ -302,7 +302,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 				return fmt.Errorf("job %q: cannot remove previous container %s: %w", n, name, err)
 			}
 		}
-		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
+		id, err := e.CreateJob(ctx, orchestrator.JobSpec{Name: name, Image: j.ImageRef(), Command: j.Command, Entrypoint: j.Entrypoint, Env: env, User: j.User, Network: r.stack, CapDrop: j.CapDrop, NoNewPrivileges: j.NoNewPrivileges, Stack: r.stack, Mounts: mounts, Secrets: secrets, Labels: map[string]string{
 			orchestrator.JobStackLabel:    r.stack,
 			orchestrator.JobNameLabel:     n,
 			orchestrator.JobRevisionLabel: revision,
@@ -404,6 +404,7 @@ func jobContainerName(stack, job string) string {
 type jobExecution struct {
 	Image           string            `json:"image"` // engine image ID
 	Command         []string          `json:"command"`
+	Entrypoint      []string          `json:"entrypoint,omitempty"`
 	Env             map[string]string `json:"env,omitempty"`
 	User            string            `json:"user,omitempty"`
 	Network         string            `json:"network"`
@@ -432,7 +433,7 @@ func (r *jobRun) revision(ctx context.Context, j *config.Job) (string, error) {
 	}
 	secrets := slices.Clone(j.Secrets)
 	slices.SortFunc(secrets, func(a, b config.SecretGrant) int { return strings.Compare(a.Name, b.Name) })
-	data, err := json.Marshal(jobExecution{image, j.Command, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges, mounts, secrets})
+	data, err := json.Marshal(jobExecution{image, j.Command, j.Entrypoint, j.Environment, j.User, r.stack, slices.Sorted(slices.Values(j.CapDrop)), j.NoNewPrivileges, mounts, secrets})
 	if err != nil {
 		return "", err
 	}
