@@ -6,7 +6,7 @@ reusable Pkl snippets for the editor.
 A ready-made stack is created from a short form as `main.pkl` plus `inputs.pkl`.
 It never replaces anything and deploys nothing.
 
-- Secrets are named, not typed. Redis reads its password from standard input, so
+- A recipe names its secrets and does not ask for their values. Redis reads its password from standard input, so
   it must be one line.
 - PostgreSQL and Redis have health checks, so a failed update can be rolled back;
   the web service has none.

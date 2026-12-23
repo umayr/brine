@@ -53,7 +53,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, managed secret bindings, Git credentials, pairing and
+key, source history, managed secret bindings and typed secret values, Git credentials, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), changes to People, and changes to webhooks. The token does deploy,
 stop and tear down stacks through [the API](api.md#actions), and starts
