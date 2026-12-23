@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/secretfiles"
 )
 
 // NotCheckedError means a drift check cannot plan the deployed revision. Its
@@ -80,6 +81,9 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	req.Pull = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
 	// Nothing is applied, and Dill refuses to plan some rollbacks.
 	req.Rollback = false
+	// What was done once to saved data is not asked again: a restore would plan
+	// to recreate its service. The images it ran stay.
+	req.Restore, req.AcceptData, req.SkipSnapshots, req.RemoveSnapshots = nil, nil, nil, false
 	plan, err := s.planAsk(ctx, d.client, req)
 	if err != nil && agentapi.ReasonOf(err) == agentapi.ReasonNotFound {
 		return nil, &NotCheckedError{"The files of the last deploy are no longer on the host."}
@@ -127,6 +131,26 @@ func MovedByUpdate(last *Record, later []*Record, change *agentapi.PlannedChange
 		}
 	}
 	return moved, rolledBack
+}
+
+// ManagesSecretFiles reports whether every secret file the last successful
+// deploy of the stack on host needed is one Brine writes there. False when the
+// stack has a file from elsewhere, and when the record cannot be read. It does
+// not say who changed a file: Brine keeps no time or content of what it wrote.
+func (s *Service) ManagesSecretFiles(stack, host string) bool {
+	if s.Secrets == nil {
+		return false
+	}
+	target := secretTarget(host)
+	required, err := s.Secrets.Store.Applied(stack, target)
+	if err != nil || len(required) == 0 {
+		return false
+	}
+	written, err := s.Secrets.Store.Written(stack, target)
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(required, func(r secretfiles.Requirement) bool { return !slices.Contains(written, r.Name) })
 }
 
 // serviceImages are the image IDs a record names for a service: what its plan

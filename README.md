@@ -444,8 +444,15 @@ delivered. Brine never compares the running containers itself.
 
 - **matches the last deploy:** the plan changes nothing. Kept resources and images pulled on every deploy do
   not count.
-- **changed outside Brine:** the plan would change something; the line names each resource, the change and the
-  fields, never their values.
+- **running the restored image:** the last deploy was a Restore data, and its service still runs what it put back.
+- **the last update was rolled back**, or **a newer image was pulled and is not deployed:** the only difference
+  is an image tag that an update through Brine moved.
+- **a secret file changed since the last deploy:** the only difference is what the secret files hold, and Brine
+  writes every secret file of the stack. It may be a newer value Brine wrote or an edit on the host: Brine keeps
+  nothing that tells them apart. A deploy takes the file as it is.
+- **changed outside Brine:** the plan would change something that Brine's records do not explain; the line names
+  each resource, the change and the fields, never their values. A changed secret file is one of these when any
+  secret file of the stack comes from elsewhere.
 - **drift unknown:** the host could not be reached, refused or failed the check. The reason, and for a coded
   refusal what to fix, is shown.
 - **not compared:** the last deploy cannot be planned again: its variables changed (their values are not kept),

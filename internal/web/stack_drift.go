@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -23,10 +24,10 @@ type driftView struct {
 	Stack string
 	// Pending is the page's first render, before anything is checked.
 	Pending bool
-	// Running is matches, rolledback, pulled (see outsideBrine), changed
-	// (outside Brine), unknown (the host or the
-	// check failed) or unchecked (the deploy cannot be planned again). Empty
-	// when there is no deploy to compare with.
+	// Running is matches, restored, rolledback, pulled or secret_files (see
+	// outsideBrine), changed (outside Brine), unknown (the host or the check
+	// failed) or unchecked (the deploy cannot be planned again). Empty when
+	// there is no deploy to compare with.
 	Running string
 	Changes []string
 	More    int
@@ -230,36 +231,92 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	return v
 }
 
-// outsideBrine takes from changes the image tags that Brine's own updates moved
-// since the deploy. explained says what the running stack is when nothing is
-// left: it matches, or the last update was rolled back, or a newer image was
-// pulled and not deployed.
+// outsideBrine takes from changes those that Brine's own records explain: an
+// image tag one of its updates moved, a secret file of a stack whose files it
+// writes, and a service that only follows one of these. explained says what the
+// running stack is when nothing is left: it matches, it runs what a restore put
+// back, the last update was rolled back, a newer image was pulled and not
+// deployed, or a secret file changed, by Brine or on the host.
 func (h *Handler) outsideBrine(stack string, last *hostdeploy.Record, changes []*agentapi.PlannedChange) (rest []*agentapi.PlannedChange, explained string) {
 	explained = "matches"
+	if len(last.Restores()) > 0 {
+		explained = "restored"
+	}
 	if len(changes) == 0 {
 		return nil, explained
 	}
-	recs, err := h.ownRecords(stack)
-	if err != nil {
-		return changes, explained
-	}
 	var later []*hostdeploy.Record
-	for _, rec := range recs {
-		if rec.Host == last.Host && rec.RequestID != last.RequestID && rec.CreatedAt.After(last.CreatedAt) {
-			later = append(later, rec)
+	recs, err := h.ownRecords(stack)
+	if err == nil {
+		for _, rec := range recs {
+			if rec.Host == last.Host && rec.RequestID != last.RequestID && rec.CreatedAt.After(last.CreatedAt) {
+				later = append(later, rec)
+			}
 		}
 	}
-	for _, c := range changes {
-		switch moved, rolledBack := hostdeploy.MovedByUpdate(last, later, c); {
-		case !moved:
-			rest = append(rest, c)
-		case rolledBack:
-			explained = "rolledback"
-		case explained == "matches":
-			explained = "pulled"
+	// The greatest of what was found is said.
+	rank := map[string]int{"matches": 0, "restored": 1, "pulled": 2, "rolledback": 3, "secret_files": 4}
+	say := func(word string) {
+		if rank[word] > rank[explained] {
+			explained = word
 		}
+	}
+	managed := h.hostDeploy.ManagesSecretFiles(stack, last.Host)
+	ours := map[string]bool{}
+	for _, c := range changes {
+		moved, rolledBack := hostdeploy.MovedByUpdate(last, later, c)
+		switch {
+		case moved && rolledBack:
+			say("rolledback")
+		case moved:
+			say("pulled")
+		case managed && onlySecretFiles(c):
+			say("secret_files")
+		default:
+			rest = append(rest, c)
+			continue
+		}
+		ours[c.GetResource().GetService()] = true
+	}
+	// Dill replaces or restarts a service with one it depends on.
+	for again := true; again; {
+		again = false
+		rest = slices.DeleteFunc(rest, func(c *agentapi.PlannedChange) bool {
+			owner := followed(c)
+			if owner == "" || !ours[owner] {
+				return false
+			}
+			ours[c.GetResource().GetService()], again = true, true
+			return true
+		})
 	}
 	return rest, explained
+}
+
+// onlySecretFiles is a container Dill would recreate for no more than what its
+// secret files hold.
+func onlySecretFiles(c *agentapi.PlannedChange) bool {
+	res, fields := c.GetResource(), c.GetFields()
+	return res.GetKind() == "container" && res.GetService() != "" && c.GetVerb() == "recreate" &&
+		len(fields) == 1 && fields[0].GetName() == "secret_files"
+}
+
+// followed is the service whose replacement is Dill's only reason to change a
+// container, or "".
+func followed(c *agentapi.PlannedChange) string {
+	fields := c.GetFields()
+	if c.GetResource().GetKind() != "container" || len(fields) != 1 || fields[0].GetName() != "reason" {
+		return ""
+	}
+	owner, ok := strings.CutPrefix(fields[0].GetAfter(), "dependency ")
+	if !ok {
+		return ""
+	}
+	owner, ok = strings.CutSuffix(owner, " replacement")
+	if !ok {
+		return ""
+	}
+	return owner
 }
 
 // driftChange names a planned change: the resource, the verb and the fields
