@@ -14,7 +14,10 @@ import (
 // A Git push trigger is a second way to start a stack's Git auto-deploy, so
 // that it need not wait for the next pull. It adds no rule and lifts none.
 
-var _ webhooks.PushMatcher = (*webhookDispatcher)(nil)
+var (
+	_ webhooks.PushMatcher  = (*webhookDispatcher)(nil)
+	_ webhooks.PushDeferrer = (*webhookDispatcher)(nil)
+)
 
 // pushStack is the stack of a push trigger while it still deploys to the
 // trigger's target and has Git auto-deploy on.
@@ -74,6 +77,13 @@ func repository(address string) string {
 	return strings.ToLower(host + "/" + path)
 }
 
+// Deferred owes the stack a pass for a push that was not queued.
+func (d *webhookDispatcher) Deferred(ctx context.Context, t webhooks.Trigger) {
+	if st, err := d.pushStack(ctx, t); err == nil && d.s.gitDeployer != nil {
+		d.s.gitDeployer.owe(st.Name)
+	}
+}
+
 // executePush runs one auto-deploy pass of the stack and reports what it did,
 // never more than the deploy's record says.
 func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
@@ -129,13 +139,19 @@ func (g *gitAutoDeployer) runNow(ctx context.Context, name string) (web.GitAutoD
 		if busy == nil {
 			g.running[name] = make(chan struct{})
 			g.workers.Add(1)
+			delete(g.owed, name)
 			g.mu.Unlock()
-			return g.pass(ctx, name)
+			out, err := g.pass(ctx, name)
+			if g.foundBusy(out, err) {
+				g.owe(name)
+			}
+			return out, err
 		}
 		g.mu.Unlock()
 		select {
 		case <-busy:
 		case <-ctx.Done():
+			g.owe(name)
 			return web.GitAutoDeployResult{}, web.ErrGitStackBusy
 		}
 	}

@@ -261,7 +261,7 @@ func (h *Handler) outsideBrine(stack string, last *hostdeploy.Record, changes []
 			explained = word
 		}
 	}
-	managed := h.hostDeploy.ManagesSecretFiles(stack, last.Host)
+	managed := h.hostDeploy.WritesSecretFiles(stack, last.Host)
 	ours := map[string]bool{}
 	for _, c := range changes {
 		moved, rolledBack := hostdeploy.TagMoved(last, later, c)

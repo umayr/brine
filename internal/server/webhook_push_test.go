@@ -199,3 +199,36 @@ func TestGitPushTriggerRunsAutoDeploy(t *testing.T) {
 		t.Fatal(w.Code, w.Body)
 	}
 }
+
+// A push refused because the stack already has a queued request is still owed a
+// pass.
+func TestGitPushRefusedAsBusyIsOwed(t *testing.T) {
+	s, d, _, tr := hostAutomationRig(t)
+	st := s.store.(*store.FSStore)
+	if err := st.Delete("example"); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := st.RepoDir("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(repo, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte("config {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stack, err := st.CreateFromGit("example", &store.GitSource{URL: "https://forge.example.test/owner/repo.git", Branch: "main", AutoDeploy: true}, "compose.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetHost("example", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	s.gitDeployer = newGitAutoDeployer(s.web, st)
+	tr.Action, tr.StackID = webhooks.ActionGitPush, webhookStackID(stack)
+	d.Deferred(context.Background(), tr)
+	if !s.gitDeployer.owed["example"] {
+		t.Fatal("not owed")
+	}
+}

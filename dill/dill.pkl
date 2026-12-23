@@ -127,13 +127,15 @@ class VolumeMount {
   readOnly: Boolean = false
 }
 
-/// Bind-mounts a host path.
 /// The user and group that own a folder Dill creates, as numbers.
 class FolderOwner {
+  /// User ID.
   uid: Int(isBetween(0, 2147483647))
+  /// Group ID.
   gid: Int(isBetween(0, 2147483647))
 }
 
+/// Bind-mounts a host path.
 class BindMount {
   fixed type: "bind" = "bind"
 

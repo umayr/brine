@@ -133,11 +133,11 @@ func TagMoved(last *Record, later []*Record, change *agentapi.PlannedChange) (mo
 	return true, rolledBack
 }
 
-// ManagesSecretFiles reports whether every secret file the last successful
-// deploy of the stack on host needed is one Brine writes there. False when the
-// stack has a file from elsewhere, and when the record cannot be read. It does
-// not say who changed a file: Brine keeps no time or content of what it wrote.
-func (s *Service) ManagesSecretFiles(stack, host string) bool {
+// WritesSecretFiles reports whether Brine writes any of the secret files the
+// last successful deploy of the stack on host needed. False when the record
+// cannot be read. It does not say who changed a file: Dill does not name the
+// one that did, and Brine keeps no time or content of what it wrote.
+func (s *Service) WritesSecretFiles(stack, host string) bool {
 	if s.Secrets == nil {
 		return false
 	}
@@ -150,7 +150,7 @@ func (s *Service) ManagesSecretFiles(stack, host string) bool {
 	if err != nil {
 		return false
 	}
-	return !slices.ContainsFunc(required, func(r secretfiles.Requirement) bool { return !slices.Contains(written, r.Name) })
+	return slices.ContainsFunc(required, func(r secretfiles.Requirement) bool { return slices.Contains(written, r.Name) })
 }
 
 // serviceImages are the image IDs a record names for a service: what its plan

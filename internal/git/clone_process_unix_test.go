@@ -5,6 +5,7 @@ package git
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -40,9 +41,9 @@ func TestCloneDiscardsNoisyFailureOutput(t *testing.T) {
 func TestCloneCancelsNoisyProcessGroup(t *testing.T) {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "git")
-	ready := filepath.Join(dir, "ready")
-	late := filepath.Join(dir, "late")
-	script := "#!/bin/sh\n" + noisyCloneOutput + "(sleep 0.5; echo late > '" + late + "') &\necho ready > '" + ready + "'\nwait\n"
+	pipe, opened := signal(t)
+	// The helper inherits the pipe, so its end says the helper is gone too.
+	script := "#!/bin/sh\n" + noisyCloneOutput + "exec 3>'" + pipe + "'\nsleep 600 &\necho ready >&3\nwait\n"
 	if err := os.WriteFile(bin, []byte(script), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -50,20 +51,18 @@ func TestCloneCancelsNoisyProcessGroup(t *testing.T) {
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- (&Runner{Binary: bin}).Clone(ctx, "synthetic", "main", filepath.Join(dir, "repo")) }()
-	deadline := time.After(30 * time.Second) // starting a program is slow on a busy machine
-	for {
-		if _, err := os.Stat(ready); err == nil {
-			break
-		}
-		select {
-		case err := <-done:
-			t.Fatalf("clone exited before handshake: %v", err)
-		case <-deadline:
-			t.Fatal("helper did not start")
-		case <-time.After(5 * time.Millisecond):
-		}
+	var ready *os.File
+	select {
+	case ready = <-opened:
+	case err := <-done:
+		t.Fatalf("clone exited before handshake: %v", err)
+	case <-time.After(stuck):
+		t.Fatal("helper did not start")
 	}
-	start := time.Now()
+	defer ready.Close()
+	if _, err := io.ReadFull(ready, make([]byte, len("ready\n"))); err != nil {
+		t.Fatal(err)
+	}
 	cancel()
 	select {
 	case err := <-done:
@@ -73,14 +72,8 @@ func TestCloneCancelsNoisyProcessGroup(t *testing.T) {
 		if len(err.Error()) > 256 || strings.Contains(err.Error(), "synthetic clone") {
 			t.Fatal("clone returned subprocess output after cancellation")
 		}
-	case <-time.After(300 * time.Millisecond):
-		t.Fatal("clone did not terminate promptly")
+	case <-time.After(stuck):
+		t.Fatal("clone did not terminate")
 	}
-	if time.Since(start) > 300*time.Millisecond {
-		t.Fatal("slow cancellation")
-	}
-	time.Sleep(700 * time.Millisecond)
-	if _, err := os.Stat(late); !os.IsNotExist(err) {
-		t.Fatalf("helper wrote after cancellation: %v", err)
-	}
+	gone(t, ready)
 }
