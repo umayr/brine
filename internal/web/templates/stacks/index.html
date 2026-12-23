@@ -33,7 +33,7 @@
       </div>
     </details>
   </div>
-  <div id="stack-inventory" hx-get="/web/stacks" hx-trigger="load, every 5s, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop"
+  <div id="stack-inventory" hx-get="/web/stacks" hx-trigger="load, every 5s [stackPollAllowed()], refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop"
     hx-on::send-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
     hx-on::response-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }">
     <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
@@ -43,6 +43,12 @@
 <script src="/static/stack-list.js" defer></script>
 
 <script>
+// No poll while the tab is hidden or a dialog is being read: it would also take
+// the focus that closing the dialog gives back.
+function stackPollAllowed() {
+  return !document.hidden && !document.querySelector('dialog[open]');
+}
+
 const stackActions = new Map();
 const stackButtonMarkup = new WeakMap();
 

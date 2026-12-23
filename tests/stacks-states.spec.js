@@ -117,3 +117,19 @@ test('inventory refresh preserves focus on the same stack control', async ({ pag
     await expect(control).toBeFocused();
   }
 });
+
+test('the stack list does not poll under a dialog, so closing it returns focus', async ({ page }) => {
+  let requests = 0;
+  page.on('request', r => { if (r.url().endsWith('/web/stacks')) requests++; });
+  await page.goto(new URL('/stacks', baseURL).href);
+  const del = page.locator('#stack-inventory-delete-homepage');
+  await del.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#confirm-modal')).toBeVisible();
+  const before = requests;
+  await page.waitForTimeout(5500);
+  expect(requests).toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(del).toBeFocused();
+  await expect.poll(() => requests, { timeout: 8000 }).toBeGreaterThan(before);
+});
