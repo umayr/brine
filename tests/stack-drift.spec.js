@@ -48,7 +48,7 @@ test.describe('drift on the stack status line', () => {
     await page.goto(base + '/stacks/search');
     await expect(drift(page)).toHaveAttribute('data-drift', 'unknown');
     await expect(drift(page).locator('.ui-badge')).toHaveText('drift unknown');
-    await expect(page.locator('#stack-drift-note')).toContainText('Bind each secret');
+    await expect(page.locator('#stack-drift-note')).toContainText('Give each secret a source');
     await expect(page.locator('#stack-drift-note')).toContainText('api-token (missing)');
   });
 

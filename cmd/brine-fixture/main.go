@@ -180,7 +180,7 @@ func main() {
 			hooksOnly := *syntheticWebhooks && (strings.HasPrefix(r.URL.Path, "/api/webhooks/") ||
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
-			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
+			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/homepage/managed-secrets" || r.URL.Path == "/stacks/homepage/managed-secrets/typed")
 			// Git credentials and alert destinations go to temporary folders of the fixture.
 			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
@@ -217,8 +217,9 @@ func main() {
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
+	var manager *secretfiles.Manager
 	if *syntheticManaged {
-		manager := secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
+		manager = secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
 		manager.Providers = fixtureProviders{}
 		if err := manager.Store.Set("homepage", "db-password", 0, "admin", &secretfiles.Binding{Connection: "vault", Kind: secrets.KindVault, Path: "apps/homepage", Key: "password"}); err != nil {
 			log.Fatal(err)
@@ -229,7 +230,7 @@ func main() {
 	// through Brine's own. Activity's "deploys-off" mode leaves it out.
 	var deploys *hostdeploy.Store
 	if *activityMode != "deploys-off" {
-		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng)
+		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng, manager)
 		if err != nil {
 			log.Fatal(err)
 		}

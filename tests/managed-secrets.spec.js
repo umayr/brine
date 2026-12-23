@@ -24,10 +24,13 @@ for (const theme of ['light', 'dark']) {
       const panel = await open(page);
       await page.evaluate((mode) => window.setBrineTheme(mode), theme);
       await expect(panel.getByText('Managed by Brine · vault')).toBeVisible();
-      await expect(panel.getByText('External', { exact: true })).toBeVisible();
+      await expect(panel.getByText('Not set', { exact: true })).toBeVisible();
       await expect(panel.getByText('missing', { exact: true })).toBeVisible();
       await panel.getByText('Add or update a binding').click();
       await expect(panel.getByRole('button', { name: 'Save binding' })).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+      await panel.getByLabel('Type a value for api-token').click();
+      await expect(panel.getByLabel('Value of api-token')).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await panel.screenshot({ path: info.outputPath(`secrets-${theme}-${size}.png`) });
     });
@@ -46,5 +49,71 @@ test('a binding can be added and removed', async ({ page }) => {
   await expect(panel.getByText('Infisical · (configured folder) / API_TOKEN · current version')).toBeVisible();
   await panel.getByRole('button', { name: 'Remove binding for api-token' }).click();
   await panel.scrollIntoViewIfNeeded();
-  await expect(panel.getByText('External', { exact: true })).toBeVisible();
+  await expect(panel.getByText('Not set', { exact: true })).toBeVisible();
+});
+
+test('a value is typed, hidden, saved as typed and removed, by keyboard alone', async ({ page }, info) => {
+  const panel = await open(page);
+  const open_ = panel.getByLabel('Type a value for api-token');
+  await open_.focus();
+  await page.keyboard.press('Enter');
+  const field = panel.getByLabel('Value of api-token');
+  // Hidden until asked, and out of password managers' way.
+  await expect(field).toHaveCSS('-webkit-text-security', 'disc');
+  await expect(field).toHaveAttribute('autocomplete', 'off');
+  await expect(field).toHaveAttribute('data-1p-ignore', '');
+  await expect(panel.getByText('crosses the network unencrypted').first()).toBeHidden();
+  await page.keyboard.press('Tab');
+  await expect(field).toBeFocused();
+  await page.keyboard.type('  first line');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('second ');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Space');
+  await expect(field).toHaveCSS('-webkit-text-security', 'none');
+  await page.keyboard.press('Tab');
+  await expect(panel.getByRole('button', { name: 'Save value' })).toBeFocused();
+  const sent = page.waitForRequest((request) => request.url().endsWith('/managed-secrets/typed'));
+  await page.keyboard.press('Enter');
+  const body = new URLSearchParams((await sent).postData());
+  expect(body.get('value').replace(/\r\n/g, '\n')).toBe('  first line\nsecond ');
+  const notice = panel.getByText('Saved api-token on this host.');
+  await expect(notice).toContainText('It ends in a space.');
+  await expect(notice).toBeFocused();
+  await expect(panel.getByText('Typed value', { exact: true })).toBeVisible();
+  expect(await page.content()).not.toContain('first line');
+  await panel.screenshot({ path: info.outputPath('secrets-typed.png') });
+
+  await panel.getByRole('button', { name: 'Remove typed value for api-token' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(panel.getByText('Its file goes at the next Plan or Deploy.')).toBeVisible();
+  await expect(panel.getByText('Removed', { exact: true })).toBeVisible();
+});
+
+test('a save that fails shows an empty field and no success', async ({ page }) => {
+  const panel = await open(page);
+  await panel.getByLabel('Type a value for db-password').click();
+  for (const [value, said] of [['refused', 'A file Brine did not write is at that path'], ['unknown', 'Not known whether db-password was written']]) {
+    const form = panel.locator('details').filter({ has: page.getByLabel('Value of db-password') });
+    if (!(await panel.getByLabel('Value of db-password').isVisible())) await form.locator('summary').click();
+    await panel.getByLabel('Value of db-password').fill(value);
+    await panel.getByRole('button', { name: 'Save value' }).click();
+    await expect(panel.getByText(said).first()).toBeVisible();
+    await expect(panel.locator('textarea[name="value"]').last()).toHaveValue('');
+    await expect(panel.getByText('Saved db-password')).toHaveCount(0);
+  }
+  // A lost answer empties the field and says the outcome is unknown.
+  await page.route('**/managed-secrets/typed', (route) => route.abort());
+  await panel.getByLabel(/db-password again/).click();
+  await panel.getByLabel('Value of db-password').fill('lost');
+  await panel.getByRole('button', { name: 'Save value' }).click();
+  await expect(panel.getByText('Not known whether it was saved.')).toBeVisible();
+  await expect(panel.getByLabel('Value of db-password')).toHaveValue('');
+});
+
+test('a page that is not secure says the value crosses the network unencrypted', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, 'isSecureContext', { value: false }));
+  const panel = await open(page);
+  await panel.getByLabel('Type a value for api-token').click();
+  await expect(panel.getByText('crosses the network unencrypted').first()).toBeVisible();
 });
