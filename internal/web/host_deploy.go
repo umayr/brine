@@ -446,7 +446,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
-			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
+			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}

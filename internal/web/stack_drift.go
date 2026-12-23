@@ -235,12 +235,22 @@ func driftChange(c *agentapi.PlannedChange) string {
 	s += ": " + c.GetVerb()
 	var fields []string
 	for _, f := range c.GetFields() {
-		fields = append(fields, f.GetName())
+		fields = append(fields, fieldLabel(f.GetName()))
 	}
 	if len(fields) > 0 {
 		s += " (" + strings.Join(fields, ", ") + ")"
 	}
 	return s
+}
+
+// fieldLabel names a changed field as the pages show it. Dill names a mount
+// "volume." and its path in the container, which reads as a volume of that name
+// even for a delivered file.
+func fieldLabel(name string) string {
+	if path, ok := strings.CutPrefix(name, "volume."); ok {
+		return "mount at " + path
+	}
+	return name
 }
 
 // joinWords is "a", "a and b" or "a, b and c".
