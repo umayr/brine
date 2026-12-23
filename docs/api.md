@@ -29,7 +29,8 @@ All `{name}` routes start with `/api/stacks/{name}`.
 `POST .../up`, `/start`, `/stop`, `/restart`, `/down`, `/teardown` plan and apply
 in one call and wait. Refusals send nothing. The answer ends `[brine:done]`,
 `[brine:error]` or `[brine:unknown]`. A declined run lists its checks as
-`[brine] check {json}` lines. A request is refused while another is open. An
+`[brine] check {json}` lines, or says why in a `[brine] Nothing was changed. The
+host said: …` line. A request is refused while another is open. An
 unknown body key is `400`.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.

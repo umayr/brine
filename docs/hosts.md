@@ -140,6 +140,10 @@ be refused. Revoke it. Docker engines are compared by daemon ID. Podman engines
 whose IDs match are checked for Brine's own container, or by host name when
 Brine is not in a container; until then the host is connected but not used.
 
+Two Brines on one engine are not supported either. When their state folders
+have the same path, as in two containers, each deploy replaces the other's
+marker; neither is declined for it.
+
 ### Running `dill` by hand
 
 A deploying agent leaves a marker on its engine (an empty volume labelled
