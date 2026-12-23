@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	cerrdefs "github.com/containerd/errdefs"
 	"io"
 	"net/http"
 
@@ -170,6 +171,15 @@ func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err := h.agent.Engine().RemoveImage(r.Context(), id, force); err != nil {
+		// A conflict is the engine's refusal: the image is still there.
+		if cerrdefs.IsConflict(err) {
+			why := engine.ImageInUse(r.Context(), h.agent.Engine().ListContainers, id)
+			if why == "" {
+				why = "The engine refused to remove the image: something still depends on it, such as another name or an image built on it. Nothing was removed"
+			}
+			writeError(w, http.StatusConflict, why)
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "Image removal failed; check whether the image is in use and whether the local container engine is available")
 		return
 	}

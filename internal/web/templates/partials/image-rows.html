@@ -27,12 +27,19 @@ function removeImage(id) {
         body.innerHTML = document.getElementById('images-loading').innerHTML;
         htmx.trigger(body, 'refresh-images');
         showToast('Image removed', 'success');
+      } else if (res.status >= 400 && res.status < 500) {
+        // A refusal: nothing was removed, and the answer says why.
+        return res.json().then(body => imageNotRemoved('Not removed', body.error), () => imageNotRemoved());
       } else {
-        document.getElementById('image-action-uncertain').hidden = false;
+        imageNotRemoved();
       }
     })
-    .catch(() => {
-      document.getElementById('image-action-uncertain').hidden = false;
-    });
+    .catch(() => imageNotRemoved());
+}
+function imageNotRemoved(title, text) {
+  const banner = document.getElementById('image-action-uncertain');
+  banner.querySelector('.ui-banner-title').textContent = title || 'Not confirmed';
+  banner.querySelector('.ui-banner-text').textContent = text || 'Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.';
+  banner.hidden = false;
 }
 </script>

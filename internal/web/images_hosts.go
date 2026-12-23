@@ -217,7 +217,11 @@ func (h *Handler) hostImageRemove(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, cerrdefs.ErrNotFound):
 		refuse(w, http.StatusNotFound, "Not found", "That image was not found on "+host.Name+". Nothing was removed.")
 	case errors.Is(err, cerrdefs.ErrConflict):
-		refuse(w, http.StatusConflict, "In use", "The image is in use or "+host.Name+" is busy with it. Nothing was removed.")
+		why := engine.ImageInUse(r.Context(), remote.ListContainers, chi.URLParam(r, "id"))
+		if why == "" {
+			why = "The image is in use or " + host.Name + " is busy with it. Nothing was removed"
+		}
+		refuse(w, http.StatusConflict, "In use", why+".")
 	case errors.Is(err, cerrdefs.ErrInvalidArgument):
 		refuse(w, http.StatusBadRequest, "Not removed", host.Name+" refused the request. Nothing was removed.")
 	default:

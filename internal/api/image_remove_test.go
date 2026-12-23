@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	cerrdefs "github.com/containerd/errdefs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -123,5 +124,38 @@ func TestImageRemoveRefusesKeptImages(t *testing.T) {
 				t.Fatalf("%d %s, removed %v", w.Code, w.Body.String(), removed)
 			}
 		})
+	}
+}
+
+// An image the engine will not remove because it is in use is a refusal that
+// names its users, never an unknown outcome.
+func TestImageInUseRefusal(t *testing.T) {
+	list := func(context.Context) ([]engine.ContainerInfo, error) {
+		return []engine.ContainerInfo{
+			{Name: "web_web", Stack: "web", ImageID: "sha256:0123456789abcdef"},
+			{Name: "lone", ImageID: "sha256:0123456789abcdef"},
+			{Name: "other", ImageID: "sha256:ffff456789abcdef"},
+		}, nil
+	}
+	want := "The image is in use by container lone, stack web, so it was not removed. Remove the containers that use it first"
+	if got := engine.ImageInUse(context.Background(), list, "0123456789ab"); got != want {
+		t.Fatal(got)
+	}
+	if got := engine.ImageInUse(context.Background(), list, "aaaaaaaaaaaa"); got != "" {
+		t.Fatal(got)
+	}
+}
+
+func TestImageRemoveConflictNamesUsers(t *testing.T) {
+	eng := imageRemoveEngine{
+		containers: []engine.ContainerInfo{{Name: "web_web", Stack: "web", ImageID: "sha256:aaaaaaaaaaaabbbb"}},
+		remove:     func(string, bool) error { return cerrdefs.ErrConflict },
+	}
+	r := chi.NewRouter()
+	Mount(r, agent.NewLocalAgent(eng, nil), nil, nil, nil, httpx.Timeouts{}, 0)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodDelete, "/api/images/aaaaaaaaaaaa", nil))
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "in use by stack web") {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}
 }
