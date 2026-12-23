@@ -19,8 +19,7 @@ Filter by actor, action, object, host, stack or revision.
   it did; see History).
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
-- A person's token is `token:<name> (sso:<handle>)`. Entries of deployers and
-  viewers have `as deployer` or `as viewer` among their `options`.
+- A person's token is `token:<name> (sso:<handle>)`.
 - A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),
   `refused` (401, 403, 429), `invalid` (other 4xx), `error` (5xx). An accepted
@@ -35,16 +34,25 @@ query strings (beyond the host and options above) or file contents.
 
 ## Storage
 
-`<data-dir>/audit/audit.jsonl` plus one older `audit.jsonl.1`, mode 0600 in a
-0700 folder (`--audit-dir`). Together 4 MiB (`--audit-max-bytes`, 64 KiB to
-32 MiB). Every entry is flushed to disk before the request is answered.
+`<data-dir>/audit/`, mode 0600 files in a 0700 folder (`--audit-dir`), with
+three journals of two files each:
 
-- At half the limit the current file replaces the older one, **dropping the
-  oldest entries**.
+| Files | Holds |
+|---|---|
+| `audit.jsonl`, `audit.jsonl.1` | The owner, webhooks, sign-ins and refusals of strangers |
+| `audit-deployer.jsonl`, `.1` | Deployers and their tokens |
+| `audit-viewer.jsonl`, `.1` | Viewers and their tokens |
+
+The page and the export show them as one list by time. Each journal keeps up to
+4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB), so up to 12 MiB in all. Every
+entry is flushed to disk before the request is answered.
+
+- At half its limit a journal's current file replaces the older one, **dropping
+  its oldest entries**. A flood by one role pushes out nothing of another.
+- What an account does is always recorded. Refusals of one account are rate
+  limited.
 - Anonymous refusals and webhook deliveries are rate limited and use at most half
-  of each file. Deployers' entries use at most a quarter and viewers' a tenth;
-  what is over is not recorded. Refusals of a deployer or viewer are rate limited
-  for each account.
+  of each file.
 - A torn last line after a crash or full disk is skipped, noted with
   `audit.recovered`, and recording continues.
 - A failed write shows **Cannot record** and Needs attention, and is retried.
@@ -52,4 +60,4 @@ query strings (beyond the host and options above) or file contents.
   **unavailable**: export is refused and nothing is appended; operations
   continue.
 
-Backups include both files as one `audit.jsonl`.
+Backups include both files of a journal as one.

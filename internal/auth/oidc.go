@@ -471,8 +471,19 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 		a.mu.Unlock()
 	}
 	noteIdentity(r.Context(), "login", handle)
+	noteRole(r.Context(), a.roleOfSession(id))
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: id, Path: "/", HttpOnly: true, Secure: a.secure || p.https, SameSite: http.SameSiteLaxMode, MaxAge: int(a.ttl / time.Second)})
 	http.Redirect(w, r, pending.next, http.StatusSeeOther)
+}
+
+// roleOfSession is the role the session id signs in as, or 0.
+func (a *Authenticator) roleOfSession(id string) Role {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if sess := a.sessions[id]; sess != nil {
+		return sess.role
+	}
+	return 0
 }
 
 // verifyCallback checks the provider's answer and says who it names and what

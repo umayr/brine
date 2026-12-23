@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -249,15 +250,8 @@ AwEHoUQDQgAEPR3tU2Fta9ktY+6P9G0cWO+0kETA6SFs38GecTyudlHz6xvCdz8q
 EKTcWGekdmdDPsHloRNtsiCa697B2O9IFA==
 -----END EC PRIVATE KEY-----`)
 
-func auditFiles(t *testing.T, s *Server) string {
-	t.Helper()
-	older, _ := os.ReadFile(s.audit.OlderPath())
-	current, _ := os.ReadFile(s.audit.Path())
-	return string(older) + string(current)
-}
-
-// The audit log is two files of a fixed size. Accounts below owner have a share
-// of it each, so that what they send cannot push the rest out.
+// The audit log keeps what each role below owner does in files of its own, so
+// that what they send cannot push the owner's out.
 func TestViewerCannotPushTheAuditHistoryOut(t *testing.T) {
 	f := withStack(t)
 	f.s.audit = audit.Open(t.TempDir(), audit.MinMaxBytes)
@@ -267,7 +261,7 @@ func TestViewerCannotPushTheAuditHistoryOut(t *testing.T) {
 	r := fixtureRequest(http.MethodPost, "/settings/general", "_csrf="+f.owner.csrf)
 	r.AddCookie(f.owner.cookie)
 	f.send(r)
-	if !strings.Contains(auditFiles(t, f.s), `"action":"credentials.update"`) {
+	if !strings.Contains(auditFile(t, f.s), `"action":"credentials.update"`) {
 		t.Fatal("the owner's entry was not recorded: this test would prove nothing")
 	}
 	token := f.token(t, "viewer-token", auth.RoleViewer)
@@ -276,12 +270,13 @@ func TestViewerCannotPushTheAuditHistoryOut(t *testing.T) {
 		// A change a viewer may make, sent over and over.
 		f.send(f.submit(viewer, "/settings/tokens/revoke", url.Values{"id": {"none"}}))
 	}
-	held := auditFiles(t, f.s)
+	held := auditFile(t, f.s)
 	if !strings.Contains(held, `"action":"credentials.update"`) {
 		t.Error("the owner's entry is gone from the audit log")
 	}
-	if !strings.Contains(held, `"as viewer"`) || len(held) > 8<<10 {
-		t.Errorf("the viewer's entries: %d bytes", len(held))
+	owners, _ := os.ReadFile(f.s.audit.Path())
+	if viewers, _ := os.ReadFile(filepath.Join(filepath.Dir(f.s.audit.Path()), "audit-viewer.jsonl")); strings.Contains(string(owners), "sso:viewer") || !strings.Contains(string(viewers), "sso:viewer") {
+		t.Error("the viewer's entries are not in the viewers' file")
 	}
 	if strings.Contains(held, `"action":"auth.logout"`) {
 		t.Error("a sign-out that ended nothing was recorded")
@@ -298,7 +293,7 @@ func TestRefusalsOfAnAccountAreRecordedThroughAStrangersFlood(t *testing.T) {
 	if w := f.send(withToken(deployer, http.MethodPost, "/api/stacks/web/teardown")); w.Code != http.StatusForbidden {
 		t.Fatal(w.Code)
 	}
-	if !strings.Contains(auditFiles(t, f.s), `"actor":"token:ci"`) {
+	if !strings.Contains(auditFile(t, f.s), `"actor":"token:ci"`) {
 		t.Errorf("a deployer token's refused teardown is not in the audit log")
 	}
 }
@@ -356,7 +351,7 @@ func TestTheAuditLogNamesWhoATrustedProxySays(t *testing.T) {
 		r.Header.Set("X-Forwarded-For", "203.0.113.9")
 		f.send(r)
 	}
-	held := auditFiles(t, f.s)
+	held := auditFile(t, f.s)
 	if !strings.Contains(held, `"remote":"203.0.113.9"`) || !strings.Contains(held, `"remote":"10.0.0.3"`) || strings.Contains(held, `"remote":"10.0.0.2"`) {
 		t.Error(held)
 	}

@@ -73,7 +73,7 @@ Git tokens and SSH keys, and the webhook database **with its key**. Folders are
 | Path in the snapshot | Holds |
 |---|---|
 | `files/data` | Stacks and Git clones, recipes, variables, credentials, paired `hosts`, `host-deploys`, `local-agent` (Dill journal, identity key, uploaded projects) |
-| `files/data/audit` or `files/audit` | Audit log, as one `audit.jsonl` |
+| `files/data/audit` or `files/audit` | Audit log, one file for each [journal](audit-log.md#storage) |
 | `files/data/webhooks` | Webhook database, lock and key |
 | `files/data/git-credentials.json` | Git credentials |
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |

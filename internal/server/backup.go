@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,8 +39,7 @@ func (s *Server) backupSource() backup.Source {
 		if auditDir != filepath.Join(cfg.DataDir, "audit") {
 			dir("audit", auditDir)
 		}
-		source.Databases[s.audit.Path()] = s.audit.BackupTo
-		source.Databases[s.audit.OlderPath()] = s.audit.BackupOlderTo
+		maps.Copy(source.Databases, s.audit.Backups())
 	}
 	dir("source-history", cfg.SourceHistoryDir)
 	key("source history key", cfg.SourceHistoryKey)

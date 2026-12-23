@@ -26,10 +26,9 @@ An owner can also make a stack [need a second
 person](deploying.md#needs-a-second-person).
 
 A refused role or token is in the audit log, by route, without the token.
-Deployers and viewers each have a share of that log (a quarter and a tenth of a
-file), so that what they send cannot push the rest out; past its share, and until
-other entries rotate the file, what that role does is not recorded. Refusals are
-also limited for each account.
+What deployers and viewers do is kept in [files of their
+own](audit-log.md#storage), so that what one sends cannot push anyone else's
+entries out; refusals are also limited for each account.
 
 ### Personal tokens
 

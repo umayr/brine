@@ -85,11 +85,11 @@ func request(s *Server, method, path, body string, headers map[string]string) *h
 
 func auditFile(t *testing.T, s *Server) string {
 	t.Helper()
-	b, err := os.ReadFile(s.audit.Path())
-	if err != nil {
+	var b strings.Builder
+	if err := s.audit.Export(&b); err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return b.String()
 }
 
 func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {
