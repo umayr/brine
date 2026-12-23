@@ -95,7 +95,7 @@ func TestGitAutoDeployReplacingABoundFileGoesWithoutRollback(t *testing.T) {
 	if out.Deploy.Record.NoRollback != why {
 		t.Fatal(out.Deploy.Record.NoRollback)
 	}
-	if page := r.do("GET", "/web/stacks/g/host/history",r.session, nil).Body.String(); !strings.Contains(page, why) {
+	if page := r.do("GET", "/web/stacks/g/host/history", r.session, nil).Body.String(); !strings.Contains(page, why) {
 		t.Fatal(page)
 	}
 }

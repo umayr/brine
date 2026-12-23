@@ -252,8 +252,8 @@ type hostReviewData struct {
 	Gone        []goneService
 	RemovesGone bool
 	Quiet       int
-	Hooks    []hostHook
-	TakeOver bool
+	Hooks       []hostHook
+	TakeOver    bool
 	// What a take-over is about: resources on the host, volumes that hold
 	// existing data, or volumes that could not be read.
 	TakeOverResources bool

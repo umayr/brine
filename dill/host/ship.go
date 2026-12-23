@@ -63,8 +63,8 @@ type shipPlan struct {
 	stack, root, bindRoot string
 	// keyed is the keyed digest the ledger holds, to compare a file on the host
 	// with a shipped one.
-	keyed   func(stack, rel, plain string) string
-	files   []shipFile
+	keyed func(stack, rel, plain string) string
+	files []shipFile
 	// gone are delivered files that are no longer in the project, each to be
 	// removed or only named.
 	gone    []shipFile

@@ -350,7 +350,7 @@ func (e *upEngine) inspect(c *upContainer) map[string]any {
 		networks = map[string]json.RawMessage{}
 	}
 	return map[string]any{"Id": c.id, "Name": "/" + c.name, "Created": "2030-01-01T00:00:00Z", "Image": c.imageID,
-		"State": map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": 0},
+		"State":  map[string]any{"Status": c.status, "Running": c.status == "running", "StartedAt": c.startedAt, "ExitCode": 0},
 		"Config": config, "HostConfig": hostConfig, "Mounts": e.mounts(c),
 		"NetworkSettings": map[string]any{"Networks": networks}}
 }
@@ -441,7 +441,7 @@ func (r *upRig) write(rel, body string) {
 }
 
 func (r *upRig) request() host.Request {
-	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Restore: maps.Clone(r.restore), Images: maps.Clone(r.images),Timeout: cmp.Or(r.timeout, 3*time.Second),
+	return host.Request{Action: host.Up, Stack: "app", Rollback: r.rollback, Prune: r.prune, Restore: maps.Clone(r.restore), Images: maps.Clone(r.images), Timeout: cmp.Or(r.timeout, 3*time.Second),
 		Recipe: &host.Recipe{Root: r.root, Entrypoint: "app/main.pkl", BindRoot: r.bindRoot, ShipBinds: true, Variables: maps.Clone(r.vars)}}
 }
 
