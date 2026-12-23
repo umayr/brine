@@ -45,7 +45,9 @@ to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted))
 
 For a running stack, then back up, remove the old containers in Compose or
 Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
-remove or adopt them. See [Move from Compose](../dill/docs/move-from-compose.md)
+remove or adopt them. Plan fails while a Compose container of the same service
+still writes to a volume or folder of the stack. If the app then starts empty,
+the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
 for the checks and the way back.
 
 ## Plan and apply
@@ -61,7 +63,8 @@ host, 10 minutes of upload, or 2 minutes waiting for another request on the
 stack. If variables changed since the review, nothing is sent; plan again.
 
 **Checks** show what Dill tested on the target, such as a free port or an
-existing bind source. A failed check disables Apply; an unknown one only warns.
+existing bind source, or that no running Compose copy of a service writes to the
+same data. A failed check disables Apply; an unknown one only warns.
 An agent without checks shows **not checked**. An automatic deploy declined for a
 check records `check_failed` and is not retried.
 

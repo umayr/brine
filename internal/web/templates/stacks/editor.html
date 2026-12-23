@@ -15,7 +15,7 @@
     <ol class="nf-compose-list nf-compose-steps">
       <li>Back up the volumes and mounted folders.</li>
       <li>Stop and remove the old containers where they were made, in Compose or Portainer. Keep the volumes: do not delete the stack with its volumes, do not run <span class="ui-mono">docker compose down -v</span> and do not prune.</li>
-      <li>Open the <a href="/stacks/{{.Stack.Name}}">stack page</a>, Plan, read the review, then Apply. Check the application and its data.</li>
+      <li>Open the <a href="/stacks/{{.Stack.Name}}">stack page</a>, Plan, read the review, then Apply. Check the application and its data. If it starts empty, the Compose folder or project name was wrong: your data is still where it was. Take the stack down and correct the recipe.</li>
     </ol>
     <div>To go back, take the stack down and deploy it from Compose again. More in <a href="https://github.com/umayr/brine/blob/main/dill/docs/move-from-compose.md" rel="noreferrer noopener" target="_blank">Move a Compose stack to Dill</a>.</div>
   </div>
