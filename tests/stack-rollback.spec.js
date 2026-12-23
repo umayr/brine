@@ -54,6 +54,15 @@ for (const theme of ['dark', 'light']) {
         const title = await page.locator('.stack-host-notice > strong').boundingBox();
         expect((await offer.boundingBox()).y).toBeGreaterThan(title.y + title.height - 1);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
+        // What a host says at length wraps inside the notice.
+        const fits = await page.locator('.stack-host-notice').evaluate(notice => {
+          const detail = notice.appendChild(document.createElement('pre'));
+          detail.textContent = 'these paths in the stack folder block the deploy '.repeat(8);
+          const fit = detail.scrollWidth <= detail.clientWidth;
+          detail.remove();
+          return fit;
+        });
+        expect(fits).toBe(true);
         await offer.getByRole('button', { name: 'Review without rollback' }).click();
         await expect(page.locator('[data-host-review]').getByLabel(choice)).not.toBeChecked();
         await expect(page.locator('[data-host-apply-button]')).toBeVisible();
