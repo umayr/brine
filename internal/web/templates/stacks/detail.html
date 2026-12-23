@@ -651,7 +651,8 @@ async function pushStack(name, body) {
       if (done) break;
       const chunk = decoder.decode(value, {stream: true});
       stream.push(chunk);
-      log.textContent += chunk;
+      // The end marker is for the page; its words are for the reader.
+      log.textContent = (log.textContent + chunk).replace(/\[brine:done\] ?/g, '');
       log.scrollTop = log.scrollHeight;
     }
 
