@@ -28,7 +28,9 @@ All `{name}` routes start with `/api/stacks/{name}`.
 
 `POST .../up`, `/start`, `/stop`, `/restart`, `/down`, `/teardown` plan and apply
 in one call and wait. Refusals send nothing. The answer ends `[brine:done]`,
-`[brine:error]` or `[brine:unknown]`. A request is refused while another is open.
+`[brine:error]` or `[brine:unknown]`. A declined run lists its checks as
+`[brine] check {json}` lines. A request is refused while another is open. An
+unknown body key is `400`.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
 
@@ -36,7 +38,7 @@ deploy.
 |---|---|
 | `.../up` | Optional `"rollback": true`, `"remove_snapshots": true` (both off when omitted) |
 | `.../teardown` | `{"confirm":"<stack name>"}` |
-| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id`, the plan and what was pulled |
+| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id` (empty when up to date), `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan` |
 | `.../update` | `{"request":"<request_id>"}` |
 | `.../job` | `{"job":"name"}`, `"retry_job": true` to retry. Errors `job_retry_required`, `unknown_job` |
 | `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
@@ -47,6 +49,9 @@ add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 `/update/pull`, `/update`, `/job`, `/goback`, `/restore-data` or `/accept-data`
 (send it to both update calls). A changed or unreadable list is refused, and
 `take_over_not_needed` means nothing is left to take over.
+
+**Plan:** `GET .../plan` returns `{"target":"host","host":…,"action":"up","plan":{…}}`,
+also for this machine (host `local`). It saves nothing.
 
 ## Saved data
 
