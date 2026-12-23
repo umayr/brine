@@ -612,10 +612,10 @@ async function pushStack(name, body) {
 
   function showCompletedAction() {
     const elapsed = ((Date.now() - started) / 1000).toFixed(1);
-    title.textContent = `git/push complete in ${elapsed}s`;
+    title.textContent = `Git push complete in ${elapsed}s`;
     status.textContent = 'complete';
     status.className = 'ui-status ui-status-success ui-status-sm';
-    showToast('git/push complete', 'success');
+    showToast('Git push complete', 'success');
   }
 
   // A push can change what a plan was made from: cancel an in-flight plan and
@@ -660,10 +660,10 @@ async function pushStack(name, body) {
     if (!stream.status.error && !stream.status.done) {
       showUnknownAction();
     } else if (stream.status.error) {
-      title.textContent = `git/push failed after ${elapsed}s`;
+      title.textContent = `Git push failed after ${elapsed}s`;
       status.textContent = 'failed';
       status.className = 'ui-status ui-status-error ui-status-sm';
-      showToast('git/push failed', 'error');
+      showToast('Git push failed', 'error');
     } else {
       showCompletedAction();
     }
@@ -674,10 +674,10 @@ async function pushStack(name, body) {
       showUnknownAction();
     } else {
       log.textContent += '\n[brine:error] ' + err.message + '\n';
-      title.textContent = 'git/push failed';
+      title.textContent = 'Git push failed';
       status.textContent = 'failed';
       status.className = 'ui-status ui-status-error ui-status-sm';
-      showToast('git/push failed', 'error');
+      showToast('Git push failed', 'error');
     }
   } finally {
     htmx.trigger(document.body, 'git-refresh');
