@@ -150,7 +150,7 @@
   </div>
   <dl class="ui-details" id="stack-details" hidden>
     {{if .Stack.Git}}
-    <div><dt>Repository</dt><dd>{{.Stack.Git.Redacted.URL}}</dd></div>
+    <div><dt>Repository</dt><dd>{{.Stack.Git.DisplayURL}}</dd></div>
     <div><dt>Branch</dt><dd>{{.Stack.Git.Branch}}</dd></div>
     {{if .Stack.Git.Folder}}<div><dt>Folder</dt><dd>{{.Stack.Git.Folder}}</dd></div>{{end}}
     <div><dt>Current revision</dt><dd>{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</dd></div>
@@ -235,7 +235,7 @@
       </div>
       <div id="git-source-panel">
         <div class="stack-facts git-source-grid">
-          <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.Redacted.URL}}</div></div>
+          <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.DisplayURL}}</div></div>
           <div><div class="ui-field-caption">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
           {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
           {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
