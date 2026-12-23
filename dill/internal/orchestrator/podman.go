@@ -465,11 +465,35 @@ func (p *PodmanEngine) StopService(ctx context.Context, name string) error {
 	logger.Debug("stopping service", "service", name)
 	// No timeout: Podman waits for the container's own stop grace period
 	// (10 seconds when none was set).
-	err := containers.Stop(p.operationContext(ctx), name, nil)
-	if podmanNotFound(err) {
-		return nil
+	//
+	// Podman can start a crash-looping container again just as it is stopped, and
+	// then answers that it had stopped already. Stopped means seen not running.
+	for range podmanStopTries {
+		if err := containers.Stop(p.operationContext(ctx), name, nil); podmanNotFound(err) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if running, err := p.running(ctx, name); err != nil || !running {
+			return err
+		}
 	}
-	return err
+	return fmt.Errorf("container %s was started again after each of %d stops", name, podmanStopTries)
+}
+
+// podmanStopTries bounds how often a container that Podman restarts is stopped.
+const podmanStopTries = 5
+
+// running reports whether a container runs now. One that is gone does not.
+func (p *PodmanEngine) running(ctx context.Context, name string) (bool, error) {
+	live, err := containers.Inspect(p.operationContext(ctx), name, nil)
+	if podmanNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return live.State != nil && live.State.Running, nil
 }
 
 func (p *PodmanEngine) RemoveService(ctx context.Context, name string) error {
@@ -487,11 +511,26 @@ func (p *PodmanEngine) RemoveService(ctx context.Context, name string) error {
 		return nil
 	}
 	force := false
-	result, err := containers.Remove(p.removalContext(ctx), live.ID, &containers.RemoveOptions{Force: &force})
-	if podmanNotFound(err) {
-		err = nil
+	remove := func() error {
+		result, err := containers.Remove(p.removalContext(ctx), live.ID, &containers.RemoveOptions{Force: &force})
+		if podmanNotFound(err) {
+			err = nil
+		}
+		return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
 	}
-	return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
+	err = remove()
+	// A crash-looping container that was stopped can still be started once more
+	// before it is removed. See StopService.
+	for try := 1; err != nil && try < podmanStopTries; try++ {
+		if running, inspectErr := p.running(ctx, live.ID); inspectErr != nil || !running {
+			break
+		}
+		if stopErr := p.StopService(ctx, live.ID); stopErr != nil {
+			return errors.Join(err, stopErr)
+		}
+		err = remove()
+	}
+	return err
 }
 
 func (p *PodmanEngine) IsReady(ctx context.Context, name string, hasHealthCheck bool) (bool, error) {
