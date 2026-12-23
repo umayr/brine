@@ -37,6 +37,12 @@ type PushMatcher interface {
 	Matches(context.Context, Trigger, Push) (bool, error)
 }
 
+// PushDeferrer is the part of a TriggerDispatcher that takes on a push that
+// was not queued, to act on it soon after.
+type PushDeferrer interface {
+	Deferred(context.Context, Trigger)
+}
+
 // PushSignature is the header value GitHub, Gitea and Forgejo sign a delivery
 // with, without its "sha256=".
 func PushSignature(secret, body []byte) string {
@@ -169,5 +175,9 @@ func (s *Service) acceptPush(ctx context.Context, id, event, delivery, signature
 		return accepted, "ignored: another repository or branch", nil
 	}
 	accepted, err = s.admit(ctx, trigger, config, delivery, requestDigest(body), dispatcher)
+	// Forges do not send again, and what is queued may have pulled already.
+	if d, ok := dispatcher.(PushDeferrer); ok && errors.Is(err, ErrBusy) {
+		d.Deferred(ctx, trigger)
+	}
 	return accepted, "", err
 }

@@ -111,9 +111,9 @@ func (r *deployRig) managedSecrets(t *testing.T, external string, names ...strin
 	return dir
 }
 
-// A secret file of a stack whose files Brine writes is not said to be changed
-// outside Brine, nor by whom. A file from elsewhere, or records that cannot be
-// read, leave it so.
+// A secret file of a stack where Brine writes some or all of them is not said to
+// be changed outside Brine, nor by whom: Dill does not name the file. A stack
+// with none of Brine's, or records that cannot be read, leave it so.
 func TestDriftOfASecretFile(t *testing.T) {
 	changed := []*agentapi.PlannedChange{plannedContainer("web", "recreate", "secret_files")}
 	for name, tc := range map[string]struct {
@@ -122,8 +122,20 @@ func TestDriftOfASecretFile(t *testing.T) {
 	}{
 		"Brine writes them": {func(t *testing.T, r *deployRig) { r.managedSecrets(t, "", "token") }, "secret_files"},
 		"no record":         {func(*testing.T, *deployRig) {}, "changed"},
-		"a file from elsewhere": {func(t *testing.T, r *deployRig) {
-			r.managedSecrets(t, "other", "token", "other")
+		"beside a file from elsewhere": {func(t *testing.T, r *deployRig) {
+			r.managedSecrets(t, "", "token")
+			// The deploy also needed a file that Brine has no binding for.
+			target := secretfiles.RemoteTarget("h1")
+			required := []secretfiles.Requirement{{Name: "other", Mode: "0400"}, {Name: "token", Mode: "0400"}}
+			if err := r.svc.Secrets.Store.Submitted("web", target, "mixed", required); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.svc.Secrets.Store.Succeeded("web", target, "mixed"); err != nil {
+				t.Fatal(err)
+			}
+		}, "secret_files"},
+		"all from elsewhere": {func(t *testing.T, r *deployRig) {
+			r.managedSecrets(t, "token", "token")
 		}, "changed"},
 		"unreadable": {func(t *testing.T, r *deployRig) {
 			dir := r.managedSecrets(t, "", "token")

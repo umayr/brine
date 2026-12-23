@@ -39,13 +39,29 @@ func TestPullRemovesTheLockItsStoppedGitLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	bin := filepath.Join(t.TempDir(), "git")
-	script := "#!/bin/sh\ncase \" $* \" in *\" merge \"*) : >.git/index.lock; sleep 60;; *) exec " + quote(real) + " \"$@\";; esac\n"
+	pipe, writing := signal(t)
+	script := "#!/bin/sh\ncase \" $* \" in *\" merge \"*) : >.git/index.lock; exec 3>'" + pipe + "'; sleep 600;; *) exec " + quote(real) + " \"$@\";; esac\n"
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	// The pull is stopped once Git holds the lock, however long that takes.
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	if _, err := (&Runner{Binary: bin}).Pull(ctx, clone); err == nil {
+	done := make(chan error, 1)
+	go func() {
+		_, err := (&Runner{Binary: bin}).Pull(ctx, clone)
+		done <- err
+	}()
+	select {
+	case r := <-writing:
+		defer r.Close()
+	case err := <-done:
+		t.Fatalf("the pull ended before it wrote: %v", err)
+	case <-time.After(stuck):
+		t.Fatal("the pull never wrote")
+	}
+	cancel()
+	if err := <-done; err == nil {
 		t.Fatal("the stopped pull succeeded")
 	}
 	lock := filepath.Join(clone, ".git", "index.lock")

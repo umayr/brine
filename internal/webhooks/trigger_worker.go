@@ -110,7 +110,7 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 	// Each step is tried until storage takes it, so an error here means only
 	// that the worker is stopping.
 	retry := func(step func() error) bool { return s.untilStored(ctx, &s.incomingFailing, step) == nil }
-	if !retry(func() error { return s.recoverIncoming(ctx) }) || !retry(func() error { return s.resumeSettling(ctx, dispatcher) }) {
+	if !retry(func() error { return errors.Join(s.setAsideDamaged(ctx), s.recoverIncoming(ctx)) }) || !retry(func() error { return s.resumeSettling(ctx, dispatcher) }) {
 		return nil
 	}
 	// The first pass queues what came due while Brine was away, within the limit.
@@ -121,13 +121,21 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		if ctx.Err() != nil {
 			return nil
 		}
-		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error { return s.queueSchedules(ctx, s.now()) }) {
+		// A record that stops reading is set aside, so that it does not stop
+		// the queue.
+		checked := func(e error) error {
+			if e != nil {
+				_ = s.setAsideDamaged(ctx)
+			}
+			return e
+		}
+		if advanceScheduleMinute(&lastMinute, s.now()) && !retry(func() error { return checked(s.queueSchedules(ctx, s.now())) }) {
 			return nil
 		}
 		// Only claiming returns an error here: nothing was sent, so trying
 		// again sends nothing twice.
 		started := false
-		if !retry(func() (e error) { started, e = s.startOne(ctx, dispatcher); return e }) {
+		if !retry(func() (e error) { started, e = s.startOne(ctx, dispatcher); return checked(e) }) {
 			return nil
 		}
 		if started {
