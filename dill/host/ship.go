@@ -48,6 +48,7 @@ type shipFile struct {
 	sum      string // keyed digest of the project's content
 	verb     Verb   // create, update or none
 	host     string // keyed digest of the file on the host when planned; empty if there was none
+	hostSize int64  // and its size, for one that is replaced or removed
 	record   bool   // none, but the ledger does not have it yet
 	services []string
 	note     string // why one that is gone from the project stays
@@ -77,7 +78,13 @@ type shipPlan struct {
 	// restart is the services whose bound files are replaced, and why, and
 	// those an earlier run still owes it, see [shipPlan.settleRestarts].
 	restart map[string]string
-	ledger  bindLedger
+	// replaced names, for each of those services, a file that is the reason.
+	replaced map[string]string
+	ledger   bindLedger
+	// keepFor is the request that keeps what it replaces, see [Host.keepFiles],
+	// and containers what each service that binds such a file runs in.
+	keepFor    string
+	containers map[string]string
 }
 
 // bindEntry is what Dill knows of one file it shipped. Pending is the digest it
@@ -316,7 +323,7 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	if err != nil {
 		return nil, err
 	}
-	plan := &shipPlan{keyed: h.keyed, stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, ledger: ledger}
+	plan := &shipPlan{keyed: h.keyed, stack: ev.stack, root: ev.root, bindRoot: ev.bindRoot, holds: map[string]bool{}, restart: map[string]string{}, replaced: map[string]string{}, ledger: ledger}
 	upload, err := os.OpenRoot(ev.root)
 	if err != nil {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "Root cannot be read"}
@@ -463,6 +470,9 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 			// A job is not restarted: its next run reads the new file.
 			if source.service != "" && covers(source.rel, f.rel) {
 				plan.restart[source.service] = restartReason
+				if plan.replaced[source.service] == "" {
+					plan.replaced[source.service] = f.rel
+				}
 			}
 		}
 	}
@@ -545,6 +555,9 @@ func (h *Host) gone(target *os.Root, ledger bindLedger, sources, bound []bindSou
 		f.note = "gone from the project; it was changed since Dill delivered it, so it stays on the host"
 		return f, true
 	}
+	if info, err := target.Lstat(rel); err == nil {
+		f.hostSize = info.Size()
+	}
 	f.verb, f.host = VerbRemove, have
 	return f, true
 }
@@ -579,7 +592,7 @@ func (h *Host) classify(target *os.Root, ledger bindLedger, f *shipFile) (string
 		f.verb = VerbNone
 		f.record = !known || (entry.Sum != have && entry.Pending != have)
 	case known && (have == entry.Sum || have == entry.Pending):
-		f.host = have
+		f.host, f.hostSize = have, info.Size()
 		f.verb = VerbUpdate
 	default:
 		return f.rel + " (differs, and Dill did not write it or it was changed since)", nil
@@ -933,6 +946,15 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 		return step.abort(Resource{}, ReasonInternal, errors.New("BindRoot cannot be read"))
 	}
 	defer target.Close()
+	if p.keepFor != "" {
+		// Before the first write, and before the record says one is pending.
+		if err := h.keepFiles(p); err != nil {
+			return step.abort(Resource{}, ReasonBindConflict, err)
+		}
+		if applyHook != nil {
+			applyHook("kept")
+		}
+	}
 	ledger := p.ledger
 	for _, f := range p.files {
 		if f.verb == VerbCreate || f.verb == VerbUpdate {

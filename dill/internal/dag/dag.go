@@ -80,6 +80,7 @@ type Graph struct {
 	alsoProbe     func(context.Context) error
 	recoverPanics bool
 	rollback      bool
+	undo          func(context.Context) error
 	before        func(context.Context, string, Action) error
 }
 
@@ -573,10 +574,10 @@ func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName s
 		if err := teardown(teardownCtx, engine, started, nil); err != nil {
 			failures = append(failures, &TeardownError{err})
 		}
-		return settle(ctx, engine, stackName, previous, errors.Join(failures...))
+		return settle(ctx, engine, stackName, previous, errors.Join(failures...), g.undo)
 	}
 	if g.rollback {
-		return settle(ctx, engine, stackName, previous, nil)
+		return settle(ctx, engine, stackName, previous, nil, nil)
 	}
 	if err := errors.Join(failures...); err != nil {
 		return fmt.Errorf("partial deployment (successful services retained): %w", err)

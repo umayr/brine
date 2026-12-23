@@ -5,6 +5,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"os"
@@ -368,5 +370,29 @@ func TestCommandsRefuseBeforeChanging(t *testing.T) {
 	})
 	if len(marked.changes) == 0 {
 		t.Fatal("stop changed nothing")
+	}
+}
+
+// A stack whose interrupted update also replaced bound files is not recovered
+// here: the previous containers would start on the new files.
+func TestRecoverLeavesKeptFilesToTheHost(t *testing.T) {
+	dir, marker := agentFolder(t)
+	sum := sha256.Sum256([]byte("app"))
+	kept := filepath.Join(dir, "bindkept", hex.EncodeToString(sum[:16]))
+	if err := os.MkdirAll(kept, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(kept, "record.json"), []byte(`{"version":1,"stack":"app"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	marked := &markedFake{fakeEngine: newFakeEngine(), marker: marker}
+	withTestRuntime(t, marked, testConfig(), func() {
+		_, _, err := captureCommand(t, "", func() error { return run([]string{"--yes", "--quiet", "recover", "--previous"}) })
+		if err == nil || !strings.Contains(err.Error(), "bound files") {
+			t.Fatal(err)
+		}
+	})
+	if len(marked.changes) != 0 {
+		t.Fatal("changed the engine:", marked.changes)
 	}
 }

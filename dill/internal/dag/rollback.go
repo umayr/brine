@@ -21,6 +21,11 @@ const restoreTimeout = 2 * time.Minute
 // network owners and their consumers, jobs and removals.
 func (g *Graph) Rollback(on bool) { g.rollback = on }
 
+// BeforePutBack is called when a run with Rollback has failed, after the
+// containers it created are removed and before a previous one is started
+// again: what the caller changed for the new containers goes back here.
+func (g *Graph) BeforePutBack(f func(context.Context) error) { g.undo = f }
+
 // RolledBackError is a failed run after which every replaced container is back.
 type RolledBackError struct {
 	Services []string
@@ -122,10 +127,16 @@ func (r replaced) putBack(ctx context.Context, engine orchestrator.Engine, stack
 }
 
 // settle ends a run that can be rolled back. runErr is why it failed, or nil.
-func settle(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, runErr error) error {
+func settle(ctx context.Context, engine orchestrator.Engine, stack string, all []replaced, runErr error, undo func(context.Context) error) error {
 	c, cancel := context.WithTimeout(context.WithoutCancel(ctx), restoreTimeout)
 	defer cancel()
 	if runErr != nil {
+		if undo != nil {
+			// A previous container must not start on what was made for the new one.
+			if err := undo(c); err != nil {
+				return errors.Join(runErr, &RollbackError{err})
+			}
+		}
 		if len(all) == 0 {
 			return runErr
 		}

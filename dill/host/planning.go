@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -230,6 +231,9 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		return nil, err
 	}
 	ctx = config.WithSecretFiles(ctx, files)
+	if err := h.checkKept(stack); err != nil {
+		return nil, err
+	}
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return nil, err
 	}
@@ -322,19 +326,39 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 }
 
 // RollbackChangesFile starts the Detail of the refusal to roll back an update
-// that changes a bound file; the file follows. A caller may tell it from the
-// other refusals of a rollback by it.
+// that changes a bound file whose previous content cannot go back with the
+// previous containers; the file and the reason follow. A caller may tell it
+// from the other refusals of a rollback by it.
 const RollbackChangesFile = "this update cannot be rolled back: it changes the bound file "
 
-// checkRollback refuses a rollback of an update that replaces a file a previous
-// container reads: that container would come back with the new content.
+// checkRollback refuses a rollback of an update that changes a bound file where
+// the previous file could not go back with the previous container: its content
+// is missing or more than is kept, or the service that reads it cannot be
+// replaced and put back. Everything else is kept, see [Host.keepFiles].
 func (ev *evaluated) checkRollback() error {
 	if !ev.request.Rollback || ev.ship == nil {
 		return nil
 	}
+	refuse := func(rel, why string) error {
+		return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+rel+why, ev.values)}
+	}
+	var total int64
+	first := ""
 	for _, f := range ev.ship.all() {
-		if f.verb == VerbUpdate || f.verb == VerbRemove {
-			return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+f.rel, ev.values)}
+		switch {
+		case f.verb == VerbCreate && ev.ship.ledger.Files[f.rel].Sum != "":
+			return refuse(f.rel, ", which was deployed before and is missing from the host")
+		case f.verb == VerbUpdate || f.verb == VerbRemove:
+			total += f.hostSize
+			first = cmp.Or(first, f.rel)
+		}
+	}
+	if total > keepMaxBytes {
+		return refuse(first, fmt.Sprintf(", and the files it replaces hold more than the %d MiB that are kept for a rollback", keepMaxBytes>>20))
+	}
+	for _, service := range slices.Sorted(maps.Keys(ev.ship.replaced)) {
+		if why := core.ReplaceRefusal(ev.cfg, service); why != "" {
+			return refuse(ev.ship.replaced[service], ", and "+why)
 		}
 	}
 	return nil

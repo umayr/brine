@@ -40,6 +40,7 @@ type DeployOptions struct {
 	// Restart names services to restart for the reason given, when they exist and
 	// would otherwise be left as they are. A caller that changed a file a service
 	// binds uses it. A service that is created or replaced is not restarted too.
+	// With Rollback they are replaced instead, so that they can be put back.
 	Restart    map[string]string
 	PullPolicy string
 	Timeout    time.Duration
@@ -71,6 +72,11 @@ type DeployOptions struct {
 	// shared network namespace, or jobs. See [RolledBackError] and
 	// [RollbackError].
 	Rollback bool
+	// Undo is called when a deployment with Rollback has failed, before a
+	// previous container is started again. A caller that changed files for the
+	// new containers puts the previous ones back in it. An error leaves the
+	// previous containers set aside, as a [RollbackError].
+	Undo func(context.Context) error
 
 	// Snapshots records the saves of services that declare a snapshot. Without
 	// it, an update that needs one is refused with [ErrSnapshotRequired].
@@ -311,6 +317,11 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			}
 			if reason, ok := o.Restart[ch.Service]; ok && chosen[ch.Service] && computed.Changes[i].Kind == plan.KindNoop {
 				computed.Changes[i].Kind = plan.KindRestart
+				if o.Rollback {
+					// A restart cannot be put back. A replaced container can, and
+					// reads again what the caller puts back for it.
+					computed.Changes[i].Kind = plan.KindRecreate
+				}
 				computed.Changes[i].Diffs = append(computed.Changes[i].Diffs, plan.FieldDiff{Field: "reason", After: reason})
 			}
 		}
@@ -477,6 +488,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		})
 	}
 	graph.Rollback(o.Rollback)
+	graph.BeforePutBack(o.Undo)
 	graph.RecoverPanics(o.RecoverPanics)
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err

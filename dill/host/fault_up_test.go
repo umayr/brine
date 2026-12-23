@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -114,6 +115,26 @@ func (c faultCase) converged(r *upRig) error {
 	return nil
 }
 
+// mixed is what must not be after an Up with rollback that did not succeed: a
+// stack that is not held for a person to settle, whose container runs on
+// another version of the file than the one that is there.
+func (c faultCase) mixed(r *upRig) error {
+	if !c.file || !c.rollback {
+		return nil
+	}
+	if _, err := r.plan(); err != nil {
+		return nil // blocked or interrupted: a recover settles both
+	}
+	file, err := os.ReadFile(r.delivered("app.conf"))
+	if err != nil {
+		return err
+	}
+	if web := r.container("web"); web.status == "running" && web.read != string(file) {
+		return fmt.Errorf("the container read %q and the file is %q, and nothing holds the stack", web.read, file)
+	}
+	return nil
+}
+
 // again is a second Up, doing first what Dill says a person has to do.
 func (r *upRig) again() error {
 	var last error
@@ -198,8 +219,10 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 	for name, c := range map[string]faultCase{
 		"plain":    {recipe: faultPlain, file: true},
 		"rollback": {recipe: faultRollback, rollback: true},
-		"snapshot": {recipe: faultSnapshot},
-		"jobs":     {recipe: faultJobs},
+		// The same with a bound file that changes: it goes back with its container.
+		"rollback file": {recipe: faultPlain, rollback: true, file: true},
+		"snapshot":      {recipe: faultSnapshot},
+		"jobs":          {recipe: faultJobs},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -242,6 +265,9 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 					return
 				}
 				r.timeout = 30 * time.Second // nothing is faulted now
+				if err := c.mixed(r); err != nil {
+					t.Fatalf("after %q at %q (%s %s): %v", how, what, res.Outcome, res.Reason, err)
+				}
 				if err := r.again(); err != nil {
 					t.Fatalf("after %q at %q (%s %s): a second Up: %v", how, what, res.Outcome, res.Reason, err)
 				}
