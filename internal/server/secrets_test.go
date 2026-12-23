@@ -435,6 +435,27 @@ func TestManagedSecretRoutes(t *testing.T) {
 	}
 }
 
+// A stack's name may have '_' or start with a digit, which Dill takes no secret
+// files for. The panel says so instead of offering a binding.
+func TestStackNameThatCannotUseSecrets(t *testing.T) {
+	f := secretsServer(t)
+	cookie, csrf := secretsLogin(t, f.s)
+	for _, name := range []string{"my_app", "2048"} {
+		if _, err := f.st.Create(name, "config {}\n"); err != nil {
+			t.Fatal(err)
+		}
+		panel := request(f.s, http.MethodGet, "/web/stacks/"+name+"/managed-secrets", "", map[string]string{"Cookie": cookie})
+		if body := panel.Body.String(); !strings.Contains(body, "cannot use secrets") || strings.Contains(body, "Save binding") {
+			t.Fatalf("%s panel: %s", name, body)
+		}
+		save := url.Values{"_csrf": {csrf}, "revision": {"0"}, "action": {"save"}, "name": {"db-password"}, "connection": {"vault"}, "vaultPath": {"app/db"}, "property": {"password"}}
+		w := request(f.s, http.MethodPost, "/stacks/"+name+"/managed-secrets", save.Encode(), map[string]string{"Cookie": cookie, "Content-Type": "application/x-www-form-urlencoded"})
+		if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "cannot use secrets") {
+			t.Fatalf("%s save: %d %s", name, w.Code, w.Body)
+		}
+	}
+}
+
 func TestRecreatedStackDoesNotInheritBindings(t *testing.T) {
 	f := secretsServer(t)
 	f.bind(t)

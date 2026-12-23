@@ -72,7 +72,9 @@ different bytes is a conflict.
 
 A request stays **Running** until the deploy record has a final answer, also
 across restarts. One accepted or uncertain request holds its stack/target. After a
-crash a running request becomes **unknown** and is **never replayed**.
+crash a running request becomes **unknown** and is **never replayed**. A request
+record that cannot be read is set aside, logged and counted on the page, and the
+queue goes on. One that may have run stays **unknown** and holds its stack.
 
 Under **Incoming triggers → View all unresolved requests** (or
 `GET /api/webhooks/requests?unresolved=1`, with `cursor` from `next_cursor`), check
@@ -93,9 +95,10 @@ The forge must reach Brine, and the stack's Git URL must use the host name the
 forge sends. Requests are authenticated by `X-Hub-Signature-256` (or
 `X-Forgejo-Signature` / `X-Gitea-Signature`), up to 10 MiB. A delivery ID seen
 before does nothing while it is kept; ping, other events, branches and
-repositories answer `200`. One push can wait behind a running one; more get `409`
-and the next poll finds them. These signatures carry no timestamp, so a replay can
-only start a pass Brine would run anyway.
+repositories answer `200`. One push can wait behind a running one; more get
+`409`. A push that gets `409`, or finds the stack busy, is pulled within 30
+seconds, and again until the stack is free. These signatures carry no timestamp,
+so a replay can only start a pass Brine would run anyway.
 
 ## Outgoing events
 
