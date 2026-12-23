@@ -60,7 +60,9 @@ type deployState struct {
 	running  map[string]*operation // by request ID
 	draining bool                  // the agent is stopping: nothing new starts
 	uploads  counter
-	snapshot sync.Mutex // one change to the snapshot folders at a time
+	// unoffered is why Describe last left deploying out, or "".
+	unoffered string
+	snapshot  sync.Mutex // one change to the snapshot folders at a time
 }
 
 // operation is an Apply that is running. Closing the stream that asked for it
@@ -110,6 +112,7 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 		return
 	}
 	info, err := d.Deployer.Info(ctx)
+	s.noteOffer(err)
 	if err != nil || info.API == "" {
 		return
 	}
@@ -128,6 +131,32 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 			s.Logf("the agent and Dill name this engine differently; using Dill's")
 		}
 		out.Engine.Id = info.EngineID
+	}
+}
+
+// noteOffer logs when Describe stops offering deploys because Dill could not
+// ask the engine, and when it offers them again: Brine then refuses requests as
+// not ready, and nothing else says why. It is logged once per change, since
+// Describe is asked often. Dill's errors name a reason and never hold a value.
+func (s *Service) noteOffer(err error) {
+	why := ""
+	if err != nil {
+		why = err.Error()
+		var failure *host.Error
+		if errors.As(err, &failure) && failure.Detail != "" {
+			why += ": " + strings.Join(strings.Fields(failure.Detail), " ")
+		}
+	}
+	s.deploying.mu.Lock()
+	was := s.deploying.unoffered
+	s.deploying.unoffered = why
+	s.deploying.mu.Unlock()
+	switch {
+	case s.Logf == nil || why == was:
+	case why == "":
+		s.Logf("deploying is offered again")
+	default:
+		s.Logf("deploying is not offered for now: Dill could not ask the engine: %s", why)
 	}
 }
 
