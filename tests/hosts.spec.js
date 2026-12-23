@@ -142,6 +142,9 @@ test('detail page: facts, four live charts, tooltip and keyboard reading', async
   await page.locator('[data-chart-card="mem"] summary').click();
   await expect(page.locator('[data-chart-card="mem"] [data-values] tr').first()).toContainText(/\d\d:\d\d:\d\d/);
   await expect(page.locator('[data-chart-card="mem"] [data-values] tr').first()).toContainText(/GiB of 64 GiB used/);
+  // Narrowing the window shrinks the charts with it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect.poll(() => page.locator('.ui-app-main').evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   await context.close();
 });
 
