@@ -61,19 +61,9 @@ func (s *syncBuffer) String() string {
 	return s.b.String()
 }
 
-func privateDir(t *testing.T) string {
-	t.Helper()
-	// macOS's temporary folder is behind a symlink, which the state refuses.
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return root
-}
-
 func secretFile(t *testing.T, content string, mode os.FileMode) string {
 	t.Helper()
-	path := filepath.Join(privateDir(t), "client-secret")
+	path := filepath.Join(credentialTestDir(t), "client-secret")
 	if err := os.WriteFile(path, []byte(content), mode); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +77,7 @@ func secretFile(t *testing.T, content string, mode os.FileMode) string {
 func newSSORig(t *testing.T, edit ...func(*OIDCConfig)) *ssoRig {
 	t.Helper()
 	p := oidctest.New(t)
-	dir := filepath.Join(privateDir(t), "data")
+	dir := filepath.Join(credentialTestDir(t), "data")
 	a, creds, _, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
 		t.Fatal(err)
@@ -539,7 +529,7 @@ func TestProviderSettings(t *testing.T) {
 	if !(OIDCConfig{Issuer: "x"}).Set() || (OIDCConfig{}).Set() {
 		t.Fatal("Set")
 	}
-	link := filepath.Join(privateDir(t), "link")
+	link := filepath.Join(credentialTestDir(t), "link")
 	if err := os.Symlink(good.ClientSecretFile, link); err != nil {
 		t.Fatal(err)
 	}
@@ -557,7 +547,7 @@ func TestProviderSettings(t *testing.T) {
 		"secret link":         func(c *OIDCConfig) { c.ClientSecretFile = link },
 		"secret empty":        func(c *OIDCConfig) { c.ClientSecretFile = secretFile(t, "\n", 0600) },
 		"secret of two lines": func(c *OIDCConfig) { c.ClientSecretFile = secretFile(t, "s3cret-value\nmore", 0600) },
-		"secret folder":       func(c *OIDCConfig) { c.ClientSecretFile = privateDir(t) },
+		"secret folder":       func(c *OIDCConfig) { c.ClientSecretFile = credentialTestDir(t) },
 	} {
 		c := good
 		change(&c)

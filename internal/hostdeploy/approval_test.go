@@ -455,7 +455,7 @@ func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
 	rec := planAs(t, s, context.Background(), in)
 	plannedBy(t, s, rec, "sso:bob") // Bob planned; the review names the job "backup"
 	configured = "drop-database"    // the schedule is changed while it waits
-	run, err := s.Apply(approver, applyIn(rec, in))
+	_, err := s.Apply(approver, applyIn(rec, in))
 	if !errors.Is(err, ErrBackupChanged) {
 		t.Fatalf("approved with another job than was shown: %v", err)
 	}
@@ -470,7 +470,7 @@ func TestAnotherBackupJobNamedWhileThePlanWaitsIsNotApproved(t *testing.T) {
 		t.Fatalf("approved with another job than was shown: %v", err)
 	}
 	configured = "drop-database"
-	run, err = s.Apply(approver, applyIn(rec, in))
+	run, err := s.Apply(approver, applyIn(rec, in))
 	if err != nil {
 		t.Fatal(err)
 	}

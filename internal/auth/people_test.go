@@ -25,12 +25,7 @@ type peopleRig struct {
 
 func newPeopleRig(t *testing.T) *peopleRig {
 	t.Helper()
-	// macOS's temporary folder is behind a symlink, which the state refuses.
-	root, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	dir := filepath.Join(root, "data")
+	dir := filepath.Join(credentialTestDir(t), "data")
 	a, creds, _, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
 		t.Fatal(err)
