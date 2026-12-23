@@ -258,3 +258,18 @@ test('390 px holds the list and the touch buttons', async ({ browser }) => {
   await shot(page, 'problems-390');
   await context.close();
 });
+
+test('suggestions follow the version the file amends, and say when they cannot', async ({ page }) => {
+  await open(page);
+  const version = page.locator('.ed-version');
+  const misspelt = service('image = "nginx"\n      restrat = "always"|');
+  await draft(page, misspelt.replace('@0.32.0', '@0.23.0'));
+  await expect(version).toHaveText(/^This file uses schema 0\.23\.0\. Suggestions follow it\./);
+  await expect(problems(page)).toHaveCount(1);
+  await draft(page, misspelt.replace('@0.32.0', '@9.9.9'));
+  await expect(version).toContainText('Schema 9.9.9 could not be read');
+  await expect(problems(page)).toHaveCount(0);
+  await draft(page, misspelt.replace('pkg.ushd.ca', 'packages.example.test'));
+  await expect(version).toContainText('Only the published schema package is read');
+  await expect(problems(page)).toHaveCount(0);
+});

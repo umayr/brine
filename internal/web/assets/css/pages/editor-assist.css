@@ -46,7 +46,9 @@
 .ed-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); font-size: var(--font-size-sm); }
 .ed-count { margin: 0; color: var(--status-err); font-weight: var(--font-weight-semibold); }
 .ed-count:empty, .ed-checking[hidden], .ed-dill:empty { display: none; }
-.ed-checking, .ed-dill { margin: 0; color: var(--text-muted); }
+.ed-checking, .ed-dill, .ed-version { margin: 0; color: var(--text-muted); }
+.ed-version { font-size: var(--font-size-sm); }
+.ed-version:empty { display: none; }
 .ed-checking { display: flex; align-items: center; gap: var(--space-2); }
 .ed-problems { max-height: 11rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
 .ed-problems[hidden] { display: none; }

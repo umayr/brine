@@ -119,6 +119,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			// Header attention pill (read-only fragment)
 			r.Get("/attention/count", h.attentionCount)
 
+			// The editor's data for the schema version a file amends
+			r.Get("/editor/schema", h.editorSchema)
+
 			// Stack partials
 			r.Get("/stacks", h.stackInventory)
 			r.Post("/stacks", h.stackCreate)

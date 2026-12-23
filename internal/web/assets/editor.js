@@ -23,6 +23,7 @@ import { fragment, schemaState } from './editor/state.js';
 import { fromDill, nextProblem, problemPanel, problemState, problems, setDill } from './editor/problems.js';
 import { help, helpPanel, toggleHelp } from './editor/help.js';
 import { serverCheck, stopCheck } from './editor/server.js';
+import { followVersion, versionNote } from './editor/version.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
@@ -103,6 +104,7 @@ function underBar(view, options) {
   helpPanel(view, bar);
   view.dom.after(bar);
   problemPanel(view, bar, keys);
+  versionNote(view, bar);
 }
 
 export function createBrinePklEditor(textarea, options = {}) {
@@ -178,7 +180,7 @@ export function createBrinePklEditor(textarea, options = {}) {
         highlightActiveLine(),
         highlightSelectionMatches(),
         // A plain file has no help; a read-only one has problems and no suggestions.
-        options.plain ? [] : [schemaState, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
+        options.plain ? [] : [schemaState, followVersion, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
           options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema }),
           options.check && !options.readOnly ? serverCheck(options.check) : []],
         EditorState.readOnly.of(!!options.readOnly),
