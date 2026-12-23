@@ -76,7 +76,7 @@ crash a running request becomes **unknown** and is **never replayed**.
 Under **Incoming triggers → View all unresolved requests** (or
 `GET /api/webhooks/requests?unresolved=1`, with `cursor` from `next_cursor`), check
 the target and then acknowledge. That only releases Brine's block: it changes no
-outcome and retries nothing. If Brine cannot read or write these records (full
+outcome and retries nothing. Unknown records are kept until you do. If Brine cannot read or write these records (full
 disk), workers retry and Needs attention says so.
 
 ## Git push from a forge
