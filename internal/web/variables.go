@@ -15,7 +15,9 @@ var errVariableSession = errors.New("session unavailable")
 
 type variablesData struct {
 	pageData
-	Values   map[string]string
+	Values map[string]string
+	// Losers says, per variable, which stacks a delete takes it from.
+	Losers   map[string]string
 	Error    string
 	Disabled bool
 }
@@ -93,7 +95,49 @@ func (h *Handler) variablesRender(w http.ResponseWriter, r *http.Request, messag
 		http.Error(w, "Configuration variables unavailable", http.StatusServiceUnavailable)
 		return
 	}
-	h.render(w, r, "settings/variables.html", &variablesData{pageData: pageData{Page: "variables"}, Values: values, Error: message, Disabled: h.variableModeDisabled()})
+	h.render(w, r, "settings/variables.html", &variablesData{pageData: pageData{Page: "variables"}, Values: values, Losers: h.variableLosers(values), Error: message, Disabled: h.variableModeDisabled()})
+}
+
+// variableLosers names, for each shared variable, the stacks that are given it:
+// those without a value of their own. Stacks or values that cannot be read make
+// the answer unknown, never none.
+func (h *Handler) variableLosers(values map[string]string) map[string]string {
+	out := make(map[string]string, len(values))
+	stacks, err := h.store.List()
+	broken, brokenErr := h.unreadableStacks()
+	names := make([]string, 0, len(stacks)+len(broken))
+	for _, s := range stacks {
+		names = append(names, s.Name)
+	}
+	for _, s := range broken {
+		names = append(names, s.Name)
+	}
+	sort.Strings(names)
+	local := make(map[string]map[string]string, len(names))
+	for _, stack := range names {
+		_, own, snapshotErr := h.agent.Dill().Variables.Snapshot(stack)
+		err = errors.Join(err, snapshotErr)
+		local[stack] = own
+	}
+	for name := range values {
+		var losers []string
+		for _, stack := range names {
+			if _, own := local[stack][name]; !own {
+				losers = append(losers, stack)
+			}
+		}
+		switch {
+		case errors.Join(err, brokenErr) != nil:
+			out[name] = "Which stacks lose it is unknown."
+		case len(names) == 0:
+			out[name] = "There are no stacks, so none loses it."
+		case len(losers) == 0:
+			out[name] = "No stack loses it: each has its own value."
+		default:
+			out[name] = "Stacks that lose it: " + strings.Join(losers, ", ") + "."
+		}
+	}
+	return out
 }
 
 func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {

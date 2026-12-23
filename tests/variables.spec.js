@@ -61,3 +61,30 @@ test('variable controls fit a narrow viewport', async ({ page }) => {
   await page.goto(`${base}/variables`);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
 });
+
+test('deleting a variable asks first and names who loses it', async ({ page }) => {
+  let posts = 0;
+  await page.route('**/variables', route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    posts++;
+    return route.fulfill({ status: 200, contentType: 'text/html', body: 'posted' });
+  });
+  const dialog = page.locator('#confirm-modal');
+  await page.goto(`${base}/variables`);
+  const shared = page.getByRole('button', { name: 'Delete APP_DOMAIN' });
+  await shared.click();
+  await expect(dialog).toContainText('BRINE_VAR_APP_DOMAIN');
+  await expect(dialog).toContainText('Stacks that lose it:');
+  await expect(dialog).not.toContainText('homepage');
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(shared).toBeFocused();
+  expect(posts).toBe(0);
+  await page.goto(`${base}/stacks/homepage?tab=variables`);
+  await page.getByRole('button', { name: 'Delete stack value for APP_DOMAIN' }).click();
+  await expect(dialog).toContainText('Delete the value of BRINE_VAR_APP_DOMAIN for homepage?');
+  await expect(dialog).toContainText('homepage then uses the shared value.');
+  expect(posts).toBe(0);
+  const sent = page.waitForRequest(r => r.method() === 'POST' && r.url().endsWith('/stacks/homepage/variables'));
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  expect((await sent).postData()).toContain('action=delete');
+});

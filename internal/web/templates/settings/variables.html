@@ -18,7 +18,7 @@
       <input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{$name}}">
       <div><span class="ui-form-label">Name</span><div><code>BRINE_VAR_{{$name}}</code></div></div>
       <label class="ui-field"><span class="ui-form-label">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Value for {{$name}}" name="value" value="{{$value}}" {{if $.Disabled}}disabled{{end}}></label>
-      <div class="set-actions-inline"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" {{if $.Disabled}}disabled{{end}}>Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete {{$name}}" {{if $.Disabled}}disabled{{end}}>Delete</button></div>
+      <div class="set-actions-inline"><button class="ui-button ui-button-outline ui-button-sm" name="action" value="save" {{if $.Disabled}}disabled{{end}}>Save</button><button class="ui-button ui-button-ghost ui-button-sm" name="action" value="delete" aria-label="Delete {{$name}}" data-confirm-title="Delete shared variable" data-confirm="Delete BRINE_VAR_{{$name}}? The value is not kept. {{index $.Losers $name}}" {{if $.Disabled}}disabled{{end}}>Delete</button></div>
     </form>
     {{else}}<div class="set-empty"><p>No shared variables yet.</p><p class="set-note">Add one below to make it available to your stacks.</p></div>{{end}}
   </section>

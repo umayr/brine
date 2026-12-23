@@ -258,6 +258,18 @@
     document.getElementById('confirm-modal').showModal();
   }
 
+  // A form button that deletes asks first, then submits as it was pressed.
+  document.addEventListener('submit', event => {
+    const button = event.submitter;
+    if (!button?.dataset.confirm) return;
+    if (button.dataset.confirmed) { delete button.dataset.confirmed; return; }
+    event.preventDefault();
+    confirmAction(button.dataset.confirmTitle, button.dataset.confirm, () => {
+      button.dataset.confirmed = 'yes';
+      button.form.requestSubmit(button);
+    });
+  });
+
   // What a delete question says of the stack's volumes. Anything but Brine's
   // own sentence is unknown, never "none". A second press waits for the first.
   let askingVolumes = false;
