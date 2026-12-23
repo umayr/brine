@@ -14,7 +14,7 @@ See also: [hosts](hosts.md), [snapshots](snapshots.md), [stack backups](stack-ba
 
 - **You see:** after a deploy, snapshots that are still stored are listed as expired. A removal review lists them under **Expired snapshots** with "Deletes saved data".
 - **Why:** a snapshot counts as expired when its age, by the host clock, is past its keep age. A clock weeks ahead makes new snapshots look old.
-- **Do:** fix the host clock before the next deploy. Nothing is deleted unless you choose removal in a review. A removal deletes at most ten listed snapshots and cannot be undone. The newest snapshot of each kind is never removed. Read the list before you confirm.
+- **Do:** fix the host clock before the next deploy. Automatic deploys delete expired snapshots [without a review](snapshots.md#deleting-expired-snapshots), after they succeed; a reviewed deploy deletes them unless you untick it. A deploy deletes at most ten and it cannot be undone. The newest snapshot of each kind is never removed. Read the list before you confirm.
 
 ## SELinux blocks bind mounts (**may**)
 
