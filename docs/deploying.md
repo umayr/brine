@@ -111,7 +111,7 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 |---|---|
 | matches the last deploy | Nothing would change |
 | running the restored image | The last deploy was a data restore |
-| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved |
+| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved, by an update or on the host, and the containers run what was deployed |
 | a secret file changed since the last deploy | Only secret files differ, in a stack whose files Brine writes; they may have been edited on the host |
 | changed outside Brine | Something else would change; resources and fields are named |
 | drift unknown | Host unreachable or check refused |
