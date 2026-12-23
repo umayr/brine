@@ -124,8 +124,7 @@ func (s *Startup) SetHostStacks(hs HostStacks) { s.sh.hosts = hs }
 
 // EnableLocalDeploys is startup-only, with SetHostStacks. A local stack's up,
 // start, stop, restart, down and teardown, and its plan, then go through
-// Brine's own agent with the same one-call plan then apply; its other routes
-// keep running the dill program.
+// Brine's own agent with the same one-call plan then apply.
 func (s *Startup) EnableLocalDeploys() { s.sh.localDeploys = true }
 
 // SetLocalDeploysOff is startup-only: a local stack's actions are refused with
