@@ -124,6 +124,7 @@ export function scan(text) {
       top.items.push({ block, value: h });
     }
     block.partial = !fresh || (made < 0 && top.partial);
+    if (block.name === 'default') top.blocksDefault = true;
     block.parens = parens; parens = 0;
     blocks.push(block);
     top = block;

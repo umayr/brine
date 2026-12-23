@@ -1118,7 +1118,7 @@ func (h *Handler) renderValidationFailure(w http.ResponseWriter, prefix string, 
 	if draft {
 		for _, d := range ev.Diagnostics {
 			if d.File == editorFile {
-				b.WriteString(`. F8 in the editor jumps to the next marked line`)
+				b.WriteString(`. F8 in the editor jumps to the next problem`)
 				break
 			}
 		}

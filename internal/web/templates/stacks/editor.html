@@ -147,8 +147,19 @@
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
 </dialog>{{end}}
 
+{{if and .ReadOnlyFile (not .BinaryFile) (not .PlainFile)}}<script type="module">
+import { createBrinePklEditor } from '/static/vendor/editor.js';
+
+// Highlighting, help and problems; nothing that writes, and no check by Dill.
+createBrinePklEditor(document.getElementById('pkl-readonly'), {
+  minHeight: 'var(--editor-edit-min-height)',
+  readOnly: true,
+});
+</script>
+{{end}}
+
 {{if not (or .BinaryFile .ReadOnlyFile)}}<script type="module">
-import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
+import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
@@ -163,13 +174,27 @@ window._pklView = view;
 // Dill's reported lines for the validated draft: marked in the editor and
 // reachable from the list in the result area. Any edit clears the marks.
 window._pklDiagnostics = {
-  set: lines => setEditorDiagnostics(view, lines),
-  jump: (line, col) => jumpToEditorLine(view, line, col),
+  clear: () => setEditorDiagnostics(view, []),
+  // What Dill located moves to the list under the editor, which holds every
+  // problem; its own report stays where it is.
+  take: result => {
+    const found = [...result.querySelectorAll('[data-diagnostics] > li')].map(item => {
+      const line = item.querySelector('button[data-diag-line]')?.dataset.diagLine;
+      const message = item.querySelector('.ui-diag-msg').textContent;
+      if (line) return { line: Number(line), message };
+      const [, file, at] = /^(.*):(\d+)(?::\d+)?$/.exec(item.querySelector('.ui-diag-loc').textContent) || [];
+      return { file, line: Number(at), message };
+    });
+    result.querySelector('[data-diagnostics]')?.remove();
+    result.querySelector('.ui-diag-title')?.remove();
+    if (!found.length && result.querySelector('.ui-notice-error')) {
+      // No line: the first words of the report, which stays below in full.
+      const report = result.textContent.split('\n').map(line => line.trim());
+      found.push({ message: report.find(line => line && !line.startsWith('––') && !line.endsWith('failed:')) || 'Dill did not accept the file.' });
+    }
+    setEditorDiagnostics(view, found);
+  },
 };
-document.getElementById('edit-result').addEventListener('click', event => {
-  const item = event.target.closest('button[data-diag-line]');
-  if (item) window._pklDiagnostics.jump(Number(item.dataset.diagLine), Number(item.dataset.diagCol));
-});
 </script>
 {{end}}
 
@@ -306,7 +331,7 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
   let requestedContent;
   button.addEventListener('htmx:beforeRequest', () => {
     requestedContent = editorTextarea.value;
-    if (window._pklDiagnostics) window._pklDiagnostics.set([]);
+    if (window._pklDiagnostics) window._pklDiagnostics.clear();
     button.disabled = true;
     document.getElementById('edit-result').textContent = label + ' draft…';
   });
@@ -326,10 +351,7 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
       result.dataset.diagnostic = editorTextarea.value === requestedContent ? 'true' : 'stale';
       if (editorTextarea.value !== requestedContent) result.textContent = 'Draft changed during validation. Validate again for current results.';
       else if (!event.detail.successful) result.textContent = 'Validation request failed. No validation result is available.';
-      else if (window._pklDiagnostics) {
-        const lines = [...result.querySelectorAll('button[data-diag-line]')].map(item => Number(item.dataset.diagLine));
-        if (lines.length) window._pklDiagnostics.set(lines);
-      }
+      else if (window._pklDiagnostics) window._pklDiagnostics.take(result);
       return;
     }
     if (event.detail.xhr.status < 200 || event.detail.xhr.status >= 300) {

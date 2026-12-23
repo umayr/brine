@@ -162,3 +162,99 @@ test('help for the setting at the cursor, by key and by hover', async ({ page })
   await page.mouse.move(at.left, (at.top + at.bottom) / 2, { steps: 3 });
   await expect(page.locator('.cm-tooltip .ed-help')).toContainText('Image to run');
 });
+
+const BROKEN = `${HEAD}config {
+  name = "media"
+  engine = "docker"
+  services {
+    ["web"] {
+      image = "nginx"
+      restrat = "always"
+      memLimit = 256
+      mounts { new VolumeMount { volume = "cache"; target = "/var/cache" } }
+      ports { new Port { target = 80; published = 8080 } }
+    }
+    ["admin"] {
+      image = "adminer"
+      ports { new Port { target = 8080; published = 8080 } }
+    }
+  }
+}
+`;
+const problems = page => page.getByRole('list', { name: 'Problems' }).getByRole('listitem');
+
+test('problems are underlined and listed, with fixes', async ({ page }) => {
+  await open(page);
+  await draft(page, BROKEN + '|');
+  await expect(problems(page)).toHaveCount(4);
+  await expect(page.getByRole('status').filter({ hasText: 'problems' })).toHaveText('4 problems');
+  await expect(problems(page).nth(0)).toContainText('line 9');
+  await expect(problems(page).nth(0)).toContainText('Did you mean restart?');
+  await expect(page.locator('.cm-brine-problem')).toHaveCount(4);
+  await shot(page, 'problems');
+  await problems(page).nth(0).getByRole('button', { name: 'Change to restart' }).click();
+  await problems(page).filter({ hasText: 'needs a unit' }).getByRole('button', { name: 'Add .mib' }).click();
+  await problems(page).filter({ hasText: 'not declared' }).getByRole('button', { name: 'Declare cache' }).click();
+  await problems(page).filter({ hasText: 'already used' }).getByRole('button', { name: 'Use 8081' }).click();
+  await expect(problems(page)).toHaveCount(0);
+  const fixed = await text(page);
+  expect(fixed).toContain('volumes {\n    ["cache"] {}\n  }');
+  expect(fixed).toContain('published = 8081');
+});
+
+test('F8 moves between problems and the fix key mends, with the keyboard alone', async ({ page }) => {
+  await open(page);
+  await draft(page, '|' + BROKEN);
+  await expect(problems(page)).toHaveCount(4);
+  await page.keyboard.press('F8');
+  expect(await line(page)).toContain('restrat');
+  await page.keyboard.press('F8');
+  expect(await line(page)).toContain('memLimit');
+  await page.keyboard.press('Shift+F8');
+  expect(await line(page)).toContain('restrat');
+  await page.keyboard.press('ControlOrMeta+Period');
+  expect(await line(page)).toContain('restart = "always"');
+  await expect(problems(page)).toHaveCount(3);
+});
+
+test('nothing is marked on the row being typed', async ({ page }) => {
+  await open(page);
+  await draft(page, service('image = "nginx"\n      |'));
+  await page.keyboard.type('memLimit = 256');
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(1500);
+  await expect(problems(page)).toHaveCount(0);
+  await page.keyboard.press('ArrowUp');
+  await expect(problems(page)).toHaveCount(1);
+});
+
+test('an idle page runs no checks and asks the server for nothing', async ({ page }) => {
+  await open(page);
+  await expect(page.locator('.cm-content')).toBeVisible();
+  await page.waitForTimeout(1500);
+  const asked = [];
+  page.on('request', request => asked.push(request.url()));
+  await page.evaluate(() => {
+    window.timers = [];
+    const later = window.setTimeout;
+    window.setTimeout = (...args) => { window.timers.push(`${args[1]} ${new Error().stack}`); return later(...args); };
+  });
+  await page.waitForTimeout(5000);
+  // The shell's own attention badge keeps its timer; the editor keeps none.
+  expect(await page.evaluate(() => window.timers.filter(t => t.includes('/vendor/editor.js')))).toEqual([]);
+  expect(asked.filter(url => /\/(validate|check|schema)/.test(url))).toEqual([]);
+});
+
+test('390 px holds the list and the touch buttons', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+  const page = await context.newPage();
+  await open(page);
+  await draft(page, '|' + BROKEN);
+  await expect(problems(page)).toHaveCount(4);
+  await page.getByRole('button', { name: 'Next problem' }).tap();
+  expect(await line(page)).toContain('restrat');
+  expect(await fits(page)).toBe(true);
+  await page.getByRole('list', { name: 'Problems' }).scrollIntoViewIfNeeded();
+  await shot(page, 'problems-390');
+  await context.close();
+});

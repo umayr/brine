@@ -82,6 +82,7 @@ function show(view) {
   const help = helpAt(view.state, view.state.selection.main.head, true);
   panel.replaceChildren(help ? helpDom(view.state, help) : element('p', 'ed-help', 'No help here. Put the cursor on a setting.'));
   panel.hidden = false;
+  panel.scrollIntoView({ block: 'nearest' });
 }
 
 export function toggleHelp(view) {

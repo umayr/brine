@@ -1,4 +1,4 @@
-import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
+import { Compartment, EditorState } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language';
@@ -6,8 +6,6 @@ import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import {
   EditorView,
   Decoration,
-  GutterMarker,
-  gutter,
   ViewPlugin,
   crosshairCursor,
   drawSelection,
@@ -20,75 +18,16 @@ import {
   rectangularSelection,
 } from '@codemirror/view';
 import { pkl } from './editor/language.js';
-import { suggestions, suggestKey } from './editor/complete.js';
+import { isMac, suggestions, suggestKey } from './editor/complete.js';
 import { fragment, schemaState } from './editor/state.js';
+import { fromDill, nextProblem, problemPanel, problemState, problems, setDill } from './editor/problems.js';
 import { help, helpPanel, toggleHelp } from './editor/help.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
-// Dill validation diagnostics: 1-based line numbers shown as a line highlight
-// and a gutter marker. They describe the draft that was validated, so any edit
-// clears them.
-const setDiagnosticLines = StateEffect.define();
-
-const diagnosticLines = StateField.define({
-  create: () => [],
-  update(lines, tr) {
-    for (const effect of tr.effects) if (effect.is(setDiagnosticLines)) return effect.value;
-    return tr.docChanged ? [] : lines;
-  },
-});
-
-class DiagnosticMarker extends GutterMarker {
-  toDOM() {
-    const el = document.createElement('span');
-    el.className = 'cm-brine-diag-mark';
-    el.textContent = '!';
-    el.setAttribute('aria-hidden', 'true');
-    el.title = 'Dill reported a problem on this line';
-    return el;
-  }
-}
-const diagnosticMarker = new DiagnosticMarker();
-
-const diagnosticExtension = [
-  diagnosticLines,
-  EditorView.decorations.compute([diagnosticLines], state =>
-    Decoration.set(state.field(diagnosticLines).map(n => Decoration.line({ class: 'cm-brine-diag-line' }).range(state.doc.line(n).from)), true)),
-  gutter({
-    class: 'cm-brine-diag-gutter',
-    markers: view => RangeSet.of(view.state.field(diagnosticLines).map(n => diagnosticMarker.range(view.state.doc.line(n).from)), true),
-  }),
-];
-
-function currentLine(view) {
-  return view.state.doc.lineAt(view.state.selection.main.head).number;
-}
-
-// Replace the marked lines. Out-of-range lines are ignored.
-export function setEditorDiagnostics(view, lines) {
-  const max = view.state.doc.lines;
-  const unique = [...new Set(lines)].filter(n => Number.isInteger(n) && n >= 1 && n <= max).sort((a, b) => a - b);
-  view.dispatch({ effects: setDiagnosticLines.of(unique) });
-  return unique;
-}
-
-export function jumpToEditorLine(view, line, column) {
-  if (!Number.isInteger(line) || line < 1 || line > view.state.doc.lines) return false;
-  const info = view.state.doc.line(line);
-  const col = Number.isInteger(column) && column > 0 ? Math.min(column - 1, info.length) : 0;
-  view.dispatch({ selection: { anchor: info.from + col }, effects: EditorView.scrollIntoView(info.from + col, { y: 'center' }), scrollIntoView: true });
-  view.focus();
-  return true;
-}
-
-// Move the caret to the next (or previous) marked line, wrapping around.
-function stepDiagnostic(view, dir) {
-  const lines = view.state.field(diagnosticLines);
-  if (!lines.length) return false;
-  const here = currentLine(view);
-  const target = dir > 0 ? (lines.find(n => n > here) ?? lines[0]) : ([...lines].reverse().find(n => n < here) ?? lines[lines.length - 1]);
-  return jumpToEditorLine(view, target);
+// Put Dill's located messages in the problem list; none clears them.
+export function setEditorDiagnostics(view, found) {
+  if (view.state.field(problemState, false)) view.dispatch({ effects: setDill.of(fromDill(view.state, found)) });
 }
 
 function snippetPlugin(snippets) {
@@ -134,8 +73,9 @@ const element = (tag, className, text) => {
   return el;
 };
 
-// The keys under the editor, and on touch the buttons that stand for them.
-function underBar(view) {
+// Under the editor: the touch buttons, the help panel, the count and the keys,
+// and the list of problems.
+function underBar(view, options) {
   const bar = element('div', 'ed-under');
   const touch = bar.appendChild(element('div', 'ed-touch'));
   const button = (label, run) => {
@@ -145,15 +85,18 @@ function underBar(view) {
     el.addEventListener('pointerdown', event => event.preventDefault());
     el.addEventListener('click', () => { view.focus(); run(view); });
   };
-  button('Suggest', startCompletion);
+  if (!options.readOnly) button('Suggest', startCompletion);
   button('Help', toggleHelp);
-  const keys = bar.appendChild(element('p', 'ed-keys'));
-  for (const [key, what] of [[suggestKey(), 'suggest'], ['F1', 'help']]) {
+  button('Next problem', nextProblem);
+  const keys = element('p', 'ed-keys');
+  const fix = isMac() ? '⌘.' : 'Ctrl+.';
+  for (const [key, what] of options.readOnly ? [['F1', 'help'], ['F8', 'next']] : [[suggestKey(), 'suggest'], ['F1', 'help'], ['F8', 'next'], [fix, 'fix']]) {
     const item = keys.appendChild(element('span', ''));
     item.append(element('kbd', 'ui-kbd', key), ' ' + what);
   }
   helpPanel(view, bar);
   view.dom.after(bar);
+  problemPanel(view, bar, keys);
 }
 
 export function createBrinePklEditor(textarea, options = {}) {
@@ -194,14 +137,11 @@ export function createBrinePklEditor(textarea, options = {}) {
     '.cm-activeLine, .cm-activeLineGutter': {
       backgroundColor: 'var(--editor-active-line)',
     },
-    '.cm-brine-diag-line': {
-      backgroundColor: 'var(--editor-diag-line)',
-      boxShadow: 'inset 0.1875rem 0 0 var(--status-err)',
-    },
-    '.cm-brine-diag-gutter': { width: '1rem' },
-    '.cm-brine-diag-mark': {
-      color: 'var(--status-err)',
-      fontWeight: 'var(--font-weight-semibold)',
+    '.cm-brine-problem': {
+      textDecoration: 'underline wavy var(--status-err)',
+      textDecorationThickness: '1px',
+      textUnderlineOffset: '4px',
+      textDecorationSkipInk: 'none',
     },
     '.cm-brine-snippet': {
       backgroundColor: 'var(--editor-snippet)',
@@ -231,11 +171,11 @@ export function createBrinePklEditor(textarea, options = {}) {
         crosshairCursor(),
         highlightActiveLine(),
         highlightSelectionMatches(),
-        diagnosticExtension,
-        options.plain ? [] : [schemaState, fragment.of(!!options.fragment), help, suggestions({ variables: options.variables || [], snippets, schema: options.schema })],
+        // A plain file has no help; a read-only one has problems and no suggestions.
+        options.plain ? [] : [schemaState, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
+          options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema })],
+        EditorState.readOnly.of(!!options.readOnly),
         keymap.of([
-          { key: 'F8', run: view => stepDiagnostic(view, 1), preventDefault: true },
-          { key: 'Shift-F8', run: view => stepDiagnostic(view, -1), preventDefault: true },
           { key: 'Tab', run: indentMore },
           { key: 'Shift-Tab', run: indentLess },
           ...closeBracketsKeymap,
@@ -268,6 +208,6 @@ export function createBrinePklEditor(textarea, options = {}) {
   textarea.after(view.dom);
 
   textarea.style.display = 'none';
-  if (!options.plain) underBar(view);
+  if (!options.plain) underBar(view, options);
   return view;
 }

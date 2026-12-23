@@ -21,7 +21,7 @@
 
 /* Keys and touch buttons under the editor. */
 .ed-under { display: grid; gap: var(--space-2); }
-.ed-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin: 0 0 0 auto; color: var(--text-muted); font-size: var(--font-size-xs); }
 .ed-touch { display: none; flex-wrap: wrap; gap: var(--space-2); }
 .ed-touch .ui-button { flex: 1; min-height: 2.75rem; white-space: nowrap; }
 @media (pointer: coarse) {
@@ -41,3 +41,24 @@
 .ed-helppanel { border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); background: var(--surface-bg); }
 .ed-helppanel[hidden] { display: none; }
 .ed-helppanel .ed-help { max-width: none; }
+
+/* The count and the list of problems. */
+.ed-status { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); font-size: var(--font-size-sm); }
+.ed-count { margin: 0; color: var(--status-err); font-weight: var(--font-weight-semibold); }
+.ed-problems { max-height: 11rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+.ed-problems[hidden] { display: none; }
+.ed-row { display: flex; align-items: center; gap: var(--space-2); }
+.ed-row .ui-diag-item { display: flex; flex: 1; align-items: baseline; gap: var(--space-2); min-width: 0; margin: 0; }
+.ed-row .ui-diag-loc { flex: none; min-width: 4.5rem; color: var(--text-muted); font-weight: var(--font-weight-normal, 400); }
+.ed-row .ui-button { flex: none; }
+.ed-marks { max-width: min(24rem, calc(100vw - 2rem)); padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
+.ed-marks p { display: grid; justify-items: start; gap: var(--space-1-5); margin: 0; }
+.ed-marks p + p { margin-top: var(--space-2); }
+@media (max-width: 40rem) {
+  .ed-row { flex-wrap: wrap; justify-content: flex-end; }
+  .ed-row .ui-diag-item { flex-basis: 100%; }
+  .ed-keys { margin-left: 0; }
+}
+@media (pointer: coarse) {
+  .ed-row .ui-diag-item, .ed-row .ui-button { min-height: 2.75rem; }
+}
