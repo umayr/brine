@@ -186,7 +186,7 @@ func (p *pairedHosts) listContainers(w http.ResponseWriter, r *http.Request, rm 
 		p.readFailure(w, rm, "the containers", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, list)
+	writeJSON(w, http.StatusOK, shown(r, list))
 }
 
 func (p *pairedHosts) inspectContainer(w http.ResponseWriter, r *http.Request, rm *remote, id string) {
@@ -196,7 +196,7 @@ func (p *pairedHosts) inspectContainer(w http.ResponseWriter, r *http.Request, r
 		p.readFailure(w, rm, "the container", err)
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+	writeJSON(w, http.StatusOK, shownOne(r, c))
 }
 
 func (p *pairedHosts) listImages(w http.ResponseWriter, r *http.Request, rm *remote) {

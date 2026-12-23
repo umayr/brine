@@ -43,7 +43,7 @@ func (h *containerHandler) list(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Container inventory unavailable; check the local container engine and retry")
 		return
 	}
-	writeJSON(w, http.StatusOK, containers)
+	writeJSON(w, http.StatusOK, shown(r, containers))
 }
 
 func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +65,7 @@ func (h *containerHandler) get(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+	writeJSON(w, http.StatusOK, shownOne(r, c))
 }
 
 // managed routes a Dill-associated container's lifecycle action through the

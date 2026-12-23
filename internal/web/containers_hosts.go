@@ -150,7 +150,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	data := &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers?host=" + host.ID},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
-		Container:        c,
+		Container:        shownLabels(r, c),
 		MetricsAvailable: remoteMetrics(host, h.hosts.engines.Engine(host.ID)),
 		ConsoleAvailable: h.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{

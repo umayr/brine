@@ -30,6 +30,15 @@ func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/index.html", data)
 }
 
+// shownLabels is c as r's role may read it: below deployer, label names only.
+func shownLabels(r *http.Request, c *engine.ContainerInfo) *engine.ContainerInfo {
+	if auth.SeesValues(r) {
+		return c
+	}
+	named := c.LabelNames()
+	return &named
+}
+
 func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	c, err := h.agent.Engine().InspectContainer(r.Context(), id)
@@ -40,7 +49,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/detail.html", &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
-		Container:        c,
+		Container:        shownLabels(r, c),
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.consoleShown(r, "") && engine.ConsoleCandidate(c),
 	})

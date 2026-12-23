@@ -784,7 +784,7 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 			filtered = append(filtered, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, filtered)
+	writeJSON(w, http.StatusOK, shown(r, filtered))
 }
 
 // --- Stack file management ---

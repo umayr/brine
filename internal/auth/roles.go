@@ -222,3 +222,10 @@ func OwnerAct(ctx context.Context) bool {
 	}
 	return true
 }
+
+// SeesValues reports whether r may be shown what a stack's source holds. A
+// request from no account is not held back here.
+func SeesValues(r *http.Request) bool {
+	role, ok := ContextRole(r.Context())
+	return !ok || role >= RoleDeployer
+}

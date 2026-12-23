@@ -381,7 +381,7 @@ func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, na
 			filtered = append(filtered, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, filtered)
+	writeJSON(w, http.StatusOK, shown(r, filtered))
 }
 
 // hostPlan answers GET /plan for a host stack with the host's own plan. Dill's

@@ -653,6 +653,13 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	content, submitted := r.Form["pkl_content"]
 	if submitted {
+		// Evaluating text reads the stack's and every global variable and can
+		// reach the network, so checking a draft is as much an owner's act as
+		// saving it.
+		if !auth.OwnerAct(r.Context()) {
+			http.Error(w, "Only an owner may validate a draft", http.StatusForbidden)
+			return
+		}
 		if isNestedModule(r.FormValue("active_file")) {
 			h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
 			return
