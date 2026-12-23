@@ -41,9 +41,9 @@ func (f *namedStacks) RunRestore(r *http.Request, _, _, _, _, _ string, _, _ boo
 func (f *namedStacks) RunAcceptData(r *http.Request, _, _ string, _ []string, _ string, _, _ bool) HostRun {
 	return f.saw(r)
 }
-func (f *namedStacks) UpdatePull(r *http.Request, _, _ string, _ []engine.RegistryPullCredentials, _, _ bool) (HostUpdate, string) {
+func (f *namedStacks) UpdatePull(r *http.Request, _, _ string, _ []engine.RegistryPullCredentials, _, _ bool) (HostUpdate, string, string) {
 	f.saw(r)
-	return HostUpdate{}, ""
+	return HostUpdate{}, "", ""
 }
 
 // Every owner route that can be refused for a take-over takes the volumes the

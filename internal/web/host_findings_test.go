@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
 )
@@ -97,6 +98,12 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 		!strings.Contains(body, "provider connection Brine can reach, or fix each file named on the host as its status says") {
 		t.Fatalf("refusal: %s", body)
 	}
+	// The API says the same words.
+	_, err := r.handler.AutomateHostDeploy(context.Background(), "web", "api: admin", "up", "", false, nil)
+	if words := r.handler.RefusalWords("web", err); err == nil ||
+		!strings.Contains(words, "Secret files the host cannot use: api-token (owner_mismatch), db-password (missing).") {
+		t.Fatalf("API words: %q %v", words, err)
+	}
 }
 
 // Each coded refusal about secrets says what to fix, beside the reason as
@@ -144,5 +151,14 @@ func TestHostSecretStatusComesFromTheHost(t *testing.T) {
 	}
 	if _, err := r.svc.SecretStatus(context.Background(), "nowhere", "web", nil); !errors.Is(err, hosts.ErrNotFound) {
 		t.Fatalf("unknown host: %v", err)
+	}
+}
+
+func TestAPIWordsKeepAFileNameAsItIs(t *testing.T) {
+	r := newDeployRig(t)
+	words := r.handler.RefusalWords("web", &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: "evaluation_failed",
+		Diagnostics: []*agentapi.Diagnostic{{File: "compose.pkl", Line: 6, Message: "Expected a number."}}}})
+	if !strings.Contains(words, "compose.pkl:6: Expected a number.") {
+		t.Fatalf("words: %q", words)
 	}
 }

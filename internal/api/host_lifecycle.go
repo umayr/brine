@@ -49,7 +49,7 @@ type HostStacks interface {
 	RunJob(r *http.Request, stack, actor, job string, retry bool) HostRun
 	// Plan asks the host what a deploy would change and saves nothing. plan is
 	// the host's answer as it sent it; refused is as for HostRun.
-	Plan(r *http.Request, stack, actor string) (plan json.RawMessage, refused string)
+	Plan(r *http.Request, stack, actor string) (plan json.RawMessage, refused, words string)
 	// Remove takes down a stack on this machine before it is deleted. confirm is
 	// the stack name the person typed; with it the down may run by labels when
 	// the project cannot be used, and ByLabels says it did.
@@ -58,7 +58,7 @@ type HostStacks interface {
 	// applies the plan it saved. rollback makes that plan put the previous
 	// containers back if it fails, and removeSnapshots delete the expired
 	// snapshots it lists. refused is as for HostRun.
-	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (update HostUpdate, refused string)
+	UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (update HostUpdate, refused, words string)
 	UpdateApply(r *http.Request, stack, actor, request string) HostRun
 	// Hold keeps any request for the stack from being planned or sent until the
 	// returned func is called.
@@ -72,7 +72,9 @@ type HostStacks interface {
 // nothing was sent; for secret files it goes on to name the secret and its fixed
 // reason, never a value. Otherwise Outcome is "success", "failure" or "unknown".
 type HostRun struct {
-	Refused   string
+	Refused string
+	// Words is what the stack page says of the refusal.
+	Words     string
 	Outcome   string
 	Reason    string
 	RequestID string
@@ -296,7 +298,7 @@ func (h *stackHandler) hostAnswer(w http.ResponseWriter, r *http.Request, action
 
 func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	if run.Refused != "" {
-		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s was refused (%s). No operation was started.", action, run.Refused))
+		writeError(w, hostRefusalStatus(run.Refused), refusalText(action+" was refused", run.Refused, run.Words, "No operation was started."))
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -324,6 +326,15 @@ func writeHostRun(w http.ResponseWriter, action string, run HostRun) {
 	default:
 		fmt.Fprintf(w, "\n[brine:unknown] %s outcome unknown: %s\n", action, run.Reason)
 	}
+}
+
+// refusalText is a refusal's answer: its fixed code, what the stack page says of
+// it, and what did not happen.
+func refusalText(what, code, words, after string) string {
+	if words != "" {
+		words += " "
+	}
+	return what + " (" + code + "). " + words + after
 }
 
 func hostRefusalStatus(reason string) int {
@@ -384,9 +395,9 @@ func (h *stackHandler) hostPlan(w http.ResponseWriter, r *http.Request, stack *s
 	id := h.hostTarget(stack)
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	plan, refused := h.hosts.Plan(r.WithContext(ctx), stack.Name, auth.Identity(r))
+	plan, refused, words := h.hosts.Plan(r.WithContext(ctx), stack.Name, auth.Identity(r))
 	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), fmt.Sprintf("plan was refused (%s). No operation was started.", refused))
+		writeError(w, hostRefusalStatus(refused), refusalText("plan was refused", refused, words, "No operation was started."))
 		return
 	}
 	writeJSON(w, http.StatusOK, struct {

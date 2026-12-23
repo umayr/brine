@@ -27,6 +27,16 @@ type hostStacks struct{ s *Server }
 
 var _ api.HostStacks = hostStacks{}
 
+// apiRefusalWords is what the stack page says of err. A refusal over secret
+// files is named in full by its reason, so nothing is added to it.
+func apiRefusalWords(w *web.Handler, stack string, err error) string {
+	var secret *secretfiles.Error
+	if w == nil || errors.As(err, &secret) {
+		return ""
+	}
+	return w.RefusalWords(stack, err)
+}
+
 // apiRefusalReason is hostRefusalReason for the API. A refusal over secret
 // files names the secret and the fixed reason after the word, never a value.
 func apiRefusalReason(w *web.Handler, err error) string {
@@ -115,7 +125,7 @@ func apiRefusalReason(w *web.Handler, err error) string {
 }
 
 func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostDeploy(ctx, stack, name, action, confirm, true, nil)
 	})
 }
@@ -123,7 +133,7 @@ func (h hostStacks) Run(r *http.Request, stack, actor, action, confirm string) a
 // GoBack is Run for a deploy of the earlier one with that request ID.
 func (h hostStacks) GoBack(r *http.Request, stack, actor, earlier string, pause bool) api.HostRun {
 	var back web.GoBackResult
-	run := h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	run := h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		var err error
 		back, err = h.s.web.AutomateHostGoBack(ctx, stack, name, earlier, pause)
 		return back.AutomateResult, err
@@ -149,7 +159,7 @@ func (h hostStacks) GoBack(r *http.Request, stack, actor, earlier string, pause 
 func (h hostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool) api.HostRun {
 	var last *hostdeploy.Record
 	var refusal error
-	run := h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	run := h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		out, err := h.s.web.AutomateHostJob(ctx, stack, name, job, retry)
 		last, refusal = out.Record, err
 		return out, err
@@ -175,12 +185,12 @@ func (h hostStacks) RunJob(r *http.Request, stack, actor, job string, retry bool
 
 // RunService is Run for start, stop or restart of one service.
 func (h hostStacks) RunService(r *http.Request, stack, actor, action, service string) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostDeployService(ctx, stack, name, action, service)
 	})
 }
 
-func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context.Context, actor string) (hostdeploy.AutomateResult, error)) api.HostRun {
+func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx context.Context, actor string) (hostdeploy.AutomateResult, error)) api.HostRun {
 	var run api.HostRun
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
 		run.Refused = "host_not_deployable"
@@ -192,7 +202,7 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 	}
 	out, err := automate(r.Context(), "api: "+name)
 	if err != nil && !out.Sent {
-		run.Refused = apiRefusalReason(h.s.web, err)
+		run.Refused, run.Words = apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 		return run
 	}
 	if out.Record != nil {
@@ -251,14 +261,14 @@ func (h hostStacks) run(r *http.Request, actor string, automate func(ctx context
 
 // RunUp is Run for up with rollback, the deletion of expired snapshots or both.
 func (h hostStacks) RunUp(r *http.Request, stack, actor string, rollback, removeSnapshots bool) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostUp(ctx, stack, name, rollback, removeSnapshots)
 	})
 }
 
 // RunRestore is Run for the restore of one snapshot.
 func (h hostStacks) RunRestore(r *http.Request, stack, actor, service, snapshot, confirm string, unrecorded, pause bool) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostRestore(ctx, stack, name, service, snapshot, confirm, unrecorded, pause)
 	})
 }
@@ -290,27 +300,27 @@ func (h hostStacks) Snapshots(r *http.Request, stack string) ([]api.HostSnapshot
 
 // RunRecover is Run for a recover.
 func (h hostStacks) RunRecover(r *http.Request, stack, actor, choice string) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostRecover(ctx, stack, name, choice)
 	})
 }
 
-func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (api.HostUpdate, string) {
+func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (api.HostUpdate, string, string) {
 	var none api.HostUpdate
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
-		return none, "host_not_deployable"
+		return none, "host_not_deployable", ""
 	}
 	if actor == "" {
 		actor = "api"
 	}
 	review, err := h.s.web.UpdatePull(r.Context(), stack, "api: "+actor, logins, rollback, removeSnapshots)
 	if err != nil {
-		return none, apiRefusalReason(h.s.web, err)
+		return none, apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 	}
 	rec := review.Record
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
-		return none, "plan_refused"
+		return none, "plan_refused", ""
 	}
 	out := api.HostUpdate{RequestID: rec.RequestID, Pulled: rec.PulledFirst(), NotPulled: review.Pulls.NotPulled, Platform: review.Pulls.Platform, Plan: json.RawMessage(rec.Plan)}
 	if out.Pulled {
@@ -321,7 +331,7 @@ func (h hostStacks) UpdatePull(r *http.Request, stack, actor string, logins []en
 			out.RequestID = ""
 		}
 	}
-	return out, ""
+	return out, "", ""
 }
 
 // nothingToDo reports whether a plan runs no hook, changes nothing and deletes no
@@ -333,7 +343,7 @@ func nothingToDo(plan *agentapi.DeployPlan) bool {
 }
 
 func (h hostStacks) UpdateApply(r *http.Request, stack, actor, request string) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.ApplyUpdate(ctx, stack, name, request)
 	})
 }
@@ -352,7 +362,7 @@ func (h hostStacks) Remove(r *http.Request, stack, actor, confirm string) api.Ho
 	}
 	out, err := h.s.web.RemoveForDelete(r.Context(), stack, "api: "+name, confirm)
 	if err != nil && !out.Sent {
-		run.Refused = apiRefusalReason(h.s.web, err)
+		run.Refused, run.Words = apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 		return run
 	}
 	if out.Record != nil {
@@ -383,9 +393,9 @@ func (h hostStacks) Unresolved(stack string) (bool, error) {
 	return h.s.web.HostUnresolved(stack)
 }
 
-func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage, string) {
+func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage, string, string) {
 	if h.s.web == nil || !h.s.web.HostDeployReady() {
-		return nil, "host_not_deployable"
+		return nil, "host_not_deployable", ""
 	}
 	name := actor
 	if name == "" {
@@ -393,17 +403,17 @@ func (h hostStacks) Plan(r *http.Request, stack, actor string) (json.RawMessage,
 	}
 	out, err := h.s.web.AutomateHostDeploy(r.Context(), stack, "api: "+name, "up", "", false, nil)
 	if err != nil {
-		return nil, apiRefusalReason(h.s.web, err)
+		return nil, apiRefusalReason(h.s.web, err), apiRefusalWords(h.s.web, stack, err)
 	}
 	if out.Record == nil || len(out.Record.Plan) == 0 {
-		return nil, "plan_refused"
+		return nil, "plan_refused", ""
 	}
-	return json.RawMessage(out.Record.Plan), ""
+	return json.RawMessage(out.Record.Plan), "", ""
 }
 
 // RunAcceptData is Run for accepting data a restore left unknown.
 func (h hostStacks) RunAcceptData(r *http.Request, stack, actor string, services []string, confirm string, mayBeWriting, fresh bool) api.HostRun {
-	return h.run(r, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
+	return h.run(r, stack, actor, func(ctx context.Context, name string) (hostdeploy.AutomateResult, error) {
 		return h.s.web.AutomateHostAccept(ctx, stack, name, services, confirm, mayBeWriting, fresh)
 	})
 }

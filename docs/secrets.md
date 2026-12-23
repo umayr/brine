@@ -125,7 +125,10 @@ A binding Brine cannot resolve, or cannot write, stops Plan before the host is
 asked to plan anything. The page, the API (`409`, `plan was refused
 (secrets_unavailable: db-password (secret not found))`) and the log name the
 secret and a fixed reason, never a value. A secret the source grants that has
-neither a binding nor a usable file is named by Dill as `db-password (missing)`.
+neither a binding nor a usable file is named by Dill as `db-password (missing)`,
+and the API answers with the page's words for it, beside the code
+(`up was refused (plan_refused). … db-password (missing). No operation was
+started.`).
 
 ## External writers
 

@@ -674,6 +674,27 @@ func removeUnsupported(r *agentapi.Refusal) bool {
 		slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }))
 }
 
+// RefusalWords is what the stack page says of a refusal, for the API to say
+// too: the notice's text and its located lines. Like the page, it names secrets
+// and files and never a value.
+func (h *Handler) RefusalWords(stack string, err error) string {
+	n := h.hostMessage(err)
+	if st, getErr := h.store.Get(stack); getErr == nil {
+		n = h.stackMessage(st, err)
+	}
+	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
+	words := []string{full(n.Text)}
+	// Where the text points at the names below it, they are part of it.
+	if n.Detail != "" && strings.Contains(n.Text, "named below") {
+		words = append(words, full(n.Detail))
+	}
+	// A located line starts with a file name, which keeps its case.
+	for _, d := range n.Diagnostics {
+		words = append(words, strings.TrimSuffix(d, ".")+".")
+	}
+	return strings.Join(words, " ")
+}
+
 // stackMessage is hostMessage for an error about stack. Pkl's refusal of a
 // file outside the stack's folder is put in Brine's words, naming the folder
 // and the import instead of the path the host copied the folder to.
