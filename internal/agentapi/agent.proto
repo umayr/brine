@@ -44,6 +44,10 @@ service HostService {
   // CheckImageAccess asks the registry, through the engine and without a login,
   // whether an image can be read. It downloads nothing. Needs deploy.
   rpc CheckImageAccess(CheckImageAccessRequest) returns (CheckImageAccessResponse);
+  // CheckImageUpdate asks the registry whether it has another image under the
+  // tag of a service than the one that runs. It downloads nothing and changes
+  // nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
+  rpc CheckImageUpdate(CheckImageUpdateRequest) returns (CheckImageUpdateResponse);
 
   // Console opens an interactive shell in one container. The first request is
   // open. The agent answers ready once the shell is attached, or ends the call
@@ -133,6 +137,9 @@ enum Feature {
   // PullImageRequest.platform names. An agent without it ignores the field and
   // pulls the engine's own, so Brine never sends it one.
   FEATURE_PULL_PLATFORM = 8;
+  // FEATURE_IMAGE_UPDATES is listed, with deploy access, when the agent serves
+  // CheckImageUpdate. Without it, whether a service has an update is not known.
+  FEATURE_IMAGE_UPDATES = 9;
 }
 
 message DescribeRequest {}
@@ -462,6 +469,49 @@ enum ImageAccess {
 
 message CheckImageAccessResponse {
   ImageAccess access = 1;
+}
+
+message CheckImageUpdateRequest {
+  string stack = 1;
+  string service = 2;
+  // reference is the recipe's image, with its tag.
+  string reference = 3;
+  // known_digest and known_image_id are those of the last answer. While both
+  // still hold, the agent answers UPDATE_STATE_UNCHANGED and reads no manifest.
+  string known_digest = 4;
+  string known_image_id = 5;
+}
+
+enum UpdateState {
+  UPDATE_STATE_UNSPECIFIED = 0;
+  UPDATE_STATE_UNCHANGED = 1;
+  UPDATE_STATE_CURRENT = 2;
+  UPDATE_STATE_AVAILABLE = 3;
+  // The service has no container, so nothing was asked.
+  UPDATE_STATE_NOT_RUNNING = 4;
+  UPDATE_STATE_CANNOT_TELL = 5;
+}
+
+enum UpdateReason {
+  UPDATE_REASON_UNSPECIFIED = 0;
+  UPDATE_REASON_PINNED = 1;
+  UPDATE_REASON_LOCAL_IMAGE = 2;
+  UPDATE_REASON_LOGIN_REQUIRED = 3;
+  UPDATE_REASON_NOT_FOUND = 4;
+  UPDATE_REASON_RATE_LIMITED = 5;
+  UPDATE_REASON_NO_ANSWER = 6;
+  UPDATE_REASON_NO_PLATFORM = 7;
+  UPDATE_REASON_ENGINE = 8;
+}
+
+message CheckImageUpdateResponse {
+  UpdateState state = 1;
+  // reason is set with UPDATE_STATE_CANNOT_TELL.
+  UpdateReason reason = 2;
+  // digest is what the registry has under the tag, empty when not read.
+  string digest = 3;
+  // image_id names the images that run, joined by commas.
+  string image_id = 4;
 }
 
 message StreamHostMetricsRequest {
