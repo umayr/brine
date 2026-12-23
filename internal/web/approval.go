@@ -22,6 +22,8 @@ type approvalView struct {
 	// PlannedBy is who made the plan, in words.
 	PlannedBy string
 	Planned   time.Time
+	// ChangedBy is who last changed the files of an automatic plan, in words.
+	ChangedBy string
 	// Why says why this account cannot approve it, and is empty when it can.
 	Why string
 }
@@ -50,6 +52,9 @@ func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *appro
 		return nil
 	}
 	v := &approvalView{PlannedBy: personName(rec.PlannedBy), Planned: rec.CreatedAt}
+	if rec.PlannedBy == hostdeploy.AutomaticPlanner {
+		v.ChangedBy = personName(rec.SourceBy)
+	}
 	if err != nil {
 		v.Why = approvalWhy(err)
 	}

@@ -424,6 +424,12 @@ func Who(ctx context.Context) (who string, token, ok bool) {
 	return cmp.Or(who, LocalOwner), token, true
 }
 
+// By is Who's name for the person, or "" when ctx is from nobody.
+func By(ctx context.Context) string {
+	who, _, _ := Who(ctx)
+	return who
+}
+
 // Person is the handle of who signed in through the provider to send r, or ""
 // for the local owner and tokens.
 func (a *Authenticator) Person(r *http.Request) string {

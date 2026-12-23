@@ -296,3 +296,42 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 	}
 	wait(t, run)
 }
+
+// An automatic plan counts as planned by whoever last changed the stack's files:
+// editing and then firing a trigger is not two people.
+func TestAutomaticPlanIsNotTheEditorsToApprove(t *testing.T) {
+	person := signedIn(t, auth.RoleOwner) // the local owner
+	for name, c := range map[string]struct {
+		changedBy string
+		want      error
+	}{
+		"the approver changed the files": {auth.LocalOwner, ErrOwnSource},
+		"somebody else did":              {"sso:bob", nil},
+		"not recorded":                   {"", nil},
+	} {
+		f := newFake()
+		f.apply = done()
+		s, in, _ := protect(t, f)
+		s.SourceBy = func(string) (string, error) { return c.changedBy, nil }
+		rec := planAs(t, s, context.Background(), in)
+		if rec.PlannedBy != AutomaticPlanner || rec.SourceBy != c.changedBy {
+			t.Fatalf("%s: planned by %q, changed by %q", name, rec.PlannedBy, rec.SourceBy)
+		}
+		run, err := s.Apply(person, applyIn(rec, in))
+		if !errors.Is(err, c.want) || (c.want != nil && f.applies != 0) {
+			t.Errorf("%s: %v, sent %d times", name, err, f.applies)
+		}
+		if err == nil {
+			wait(t, run)
+		}
+	}
+}
+
+func TestSourceThatCannotBeReadPlansNothing(t *testing.T) {
+	f := newFake()
+	s, in, _ := protect(t, f)
+	s.SourceBy = func(string) (string, error) { return "", errors.New("disk") }
+	if _, err := s.Plan(context.Background(), in); err == nil {
+		t.Fatal("planned")
+	}
+}

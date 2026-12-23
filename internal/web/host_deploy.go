@@ -47,6 +47,13 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 			}
 			return st.Approval, nil
 		}
+		svc.SourceBy = func(stack string) (string, error) {
+			st, err := h.store.Get(stack)
+			if err != nil {
+				return "", err
+			}
+			return st.SourceBy, nil
+		}
 	}
 	if svc != nil && svc.Current == nil {
 		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {

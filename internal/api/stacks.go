@@ -180,6 +180,10 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 		writeError(w, status, err.Error())
 		return
 	}
+	if err := h.store.SetSourceBy(stack.Name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
+		return
+	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }
 
@@ -202,6 +206,9 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadPkl(name) }) {
+		return
+	}
+	if !h.recordSourceBy(w, r, name) {
 		return
 	}
 	stack, err := h.store.Update(name, req.PklContent)
@@ -907,6 +914,9 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "The file is larger than the stack's files may be")
 			return
 		}
+		if !h.recordSourceBy(w, r, name) {
+			return
+		}
 		if err := files.WriteFileBytes(name, filename, data); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -920,6 +930,9 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if !h.recordSourceBy(w, r, name) {
 		return
 	}
 	if err := h.store.WriteFile(name, filename, body.Content); err != nil {
@@ -940,6 +953,9 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	if !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.DeleteFile(name, filename); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -962,6 +978,9 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if !h.recordSourceBy(w, r, name) {
 		return
 	}
 	if err := h.store.SetEntrypoint(name, body.Filename); err != nil {
@@ -1006,6 +1025,10 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 	stack, err := gitpkg.CreateStack(ctx, h.store, h.git, req.Name, &req.Git, req.Entrypoint)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
+		return
+	}
+	if err := h.store.SetSourceBy(stack.Name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
@@ -1245,6 +1268,9 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	if patch.PollInterval != nil {
 		src.PollInterval = *patch.PollInterval
 	}
+	if (src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder) && !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.UpdateGitSource(name, &src); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1325,4 +1351,14 @@ func (h *stackHandler) shippedFile(ctx context.Context, name, filename string) b
 func (h *stackHandler) isGitStack(name string) bool {
 	stack, err := h.store.Get(name)
 	return err == nil && stack.Git != nil
+}
+
+// recordSourceBy records the person as who last changed the stack's source,
+// before the change. Without that nothing is written.
+func (h *stackHandler) recordSourceBy(w http.ResponseWriter, r *http.Request, name string) bool {
+	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, "Who is changing the stack could not be saved, so nothing was changed")
+		return false
+	}
+	return true
 }

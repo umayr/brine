@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
@@ -166,6 +167,10 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())
+		return
+	}
+	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))

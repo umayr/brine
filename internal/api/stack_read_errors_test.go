@@ -29,6 +29,7 @@ func (s brokenStackStore) ReadPkl(string) (string, error) {
 	return "", errors.New("private diagnostic")
 }
 func (s brokenStackStore) Update(string, string) (*store.Stack, error) { return nil, s.updateErr }
+func (s brokenStackStore) SetSourceBy(string, string) error            { return nil }
 
 func TestStackReadDistinguishesMissingFromUnavailableMetadata(t *testing.T) {
 	st, err := store.NewFSStore(t.TempDir())

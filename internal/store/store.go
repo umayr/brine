@@ -53,6 +53,10 @@ type Stack struct {
 	// Approval is the stack's Needs a second person setting, nil when it was
 	// never set.
 	Approval *Approval `json:"approval,omitempty"`
+	// SourceBy is who last changed the stack's source, as auth.Who names them.
+	// Empty means not recorded: an automatic pull, or a change made before it
+	// was.
+	SourceBy string `json:"source_by,omitempty"`
 }
 
 // Approval is who last turned Needs a second person on or off, and when. It is
@@ -132,6 +136,10 @@ type StackStore interface {
 	// SetApproval sets whether another person than the planner has to apply the
 	// stack's plans, and records that by did so.
 	SetApproval(name string, required bool, by string) error
+
+	// SetSourceBy sets Stack.SourceBy. A caller sets it before it writes the
+	// source, so that no plan reads new files under the old name.
+	SetSourceBy(name, by string) error
 
 	// Git-backed stack methods
 

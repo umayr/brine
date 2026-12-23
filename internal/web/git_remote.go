@@ -68,6 +68,10 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 	defer unlock()
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
+	// The checkout is replaced, by this person.
+	if !h.recordSourceBy(w, r, stack.Name) {
+		return
+	}
 	paused := false
 	commit, err := h.git.UseRemote(ctx, repo, stack.Git.Branch, r.PostFormValue("token"), func() error {
 		if !stack.Git.AutoDeploy {

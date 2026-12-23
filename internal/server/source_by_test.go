@@ -1,0 +1,81 @@
+package server
+
+import (
+	"io"
+	"net/http"
+	"net/url"
+	"strings"
+	"testing"
+)
+
+// Every change a person makes to a stack's source, from a page or the API, is
+// recorded as theirs: an automatic plan of it is not theirs to approve.
+func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
+	f := withStack(t)
+	send := func(method, path, contentType, body string) {
+		t.Helper()
+		if err := f.s.store.SetSourceBy("web", ""); err != nil {
+			t.Fatal(err)
+		}
+		r := fixtureRequest(method, path, body)
+		r.Body = io.NopCloser(strings.NewReader(body))
+		r.ContentLength = int64(len(body))
+		r.Header.Set("Content-Type", contentType)
+		r.AddCookie(f.owner.cookie)
+		r.Header.Set("X-CSRF-Token", f.owner.csrf)
+		w := f.send(r)
+		st, err := f.s.store.Get("web")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w.Code >= 300 || st.SourceBy != "local" {
+			t.Errorf("%s %s: %d, recorded %q: %s", method, path, w.Code, st.SourceBy, w.Body)
+		}
+	}
+	form := func(method, path string, v url.Values) {
+		t.Helper()
+		send(method, path, "application/x-www-form-urlencoded", v.Encode())
+	}
+	json := func(method, path, body string) {
+		t.Helper()
+		send(method, path, "application/json", body)
+	}
+	form(http.MethodPut, "/web/stacks/web", url.Values{"pkl_content": {"// one\n"}})
+	form(http.MethodPost, "/web/stacks/web/files", url.Values{"filename": {"more.pkl"}})
+	form(http.MethodPut, "/web/stacks/web/files/more.pkl", url.Values{"pkl_content": {"// two\n"}})
+	form(http.MethodPost, "/web/stacks/web/entrypoint", url.Values{"filename": {"more.pkl"}})
+	form(http.MethodPost, "/web/stacks/web/entrypoint", url.Values{"filename": {"compose.pkl"}})
+	form(http.MethodDelete, "/web/stacks/web/files/more.pkl", nil)
+	json(http.MethodPut, "/api/stacks/web", `{"pkl_content":"// three\n"}`)
+	json(http.MethodPut, "/api/stacks/web/files/more.pkl", `{"content":"// four\n"}`)
+	json(http.MethodPost, "/api/stacks/web/entrypoint", `{"filename":"more.pkl"}`)
+	json(http.MethodPost, "/api/stacks/web/entrypoint", `{"filename":"compose.pkl"}`)
+	json(http.MethodDelete, "/api/stacks/web/files/more.pkl", "")
+
+	// A new stack, from text or from a Compose file.
+	made := func(name string) {
+		t.Helper()
+		if st, err := f.s.store.Get(name); err != nil || st.SourceBy != "local" {
+			t.Errorf("%s: %+v %v", name, st, err)
+		}
+	}
+	r := f.post(f.owner, "/web/stacks", url.Values{"name": {"fresh"}, "filename": {"compose.pkl"}, "filecontent": {"// new\n"}, "pkl_content": {"// new\n"}})
+	if w := f.send(r); w.Code >= 300 {
+		t.Fatalf("create: %d %s", w.Code, w.Body)
+	}
+	made("fresh")
+	compose := "services:\n  app:\n    image: nginx:1.27\n"
+	r = f.post(f.owner, "/web/compose/stacks", url.Values{"name": {"shop"}, "compose": {compose}, "filecontent": {"// from compose\n"}})
+	if w := f.send(r); w.Code >= 300 {
+		t.Fatalf("compose: %d %s", w.Code, w.Body)
+	}
+	made("shop")
+	r = f.post(f.owner, "/api/stacks", nil)
+	r.Body = io.NopCloser(strings.NewReader(`{"name":"shop2","compose":{"compose":"services:\n  app:\n    image: nginx:1.27\n"}}`))
+	r.ContentLength = -1
+	r.Header.Set("Content-Type", "application/json")
+	if w := f.send(r); w.Code >= 300 {
+		t.Fatalf("api compose: %d %s", w.Code, w.Body)
+	}
+	made("shop2")
+}

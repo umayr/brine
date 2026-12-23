@@ -101,6 +101,8 @@ type Record struct {
 	// AutomaticPlanner.
 	PlannedBy  string `json:"planned_by,omitempty"`
 	ApprovedBy string `json:"approved_by,omitempty"`
+	// SourceBy is the stack's store.Stack.SourceBy when this was planned.
+	SourceBy string `json:"source_by,omitempty"`
 	// BindingsRevision is the revision of the stack\'s secret bindings at the
 	// plan.
 	BindingsRevision int64 `json:"bindings_revision,omitempty"`

@@ -106,7 +106,10 @@ deploy**.
 - A token may plan, never approve. `POST /up` answers `waiting_for_approval`
   and leaves the plan.
 - Git auto-deploy and triggers plan and wait, one plan per commit, and never
-  replace a person's waiting plan. Any deployer or owner approves. The plan
+  replace a person's waiting plan. Such a plan counts as planned by whoever
+  last changed the stack's files (a save, delete, restore, import or pull), so
+  editing and then firing a trigger is not two people. Where that is not
+  recorded, any deployer or owner approves, and the review says so. The plan
   shows on the stack and in Needs attention, and `deploy.waiting_for_approval`
   is [sent](webhooks.md).
 - What is applied is exactly what was reviewed. A file, variable or secret
@@ -125,8 +128,11 @@ It does not protect against:
   secret files that may have changed, and planning a deploy already writes them
   to the host.
 - An owner turning it off, or anyone who controls Brine's machine or the host.
-- Who wrote the change: it checks who planned. Someone can edit files and have
-  another person, or a trigger, plan them.
+- Who wrote the change. It checks who planned, and for an automatic plan who
+  changed the files **last**: someone can edit files and have another person
+  plan them, or edit after them.
+- A Git commit's author, which Brine does not know. A commit that Brine pulls on
+  its own leaves no one recorded; a pull by a person records that person.
 - One human with both the local password and a provider account.
 
 ## Update images

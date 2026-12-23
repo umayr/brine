@@ -81,6 +81,13 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 			}
 			return st.Approval, nil
 		}
+		s.deploys.SourceBy = func(stack string) (string, error) {
+			st, err := s.store.Get(stack)
+			if err != nil {
+				return "", err
+			}
+			return st.SourceBy, nil
+		}
 		s.deploys.Journal = webhookDeployJournal{s}
 		s.deploys.OnWaiting = s.publishWaiting
 	}

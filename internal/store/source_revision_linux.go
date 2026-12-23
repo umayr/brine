@@ -322,6 +322,7 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 			st.keep(p)
 		}
 	}
+	st.SourceBy = next.By
 	st.Entrypoint = next.Entrypoint
 	st.PklPath = filepath.Join(s.stackDir(name), next.Entrypoint)
 	st.UpdatedAt = time.Now().UTC()

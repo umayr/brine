@@ -214,6 +214,8 @@ type Service struct {
 	Journal Journal
 	// Approval is the stack's Needs a second person setting.
 	Approval func(stack string) (*store.Approval, error)
+	// SourceBy is who last changed the stack's source, "" when not recorded.
+	SourceBy func(stack string) (string, error)
 	// Current is the stack's source and entrypoint as they are now.
 	Current func(ctx context.Context, stack string) (Source, string, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -780,6 +782,14 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
+	// Read after the files were, so that whoever changed what was sent is not
+	// missed.
+	var sourceBy string
+	if s.SourceBy != nil {
+		if sourceBy, err = s.SourceBy(in.Stack); err != nil {
+			return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
+		}
+	}
 	reqJSON, err := protojson.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -790,7 +800,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, BindingsRevision: bindings, Action: action, Fallback: fallback,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, SourceBy: sourceBy, BindingsRevision: bindings, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,

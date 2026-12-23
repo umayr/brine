@@ -11,6 +11,7 @@ import (
 type noStatus struct{}
 
 func (noStatus) UpdateGitStatus(string, string, string, time.Time) error { return nil }
+func (noStatus) SetSourceBy(string, string) error                        { return nil }
 
 // A branch changed in Git settings is not silently ignored: the pull says so,
 // and the remote's version takes the checkout there.

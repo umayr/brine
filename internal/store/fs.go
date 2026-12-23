@@ -906,6 +906,28 @@ func (s *FSStore) RepoDir(name string) (string, error) {
 	return s.repoDir(name), nil
 }
 
+// SetSourceBy sets Stack.SourceBy. It is no change to the stack that anything
+// is told of, and leaves UpdatedAt.
+func (s *FSStore) SetSourceBy(name, by string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // nothing to record; the write that follows says so
+	}
+	if err != nil {
+		return err
+	}
+	if stack.SourceBy == by {
+		return nil
+	}
+	stack.SourceBy = by
+	return s.writeMetaRaw(stack)
+}
+
 // SetApproval sets Stack.Approval. Setting what is already set keeps who set it.
 func (s *FSStore) SetApproval(name string, required bool, by string) error {
 	s.mu.Lock()

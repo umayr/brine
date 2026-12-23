@@ -21,7 +21,8 @@ import (
 const ApprovalExpiry = 7 * 24 * time.Hour
 
 // AutomaticPlanner is Record.PlannedBy of a plan Brine made on its own, for a
-// Git deploy or a trigger. It is nobody, so any person may approve it.
+// Git deploy or a trigger. It counts as planned by whoever last changed the
+// stack's source; where that is not recorded, any person may approve it.
 const AutomaticPlanner = "automatic"
 
 // ErrNeedsApproval is a plan that waits for another person. Nothing was sent
@@ -30,6 +31,7 @@ var ErrNeedsApproval = errors.New("waiting for approval")
 
 var (
 	ErrOwnPlan     = fmt.Errorf("%w: you planned this, so another person has to approve it", ErrNeedsApproval)
+	ErrOwnSource   = fmt.Errorf("%w: you last changed this stack's files, so another person has to approve it", ErrNeedsApproval)
 	ErrTokenCannot = fmt.Errorf("%w: a token cannot approve; a person has to, signed in", ErrNeedsApproval)
 	ErrAutoCannot  = fmt.Errorf("%w: a person has to approve it", ErrNeedsApproval)
 	ErrPlanExpired = fmt.Errorf("%w: this plan waited more than 7 days; plan again", ErrNeedsApproval)
@@ -98,6 +100,8 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 		return "", ErrNoPlanner
 	case rec.PlannedBy == who:
 		return "", ErrOwnPlan
+	case rec.PlannedBy == AutomaticPlanner && rec.SourceBy == who:
+		return "", ErrOwnSource
 	}
 	if err := s.stillOfStack(ctx, rec); err != nil {
 		return "", err
@@ -232,7 +236,7 @@ func samePlan(a, b *Record) bool {
 		}
 		return p.GetDigest()
 	}
-	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.Host == b.Host && a.EngineID == b.EngineID &&
+	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.SourceBy == b.SourceBy && a.Host == b.Host && a.EngineID == b.EngineID &&
 		a.ActionName() == b.ActionName() && a.ArchiveDigest == b.ArchiveDigest && a.Revision == b.Revision &&
 		a.VariablesDigest == b.VariablesDigest && a.BindingsRevision == b.BindingsRevision && digest(a) != "" && digest(a) == digest(b)
 }

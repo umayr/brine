@@ -26,11 +26,17 @@ type fakePullStatus struct {
 	name, commit, syncErr string
 	at                    time.Time
 	err                   error
+	by                    []string
 }
 
 func (s *fakePullStatus) UpdateGitStatus(name, commit, syncErr string, at time.Time) error {
 	s.name, s.commit, s.syncErr, s.at = name, commit, syncErr, at
 	return s.err
+}
+
+func (s *fakePullStatus) SetSourceBy(_, by string) error {
+	s.by = append(s.by, by)
+	return nil
 }
 
 func TestPullAndRecord(t *testing.T) {
@@ -56,6 +62,10 @@ func TestPullAndRecord(t *testing.T) {
 			changed, commit, err := PullAndRecord(context.Background(), &tc.runner, status, "demo", "/repo", "main")
 			if changed != tc.wantChanged || commit != tc.wantCommit || !errors.Is(err, tc.wantErr) || tc.runner.refCalled != tc.wantRef {
 				t.Fatalf("result changed=%v commit=%q err=%v refCalled=%v", changed, commit, err, tc.runner.refCalled)
+			}
+			// A pull that changed nothing says nothing of who changed the files.
+			if (len(status.by) == 1) != tc.wantChanged {
+				t.Fatalf("source recorded: %q", status.by)
 			}
 			if status.name != "demo" || status.commit != tc.wantCommit || status.syncErr != tc.wantSyncErr || status.at.Before(before) || status.at.After(time.Now()) {
 				t.Fatalf("status: %+v", status)

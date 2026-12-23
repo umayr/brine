@@ -8,6 +8,7 @@ import (
 	"regexp"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
@@ -158,6 +159,10 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
 	if err != nil {
 		refuse(err.Error())
+		return
+	}
+	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+		refuse("The stack was created, but who made it could not be saved.")
 		return
 	}
 	location := "/stacks/" + name + "/edit"

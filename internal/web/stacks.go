@@ -601,6 +601,15 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+		state := "Stack not created"
+		if h.store.Delete(name) != nil {
+			state = "Stack created"
+		}
+		h.renderAlert(w, "error", state+": who made it could not be saved")
+		return
+	}
+
 	// Write any additional files (index 0 is compose.pkl, already written by Create).
 	for i := 1; i < len(filenames) && i < len(filecontents); i++ {
 		if filenames[i] == "" {
@@ -650,6 +659,9 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 		opened = stack.EffectiveEntrypoint()
 	}
 	if h.refuseStaleSave(w, r, name, opened, pkl) {
+		return
+	}
+	if !h.recordSourceBy(w, r, name) {
 		return
 	}
 	if filename != "" {
@@ -923,6 +935,9 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Filename is required")
 		return
 	}
+	if !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.WriteFile(name, filename, ""); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -950,6 +965,9 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.refuseStaleSave(w, r, name, filename, content) {
 		return
 	}
+	if !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.WriteFile(name, filename, content); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -972,6 +990,9 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	if !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.DeleteFile(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -994,6 +1015,9 @@ func (h *Handler) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filename := r.FormValue("filename")
+	if !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.SetEntrypoint(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -1054,6 +1078,9 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, err := gitpkg.CreateStack(ctx, h.store, h.git, name, src, entrypoint); err != nil {
 		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
+		return
+	}
+	if !h.recordSourceBy(w, r, name) {
 		return
 	}
 	w.Header().Set("HX-Redirect", "/stacks/"+name)
@@ -1126,6 +1153,9 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
 	src.PollInterval = r.FormValue("git_poll_interval")
 
+	if (src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder) && !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := h.store.UpdateGitSource(name, &src); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -1265,6 +1295,9 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	if filename == "" {
 		filename = path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
 	}
+	if !h.recordSourceBy(w, r, name) {
+		return
+	}
 	if err := files.WriteFileBytes(name, filename, data); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -1328,4 +1361,14 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	httpx.ServeAttachment(w, path.Base(filename), data)
+}
+
+// recordSourceBy records the person as who last changed the stack's source,
+// before the change. Without that nothing is written.
+func (h *Handler) recordSourceBy(w http.ResponseWriter, r *http.Request, name string) bool {
+	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+		h.renderAlert(w, "error", "Who is changing the stack could not be saved, so nothing was changed")
+		return false
+	}
+	return true
 }
