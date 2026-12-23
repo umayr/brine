@@ -26,6 +26,9 @@ for (const theme of ['light', 'dark']) {
       await expect(panel.getByText('Managed by Brine · vault')).toBeVisible();
       await expect(panel.getByText('Not set', { exact: true })).toBeVisible();
       await expect(panel.getByText('missing', { exact: true })).toBeVisible();
+      const ways = await Promise.all(['Type a value for api-token', 'Bind api-token to a provider'].map((label) => panel.getByLabel(label).boundingBox()));
+      expect(ways[1].y).toBe(ways[0].y);
+      await panel.screenshot({ path: info.outputPath(`secrets-closed-${theme}-${size}.png`) });
       await panel.getByText('Bind another name').click();
       await panel.getByLabel('Bind api-token to a provider').click();
       await expect(panel.getByRole('button', { name: 'Save binding' })).toHaveCount(2);
