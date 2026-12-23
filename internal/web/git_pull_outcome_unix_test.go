@@ -41,8 +41,9 @@ func TestGitPullCompletedWithoutRevision(t *testing.T) {
 			t.Setenv("BRINE_TEST_PULL_MODE", mode)
 			script := `#!/bin/sh
 [ "$1" = -c ] && [ "$2" = core.hooksPath=/dev/null ] || exit 2
-shift 2
+while [ "$1" = -c ]; do shift 2; done
 case "$*" in
+  'rev-list --count '*) echo 0;;
   'status --porcelain') exit 0;;
   'rev-parse HEAD')
     if [ -f pulled ] && [ "$BRINE_TEST_PULL_MODE" = changed ]; then printf 'after\n'; else printf 'before\n'; fi;;

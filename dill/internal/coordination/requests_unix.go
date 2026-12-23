@@ -431,15 +431,22 @@ func (s *State) trim(engine, stack string) {
 			continue
 		}
 		var st unix.Stat_t
-		if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+		// A record with nothing left to drop is only looked at, not read, so
+		// that old requests do not make each new one slower.
+		if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil || st.Mtim.Nano() == 0 {
 			continue
 		}
 		r, err := s.readRequest(id)
-		if err != nil || r.Engine != engine || r.Stack != stack || r.Phase != PhaseFinished ||
-			r.Outcome == OutcomeUnknown && !r.Acknowledged || len(r.Resources) == 0 {
+		if err != nil || r.Phase != PhaseFinished || r.Outcome == OutcomeUnknown && !r.Acknowledged {
 			continue
 		}
-		all = append(all, old{r, st.Mtim.Nano()})
+		if len(r.Resources) == 0 {
+			s.spent(name)
+			continue
+		}
+		if r.Engine == engine && r.Stack == stack {
+			all = append(all, old{r, st.Mtim.Nano()})
+		}
 	}
 	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(b.modified, a.modified) })
 	for i := keptRequests; i < len(all); i++ {
@@ -448,7 +455,14 @@ func (s *State) trim(engine, stack string) {
 		if s.writeRequest(r) != nil {
 			return
 		}
+		s.spent(recordName(r.ID))
 	}
+}
+
+// spent marks a record that trim has no more use for, by a time no write gives
+// a file. A later write of the record removes the mark. Best effort.
+func (s *State) spent(name string) {
+	_ = unix.UtimesNanoAt(int(s.dir.Fd()), name, []unix.Timespec{{}, {}}, unix.AT_SYMLINK_NOFOLLOW)
 }
 
 // names lists the state directory through a descriptor of its own: btrfs lists

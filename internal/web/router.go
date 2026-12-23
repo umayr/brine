@@ -51,6 +51,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.Timeout(timeouts.Lifecycle))
 		r.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
+		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
+		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
 		r.Post("/settings/backup/run", h.backupRun)
 		r.Post("/web/containers/{id}/start", h.containerStart)
 		r.Post("/web/containers/{id}/stop", h.containerStop)

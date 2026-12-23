@@ -7,9 +7,9 @@ import (
 	_ "time/tzdata" // Packaged Brine must not depend on the host's zoneinfo installation.
 )
 
-// DailySchedule runs in a named IANA zone. Only the current wall-clock minute
-// is eligible; a missed or nonexistent minute is never made up. Both occurrences
-// of a repeated DST minute share one durable local-date key.
+// DailySchedule runs in a named IANA zone. A time may start up to lateLimit
+// late; a minute the clocks skip is never made up. Both occurrences of a
+// repeated DST minute share one durable local-date key.
 type DailySchedule struct {
 	At   string `json:"at"`
 	Zone string `json:"zone"`
@@ -31,14 +31,23 @@ func (s DailySchedule) location() (*time.Location, error) {
 	}
 	return loc, nil
 }
-func (s DailySchedule) slot(now time.Time) (string, bool, error) {
+
+// latest is the newest of the daily times that is not after now. skipped means
+// the clocks went forward over that day's time, so it has no such minute.
+func (s DailySchedule) latest(now time.Time) (slot time.Time, skipped bool, e error) {
 	loc, e := s.location()
 	if e != nil {
-		return "", false, e
+		return slot, false, e
+	}
+	at, e := time.Parse("15:04", s.At)
+	if e != nil {
+		return slot, false, ErrInvalid
 	}
 	local := now.In(loc)
-	if local.Format("15:04") != s.At {
-		return "", false, nil
+	for day := local.Day(); ; day-- {
+		slot = time.Date(local.Year(), local.Month(), day, at.Hour(), at.Minute(), 0, 0, loc)
+		if !slot.After(now) {
+			return slot, slot.Format("15:04") != s.At, nil
+		}
 	}
-	return local.Format("2006-01-02"), true, nil
 }

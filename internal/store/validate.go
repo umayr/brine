@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -11,22 +12,23 @@ import (
 )
 
 var (
-	stackNameRe  = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$`)
+	stackNameRe  = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 	recipeSlugRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
 )
 
-// ValidateStackName rejects names that could escape the stacks directory or
-// collide with reserved path components. Stack names become directory names,
-// so this is a security boundary, not just input hygiene.
+// ValidateStackName is the one rule for a stack's name, in Brine and in its
+// agent. It rejects names that could escape the stacks directory or collide
+// with reserved path components: stack names become directory names, so this is
+// a security boundary, not just input hygiene.
 func ValidateStackName(name string) error {
 	if name == "" {
 		return errors.New("stack name is required")
 	}
-	if len(name) > 64 {
-		return fmt.Errorf("invalid stack name %q: must be at most 64 characters", name)
+	if len(name) > 63 {
+		return fmt.Errorf("invalid stack name %q: must be at most 63 characters", name)
 	}
 	if !stackNameRe.MatchString(name) {
-		return fmt.Errorf("invalid stack name %q: use letters, digits, '-' or '_', starting with a letter or digit", name)
+		return fmt.Errorf("invalid stack name %q: use lowercase letters, digits, '-' or '_', starting with a letter or digit", name)
 	}
 	if !filepath.IsLocal(name) {
 		return fmt.Errorf("invalid stack name %q: must be a local path component", name)
@@ -124,6 +126,16 @@ func IsPklFile(name string) bool { return isPklName(name) }
 // kept reports whether a plain file is one the stack's source includes.
 func (s *Stack) kept(name string) bool { return slices.Contains(s.SourceFiles, name) }
 
+// EditorFiles names the files the editor made in a Git stack's folder and has
+// not deleted, from the top of the checkout.
+func (s *Stack) EditorFiles() []string {
+	var files []string
+	for _, name := range s.SourceFiles {
+		files = append(files, path.Join(s.Git.Folder, name))
+	}
+	return files
+}
+
 // keep records a plain file as part of the stack's source; drop forgets it.
 func (s *Stack) keep(name string) {
 	if !s.kept(name) {
@@ -164,10 +176,15 @@ func validateRecipeSlug(slug string) error {
 	return nil
 }
 
-// writeFilePrivate writes a file with owner-only permissions, tightening the
-// mode on pre-existing files as well (os.WriteFile preserves an existing mode).
+// writeFilePrivate replaces a file whole, with owner-only permissions,
+// tightening the mode of a pre-existing file as well.
 func writeFilePrivate(path string, data []byte) error {
-	if err := os.WriteFile(path, data, 0o600); err != nil {
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
+	}
+	defer dir.Close()
+	if err := writeWorkspaceFile(int(dir.Fd()), filepath.Base(path), data); err != nil {
 		return err
 	}
 	return os.Chmod(path, 0o600)

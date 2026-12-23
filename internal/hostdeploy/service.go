@@ -311,6 +311,9 @@ type PlanInput struct {
 	// Confirm is the stack name typed to confirm a teardown. Automate passes it
 	// to Apply, which checks it; a trigger never has one.
 	Confirm string
+	// DeleteData asks a teardown to delete the stack's volumes too. Only a
+	// person's review sets it, and applying needs the stack's name.
+	DeleteData bool
 	// Services limits a start, stop or restart to these services, as a
 	// container's own buttons do. Dill finds them through the project, so a
 	// request with services always sends it and never runs by labels.
@@ -352,9 +355,19 @@ type PlanInput struct {
 	// request can carry it, and for none otherwise: the review page's default
 	// and that of an automatic deploy.
 	RemoveSnapshotsIfSupported bool
+	// RemoveServices asks a deploy or update to remove the containers of
+	// services that left the recipe, never their volumes. Only a person's
+	// review sets it. Such a request has no rollback, which cannot bring them
+	// back.
+	RemoveServices bool
 	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
 	// this stack saved. Automate passes it to Apply, which checks it.
 	RestoreUnrecorded []string
+	// RollbackBySetting marks a Rollback that the stack's setting asked for,
+	// not a person or a call. Automate drops it for a deploy that replaces a
+	// bound file, and noRollback is what the record then says.
+	RollbackBySetting bool
+	noRollback        string
 	// base is the earlier deploy a restore or accept runs, and unrecorded the
 	// restored snapshots this stack did not save, both found by Plan.
 	base       string
@@ -486,10 +499,12 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if IsDeploy(action) {
 		req.SkipSnapshots, req.Restore, req.RemoveSnapshots = in.SkipSnapshots, in.Restore, in.RemoveSnapshots
+		req.Prune = in.RemoveServices
 	}
 	if IsDeploy(action) || action == ActionStart {
 		req.AcceptData = in.AcceptData
 	}
+	req.DeleteVolumes = in.DeleteData && action == ActionTeardown
 	if action == ActionRecover {
 		req.Recover = protoChoices[in.Recover]
 	}
@@ -538,6 +553,15 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	if len(in.SkipSnapshots) > 0 && !IsDeploy(action) {
 		return nil, ErrDataRequest
+	}
+	if in.RemoveServices {
+		if !IsDeploy(action) || in.scoped() || in.Rollback {
+			return nil, ErrRemoveServicesRequest
+		}
+		in.RollbackIfSupported = false
+	}
+	if in.DeleteData && action != ActionTeardown {
+		return nil, ErrDeleteDataRequest
 	}
 	// Going back may need what is stored, so it deletes nothing either.
 	removable := IsDeploy(action) && data == 0 && in.GoBack == ""
@@ -600,7 +624,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		return nil, ErrRollbackUnsupported
 	}
 	rollbackSupported := IsDeploy(action) && data == 0 && recovers(desc.GetDeploy())
-	if err := snapshotPlanError(desc.GetDeploy(), &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData, RemoveSnapshots: in.RemoveSnapshots}); err != nil {
+	if err := snapshotPlanError(desc.GetDeploy(), &agentapi.DeployRequest{SkipSnapshots: in.SkipSnapshots, Restore: in.Restore, AcceptData: in.AcceptData, RemoveSnapshots: in.RemoveSnapshots, DeleteVolumes: in.DeleteData}); err != nil {
 		return nil, err
 	}
 	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
@@ -730,7 +754,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported, RemovalSupported: removalSupported,
-		Unrecorded: in.unrecorded,
+		DeleteDataSupported: action == ActionTeardown && desc.GetDeploy().GetDeleteVolumes(),
+		Unrecorded:          in.unrecorded,
+		NoRollback:          in.noRollback,
 	}
 	if earlier != nil {
 		// The source is the earlier deploy's, not the workspace or checkout now.
@@ -1086,6 +1112,21 @@ func (o onHost) needsTakeOver() bool {
 // mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
 // read, or whose owners the agent does not report, are unknown and never none.
 func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
+	return listStackVolumes(ctx, c, stack, plan, aside, false)
+}
+
+// StackVolumes names the volumes of a stack on a host, which deleting the stack
+// leaves there, the ones its own containers mount included.
+func (s *Service) StackVolumes(ctx context.Context, host, stack string) (names []string, unknown bool) {
+	c, err := s.Dir.Client(host)
+	if err != nil {
+		return nil, true
+	}
+	names, _, unknown = listStackVolumes(ctx, c, stack, nil, nil, true)
+	return names, unknown
+}
+
+func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool, mounted bool) (names []string, other map[string]string, unknown bool) {
 	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
 	defer cancel()
 	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
@@ -1110,7 +1151,7 @@ func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack strin
 	}
 	for _, v := range list.GetVolumes().GetItems() {
 		foreign := v.GetStack() == "" && strings.HasPrefix(v.GetName(), stack+"_") &&
-			!slices.ContainsFunc(v.GetContainers(), func(n string) bool { return own[n] })
+			(mounted || !slices.ContainsFunc(v.GetContainers(), func(n string) bool { return own[n] }))
 		if (v.GetStack() != stack && !foreign) || external[v.GetName()] || slices.ContainsFunc(v.GetContainers(), func(n string) bool { return aside[n] }) {
 			continue
 		}
@@ -1419,6 +1460,10 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		}
 	}
 	// From here the request may reach the host whatever happens to this call.
+	if rec.DeletesData() {
+		audit.NoteOption(ctx, "delete data")
+		audit.NoteVolumes(ctx, rec.DeletedVolumes())
+	}
 	rec.State = StateSending
 	rec.Actor = in.Actor
 	sent := time.Now().UTC()
@@ -1708,6 +1753,38 @@ func (s *Service) SetTarget(stack string, change func() error) error {
 	}
 	if blocking != nil {
 		return &BlockedError{blocking}
+	}
+	return change()
+}
+
+// LeaveHost is SetTarget for a stack moving off removed, a host that is no
+// longer paired. A request sent there can never be answered, so it is marked as
+// such, with its outcome as it was, and no longer blocks the stack. Any other
+// unresolved request still does.
+func (s *Service) LeaveHost(stack, removed string, change func() error) error {
+	unlock := s.lock(stack)
+	defer unlock()
+	born, err := s.known(stack)
+	if err != nil {
+		return err
+	}
+	records, err := s.Store.ListSince(stack, born)
+	if err != nil {
+		return err
+	}
+	for _, r := range records {
+		if r.Unresolved() && r.Host != removed {
+			return &BlockedError{r}
+		}
+	}
+	for _, r := range records {
+		if !r.Unresolved() {
+			continue
+		}
+		r.HostGone = true
+		if err := s.Store.Save(r); err != nil {
+			return err
+		}
 	}
 	return change()
 }

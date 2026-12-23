@@ -6,6 +6,8 @@ A host connects to Brine with a Brine agent: the same image, started with
 The agent answers reads about its host, starts, stops and restarts containers,
 pulls and removes images and, with deploy access, deploys stacks with Dill.
 
+Known limits and what to do about them, including the Docker `live-restore` case: [known limits](known-limits.md).
+
 ## Before you pair
 
 The **Hosts** page lists this machine first, then the paired hosts. There is
@@ -69,6 +71,14 @@ For rootless Podman, choose **Podman, rootless**:
   stacks to the new host, then revoke the old one.
 - Rootless Docker is not offered. An agent on rootless Docker that you started
   yourself shows as `Docker <version>, rootless`, and **Edit** offers Docker.
+
+A stack whose host cannot be reached (not connected, refused or revoked) can
+be **moved to another host** from its page, after you type its name. Brine keeps
+the recipe and files, sends nothing to the old host and turns Git auto-deploy
+off; what ran there may still be running. Triggers and scheduled backups made
+for the old host must be saved again, and the next deploy is reviewed as usual.
+While the old host is still paired, a request with no final answer blocks the
+move: revoke the host first if it is gone for good.
 
 Keep `/var/lib/brine-agent` (`~/brine-agent` on rootless Podman) on the host:
 it holds the agent's key. To upgrade
@@ -145,7 +155,13 @@ older `dill` ignores the marker and does not wait.
   the agent's user) if missing and never filled or removed. Absolute paths and
   named volumes are left alone. A file is replaced only when it is missing, equal
   or still as the last deploy wrote it; the services that bind a replaced file
-  are restarted, and the review lists the files, folders and restarts. A file
+  are restarted, and the review lists the files, folders and restarts. A restart
+  that a failed or interrupted deploy did not get to stays owed: the next deploy
+  makes it, unless the container has started again since. A file that was put
+  there and is no longer in the project is removed, and its services restarted,
+  when it is inside a bound folder and unchanged since; otherwise it stays and
+  the review says why. A deploy of only some services does this only for their
+  folders. A file
   on the host that differs and that the deploy did not write, or was edited
   since, refuses the deploy with `bind_conflict` and changes nothing: the
   message names the paths, relative to the stack's folder; move or delete them.
@@ -275,6 +291,8 @@ them:
   request the stack sent is unresolved. Otherwise the answer is a refusal that
   says what is unknown or what remains, and nothing is deleted. Containers that
   remain are removed with **Teardown**, which goes through the host's own review.
+- Deleting a stack never deletes a volume. Its question names the volumes that
+  stay on the host, or says that this is unknown.
 - **Delete** with its containers takes the stack down through the agent first,
   and deletes it only after a successful down; a refusal, failure or unknown
   outcome leaves the stack in place. Down removes what Dill's down removes and
@@ -406,6 +424,12 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   **Cancel** asks Dill to cancel; it may still be running, and the page keeps
   reading its record. Variable values are read again at Apply: if they changed
   since the review, nothing is sent and you review again.
+- **A service that left the recipe**, also by being renamed, keeps its
+  container. The review names it and warns when it shares a volume or folder
+  with a service of the recipe. **Also remove** (off unless ticked) removes the
+  stack's containers of those services first, never a volume, and turns rollback
+  off for that deploy. Automatic deploys never remove one: the record lists it
+  as kept, and why.
 - **Unknown** means Dill cannot tell what happened on the engine. The stack is
   blocked until someone inspects the host and chooses **I inspected the host**;
   the outcome stays unknown. A request that was sent and that the host has no
@@ -431,7 +455,10 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   it; an older Dill lists none and deploys only). Each is planned on the host and reviewed like a deploy before
   anything is sent, with the same rules: the request is saved before it is sent
   and never sent again, one unresolved request blocks the stack, and only the
-  owner in a browser session can do it. They use the stack's project when it can
+  owner in a browser session can do it. A request left without an outcome, by a
+  Brine restart or a lost link, is settled without opening a page: at start and
+  every 30 seconds Brine asks its host what became of it, and saves the answer.
+  A request the host has no record of stays open for you to decide. They use the stack's project when it can
   be read and the host can evaluate it. When it cannot, the host finds the
   stack's containers by their labels, without hooks or dependency order, and the
   review says so before you confirm. A stop or down needs no take-over
@@ -484,12 +511,33 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
 - **Down** removes the stack's containers and runs its down jobs. It keeps
   images, volumes, networks and files.
 - **Teardown** removes the stack's containers and images, including those kept
-  to go back to, but not an image something else uses. It keeps volumes,
-  networks and files, and does not run down jobs. Dill reports an error if it
-  cannot remove a resource. Its review asks for the stack's exact name, and Brine checks that
+  to go back to, but not an image something else uses, and the stack's own
+  networks that nothing else is attached to. It keeps files and, unless its
+  review asks to delete them, volumes, and does not run down jobs. Dill reports
+  an error if it cannot remove a resource. Its review asks for the stack's exact name, and Brine checks that
   name on the server before anything is sent, whatever sent the request; a wrong
   name leaves the review as it was. After a successful teardown the stack shows
   as not deployed, as after a down.
+
+  <a id="deleting-a-stacks-data"></a>**Deleting a stack's data.** The teardown
+  review has **Also delete this stack's data**, off by default. Ticking it plans
+  again, and the review names every volume that will be deleted and every one
+  that stays, with why. This cannot be undone. A volume is deleted only if the
+  recipe names it, Dill made it for this stack, no container, running or
+  stopped, uses it, and it still has the labels, creation time and driver that
+  were reviewed. A stack that is down but shares a volume is not detected.
+  External volumes, bind mounts, unlabelled volumes, volumes with another driver
+  or driver options, Dill's own state, and snapshot storage are always kept, as
+  are volumes no service mounts while snapshots are on record. Snapshots stored
+  in a service's own data volume cannot be told apart and are deleted with it;
+  the review says so beside that volume. On Podman, which can act on a longer
+  name, a volume whose name begins another volume's name is kept. Nothing is
+  forced. If a container cannot be removed, no volume is. Only an engine's
+  refusal means that a volume was kept; after any other error the result is
+  unknown and the data may be partly gone. A volume that was to be deleted and
+  was not makes the result failed or unknown, and the result names each one. The
+  audit log records the names. Triggers, schedules, Git auto-deploy and the API
+  cannot ask for it.
 - Remove is not offered, and nothing is ever run on this machine instead.
 - **Run job** runs one of the stack's jobs, on this machine or a paired host,
   when the host lists the job action. It is planned, reviewed and applied like
@@ -615,12 +663,16 @@ workspace stack). Only the owner can change it, on the page or with
 
 - It is **on** for a new stack, as a review's choice is. A stack made before the
   setting existed keeps deploying without rollback until it is turned on.
-- When it is on and the host's agent does not support rollback, or Dill refuses
-  it for this recipe, nothing is deployed and the reason is
-  `rollback_unsupported`. Brine never deploys without it instead: update the
-  agent, or turn the setting off. A review on the page shows Dill's own words.
-  A new stack on an older agent therefore does not deploy automatically until
-  one of those is done.
+- An update that changes a bound file cannot be rolled
+  back: the old containers would come back reading the new file. An automatic
+  deploy of one goes **without rollback**, and its record says so. A review on
+  the page still refuses the rollback and offers a review without it, and so
+  does a call that asks for `"rollback": true`.
+- When the setting is on and the host's agent does not support rollback, or Dill
+  refuses it for any other reason, nothing is deployed and the reason is
+  `rollback_unsupported`: update the agent, or turn the setting off. A review on
+  the page shows Dill's own words. A new stack on an older agent therefore does
+  not deploy automatically until one of those is done.
 - A rolled-back deploy is a failure with reason `rolled_back`. It does not
   advance the deployed revision, and Git auto-deploy does not send that commit
   again.
@@ -708,7 +760,9 @@ copy of the current data first. Everything written after the snapshot's time is
 lost. You type the stack's name to confirm. "Go back to this version" offers the
 matching snapshot, unticked. No trigger, Git deploy, retry or failed update
 restores. The review names the deploy it runs again and says when the current
-source differs; deploy triggers are not paused.
+source differs; deploy triggers are not paused. A restore has its own time
+limit, which the review shows: the snapshot block's `timeout`, or six hours. The
+deploy's time limit does not count while it runs.
 
 The host keeps snapshots by stack name, so it also lists those of a deleted
 stack of the same name, and those Brine no longer has a record of. The list
@@ -822,6 +876,29 @@ pulled or deployed.
   commit from its request.
 - A pull blocked by an uncommitted edit, or one that would replace an untracked
   file, deploys nothing; the stack's Git status shows the pull's error.
+  Auto-deploy and push events refuse any uncommitted change. **Pull latest** and
+  the API's pull go ahead, keeping the edits, unless an incoming commit changes
+  an edited file; then they name the files and change nothing.
+- When the remote's history was rewritten, the checkout has commits that were
+  never pushed, or the branch in Git settings changed, pulls are refused and
+  auto-deploy does nothing. **Use the remote's version** lists the commits and
+  local changes that would go, and after confirmation replaces them. They stay
+  in the repository under `refs/brine/replaced/`; untracked and ignored files
+  are not touched, and one in the way refuses the step. Nothing is deployed,
+  and Git auto-deploy is turned off.
+- **Commit and push** commits the changed and deleted tracked files of the
+  checkout and the files made in Brine's editor, after listing them by name;
+  other untracked files and ignored files are left out. It commits nothing while
+  the list holds a file named like a secret (`.env`, `*.env`, `*.pem`, `*.key`,
+  keystores, SSH private keys, `.htpasswd`, `.netrc`), or when the remote
+  refuses the push. If the outcome of a push is unknown, the checkout keeps the
+  commit. It first compares with the remote, lists commits not yet pushed and
+  pushes those too, or alone when no file changed.
+- Brine fetches no submodules or Git LFS files. A stack whose folder has one is
+  not deployed.
+- A pull that was stopped half way can leave Git's lock files. The next pull
+  removes them when every Git process Brine started there is gone, and
+  otherwise names the file that blocks.
 - Each deploy is a request on the stack, with `git: <commit>` as who asked. It
   shows in the stack's History, and in Activity as **Git auto-deploy**.
 - A stack whose Git policy belongs to the remote HTTPS path keeps that path's

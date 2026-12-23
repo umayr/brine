@@ -140,6 +140,14 @@ func chooseRemoval(in *hostdeploy.PlanInput, choice string) {
 	in.RemoveSnapshots, in.RemoveSnapshotsIfSupported = choice == "on", choice == ""
 }
 
+// chooseServiceRemoval applies the review's "Also remove", which is off unless
+// ticked. It takes rollback with it: what is removed is not put back.
+func chooseServiceRemoval(in *hostdeploy.PlanInput, choice string) {
+	if choice == "on" {
+		in.RemoveServices, in.Rollback, in.RollbackIfSupported = true, false, false
+	}
+}
+
 // removalReview fills what a review says of expired snapshots.
 func (d *hostDataReview) removalReview(rec *hostdeploy.Record, plan *agentapi.DeployPlan) {
 	if d.RemoveAsked = rec.RemovesSnapshots(); d.RemoveAsked {

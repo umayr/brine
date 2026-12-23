@@ -85,7 +85,9 @@ func (s *FSStore) WriteLocalEditorFile(name, filename, content string) (resultEr
 	if err != nil {
 		return err
 	}
-	defer f.Close()
+	if err := f.Close(); err != nil {
+		return err
+	}
 	stack, err := s.readMeta(name)
 	if err != nil {
 		return err
@@ -96,13 +98,7 @@ func (s *FSStore) WriteLocalEditorFile(name, filename, content string) (resultEr
 		return e
 	}
 	defer func() { commit.Done(resultErr) }()
-	if err = unix.Fchmod(int(f.Fd()), 0600); err != nil {
-		return err
-	}
-	if err = f.Truncate(0); err != nil {
-		return err
-	}
-	if _, err = f.WriteString(content); err != nil {
+	if err = writeWorkspaceFile(fd, leaf, []byte(content)); err != nil {
 		return err
 	}
 	return s.writeMetaRaw(stack)

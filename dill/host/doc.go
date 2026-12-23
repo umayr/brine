@@ -122,7 +122,9 @@
 //
 // The request's Timeout bounds a save too; the block's timeout does not extend
 // it. A plan says so, with an unknown [CheckSnapshot], when the block allows
-// longer.
+// longer. A restore is not bounded by it, nor is its safety save: each command
+// may run for the block's timeout, or six hours when it has none, and the
+// request's Timeout stands still until the restore is over.
 //
 // Request.SkipSnapshots replaces the named services without saving. A keep
 // limit marks older saved snapshots [SnapshotExpired]; the newest saved
@@ -407,7 +409,10 @@
 // keeps running.
 //
 // A request whose [Request.Timeout] is zero waits five minutes for health and
-// jobs, as the dill command does.
+// jobs, as the dill command does. Pulling an image does not count against it: a
+// slow line must not fail a first deployment. Each pull has the longer of
+// Request.Timeout and one hour, so that a registry that hangs does not hold the
+// stack's lock for ever.
 //
 // # Rollback
 //
@@ -476,9 +481,14 @@
 // relative to BindRoot: move or delete the file. Files are written beside their
 // place and renamed over it, so a running container still holds the old file; a
 // service whose bound file was replaced is restarted after the copy and Plan shows
-// that as a restart of it. Unchanged files restart nothing. Dill never removes a
-// shipped file, and never moves data. Down, Stop, Start, Restart and Teardown do
-// not ship.
+// that as a restart of it. Unchanged files restart nothing. A file that was
+// shipped and is no longer in the project is removed, with [VerbRemove] and a
+// restart of its services, only when it is inside a folder a service binds and
+// is still as Dill wrote it; otherwise it stays, and Plan names it with
+// [VerbKeep] and why. An Up with Services does that only for the files in the
+// folders of the services it deploys, and says nothing of the others. Dill
+// removes nothing else and never moves data. Down,
+// Stop, Start, Restart and Teardown do not ship.
 //
 // Jobs' relative binds are shipped too: all of them for an Up of the whole
 // stack, since a manual job runs later, and for one with Services those of the
@@ -548,9 +558,28 @@
 // also removes the images of the recipe's services, each only if its tag still
 // names the image that was reviewed, and [Request.ForceImageRemoval] lets it
 // remove the recipe's tag of one that other tags name too. An image that a
-// container uses stays, forced or not. It keeps the network, as Down does, and
-// the stack's volumes, which are listed as kept. It takes the whole stack, and
-// runs no down hooks, as dill teardown does not.
+// container uses stays, forced or not. It takes the whole stack, and runs no
+// down hooks, as dill teardown does not.
+//
+// Teardown also removes the stack's own networks, the one named after the stack
+// and those the recipe declares as managed, by ID and only while no container,
+// running or stopped, is attached. One that is external in the recipe, or that
+// Dill did not make for this stack, is kept.
+//
+// It keeps the stack's volumes, unless [Request.DeleteVolumes] asks for their
+// data to be deleted. The plan then lists every volume the stack has or the
+// recipe names, by engine name, each with [VerbRemove] or with [VerbKeep] and
+// the reason in [Change.Detail], and the digest binds the list and what each
+// was. A volume is removed only if its labels say Dill made it for this stack,
+// it uses the local driver without options, no container of any kind has it,
+// and the labels, creation time and driver read right before are those
+// reviewed. External volumes, bind mounts, unlabelled volumes, Dill's state
+// volumes and restore markers are never removed. Nor is a volume the snapshot
+// commands alone mount, or, while snapshots are on record, one no service
+// mounts. Removal is never forced. If any container of the stack could not be
+// removed, no volume is. A volume that was to be removed and was not is kept,
+// with the reason, and the outcome is failed; one the engine did not answer for
+// is unknown.
 //
 // Stop, Down and Teardown refuse a stack whose containers a secret broker
 // manages. [Request.AllowBrokerRemoval] lets one of them go ahead for a request;
@@ -576,8 +605,8 @@
 // Down of a whole stack also removes the job containers, and with them the
 // outcomes they record, and then asks for the stack's network, as dill down
 // does. Both engines' adapters keep a network they cannot remove by identity,
-// and that is reported as kept, not failed. Volumes and images are never
-// removed.
+// and that is reported as kept, not failed. A Down never removes volumes or
+// images.
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.
 // The beforeDown jobs run first, before anything is stopped, and one that

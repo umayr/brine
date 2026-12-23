@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"time"
 
@@ -53,7 +55,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	return &agentapi.DescribeResponse{
 		Engine: &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},
-		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback},
+		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true},
 		Access: a.access(),
 	}, nil
 }
@@ -93,6 +95,14 @@ func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentap
 		} else {
 			plan.Changes = []*agentapi.PlannedChange{{Resource: web, Verb: "recreate", Fields: []*agentapi.PlannedField{{Name: "image_id", Before: "1f0c9a7b44de", After: "9be2d1c03a5f"}}}}
 		}
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
+	}
+	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN {
+		volume := &agentapi.PlannedChange{Resource: &agentapi.DeployResource{Kind: "volume", Name: req.GetStack() + "_data"}, Verb: "keep"}
+		if req.GetDeleteVolumes() {
+			volume.Verb = "remove"
+		}
+		plan.Changes = []*agentapi.PlannedChange{{Resource: &agentapi.DeployResource{Kind: "container", Name: req.GetStack() + "-web", Service: "web"}, Verb: "remove"}, volume}
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 	}
 	if req.GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
@@ -177,6 +187,35 @@ func (fixtureAgent) SecretStatus(_ context.Context, r *agentapi.SecretStatusRequ
 // pages render as they do in Brine. It returns the deploy record store, where
 // the fixtures seed history. With gitStacks, two Git stacks are added too, and
 // with rollback the stacks "reports", whose plan cannot roll back, and "library".
+// fixtureCheckout makes repo a checkout of a bare repository with something to
+// commit: a changed file, one the editor made, and one it did not.
+func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
+	git := func(args ...string) error {
+		cmd := exec.Command("git", append([]string{"-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("git %s: %w: %s", args[0], err, out)
+		}
+		return nil
+	}
+	for _, args := range [][]string{
+		{"init", "--quiet", "-b", "main"}, {"add", "."}, {"commit", "--quiet", "-m", "seed"},
+		{"init", "--quiet", "--bare", "-b", "main", origin},
+		{"remote", "add", "origin", origin}, {"push", "--quiet", "origin", "main"},
+	} {
+		if err := git(args...); err != nil {
+			return err
+		}
+	}
+	if err := st.WriteFile(name, "compose.pkl", fixturePkl(name)+"// edited\n"); err != nil {
+		return err
+	}
+	if err := st.WriteFile(name, "extra.pkl", "// added in the editor\n"); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
+}
+
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine) (func(), *hostdeploy.Store, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack} {
@@ -201,6 +240,11 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 			src := &store.GitSource{URL: "https://example.invalid/fixture/" + name + ".git", Branch: "main", AutoDeploy: name == localAutoDeployStack}
 			if _, err = st.CreateFromGit(name, src, "compose.pkl"); err != nil {
 				return nil, nil, err
+			}
+			if name == localDeployGitStack {
+				if err = fixtureCheckout(st, name, repo, filepath.Join(dir, "origin.git")); err != nil {
+					return nil, nil, err
+				}
 			}
 		}
 		h.NoteGitAutoDeploy(localAutoDeployStack, web.GitAutoDeployStatus{Commit: "96ef05b", State: "refused", Reason: "plan_refused", At: time.Now().Add(-2 * time.Minute)})

@@ -272,7 +272,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		return err
 	}
 	if pullsJob(j, exists) {
-		if err = r.engine.PullImage(ctx, j.Image, io.Discard); err != nil {
+		if err = dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
 			return fmt.Errorf("pull job %q image failed", n)
 		}
 	}
@@ -359,7 +359,9 @@ func (r *jobRun) attempt(ctx context.Context, e orchestrator.JobEngine, n string
 			return jobRecord{}, unknown
 		}
 	}
-	done, err := r.read(context.WithoutCancel(ctx), e, n, j, revision)
+	read, cancel := context.WithTimeout(context.WithoutCancel(ctx), jobStopTimeout)
+	defer cancel()
+	done, err := r.read(read, e, n, j, revision)
 	if err != nil || done.id != id || (done.outcome != jobSucceeded && done.outcome != jobFailed) {
 		return jobRecord{}, unknown
 	}

@@ -1,0 +1,10 @@
+<div class="ui-notice ui-notice-warning" role="alert">
+  <div>
+    <strong>{{if .Hash}}This file changed since you opened it.{{else}}This file was deleted since you opened it.{{end}}</strong>
+    <div>Nothing was saved. Your text is still in the editor.</div>
+    <div class="ui-actions">
+      {{if .Hash}}<a class="ui-button ui-button-outline ui-button-sm" href="{{.ReloadURL}}">Load the new one</a>{{end}}
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-save-over="{{.Hash}}">Save over it</button>
+    </div>
+  </div>
+</div>

@@ -88,3 +88,37 @@ for (const theme of ['dark', 'light']) {
     await section.screenshot({ path: test.info().outputPath(`auto-rollback-${theme}.png`) });
   });
 }
+
+test('teardown deletes data only once ticked, naming each volume', async ({ page }) => {
+  const errors = [];
+  page.on('pageerror', err => errors.push(err.message));
+  await open(page);
+  await page.locator('#host-teardown-button').click();
+  const review = page.locator('[data-host-review]');
+  const choice = review.getByRole('checkbox', { name: "Also delete this stack's data" });
+  await expect(choice).not.toBeChecked();
+  await expect(review.locator('[data-host-delete-warning]')).toHaveCount(0);
+  await choice.check();
+  await expect(review.locator('[data-host-delete-warning]')).toContainText('homepage_data. This cannot be undone.');
+  await expect(review.getByRole('button', { name: /Teardown and delete data on/ })).toBeVisible();
+  await expect(review.getByLabel(/to confirm/)).toBeVisible();
+  await choice.uncheck();
+  await expect(review.locator('[data-host-delete-warning]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('unticking delete data stops the review on screen from being sent', async ({ page }) => {
+  await open(page);
+  await page.locator('#host-teardown-button').click();
+  const review = page.locator('[data-host-review]');
+  const choice = review.getByRole('checkbox', { name: "Also delete this stack's data" });
+  await choice.check();
+  const send = review.getByRole('button', { name: /Teardown and delete data on/ });
+  await expect(send).toBeEnabled();
+  const old = await send.elementHandle();
+  // The new plan never comes.
+  await page.route('**/web/stacks/homepage/host/plan', () => {});
+  // A click, not uncheck(): the box goes away with the review.
+  await choice.click();
+  expect(await old.evaluate(button => button.disabled)).toBe(true);
+});

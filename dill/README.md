@@ -59,7 +59,7 @@ dill [flags] [command]
 Commands:
   up        Start all services (default)
   down      Stop and remove dill-managed services; retain networks
-  teardown  Remove containers and images; retain volumes and networks
+  teardown  Remove containers, images and networks; --delete-volumes also deletes data
   stop      Stop services without removing containers
   start     Start previously stopped containers
   restart   Restart services
@@ -93,7 +93,8 @@ Flags:
   -p, --stack-name  Override the stack name (also --project-name)
   --engine          Override the config engine (podman or docker)
   --engine-socket   Pin a local endpoint (absolute path or unix:///path)
-  --timeout <dur>   Timeout for the stack to become ready (default: 5m)
+  --timeout <dur>   Timeout for the stack to become ready (default: 5m).
+                    Image pulls do not count: each has the longer of this and 1h
   --env-file        Load KEY=VALUE pairs before evaluating config
   --force-recreate  Recreate matching containers during up
   --dry-run         Show intended changes without mutating containers
@@ -171,10 +172,9 @@ join named networks and `networkOwner` to share another service's namespace.
 (engines silently ignore them), `networks` or `networkOwner`. Offline validation
 does not inspect target capabilities or state.
 
-`down` and `teardown` retain existing stack networks and report an error:
-Docker and Podman cannot safely distinguish every network ID from a network name
-during concurrent replacement. Verify ownership and prevent concurrent changes before
-removing a retained network manually. See [lifecycle failures](docs/lifecycle-failures.md).
+`teardown` removes the stack's own networks when no container is attached, and
+never an external one. `down` retains existing stack networks and reports an error.
+See [lifecycle failures](docs/lifecycle-failures.md).
 
 `rm` and `teardown` prompt before destructive removal; pass
 `--yes`/`-y` for automation. `stop` and `down` do not prompt.
@@ -564,11 +564,14 @@ Dill never creates, labels, or removes an external volume. A managed declaration
 
 Named volumes are stack-scoped by default: a managed declaration `["pg-data"] {}`
 creates `<stack>_pg-data`. Two stacks declaring the same logical volume get two
-independent volumes. `dill teardown` retains stack-labelled named volumes and
-reports them as an error: engine APIs cannot safely make an ownership check
-atomic with name-based removal. Remove volumes manually after verifying ownership
-and ensuring that no other process can replace them. See
-[lifecycle failures](docs/lifecycle-failures.md).
+independent volumes. `dill teardown` keeps them, so a stack brought up again
+finds its data. `dill teardown --delete-volumes` deletes it, which cannot be
+undone: it lists each volume by name, asks first, and removes only those the
+recipe names, that Dill made for this stack and that no container has. External
+volumes, bind mounts, unlabelled volumes and snapshot storage are kept, as is,
+on Podman, a volume whose name begins another volume's name. A volume the
+snapshot commands share with a service is deleted, with a warning beside it.
+Each result says why. See [lifecycle failures](docs/lifecycle-failures.md).
 
 `dill volumes` lists the volumes owned by the stack. Legacy and Compose-created
 volumes are unlabelled and are left untouched by teardown. If the stack name matches
@@ -869,5 +872,5 @@ configuration hash on either version.
 - **Programmability:** Use loops, conditionals, and variables to build complex architectures.
 - **Engine Agnostic:** Deploy securely with Podman's daemonless architecture, or fallback to Docker when needed.
 - **DAG startup:** `dependsOn` is a `Listing<Dependency>`. The default condition `"ready"` waits for the dependency’s health check if configured, otherwise for running; a declared `NoTest` disables health checking (including the image’s) and counts as not configured, here and for `dill wait` and job prerequisites. To choose per edge, use `dependsOn { new Dependency { service = "db"; condition = "healthy" }; new Dependency { service = "migration"; condition = "completed" } }`. The `DependencyCondition` enum is `"ready" | "started" | "healthy" | "completed"`. `started` releases after a successful container start; `healthy` waits for the health status of an enabled check: the declared `healthcheck`, or without one the image’s `HEALTHCHECK` (Compose `service_healthy`). A declared check always wins, and `NoTest` never satisfies `healthy`. For an image check, `up`, `start` and `restart` verify it before any container is stopped, removed or created, pulling a missing image first as `pullPolicy` allows, and refuse the run if there is none; `plan` and `validate` do not check it. The default `ready` does not use image checks. Podman images must be in Docker format to carry a `HEALTHCHECK` (OCI images cannot). Completion requires a non-restarting service and a known zero exit status. A failed or unknown exit cannot release the dependent; ordinary repeat `up` does not rerun an unchanged completed migration, but does rerun one that failed. These explicit conditions are for ordinary service deployments, not checked remote execution or lifecycle-job dependencies.
-- **Bounded parallel start:** `up`, `start` and `restart` act on services with no dependency between them concurrently, at most 4 at a time (inspect, pull, create and start). Waiting for dependencies, readiness or completion does not count, so more than 4 services can be starting up at once: a service may need a later one before it becomes healthy. Time spent queued counts against `--timeout`. The separate two-pull limit still applies. A failed deployment removes what it created, dependents first. Checked (journaled) `up`, `start`, `restart`, `stop` and `down` follow the same order: dependents are stopped and removed first, prerequisites started first, and a failed stop or removal retains its prerequisites. Ordering never changes which resources a checked operation acts on; that stays the exact compared set, with identity rechecked before each action, and resources with no service in the config go last. A saved update stops and removes all its replaced containers, dependents first, then starts the new ones, prerequisites first. Every identity is checked before the first stop; a failed start leaves the services not yet started removed, and the outcome is failed. Deferred: a configurable limit and parallel stop and removal (these are serial).
+- **Bounded parallel start:** `up`, `start` and `restart` act on services with no dependency between them concurrently, at most 4 at a time (inspect, pull, create and start). Waiting for dependencies, readiness or completion does not count, so more than 4 services can be starting up at once: a service may need a later one before it becomes healthy. Time spent queued counts against `--timeout`; time spent pulling an image does not. The separate two-pull limit still applies, and a pull's own time limit includes its wait for that. A failed deployment removes what it created, dependents first. Checked (journaled) `up`, `start`, `restart`, `stop` and `down` follow the same order: dependents are stopped and removed first, prerequisites started first, and a failed stop or removal retains its prerequisites. Ordering never changes which resources a checked operation acts on; that stays the exact compared set, with identity rechecked before each action, and resources with no service in the config go last. A saved update stops and removes all its replaced containers, dependents first, then starts the new ones, prerequisites first. Every identity is checked before the first stop; a failed start leaves the services not yet started removed, and the outcome is failed. Deferred: a configurable limit and parallel stop and removal (these are serial).
 - **Image-aware updates:** `pullPolicy: always` pulls before planning and recreates only when the image ID actually changed.

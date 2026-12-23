@@ -123,11 +123,17 @@ async function main() {
     const outcome = await record.innerText();
     const failed = /Failed/.test(outcome);
     const keptNetwork = /network[^\n]*\bkept\b/i.test(outcome);
-    assert.ok(failed || (/Succeeded/.test(outcome) && keptNetwork), `${action} reported neither a failure nor a kept network: ${outcome.slice(-2000)}`);
     assert.equal(docker('ps', '-aq', '--filter', `id=${ids[0]}`), '', `${action} service container retained: ${outcome.slice(-2000)}`);
-    assert.ok(dockerMaybe('network', 'inspect', network), 'original network not retained');
     assert.ok(dockerMaybe('volume', 'inspect', volume), 'volume not retained');
-    console.log(`${action}: ${failed ? 'reported failed' : 'succeeded with the network kept'}; service removed, original network and volume retained`);
+    if (index) {
+      // Teardown removes the stack's own network, and no data unless asked.
+      assert.ok(/Succeeded/.test(outcome), `teardown did not succeed: ${outcome.slice(-2000)}`);
+      assert.equal(dockerMaybe('network', 'inspect', network), null, 'the network was left behind');
+    } else {
+      assert.ok(failed || (/Succeeded/.test(outcome) && keptNetwork), `down reported neither a failure nor a kept network: ${outcome.slice(-2000)}`);
+      assert.ok(dockerMaybe('network', 'inspect', network), 'original network not retained');
+    }
+    console.log(`${action}: ${failed ? 'reported failed' : 'succeeded'}; service removed, volume retained, network ${index ? 'removed' : 'retained'}`);
   }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

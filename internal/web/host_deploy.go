@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -112,7 +113,34 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 		r.Get("/web/stacks/{name}/host/snapshots", h.hostSnapshots)
 		r.Get("/web/stacks/{name}/drift", h.stackDrift)
 		r.Get("/web/stacks/{name}/jobs", h.stackJobs)
+		r.Get("/web/stacks/{name}/volumes", h.stackVolumeNote)
 	})
+}
+
+// stackVolumeNote says which volumes deleting the stack leaves behind, for the
+// question asked before it.
+func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	host, _ := h.deployHost(stack)
+	on := h.hostName(host)
+	names, unknown := []string(nil), true
+	if host != "" && h.hostDeploy != nil {
+		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	switch {
+	case host == "":
+		fmt.Fprint(w, "Which volumes stay is unknown.")
+	case unknown:
+		fmt.Fprintf(w, "Which volumes stay on %s is unknown.", on)
+	case len(names) == 0:
+		fmt.Fprintf(w, "No volumes of this stack are on %s.", on)
+	default:
+		fmt.Fprintf(w, "These volumes stay on %s: %s.", on, strings.Join(names, ", "))
+	}
 }
 
 type stackJobsData struct {
@@ -180,7 +208,9 @@ type hostField struct {
 type hostChange struct {
 	Verb, Kind, Name, Service string
 	External                  bool
-	Fields                    []hostField
+	// Detail is why a teardown keeps a volume or a network.
+	Detail string
+	Fields []hostField
 	// Container is the container as it is now, which only a recover's plan has.
 	Container *hostContainer
 }
@@ -201,6 +231,14 @@ type hostHook struct {
 // labelled it, if one did.
 type hostOtherVolume struct{ Name, Project string }
 
+// goneService is a service that left the recipe and still has a container on
+// the host. Shares names the recipe's services that mount what it mounts, which
+// only a host with a newer agent reports.
+type goneService struct {
+	Name   string
+	Shares []string
+}
+
 type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
@@ -208,10 +246,14 @@ type hostReviewData struct {
 	// Kept are resources the host leaves in place on purpose: those it plans
 	// as keep, and networks a removal leaves, since the engine cannot guarantee
 	// identity-safe removal of a network.
-	Kept     []hostChange
-	Quiet    int
-	Hooks    []hostHook
-	TakeOver bool
+	Kept []hostChange
+	// Gone are the services a deploy's review names as no longer in the recipe,
+	// and RemovesGone says it removes their containers.
+	Gone        []goneService
+	RemovesGone bool
+	Quiet       int
+	Hooks       []hostHook
+	TakeOver    bool
 	// What a take-over is about: resources on the host, volumes that hold
 	// existing data, or volumes that could not be read.
 	TakeOverResources bool
@@ -232,6 +274,10 @@ type hostReviewData struct {
 	Retry    bool
 	Removal  bool
 	Teardown bool
+	// DeleteDataSupported offers a teardown to delete the stack's volumes.
+	// DeletesData says this one does, and DeletedVolumes names them.
+	DeleteDataSupported, DeletesData bool
+	DeletedVolumes                   []string
 	// Update is a deploy of fresh images. Pulled says they were pulled before
 	// the plan; otherwise applying pulls them and the plan cannot say what that
 	// will bring, so it is always offered to apply.
@@ -313,6 +359,7 @@ type hostRecordView struct {
 	Cancelling                bool
 	Acknowledged, Fenced      bool
 	TakeOver                  bool
+	NoRollback                string
 	// Note explains what is not known. It is never empty for an unresolved or
 	// unavailable record.
 	Note string
@@ -375,8 +422,10 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	d.Job, d.Retry = rec.Job()
+	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
+	d.RemovesGone = rec.RemovesServices()
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
 		if project, ok := rec.OtherVolumes[name]; ok {
@@ -395,7 +444,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 			d.Quiet++
 			continue
 		}
-		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal()}
+		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
 			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
@@ -405,9 +454,14 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 				ch.Container.Created = info.GetCreated().AsTime()
 			}
 		}
-		// keep is retained on purpose; a removal never removes a network either. A
+		// A deploy keeps, or with "Also remove" removes, only the containers of
+		// services that left the recipe.
+		if d.Deploys && ch.Kind == "container" && (ch.Verb == "keep" || ch.Verb == "remove") {
+			d.Gone = append(d.Gone, goneService{Name: cmp.Or(ch.Service, ch.Name), Shares: c.GetServices()})
+		}
+		// keep is retained on purpose; a down never removes a network either. A
 		// recover's kept containers are its choice, and are listed with the rest.
-		if (ch.Verb == "keep" && d.Recover == "") || (d.Removal && ch.Verb == "remove" && ch.Kind == "network") {
+		if (ch.Verb == "keep" && d.Recover == "") || (d.ActionName == hostdeploy.ActionDown && ch.Verb == "remove" && ch.Kind == "network") {
 			d.Kept = append(d.Kept, ch)
 			continue
 		}
@@ -492,6 +546,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		State: rec.State, Outcome: rec.Outcome, Reason: rec.Reason, Source: rec.Source, Revision: rec.Revision,
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
+		NoRollback: rec.NoRollback,
 	}
 	v.Job, v.Retry = rec.Job()
 	if rec.GoBack != "" {
@@ -499,6 +554,9 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	}
 	if choice := rec.Recover(); choice != "" {
 		v.Action = "Recover " + choice + " containers"
+	}
+	if rec.DeletesData() {
+		v.Action = "Teardown and delete data"
 	}
 	v.RolledBack = rec.RollbackState()
 	if res := hostdeploy.ResultOf(rec); res != nil {
@@ -770,7 +828,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrSnapshotsUnsupported), errors.Is(err, hostdeploy.ErrRestoreUnsupported), errors.Is(err, hostdeploy.ErrSnapshotGone),
 		errors.Is(err, hostdeploy.ErrImageMissing), errors.Is(err, hostdeploy.ErrNotUnknown), errors.Is(err, hostdeploy.ErrForeignSnapshot),
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
-		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest):
+		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
+		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
+		errors.Is(err, hostdeploy.ErrRemoveServicesRequest):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -856,6 +916,9 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 				folder = "the repository"
 			}
 			return nil, fmt.Errorf("no files are tracked by Git in %s", folder)
+		}
+		if err := h.git.Unfetched(ctx, repo, stack.Git.Folder); err != nil {
+			return nil, err
 		}
 		// The editor's own files are listed strictly: one that cannot be opened is
 		// a source that cannot be read. A link is left to the archive, which keeps
@@ -951,6 +1014,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		Job: strings.TrimSpace(r.PostFormValue("job")), RetryJob: r.PostFormValue("retry_job") == "on",
 		Rollback: isDeploy && rollback == "on", RollbackIfSupported: isDeploy && rollback == "",
 		Recover: r.PostFormValue("recover"), GoBack: goBack,
+		// Only this review asks to delete data, and only a teardown can.
+		DeleteData: r.PostFormValue("volumes") == "delete",
 	}
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
@@ -961,6 +1026,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		in.Rollback, in.RollbackIfSupported = false, false
 	}
 	chooseRemoval(&in, r.PostFormValue("remove"))
+	chooseServiceRemoval(&in, r.PostFormValue("prune"))
 	rec, err := h.hostDeploy.Plan(r.Context(), in)
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
@@ -1327,8 +1393,9 @@ func (h *Handler) AutomateHostDeploy(ctx context.Context, name, actor, action, c
 // AutomateUnattendedDeploy is AutomateHostDeploy's up for Git auto-deploy,
 // triggers and schedules, which have no person to choose rollback: the stack's
 // setting chooses. A host that cannot roll back, or a Dill that refuses to for
-// this recipe, gets nothing sent, never a deploy without it. before is run once
-// the plan is made, as in AutomateHostDeploy.
+// this recipe, gets nothing sent. The one deploy that goes without it is the one
+// that replaces a bound file, and its record says so. before is run once the
+// plan is made, as in AutomateHostDeploy.
 func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
 	in, err := h.automateInput(ctx, name, actor, hostdeploy.ActionUp, "", nil)
 	if err != nil {
@@ -1338,7 +1405,7 @@ func (h *Handler) AutomateUnattendedDeploy(ctx context.Context, name, actor stri
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	in.Rollback = stack.AutoRollback
+	in.Rollback, in.RollbackBySetting = stack.AutoRollback, true
 	// It deletes expired snapshots too, which takes the recipe's own remove
 	// command; the setting says so.
 	in.RemoveSnapshotsIfSupported = true
@@ -1647,13 +1714,18 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
 	defer cancel()
 	// The checks and the change happen while no request can start on the stack.
-	why := ""
-	err := h.hostDeploy.SetTarget(stack.Name, func() error {
-		if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
-			return nil
-		}
-		return h.store.SetHost(stack.Name, to)
-	})
+	why, paused := "", false
+	var err error
+	if r.PostFormValue("move") != "" {
+		why, paused, err = h.moveFromLostHost(stack, to, r.PostFormValue("confirm"))
+	} else {
+		err = h.hostDeploy.SetTarget(stack.Name, func() error {
+			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
+				return nil
+			}
+			return h.store.SetHost(stack.Name, to)
+		})
+	}
 	if why != "" {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: why})
 		return
@@ -1668,7 +1740,50 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("HX-Refresh", "true")
-	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: "Nothing was moved or removed."})
+	text := "Nothing was moved or removed."
+	if paused {
+		text += " Git auto-deploy is now off."
+	}
+	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: text})
+}
+
+// lostHost reports whether the host cannot be asked anything about its stacks,
+// and whether it is still paired.
+func (h *Handler) lostHost(id string) (lost, paired bool) {
+	host, paired := h.hosts.dir.Get(id)
+	return !paired || !host.Connected || host.Refused != "", paired
+}
+
+// moveFromLostHost binds a stack whose host cannot be reached to another
+// target, keeping its recipe and files, once its name was typed. What runs on
+// the old host stays unknown and nothing is sent anywhere. Git auto-deploy is
+// turned off first, so that the next deploy is one a person reviews.
+func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
+	if stack.Host == "" {
+		return "Only a stack on a paired host that cannot be reached is moved this way.", false, nil
+	}
+	lost, paired := h.lostHost(stack.Host)
+	if !lost {
+		return "The current host is connected. Take the stack down there, then set the target.", false, nil
+	}
+	if confirm != stack.Name {
+		return "Type the stack's name exactly to move it.", false, nil
+	}
+	change := func() error {
+		if stack.Git != nil && stack.Git.AutoDeploy {
+			if err := h.pauseAutoDeploy(stack.Name); err != nil {
+				return err
+			}
+			paused = true
+		}
+		return h.store.SetHost(stack.Name, to)
+	}
+	if paired {
+		// It may come back and answer.
+		return "", paused, h.hostDeploy.SetTarget(stack.Name, change)
+	}
+	err = h.hostDeploy.LeaveHost(stack.Name, stack.Host, change)
+	return "", paused, err
 }
 
 // addHostTarget fills the stack page's host fields.

@@ -3,9 +3,19 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"time"
 
+	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
+
+// The tests write state thousands of times and keep none of it, and they need
+// not sit through the pauses between reads.
+func init() {
+	readRetryInterval = 20 * time.Millisecond
+	coordination.Sync = func(*os.File) error { return nil }
+}
 
 // SetApplyHook makes Apply call f at its named points, for tests.
 func SetApplyHook(f func(point string)) { applyHook = f }

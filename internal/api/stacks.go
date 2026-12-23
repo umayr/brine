@@ -90,7 +90,25 @@ func (h *stackHandler) list(w http.ResponseWriter, r *http.Request) {
 	for i, stack := range stacks {
 		metadata[i] = stackReadMetadata(stack)
 	}
-	writeJSON(w, http.StatusOK, metadata)
+	unreadable, ok := h.store.(store.UnreadableStacks)
+	if !ok {
+		writeJSON(w, http.StatusOK, metadata)
+		return
+	}
+	broken, err := unreadable.Unreadable()
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Stack list unavailable; check local stack storage")
+		return
+	}
+	listed := make([]any, 0, len(metadata)+len(broken))
+	for _, stack := range metadata {
+		listed = append(listed, stack)
+	}
+	// Nothing else is known of these.
+	for _, stack := range broken {
+		listed = append(listed, map[string]any{"name": stack.Name, "unreadable": true})
+	}
+	writeJSON(w, http.StatusOK, listed)
 }
 
 func writeStackLookupError(w http.ResponseWriter, name string, err error) {
@@ -128,7 +146,7 @@ type createRequest struct {
 
 func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 	var req createRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
@@ -167,8 +185,11 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	var req updateRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadPkl(name) }) {
 		return
 	}
 	stack, err := h.store.Update(name, req.PklContent)
@@ -239,6 +260,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	stack, err := h.store.Get(name)
+	if errors.Is(err, store.ErrStackUnreadable) {
+		h.deleteUnreadable(w, name, opts)
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -295,6 +320,30 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteUnreadable removes the folder of a stack whose data is missing or
+// damaged, after its name was typed. Where it deployed is not known, so nothing
+// is sent anywhere.
+func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts deleteOptions) {
+	refuse := func(status int, msg string) {
+		writeJSON(w, status, map[string]string{"error": msg + " Nothing was deleted.", "code": "not_deleted"})
+	}
+	unreadable, ok := h.store.(store.UnreadableStacks)
+	switch {
+	case !ok:
+		refuse(http.StatusInternalServerError, "The stack's data cannot be read.")
+	case opts.RemoveContainers || opts.Forget:
+		refuse(http.StatusConflict, "The stack's data cannot be read, so only its folder can be deleted.")
+	case opts.Confirm != name:
+		refuse(http.StatusBadRequest, "The stack's data cannot be read. Type its name exactly to delete it.")
+	default:
+		if err := unreadable.DeleteUnreadable(name); err != nil {
+			refuse(http.StatusInternalServerError, "The stack's folder could not be deleted.")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
 }
 
 // deleteHostStack deletes Brine's record of a stack that deploys to a paired
@@ -796,6 +845,9 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadFile(name, filename) }) {
+		return
+	}
 	// A body of application/octet-stream is the file's bytes themselves.
 	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt == "application/octet-stream" {
 		files, ok := h.store.(store.BinaryFiles)
@@ -819,7 +871,7 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Content string `json:"content"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -861,7 +913,7 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Filename string `json:"filename"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeJSON(w, r, &body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -882,7 +934,7 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		Git        store.GitSource `json:"git"`
 		Entrypoint string          `json:"entrypoint"` // filename within folder, default compose.pkl
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
@@ -956,7 +1008,7 @@ func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir)
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -966,41 +1018,112 @@ func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 
 const maxGitPushOptionsBytes = 64 * 1024
 
-// gitPush commits local changes and pushes to origin. Streams output.
-func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
+// gitPushStack admits a request to commit and push a Git stack, holding the
+// stack's lock.
+func (h *stackHandler) gitPushStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repoDir string, unlock func(), ok bool) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
 	if !admitted {
+		return nil, "", nil, false
+	}
+	fail := func(status int, message string) (*store.Stack, string, func(), bool) {
+		unlock()
+		writeError(w, status, message)
+		return nil, "", nil, false
+	}
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return fail(http.StatusNotFound, err.Error())
+	}
+	if stack.Git == nil {
+		return fail(http.StatusBadRequest, "stack is not git-backed")
+	}
+	if stack.Git.ReadOnly {
+		return fail(http.StatusForbidden, "stack is read-only")
+	}
+	repoDir, err = h.store.RepoDir(name)
+	if err != nil {
+		return fail(http.StatusBadRequest, "repository directory unavailable")
+	}
+	return stack, repoDir, unlock, true
+}
+
+// gitPushReview lists what a push would commit, with the token the push needs.
+func (h *stackHandler) gitPushReview(w http.ResponseWriter, r *http.Request) {
+	stack, repoDir, unlock, ok := h.gitPushStack(w, r)
+	if !ok {
 		return
 	}
 	defer unlock()
-	stack, err := h.store.Get(name)
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	review, err := h.git.ReviewCommit(ctx, repoDir, stack.Git.Branch, stack.EditorFiles())
 	if err != nil {
-		writeError(w, http.StatusNotFound, err.Error())
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
-	if stack.Git == nil {
-		writeError(w, http.StatusBadRequest, "stack is not git-backed")
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, review)
+}
+
+// decodeGitPushOptions reads {"token":"…","message":"…"}: an object of those
+// strings, each at most once. No body is no options.
+func decodeGitPushOptions(w http.ResponseWriter, r *http.Request) (map[string]string, bool) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxGitPushOptionsBytes))
+	if err != nil || !utf8.Valid(body) {
+		return nil, false
+	}
+	options := map[string]string{}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	tok, err := dec.Token()
+	if err == io.EOF {
+		return options, true
+	}
+	if err != nil || tok != json.Delim('{') {
+		return nil, false
+	}
+	for dec.More() {
+		tok, err := dec.Token()
+		key, _ := tok.(string)
+		if _, again := options[key]; err != nil || again || key != "token" && key != "message" {
+			return nil, false
+		}
+		tok, err = dec.Token()
+		value, ok := tok.(string)
+		if err != nil || !ok {
+			return nil, false
+		}
+		options[key] = value
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		return nil, false
+	}
+	_, err = dec.Token()
+	return options, err == io.EOF
+}
+
+// gitPush commits what gitPushReview listed and pushes it to origin. Streams
+// output, ending without a marker when the outcome is unknown.
+func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
+	stack, repoDir, unlock, ok := h.gitPushStack(w, r)
+	if !ok {
 		return
 	}
-	if stack.Git.ReadOnly {
-		writeError(w, http.StatusForbidden, "stack is read-only")
-		return
-	}
-	message, ok := decodeStackActionOption[string](w, r, "message", maxGitPushOptionsBytes)
+	defer unlock()
+	options, ok := decodeGitPushOptions(w, r)
 	if !ok {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
+	if options["token"] == "" {
+		writeError(w, http.StatusBadRequest, "review the changes first: send the token that GET on this path returns")
+		return
+	}
+	message := options["message"]
 	if message == "" {
 		message = "chore: update stack via brine"
 	}
 
-	repoDir, err := h.store.RepoDir(name)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "repository directory unavailable")
-		return
-	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
@@ -1012,7 +1135,11 @@ func (h *stackHandler) gitPush(w http.ResponseWriter, r *http.Request) {
 	}
 	defer fw.Finish()
 	w.WriteHeader(http.StatusOK)
-	if err := h.git.Push(ctx, repoDir, message, fw); err != nil {
+	if err := h.git.CommitAndPush(ctx, repoDir, stack.Git.Branch, options["token"], message, stack.EditorFiles(), fw); err != nil {
+		if errors.Is(err, gitpkg.ErrPushUnknown) {
+			fmt.Fprintf(fw, "\n%s. The checkout keeps the commit.\n", err)
+			return
+		}
 		writeActionStatus(fw, "git push", err)
 		return
 	}
@@ -1051,7 +1178,7 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		AutoDeploy   *bool   `json:"auto_deploy"`
 		PollInterval *string `json:"poll_interval"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&patch); err != nil {
+	if err := decodeJSON(w, r, &patch); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}

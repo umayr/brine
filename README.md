@@ -174,7 +174,7 @@ arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/
 rather than a floating `latest` tag. Paired hosts run the agent from the same
 image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
 
-The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers and images, keeps volumes, networks and files, and does not run down jobs. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers, images and the stack's own networks, keeps volumes and files, and does not run down jobs. Its review on the stack page also offers **Also delete this stack's data**, off by default, which [deletes the volumes it names](docs/hosts.md#deleting-a-stacks-data) for good. The API has no such option. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
 
 ```sh
 docker build -t brine .
@@ -318,7 +318,7 @@ local processes and non-browser clients can still control it.
 [secrets](docs/secrets.md), [audit log](docs/audit-log.md),
 [source history](docs/source-history.md),
 [backup and restore drill](docs/control-plane-recovery.md),
-[metrics history](#metrics-history).
+and [metrics history](#metrics-history).
 
 ## Remote hosts
 
@@ -538,11 +538,12 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
 | `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |
 | `GET/POST` | `/api/stacks/{name}/files` | List or create stack files |
-| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file |
+| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file. A `PUT` here or on the stack may send `If-Match` with the SHA-256 (hex) of the content it was made from, and gets `412` if the file has changed since |
 | `POST` | `/api/stacks/{name}/entrypoint` | Change the entrypoint |
 | `GET/PATCH` | `/api/stacks/{name}/git` | Git settings |
 | `POST` | `/api/stacks/{name}/git/pull` | Pull |
-| `POST` | `/api/stacks/{name}/git/push` | Commit and push (non-read-only); optional `{"message":"…"}` |
+| `GET` | `/api/stacks/{name}/git/push` | List what a push would commit (`files`, unpushed `commits`, `arrived`, `secrets`, `token`) |
+| `POST` | `/api/stacks/{name}/git/push` | Commit and push that list (non-read-only); `{"token":"…","message":"…"}`, message optional |
 | `GET` | `/api/containers` | All engine containers |
 | `GET` | `/api/containers/{id}` | Inspect |
 | `POST` | `/api/containers/{id}/{start,stop,restart}` | Control |
@@ -666,6 +667,7 @@ dill                 Dill: schema, command line and engine work (Brine uses dill
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
 - Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - One owner. There are no other accounts or roles.
+- Known limits that a homelab owner can hit, with what to do: [known limits](docs/known-limits.md).
 
 ### Git trust boundary
 

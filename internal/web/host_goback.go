@@ -210,7 +210,7 @@ func (h *Handler) pauseAutoDeploy(name string) error {
 		err = h.store.UpdateGitSource(name, &src)
 	}
 	if err != nil {
-		log.Printf("stack %s: auto-deploy could not be paused to go back: %v", name, err)
+		log.Printf("stack %s: auto-deploy could not be paused: %v", name, err)
 		return ErrPauseAutoDeploy
 	}
 	return nil

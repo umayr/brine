@@ -192,8 +192,15 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			return nil, err
 		}
 		check := func() error {
+			// An engine that never answers would otherwise keep the locks.
+			ctx, cancel := context.WithTimeout(ctx, ev.timeout())
+			defer cancel()
 			var err error
 			if *engineID, err = h.identify(ctx, opened); err != nil {
+				return err
+			}
+			// Before the comparison, which reads which services restart.
+			if err := ev.ship.settleRestarts(ctx, opened, ev); err != nil {
 				return err
 			}
 			if files.Any() {
@@ -314,15 +321,20 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	return result, nil
 }
 
+// RollbackChangesFile starts the Detail of the refusal to roll back an update
+// that changes a bound file; the file follows. A caller may tell it from the
+// other refusals of a rollback by it.
+const RollbackChangesFile = "this update cannot be rolled back: it changes the bound file "
+
 // checkRollback refuses a rollback of an update that replaces a file a previous
 // container reads: that container would come back with the new content.
 func (ev *evaluated) checkRollback() error {
 	if !ev.request.Rollback || ev.ship == nil {
 		return nil
 	}
-	for _, f := range ev.ship.files {
-		if f.verb == VerbUpdate {
-			return &Error{Reason: ReasonUnsupported, Detail: detail("this update cannot be rolled back: it replaces the bound file "+f.rel, ev.values)}
+	for _, f := range ev.ship.all() {
+		if f.verb == VerbUpdate || f.verb == VerbRemove {
+			return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+f.rel, ev.values)}
 		}
 	}
 	return nil
@@ -349,7 +361,7 @@ func checkUp(r Request) error {
 		return refuse("up needs a recipe")
 	case r.Stack == "":
 		return refuse("Stack is required")
-	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.AllowBrokerRemoval || r.Recover != "":
+	case r.JobName != "" || r.RetryJob || r.ForceImageRemoval || r.DeleteVolumes || r.AllowBrokerRemoval || r.Recover != "":
 		return refuse("a field does not apply to up")
 	case r.NoDeps && len(r.Services) == 0:
 		return refuse("NoDeps needs Services")
@@ -557,7 +569,9 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 	return out, nil
 }
 
-// kept lists the stack's containers of services the recipe does not have.
+// kept lists the stack's containers of services the recipe does not have. Each
+// says whether it runs, and which of the recipe's services mount what it mounts:
+// two writing one volume, as after a rename, can ruin it.
 func kept(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string) ([]Change, error) {
 	wanted := map[string]bool{}
 	for name, service := range cfg.Services {
@@ -580,9 +594,64 @@ func kept(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfi
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, Change{Resource: Resource{Kind: Container, Name: name, Service: live.SystemLabels["dill.service"]}, Verb: VerbKeep})
+		status, err := engine.ServiceStatus(ctx, name)
+		if errors.Is(err, orchestrator.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		change := Change{Resource: Resource{Kind: Container, Name: name, Service: live.SystemLabels["dill.service"]}, Verb: VerbKeep}
+		change.Detail = "the recipe no longer has service " + change.Resource.Service
+		switch {
+		case status == nil || status.State == "":
+			change.Detail += "; whether it runs is not known"
+		case status.State == "running" || status.State == "restarting" || status.State == "paused":
+			change.Detail += "; it is still running"
+		default:
+			change.Detail += "; it is " + status.State
+		}
+		services, shared, err := sharedMounts(cfg, stack, live)
+		if err != nil {
+			return nil, err
+		}
+		if len(services) > 0 {
+			change.Services = services
+			change.Detail += "; it shares " + strings.Join(shared, ", ") + " with " + strings.Join(services, ", ")
+		}
+		out = append(out, change)
 	}
 	return out, nil
+}
+
+// sharedMounts are the services of the recipe that mount a volume or folder a
+// container has, and which. What neither of the two can write does not count,
+// and neither does an anonymous volume.
+func sharedMounts(cfg *config.DillConfig, stack string, live *orchestrator.LiveConfig) (services, shared []string, err error) {
+	for _, name := range slices.Sorted(maps.Keys(cfg.Services)) {
+		volumes, err := cfg.Services[name].NormalizedVolumes()
+		if err != nil {
+			return nil, nil, &Error{Reason: ReasonInvalidConfig, Detail: "the volumes of service " + name + " cannot be read"}
+		}
+		for _, want := range volumes {
+			source := want.EngineName(stack)
+			if want.Type == "tmpfs" || source == "" {
+				continue
+			}
+			if !slices.ContainsFunc(live.Volumes, func(had config.VolumeMount) bool {
+				return had.Type == want.Type && had.Source == source && !(had.ReadOnly && want.ReadOnly)
+			}) {
+				continue
+			}
+			if !slices.Contains(services, name) {
+				services = append(services, name)
+			}
+			if !slices.Contains(shared, source) {
+				shared = append(shared, source)
+			}
+		}
+	}
+	return services, shared, nil
 }
 
 // privileged says which of the services up would run need authorization.

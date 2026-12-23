@@ -41,7 +41,7 @@ func TestInterruptedScheduledRunStaysUnknown(t *testing.T) {
 	if err = s.queueSchedules(ctx, now); err != nil {
 		t.Fatal(err)
 	}
-	r, tg, err := s.claimIncoming(ctx)
+	r, tg, err := s.claimIncoming(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,30 +132,17 @@ func TestDailyQueueAdmission(t *testing.T) {
 	if e != nil || len(rows) != 1 || rows[0].Status != "completed" {
 		t.Fatal(rows, e)
 	}
+	// The next day's time, by the zone's new offset, waits too long to run.
 	now = now.Add(24 * time.Hour)
 	if e := s.queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.cancelPendingSchedules(ctx); e != nil {
-		t.Fatal(e)
-	}
-	if ran, e := s.executeOne(ctx, d); e != nil || ran {
-		t.Fatal("replayed after restart")
-	}
-	rows, e = s.Requests(ctx, grant.ID)
-	if e != nil || rows[0].Reason != "schedule_worker_restarted" {
-		t.Fatal(rows, e)
-	}
-	now = now.Add(24 * time.Hour)
-	if e := s.queueSchedules(ctx, now); e != nil {
-		t.Fatal(e)
-	}
-	now = now.Add(time.Minute)
-	if _, e := s.executeOne(ctx, d); e != nil || d.calls != 1 {
-		t.Fatal("late execution")
+	now = now.Add(lateLimit + time.Minute)
+	if ran, e := s.executeOne(ctx, d); e != nil || !ran || d.calls != 1 {
+		t.Fatal("late execution", ran, e)
 	}
 	rows, _ = s.Requests(ctx, grant.ID)
-	if rows[0].Reason != "schedule_window_closed" {
+	if rows[0].Status != "cancelled" || rows[0].Reason != "queued_too_long" {
 		t.Fatal(rows[0])
 	}
 }

@@ -34,8 +34,18 @@ func (f *failingLifecycleEngine) RemoveNetwork(_ context.Context, id string) err
 func (f *failingLifecycleEngine) ListStackVolumes(context.Context, string) ([]string, error) {
 	return []string{"vol"}, nil
 }
-func (f *failingLifecycleEngine) RemoveVolume(_ context.Context, id, stack string, _ bool) error {
-	f.calls = append(f.calls, "volume "+id+" "+stack)
+func (f *failingLifecycleEngine) VolumeState(_ context.Context, name string) (*orchestrator.Stored, error) {
+	return &orchestrator.Stored{Name: name, Driver: "local", Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}}, nil
+}
+func (f *failingLifecycleEngine) NetworkState(_ context.Context, name string) (*orchestrator.Stored, error) {
+	return &orchestrator.Stored{ID: "net-" + name, Name: name, Labels: map[string]string{"dill.managed": "true", "dill.stack": "app"}}, nil
+}
+func (f *failingLifecycleEngine) DeleteVolume(_ context.Context, name string) (string, error) {
+	f.calls = append(f.calls, "volume "+name)
+	return "", f.failure
+}
+func (f *failingLifecycleEngine) DeleteNetwork(_ context.Context, id string) error {
+	f.calls = append(f.calls, "network "+strings.TrimPrefix(id, "net-"))
 	return f.failure
 }
 func (f *failingLifecycleEngine) LocalImageID(_ context.Context, id string) (string, error) {
@@ -48,7 +58,7 @@ func (f *failingLifecycleEngine) RemoveImage(_ context.Context, id string, _ boo
 
 type distinctLifecycleFailures struct {
 	*failingLifecycleEngine
-	stopErr, removeErr, networkErr, volumeErr, imageErr error
+	stopErr, removeErr, imageErr error
 }
 
 func (f *distinctLifecycleFailures) StopService(_ context.Context, id string) error {
@@ -59,14 +69,6 @@ func (f *distinctLifecycleFailures) RemoveService(_ context.Context, id string) 
 	f.calls = append(f.calls, "remove "+id)
 	return f.removeErr
 }
-func (f *distinctLifecycleFailures) RemoveNetwork(_ context.Context, id string) error {
-	f.calls = append(f.calls, "network "+id)
-	return f.networkErr
-}
-func (f *distinctLifecycleFailures) RemoveVolume(_ context.Context, id, stack string, _ bool) error {
-	f.calls = append(f.calls, "volume "+id)
-	return f.volumeErr
-}
 func (f *distinctLifecycleFailures) RemoveImage(_ context.Context, id string, _ bool) error {
 	f.calls = append(f.calls, "image "+id)
 	return f.imageErr
@@ -76,17 +78,17 @@ func TestTeardownAggregatesDistinctFailuresAndContinues(t *testing.T) {
 	f := &distinctLifecycleFailures{
 		failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()},
 		stopErr:                errors.New("stop denied"), removeErr: errors.New("remove denied"),
-		networkErr: errors.New("network denied"), volumeErr: errors.New("volume denied"), imageErr: errors.New("image denied"),
+		imageErr: errors.New("image denied"),
 	}
 	f.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
 	withTestRuntime(t, f, testConfig(), func() {
 		err := runTeardown(context.Background(), commandOptions{ConfigFile: "compose.pkl", Yes: true, Quiet: true}, nil)
-		for _, cause := range []error{f.stopErr, f.removeErr, f.networkErr, f.volumeErr, f.imageErr} {
+		for _, cause := range []error{f.stopErr, f.removeErr, f.imageErr} {
 			if !errors.Is(err, cause) {
 				t.Errorf("missing %v: %v", cause, err)
 			}
 		}
-		for _, identity := range []string{"app_web", "app", "vol", "busybox-id"} {
+		for _, identity := range []string{"app_web", "busybox-id"} {
 			if err == nil || !strings.Contains(err.Error(), identity) {
 				t.Errorf("missing identity %q: %v", identity, err)
 			}
@@ -143,10 +145,10 @@ func TestTeardownVolumePromptAndDryRun(t *testing.T) {
 				if len(f.calls) != 0 {
 					t.Fatalf("unexpected mutations: %v", f.calls)
 				}
-				if dry && (!strings.Contains(stdout, "would retain volumes: vol") || !strings.Contains(stdout, "retain the network")) {
+				if dry && (!strings.Contains(stdout, "would retain volumes: vol") || !strings.Contains(stdout, "would remove network app")) {
 					t.Fatalf("dry-run %q", stdout)
 				}
-				if !dry && !strings.Contains(stderr, "retain the network") {
+				if !dry && !strings.Contains(stderr, "remove network app") {
 					t.Fatalf("network prompt %q", stderr)
 				}
 				if !dry && (!strings.Contains(stderr, "1 named volume(s)") || !strings.Contains(stderr, "vol")) {
@@ -197,13 +199,11 @@ func TestLifecycleFailuresAreReturned(t *testing.T) {
 					t.Fatalf("missing identity: %v", err)
 				}
 				if name == "teardown" {
-					if !strings.Contains(strings.Join(f.calls, ","), "volume vol app") {
-						t.Fatalf("missing stack-bound volume removal: %v", f.calls)
+					if strings.Contains(strings.Join(f.calls, ","), "volume") {
+						t.Fatalf("a volume was touched without --delete-volumes: %v", f.calls)
 					}
-					for _, id := range []string{"vol", "busybox", "app"} {
-						if !strings.Contains(err.Error(), id) {
-							t.Errorf("missing %s: %v", id, err)
-						}
+					if !strings.Contains(err.Error(), "busybox") {
+						t.Errorf("missing busybox: %v", err)
 					}
 				}
 			})
@@ -233,7 +233,7 @@ func TestTeardownReportsImageInspectFailureAndContinues(t *testing.T) {
 			t.Fatalf("missing image inspect failure: %v", err)
 		}
 		calls := strings.Join(f.calls, ",")
-		for _, want := range []string{"remove app_web", "network app", "volume vol app", "inspect image busybox"} {
+		for _, want := range []string{"remove app_web", "network app", "inspect image busybox"} {
 			if !strings.Contains(calls, want) {
 				t.Errorf("missing %q in %s", want, calls)
 			}

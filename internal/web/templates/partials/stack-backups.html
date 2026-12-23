@@ -39,6 +39,6 @@
       <button class="ui-button ui-button-primary">Save schedule</button>
       {{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
     </form>
-    <div class="variables-panel-footer stack-help">A run missed while Brine is down, the stack is busy or the host is disconnected is recorded and not made up. A run with an unknown outcome is never sent again.</div>
+    <div class="variables-panel-footer stack-help">A run may start up to an hour late. One that does not run is recorded with the reason. A run with an unknown outcome is never sent again.</div>
   </section>
   {{end}}

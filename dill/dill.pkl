@@ -357,8 +357,10 @@ class ContainerSnapshot {
   /// is a `remove` and a request asks for it.
   keep: SnapshotKeep((this.count != null) || (this.age != null))
 
-  /// Longest the save may run, in whole seconds; a longer one is stopped and
-  /// counts as failed. The command's `--timeout` bounds it too.
+  /// Longest a save or restore command may run, in whole seconds; a longer one
+  /// is stopped and counts as failed. The command's `--timeout` bounds a save
+  /// too, but not a restore or its safety copy, which may run for 6 hours when
+  /// this is omitted.
   timeout: Duration(this >= 1.s, this <= 2147483647.s, this.toUnit("s").value % 1 == 0)?
 }
 

@@ -170,7 +170,7 @@ func (s *State) replace(name string, data []byte) error {
 	if err = s.checkpoint("written"); err != nil {
 		return err
 	}
-	if err = f.Sync(); err != nil {
+	if err = Sync(f); err != nil {
 		return errors.New("state file sync failed")
 	}
 	if err = s.checkpoint("synced"); err != nil {
@@ -185,7 +185,7 @@ func (s *State) replace(name string, data []byte) error {
 	if err = s.checkpoint("renamed"); err != nil {
 		return err
 	}
-	if err = s.dir.Sync(); err != nil {
+	if err = Sync(s.dir); err != nil {
 		return errors.New("state directory sync failed")
 	}
 	return s.checkpoint("committed")

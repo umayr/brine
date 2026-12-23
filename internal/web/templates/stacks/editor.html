@@ -67,6 +67,7 @@
     {{else}}
     <form id="editor-form" hx-put="/web/stacks/{{.Stack.Name}}" hx-target="#edit-result" hx-swap="innerHTML" hx-sync="this:drop" class="nf-form">
       <input type="hidden" name="active_file" value="{{.ActiveFile}}">
+      <input type="hidden" name="base" value="{{.OpenedHash}}">
       <p class="ui-filebar">{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: <b><bdi>{{.ActiveFile}}</bdi></b></p>
       <textarea id="pkl-editor" aria-label="{{if .PlainFile}}File contents{{else}}Pkl file contents{{end}}: {{.ActiveFile}}" name="pkl_content" class="ui-textarea ui-mono nf-textarea" style="min-height: var(--editor-edit-min-height);" required>{{.PklContent}}</textarea>
 
@@ -265,12 +266,22 @@ editorForm.addEventListener('htmx:sendError', (event) => {
 editorForm.addEventListener('htmx:beforeOnLoad', (event) => {
   if (event.target === editorForm && event.detail.xhr.status >= 200 && event.detail.xhr.status < 300 && event.detail.xhr.getResponseHeader('HX-Redirect')) {
     savedContent = submittedContent;
+    editorForm.elements.base.value = event.detail.xhr.getResponseHeader('Brine-File-Hash');
     updateDirtyState();
     if (editorTextarea.value !== submittedContent) {
       event.preventDefault();
       document.getElementById('edit-result').textContent = 'Earlier content saved. Newer changes are still unsaved.';
     }
   }
+});
+
+// The file changed since it was opened, and the person chose to replace it: the
+// save is made from the content that is there now.
+document.getElementById('edit-result').addEventListener('click', event => {
+  const over = event.target.closest('button[data-save-over]');
+  if (!over) return;
+  editorForm.elements.base.value = over.dataset.saveOver;
+  htmx.trigger(editorForm, 'submit');
 });
 
 async function insertSnippet(slug) {

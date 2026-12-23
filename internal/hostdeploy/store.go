@@ -102,6 +102,8 @@ type Record struct {
 	// project, and is empty when the project was used.
 	Action   string `json:"action,omitempty"`
 	Fallback string `json:"fallback,omitempty"`
+	// NoRollback says why an automatic deploy that was to roll back does not.
+	NoRollback string `json:"no_rollback,omitempty"`
 	// NotDeployedByBrine marks a stop or down of a stack Brine never deployed. The
 	// review says so; it asks for no confirmation.
 	NotDeployedByBrine bool `json:"not_deployed_by_brine,omitempty"`
@@ -139,6 +141,9 @@ type Record struct {
 	// RemovalSupported is set for one that could delete expired snapshots, on a
 	// host whose agent supports it, whether or not the request asks for it.
 	RemovalSupported bool `json:"removal_supported,omitempty"`
+	// DeleteDataSupported is set for a teardown reviewed on a host whose agent
+	// can delete the stack's volumes, whether or not the request asks for it.
+	DeleteDataSupported bool `json:"delete_data_supported,omitempty"`
 	// Why TakeOver is set: resources of the stack on the host, the volumes of
 	// its name that hold data a deploy would use, or volumes that could not be
 	// read. A record with none of them means resources.
@@ -157,6 +162,9 @@ type Record struct {
 	// Result is Dill's last DeployResult as protojson.
 	Result       json.RawMessage `json:"result,omitempty"`
 	Acknowledged bool            `json:"acknowledged,omitempty"`
+	// HostGone is set when the stack was moved off a host that was no longer
+	// paired: the request can never be answered. Its outcome stays as it was.
+	HostGone bool `json:"host_gone,omitempty"`
 	// Fenced is set when the request was fenced: Dill will refuse it forever.
 	Fenced bool `json:"fenced,omitempty"`
 	// Base is the earlier deploy whose files and images a restore or an accept
@@ -260,6 +268,9 @@ func (r *Record) Final() bool {
 // Unresolved reports whether the record blocks the stack. A reviewed record
 // does not: nothing was sent.
 func (r *Record) Unresolved() bool {
+	if r.HostGone {
+		return false
+	}
 	switch r.State {
 	case StateReviewed:
 		return false

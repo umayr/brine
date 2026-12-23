@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"path"
@@ -56,7 +57,13 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LocalDeploysOff string
 		Target, Engine  string
 		Counts          chipCounts
+		// Unreadable are the stacks whose data cannot be read.
+		Unreadable []store.UnreadableStack
 	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
+	if data.Unreadable, err = h.unreadableStacks(); err != nil {
+		h.renderPartial(w, r, "stack-inventory-error", err.Error())
+		return
+	}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
@@ -102,6 +109,14 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.renderPartial(w, r, "stack-inventory", data)
+}
+
+// unreadableStacks names the stacks List leaves out.
+func (h *Handler) unreadableStacks() ([]store.UnreadableStack, error) {
+	if s, ok := h.store.(store.UnreadableStacks); ok {
+		return s.Unreadable()
+	}
+	return nil, nil
 }
 
 func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
@@ -180,7 +195,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		fileContents[f] = content
 	}
 
-	var revision, gitState, gitStateDetail string
+	var revision, gitState, gitStateDetail, gitUnpushed string
+	var gitCanCommit bool
 	if stack.Git != nil {
 		repoDir, err := h.store.RepoDir(name)
 		if err == nil {
@@ -198,6 +214,10 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		if err != nil {
 			gitState = "Unavailable"
 			gitStateDetail = err.Error()
+		} else {
+			files, commits, err := h.git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
+			gitCanCommit = err == nil && len(files)+commits > 0 && !stack.Git.ReadOnly
+			gitUnpushed = unpushed(len(files), commits, err)
 		}
 	}
 	// The newest deploy record of a stack on this machine that did not end
@@ -227,6 +247,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		GitRevision:      revision,
 		GitState:         gitState,
 		GitStateDetail:   gitStateDetail,
+		GitUnpushed:      gitUnpushed,
+		GitCanCommit:     gitCanCommit,
 		pageData:         pageData{Page: "stacks", ParentHref: "/stacks"},
 		Stack:            stack,
 		Files:            files,
@@ -242,6 +264,30 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)
+}
+
+// unpushed says what a Git stack's checkout holds that its remote does not.
+func unpushed(files, commits int, err error) string {
+	if err != nil {
+		return "Whether there are changes that are not pushed is unknown."
+	}
+	count := func(n int, what string) string {
+		if n == 1 {
+			return "1 " + what
+		}
+		return fmt.Sprintf("%d %ss", n, what)
+	}
+	var parts []string
+	if files > 0 {
+		parts = append(parts, count(files, "file"))
+	}
+	if commits > 0 {
+		parts = append(parts, count(commits, "commit"))
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return "Not pushed: " + strings.Join(parts, " and ") + ". Changes that are not pushed can block pulls."
 }
 
 // observeStack reads the engine's container list for one stack. An unreadable
@@ -330,6 +376,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	size := len(content)
 	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
 	fileContents := map[string]string{activeFile: content}
+	opened := store.ContentHash([]byte(content))
 	if binary {
 		content, fileContents = "", map[string]string{}
 	}
@@ -357,6 +404,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NestedListWarning:  nestedListWarning,
 		CheckpointNotice:   checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		PklContent:         content,
+		OpenedHash:         opened,
 		Files:              files,
 		Snippets:           byCategory,
 		SnippetCompletions: h.snippetCompletions(),
@@ -415,6 +463,36 @@ func (h *Handler) editorWriteFile(name, filename, content string) error {
 	return h.store.WriteFile(name, filename, content)
 }
 
+// fileHashHeader tells the editor what a save left in the file.
+const fileHashHeader = "Brine-File-Hash"
+
+// refuseStaleSave answers a save made from content the file no longer holds.
+// base, when the form has it, is the hash of what the editor opened. The caller
+// holds the stack, so nothing else writes between this and the save.
+func (h *Handler) refuseStaleSave(w http.ResponseWriter, r *http.Request, name, filename, content string) bool {
+	if !r.PostForm.Has("base") {
+		return false
+	}
+	current, err := h.editorReadFile(name, filename)
+	gone := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !gone {
+		h.renderAlert(w, "error", "The file could not be read, so nothing was saved: "+err.Error())
+		return true
+	}
+	now := ""
+	if !gone {
+		now = store.ContentHash([]byte(current))
+	}
+	// A repeat of a save whose answer was lost finds its own content there.
+	if now == r.PostForm.Get("base") || (!gone && current == content) {
+		return false
+	}
+	h.renderPartial(w, r, "file-conflict", struct{ Hash, ReloadURL string }{
+		now, "/stacks/" + url.PathEscape(name) + "/edit?file=" + url.QueryEscape(filename),
+	})
+	return true
+}
+
 // --- HTMX partials ---
 
 func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
@@ -458,7 +536,12 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		if err := h.store.WriteFile(name, filenames[i], filecontents[i]); err != nil {
-			h.renderAlert(w, "error", fmt.Sprintf("Stack created but failed to write %s: %s", filenames[i], err.Error()))
+			// The stack was made just now, under the lock: take all of it back.
+			state := "Stack not created"
+			if h.store.Delete(name) != nil {
+				state = "Stack created"
+			}
+			h.renderAlert(w, "error", fmt.Sprintf("%s: failed to write %s: %s", state, filenames[i], err.Error()))
 			return
 		}
 	}
@@ -482,6 +565,18 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	pkl := r.FormValue("pkl_content")
 	filename := r.FormValue("active_file")
+	opened := filename
+	if opened == "" {
+		stack, err := h.store.Get(name)
+		if err != nil {
+			h.renderAlert(w, "error", err.Error())
+			return
+		}
+		opened = stack.EffectiveEntrypoint()
+	}
+	if h.refuseStaleSave(w, r, name, opened, pkl) {
+		return
+	}
 	if filename != "" {
 		if err := h.editorWriteFile(name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
@@ -493,6 +588,7 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
 	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name))
 	w.WriteHeader(http.StatusOK)
 }
@@ -750,6 +846,9 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	content := r.FormValue("pkl_content")
+	if h.refuseStaleSave(w, r, name, filename, content) {
+		return
+	}
 	if err := h.store.WriteFile(name, filename, content); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -880,7 +979,11 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	changed, commit, err := gitpkg.PullAndRecord(ctx, h.git, h.store, name, repoDir)
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
+	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
+		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
+		return
+	}
 	if err != nil {
 		h.renderAlert(w, "error", "git pull: "+err.Error())
 		return

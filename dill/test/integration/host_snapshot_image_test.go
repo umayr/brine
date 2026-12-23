@@ -163,9 +163,8 @@ func TestHostApplySnapshotImages(t *testing.T) {
 	before = f.snapshotTags()
 	teardown := exec.Command(f.bin, "--engine", f.env, "-f", filepath.Join(f.root, "main.pkl"), "-p", f.stack, "teardown", "--yes")
 	teardown.Env = append(os.Environ(), "VALUE=x")
-	// It leaves the network, which it cannot remove safely by name, and says so.
 	out, err := teardown.CombinedOutput()
-	if err != nil && (!strings.Contains(string(out), "cannot guarantee identity-safe removal") || strings.Contains(string(out), "remove image (")) {
+	if err != nil {
 		t.Fatal("dill teardown:", err, string(out))
 	}
 	if got := f.snapshotTags(); !slices.Equal(got, before) || here(images[4]) {

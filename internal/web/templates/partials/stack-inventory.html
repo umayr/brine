@@ -1,5 +1,14 @@
 {{define "stack-time"}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}
 {{define "stack-services"}}{{if .Available}}{{if .Total}}{{template "ui/statebar" (dict "Parts" .Parts)}} {{end}}<span class="ui-cell-num">{{.Up}}/{{.Total}}</span>{{else}}<span class="ui-cell-muted" title="Container inventory unavailable. The state of this stack is unknown, not zero.">?</span> <span class="ui-cell-sub">unavailable</span>{{end}}{{end}}
+{{range .Unreadable}}
+<div class="ui-notice ui-notice-warning" role="status" data-unreadable-stack="{{.Name}}">
+  <div>
+    <strong>{{.Name}}: this stack's data cannot be read.</strong>
+    <div>Auto-deploy, triggers and schedules skip it. Its containers may still run.</div>
+    {{if .Removable}}<div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="deleteUnreadableStack('{{.Name}}')">{{icon "trash-2"}}<span>Delete</span></button></div>{{end}}
+  </div>
+</div>
+{{end}}
 {{if .Rows}}
 <div id="stack-inventory-table" class="ui-table-wrap" role="region" aria-label="Stacks table" tabindex="0" data-stack-table data-total="{{.Counts.All}}" data-running="{{.Counts.Running}}" data-attention="{{.Counts.Attention}}" data-stopped="{{.Counts.Stopped}}">
   <table class="ui-table ui-table-cards stacks-table" aria-label="Stacks">
@@ -41,7 +50,7 @@
             {{else}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="{{$.LocalDeploysOff}}. The stack page says why and what still works">{{icon "file-diff"}}Review</a>
             {{end}}
             {{if not (and .Git .Git.ReadOnly)}}<a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}Edit</a>{{end}}
-            {{if .Host}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" title="Remove this stack from Brine only when its host shows none of its containers. Nothing on the host is changed." onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine? Brine deletes it only if its host shows none of its containers; nothing on the host is changed, and its volumes, files and secrets stay.', (remove) => deleteStack('{{.Name}}', false))">{{icon "trash-2"}}Delete</button>{{else}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="confirmAction('Delete stack', 'Remove {{.Name}} from Brine?', (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true})">{{icon "trash-2"}}Delete</button>{{end}}
+            {{if .Host}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" title="Remove this stack from Brine only when its host shows none of its containers. Nothing on the host is changed." onclick="withStackVolumes('{{.Name}}', volumes => confirmAction('Delete stack', 'Remove {{.Name}} from Brine? Brine deletes it only if its host shows none of its containers; nothing on the host is changed, and its volumes, files and secrets stay. ' + volumes, () => deleteStack('{{.Name}}', false)))">{{icon "trash-2"}}Delete</button>{{else}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="withStackVolumes('{{.Name}}', volumes => confirmAction('Delete stack', 'Remove {{.Name}} from Brine? ' + volumes, (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true}))">{{icon "trash-2"}}Delete</button>{{end}}
           </div>
         </td>
       </tr>
@@ -78,7 +87,7 @@
   </table>
 </div>
 <p class="ui-table-foot" data-stack-summary>{{.Counts.All}} stack{{if ne .Counts.All 1}}s{{end}}</p>
-{{else}}
+{{else if not .Unreadable}}
 <div data-stack-empty>
   {{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}
 </div>

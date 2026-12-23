@@ -305,3 +305,32 @@ func TestBackupLeavesContainerDataOut(t *testing.T) {
 		t.Fatalf("container data was captured: %v", err)
 	}
 }
+
+// The agent's copy of a project is that project's files: a database file it
+// tracks is captured, as in the stack's own folder. An upload that is only half
+// there is not.
+func TestProjectCopiesAreCapturedLikeStackFiles(t *testing.T) {
+	src, root := fixture(t)
+	copies := filepath.Join(src.Dirs[0].Path, "local-agent", "snapshots")
+	must(t, os.MkdirAll(filepath.Join(copies, "demo", "abc"), 0700))
+	must(t, os.MkdirAll(filepath.Join(copies, ".incoming", "unpack-1"), 0700))
+	must(t, os.WriteFile(filepath.Join(copies, "demo", "abc", "seed.db"), []byte("seed"), 0600))
+	must(t, os.WriteFile(filepath.Join(copies, ".incoming", "unpack-1", "half"), []byte("half"), 0600))
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	kept := filepath.Join(destination, name, "files", "data", "local-agent", "snapshots")
+	got, err := os.ReadFile(filepath.Join(kept, "demo", "abc", "seed.db"))
+	must(t, err)
+	if string(got) != "seed" {
+		t.Fatal(string(got))
+	}
+	if _, err := os.Lstat(filepath.Join(kept, ".incoming")); !os.IsNotExist(err) {
+		t.Fatal("half an upload was captured", err)
+	}
+	// A database anywhere else is still refused.
+	must(t, os.WriteFile(filepath.Join(src.Dirs[0].Path, "local-agent", "other.db"), []byte("x"), 0600))
+	if _, err := Take(context.Background(), destination, src); err == nil {
+		t.Fatal("an unowned database was captured")
+	}
+}

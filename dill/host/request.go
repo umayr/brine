@@ -13,7 +13,7 @@ const (
 	Restart  Action = "restart"
 	Down     Action = "down"
 	Remove   Action = "rm"
-	Teardown Action = "teardown" // keeps networks and volumes
+	Teardown Action = "teardown" // keeps volumes unless DeleteVolumes
 	Job      Action = "job"      // runs one job
 	Recover  Action = "recover"  // settles an interrupted Up with Rollback
 )
@@ -77,8 +77,9 @@ type Recipe struct {
 	// folder, are refused. Data already on the host is never moved or removed.
 	//
 	// A service whose bound file was replaced is restarted after the copy, so
-	// that it reads the new content. Only Up takes it; any other action refuses
-	// it. It needs BindRoot.
+	// that it reads the new content. It stays owed that restart until its
+	// container has started again, so a later Up makes it when this one ended
+	// first. Only Up takes it; any other action refuses it. It needs BindRoot.
 	ShipBinds bool
 	// Variables are the only environment the configuration can read with
 	// read("env:NAME"). Names starting with DILL_ are refused.
@@ -135,6 +136,10 @@ type Request struct {
 	// container or another tag: an image that any container uses is kept, and
 	// the result says so.
 	ForceImageRemoval bool
+	// DeleteVolumes has a Teardown delete the stack's volumes, which cannot be
+	// undone: those its Plan lists with [VerbRemove], and no others. See "Stop,
+	// down, rm and teardown" in the package documentation.
+	DeleteVolumes bool `json:",omitempty"`
 	// AllowBrokerRemoval lets Stop, Down and Teardown act on a stack whose
 	// containers are managed by a secret broker (they carry its labels), which
 	// they refuse otherwise. No secret file is read; a Down whose recipe has
@@ -167,7 +172,9 @@ type Request struct {
 	// to be started on it as it is. Up and Start.
 	AcceptData []string `json:",omitempty"`
 
-	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
+	// Timeout bounds waiting for health and jobs, and the engine reads before
+	// them. Zero means the CLI's default. Image pulls do not count against it:
+	// each has the longer of Timeout and one hour.
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the
 	// first four wait for neither, and a job has its own.
 	Timeout time.Duration

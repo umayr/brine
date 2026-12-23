@@ -155,7 +155,10 @@ func (r *snapshotRun) restore(ctx context.Context, name string) error {
 		return err
 	}
 	if !need.unknown && !need.restore.SkipSafety {
-		if err := r.saveNeed(ctx, &need.snapshotNeed); err != nil {
+		bounded, done := context.WithTimeout(ctx, RestoreTimeout(need.spec))
+		err := r.saveNeed(bounded, &need.snapshotNeed)
+		done()
+		if err != nil {
 			return err
 		}
 	}
@@ -327,7 +330,8 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 		return abandon("cannot remove the service's container: %v", err)
 	}
 	r.at("restore-removed")
-	wait, cancel := r.within(ctx, need.spec)
+	limit := RestoreTimeout(need.spec)
+	wait, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	var result orchestrator.JobResult
 	if err = wait.Err(); err == nil {
@@ -345,7 +349,7 @@ func (r *snapshotRun) restoreContainer(ctx context.Context, need *restoreNeed, j
 	}
 	failure := refuse(SnapshotUnknown, "how the command ended is not known")
 	if errors.Is(wait.Err(), context.DeadlineExceeded) {
-		failure = refuse(SnapshotFailed, "the command timed out")
+		failure = refuse(SnapshotFailed, "the restore ran past its time limit of %s", limit)
 	}
 	// One that the engine says was never started changed nothing.
 	check, done := context.WithTimeout(context.WithoutCancel(ctx), snapshotStopTimeout)

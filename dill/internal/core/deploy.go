@@ -254,7 +254,24 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 		return discardSink{}
 	})
-	compute := func() (*plan.Plan, error) { return plan.Compute(ctx, &copyCfg, engine, o.Stack) }
+	// reading bounds a step before the first change: an engine that never
+	// answers would otherwise hold the caller, and its locks, until cancelled.
+	// An image pulled in it has its own limit (dag.Pull).
+	reading := func(f func(context.Context) error) error {
+		if o.Timeout <= 0 {
+			return f(ctx)
+		}
+		c, stop := dag.NewClock(ctx, o.Timeout)
+		defer stop()
+		return f(c)
+	}
+	compute := func() (computed *plan.Plan, err error) {
+		err = reading(func(ctx context.Context) error {
+			computed, err = plan.Compute(ctx, &copyCfg, engine, o.Stack)
+			return err
+		})
+		return computed, err
+	}
 	p, err := compute()
 	if err != nil {
 		return fmt.Errorf("computing plan: %w", err)
@@ -267,8 +284,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 				targets = append(targets, orchestrator.RemovalTarget{Name: ch.Service})
 			}
 		}
-		intent, err = orchestrator.CaptureRemovalIntent(ctx, engine, o.Stack, targets)
-		if err != nil {
+		if err := reading(func(ctx context.Context) (err error) {
+			intent, err = orchestrator.CaptureRemovalIntent(ctx, engine, o.Stack, targets)
+			return err
+		}); err != nil {
 			return err
 		}
 	}
@@ -333,26 +352,28 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			}
 		}
 		if hasAlways {
-			group, gctx := errgroup.WithContext(ctx)
-			for n, s := range selected {
-				if s.PullPolicy != "always" {
-					continue
+			if err := reading(func(ctx context.Context) error {
+				group, gctx := errgroup.WithContext(ctx)
+				for n, s := range selected {
+					if s.PullPolicy != "always" {
+						continue
+					}
+					n, s := n, s
+					group.Go(func() (err error) {
+						if o.RecoverPanics {
+							defer dag.Recover(&err)
+						}
+						out := sink(n)
+						out.Begin()
+						defer out.Done()
+						if err := dag.Pull(orchestrator.WithPlatform(gctx, s.Platform), engine, s.Image, out); err != nil {
+							return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
+						}
+						return nil
+					})
 				}
-				n, s := n, s
-				group.Go(func() (err error) {
-					if o.RecoverPanics {
-						defer dag.Recover(&err)
-					}
-					out := sink(n)
-					out.Begin()
-					defer out.Done()
-					if err := engine.PullImage(orchestrator.WithPlatform(gctx, s.Platform), s.Image, out); err != nil {
-						return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
-					}
-					return nil
-				})
-			}
-			if err := group.Wait(); err != nil {
+				return group.Wait()
+			}); err != nil {
 				return err
 			}
 			for _, s := range selected {
@@ -381,7 +402,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if o.DryRun {
 		return nil
 	}
-	if err := plan.CheckPreparedImages(ctx, filtered, selected, engine); err != nil {
+	if err := reading(func(ctx context.Context) error {
+		return plan.CheckPreparedImages(ctx, filtered, selected, engine)
+	}); err != nil {
 		return err
 	}
 	actions := make(map[string]dag.Action, len(selected))
@@ -407,12 +430,14 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 	}
 	hooked := &jobRun{cfg: cfg, engine: engine, stack: o.Stack}
-	if err := hooked.preflight(ctx, hookJobs); err != nil {
-		return err
-	}
 	// Images first, with the other pulls; the probes with the services' probes,
 	// once what a job binds has been put there.
-	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
+	if err := reading(func(ctx context.Context) error {
+		if err := hooked.preflight(ctx, hookJobs); err != nil {
+			return err
+		}
+		return hooked.pullMounting(ctx, hookJobs)
+	}); err != nil {
 		return err
 	}
 	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, request: o.RequestID,
@@ -424,7 +449,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	})
 	containers := append(slices.Clone(candidates), restored...)
 	if saves.recorder != nil {
-		if err := saves.pull(ctx, selected, containers); err != nil {
+		if err := reading(func(ctx context.Context) error {
+			return saves.pull(ctx, selected, containers)
+		}); err != nil {
 			return err
 		}
 	}
@@ -454,10 +481,12 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
 	}
-	if err := saves.find(ctx, selected, actions, candidates); err != nil {
-		return err
-	}
-	if err := saves.findRestores(ctx, cfg, selected, restored); err != nil {
+	if err := reading(func(ctx context.Context) error {
+		if err := saves.find(ctx, selected, actions, candidates); err != nil {
+			return err
+		}
+		return saves.findRestores(ctx, cfg, selected, restored)
+	}); err != nil {
 		return err
 	}
 	// A service that saves below stops what was left behind; no other is
@@ -468,7 +497,15 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			idle = append(idle, name)
 		}
 	}
-	if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, idle...); err != nil {
+	var detach *orchestrator.RemovalIntent
+	var owners map[string]string
+	if err := reading(func(ctx context.Context) (err error) {
+		if err := orchestrator.CheckSnapshotIdle(ctx, raw, o.Stack, idle...); err != nil {
+			return err
+		}
+		detach, owners, err = prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered)
+		return err
+	}); err != nil {
 		return err
 	}
 	observe := map[string]bool{}
@@ -476,10 +513,6 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		observe[name] = true
 	}
 	graph.ObserveFirst(observe)
-	detach, owners, err := prepareNamespaceReplacement(ctx, engine, o.Stack, &copyCfg, filtered)
-	if err != nil {
-		return err
-	}
 	graph.PinNamespaceOwners(owners)
 	var errs []error
 	for _, r := range intent.Resources {
@@ -515,8 +548,13 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		afterUp[n] = config.MatchedJobs(selected[n].Hooks, "afterUp", hookChange(a))
 		post = append(post, afterUp[n]...)
 	}
-	var runCtx context.Context
-	var cancel context.CancelFunc
+	var runCtx *dag.Clock
+	// The graph's own limit is past anything the clock allows: the time it
+	// stands still for each job's image pull and each restore.
+	limit := o.Timeout + time.Duration(len(cfg.Jobs))*dag.PullLimit(ctx, o.Timeout)
+	for _, need := range saves.restoring {
+		limit += restoreBound(need.spec)
+	}
 	graph.BeforeAction(func(c context.Context, n string, a dag.Action) error {
 		if a == dag.ActionNoop || a == dag.ActionRestart {
 			return nil
@@ -524,16 +562,24 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if saves.restoring[n] != nil && saves.restoring[n].containerID != "" {
 			a = dag.ActionRecreate // as the plan and the jobs have it
 		}
-		// A restore that has begun is not interrupted because another service
-		// failed; only the caller's context and its own limit end it.
-		if saves.restoring[n] != nil {
+		// Before the jobs, which may change the data.
+		if need := saves.restoring[n]; need != nil {
 			if err := c.Err(); err != nil {
 				return err
 			}
+			// A restore that has begun is not interrupted by the
+			// deployment's time limit or another service's failure; only the
+			// caller's context and its own limit end it.
+			resume := runCtx.Pause()
+			bounded, done := context.WithTimeout(ctx, restoreBound(need.spec))
+			err := saves.save(bounded, n)
+			done()
+			resume()
+			if err != nil {
+				return err
+			}
 			c = runCtx
-		}
-		// Before the jobs, which may change the data.
-		if err := saves.save(c, n); err != nil {
+		} else if err := saves.save(c, n); err != nil {
 			return err
 		}
 		return before.run(c, config.MatchedJobs(selected[n].Hooks, "beforeUp", hookChange(a)))
@@ -550,9 +596,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		skippedMu.Unlock()
 		return saves.created(c, n)
 	})
-	runCtx, cancel = context.WithTimeout(ctx, o.Timeout)
-	defer cancel()
-	err = graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink)
+	runCtx, stop := dag.NewClock(ctx, o.Timeout)
+	defer stop()
+	err = graph.Run(runCtx, engine, o.Stack, limit, actions, o.Progress, sink)
 	if err != nil && len(skipped) > 0 {
 		slices.Sort(skipped)
 		err = fmt.Errorf("%w; afterUp jobs not run: %s (the next up does not run them for a container it keeps; use dill job)", err, strings.Join(slices.Compact(skipped), ", "))

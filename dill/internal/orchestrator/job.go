@@ -286,6 +286,9 @@ func (p *PodmanEngine) CreateJob(ctx context.Context, s JobSpec) (string, error)
 		if err := p.secretFilesSupported(ctx); err != nil {
 			return "", err
 		}
+		// As for a service: containers.conf may default to a remapped
+		// namespace, where the secret files cannot be read.
+		spec.UserNS = specgen.Namespace{NSMode: specgen.Host}
 	}
 	if err := p.addMounts(ctx, spec, s.Labels[JobNameLabel], s.Mounts, s.Stack, ""); err != nil {
 		return "", err
@@ -323,7 +326,7 @@ func (p *PodmanEngine) RemoveJob(ctx context.Context, id string) error {
 	// Volumes takes the container's anonymous volumes, never a named one the
 	// job mounts.
 	withVolumes := true
-	reports, e := containers.Remove(p.operationContext(ctx), id, &containers.RemoveOptions{Volumes: &withVolumes})
+	reports, e := containers.Remove(p.removalContext(ctx), id, &containers.RemoveOptions{Volumes: &withVolumes})
 	if e != nil || len(reports) != 1 || reports[0] == nil || reports[0].Err != nil {
 		return errJob
 	}

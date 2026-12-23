@@ -176,6 +176,7 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	return out, nil
 }
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
+	ctx = context.WithValue(ctx, webhookRequestKey{}, request.ID)
 	if t.Action == webhooks.ActionGitPush {
 		return d.executePush(ctx, t, request)
 	}
@@ -298,7 +299,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
 	// The pull observer receives the same error through Finished and is the
 	// sole source of the journaled outcome; an unobserved return stays unknown.
-	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git.Branch)
 	if observed.finished {
 		return observed.result
 	}
