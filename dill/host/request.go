@@ -172,7 +172,9 @@ type Request struct {
 	// to be started on it as it is. Up and Start.
 	AcceptData []string `json:",omitempty"`
 
-	// Timeout bounds waiting for health and jobs. Zero means the CLI's default.
+	// Timeout bounds waiting for health and jobs, and the engine reads before
+	// them. Zero means the CLI's default. Image pulls do not count against it:
+	// each has the longer of Timeout and one hour.
 	// Stop, Down, Remove, Teardown and Job refuse a Timeout that is not zero: the
 	// first four wait for neither, and a job has its own.
 	Timeout time.Duration

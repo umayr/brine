@@ -48,6 +48,11 @@ type upEngine struct {
 	refuse func(method, path string) bool
 	// restores is how long a restore command runs.
 	restores time.Duration
+	// missing are the images that are not there until pulled. A pull takes
+	// pullTakes, or with pullHangs never returns.
+	missing   map[string]bool
+	pullTakes time.Duration
+	pullHangs bool
 }
 
 type fault string
@@ -116,6 +121,33 @@ func (e *upEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	e.calls++
 	what := r.Method + " " + r.URL.Path
 	e.log = append(e.log, what)
+	if strings.HasSuffix(r.URL.Path, "/images/create") && (e.pullTakes > 0 || e.pullHangs) {
+		takes, hangs := e.pullTakes, e.pullHangs
+		e.mu.Unlock()
+		if hangs {
+			takes = hangLimit
+		}
+		select {
+		case <-r.Context().Done():
+			panic(http.ErrAbortHandler)
+		case <-time.After(takes):
+		}
+		if hangs {
+			e.mu.Lock()
+			e.overran = what
+			e.mu.Unlock()
+			panic(http.ErrAbortHandler)
+		}
+		e.mu.Lock()
+	}
+	if strings.HasSuffix(r.URL.Path, "/images/create") {
+		name := strings.TrimPrefix(r.URL.Query().Get("fromImage"), "docker.io/library/")
+		tag := r.URL.Query().Get("tag")
+		delete(e.missing, name+":"+tag)
+		if tag == "latest" {
+			delete(e.missing, name)
+		}
+	}
 	broken := fault("")
 	if e.calls == e.at {
 		broken, e.faulted = e.fault, what
@@ -252,6 +284,10 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 		reply([]any{})
 	case part[0] == "images":
 		ref := strings.TrimSuffix(strings.TrimPrefix(path, "/images/"), "/json")
+		if e.missing[ref] {
+			notFound(w, "image")
+			return
+		}
 		reply(map[string]any{"Id": imageID(ref), "Os": "linux", "Architecture": runtime.GOARCH, "Config": map[string]any{}})
 	case part[0] == "networks" && path == "/networks/create":
 		var request struct {
@@ -399,6 +435,7 @@ type upRig struct {
 	restore        map[string]string
 	images         map[string]string // pins, which a restore needs
 	timeout        time.Duration
+	ctx            context.Context // what apply runs under, if set
 }
 
 func newUpRig(t *testing.T, recipe string, files map[string]string) *upRig {
@@ -461,7 +498,7 @@ func (r *upRig) apply(plan host.Plan, at int, how fault) (host.Result, error) {
 		r.engine.at = 0
 		r.engine.mu.Unlock()
 	}()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(cmp.Or(r.ctx, context.Background()), time.Minute)
 	defer cancel()
 	res, err := r.h.Apply(ctx, host.ApplyRequest{RequestID: newID(), Request: r.request(), Digest: plan.Digest}, nil)
 	if ctx.Err() != nil {

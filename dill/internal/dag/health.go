@@ -19,11 +19,12 @@ import (
 // policy, verifies that every "healthy" dependency without a declared
 // healthcheck gets an enabled one from its image (the existing container's when
 // it stays), and then probes each new container spec. Apart from pulled images
-// it leaves the engine as it found it. Run calls it; callers that mutate before
+// it leaves the engine as it found it. timeout bounds it all but the pulls,
+// which have their own limit (Pull). Run calls it; callers that mutate before
 // Run must call it first.
 func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, mkSink MakePullSink) error {
-	ctx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	ctx, stop := NewClock(ctx, timeout)
+	defer stop()
 
 	// Only an up leaves probes to clean; start and restart change no spec.
 	removeProbes := func() error {

@@ -254,14 +254,15 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		}
 		return discardSink{}
 	})
-	// reading bounds a step that only reads the engine: one that never answers
-	// would otherwise hold the caller, and its locks, until cancelled.
+	// reading bounds a step before the first change: an engine that never
+	// answers would otherwise hold the caller, and its locks, until cancelled.
+	// An image pulled in it has its own limit (dag.Pull).
 	reading := func(f func(context.Context) error) error {
 		if o.Timeout <= 0 {
 			return f(ctx)
 		}
-		c, cancel := context.WithTimeout(ctx, o.Timeout)
-		defer cancel()
+		c, stop := dag.NewClock(ctx, o.Timeout)
+		defer stop()
 		return f(c)
 	}
 	compute := func() (computed *plan.Plan, err error) {
@@ -351,26 +352,28 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			}
 		}
 		if hasAlways {
-			group, gctx := errgroup.WithContext(ctx)
-			for n, s := range selected {
-				if s.PullPolicy != "always" {
-					continue
+			if err := reading(func(ctx context.Context) error {
+				group, gctx := errgroup.WithContext(ctx)
+				for n, s := range selected {
+					if s.PullPolicy != "always" {
+						continue
+					}
+					n, s := n, s
+					group.Go(func() (err error) {
+						if o.RecoverPanics {
+							defer dag.Recover(&err)
+						}
+						out := sink(n)
+						out.Begin()
+						defer out.Done()
+						if err := dag.Pull(orchestrator.WithPlatform(gctx, s.Platform), engine, s.Image, out); err != nil {
+							return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
+						}
+						return nil
+					})
 				}
-				n, s := n, s
-				group.Go(func() (err error) {
-					if o.RecoverPanics {
-						defer dag.Recover(&err)
-					}
-					out := sink(n)
-					out.Begin()
-					defer out.Done()
-					if err := engine.PullImage(orchestrator.WithPlatform(gctx, s.Platform), s.Image, out); err != nil {
-						return fmt.Errorf("service %q: pulling %s: %w", n, s.Image, err)
-					}
-					return nil
-				})
-			}
-			if err := group.Wait(); err != nil {
+				return group.Wait()
+			}); err != nil {
 				return err
 			}
 			for _, s := range selected {
@@ -545,9 +548,10 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		afterUp[n] = config.MatchedJobs(selected[n].Hooks, "afterUp", hookChange(a))
 		post = append(post, afterUp[n]...)
 	}
-	var runCtx *deployClock
-	// The graph's own limit is past anything the clock allows.
-	limit := o.Timeout
+	var runCtx *dag.Clock
+	// The graph's own limit is past anything the clock allows: the time it
+	// stands still for each job's image pull and each restore.
+	limit := o.Timeout + time.Duration(len(cfg.Jobs))*dag.PullLimit(ctx, o.Timeout)
 	for _, need := range saves.restoring {
 		limit += restoreBound(need.spec)
 	}
@@ -566,7 +570,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			// A restore that has begun is not interrupted by the
 			// deployment's time limit or another service's failure; only the
 			// caller's context and its own limit end it.
-			resume := runCtx.pause()
+			resume := runCtx.Pause()
 			bounded, done := context.WithTimeout(ctx, restoreBound(need.spec))
 			err := saves.save(bounded, n)
 			done()
@@ -592,7 +596,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		skippedMu.Unlock()
 		return saves.created(c, n)
 	})
-	runCtx, stop := newDeployClock(ctx, o.Timeout)
+	runCtx, stop := dag.NewClock(ctx, o.Timeout)
 	defer stop()
 	err = graph.Run(runCtx, engine, o.Stack, limit, actions, o.Progress, sink)
 	if err != nil && len(skipped) > 0 {

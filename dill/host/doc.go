@@ -409,7 +409,10 @@
 // keeps running.
 //
 // A request whose [Request.Timeout] is zero waits five minutes for health and
-// jobs, as the dill command does.
+// jobs, as the dill command does. Pulling an image does not count against it: a
+// slow line must not fail a first deployment. Each pull has the longer of
+// Request.Timeout and one hour, so that a registry that hangs does not hold the
+// stack's lock for ever.
 //
 // # Rollback
 //

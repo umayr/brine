@@ -272,7 +272,7 @@ func (r *jobRun) execute(ctx context.Context, n string, j *config.Job) error {
 		return err
 	}
 	if pullsJob(j, exists) {
-		if err = r.engine.PullImage(ctx, j.Image, io.Discard); err != nil {
+		if err = dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
 			return fmt.Errorf("pull job %q image failed", n)
 		}
 	}

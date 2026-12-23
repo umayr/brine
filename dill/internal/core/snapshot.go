@@ -154,7 +154,7 @@ func (r *snapshotRun) pull(ctx context.Context, selected map[string]*config.Serv
 			return err
 		}
 		if pullsJob(j, exists) {
-			if err := r.engine.PullImage(ctx, j.Image, io.Discard); err != nil {
+			if err := dag.Pull(ctx, r.engine, j.Image, io.Discard); err != nil {
 				return fmt.Errorf("pull snapshot image of service %q failed", name)
 			}
 		}

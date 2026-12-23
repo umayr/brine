@@ -793,7 +793,7 @@ func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Serv
 	pull := func() error {
 		sink.Begin()
 		defer sink.Done()
-		return engine.PullImage(orchestrator.WithPlatform(ctx, svc.Platform), svc.Image, sink)
+		return Pull(orchestrator.WithPlatform(ctx, svc.Platform), engine, svc.Image, sink)
 	}
 	switch svc.PullPolicy {
 	case "always":
