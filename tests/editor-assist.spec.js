@@ -273,3 +273,34 @@ test('suggestions follow the version the file amends, and say when they cannot',
   await expect(version).toContainText('Only the published schema package is read');
   await expect(problems(page)).toHaveCount(0);
 });
+
+test('New stack has suggestions and quick checks in its Pkl files, and sends no check', async ({ page }) => {
+  const posted = [];
+  page.on('request', request => { if (request.method() === 'POST') posted.push(request.url()); });
+  await page.goto(new URL('/stacks/new', base()).href);
+  const editor = page.locator('.cm-content').first();
+  await expect(editor).toBeVisible();
+  await editor.click();
+  await page.keyboard.press('ControlOrMeta+a');
+  await page.keyboard.press('Backspace');
+  await page.keyboard.insertText(service('image = "nginx"\n      restrat = "always"'));
+  const found = page.locator('.nf-panel').first().getByRole('list', { name: 'Problems' }).getByRole('listitem');
+  await expect(found).toHaveCount(1);
+  await found.getByRole('button', { name: /restart/ }).last().press('Enter');
+  await expect(found).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('mem');
+  await expect(rows(page).first()).toContainText('memLimit');
+  await page.keyboard.press('Escape');
+  await shot(page, 'new-stack');
+
+  // A file that is not Pkl has none of it.
+  await page.getByRole('button', { name: 'Add file' }).click();
+  await page.getByRole('textbox', { name: 'New filename' }).fill('nginx.conf');
+  await page.keyboard.press('Enter');
+  const added = page.locator('.nf-panel').nth(1);
+  await expect(added.locator('.cm-content')).toBeVisible();
+  await expect(added.locator('.ed-under')).toHaveCount(0);
+  await page.waitForTimeout(1500);
+  expect(posted).toEqual([]);
+});
