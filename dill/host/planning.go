@@ -151,7 +151,11 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if granted && cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
 	}
-	values := knownValues(recipe.Variables, marshal(cfg))
+	shown := []string{stack}
+	for name, service := range cfg.Services {
+		shown = append(shown, name, service.EffectiveContainerName(stack, name))
+	}
+	values := knownValues(recipe.Variables, marshal(cfg), shown...)
 	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
 	}
