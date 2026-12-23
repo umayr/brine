@@ -178,7 +178,7 @@ func advice(p *Problem, value *yaml.Node) string {
 	case "extends", "include":
 		return "Copy the settings into this file."
 	case "deploy":
-		return "Remove it. Set limits with mem_limit and cpus."
+		return "Only resources.limits with memory and cpus is converted, and they must match mem_limit and cpus. Remove the rest."
 	case "ports":
 		return `Write each port as "HOST:CONTAINER", such as "8080:80". A variable may stand for a whole number or address.`
 	case "volumes":

@@ -38,7 +38,7 @@ var homelab = map[string][]string{
 	"photo-app":                 {"8 env_file", "19 env_file"},
 	"proxy-from-labels":         nil,
 	"proxy-with-admin-page":     nil,
-	"recipe-box":                {"5 deploy"},
+	"recipe-box":                nil,
 	"uptime-monitor":            nil,
 	"video-library":             nil,
 }

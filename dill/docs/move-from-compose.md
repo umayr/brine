@@ -122,6 +122,7 @@ In Brine, `${V}` is the variable `V` of the Variables tab (the recipe reads `env
 | Relative bind, new stack | Kept relative to the recipe. A missing folder is made empty, so put a file the app reads there first |
 | Relative bind, running stack | An absolute path under `--project-dir` |
 | Shell-form `command` | Split into words without a shell. A quoted `${V}` stays one argument |
+| `deploy.resources.limits` `memory` and `cpus` | `memLimit` and `cpus` |
 | `privileged`, dangerous `cap_add`, `pid: host` | Converted; still need authorization at `up` |
 
 Other supported fields, volumes and networks convert to their [Dill properties](recipe.md). [Engine limits](capabilities.md) still apply.
@@ -135,7 +136,7 @@ The import fails on any of these; nothing is silently dropped.
 | `build` | Build and push an image first |
 | `env_file`, `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
 | `extends`, `include`, `x-` fields below the top level | Flatten into one file by hand |
-| `profiles`, `deploy`, `scale`, `post_start`, `pre_stop` | Remove; use jobs for hooks |
+| `profiles`, `scale`, `post_start`, `pre_stop`, `deploy` beyond its memory and CPU limits, or limits that differ from `mem_limit` and `cpus` | Remove; use jobs for hooks |
 | `expose`, `links`, `volumes_from`, `mac_address`, other unknown keys | Remove |
 | `~` bind sources; for a new stack, ones leading outside its folder or `.` itself | Absolute paths, or a folder such as `./data` |
 | Volume options `z`, `Z`, `nocopy`; anonymous volumes; long-form binds without `create_host_path: false` | Declared volume or short-form bind |

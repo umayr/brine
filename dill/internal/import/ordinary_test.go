@@ -324,3 +324,47 @@ func TestDisabledHealthcheck(t *testing.T) {
 		t.Error("waiting on a disabled healthcheck accepted")
 	}
 }
+
+func TestDeployResourceLimits(t *testing.T) {
+	service := func(body string) string { return "services:\n  a:\n    image: a\n" + body }
+	for name, c := range map[string]struct {
+		body string
+		want []string
+	}{
+		"deploy alone": {"    deploy: {resources: {limits: {cpus: \"1.50\", memory: 768M}}}\n", []string{"memLimit = 768.mib", "cpus = 1.5\n"}},
+		"a number":     {"    deploy: {resources: {limits: {cpus: 0.5}}}\n", []string{"cpus = 0.5\n"}},
+		"the same twice": {"    mem_limit: 1g\n    cpus: 2\n    deploy: {resources: {limits: {cpus: \"2.0\", memory: 1024M}}}\n",
+			[]string{"memLimit = 1.gib", "cpus = 2\n"}},
+		"one each": {"    mem_limit: 1g\n    deploy: {resources: {limits: {cpus: \"2\"}}}\n", []string{"memLimit = 1.gib", "cpus = 2\n"}},
+	} {
+		out, err := report(t, service(c.body), Options{})
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		for _, want := range c.want {
+			if strings.Count(string(out.Pkl), want) != 1 {
+				t.Errorf("%s: want %q once:\n%s", name, want, out.Pkl)
+			}
+		}
+	}
+	for name, c := range map[string]struct{ body, message string }{
+		"memory differs":  {"    mem_limit: 1g\n    deploy: {resources: {limits: {memory: 2g}}}\n", "differ"},
+		"cpus differ":     {"    cpus: 2\n    deploy: {resources: {limits: {cpus: \"1\"}}}\n", "differ"},
+		"memory a number": {"    deploy: {resources: {limits: {memory: 1073741824}}}\n", "string"},
+		"too little":      {"    deploy: {resources: {limits: {memory: 1m}}}\n", "6m"},
+		"no cpu":          {"    deploy: {resources: {limits: {cpus: \"0\"}}}\n", "at least"},
+		"variable":        {"    deploy: {resources: {limits: {memory: \"${M}\"}}}\n", "interpolation"},
+		"pids":            {"    deploy: {resources: {limits: {pids: 5}}}\n", "unsupported"},
+		"reservations":    {"    deploy: {resources: {reservations: {memory: 1g}}}\n", "unsupported"},
+		"replicas":        {"    deploy: {replicas: 2, resources: {limits: {memory: 1g}}}\n", "unsupported"},
+		"restart policy":  {"    deploy: {restart_policy: {condition: any}}\n", "unsupported"},
+		"empty":           {"    deploy: {}\n", "without resources"},
+	} {
+		_, err := report(t, service(c.body), Options{})
+		var problems Problems
+		if !errors.As(err, &problems) || len(problems) != 1 || !strings.Contains(problems[0].Message, c.message) || problems[0].Line == 0 {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
