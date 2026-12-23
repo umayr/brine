@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -132,8 +133,19 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	// Said before the delete it goes with.
+	// The dialog offers to remove the files Brine wrote, when there are any.
+	if host != "" && h.hostDeploy != nil {
+		if n, err := h.hostDeploy.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
+			w.Header().Set("X-Brine-Secret-Files", strconv.Itoa(n))
+		}
+	}
+	// Said before the delete it goes with, a line for each.
 	defer h.triggerNote(r.Context(), w, stack)
+	if host != "" {
+		defer fmt.Fprintf(w, "\nSecret files and uploaded project files stay on %s."+
+			"\nImages left there stay; Teardown removes them."+
+			"\nSaved data stays where the recipe's save put it.", on)
+	}
 	switch {
 	case host == "":
 		fmt.Fprint(w, "Which volumes stay is unknown.")
@@ -155,8 +167,18 @@ func (h *Handler) triggerNote(ctx context.Context, w io.Writer, stack *store.Sta
 	triggers, err := h.webhooks.Triggers(ctx)
 	id := webhooks.StackID(stack.Name, stack.CreatedAt)
 	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
-		fmt.Fprint(w, " Its schedules and triggers are deleted too.")
+		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")
 	}
+}
+
+// RemoveSecretFiles removes the secret files Brine wrote for stack on its
+// host, for a delete that asked to.
+func (h *Handler) RemoveSecretFiles(ctx context.Context, stack *store.Stack) error {
+	host, ok := h.deployHost(stack)
+	if !ok || h.hostDeploy == nil {
+		return errors.New("the stack's host cannot be asked")
+	}
+	return h.hostDeploy.RemoveSecretFiles(ctx, stack.Name, host)
 }
 
 type stackJobsData struct {

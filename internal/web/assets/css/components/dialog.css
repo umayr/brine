@@ -14,7 +14,7 @@
 .ui-console-panel { --dlg-width: 60rem; }
 .ui-dialog-title { margin: 0 0 var(--space-1); font-size: var(--font-size-lg); font-weight: var(--font-weight-semibold); letter-spacing: var(--tracking-title); }
 .ui-dialog-heading { margin: 0 0 var(--space-1); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
-.ui-dialog-message { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
+.ui-dialog-message { white-space: pre-line; margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
 .ui-dialog-field { margin-bottom: var(--space-4); }
 .ui-label.ui-dialog-check { justify-content: flex-start; gap: var(--space-2); padding: 0; cursor: pointer; }
 .ui-dialog-text { margin: 0 0 var(--space-3-5); color: var(--text-muted); }

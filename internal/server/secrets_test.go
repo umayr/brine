@@ -44,11 +44,12 @@ func (p *fakeProviders) ManagedConnections() []secretproviders.Connection {
 // each call in order, and the values it was sent apart from them.
 type secretHost struct {
 	*syntheticHost
-	mu          sync.Mutex
-	calls       []string
-	values      []string
-	stacks      []string
-	refuseWrite bool
+	mu           sync.Mutex
+	calls        []string
+	values       []string
+	stacks       []string
+	refuseWrite  bool
+	refuseRemove bool
 	// grants is what the recipe declares; db-password unless set.
 	grants []*agentapi.SecretGrant
 }
@@ -120,6 +121,9 @@ func (h *secretHost) WriteSecret(_ context.Context, in *agentapi.WriteSecretRequ
 }
 func (h *secretHost) RemoveSecret(_ context.Context, in *agentapi.RemoveSecretRequest, _ ...grpc.CallOption) (*agentapi.RemoveSecretResponse, error) {
 	h.record("secrets remove " + in.GetName())
+	if h.refuseRemove {
+		return &agentapi.RemoveSecretResponse{Refusal: &agentapi.Refusal{Reason: "secret_file_unavailable"}}, nil
+	}
 	return &agentapi.RemoveSecretResponse{Removed: true}, nil
 }
 

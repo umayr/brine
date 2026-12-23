@@ -50,9 +50,14 @@ pruning. See [after a failed up](../dill/docs/lifecycle-failures.md).
 
 ## Delete a stack
 
-**Delete never deletes a volume.** The confirmation names the volumes left, or
-says that they are unknown. The stack's schedules and triggers are deleted with
-it.
+**Delete never deletes a volume.** The confirmation says what stays on the host:
+volumes (named, or unknown), secret and uploaded project files, images (Teardown
+removes them) and saved data. The stack's schedules and triggers are deleted
+with it.
+
+On the stack page, when Brine wrote secret files for the stack, **Also delete the
+secret files Brine wrote there** removes them first. Files Dill does not manage
+stay, and the stack is not deleted if the removal fails.
 
 - **On a paired host**, it removes only Brine's record, and only when the host is
   connected, shows none of the stack's containers and no request is open.
@@ -64,5 +69,5 @@ it.
   `<data-dir>/local-agent/stacks/<stack>` and its data stay, and a new stack of
   that name finds them.
 
-Secret files are not removed (see [secrets](secrets.md#removing-files)). Deploy
+Secret files otherwise stay (see [secrets](secrets.md#removing-files)). Deploy
 records stay in History, but a new stack of the same name starts without them.

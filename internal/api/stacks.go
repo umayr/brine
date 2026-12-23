@@ -42,6 +42,7 @@ type stackHandler struct {
 	localDeploysOff string
 	hostReads       *pairedHosts
 	onDeleted       func(context.Context, *store.Stack) error
+	removeSecrets   func(context.Context, *store.Stack) error
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -275,7 +276,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if stack.Host != "" {
-		h.deleteHostStack(w, r, stack)
+		h.deleteHostStack(w, r, stack, opts)
 		return
 	}
 	byLabels := false
@@ -312,6 +313,9 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		byLabels = run.ByLabels
 	}
 
+	if !h.dropSecretFiles(w, r, stack, opts) {
+		return
+	}
 	if err := h.removeStack(r.Context(), stack); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -329,6 +333,10 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts deleteOptions) {
 	refuse := func(status int, msg string) {
 		writeJSON(w, status, map[string]string{"error": msg + " Nothing was deleted.", "code": "not_deleted"})
+	}
+	if opts.RemoveSecretFiles {
+		refuse(http.StatusBadRequest, "Where this stack deployed is unknown, so nothing is removed from a host.")
+		return
 	}
 	unreadable, ok := h.store.(store.UnreadableStacks)
 	switch {
@@ -352,7 +360,7 @@ func (h *stackHandler) deleteUnreadable(w http.ResponseWriter, name string, opts
 // files and secrets stay there. It deletes only when the host is connected, a
 // fresh read shows none of the stack's containers, and nothing the stack sent is
 // unresolved. Anything else is refused and says what is unknown.
-func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, stack *store.Stack) {
+func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, stack *store.Stack, opts deleteOptions) {
 	if h.hosts == nil || h.hostReads == nil {
 		refuseHostStack(w, stack)
 		return
@@ -414,6 +422,9 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 		refuse(http.StatusConflict, fmt.Sprintf("%d of this stack's containers remain on %s. Nothing was deleted. Use Teardown on the stack page to remove them through the host's own review.", remaining, host.Name))
 		return
 	}
+	if !h.dropSecretFiles(w, r, stack, opts) {
+		return
+	}
 	if err := h.removeStack(r.Context(), stack); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
@@ -437,6 +448,10 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 	}
 	if opts.RemoveContainers {
 		refuse(http.StatusBadRequest, "Forgetting a stack removes no containers.")
+		return
+	}
+	if opts.RemoveSecretFiles {
+		refuse(http.StatusBadRequest, "Forgetting a stack removes no files.")
 		return
 	}
 	if opts.Confirm != stack.Name {
@@ -479,6 +494,8 @@ type deleteOptions struct {
 	RemoveContainers bool   `json:"remove_containers"`
 	Confirm          string `json:"confirm"`
 	Forget           bool   `json:"forget"`
+	// RemoveSecretFiles also removes the files Brine wrote on the host.
+	RemoveSecretFiles bool `json:"remove_secret_files"`
 }
 
 // decodeDeleteOptions reads a delete's body as strictly as the other actions'
@@ -513,6 +530,10 @@ func decodeDeleteOptions(w http.ResponseWriter, r *http.Request) (deleteOptions,
 		switch key {
 		case "remove_containers":
 			if opts.RemoveContainers, ok = value.(bool); !ok {
+				return none, false
+			}
+		case "remove_secret_files":
+			if opts.RemoveSecretFiles, ok = value.(bool); !ok {
 				return none, false
 			}
 		case "confirm":

@@ -207,3 +207,28 @@ func (s *Service) SecretStatus(ctx context.Context, host, stack string, required
 	}
 	return out, nil
 }
+
+// SecretFilesWritten counts the secret files Brine wrote for stack on host.
+func (s *Service) SecretFilesWritten(stack, host string) (int, error) {
+	if s.Secrets == nil {
+		return 0, nil
+	}
+	written, err := s.Secrets.Store.Written(stack, secretTarget(host))
+	return len(written), err
+}
+
+// RemoveSecretFiles removes the secret files Brine wrote for stack on host.
+// Dill removes only files it manages, so one put there by other means stays.
+func (s *Service) RemoveSecretFiles(ctx context.Context, stack, host string) error {
+	if n, err := s.SecretFilesWritten(stack, host); err != nil || n == 0 {
+		return err
+	}
+	c, desc, err := s.describe(ctx, host, ActionDown)
+	if err != nil {
+		return err
+	}
+	if !desc.GetDeploy().GetSecretFiles() {
+		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
+	}
+	return s.Secrets.RemoveWritten(ctx, stack, secretTarget(host), hostWriter{c})
+}
