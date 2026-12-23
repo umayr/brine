@@ -78,7 +78,7 @@ async function main() {
     const output = dialog.getByRole('status');
     await dialog.getByLabel('Image reference').fill(ref);
     await submit.click();
-    await expect(output).toContainText(/could not start reading|engine reported an image pull error/i);
+    await expect(output).toContainText(/The image was not pulled\. The registry refused access/);
     assert.equal(hasRef(), false, 'unauthenticated pull must not install the private tag');
 
     await dialog.getByText('Private registry credentials').click();
