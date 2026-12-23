@@ -141,16 +141,29 @@ func (h *importedHealthcheck) render(b *strings.Builder, service string) {
 		b.WriteString(" } }\n")
 	}
 	if h.interval != 0 {
-		fmt.Fprintf(b, "        interval = %d.ns\n", h.interval)
+		fmt.Fprintf(b, "        interval = %s\n", pklDuration(h.interval))
 	}
 	if h.timeout != 0 {
-		fmt.Fprintf(b, "        timeout = %d.ns\n", h.timeout)
+		fmt.Fprintf(b, "        timeout = %s\n", pklDuration(h.timeout))
 	}
 	if h.startPeriod != 0 {
-		fmt.Fprintf(b, "        startPeriod = %d.ns\n", h.startPeriod)
+		fmt.Fprintf(b, "        startPeriod = %s\n", pklDuration(h.startPeriod))
 	}
 	if h.retries != nil {
 		fmt.Fprintf(b, "        retries = %d\n", *h.retries)
 	}
 	b.WriteString("      }\n")
+}
+
+// pklDuration writes d as a person would: in the largest unit it is whole in.
+func pklDuration(d time.Duration) string {
+	for _, u := range []struct {
+		size time.Duration
+		name string
+	}{{time.Hour, "h"}, {time.Minute, "min"}, {time.Second, "s"}, {time.Millisecond, "ms"}, {time.Microsecond, "us"}} {
+		if d%u.size == 0 {
+			return fmt.Sprintf("%d.%s", d/u.size, u.name)
+		}
+	}
+	return fmt.Sprintf("%d.ns", d)
 }
