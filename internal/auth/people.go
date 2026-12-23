@@ -2,6 +2,7 @@ package auth
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -321,6 +322,26 @@ func (a *Authenticator) OwnerName() string {
 	return a.login.user
 }
 
+// LocalOwner is who the local password, the API token and the local owner's
+// personal tokens are. No provider handle can be it.
+const LocalOwner = "local"
+
+// Who is the one person ctx's request is from, however they signed in: the
+// local owner or a provider handle. token is set when a bearer token sent it
+// and nobody is at a browser. Work Brine does on its own is from nobody.
+func Who(ctx context.Context) (who string, token, ok bool) {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	switch info.method {
+	case "cookie", "none":
+		who = info.person
+	case "bearer":
+		who, token = info.holder, true
+	default:
+		return "", false, false
+	}
+	return cmp.Or(who, LocalOwner), token, true
+}
+
 // Person is the handle of who signed in through the provider to send r, or ""
 // for the local owner and tokens.
 func (a *Authenticator) Person(r *http.Request) string {
@@ -357,6 +378,16 @@ func (a *Authenticator) confirm(r *http.Request, sess *session, password string)
 		return ErrCredentialPassword
 	}
 	return nil
+}
+
+// Confirm is what an owner's session is asked before turning a protection off:
+// the same as making a token asks.
+func (a *Authenticator) Confirm(r *http.Request, password string) error {
+	sess, ok := a.cookieSession(r)
+	if !ok || r.Method != http.MethodPost || sess.role != RoleOwner {
+		return ErrCredentialSession
+	}
+	return a.confirm(r, sess, password)
 }
 
 // Tokens lists the personal tokens r's session may revoke: every one for an
@@ -560,7 +591,7 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 // may do now: a person's token does no more than the person may. revoked ends
 // when the token is revoked or its holder changed; expires is when it stops by
 // itself.
-func (a *Authenticator) personalToken(secret string) (actor string, role Role, expires time.Time, revoked context.Context, ok bool) {
+func (a *Authenticator) personalToken(secret string) (actor, person string, role Role, expires time.Time, revoked context.Context, ok bool) {
 	if !strings.HasPrefix(secret, TokenPrefix) {
 		return
 	}
@@ -600,7 +631,7 @@ func (a *Authenticator) personalToken(secret string) (actor string, role Role, e
 		live.ctx, live.cancel = context.WithCancel(context.Background())
 		a.people.revoked[found.ID] = live
 	}
-	return tokenPrefix + found.Name, role, expires, live.ctx, true
+	return tokenPrefix + found.Name, found.Person, role, expires, live.ctx, true
 }
 
 // identity is what a verified answer from the provider says about who signed in.

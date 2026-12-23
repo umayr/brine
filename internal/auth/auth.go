@@ -130,6 +130,8 @@ type requestInfo struct {
 	csrf   string
 	role   Role // 0 for the metrics key
 	person string
+	// holder is the person a personal token belongs to; "" is the local owner.
+	holder string
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -254,7 +256,7 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
 		return
 	}
-	actor, role, expires, revoked, ok := a.personalToken(token)
+	actor, holder, role, expires, revoked, ok := a.personalToken(token)
 	if !ok {
 		noteRefusal(r.Context())
 		writeJSONError(w, http.StatusUnauthorized, "invalid API token")
@@ -264,7 +266,7 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		refuseRole(w, r, "bearer", actor)
 		return
 	}
-	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role})
+	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role, holder: holder})
 	// A stream ends with its token. A change that was admitted finishes.
 	if !requiresCSRF(r.Method) {
 		ctx2, cancel := context.WithDeadline(ctx, expires)
