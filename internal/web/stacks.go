@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strconv"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -108,7 +109,22 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 			data.Counts.Stopped++
 		}
 	}
+	// Nothing is known of an unreadable stack but that it needs attention.
+	data.Counts.All += len(data.Unreadable)
+	data.Counts.Attention += len(data.Unreadable)
 	h.renderPartial(w, r, "stack-inventory", data)
+}
+
+// unreadableStackPage is the page of a stack whose data cannot be read: what is
+// wrong, and Delete where the store can remove its folder.
+func (h *Handler) unreadableStackPage(w http.ResponseWriter, r *http.Request, name string) {
+	broken, err := h.unreadableStacks()
+	removable := err == nil && slices.ContainsFunc(broken, func(s store.UnreadableStack) bool {
+		return s.Name == name && s.Removable
+	})
+	h.render(w, r, "stacks/unreadable.html", &unreadableStackData{
+		pageData: pageData{Page: "stacks", ParentHref: "/stacks"}, Name: name, Removable: removable,
+	})
 }
 
 // unreadableStacks names the stacks List leaves out.
@@ -169,6 +185,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			http.Error(w, "Stack not found", http.StatusNotFound)
 		} else if errors.Is(err, store.ErrSourceInterrupted) {
 			http.Error(w, store.ErrSourceInterrupted.Error(), http.StatusConflict)
+		} else if errors.Is(err, store.ErrStackUnreadable) {
+			h.unreadableStackPage(w, r, name)
 		} else {
 			http.Error(w, "Stack metadata unavailable", http.StatusInternalServerError)
 		}

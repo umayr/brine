@@ -51,6 +51,12 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 	p.AuthEnabled = enabled
 }
 
+type unreadableStackData struct {
+	pageData
+	Name      string
+	Removable bool
+}
+
 type stackListData struct {
 	pageData
 	Stacks []*store.Stack

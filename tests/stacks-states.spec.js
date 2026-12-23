@@ -52,6 +52,8 @@ test('empty inventory and successful deletion refresh count and empty state', as
   await page.locator('#modal-confirm-btn').click();
   await expect(inventory).toContainText('0 TOTAL');
   await expect(inventory).toContainText('No stacks yet');
+  // The row that had the focus is gone; the focus stays in the page.
+  await expect(page.locator('#main-content')).toBeFocused();
 });
 
 test('slow inventory response survives automatic polling ticks', async ({ page }) => {

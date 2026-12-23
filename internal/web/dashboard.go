@@ -100,7 +100,7 @@ func (h *Handler) dashboard(w http.ResponseWriter, r *http.Request) {
 		StacksUnavailable:     in.StacksUnavailable,
 		ContainersUnavailable: in.ContainersUnavailable,
 		ImagesUnavailable:     in.ImagesUnavailable,
-		Stats:                 dashboardStats{Stacks: len(snap.Stacks), Containers: len(snap.Containers), Images: len(snap.Images)},
+		Stats:                 dashboardStats{Stacks: len(snap.Stacks) + len(in.Unreadable), Containers: len(snap.Containers), Images: len(snap.Images)},
 	}
 	for _, c := range snap.Containers {
 		if c.State == "running" {
