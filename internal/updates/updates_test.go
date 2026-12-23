@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,12 +20,16 @@ type fake struct {
 	digest  string
 	err     error
 	asked   []*agentapi.CheckImageUpdateRequest
+	during  func()
 }
 
 func (f *fake) Stacks() ([]Stack, error)       { return f.stacks, nil }
 func (f *fake) Deploy(s Stack) (Deploy, error) { return f.deploys[s.Name], nil }
 func (f *fake) Ask(_ context.Context, _ string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
 	f.asked = append(f.asked, r)
+	if f.during != nil {
+		f.during()
+	}
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -179,7 +184,7 @@ func TestAFailingRegistryBacksOff(t *testing.T) {
 func TestEachNewDigestIsPublishedOnce(t *testing.T) {
 	x := newFixture(t, 1)
 	var published []string
-	publish := func(_ context.Context, _ Stack, digest string) error {
+	publish := func(_ context.Context, _ Stack, digest string, _ bool) error {
 		published = append(published, digest)
 		return nil
 	}
@@ -259,5 +264,81 @@ func BenchmarkCheckAll50(b *testing.B) {
 	x.after(0)
 	for b.Loop() {
 		x.after(Interval + Spread)
+	}
+}
+
+func TestABackedOffServiceKeepsWhenItWasAsked(t *testing.T) {
+	x := newFixture(t, 2)
+	x.Check(context.Background(), x.fake.stacks[0])
+	asked := x.clock
+	x.clock = x.clock.Add(Interval)
+	x.fake.state, x.fake.reason = cannot, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED
+	x.Check(context.Background(), x.fake.stacks[1]) // the registry starts backing off
+	x.fake.asked = nil
+	x.clock = x.clock.Add(time.Minute)
+	if err := x.check(context.Background(), x.fake.stacks[0], false); err != nil || len(x.fake.asked) != 0 {
+		t.Fatal(err, x.fake.asked)
+	}
+	r, _ := x.Result(x.fake.stacks[0])
+	if r.Asked() == nil || !r.Asked().Equal(asked) || r.Services[0].State != Current {
+		t.Fatal(r.Asked(), asked, r.Services)
+	}
+	// After a deploy, what was found before it says nothing.
+	d := x.fake.deploys["s0"]
+	d.ID = "d2"
+	x.fake.deploys["s0"] = d
+	if err := x.check(context.Background(), x.fake.stacks[0], false); err != nil {
+		t.Fatal(err)
+	}
+	if s := x.service(t); s.State != CannotTell || s.Checked != nil {
+		t.Fatal(s)
+	}
+}
+
+func TestTurningOffDropsACheckInFlight(t *testing.T) {
+	for _, again := range []bool{false, true} {
+		x := newFixture(t, 1)
+		x.fake.state = available
+		published := 0
+		x.Publish = func(context.Context, Stack, string, bool) error { published++; return nil }
+		x.fake.during = func() {
+			if err := x.SetEnabled(false); err != nil {
+				t.Fatal(err)
+			}
+			if again {
+				_ = x.SetEnabled(true)
+			}
+		}
+		if err := x.Check(context.Background(), x.fake.stacks[0]); err != nil {
+			t.Fatal(err)
+		}
+		x.open()
+		if _, ok := x.Result(x.fake.stacks[0]); ok || published != 0 {
+			t.Fatal("a forgotten result came back", published)
+		}
+	}
+}
+
+func TestAPinIsAskedByItsTag(t *testing.T) {
+	x := newFixture(t, 1)
+	pin := "nginx:alpine@sha256:" + strings.Repeat("a", 64)
+	x.fake.deploys["s0"] = Deploy{ID: "d1", Images: []Image{{Service: "web", Reference: pin, Never: true}}}
+	x.fake.state = agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED
+	var pins []bool
+	x.Publish = func(_ context.Context, _ Stack, _ string, pinned bool) error { pins = append(pins, pinned); return nil }
+	for range 2 {
+		if err := x.Check(context.Background(), x.fake.stacks[0]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r, _ := x.Result(x.fake.stacks[0])
+	if r.Count(PinOutdated) != 1 || r.Count(Available) != 0 || len(pins) != 1 || !pins[0] {
+		t.Fatal(r.Services, pins)
+	}
+	x.fake.deploys["s0"] = Deploy{ID: "d2", Images: []Image{{Service: "web", Reference: "nginx@sha256:" + strings.Repeat("a", 64)}}}
+	x.fake.asked = nil
+	_ = x.Check(context.Background(), x.fake.stacks[0])
+	if s := x.service(t); s.State != CannotTell || len(x.fake.asked) != 0 {
+		t.Fatal(s)
 	}
 }

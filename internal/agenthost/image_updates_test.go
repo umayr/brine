@@ -73,6 +73,16 @@ func TestCheckImageUpdate(t *testing.T) {
 	if out := ask(&agentapi.CheckImageUpdateRequest{Stack: "shop", Service: "gone", Reference: repo}); out.State != agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING {
 		t.Fatal(out)
 	}
+	// A written digest is compared with the tag, and says so when the tag moved.
+	pinned := func(d string) *agentapi.CheckImageUpdateResponse {
+		return ask(&agentapi.CheckImageUpdateRequest{Stack: "shop", Service: "web", Reference: repo + ":1@" + d})
+	}
+	if out := pinned(first); out.State != agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED || out.Digest != second {
+		t.Fatal(out)
+	}
+	if out := pinned(second); out.State != agentapi.UpdateState_UPDATE_STATE_CURRENT {
+		t.Fatal(out)
+	}
 	if out := ask(&agentapi.CheckImageUpdateRequest{Stack: "shop", Service: "web", Reference: repo + "@" + first}); out.Reason != agentapi.UpdateReason_UPDATE_REASON_PINNED {
 		t.Fatal(out)
 	}

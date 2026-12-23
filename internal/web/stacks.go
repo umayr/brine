@@ -46,8 +46,9 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		// AutoStatus is its last pass.
 		AutoDeploys bool
 		AutoStatus  *GitAutoDeployStatus
-		// Updates counts the services with a newer image.
-		Updates int
+		// Updates counts the services with a newer image, PinOutdated those
+		// whose tag moved past the pinned digest.
+		Updates, PinOutdated int
 	}
 	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
@@ -86,7 +87,8 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	hostRead := map[string]map[string][]engine.ContainerInfo{}
 	hostErr := map[string]error{}
 	for _, stack := range stacks {
-		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable), AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack), Updates: h.updateCount(stack)}
+		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable), AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack)}
+		row.Updates, row.PinOutdated = h.updateCounts(stack)
 		if stack.Host != "" {
 			// This machine's engine says nothing about another host's stack.
 			row.StackSummary = summarizeStack(stack.Name, nil, false)

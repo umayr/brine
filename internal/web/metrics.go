@@ -261,7 +261,7 @@ var metricFamilies = []struct{ name, help string }{
 	{"brine_service_last_save_info", "Result of the newest save of the service's data."},
 	{"brine_service_snapshot_timestamp_seconds", "When the request that made the newest saved snapshot was sent."},
 	{"brine_service_update_info", "Whether the registry has a newer image for the service, at the last check."},
-	{"brine_stack_update_check_timestamp_seconds", "When the stack was last checked for newer images."},
+	{"brine_stack_update_check_timestamp_seconds", "When the oldest of the stack's answers about newer images was asked for."},
 	{"brine_stack_backup_readable", "Whether the stack's backup schedule and runs could be read (1) or not (0)."},
 	{"brine_stack_last_backup_info", "Result of the newest recorded backup."},
 	{"brine_stack_last_backup_timestamp_seconds", "When the newest recorded backup was queued, or was due."},
@@ -473,7 +473,7 @@ func (h *Handler) updateMetrics(e exposition, st *store.Stack, labels ...string)
 			e.add("brine_service_update_info", 1, append(slices.Clone(labels), "service", s.Service, "state", s.State)...)
 		}
 	}
-	if len(r.Services) > 0 {
-		e.add("brine_stack_update_check_timestamp_seconds", r.Checked.Unix(), labels...)
+	if at := r.Asked(); at != nil {
+		e.add("brine_stack_update_check_timestamp_seconds", at.Unix(), labels...)
 	}
 }

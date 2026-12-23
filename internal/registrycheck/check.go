@@ -38,6 +38,25 @@ var (
 	ErrNoPlatform = errors.New("the registry has none for this platform")
 )
 
+// Pin takes apart a reference that names a digest. tagged is the reference
+// without it, empty when there is no tag to ask for, and held the
+// "repository@digest" that is written. ok is false for a reference with no
+// digest.
+func Pin(ref string) (tagged, held string, ok bool) {
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return "", "", false
+	}
+	digested, ok := named.(reference.Digested)
+	if !ok {
+		return "", "", false
+	}
+	if t, has := named.(reference.Tagged); has {
+		tagged = named.Name() + ":" + t.Tag()
+	}
+	return tagged, named.Name() + "@" + digested.Digest().String(), true
+}
+
 // Head is the digest the registry has under the reference's tag now.
 func Head(ctx context.Context, ref string) (string, error) {
 	_, tag, err := parse(ref)

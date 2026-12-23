@@ -92,6 +92,37 @@ func TestImageUpdatesAreShownAndCheckedNow(t *testing.T) {
 	}
 }
 
+// An update applies with pull policy never, which is not the recipe's: after
+// one, only what the recipe itself keeps is left unchecked.
+func TestAnUpdateDoesNotSwitchTheChecksOff(t *testing.T) {
+	at := time.Now()
+	record := func(action string, pull agentapi.PullPolicy, age time.Duration, images ...*agentapi.PlannedImage) *hostdeploy.Record {
+		request, err := protojson.Marshal(&agentapi.DeployRequest{Pull: pull})
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: images}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := at.Add(-age)
+		return &hostdeploy.Record{Action: action, Host: "local", RequestID: action, State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded, SentAt: &sent, Request: request, Plan: plan}
+	}
+	kept := planImage(dbImage, "db")
+	kept.Pull = "never"
+	overridden := []*agentapi.PlannedImage{planImage(webImage, "web"), planImage(dbImage, "db")}
+	for _, i := range overridden {
+		i.Pull = "never"
+	}
+	d := deployedImages([]*hostdeploy.Record{
+		record("up", agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED, time.Hour, planImage(webImage, "web"), kept),
+		record("update", agentapi.PullPolicy_PULL_POLICY_NEVER, time.Minute, overridden...),
+	}, "local")
+	if len(d.Images) != 2 || !d.Images[0].Never || d.Images[1].Never || !strings.HasPrefix(d.ID, "update ") {
+		t.Fatalf("%+v", d)
+	}
+}
+
 // A stack that is down was not compared with anything.
 func TestAStackWithNothingRunningIsNotUpToDate(t *testing.T) {
 	r, _ := updateRig(t, "paired", unchanged())

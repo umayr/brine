@@ -339,6 +339,9 @@ const (
 	// The service has no container, so nothing was asked.
 	UpdateState_UPDATE_STATE_NOT_RUNNING UpdateState = 4
 	UpdateState_UPDATE_STATE_CANNOT_TELL UpdateState = 5
+	// The recipe pins a digest and its tag now has another image. An update does
+	// not fetch it: the digest in the recipe has to be edited.
+	UpdateState_UPDATE_STATE_PIN_OUTDATED UpdateState = 6
 )
 
 // Enum value maps for UpdateState.
@@ -350,14 +353,16 @@ var (
 		3: "UPDATE_STATE_AVAILABLE",
 		4: "UPDATE_STATE_NOT_RUNNING",
 		5: "UPDATE_STATE_CANNOT_TELL",
+		6: "UPDATE_STATE_PIN_OUTDATED",
 	}
 	UpdateState_value = map[string]int32{
-		"UPDATE_STATE_UNSPECIFIED": 0,
-		"UPDATE_STATE_UNCHANGED":   1,
-		"UPDATE_STATE_CURRENT":     2,
-		"UPDATE_STATE_AVAILABLE":   3,
-		"UPDATE_STATE_NOT_RUNNING": 4,
-		"UPDATE_STATE_CANNOT_TELL": 5,
+		"UPDATE_STATE_UNSPECIFIED":  0,
+		"UPDATE_STATE_UNCHANGED":    1,
+		"UPDATE_STATE_CURRENT":      2,
+		"UPDATE_STATE_AVAILABLE":    3,
+		"UPDATE_STATE_NOT_RUNNING":  4,
+		"UPDATE_STATE_CANNOT_TELL":  5,
+		"UPDATE_STATE_PIN_OUTDATED": 6,
 	}
 )
 
@@ -3198,7 +3203,7 @@ type CheckImageUpdateRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Stack   string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
 	Service string                 `protobuf:"bytes,2,opt,name=service,proto3" json:"service,omitempty"`
-	// reference is the recipe's image, with its tag.
+	// reference is the recipe's image: a tag, or a tag and a digest.
 	Reference string `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`
 	// known_digest and known_image_id are those of the last answer. While both
 	// still hold, the agent answers UPDATE_STATE_UNCHANGED and reads no manifest.
@@ -8355,14 +8360,15 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\vImageAccess\x12\x1c\n" +
 	"\x18IMAGE_ACCESS_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11IMAGE_ACCESS_OPEN\x10\x01\x12\x1f\n" +
-	"\x1bIMAGE_ACCESS_LOGIN_REQUIRED\x10\x02*\xb9\x01\n" +
+	"\x1bIMAGE_ACCESS_LOGIN_REQUIRED\x10\x02*\xd8\x01\n" +
 	"\vUpdateState\x12\x1c\n" +
 	"\x18UPDATE_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16UPDATE_STATE_UNCHANGED\x10\x01\x12\x18\n" +
 	"\x14UPDATE_STATE_CURRENT\x10\x02\x12\x1a\n" +
 	"\x16UPDATE_STATE_AVAILABLE\x10\x03\x12\x1c\n" +
 	"\x18UPDATE_STATE_NOT_RUNNING\x10\x04\x12\x1c\n" +
-	"\x18UPDATE_STATE_CANNOT_TELL\x10\x05*\x9b\x02\n" +
+	"\x18UPDATE_STATE_CANNOT_TELL\x10\x05\x12\x1d\n" +
+	"\x19UPDATE_STATE_PIN_OUTDATED\x10\x06*\x9b\x02\n" +
 	"\fUpdateReason\x12\x1d\n" +
 	"\x19UPDATE_REASON_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14UPDATE_REASON_PINNED\x10\x01\x12\x1d\n" +

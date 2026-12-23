@@ -57,11 +57,16 @@ func (h *Handler) PublishUpdates() {
 	if h.imageUpdates.checker == nil || h.webhooks == nil {
 		return
 	}
-	h.imageUpdates.checker.Publish = func(ctx context.Context, s updates.Stack, digest string) error {
+	h.imageUpdates.checker.Publish = func(ctx context.Context, s updates.Stack, digest string, pinned bool) error {
 		id := webhooks.StackID(s.Name, s.Created)
-		sum := sha256.Sum256([]byte(id + "\x00" + digest))
+		// A pinned digest is its own event: an update would not fetch it.
+		kind := "image.update_available"
+		if pinned {
+			kind = "image.pin_outdated"
+		}
+		sum := sha256.Sum256([]byte(id + "\x00" + kind + "\x00" + digest))
 		err := h.webhooks.Publish(ctx, webhooks.Event{ID: "evt_update_" + hex.EncodeToString(sum[:16]), SchemaVersion: 1,
-			Type: "image.update_available", OccurredAt: time.Now().UTC(), Stack: webhooks.Resource{ID: id, Name: s.Name, Kind: "stack"}})
+			Type: kind, OccurredAt: time.Now().UTC(), Stack: webhooks.Resource{ID: id, Name: s.Name, Kind: "stack"}})
 		// Published before, at another time.
 		if errors.Is(err, webhooks.ErrConflict) {
 			return nil
@@ -128,8 +133,8 @@ func (u updateSource) Deploy(s updates.Stack) (updates.Deploy, error) {
 // ended, so that a later one has them checked again.
 func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 	d := updates.Deploy{Host: host}
-	var newest, deployed *hostdeploy.Record
-	var images []*agentapi.PlannedImage
+	var newest, deployed, own *hostdeploy.Record
+	var images, policies []*agentapi.PlannedImage
 	for _, r := range records {
 		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
 			continue
@@ -137,21 +142,35 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 		if newest == nil || sentAt(r).After(sentAt(newest)) {
 			newest = r
 		}
-		if !r.Succeeded() || (deployed != nil && !sentAt(r).After(sentAt(deployed))) {
+		if !r.Succeeded() {
 			continue
 		}
 		var plan agentapi.DeployPlan
-		if protojson.Unmarshal(r.Plan, &plan) == nil && plan.GetImages() != nil {
+		if protojson.Unmarshal(r.Plan, &plan) != nil || plan.GetImages() == nil {
+			continue
+		}
+		if deployed == nil || sentAt(r).After(sentAt(deployed)) {
 			deployed, images = r, plan.GetImages().GetItems()
+		}
+		// An update applies with pull policy never, whatever the recipe says,
+		// so the recipe's own is read from a deploy that pulled by it.
+		if !r.PulledFirst() && (own == nil || sentAt(r).After(sentAt(own))) {
+			own, policies = r, plan.GetImages().GetItems()
 		}
 	}
 	if deployed == nil {
 		return d
 	}
 	d.ID = newest.RequestID + " " + newest.Outcome
+	never := map[string]bool{}
+	for _, image := range policies {
+		for _, service := range image.GetServices() {
+			never[service+" "+image.GetReference()] = image.GetPull() == "never"
+		}
+	}
 	for _, image := range images {
 		for _, service := range image.GetServices() {
-			d.Images = append(d.Images, updates.Image{Service: service, Reference: image.GetReference(), Never: image.GetPull() == "never"})
+			d.Images = append(d.Images, updates.Image{Service: service, Reference: image.GetReference(), Never: never[service+" "+image.GetReference()]})
 		}
 	}
 	slices.SortFunc(d.Images, func(a, b updates.Image) int { return strings.Compare(a.Service, b.Service) })
@@ -196,6 +215,7 @@ type updateView struct {
 	Current bool `json:"-"`
 	// Available names the services with an update.
 	Available []string          `json:"-"`
+	Pinned    []updates.Service `json:"-"`
 	Unclear   []updates.Service `json:"-"`
 }
 
@@ -213,7 +233,7 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 	if !ok {
 		return v
 	}
-	v.Known, v.Checked, v.Note = r.Note == "", &r.Checked, r.Note
+	v.Known, v.Checked, v.Note = r.Note == "", r.Asked(), r.Note
 	for _, s := range r.Services {
 		s.ImageID = ""
 		v.Services = append(v.Services, s)
@@ -222,6 +242,8 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 			v.Current = true
 		case updates.Available:
 			v.Available = append(v.Available, s.Service)
+		case updates.PinOutdated:
+			v.Pinned = append(v.Pinned, s)
 		case updates.CannotTell:
 			v.Unclear = append(v.Unclear, s)
 		}
@@ -241,14 +263,15 @@ func (h *Handler) shownUpdates(st *store.Stack) *updateView {
 	return h.updateViewOf(st)
 }
 
-// updateCount is how many of the stack's services have an update, for the list.
-func (h *Handler) updateCount(st *store.Stack) int {
+// updateCounts are how many of the stack's services have an update, and a tag
+// past their pinned digest, for the list.
+func (h *Handler) updateCounts(st *store.Stack) (available, pinned int) {
 	if c := h.imageUpdates.checker; c != nil {
 		if r, ok := c.Result(updateStack(st)); ok {
-			return r.Count()
+			return r.Count(updates.Available), r.Count(updates.PinOutdated)
 		}
 	}
-	return 0
+	return 0, 0
 }
 
 // updateRequest admits the owner, and for a change a browser session or the

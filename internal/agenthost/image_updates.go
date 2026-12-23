@@ -62,6 +62,14 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		}
 		return out, nil
 	}
+	// With a digest written in the recipe, the tag is compared with that.
+	tagged, held, pinned := registrycheck.Pin(ref)
+	if pinned && tagged == "" {
+		return cannot(registrycheck.ErrPinned)
+	}
+	if pinned {
+		ref = tagged
+	}
 	var images []registrycheck.Local
 	for _, id := range ids {
 		local, err := reader.ImageOrigin(ctx, id)
@@ -69,10 +77,10 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 			out.State, out.Reason = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, agentapi.UpdateReason_UPDATE_REASON_ENGINE
 			return out, nil
 		}
-		// A pinned or local image is answered without asking the registry.
-		if strings.Contains(ref, "@") {
-			return cannot(registrycheck.ErrPinned)
+		if pinned {
+			local.RepoDigests = []string{held}
 		}
+		// A local image is answered without asking the registry.
 		if len(registrycheck.Held(ref, local)) == 0 {
 			return cannot(registrycheck.ErrLocal)
 		}
@@ -92,7 +100,11 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		if err != nil {
 			return cannot(err)
 		}
-		if !current {
+		switch {
+		case current:
+		case pinned:
+			out.State = agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED
+		default:
 			out.State = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 		}
 	}

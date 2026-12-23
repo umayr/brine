@@ -14,13 +14,13 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 	"time"
 
 	"github.com/distribution/reference"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/registrycheck"
 )
 
 const (
@@ -42,10 +42,13 @@ const (
 
 // The states of a service, as the pages and the API name them.
 const (
-	Available  = "available"
-	Current    = "current"
-	CannotTell = "cannot_tell"
-	NotRunning = "not_running"
+	Available = "available"
+	Current   = "current"
+	// PinOutdated is a tag that moved past the digest the recipe pins. An
+	// update does not fetch it.
+	PinOutdated = "pin_outdated"
+	CannotTell  = "cannot_tell"
+	NotRunning  = "not_running"
 )
 
 var (
@@ -95,6 +98,8 @@ type Service struct {
 	Reason  string `json:"reason,omitempty"`
 	// Digest is what the registry had under the tag.
 	Digest string `json:"digest,omitempty"`
+	// Checked is when the host was last asked about this service.
+	Checked *time.Time `json:"checked_at,omitempty"`
 	// Since is when this digest was first seen to differ.
 	Since   *time.Time `json:"since,omitempty"`
 	ImageID string     `json:"image_id,omitempty"`
@@ -115,14 +120,25 @@ type Result struct {
 	Notified []string `json:"notified,omitempty"`
 }
 
-// Count is how many services have an update.
-func (r Result) Count() (n int) {
+// Count is how many services are in the state.
+func (r Result) Count(state string) (n int) {
 	for _, s := range r.Services {
-		if s.State == Available {
+		if s.State == state {
 			n++
 		}
 	}
 	return n
+}
+
+// Asked is the oldest time a service's answer is from, or nil when none was
+// asked about.
+func (r Result) Asked() (oldest *time.Time) {
+	for _, s := range r.Services {
+		if s.Checked != nil && (oldest == nil || s.Checked.Before(*oldest)) {
+			oldest = s.Checked
+		}
+	}
+	return oldest
 }
 
 type state struct {
@@ -139,8 +155,9 @@ type failure struct {
 type Checker struct {
 	path   string
 	source Source
-	// Publish, when set, is told once of each new digest of a stack.
-	Publish func(ctx context.Context, stack Stack, digest string) error
+	// Publish, when set, is told once of each new digest of a stack, and whether
+	// it is one the recipe's pin keeps an update from fetching.
+	Publish func(ctx context.Context, stack Stack, digest string, pinned bool) error
 
 	now    func() time.Time
 	random func(time.Duration) time.Duration
@@ -149,6 +166,9 @@ type Checker struct {
 	mu   sync.Mutex // guards what follows
 	st   state
 	err  error
+	// turned counts the changes of the setting, so that a check in flight over
+	// one is dropped.
+	turned int
 	// failed holds the registries that are not answering, by host and registry.
 	failed map[string]failure
 }
@@ -193,6 +213,7 @@ func (c *Checker) SetEnabled(on bool) error {
 		return c.err
 	}
 	c.st.Off = !on
+	c.turned++
 	if !on {
 		for name, r := range c.st.Stacks {
 			c.st.Stacks[name] = Result{Created: r.Created, Host: r.Host, Notified: r.Notified}
@@ -311,14 +332,14 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		c.mu.Unlock()
 		return c.err
 	}
-	old := c.st.Stacks[s.Name]
+	old, turned := c.st.Stacks[s.Name], c.turned
 	c.mu.Unlock()
 	if !old.Created.Equal(s.Created) || old.Host != s.Host {
 		old = Result{}
 	}
 	d, err := c.source.Deploy(s)
 	if err != nil {
-		return c.keep(s, Result{Due: c.now().Add(Interval)})
+		return c.keep(s, Result{Due: c.now().Add(Interval)}, turned)
 	}
 	now := c.now()
 	r := Result{Created: s.Created, Host: s.Host, Deploy: d.ID, Checked: now, Due: now.Add(Interval + c.random(Spread)), Notified: old.Notified}
@@ -328,7 +349,8 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 	}
 	for _, image := range d.Images {
 		was := before[image.Service]
-		if was.Image != image.Reference {
+		// What was found before a deploy says nothing of what it started.
+		if was.Image != image.Reference || old.Deploy != d.ID {
 			was = Service{}
 		}
 		next := Service{Service: image.Service, Image: image.Reference}
@@ -336,10 +358,12 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		c.mu.Lock()
 		failed := c.failed[key]
 		c.mu.Unlock()
+		tagged, _, pinned := registrycheck.Pin(image.Reference)
 		switch {
-		case strings.Contains(image.Reference, "@"):
+		case pinned && tagged == "":
 			next.State, next.Reason = CannotTell, reasons[agentapi.UpdateReason_UPDATE_REASON_PINNED]
-		case image.Never:
+		// An update pulls no pinned image anyway, so the policy says no more.
+		case image.Never && !pinned:
 			next.State, next.Reason = CannotTell, "the service is set to never pull"
 		case !asked && now.Before(failed.until):
 			// The registry is left alone, and what was known of it stays.
@@ -352,7 +376,7 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			}
 		default:
 			request := &agentapi.CheckImageUpdateRequest{Stack: s.Name, Service: image.Service, Reference: image.Reference}
-			if was.State == Available || was.State == Current {
+			if was.State == Available || was.State == Current || was.State == PinOutdated {
 				request.KnownDigest, request.KnownImageId = was.Digest, was.ImageID
 			}
 			ask, cancel := context.WithTimeout(ctx, askTimeout)
@@ -363,11 +387,11 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			}
 			if errors.Is(err, ErrUnsupported) {
 				r.Note, r.Services = "The host's agent cannot check for updates. It is older, or may not deploy.", nil
-				return c.keep(s, r)
+				return c.keep(s, r, turned)
 			}
 			if err != nil {
 				r.Note, r.Services, r.Due = "The host could not be asked.", nil, now.Add(retrySoon)
-				return c.keep(s, r)
+				return c.keep(s, r, turned)
 			}
 			c.noteRegistry(key, answer.GetReason())
 			next.Digest, next.ImageID = answer.GetDigest(), answer.GetImageId()
@@ -376,9 +400,12 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 				next = was
 			case agentapi.UpdateState_UPDATE_STATE_CURRENT:
 				next.State = Current
-			case agentapi.UpdateState_UPDATE_STATE_AVAILABLE:
+			case agentapi.UpdateState_UPDATE_STATE_AVAILABLE, agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED:
 				next.State, next.Since = Available, &now
-				if was.State == Available && was.Digest == next.Digest {
+				if answer.GetState() == agentapi.UpdateState_UPDATE_STATE_PIN_OUTDATED {
+					next.State = PinOutdated
+				}
+				if was.State == next.State && was.Digest == next.Digest {
 					next.Since = was.Since
 				}
 			case agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING:
@@ -389,17 +416,23 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 					next.Reason = "the host gave no clear answer"
 				}
 			}
+			next.Checked = &now
 		}
 		r.Services = append(r.Services, next)
 	}
-	c.publish(ctx, s, &r)
-	return c.keep(s, r)
+	c.mu.Lock()
+	dropped := c.turned != turned
+	c.mu.Unlock()
+	if !dropped {
+		c.publish(ctx, s, &r)
+	}
+	return c.keep(s, r, turned)
 }
 
 var reasons = map[agentapi.UpdateReason]string{
 	agentapi.UpdateReason_UPDATE_REASON_PINNED:         "pinned to a digest",
 	agentapi.UpdateReason_UPDATE_REASON_LOCAL_IMAGE:    "the image was built or loaded on the host",
-	agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED: "the registry needs a login",
+	agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED: "the registry needs a login, or has no such repository",
 	agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND:      "the registry does not have this tag",
 	agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED:   "the registry's rate limit is reached",
 	agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER:      "the registry did not answer",
@@ -437,24 +470,36 @@ func (c *Checker) publish(ctx context.Context, s Stack, r *Result) {
 		return
 	}
 	for _, service := range r.Services {
-		if service.State != Available || service.Digest == "" || slices.Contains(r.Notified, service.Digest) {
+		pinned := service.State == PinOutdated
+		if (service.State != Available && !pinned) || service.Digest == "" {
 			continue
 		}
-		if err := c.Publish(ctx, s, service.Digest); err != nil {
+		key := service.Digest
+		if pinned {
+			key = "pin " + key
+		}
+		if slices.Contains(r.Notified, key) {
+			continue
+		}
+		if err := c.Publish(ctx, s, service.Digest, pinned); err != nil {
 			log.Printf("update event of %s: %v", s.Name, err)
 			continue
 		}
-		r.Notified = append(r.Notified, service.Digest)
+		r.Notified = append(r.Notified, key)
 		r.Notified = r.Notified[max(0, len(r.Notified)-maxNotified):]
 	}
 }
 
-func (c *Checker) keep(s Stack, r Result) error {
+func (c *Checker) keep(s Stack, r Result, turned int) error {
 	r.Created, r.Host = s.Created, s.Host
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.err != nil {
 		return c.err
+	}
+	// The setting changed while this was asked: what it forgot stays forgotten.
+	if c.turned != turned {
+		return nil
 	}
 	c.st.Stacks[s.Name] = r
 	return c.save()

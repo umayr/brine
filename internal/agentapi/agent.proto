@@ -474,7 +474,7 @@ message CheckImageAccessResponse {
 message CheckImageUpdateRequest {
   string stack = 1;
   string service = 2;
-  // reference is the recipe's image, with its tag.
+  // reference is the recipe's image: a tag, or a tag and a digest.
   string reference = 3;
   // known_digest and known_image_id are those of the last answer. While both
   // still hold, the agent answers UPDATE_STATE_UNCHANGED and reads no manifest.
@@ -490,6 +490,9 @@ enum UpdateState {
   // The service has no container, so nothing was asked.
   UPDATE_STATE_NOT_RUNNING = 4;
   UPDATE_STATE_CANNOT_TELL = 5;
+  // The recipe pins a digest and its tag now has another image. An update does
+  // not fetch it: the digest in the recipe has to be edited.
+  UPDATE_STATE_PIN_OUTDATED = 6;
 }
 
 enum UpdateReason {
