@@ -53,10 +53,12 @@ type shipFile struct {
 	note     string // why one that is gone from the project stays
 }
 
-// shipFolder is a bind source that holds data: made if it is missing.
+// shipFolder is a bind source that holds data: made if it is missing, and then
+// given to owner when the recipe names one.
 type shipFolder struct {
 	rel      string
 	services []string
+	owner    *config.FolderOwner
 }
 
 // shipPlan is what [Recipe.ShipBinds] would do now.
@@ -237,6 +239,7 @@ func deployedServices(cfg *config.DillConfig, r Request) map[string]bool {
 // BindRoot. service is empty for a job's.
 type bindSource struct {
 	service, rel, abs string
+	owner             *config.FolderOwner
 }
 
 // shippedWorkloads are the services that are deployed and the jobs whose binds
@@ -293,7 +296,7 @@ func bindSources(ev *evaluated) ([]bindSource, error) {
 			if err != nil || !filepath.IsLocal(rel) && rel != "." {
 				continue
 			}
-			out = append(out, bindSource{service: name, rel: filepath.ToSlash(rel), abs: filepath.Clean(v.Source)})
+			out = append(out, bindSource{service: name, rel: filepath.ToSlash(rel), abs: filepath.Clean(v.Source), owner: v.Owner})
 		}
 	}
 	return out, nil
@@ -339,7 +342,9 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			// Not in the project: a folder for data.
-			folders[source.rel] = addService(folders[source.rel], source.rel, source.service)
+			if folders[source.rel], err = addFolder(folders[source.rel], source); err != nil {
+				return nil, invalid("%v", err)
+			}
 			continue
 		case errors.Is(err, errLinked), errors.Is(err, errWrongKind):
 			return nil, invalid("the project binds %s, which is not a plain file or folder: %v", source.rel, err)
@@ -376,7 +381,9 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 		}
 		if len(found) == 0 {
 			// An empty folder is a folder for data too.
-			folders[source.rel] = addService(folders[source.rel], source.rel, source.service)
+			if folders[source.rel], err = addFolder(folders[source.rel], source); err != nil {
+				return nil, invalid("%v", err)
+			}
 			continue
 		}
 		plan.holds[source.abs] = true
@@ -462,14 +469,44 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	return plan, nil
 }
 
-func addService(f *shipFolder, rel, service string) *shipFolder {
+// addFolder adds source to the folder it binds. Two binds of one folder that
+// name different owners cannot both be done.
+func addFolder(f *shipFolder, source bindSource) (*shipFolder, error) {
 	if f == nil {
-		f = &shipFolder{rel: rel}
+		f = &shipFolder{rel: source.rel}
 	}
-	if service != "" && !slices.Contains(f.services, service) {
-		f.services = append(f.services, service)
+	if source.service != "" && !slices.Contains(f.services, source.service) {
+		f.services = append(f.services, source.service)
 	}
-	return f
+	if source.owner != nil {
+		if f.owner != nil && *f.owner != *source.owner {
+			return f, fmt.Errorf("the mounts of %s name different owners", f.rel)
+		}
+		f.owner = source.owner
+	}
+	return f, nil
+}
+
+// makeFolder makes a data folder. An owner is set only on the folder this call
+// creates, never on one that is there.
+func makeFolder(target *os.Root, f shipFolder) error {
+	if f.owner == nil {
+		return target.MkdirAll(f.rel, 0o755)
+	}
+	if err := target.MkdirAll(path.Dir(f.rel), 0o755); err != nil {
+		return err
+	}
+	switch err := target.Mkdir(f.rel, 0o755); {
+	case errors.Is(err, fs.ErrExist):
+		return nil
+	case err != nil:
+		return err
+	}
+	if err := target.Lchown(f.rel, f.owner.UID, f.owner.GID); err != nil {
+		// Left behind it would be root's, and never changed again.
+		return errors.Join(err, target.Remove(f.rel))
+	}
+	return nil
 }
 
 // gone is what Up does about a file that was delivered and is no longer in the
@@ -920,7 +957,7 @@ func (h *Host) shipOut(ctx context.Context, p *shipPlan, step shipStep) error {
 		if err := step.begin(res); err != nil {
 			return step.abort(res, ReasonStateUnavailable, err)
 		}
-		if err := target.MkdirAll(f.rel, 0o755); err != nil {
+		if err := makeFolder(target, f); err != nil {
 			return step.abort(res, ReasonInternal, fmt.Errorf("the folder %s could not be made", f.rel))
 		}
 		step.finish(res)

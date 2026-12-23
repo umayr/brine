@@ -125,6 +125,12 @@ class VolumeMount {
 }
 
 /// Bind-mounts a host path.
+/// The user and group that own a folder Dill creates, as numbers.
+class FolderOwner {
+  uid: Int(isBetween(0, 2147483647))
+  gid: Int(isBetween(0, 2147483647))
+}
+
 class BindMount {
   fixed type: "bind" = "bind"
 
@@ -148,6 +154,11 @@ class BindMount {
   /// source, as proof that the right storage is mounted there. Needs an absolute
   /// `source`.
   expect: StorageMarker(source.startsWith("/"))?
+
+  /// Who owns the folder when Dill creates it: an empty folder of a relative
+  /// `source`, made on a host that the project is shipped to. Without it the
+  /// folder belongs to root. A folder that is there already is never changed.
+  owner: FolderOwner(source.startsWith("."))?
 }
 
 /// A file that shows which storage is mounted. Create it once, on the storage

@@ -117,6 +117,9 @@ type Mount struct {
 	// Bind mounts only; a volume declares it in DillConfig.volumes.
 	Expect *StorageMarker `json:"expect,omitempty"`
 
+	// Relative bind mounts only: who owns the folder Dill creates for it.
+	Owner *FolderOwner `json:"owner,omitempty"`
+
 	// Tmpfs mounts only. Size is in bytes; Mode is the permission value; a nil
 	// flag is the schema default (true).
 	Size   *int64 `json:"size,omitempty"`
@@ -124,6 +127,12 @@ type Mount struct {
 	Noexec *bool  `json:"noexec,omitempty"`
 	Nosuid *bool  `json:"nosuid,omitempty"`
 	Nodev  *bool  `json:"nodev,omitempty"`
+}
+
+// FolderOwner mirrors the Pkl FolderOwner class.
+type FolderOwner struct {
+	UID int `json:"uid"`
+	GID int `json:"gid"`
 }
 
 // HealthCheck mirrors the Pkl HealthCheck class.

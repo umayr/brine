@@ -38,6 +38,9 @@ type VolumeMount struct {
 	// Expect is the marker the storage must hold before a container is created
 	// on it. It is not part of the container, so no hash or diff covers it.
 	Expect *StorageMarker `json:"-"`
+	// Owner is who a bind source Dill creates belongs to. It is not part of the
+	// container either.
+	Owner *FolderOwner `json:"-"`
 }
 
 // NormalizePorts converts the raw Port objects into concrete PortBinding values.
@@ -246,7 +249,7 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 	vm := VolumeMount{Type: m.Type, Target: m.Target, ReadOnly: m.ReadOnly}
 	switch m.Type {
 	case "volume":
-		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation", "expect"); err != nil {
+		if err := forbid("source", "size", "mode", "noexec", "nosuid", "nodev", "propagation", "expect", "owner"); err != nil {
 			return VolumeMount{}, err
 		}
 		if m.Volume == nil || len(*m.Volume) > 255 || !resourceName.MatchString(*m.Volume) {
@@ -272,9 +275,17 @@ func normalizeVolume(raw json.RawMessage, baseDir string) (VolumeMount, error) {
 		if err := expectBind(m); err != nil {
 			return VolumeMount{}, err
 		}
-		vm.Source, vm.Expect = resolveBindSource(*m.Source, baseDir), m.Expect
+		if o := m.Owner; o != nil {
+			if filepath.IsAbs(*m.Source) {
+				return VolumeMount{}, fmt.Errorf("owner needs a relative source: Dill creates no other")
+			}
+			if o.UID < 0 || o.GID < 0 || o.UID > 1<<31-1 || o.GID > 1<<31-1 {
+				return VolumeMount{}, fmt.Errorf("owner uid and gid must be from 0 to 2147483647")
+			}
+		}
+		vm.Source, vm.Expect, vm.Owner = resolveBindSource(*m.Source, baseDir), m.Expect, m.Owner
 	case "tmpfs":
-		if err := forbid("volume", "source", "readOnly", "propagation", "expect"); err != nil {
+		if err := forbid("volume", "source", "readOnly", "propagation", "expect", "owner"); err != nil {
 			return VolumeMount{}, err
 		}
 		opts := TmpfsOptions{NoExec: true, NoSuid: true, NoDev: true}
