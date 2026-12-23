@@ -40,7 +40,9 @@ for (const failure of ['network', 'http']) {
     await expect(result).toContainText('Pull outcome could not be confirmed');
     await expect(result).toContainText('Inspect the working tree and revision before retrying');
     expect(requests).toBe(1);
-    const pushBox = await page.getByRole('button', { name: 'Commit and push', exact: true }).first().boundingBox();
+    const push = page.getByRole('button', { name: 'Commit and push', exact: true }).first();
+    await expect(push).toBeVisible(); // the Git panel loads after the page
+    const pushBox = await push.boundingBox();
     expect(pushBox.x + pushBox.width).toBeLessThanOrEqual(390);
     expect(await page.locator('.git-source-grid').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('git-pull-uncertain.png') });
