@@ -16,7 +16,7 @@ import (
 )
 
 // NotCheckedError means a drift check cannot plan the deployed revision. Its
-// words say why.
+// words say why, in a few words that follow "not compared".
 type NotCheckedError struct{ Why string }
 
 func (e *NotCheckedError) Error() string { return e.Why }
@@ -30,7 +30,7 @@ func (e *NotCheckedError) Error() string { return e.Why }
 // The plan is Dill's own; Brine compares nothing of the running stack itself.
 func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[string]string) (*agentapi.DeployPlan, error) {
 	if rec == nil || !IsDeploy(rec.ActionName()) || rec.SnapshotID == "" {
-		return nil, &NotCheckedError{"The last deploy has no files to plan from."}
+		return nil, &NotCheckedError{"the last deploy has no files to plan from"}
 	}
 	// A check never waits for, holds up or runs beside a request of Brine's on
 	// the stack: while one is being planned or applied, or one has no final
@@ -38,7 +38,7 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	// again. Dill's Plan takes no lock of its own, so a deploy that starts
 	// during a check is not declined because of it.
 	if s.busy(rec.Stack) {
-		return nil, &NotCheckedError{"A request on this stack is being planned or applied; it is checked again afterwards."}
+		return nil, &NotCheckedError{"a request on this stack is being planned or applied"}
 	}
 	born, err := s.known(rec.Stack)
 	if err != nil {
@@ -47,16 +47,16 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	if blocking, err := s.Store.UnresolvedSince(rec.Stack, born); err != nil {
 		return nil, err
 	} else if blocking != nil {
-		return nil, &NotCheckedError{"Request " + blocking.RequestID + " on this stack has no final answer yet."}
+		return nil, &NotCheckedError{"request " + blocking.RequestID + " has no final answer yet"}
 	}
 	req := &agentapi.DeployRequest{}
 	if err := protojson.Unmarshal(rec.Request, req); err != nil || req.GetRecipe() == nil || req.GetRecipe().GetSnapshotId() != rec.SnapshotID {
-		return nil, &NotCheckedError{"The request of the last deploy cannot be read."}
+		return nil, &NotCheckedError{"the last deploy's request cannot be read"}
 	}
 	if digest, err := s.Store.Digest(variables); err != nil {
 		return nil, err
 	} else if digest != rec.VariablesDigest {
-		return nil, &NotCheckedError{"The variables changed since the last deploy, and the values it used are not kept."}
+		return nil, &NotCheckedError{"variables changed, and the earlier values are not kept"}
 	}
 	type described struct {
 		client agentapi.HostServiceClient
@@ -70,10 +70,10 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 		return nil, err
 	}
 	if engine := d.desc.GetEngine().GetId(); engine != rec.EngineID {
-		return nil, &NotCheckedError{"The host's engine changed since the last deploy."}
+		return nil, &NotCheckedError{"the host's engine changed since the last deploy"}
 	}
 	if pinned(req) && !supportOf(d.desc).PinnedImages {
-		return nil, &NotCheckedError{"This host's agent cannot plan with the recorded images the last deploy used."}
+		return nil, &NotCheckedError{"this host's agent cannot plan with the recorded images"}
 	}
 	req.Recipe.Variables = variables
 	// An update's pull is not replayed: a plan that pulls says what an update
@@ -86,7 +86,7 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	req.Restore, req.AcceptData, req.SkipSnapshots, req.RemoveSnapshots = nil, nil, nil, false
 	plan, err := s.planAsk(ctx, d.client, req)
 	if err != nil && agentapi.ReasonOf(err) == agentapi.ReasonNotFound {
-		return nil, &NotCheckedError{"The files of the last deploy are no longer on the host."}
+		return nil, &NotCheckedError{"the last deploy's files are no longer on the host"}
 	}
 	return plan, err
 }

@@ -114,7 +114,7 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 | a secret file changed since the last deploy | Only secret files differ, in a stack whose files Brine writes; they may have been edited on the host |
 | changed outside Brine | Something else would change; resources and fields are named |
 | drift unknown | Host unreachable or check refused |
-| not compared | Variables or engine changed, files gone, a request is open, or after a stop |
+| not compared · why | Variables or engine changed, files gone, a request is open, or after a stop |
 | source changed since the last deploy | What you would send now differs |
 
 It is checked when the page opens, under Live Updates (at most every 30
