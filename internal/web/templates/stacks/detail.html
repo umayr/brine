@@ -176,7 +176,7 @@
         hx-on::send-error="document.getElementById('approval-result').textContent = 'Whether the setting was saved is unknown. Reload before relying on it.'"
         hx-on::response-error="document.getElementById('approval-result').textContent = event.detail.xhr.responseText">
         <span>{{if $needs}}On, set by {{.Stack.Approval.By}}{{else}}Off{{end}}</span>
-        {{if and $needs .ApprovalPassword}}<label class="sr-only" for="approval-password">Owner password</label><input class="ui-input ui-input-sm" id="approval-password" name="password" type="password" autocomplete="current-password" placeholder="Owner password" required>{{end}}
+        {{if and $needs .ApprovalPassword}}<label class="sr-only" for="approval-password">Owner password</label><input class="ui-input ui-input-sm" id="approval-password" name="password" type="password" autocomplete="current-password" placeholder="Owner password" required>{{if .Person}}<a class="ui-button ui-button-ghost ui-button-xs" href="/login/oidc?again=1&amp;next=/stacks/{{.Stack.Name}}">Sign in again</a>{{end}}{{end}}
         <button type="submit" class="ui-button ui-button-outline ui-button-xs">{{if $needs}}Turn off{{else}}Turn on{{end}}</button>
       </form>
       <div id="approval-result" role="alert"></div>

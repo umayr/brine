@@ -5,7 +5,6 @@
 package auth
 
 import (
-	"container/heap"
 	"context"
 	"crypto/pbkdf2"
 	"crypto/rand"
@@ -66,11 +65,11 @@ type Authenticator struct {
 	delay time.Duration // failed-login delay (tests set this to 0)
 	now   func() time.Time
 
-	mu          sync.Mutex
-	sessions    map[string]*session
-	attemptMu   sync.Mutex // independent of session operations
-	attempts    map[string]*attempt
-	expirations attemptHeap
+	mu        sync.Mutex
+	sessions  map[string]*session
+	attemptMu sync.Mutex // independent of session operations
+	attemptTable
+	starts      attemptTable
 	derivations chan struct{} // bounds concurrent password checks across all clients
 }
 
@@ -85,41 +84,11 @@ type session struct {
 	role    Role
 	csrf    string
 	expires time.Time
-	// person is the handle of who signed in through the provider, at signedIn;
-	// empty for the local owner.
-	person   string
-	signedIn time.Time
-}
-
-type attempt struct {
-	ip    string
-	count int
-	reset time.Time
-	index int
-}
-
-// attemptHeap contains exactly one entry per address, ordered by expiry.
-type attemptHeap []*attempt
-
-func (h attemptHeap) Len() int           { return len(h) }
-func (h attemptHeap) Less(i, j int) bool { return h[i].reset.Before(h[j].reset) }
-func (h attemptHeap) Swap(i, j int) {
-	h[i], h[j] = h[j], h[i]
-	h[i].index, h[j].index = i, j
-}
-func (h *attemptHeap) Push(x any) {
-	att := x.(*attempt)
-	att.index = len(*h)
-	*h = append(*h, att)
-}
-func (h *attemptHeap) Pop() any {
-	old := *h
-	n := len(old)
-	att := old[n-1]
-	old[n-1] = nil
-	att.index = -1
-	*h = old[:n-1]
-	return att
+	// person is the handle of who signed in through the provider, and authed
+	// when the provider says they last proved who they are (auth_time; zero
+	// when it does not say); empty for the local owner.
+	person string
+	authed time.Time
 }
 
 type ctxKey struct{}
@@ -160,14 +129,14 @@ func New(cfg Config) (*Authenticator, error) {
 
 func newAuthenticator(cfg Config) *Authenticator {
 	a := &Authenticator{
-		noAuth:      cfg.NoAuth,
-		secure:      cfg.SecureCookies,
-		ttl:         cfg.SessionTTL,
-		delay:       250 * time.Millisecond,
-		now:         time.Now,
-		sessions:    make(map[string]*session),
-		attempts:    make(map[string]*attempt),
-		derivations: make(chan struct{}, maxConcurrentDerivations),
+		noAuth:       cfg.NoAuth,
+		secure:       cfg.SecureCookies,
+		ttl:          cfg.SessionTTL,
+		delay:        250 * time.Millisecond,
+		now:          time.Now,
+		sessions:     make(map[string]*session),
+		attemptTable: attemptTable{attempts: make(map[string]*attempt)},
+		derivations:  make(chan struct{}, maxConcurrentDerivations),
 	}
 	if a.ttl <= 0 {
 		a.ttl = 12 * time.Hour
@@ -204,12 +173,13 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 		if sess != nil {
 			if requiresCSRF(r.Method) && !a.checkCSRF(r, sess) {
 				noteIdentity(r.Context(), "cookie", sess.user)
+				noteRole(r.Context(), sess.role)
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
 			route, _ := a.route(r)
 			if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
-				refuseRole(w, r, "cookie", sess.user)
+				refuseRole(w, r, "cookie", sess.user, sess.role)
 				return
 			}
 			// Kept nowhere, so that Back after sign-out asks again instead
@@ -263,7 +233,7 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	if !a.permits(r, role) {
-		refuseRole(w, r, "bearer", actor)
+		refuseRole(w, r, "bearer", actor, role)
 		return
 	}
 	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role, holder: holder})
@@ -278,8 +248,9 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 }
 
 // refuseRole answers an account whose role does not reach the route.
-func refuseRole(w http.ResponseWriter, r *http.Request, method, user string) {
+func refuseRole(w http.ResponseWriter, r *http.Request, method, user string, role Role) {
 	noteIdentity(r.Context(), method, user)
+	noteRole(r.Context(), role)
 	noteRefusal(r.Context())
 	const why = "your role does not allow this"
 	if wantsJSON(r) {
@@ -494,7 +465,7 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		Value:    sessID,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   a.secure,
+		Secure:   a.secureCookies(),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(a.ttl.Seconds()),
 	})
@@ -582,7 +553,7 @@ func (a *Authenticator) SubmissionLease(r *http.Request) (context.Context, func(
 
 // HandleLogout clears the session and redirects to the login page.
 func (a *Authenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
-	to := "/login"
+	to, ended := "/login", false
 	if a != nil {
 		if c, err := r.Cookie(SessionCookie); err == nil {
 			a.mu.Lock()
@@ -609,6 +580,7 @@ func (a *Authenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 				}
 				if a.sessions[c.Value] == sess {
 					a.endLocked(c.Value, sess)
+					ended = true
 				}
 				if sess.person != "" {
 					to = "/login?sso=out"
@@ -617,6 +589,9 @@ func (a *Authenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 				<-sess.submission
 			}
 		}
+	}
+	if !ended {
+		noteNothing(r.Context())
 	}
 	a.ClearSessionCookie(w)
 	http.Redirect(w, r, to, http.StatusSeeOther)
@@ -628,7 +603,7 @@ func (a *Authenticator) ClearSessionCookie(w http.ResponseWriter) {
 		Name:     SessionCookie,
 		Path:     "/",
 		HttpOnly: true,
-		Secure:   a != nil && a.secure,
+		Secure:   a != nil && a.secureCookies(),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
 	})
@@ -798,46 +773,6 @@ func (a *Authenticator) checkCSRF(r *http.Request, sess *session) bool {
 	return subtle.ConstantTimeCompare([]byte(token), []byte(sess.csrf)) == 1
 }
 
-const (
-	maxAttempts              = 20
-	attemptWindow            = 5 * time.Minute
-	maxAttemptIPs            = 10_000
-	maxConcurrentDerivations = 4
-)
-
-// allowAttempt atomically reserves one attempt in a fixed window. Successful
-// logins count too: clearing on success would let overlapping requests or a
-// known password bypass the admission limit.
-func (a *Authenticator) allowAttempt(ip string) bool {
-	a.attemptMu.Lock()
-	defer a.attemptMu.Unlock()
-	now := a.now()
-	att := a.attempts[ip]
-	if att == nil {
-		if len(a.attempts) >= maxAttemptIPs {
-			// Reclaim only the slot needed for this request. In particular, do
-			// not scan the whole table on every rejection during a live flood.
-			if now.Before(a.expirations[0].reset) {
-				return false // do not evict live limits under address churn
-			}
-			expired := heap.Pop(&a.expirations).(*attempt)
-			delete(a.attempts, expired.ip)
-		}
-		att = &attempt{ip: ip, reset: now.Add(attemptWindow)}
-		a.attempts[ip] = att
-		heap.Push(&a.expirations, att)
-	} else if !now.Before(att.reset) {
-		att.count = 0
-		att.reset = now.Add(attemptWindow)
-		heap.Fix(&a.expirations, att.index)
-	}
-	if att.count >= maxAttempts {
-		return false
-	}
-	att.count++
-	return true
-}
-
 func isPublicPath(path string) bool {
 	switch path {
 	case "/login", "/api/health", "/favicon.ico", "/robots.txt":
@@ -900,6 +835,7 @@ func clientIP(r *http.Request) string {
 func withInfo(ctx context.Context, info requestInfo) context.Context {
 	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
 		sink.set(info.method, info.user)
+		noteRole(ctx, info.role)
 		sink.admit()
 	}
 	return context.WithValue(ctx, ctxKey{}, info)
@@ -921,6 +857,8 @@ func noteIdentity(ctx context.Context, method, user string) {
 type IdentitySink struct {
 	mu           sync.Mutex
 	method, user string
+	role         Role
+	nothing      bool
 	refused      bool
 	reason       string
 	onAdmit      func()
@@ -984,6 +922,43 @@ func (s *IdentitySink) set(method, user string) {
 	s.mu.Lock()
 	s.method, s.user = method, user
 	s.mu.Unlock()
+}
+
+// Role is the role of the account that was identified, or 0.
+func (s *IdentitySink) Role() Role {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.role
+}
+
+// Nothing reports that the request was accepted and changed nothing at all, such
+// as signing out without a session, so it is not worth a record.
+func (s *IdentitySink) Nothing() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.nothing
+}
+
+func noteRole(ctx context.Context, role Role) {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.mu.Lock()
+		sink.role = role
+		sink.mu.Unlock()
+	}
+}
+
+func noteNothing(ctx context.Context) {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.mu.Lock()
+		sink.nothing = true
+		sink.mu.Unlock()
+	}
+}
+
+// secureCookies says cookies are only for HTTPS: asked for, or known because
+// --public-url is https.
+func (a *Authenticator) secureCookies() bool {
+	return a.secure || (a.oidc != nil && a.oidc.https)
 }
 
 // Get returns the authentication method (cookie, bearer, key or none)

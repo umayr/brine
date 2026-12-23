@@ -21,7 +21,7 @@ import (
 
 var providerRoutes = []string{
 	"GET /login/oidc", "GET /login/oidc/callback", "GET /settings/people",
-	"POST /settings/people/disable", "POST /settings/people/enable", "POST /settings/people/remove", "POST /settings/people/role",
+	"POST /settings/people/disable", "POST /settings/people/enable", "POST /settings/people/remove", "POST /settings/people/remove-waiting", "POST /settings/people/role",
 }
 
 type ssoServer struct {

@@ -32,7 +32,7 @@
     <form class="ui-form" method="post" action="/settings/tokens">
       <input type="hidden" name="_csrf" value="{{.CSRF}}">
       <label for="token-name">Name</label>
-      <input class="ui-input" id="token-name" name="name" maxlength="64" autocomplete="off" required>
+      <input class="ui-input" id="token-name" name="name" maxlength="64" pattern="[a-z0-9._\-]+" title="Lowercase letters, digits, dots, dashes and underscores" autocomplete="off" autocapitalize="none" spellcheck="false" required>
       <label for="token-role">Role</label>
       <select class="ui-select" id="token-role" name="role"><option value="viewer">Viewer</option>{{if .CanRun}}<option value="deployer">Deployer</option>{{end}}{{if .CanOwn}}<option value="owner">Owner</option>{{end}}</select>
       <label for="token-days">Ends after</label>
@@ -46,7 +46,7 @@
   <section class="set-section" aria-labelledby="new-token">
     <h3 id="new-token" class="set-subhead">New token</h3>
     <p class="set-note">Making a token needs a sign-in from the last ten minutes.</p>
-    <p><a class="ui-button ui-button-outline" href="/login/oidc?next=/settings/tokens">Sign in again</a></p>
+    <p><a class="ui-button ui-button-outline" href="/login/oidc?again=1&amp;next=/settings/tokens">Sign in again</a></p>
   </section>
   {{end}}
   {{end}}

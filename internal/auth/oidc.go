@@ -16,6 +16,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"slices"
@@ -35,8 +36,10 @@ const (
 	// flowCookie binds a sign-in that was started to the browser that started it.
 	flowCookie = "brine_sso"
 	flowLife   = 10 * time.Minute
-	// maxFlows bounds the sign-ins that are under way; the oldest makes room.
-	maxFlows = 1000
+	// maxFlows bounds the sign-ins that are under way. When they are all taken,
+	// a network with more than maxFlowsPerNetwork gives up its own first.
+	maxFlows           = 1000
+	maxFlowsPerNetwork = 5
 	// maxNext bounds the page each of them remembers to go back to.
 	maxNext = 2048
 
@@ -70,19 +73,41 @@ type provider struct {
 	https            bool // Brine is reached over HTTPS
 	client           *http.Client
 
-	discovery sync.Mutex
-	found     *oidc.Provider
+	mu      sync.Mutex
+	found   *oidc.Provider
+	looking *discovery // under way, or nil
+	flows   map[[sha256.Size]byte]*list.Element
+	order   *list.List // of *flow, oldest first
+}
 
-	mu    sync.Mutex
-	flows map[[sha256.Size]byte]*list.Element
-	order *list.List // of *flow, oldest first
+// discovery is one reading of the provider's configuration, shared by everyone
+// who asks while it is under way.
+type discovery struct {
+	done  chan struct{}
+	found *oidc.Provider
+	err   error
 }
 
 // flow is a sign-in under way. It is used once.
 type flow struct {
 	key                          [sha256.Size]byte
 	state, nonce, verifier, next string
+	from                         string // network
 	expires                      time.Time
+}
+
+// network is what one sender can be taken to have: an IPv4 address, or an IPv6
+// /64.
+func network(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || addr.Unmap().Is4() {
+		return ip
+	}
+	prefix, err := addr.WithZone("").Prefix(64)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
 }
 
 func (p *provider) groups() bool {
@@ -241,19 +266,35 @@ func ssoMessage(code string) (failure, notice string) {
 	return "", ""
 }
 
-func (p *provider) discover() (*oidc.Provider, error) {
-	p.discovery.Lock()
-	defer p.discovery.Unlock()
-	if p.found != nil {
-		return p.found, nil
+// discover reads the provider's configuration once. While a reading is under way
+// others wait for its answer, so a slow provider costs each of them one wait at
+// most and nobody a queue of them.
+func (p *provider) discover(ctx context.Context) (*oidc.Provider, error) {
+	p.mu.Lock()
+	if found := p.found; found != nil {
+		p.mu.Unlock()
+		return found, nil
 	}
-	// The context is kept for fetching keys later, so it is not a request's.
-	found, err := oidc.NewProvider(oidc.ClientContext(context.Background(), p.client), p.issuer)
-	if err != nil {
-		return nil, err
+	d := p.looking
+	if d == nil {
+		d = &discovery{done: make(chan struct{})}
+		p.looking = d
+		go func() {
+			// The context is kept for fetching keys later, so it is not a request's.
+			d.found, d.err = oidc.NewProvider(oidc.ClientContext(context.Background(), p.client), p.issuer)
+			p.mu.Lock()
+			p.found, p.looking = d.found, nil
+			p.mu.Unlock()
+			close(d.done)
+		}()
 	}
-	p.found = found
-	return found, nil
+	p.mu.Unlock()
+	select {
+	case <-d.done:
+		return d.found, d.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 func (p *provider) oauth(found *oidc.Provider) *oauth2.Config {
@@ -274,8 +315,18 @@ func (p *provider) keep(cookie string, f *flow) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	for p.order.Len() >= maxFlows {
-		oldest := p.order.Remove(p.order.Front()).(*flow)
-		delete(p.flows, oldest.key)
+		held := map[string]int{f.from: 1}
+		for e := p.order.Front(); e != nil; e = e.Next() {
+			held[e.Value.(*flow).from]++
+		}
+		out := p.order.Front()
+		for e := out; e != nil; e = e.Next() {
+			if held[e.Value.(*flow).from] > maxFlowsPerNetwork {
+				out = e
+				break
+			}
+		}
+		delete(p.flows, p.order.Remove(out).(*flow).key)
 	}
 	p.flows[f.key] = p.order.PushBack(f)
 }
@@ -305,12 +356,18 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
+	// A link on another site would replace whoever is signed in here without a
+	// click, so it gets the sign-in page.
+	if strings.EqualFold(r.Header.Get("Sec-Fetch-Site"), "cross-site") {
+		http.Redirect(w, r, "/login", http.StatusSeeOther)
+		return
+	}
 	// Its own budget, so that it cannot use up the password's.
-	if !a.allowAttempt("sso " + clientIP(r)) {
+	if !a.allowStart(clientIP(r)) {
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
-	found, err := p.discover()
+	found, err := p.discover(r.Context())
 	if err != nil {
 		log.Printf("sign-in through the provider: it cannot be reached: %q", clip(err.Error()))
 		http.Redirect(w, r, "/login?sso=unreachable", http.StatusSeeOther)
@@ -327,10 +384,16 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 	if len(next) > maxNext {
 		next = "/"
 	}
-	cookie, f := random[0], &flow{state: random[1], nonce: random[2], verifier: oauth2.GenerateVerifier(), next: next, expires: a.now().Add(flowLife)}
+	cookie, f := random[0], &flow{state: random[1], nonce: random[2], verifier: oauth2.GenerateVerifier(), next: next, from: network(clientIP(r)), expires: a.now().Add(flowLife)}
 	p.keep(cookie, f)
 	http.SetCookie(w, p.flowCookie(cookie, a.secure, int(flowLife/time.Second)))
-	http.Redirect(w, r, p.oauth(found).AuthCodeURL(f.state, oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)), http.StatusSeeOther)
+	options := []oauth2.AuthCodeOption{oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)}
+	// "Sign in again" asks the provider for the person, not only for its own
+	// memory of them. Whether it did is told by auth_time alone.
+	if r.URL.Query().Get("again") != "" {
+		options = append(options, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+	}
+	http.Redirect(w, r, p.oauth(found).AuthCodeURL(f.state, options...), http.StatusSeeOther)
 }
 
 func clip(text string) string {
@@ -365,7 +428,7 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 		pending = p.take(cookie.Value)
 	}
 	// Anyone can send a callback that no sign-in waits for, so those are counted.
-	if pending == nil && !a.allowAttempt("sso "+clientIP(r)) {
+	if pending == nil && !a.allowStart(clientIP(r)) {
 		http.Error(w, "too many login attempts, try again later", http.StatusTooManyRequests)
 		return
 	}
@@ -435,7 +498,7 @@ func (a *Authenticator) verifyCallback(r *http.Request, p *provider, pending *fl
 	if code == "" {
 		return fail("the provider sent no code")
 	}
-	found, err := p.discover()
+	found, err := p.discover(r.Context())
 	if err != nil {
 		return fail("the provider cannot be reached")
 	}
@@ -478,7 +541,18 @@ func (a *Authenticator) verifyCallback(r *http.Request, p *provider, pending *fl
 
 	// Some providers leave claims out of the ID token and give them here.
 	missingGroups := p.groups() && claims[p.cfg.GroupsClaim] == nil
-	if missingGroups || text("preferred_username") == "" {
+	// When the person last proved who they are: the ID token's word only.
+	var authed time.Time
+	var seconds float64
+	if json.Unmarshal(claims["auth_time"], &seconds) == nil && seconds > 0 {
+		authed = time.Unix(int64(seconds), 0)
+	}
+	// Whether an address was checked is only said of the address beside it.
+	if text("email") == "" {
+		delete(claims, "email")
+		delete(claims, "email_verified")
+	}
+	if missingGroups || text("preferred_username") == "" || text("email") == "" {
 		info, err := found.UserInfo(ctx, oauth2.StaticTokenSource(token))
 		switch {
 		case err != nil && missingGroups:
@@ -499,7 +573,8 @@ func (a *Authenticator) verifyCallback(r *http.Request, p *provider, pending *fl
 			}
 		}
 	}
-	who := identity{issuer: p.issuer, subject: verified.Subject, preferred: text("preferred_username"), name: text("name"), email: text("email")}
+	who := identity{issuer: p.issuer, subject: verified.Subject, preferred: text("preferred_username"), name: text("name"), email: text("email"), authed: authed}
+	_ = json.Unmarshal(claims["email_verified"], &who.verified)
 	if !p.groups() {
 		return who, 0, nil
 	}

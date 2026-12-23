@@ -887,6 +887,7 @@ func TestMakingATokenNeedsAFreshSignIn(t *testing.T) {
 	if _, err := rig.token(b, rig.password, "with-password", RoleViewer); err != nil {
 		t.Fatal(err)
 	}
+	rig.p.Claims = func(c map[string]any) { c["auth_time"] = rig.a.now().Unix() }
 	b.signIn()
 	secret, err := rig.token(b, "", "again", RoleViewer)
 	if err != nil {

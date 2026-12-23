@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -51,7 +52,16 @@ const (
 	anonymousShare = 50
 	anonymousBurst = 20
 	anonymousEvery = 3 * time.Second
+	// deployerShare and viewerShare are the same for accounts below owner,
+	// which write at will. Each role has its own, so that neither can silence
+	// the other, and with the strangers' they stay short of a whole file.
+	deployerShare = 25
+	viewerShare   = 10
 )
+
+// belowOption starts the option that marks an entry of an account below owner,
+// so that its share is still counted after a restart.
+const belowOption = "as "
 
 // Result values. They describe the HTTP outcome of the request, not whether the
 // requested operation later succeeded.
@@ -103,6 +113,11 @@ type Entry struct {
 	// Untrusted marks an entry with no authenticated actor. Such entries are rate
 	// limited and may use only part of the limit. It is not stored.
 	Untrusted bool `json:"-"`
+	// Below is the role of an account below owner, whose entries have a share of
+	// the limit; Refusal limits the entry by its actor too. Below is stored as
+	// an option.
+	Below   string `json:"-"`
+	Refusal bool   `json:"-"`
 }
 
 // State is the health of the log.
@@ -123,7 +138,8 @@ type Status struct {
 	// Dropped counts entries not recorded since this process started because
 	// the write failed.
 	Dropped int
-	// Throttled counts unauthenticated entries not recorded since this process started.
+	// Throttled counts entries a limit left out since this process started: of
+	// strangers, or of a role past its share.
 	Throttled int
 	// WriteFailed is true when the latest attempt to record failed. The log
 	// itself may still be readable; recording will be retried with the next
@@ -146,8 +162,29 @@ type Store struct {
 
 	dropped, throttled int
 	writeFailed        bool
-	tokens             int
-	refill             time.Time
+	anonymous          bucket
+	refusals           map[string]*bucket // by actor
+}
+
+// bucket is what is left of a limit on how often something is recorded.
+type bucket struct {
+	tokens int
+	refill time.Time
+}
+
+func (b *bucket) take(now time.Time) bool {
+	if b.refill.IsZero() {
+		b.tokens, b.refill = anonymousBurst, now
+	}
+	if n := int(now.Sub(b.refill) / anonymousEvery); n > 0 {
+		b.tokens = min(anonymousBurst, b.tokens+n)
+		b.refill = b.refill.Add(time.Duration(n) * anonymousEvery)
+	}
+	if b.tokens == 0 {
+		return false
+	}
+	b.tokens--
+	return true
 }
 
 // cache remembers a fully validated log, so only a changed file is rescanned.
@@ -166,7 +203,7 @@ func Open(dir string, max int64) *Store {
 		max = DefaultMaxBytes
 	}
 	_ = os.MkdirAll(dir, 0o700) // best effort; Status reports a directory that cannot be used
-	s := &Store{dir: dir, max: max, now: time.Now, tokens: anonymousBurst}
+	s := &Store{dir: dir, max: max, now: time.Now}
 	s.Status() // validate once at startup so the first request does not
 	return s
 }
@@ -205,12 +242,15 @@ func NewOp() string {
 }
 
 func encode(e Entry) ([]byte, error) {
-	e.Actor = clean(e.Actor, 64)
+	e.Actor = clean(e.Actor, 128) // "token:<name> (sso:<handle>)"
 	if e.Actor == "" {
 		e.Actor = Anonymous
 	}
 	e.Via, e.Action, e.Object = clean(e.Via, 16), clean(e.Action, 64), clean(e.Object, 160)
 	e.Host, e.Stack, e.Revision = clean(e.Host, 64), clean(e.Stack, 128), clean(e.Revision, 80)
+	if e.Below != "" {
+		e.Options = append(slices.Clip(e.Options), belowOption+e.Below)
+	}
 	options := make([]string, 0, len(e.Options))
 	for _, o := range e.Options {
 		options = append(options, clean(o, 16))
@@ -248,11 +288,11 @@ func (s *Store) Record(e Entry) {
 		s.dropped++
 		return
 	}
-	if e.Untrusted && !s.allowUntrusted() {
+	if (e.Untrusted && !s.anonymous.take(s.now())) || (e.Refusal && !s.allowRefusal(e.Actor)) {
 		s.throttled++
 		return
 	}
-	switch err := s.appendLocked(line, e.Untrusted); {
+	switch err := s.appendLocked(line, e.Untrusted, e.Below); {
 	case errors.Is(err, errShare):
 		s.throttled++
 	case err != nil:
@@ -260,26 +300,23 @@ func (s *Store) Record(e Entry) {
 	}
 }
 
-func (s *Store) allowUntrusted() bool {
-	now := s.now()
-	if s.refill.IsZero() {
-		s.refill = now
-	}
-	if n := int(now.Sub(s.refill) / anonymousEvery); n > 0 {
-		s.tokens = min(anonymousBurst, s.tokens+n)
-		s.refill = s.refill.Add(time.Duration(n) * anonymousEvery)
-	}
-	if s.tokens == 0 {
-		return false
-	}
-	s.tokens--
-	return true
-}
-
 // errShare means unauthenticated entries used their part of the current file.
 var errShare = errors.New("unauthenticated share used")
 
-func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
+func (s *Store) allowRefusal(actor string) bool {
+	// Actors are accounts, so there are only so many; the bound is for safety.
+	if s.refusals == nil || len(s.refusals) >= 1000 {
+		s.refusals = map[string]*bucket{}
+	}
+	b := s.refusals[actor]
+	if b == nil {
+		b = &bucket{}
+		s.refusals[actor] = b
+	}
+	return b.take(s.now())
+}
+
+func (s *Store) appendLocked(line []byte, untrusted bool, below string) (err error) {
 	defer func() { s.writeFailed = err != nil && !errors.Is(err, errShare) }()
 	if err := os.MkdirAll(s.dir, 0o700); err != nil {
 		return err
@@ -323,14 +360,18 @@ func (s *Store) appendLocked(line []byte, untrusted bool) (err error) {
 		}
 		s.last = cache{size: info.Size(), mod: info.ModTime(), valid: true}
 	}
-	if untrusted && s.last.anonymous+int64(len(line)) > limit*anonymousShare/100 {
+	size := int64(len(line))
+	if (untrusted && s.last.anonymous+size > limit*anonymousShare/100) ||
+		(below == "deployer" && s.last.deployer+size > limit*deployerShare/100) ||
+		(below == "viewer" && s.last.viewer+size > limit*viewerShare/100) {
 		return errShare
 	}
 	payload, added := line, s.last.scanResult
 	added.entries++
 	if untrusted {
-		added.anonymous += int64(len(line))
+		added.anonymous += size
 	}
+	added.count(below, size)
 	if s.last.torn {
 		// A crash or full disk left an unterminated last line. Terminate it so it
 		// is one skipped line, and say so. Nothing is deleted.
@@ -510,6 +551,17 @@ type scanResult struct {
 	torn      bool  // the file ends in an unterminated line
 	tornValid bool  // ...and that line parses as an entry (it is not counted)
 	anonymous int64 // bytes of entries without an authenticated actor
+	// deployer and viewer are the bytes of entries of those roles.
+	deployer, viewer int64
+}
+
+func (r *scanResult) count(below string, size int64) {
+	switch below {
+	case "deployer":
+		r.deployer += size
+	case "viewer":
+		r.viewer += size
+	}
 }
 
 func decode(line []byte) (Entry, bool) {
@@ -561,6 +613,11 @@ func scanFile(f io.ReaderAt, size int64, each func(Entry) bool) (scanResult, err
 		res.entries++
 		if e.Actor == Anonymous {
 			res.anonymous += int64(len(line))
+		}
+		for _, o := range e.Options {
+			if role, ok := strings.CutPrefix(o, belowOption); ok {
+				res.count(role, int64(len(line)))
+			}
 		}
 		if each != nil && !each(e) {
 			return res, nil

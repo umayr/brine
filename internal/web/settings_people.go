@@ -18,11 +18,15 @@ type peopleSettingsData struct {
 	Groups bool
 	// Confirm is who is about to be made an owner and needs a password for it.
 	Confirm     string
+	ConfirmWho  personRow
+	AnyWaiting  bool
 	Error, Done string
 }
 
 type personRow struct {
 	Handle, Name, Role string
+	Subject, Email     string
+	Verified           bool
 	Disabled, Waiting  bool
 	SeenISO, Seen      string
 }
@@ -35,10 +39,15 @@ func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int,
 		people, err := h.auth.People()
 		data.Unreadable = err != nil
 		for _, p := range people {
-			data.People = append(data.People, personRow{
-				Handle: p.Handle, Name: p.Name, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,
+			row := personRow{
+				Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,
 				SeenISO: p.Seen.UTC().Format("2006-01-02T15:04:05Z07:00"), Seen: p.Seen.UTC().Format("2006-01-02 15:04:05 UTC"),
-			})
+			}
+			if row.Handle == data.Confirm {
+				data.ConfirmWho = row
+			}
+			data.AnyWaiting = data.AnyWaiting || row.Waiting
+			data.People = append(data.People, row)
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

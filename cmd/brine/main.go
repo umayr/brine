@@ -101,6 +101,14 @@ func run() error {
 	flag.StringVar(&cfg.APIToken, "api-token", cfg.APIToken, "bearer token for API clients (default: generated and persisted)")
 	flag.BoolVar(&cfg.NoAuth, "no-auth", false, "disable authentication (local development only)")
 	flag.BoolVar(&cfg.SecureCookies, "secure-cookies", false, "mark session cookies Secure (enable when serving over TLS)")
+	flag.Func("trusted-proxy", "address or CIDR of a reverse proxy in front of Brine, whose X-Forwarded-For says who sent a request; repeatable", func(value string) error {
+		proxy, err := auth.ParseProxy(value)
+		if err != nil {
+			return err
+		}
+		cfg.TrustedProxies = append(cfg.TrustedProxies, proxy)
+		return nil
+	})
 	flag.StringVar(&cfg.OIDC.PublicURL, "public-url", "", "the address people open Brine at, for sign-in through a provider (https, or http on loopback)")
 	flag.StringVar(&cfg.OIDC.Issuer, "oidc-issuer", "", "OpenID Connect provider's issuer address; turns on sign-in through it")
 	flag.StringVar(&cfg.OIDC.ClientID, "oidc-client-id", "", "client ID Brine has at the provider")

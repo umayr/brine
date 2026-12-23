@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -62,6 +63,9 @@ type Config struct {
 	APIToken      string
 	NoAuth        bool
 	SecureCookies bool
+	// TrustedProxies are the proxies in front of Brine whose X-Forwarded-For
+	// says who sent a request.
+	TrustedProxies []netip.Prefix
 
 	// Sign-in through an OpenID Connect provider; all empty means none.
 	OIDC auth.OIDCConfig

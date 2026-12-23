@@ -2,6 +2,8 @@
    Rows come from components/settings.css; this file holds the page-only compositions. */
 .set-lead { margin: calc(var(--space-1) * -1) 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); max-width: 42.5rem; }
 .set-note { color: var(--text-dim); font-size: var(--font-size-sm); }
+.set-who { overflow-wrap: anywhere; }
+h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .ui-settings-body > .set-note { max-width: 42.5rem; }
 .set-link { color: var(--accent); }
 .set-actions { display: flex; align-items: center; gap: var(--space-3); flex-wrap: wrap; margin-top: var(--space-4); max-width: 42.5rem; }

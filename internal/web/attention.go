@@ -173,6 +173,10 @@ type attentionInput struct {
 	Backups            []backup.Record
 	BackupInterval     time.Duration
 	BackupsUnavailable bool
+	// PeopleLow says the list of people who signed in can take only PeopleFree
+	// more without a role; for the owner only.
+	PeopleLow  bool
+	PeopleFree int
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
 }
@@ -192,6 +196,10 @@ func buildAttention(in attentionInput) []attentionItem {
 			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: "Inventory unavailable", Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
 		}
+	}
+
+	if in.PeopleLow {
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, new people cannot sign up.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
 	}
 
 	for _, s := range in.Unreadable {
@@ -729,6 +737,9 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		if err != nil {
 			in.Backups = nil
 		}
+	}
+	if h.auth != nil && auth.IsOwner(r) {
+		in.PeopleFree, in.PeopleLow = h.auth.ListRoom()
 	}
 	if h.audit != nil && auth.IsAccount(r) {
 		st := h.audit.Status()

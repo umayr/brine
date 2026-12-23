@@ -107,9 +107,10 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 					e.Object = noteText(reason)
 				}
 				if sink.Refused() {
-					// Held to the same limit as a stranger's, so that refusals
-					// cannot push the history out.
-					e.Result, e.Untrusted = ResultRefused, true
+					refused(&e)
+				}
+				if sink.Nothing() && e.Result == ResultAccepted {
+					return
 				}
 				store.Record(e)
 			}()
@@ -143,8 +144,21 @@ func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.Respon
 		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
 	}
 	e := entryFor(r, sink, t, ww.Status(), started)
-	e.Result, e.Untrusted = ResultRefused, true
+	refused(&e)
 	store.Record(e)
+}
+
+// refused marks an entry whose token or role was not accepted, and limits it so
+// that refusals cannot push the history out. An account below owner is limited
+// by itself, so that nobody else can use up the room its refusals are kept in;
+// anything else is held to the limit of strangers.
+func refused(e *Entry) {
+	e.Result = ResultRefused
+	if e.Below != "" {
+		e.Refusal = true
+		return
+	}
+	e.Untrusted = true
 }
 
 type objectNoteKey struct{}
@@ -370,6 +384,9 @@ func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, 
 		if method == "" && status >= 300 && status < 400 && t.rule.Action != "auth.login" && !t.signed {
 			e.Result = ResultRefused
 		}
+	}
+	if role := sink.Role(); role != 0 && role < auth.RoleOwner {
+		e.Below = role.String()
 	}
 	if method != "" {
 		e.Via = method

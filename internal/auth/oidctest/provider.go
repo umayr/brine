@@ -129,6 +129,8 @@ func (p *Provider) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(p.Codes, r.PostForm.Get("code"))
 		claims := map[string]any{"iss": base, "sub": "u-1", "aud": ClientID, "nonce": asked.Get("nonce"), "iat": time.Now().Unix(), "exp": time.Now().Add(time.Hour).Unix()}
+		// The person is taken to have just signed in here; Claims says otherwise.
+		claims["auth_time"] = time.Now().Unix()
 		if p.Claims != nil {
 			p.Claims(claims)
 		}

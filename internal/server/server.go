@@ -66,7 +66,7 @@ type Server struct {
 // New wires up all dependencies and returns a ready-to-run server.
 func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, authn *auth.Authenticator) *Server {
 	r := chi.NewRouter()
-	// Do not trust client-supplied forwarding headers for login rate limiting.
+	// Forwarding headers are read only from --trusted-proxy; see installAudit.
 	// Do not log request URLs: query strings may contain sensitive data.
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
@@ -141,7 +141,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 // request is recorded whichever branch serves it. Call it again whenever base
 // is replaced.
 func (s *Server) installAudit() {
-	s.router = audit.Middleware(s.audit, s.mux)(s.base)
+	s.router = auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base))
 }
 
 // hostWatchInterval is how often each paired host's containers are read in the

@@ -24,10 +24,11 @@ var Routes = map[string]Rule{
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
 
 	// People who signed in through the provider.
-	"POST /settings/people/role":    {"person.role", nil},
-	"POST /settings/people/disable": {"person.disable", nil},
-	"POST /settings/people/enable":  {"person.enable", nil},
-	"POST /settings/people/remove":  {"person.remove", nil},
+	"POST /settings/people/role":           {"person.role", nil},
+	"POST /settings/people/disable":        {"person.disable", nil},
+	"POST /settings/people/enable":         {"person.enable", nil},
+	"POST /settings/people/remove":         {"person.remove", nil},
+	"POST /settings/people/remove-waiting": {"person.remove_waiting", nil},
 
 	// Backup.
 	"POST /api/backup":          {"backup.run", nil},

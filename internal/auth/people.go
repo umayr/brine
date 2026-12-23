@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,14 +34,19 @@ const (
 
 	// The limits keep the document within maxPeopleBytes, so that a change
 	// which takes access away can always be written.
-	maxPeopleBytes    = 512 * 1024
+	maxPeopleBytes    = 1 << 20
 	maxTokens         = 100
 	maxTokensOfPerson = 10
 	maxPeople         = 200
-	maxWaiting        = 50
-	maxSubject        = 255 // as OpenID Connect limits it
-	maxNameRunes      = 64
-	maxHandle         = 32
+	// maxRetired bounds the handles kept for people who are no longer listed.
+	maxRetired = 2000
+	// lowRoom is how many places left in the list make it worth saying.
+	lowRoom      = 10
+	maxWaiting   = 50
+	maxSubject   = 255 // as OpenID Connect limits it
+	maxNameRunes = 64
+	maxEmail     = 254
+	maxHandle    = 32
 
 	// waitingFor is how long someone waits for a role before their place may go
 	// to someone else.
@@ -52,6 +58,10 @@ const (
 	// do what otherwise needs the local password.
 	freshFor = 10 * time.Minute
 )
+
+// tokenName keeps a token's name to what cannot be read as another name in the
+// audit log.
+var tokenName = regexp.MustCompile(`^[a-z0-9._-]{1,64}$`)
 
 // personPrefix and tokenPrefix start the names the audit log gives those who are
 // not the local owner, whose own name may not start with either.
@@ -67,7 +77,7 @@ func reservedName(name string) bool {
 
 var (
 	ErrTokensUnavailable = errors.New("people.json is damaged, unreadable or changed outside Brine; inspect it and restart Brine")
-	ErrTokenInput        = errors.New("a token needs an unused name of up to 64 characters, a role and an end date within a year")
+	ErrTokenInput        = errors.New("a token needs an unused name of up to 64 lowercase letters, digits, dots, dashes or underscores, a role and an end date within a year")
 	ErrTokenLimit        = errors.New("there are too many tokens; revoke one first")
 	ErrTokenNotFound     = errors.New("that token no longer exists")
 	ErrSignInAgain       = errors.New("sign in again, or give the owner password")
@@ -79,6 +89,38 @@ var (
 type storedPeople struct {
 	People []storedPerson `json:"people,omitempty"`
 	Tokens []storedToken  `json:"tokens"`
+	// Retired are the handles of those who once had a role and are no longer
+	// listed. Nobody else is given one, and its holder gets it back.
+	Retired []retiredPerson `json:"retired,omitempty"`
+}
+
+type retiredPerson struct {
+	Handle string `json:"handle"`
+	Key    []byte `json:"key"` // see personKey
+}
+
+// personKey stands for an issuer and subject where only a match is needed.
+func personKey(issuer, subject string) []byte {
+	sum := sha256.Sum256([]byte(issuer + "\x00" + subject))
+	return sum[:]
+}
+
+func (p *storedPeople) retired(handle string) bool {
+	return slices.ContainsFunc(p.Retired, func(r retiredPerson) bool { return r.Handle == handle })
+}
+
+// forget unlists those gone matches. With no room left to keep the handle of
+// one who had a role, they stay listed.
+func (p *storedPeople) forget(gone func(storedPerson) bool) {
+	p.People = slices.DeleteFunc(p.People, func(x storedPerson) bool {
+		if !gone(x) || (x.Had && len(p.Retired) >= maxRetired) {
+			return false
+		}
+		if x.Had {
+			p.Retired = append(p.Retired, retiredPerson{Handle: x.Handle, Key: personKey(x.Issuer, x.Subject)})
+		}
+		return true
+	})
 }
 
 // storedPerson is someone who signed in through the provider. They are matched
@@ -89,8 +131,14 @@ type storedPerson struct {
 	Issuer  string `json:"issuer"`
 	Subject string `json:"sub"`
 	Name    string `json:"name,omitempty"`
+	// Email is what the provider last said, and Verified whether it said it
+	// had checked it.
+	Email    string `json:"email,omitempty"`
+	Verified bool   `json:"email_verified,omitempty"`
 	// Role is empty for someone who has none: waiting for one, or in no group.
-	Role     string    `json:"role,omitempty"`
+	Role string `json:"role,omitempty"`
+	// Had is set once they have had a role.
+	Had      bool      `json:"had,omitempty"`
 	Disabled bool      `json:"disabled,omitempty"`
 	Seen     time.Time `json:"seen"`
 }
@@ -124,10 +172,12 @@ type Token struct {
 
 // Person is what may be shown of someone who signed in through the provider.
 type Person struct {
-	Handle, Name string
-	Role         Role // 0: no access
-	Disabled     bool
-	Seen         time.Time
+	Handle, Name   string
+	Subject, Email string
+	Verified       bool // the provider says it checked Email
+	Role           Role // 0: no access
+	Disabled       bool
+	Seen           time.Time
 }
 
 // people is the live copy of people.json. Authenticator.mu guards it.
@@ -161,7 +211,7 @@ func parsePeople(data []byte) (storedPeople, error) {
 	var p storedPeople
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || len(p.Tokens) > maxTokens || len(p.People) > maxPeople {
+	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || len(p.Tokens) > maxTokens || len(p.People) > maxPeople || len(p.Retired) > maxRetired {
 		return storedPeople{}, invalid
 	}
 	seen := map[string]bool{}
@@ -173,8 +223,14 @@ func parsePeople(data []byte) (storedPeople, error) {
 		}
 		seen[one.Handle], seen[who] = true, true
 	}
+	for _, one := range p.Retired {
+		if !strings.HasPrefix(one.Handle, personPrefix) || len(one.Key) != sha256.Size || seen[one.Handle] {
+			return storedPeople{}, invalid
+		}
+		seen[one.Handle] = true
+	}
 	for _, t := range p.Tokens {
-		if _, ok := ParseRole(t.Role); !ok || t.ID == "" || t.Name == "" || len(t.Hash) != sha256.Size || t.Expires.IsZero() || seen["id "+t.ID] || seen["name "+t.Name] || (t.Person != "" && !seen[t.Person]) {
+		if _, ok := ParseRole(t.Role); !ok || t.ID == "" || t.Name == "" || len(t.Hash) != sha256.Size || t.Expires.IsZero() || seen["id "+t.ID] || seen["name "+t.Name] || (t.Person != "" && p.person(t.Person) == nil) {
 			return storedPeople{}, invalid
 		}
 		seen["id "+t.ID], seen["name "+t.Name] = true, true
@@ -256,9 +312,11 @@ func (a *Authenticator) changePeopleLocked(change func(*storedPeople) error) err
 		data = nil
 	}
 	if sha256.Sum256(data) != p.digest {
+		// It can no longer be changed, so nothing it said may stay admitted.
+		a.breakPeopleLocked()
 		return ErrTokensUnavailable
 	}
-	next := storedPeople{People: slices.Clone(p.People), Tokens: slices.Clone(p.Tokens)}
+	next := storedPeople{People: slices.Clone(p.People), Tokens: slices.Clone(p.Tokens), Retired: slices.Clone(p.Retired)}
 	if err := change(&next); err != nil {
 		return err
 	}
@@ -274,6 +332,20 @@ func (a *Authenticator) changePeopleLocked(change func(*storedPeople) error) err
 	// Published even if the directory could not be synced.
 	p.storedPeople, p.digest = next, sha256.Sum256(data)
 	return nil
+}
+
+// breakPeopleLocked stops admitting everyone people.json admits, until Brine is
+// started again. The local owner is not in it.
+func (a *Authenticator) breakPeopleLocked() {
+	a.people.broken = true
+	for id, sess := range a.sessions {
+		if sess.person != "" {
+			a.endLocked(id, sess)
+		}
+	}
+	for id := range a.people.revoked {
+		a.endTokenLocked(id)
+	}
 }
 
 // endTokenLocked closes what a token has open.
@@ -308,11 +380,21 @@ func (a *Authenticator) cookieSession(r *http.Request) (*session, bool) {
 	return sess, sess != nil
 }
 
-// FreshSignIn reports whether r's session signed in through the provider lately
-// enough to stand in for the local password.
+// FreshSignIn reports whether the person behind r's session proved who they are
+// lately enough to stand in for the local password.
 func (a *Authenticator) FreshSignIn(r *http.Request) bool {
 	sess, ok := a.cookieSession(r)
-	return ok && sess.person != "" && a.now().Sub(sess.signedIn) < freshFor
+	return ok && a.fresh(sess)
+}
+
+// fresh goes by auth_time, never by when the provider answered: a provider that
+// is still signed in answers without the person.
+func (a *Authenticator) fresh(sess *session) bool {
+	if sess.person == "" || sess.authed.IsZero() {
+		return false
+	}
+	age := a.now().Sub(sess.authed)
+	return age < freshFor && age > -time.Minute
 }
 
 // OwnerName is the local owner's username.
@@ -350,10 +432,11 @@ func (a *Authenticator) Person(r *http.Request) string {
 }
 
 // confirm asks of a session what a stolen one could not give: the local owner's
-// password, or a sign-in through the provider moments ago.
+// password, or proof to the provider moments ago. Attempts are counted for the
+// person, or the local owner's session, so that nobody else can use them up.
 func (a *Authenticator) confirm(r *http.Request, sess *session, password string) error {
 	if sess.person != "" && password == "" {
-		if a.now().Sub(sess.signedIn) < freshFor {
+		if a.fresh(sess) {
 			return nil
 		}
 		return ErrSignInAgain
@@ -371,7 +454,11 @@ func (a *Authenticator) confirm(r *http.Request, sess *session, password string)
 	default:
 		return ErrCredentialBusy
 	}
-	if !a.allowAttempt(clientIP(r)) {
+	key := "session " + sess.csrf
+	if sess.person != "" {
+		key = "person " + sess.person
+	}
+	if !a.allowAttempt(key) {
 		return ErrCredentialRate
 	}
 	if !login.verify(name, password) {
@@ -426,7 +513,7 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 		return "", ErrCredentialSession
 	}
 	name = strings.TrimSpace(name)
-	if name == "" || len(name) > 64 || strings.ContainsFunc(name, func(c rune) bool { return !unicode.IsPrint(c) }) ||
+	if !tokenName.MatchString(name) ||
 		role.String() == "" || role > sess.role || life <= 0 || life > MaxTokenLife {
 		return "", ErrTokenInput
 	}
@@ -450,17 +537,26 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 		return "", ErrCredentialSession
 	}
 	err = a.changePeopleLocked(func(p *storedPeople) error {
-		own := 0
+		live, own := 0, 0
 		for _, t := range p.Tokens {
 			if t.Name == name {
 				return ErrTokenInput
 			}
+			if !now.Before(t.Expires) {
+				continue
+			}
+			live++
 			if t.Person == sess.person {
 				own++
 			}
 		}
-		if len(p.Tokens) >= maxTokens || (sess.person != "" && own >= maxTokensOfPerson) {
+		if live >= maxTokens || (sess.person != "" && own >= maxTokensOfPerson) {
 			return ErrTokenLimit
+		}
+		// An expired one gives its place in the document to this one.
+		for len(p.Tokens) >= maxTokens {
+			at := slices.IndexFunc(p.Tokens, func(t storedToken) bool { return !now.Before(t.Expires) })
+			p.Tokens = slices.Delete(p.Tokens, at, at+1)
 		}
 		p.Tokens = append(p.Tokens, storedToken{ID: id, Name: name, Role: role.String(), Hash: hashToken(secret), Created: now, Expires: now.Add(life), Person: sess.person})
 		return nil
@@ -511,7 +607,7 @@ func (a *Authenticator) People() ([]Person, error) {
 			continue
 		}
 		role, _ := ParseRole(p.Role)
-		out = append(out, Person{Handle: p.Handle, Name: p.Name, Role: role, Disabled: p.Disabled, Seen: p.Seen})
+		out = append(out, Person{Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: role, Disabled: p.Disabled, Seen: p.Seen})
 	}
 	return out, nil
 }
@@ -522,9 +618,33 @@ type PersonAction int
 const (
 	DisablePerson PersonAction = iota + 1
 	EnablePerson
-	GiveRole      // only without provider groups
-	RemoveWaiting // someone who never had a role
+	GiveRole         // only without provider groups
+	RemoveWaiting    // someone who has no role
+	RemoveAllWaiting // everyone who has no role; no handle is given
 )
+
+// waits reports that someone has no role and nothing that is theirs.
+func (p *storedPeople) waits(one storedPerson) bool {
+	return one.Role == "" && !one.Disabled && !slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == one.Handle })
+}
+
+// ListRoom is how many more people without a role the list can take, and whether
+// that is few enough to say.
+func (a *Authenticator) ListRoom() (free int, low bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.oidc == nil || a.people == nil || a.people.broken {
+		return 0, false
+	}
+	waiting := 0
+	for _, p := range a.people.People {
+		if p.Role == "" {
+			waiting++
+		}
+	}
+	free = max(0, min(maxWaiting-waiting, maxPeople-len(a.people.People)))
+	return free, free <= lowRoom
+}
 
 // ChangePerson is an owner's change to someone who signed in through the
 // provider. It takes effect at once on everything they have open. The local
@@ -554,6 +674,10 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 	}
 	changed := false
 	err := a.changePeopleLocked(func(p *storedPeople) error {
+		if action == RemoveAllWaiting {
+			p.forget(p.waits)
+			return nil
+		}
 		one := p.person(handle)
 		if one == nil || one.Issuer != a.oidc.issuer {
 			return ErrPersonNotFound
@@ -565,12 +689,12 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 		case EnablePerson:
 			one.Disabled = false
 		case GiveRole:
-			one.Role = role.String()
+			one.Role, one.Had = role.String(), true
 		case RemoveWaiting:
-			if one.Role != "" || one.Disabled || slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == handle }) {
+			if !p.waits(*one) {
 				return ErrPersonNotFound
 			}
-			p.People = slices.DeleteFunc(p.People, func(x storedPerson) bool { return x.Handle == handle })
+			p.forget(func(x storedPerson) bool { return x.Handle == handle })
 			return nil
 		default:
 			return ErrPersonNotFound
@@ -631,7 +755,12 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 		live.ctx, live.cancel = context.WithCancel(context.Background())
 		a.people.revoked[found.ID] = live
 	}
-	return tokenPrefix + found.Name, found.Person, role, expires, live.ctx, true
+	// The audit log names whose token it is.
+	actor = tokenPrefix + found.Name
+	if found.Person != "" {
+		actor += " (" + found.Person + ")"
+	}
+	return actor, found.Person, role, expires, live.ctx, true
 }
 
 // identity is what a verified answer from the provider says about who signed in.
@@ -639,19 +768,25 @@ type identity struct {
 	issuer, subject string
 	preferred       string // preferred_username
 	name, email     string
+	verified        bool      // email_verified
+	authed          time.Time // auth_time, zero when the provider does not say
 }
 
 // label is text from the provider made safe to keep and show: printable and
 // bounded.
-func label(text string) string {
+func label(text string) string { return printable(text, maxNameRunes) }
+
+// printable is label with another length: an e-mail address cut short could be
+// read as another's.
+func printable(text string, limit int) string {
 	text = strings.TrimSpace(strings.Map(func(c rune) rune {
 		if !unicode.IsPrint(c) || c == unicode.ReplacementChar {
 			return -1
 		}
 		return c
 	}, text))
-	if runes := []rune(text); len(runes) > maxNameRunes {
-		text = string(runes[:maxNameRunes])
+	if runes := []rune(text); len(runes) > limit {
+		text = string(runes[:limit])
 	}
 	return text
 }
@@ -682,7 +817,7 @@ func newHandle(p *storedPeople, who identity, owner string) string {
 		base = base[:maxHandle]
 	}
 	handle := personPrefix + base
-	for n := 2; p.person(handle) != nil || strings.EqualFold(handle, owner); n++ {
+	for n := 2; p.person(handle) != nil || p.retired(handle) || strings.EqualFold(handle, owner); n++ {
 		handle = personPrefix + base + "-" + strconv.Itoa(n)
 	}
 	return handle
@@ -745,8 +880,9 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 	default:
 		one.Seen = now
 		if groups {
-			one.Role = granted.String()
+			one.Role, one.Had = granted.String(), true
 		}
+		one.Email, one.Verified = printable(who.email, maxEmail), who.email != "" && who.verified
 		for _, text := range []string{who.name, who.preferred, who.email} {
 			if one.Name = label(text); one.Name != "" {
 				break
@@ -762,10 +898,7 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 			return nil
 		}
 		// Those who have waited long make room.
-		p.People = slices.DeleteFunc(p.People, func(x storedPerson) bool {
-			return x.Role == "" && !x.Disabled && now.Sub(x.Seen) > waitingFor &&
-				!slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == x.Handle })
-		})
+		p.forget(func(x storedPerson) bool { return p.waits(x) && now.Sub(x.Seen) > waitingFor })
 		waiting := 0
 		for _, x := range p.People {
 			if x.Role == "" {
@@ -775,7 +908,14 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 		if len(p.People) >= maxPeople || (one.Role == "" && waiting >= maxWaiting) {
 			return refusedFull
 		}
-		one.Issuer, one.Subject, one.Handle = who.issuer, who.subject, newHandle(p, who, a.login.user)
+		one.Issuer, one.Subject = who.issuer, who.subject
+		key := personKey(who.issuer, who.subject)
+		if at := slices.IndexFunc(p.Retired, func(r retiredPerson) bool { return bytes.Equal(r.Key, key) }); at >= 0 && !strings.EqualFold(p.Retired[at].Handle, a.login.user) {
+			one.Handle, one.Had = p.Retired[at].Handle, true
+			p.Retired = slices.Delete(p.Retired, at, at+1)
+		} else {
+			one.Handle = newHandle(p, who, a.login.user)
+		}
 		p.People = append(p.People, one)
 		return nil
 	})
@@ -796,7 +936,7 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 	case one.Role == "":
 		return "", handle, refusedWaiting
 	}
-	sess.user, sess.person, sess.signedIn = handle, handle, now
+	sess.user, sess.person, sess.authed = handle, handle, who.authed
 	sess.role = one.role()
 	a.pruneLocked()
 	a.sessions[id] = sess

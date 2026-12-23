@@ -97,6 +97,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/settings/people/disable", h.changePerson(auth.DisablePerson))
 			r.Post("/settings/people/enable", h.changePerson(auth.EnablePerson))
 			r.Post("/settings/people/remove", h.changePerson(auth.RemoveWaiting))
+			r.Post("/settings/people/remove-waiting", h.changePerson(auth.RemoveAllWaiting))
 		}
 		r.Get("/settings/live-updates", h.settingsLiveUpdates)
 		r.Get("/settings/audit", h.settingsAudit)
