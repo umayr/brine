@@ -20,7 +20,7 @@ The stack needs a `name`, and `-p` must not contradict it.
 
 ## Where files live
 
-`<root>/<stack>/<name>`. The root is `--secrets-dir` (on `up`, `plan`, `diff`, `start`, `restart`, `job` and `secrets status|write|remove`) or `DILL_SECRETS_DIR`, and defaults to `/var/lib/dill/secrets`. It must be an absolute, clean path without symlinks.
+`<root>/<stack>/<name>`. The root is `--secrets-dir` (on `up`, `plan`, `diff`, `start`, `restart`, `job` and `secrets status|write|remove`) or `DILL_SECRETS_DIR`, and defaults to `/var/lib/dill/secrets`. It must be an absolute, clean path without symlinks; on macOS `/var` is one, so set the root there.
 
 The engine resolves the mount source on its host, so Dill and the engine must see the same path. A container that runs Dill needs the directory mounted at that path, for example `-v /var/lib/dill/secrets:/var/lib/dill/secrets`.
 
