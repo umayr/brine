@@ -20,6 +20,8 @@ route it does not list is the owner's.
 Teardown, deleting, restoring or accepting data, skipping a save, taking over
 and an emergency stop are the owner's, though they travel on a deployer's routes.
 Container labels and mounts are shown to every role.
+An owner can also make a stack [need a second
+person](deploying.md#needs-a-second-person).
 
 A refused role or token is in the audit log, by route, without the token.
 

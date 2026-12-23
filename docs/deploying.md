@@ -47,6 +47,42 @@ remove one.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
+## Needs a second person
+
+An owner turns this on for a stack, under **Details**. Whoever applies a plan
+must then not be whoever made it, owners included: the review says **Approve and
+deploy**.
+
+- It covers deploy, update, go back, recover, jobs, down, teardown, restore and
+  accept data. A stack that has it on cannot be deleted.
+- One person is one person: the local password, the old API token and the local
+  owner's tokens are the local owner; someone's sign-in and tokens are them.
+- A token may plan, never approve. `POST /up` answers `waiting_for_approval`
+  and leaves the plan.
+- Git auto-deploy and triggers plan and wait, one plan per commit, and never
+  replace a person's waiting plan. Any deployer or owner approves. The plan
+  shows on the stack and in Needs attention, and `deploy.waiting_for_approval`
+  is [sent](webhooks.md).
+- What is applied is exactly what was reviewed. A file, variable or secret
+  binding changed since, or a changed host, means planning again. A secret's
+  value changing at its provider does not. A plan expires after 7 days.
+- A scheduled or asked-for backup runs only while the stack's files, variables
+  and secret bindings are those of its last deploy, and that deploy succeeded and was
+  approved (or was sent before the setting was turned on). Otherwise it is
+  skipped and says so.
+- Turning it off asks for what making a token asks. The stack says who turned it
+  off and when, and a plan that was waiting cannot be applied.
+
+It does not protect against:
+
+- Stop, start, restart and container actions, which stay free. A restart reads
+  secret files that may have changed, and planning a deploy already writes them
+  to the host.
+- An owner turning it off, or anyone who controls Brine's machine or the host.
+- Who wrote the change: it checks who planned. Someone can edit files and have
+  another person, or a trigger, plan them.
+- One human with both the local password and a provider account.
+
 ## Update images
 
 **Update** pulls first, then reviews.

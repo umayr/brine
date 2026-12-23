@@ -33,6 +33,9 @@ in one call and wait. Refusals send nothing. The answer ends `[brine:done]`,
 `[brine:error]` or `[brine:unknown]`. A declined run lists its checks as
 `[brine] check {json}` lines. A request is refused while another is open. An
 unknown body key is `400`.
+Where the stack [needs a second person](deploying.md#needs-a-second-person), a
+call that deploys or removes anything is refused with `waiting_for_approval` and
+its plan is left for a person to approve. A token never approves.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
 
