@@ -3,7 +3,7 @@
   <td class="ui-cell-name"><a id="container-name-{{.ID}}" href="/containers/{{.ID}}">{{.Name}}</a></td>
   <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</td>
   <td data-col="stack" data-l="Stack">{{if .Stack}}<a href="/stacks/{{.Stack}}">{{.Stack}}</a>{{else}}<span class="ui-cell-sub">—</span>{{end}}</td>
-  <td data-col="image" class="ui-cell-muted" data-l="Image">{{.Image}}</td>
+  <td data-col="image" class="ui-cell-muted" data-l="Image">{{template "ui/image-ref" .Image}}</td>
   <td data-col="status" class="ui-cell-muted">{{.Status}}</td>
   <td data-col="restarts" class="ui-cell-muted" data-l="Restarts">{{with restartCount .RestartCount}}{{.}}{{else}}<span class="ui-cell-sub" title="Restart count not reported">—</span>{{end}}</td>
   <td data-col="ports" class="ui-cell-muted" data-l="Ports">{{range $i, $port := .Ports}}{{if $i}} · {{end}}{{$port}}{{else}}—{{end}}</td>
@@ -37,7 +37,7 @@
       >Start</button>
       {{end}}
       {{end}}
-      <a href="/containers/{{.ID}}" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
+      <a href="/containers/{{.ID}}#container-logs" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
     </span>
   </td>
 </tr>

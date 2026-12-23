@@ -90,6 +90,8 @@ type stackDetailData struct {
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool
+	// NeededSecrets names the secrets a stack just made from Git still lacks.
+	NeededSecrets []string
 	// Updates is nil for a stack never deployed.
 	Updates *updateView
 	// Console is whether the Containers tab offers consoles.
@@ -198,8 +200,8 @@ type stackEditorData struct {
 	Snippets           map[string][]*store.Recipe
 	SnippetCompletions []map[string]string
 	EngineAlignment    engineAlignment
-	// NeededSecrets names the secrets of a stack just made from a recipe, and
-	// ManagedSecrets says whether Brine can bind them.
+	// NeededSecrets names the secrets of a stack just made that still lack a
+	// file, and ManagedSecrets says whether Brine can bind them.
 	NeededSecrets  []string
 	ManagedSecrets bool
 	// ComposeProject and ComposeVariables are set for a stack just made from

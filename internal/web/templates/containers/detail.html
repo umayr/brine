@@ -76,7 +76,7 @@
   {{end}}
   <div class="ui-meta">
     {{if .Remote}}<span><span class="ui-meta-l">Host</span>{{.Remote.HostName}}</span>{{end}}
-    <span><span class="ui-meta-l">Image</span>{{.Container.Image}}</span>
+    <span><span class="ui-meta-l">Image</span>{{template "ui/image-ref" .Container.Image}}</span>
     <span><span class="ui-meta-l">ID</span><span title="{{.Container.ID}}">{{shortID .Container.ID}}</span></span>
     {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span>{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
@@ -86,8 +86,33 @@
     <div><dt>Container ID</dt><dd>{{.Container.ID}}</dd></div>
     <div><dt>Reported state</dt><dd>{{.Container.State}}</dd></div>
     <div><dt>Reported status</dt><dd>{{.Container.Status}}</dd></div>
-    <div><dt>Image</dt><dd>{{.Container.Image}}</dd></div>
+    <div><dt>Image</dt><dd>{{template "ui/image-ref" .Container.Image}}</dd></div>
   </dl>
+
+  <!-- Logs -->
+  <section id="container-logs" class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading">
+    <header class="cd-panel-head cd-logs-head">
+      <h2 id="container-logs-heading">Logs</h2>
+      <span id="log-status" class="ui-status ui-status-queued ui-status-xs" role="status">connecting</span>
+      <span class="ui-head-spacer"></span>
+      <div class="cd-log-tools">
+        <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
+        <label class="cd-log-field"><span>tail</span>
+          <select id="tail-select" class="ui-select">
+            <option value="100" selected>100</option>
+            <option value="500">500</option>
+            <option value="1000">1000</option>
+          </select>
+        </label>
+        <label class="cd-log-field"><span>follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
+        <button type="button" onclick="restartLogs()" class="cd-log-button">reload</button>
+        <button type="button" onclick="clearLogs()" class="cd-log-button">clear</button>
+      </div>
+    </header>
+    <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
+    <p id="log-empty" class="cd-log-note" role="status" hidden></p>
+    <div id="log-container" class="cd-log-body" aria-label="Container logs for {{.Container.Name}}" role="region" tabindex="0"></div>
+  </section>
 
   <div class="cd-grid">
     <section class="cd-panel" aria-labelledby="container-ports-heading">
@@ -162,31 +187,6 @@
   </section>
   <script src="/static/live-updates.js" defer></script>
   {{end}}
-
-  <!-- Logs -->
-  <section class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading">
-    <header class="cd-panel-head cd-logs-head">
-      <h2 id="container-logs-heading">Logs</h2>
-      <span id="log-status" class="ui-status ui-status-queued ui-status-xs" role="status">connecting</span>
-      <span class="ui-head-spacer"></span>
-      <div class="cd-log-tools">
-        <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
-        <label class="cd-log-field"><span>tail</span>
-          <select id="tail-select" class="ui-select">
-            <option value="100" selected>100</option>
-            <option value="500">500</option>
-            <option value="1000">1000</option>
-          </select>
-        </label>
-        <label class="cd-log-field"><span>follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
-        <button type="button" onclick="restartLogs()" class="cd-log-button">reload</button>
-        <button type="button" onclick="clearLogs()" class="cd-log-button">clear</button>
-      </div>
-    </header>
-    <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
-    <p id="log-empty" class="cd-log-note" role="status" hidden></p>
-    <div id="log-container" class="cd-log-body" aria-label="Container logs for {{.Container.Name}}" role="region" tabindex="0"></div>
-  </section>
 </div>
 
 <script>

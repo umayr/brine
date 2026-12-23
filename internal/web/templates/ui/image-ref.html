@@ -1,0 +1,3 @@
+{{/* ui/image-ref: an image reference. A digest is cut short until hover, focus or
+tap; the page holds the whole reference, so a copy of it is whole. */ -}}
+{{define "ui/image-ref"}}{{$r := imageRef .}}<span class="ui-image-ref"{{if $r.Rest}} tabindex="0" title="{{.}}"{{end}}>{{$r.Head}}{{if $r.Rest}}<span class="ui-image-ref-rest">{{$r.Rest}}</span>{{end}}</span>{{end}}

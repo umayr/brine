@@ -105,8 +105,11 @@ docker run ... -v /etc/brine/providers:/etc/brine/providers:ro \
 
 On the stack's **Variables** tab, the **Secrets** panel lists granted secrets,
 whether Brine manages them, and the file status Dill reports for this machine
-(unknown for hosts that are not connected, read-only or silent). Pick a
-connection and reference, or [type the value](#type-a-value). Secret and stack
+(unknown for hosts that are not connected, read-only or silent). In a secret's
+row, **Bind** it to a connection and reference, or
+[type the value](#type-a-value); **Bind another name** is for one the source does
+not grant. An Infisical folder starts as the connection's own. A new stack that
+still lacks a secret says so, and so does a Plan refused for one. Secret and stack
 names match
 `^[a-z][a-z0-9-]{0,62}$`, and the stack's `name` must equal the stack name. A
 stack whose name has `_` or starts with a digit cannot use secrets; the panel

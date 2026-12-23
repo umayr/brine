@@ -17,7 +17,7 @@ test('local container Logs links identify their targets by accessible name', asy
     const logs = list.getByRole('link', { name: `Logs for ${name}`, exact: true });
     await expect(logs).toBeVisible();
     await expect(logs).toHaveText('Logs');
-    await expect(logs).toHaveAttribute('href', await container.getAttribute('href'));
+    await expect(logs).toHaveAttribute('href', `${await container.getAttribute('href')}#container-logs`);
   }
 });
 

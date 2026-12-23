@@ -608,6 +608,11 @@ func TestRemoteContainerDetail(t *testing.T) {
 	if w.Code != http.StatusOK || strings.Contains(body, "data-console-open") || strings.Contains(body, `"/web/containers/`) {
 		t.Errorf("detail: %d, a local path or console is on a remote page", w.Code)
 	}
+	// Logs sit under the status, before ports and labels.
+	logs, ports := strings.Index(body, `id="container-logs"`), strings.Index(body, `id="container-ports-heading"`)
+	if logs < 0 || ports < logs {
+		t.Errorf("detail: logs at %d, ports at %d", logs, ports)
+	}
 	managed := rig.get("/hosts/" + id + "/containers/" + db).Body.String()
 	if !strings.Contains(managed, "Emergency stop") || !strings.Contains(managed, `aria-disabled="true"`) || !strings.Contains(managed, textManaged) || strings.Contains(managed, `/restart?view=state"`) {
 		t.Errorf("managed detail: %s", managed)

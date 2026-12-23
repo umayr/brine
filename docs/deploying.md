@@ -56,7 +56,11 @@ for the checks and the way back.
    changes. For Git that is the tracked files plus `.pkl` files made in the
    editor and not yet pushed; other files in the checkout are never read.
 2. Read the review: what changes, the preflight checks and any warnings.
-3. **Apply to …** sends it. Output is live.
+3. **Apply to …** sends it. Progress is live; errors are in the result below it.
+
+A stack action that could do nothing is off and says why: Start when every
+container runs, and Start, Stop, Restart and Down when the stack has none. When
+its state is not known, all are on.
 
 A plan gives up, storing nothing, after 2 minutes without an answer from the
 host, 10 minutes of upload, or 2 minutes waiting for another request on the

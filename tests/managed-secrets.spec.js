@@ -26,8 +26,13 @@ for (const theme of ['light', 'dark']) {
       await expect(panel.getByText('Managed by Brine · vault')).toBeVisible();
       await expect(panel.getByText('Not set', { exact: true })).toBeVisible();
       await expect(panel.getByText('missing', { exact: true })).toBeVisible();
-      await panel.getByText('Add or update a binding').click();
-      await expect(panel.getByRole('button', { name: 'Save binding' })).toBeVisible();
+      const ways = await Promise.all(['Type a value for api-token', 'Bind api-token to a provider'].map((label) => panel.getByLabel(label).boundingBox()));
+      expect(ways[1].y).toBe(ways[0].y);
+      await panel.screenshot({ path: info.outputPath(`secrets-closed-${theme}-${size}.png`) });
+      await panel.getByText('Bind another name').click();
+      await panel.getByLabel('Bind api-token to a provider').click();
+      await expect(panel.getByRole('button', { name: 'Save binding' })).toHaveCount(2);
+      await expect(panel.getByRole('button', { name: 'Save binding' }).first()).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await panel.getByLabel('Type a value for api-token').click();
       await expect(panel.getByLabel('Value of api-token')).toBeVisible();
@@ -39,14 +44,19 @@ for (const theme of ['light', 'dark']) {
 
 test('a binding can be added and removed', async ({ page }) => {
   const panel = await open(page);
-  await panel.getByText('Add or update a binding').click();
-  await panel.getByLabel('Secret name').fill('api-token');
-  await panel.getByLabel('Connection').selectOption('infisical');
-  await panel.getByLabel('Infisical key').fill('API_TOKEN');
-  await panel.getByRole('button', { name: 'Save binding' }).click();
+  // A granted secret is bound from its own row, its name already filled in.
+  await panel.getByLabel('Bind api-token to a provider').focus();
+  await page.keyboard.press('Enter');
+  const form = panel.locator('form[data-binding-form]').filter({ visible: true });
+  await expect(form.getByLabel('Secret name')).toHaveCount(0);
+  await form.getByLabel('Connection').selectOption('infisical');
+  // The folder starts as the connection's own, else the root.
+  await expect(form.getByLabel('Infisical folder')).toHaveValue('/');
+  await form.getByLabel('Infisical key').fill('API_TOKEN');
+  await form.getByRole('button', { name: 'Save binding' }).click();
   // The panel loads when it scrolls into view, which the redirect does not do.
   await panel.scrollIntoViewIfNeeded();
-  await expect(panel.getByText('Infisical · (configured folder) / API_TOKEN · current version')).toBeVisible();
+  await expect(panel.getByText('Infisical · / / API_TOKEN · current version')).toBeVisible();
   await panel.getByRole('button', { name: 'Remove binding for api-token' }).click();
   await panel.scrollIntoViewIfNeeded();
   await expect(panel.getByText('Not set', { exact: true })).toBeVisible();

@@ -69,6 +69,10 @@ func TestLocalStackContainersComeFromTheAgent(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(body, `href="/containers/`+id) || strings.Contains(body, "/hosts/") || strings.Contains(body, "other-app") {
 		t.Fatalf("containers: %d %s", w.Code, body)
 	}
+	// Logs are one step from the stack, and near the top where they land.
+	if !strings.Contains(body, `href="/containers/`+id+`#container-logs"`) {
+		t.Fatalf("no way to the logs: %s", body)
+	}
 	dir.down = true
 	if w := r.do("GET", "/web/stacks/web/containers", r.session, nil); !strings.Contains(w.Body.String(), "agent could not list the stack") {
 		t.Fatalf("unreachable agent: %s", w.Body.String())

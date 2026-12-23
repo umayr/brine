@@ -40,6 +40,7 @@
   </div>
 
   {{with .Updates}}{{template "stack-updates" .}}{{end}}
+  {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
 
   {{$engineReason := "Update config.engine to match the runtime engine first"}}
   {{if not .CanRun}}

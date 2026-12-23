@@ -48,3 +48,12 @@ func TestHistorySaysWhatChanged(t *testing.T) {
 		t.Errorf("go back without a commit: %q", got)
 	}
 }
+
+// With no commit or image to name it by, the version is the entry's own, whose
+// time the page shows as it shows every time.
+func TestGoBackNamesNoAbsoluteTime(t *testing.T) {
+	rec := &hostdeploy.Record{CreatedAt: time.Date(2026, 12, 23, 19, 27, 0, 0, time.UTC)}
+	if got := goBackName(rec, nil); got != "this version" {
+		t.Fatalf("got %q", got)
+	}
+}

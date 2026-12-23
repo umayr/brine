@@ -302,6 +302,8 @@
       } catch {
         log.textContent += '\nThe connection to Brine was lost. The request is not sent again; reading the host\'s record of it.\n';
       }
+      // A run with nothing to tell leaves no empty box.
+      log.hidden = !log.textContent;
       form.hidden = true;
       readStatus(section, stack, id);
     })();

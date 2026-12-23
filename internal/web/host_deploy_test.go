@@ -96,6 +96,8 @@ type deployHost struct {
 	unevaluable bool
 	// secrets answers SecretStatus.
 	secrets *agentapi.SecretStatusResponse
+	// grants answers SecretRequirements.
+	grants []*agentapi.SecretGrant
 	// folders are the folders a plan makes for the project's bind sources.
 	folders []string
 	// outcome is what Apply reports, "succeeded" when empty.
@@ -317,6 +319,9 @@ func (d *deployHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsReque
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
 	return d.secrets, nil
 }
+func (d *deployHost) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest, ...grpc.CallOption) (*agentapi.SecretRequirementsResponse, error) {
+	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: d.grants}}}, nil
+}
 func (d *deployHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {
 	return &agentapi.StatusResponse{Answer: d.status}, nil
 }
@@ -401,7 +406,7 @@ func TestHostStackPlansAppliesAndReadsStatus(t *testing.T) {
 
 	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
 	body := w.Body.String()
-	if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || !strings.Contains(body, "resource_started container/web-app") || !strings.Contains(body, "[brine] result outcome=succeeded") {
+	if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || body != "Creating container web-app\n" {
 		t.Fatalf("apply: %d %q", w.Code, body)
 	}
 	// The same request is not sent again.

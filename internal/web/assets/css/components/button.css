@@ -45,3 +45,5 @@
 .ui-button-xs { --btn-min-h: var(--control-height-xs); --btn-pad-y: var(--space-0-5); --btn-pad-x: var(--space-2); --btn-font-size: var(--font-size-xs); }
 .ui-button-icon { --btn-pad-x: 0; width: var(--btn-min-h); }
 .ui-button[aria-disabled="true"], .ui-button:disabled { pointer-events: none; opacity: var(--disabled-opacity); }
+/* One that says why it is off still takes the pointer, to show and say it. */
+.ui-button[data-idle] { pointer-events: auto; cursor: not-allowed; }

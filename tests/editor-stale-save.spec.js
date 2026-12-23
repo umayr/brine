@@ -12,7 +12,7 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   await page.locator('.cm-content').focus();
   await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type('// draft ');
-  await page.getByRole('button', { name: 'Update' }).click();
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
   const result = page.locator('#edit-result');
   await expect(result).toContainText('This file changed since you opened it.');
   await expect(result.getByRole('link', { name: 'Load the new one' })).toBeVisible();

@@ -29,6 +29,8 @@ func (h *Handler) usesManagedSecrets(string) bool { return h.secrets != nil }
 type managedSecretRow struct {
 	Name, Connection, Reference, Status string
 	Declared, Managed                   bool
+	// Binding is a managed row's, which its form starts from.
+	Binding secretfiles.Binding
 	// Typed is a typed value, by whom and when. Retype says why it has to be
 	// typed again.
 	Typed   bool
@@ -121,7 +123,7 @@ func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack) managedSecre
 	for secret, b := range snapshot.Bindings {
 		row := row(secret)
 		if !b.Typed() {
-			row.Managed, row.Connection, row.Reference = true, b.Connection, bindingReference(b)
+			row.Managed, row.Connection, row.Reference, row.Binding = true, b.Connection, bindingReference(b), b
 			continue
 		}
 		row.Typed, row.By, row.At = true, b.Actor, b.UpdatedAt
@@ -233,6 +235,39 @@ func (h *Handler) declaredSecrets(ctx context.Context, stack *store.Stack) ([]se
 		out[i].Requirement = r
 	}
 	return out, nil
+}
+
+// NoBinding is what a form for a new binding starts from.
+func (managedSecretsData) NoBinding() secretfiles.Binding { return secretfiles.Binding{} }
+
+// Folder is where the Infisical folder of a binding form starts: the bound one,
+// else that of the connection the form opens on, else the root.
+func (d managedSecretsData) Folder(b secretfiles.Binding) string {
+	if b.Folder != "" {
+		return b.Folder
+	}
+	for _, c := range d.Connections {
+		if (c.ID == b.Connection || b.Connection == "") && c.Folder != "" {
+			return c.Folder
+		}
+		if b.Connection == "" {
+			break
+		}
+	}
+	return "/"
+}
+
+// Kind is the provider whose fields a binding form opens on.
+func (d managedSecretsData) Kind(b secretfiles.Binding) string {
+	for _, c := range d.Connections {
+		if c.ID == b.Connection {
+			return c.Kind
+		}
+	}
+	if len(d.Connections) == 0 {
+		return ""
+	}
+	return d.Connections[0].Kind
 }
 
 func bindingReference(b secretfiles.Binding) string {

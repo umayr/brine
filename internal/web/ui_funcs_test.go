@@ -184,3 +184,13 @@ func TestCrumbsHelper(t *testing.T) {
 		t.Fatal("an odd argument list must be an error")
 	}
 }
+
+// A long digest is folded and the reference stays whole in the page.
+func TestImageRefKeepsTheWholeReference(t *testing.T) {
+	for _, ref := range []string{"nginx:1", "nginx:1@sha256:" + strings.Repeat("ab", 32), "sha256:" + strings.Repeat("cd", 32), "sha256:abcdef012345", ""} {
+		got := splitImageRef(ref)
+		if got.Head+got.Rest != ref || (len(ref) > 60) != (got.Rest != "") {
+			t.Errorf("%q: %+v", ref, got)
+		}
+	}
+}

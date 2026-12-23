@@ -312,9 +312,10 @@ type hostReviewData struct {
 	Source, Revision, Digest           string
 	Changes                            []hostChange
 	// Kept are resources the host leaves in place on purpose: those it plans
-	// as keep, and networks a removal leaves, since the engine cannot guarantee
-	// identity-safe removal of a network.
+	// as keep, and the networks of a down.
 	Kept []hostChange
+	// TeardownRemovesNetworks lets a down's review say what would remove them.
+	TeardownRemovesNetworks bool
 	// Gone are the services a deploy's review names as no longer in the recipe,
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
@@ -467,6 +468,8 @@ type hostRecordView struct {
 
 type hostNoticeData struct {
 	Tone, Title, Text string
+	// SecretsOf names the stack whose Secrets panel settles the refusal.
+	SecretsOf string
 	// RetryJob names the job whose retry the page may offer: set only when Dill
 	// refused it for having no known exit.
 	RetryJob    string
@@ -514,6 +517,13 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	d.Approval = h.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
+	if rec.ActionName() == hostdeploy.ActionDown {
+		// The teardown of an agent that deletes no volumes keeps networks too.
+		if c, err := h.hostDeploy.Dir.Client(rec.Host); err == nil {
+			desc, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+			d.TeardownRemovesNetworks = err == nil && desc.GetDeploy().GetDeleteVolumes()
+		}
+	}
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
 	d.RemovesGone = rec.RemovesServices()
@@ -681,6 +691,10 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 					row.Detail = strings.TrimSuffix("Snapshot "+r.GetResource().GetName()+". "+row.Detail, " ")
 				}
 			}
+			// What the paragraph above the rows says is not said again in them.
+			if len(v.Checks) == 0 && strings.Contains(v.Detail, row.Detail) {
+				row.Detail = ""
+			}
 			v.Resources = append(v.Resources, row)
 		}
 	}
@@ -819,6 +833,9 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	var refused *hostdeploy.Refused
 	if !errors.As(err, &refused) {
 		return n
+	}
+	if hostdeploy.BaseReason(refused.Refusal.GetReason()) == "secret_file_unavailable" {
+		n.SecretsOf = stack.Name
 	}
 	if refused.Refusal.GetReason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)
@@ -1235,6 +1252,10 @@ func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNotic
 	if n.Tone == "err" || n.Tone == "warn" {
 		audit.Failed(w)
 	}
+	// The panel is on the Variables tab, which only an owner has.
+	if !mayOf(r).CanOwn() || h.secrets == nil {
+		n.SecretsOf = ""
+	}
 	h.renderPartial(w, r, "host-notice", n)
 }
 
@@ -1307,7 +1328,7 @@ func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	run := h.hostDeploy.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
 	if run == nil {
-		fmt.Fprintln(w, "[brine] not-running")
+		fmt.Fprintln(w, "This request is no longer running.")
 		return
 	}
 	from := 0
@@ -1315,7 +1336,8 @@ func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
 	streamRun(w, r, run, from)
 }
 
-// streamRun writes the run's output as lines and ends with a marker line. The
+// streamRun writes the run's progress as lines. The result is left to the
+// record, which the page reads when the stream ends. The
 // browser going away stops the stream, never the operation.
 func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from int) {
 	flusher, _ := w.(http.Flusher)
@@ -1326,10 +1348,16 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 	}
 	w.WriteHeader(http.StatusOK)
 	flush()
-	for {
+	var shown progress
+	// A reader that joins late is not shown what it has seen, but the errors
+	// among it are still held.
+	skip := from
+	for from = 0; ; {
 		p := run.Wait(r.Context(), from)
-		for _, e := range p.Events {
-			fmt.Fprintln(w, eventLine(e))
+		for i, e := range p.Events {
+			if line := shown.line(e); line != "" && p.Next-len(p.Events)+i >= skip {
+				fmt.Fprintln(w, line)
+			}
 		}
 		from = p.Next
 		flush()
@@ -1339,31 +1367,19 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 		if !p.Done {
 			continue
 		}
+		for _, line := range shown.unsaid(p.Result) {
+			fmt.Fprintln(w, line)
+		}
 		switch {
 		case p.Result != nil:
-			fmt.Fprintf(w, "[brine] result outcome=%s reason=%s\n", p.Result.GetOutcome(), p.Result.GetReason())
 		case p.Refusal != nil:
-			fmt.Fprintf(w, "[brine] refused reason=%s\n", p.Refusal.GetReason())
+			fmt.Fprintf(w, "The host refused the request. Reason reported: %s\n", p.Refusal.GetReason())
 		default:
-			fmt.Fprintln(w, "[brine] no-result")
+			fmt.Fprintln(w, "The host sent no result.")
 		}
 		flush()
 		return
 	}
-}
-
-func eventLine(e *agentapi.DeployEvent) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d %s", e.GetSeq(), e.GetKind())
-	if r := e.GetResource(); r != nil {
-		fmt.Fprintf(&b, " %s/%s", r.GetKind(), r.GetName())
-	}
-	for _, s := range []string{e.GetVerb(), e.GetReason(), e.GetDetail()} {
-		if s != "" {
-			b.WriteString(" " + strings.ReplaceAll(s, "\n", " "))
-		}
-	}
-	return b.String()
 }
 
 // ---------------------------------------------------------------- record

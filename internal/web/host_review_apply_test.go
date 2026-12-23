@@ -54,16 +54,21 @@ func TestHostReviewWithNothingToChangeOffersNoApply(t *testing.T) {
 	}
 }
 
-// A down's review says up front that the network stays, in the record's words,
+// A down's review says up front that the network stays, and what removes it,
 // and a network left alone is not a reason to apply.
 func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	r := newDeployRig(t)
 	body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "container", "web-app"), change("remove", "network", "web")}})
-	if !strings.Contains(body, "1 change · 1 kept") || !strings.Contains(body, "data-host-kept") || !strings.Contains(body, "Left in place on purpose, not a failure") || !strings.Contains(body, "data-host-apply-button") {
+	if !strings.Contains(body, "1 change · 1 kept") || !strings.Contains(body, "data-host-kept") || !strings.Contains(body, "Down keeps it.") || strings.Contains(body, "Teardown removes it.") || !strings.Contains(body, "data-host-apply-button") {
 		t.Fatalf("down review:\n%s", body)
 	}
 	if strings.Count(body, ">remove<") != 1 {
 		t.Fatalf("the network is still listed as removed:\n%s", body)
+	}
+	// A host whose teardown removes networks is said to.
+	r.host.deletes = true
+	if body := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(body, "Down keeps it. Teardown removes it.") {
+		t.Fatalf("down review on a current host:\n%s", body)
 	}
 	only := renderReview(t, r, hostdeploy.ActionDown, false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("remove", "network", "web")}})
 	if strings.Contains(only, "data-host-apply-button") || !strings.Contains(only, "data-host-kept") {
@@ -84,11 +89,11 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 	}
 	// A resource the host plans to keep is kept, not a change, in any review.
 	kept := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "volume", "data")}})
-	if !strings.Contains(kept, "0 changes · 1 kept") || !strings.Contains(kept, "data-host-kept") || strings.Contains(kept, "data-host-apply-button") || strings.Contains(kept, "identity-safe") {
+	if !strings.Contains(kept, "0 changes · 1 kept") || !strings.Contains(kept, "data-host-kept") || strings.Contains(kept, "data-host-apply-button") {
 		t.Fatalf("keep verb:\n%s", kept)
 	}
 	// A deploy that keeps a network is not told to remove it by hand.
-	if keptNet := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(keptNet, "data-host-kept") || strings.Contains(keptNet, "Remove it by hand") {
+	if keptNet := renderReview(t, r, "", false, &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("keep", "network", "web")}}); !strings.Contains(keptNet, "data-host-kept") || strings.Contains(keptNet, "Down keeps it") {
 		t.Fatalf("deploy keeping a network:\n%s", keptNet)
 	}
 	// A deploy that drops a network is not relabelled.

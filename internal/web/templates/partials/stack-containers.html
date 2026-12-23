@@ -7,9 +7,10 @@
   <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" $r.Tone "Label" $r.Label)}}</td>
   <td class="ui-cell-muted" data-l="">{{$r.Status}}</td>
   <td class="ui-cell-muted" data-l="Restarts">{{if $r.Restarts}}{{$r.Restarts}}{{else}}<span class="ui-cell-sub" title="Restart count not reported">—</span>{{end}}</td>
-  <td class="ui-cell-muted" data-l="">{{$r.Image}}</td>
+  <td class="ui-cell-muted" data-l="">{{template "ui/image-ref" $r.Image}}</td>
   <td class="ui-cell-muted" data-l="">{{range $r.Ports}}{{.}} {{end}}</td>
   <td class="ui-cell-act ui-cell-right">
+    <a href="{{if .Host}}/hosts/{{.Host}}/containers/{{else}}/containers/{{end}}{{$r.ID}}#container-logs" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{$r.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
     {{if and .Console (eq $r.State "running")}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-console-open data-console-url="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/console" data-console-name="{{$r.Name}}">{{icon "terminal"}}<span>Console</span></button>{{end}}
     {{if not .CanRun}}{{else if or (eq $r.State "running") (eq $r.State "restarting")}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/stop" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Stop</button>
     {{else}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/start" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Start</button>{{end}}
@@ -41,7 +42,7 @@
           <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-ct-toggle aria-expanded="false" aria-label="Show {{len .Members}} {{.Name}} containers">{{icon "chevron-right"}}</button></td>
           <td class="ui-cell-name">{{.Name}} <span class="ui-cell-sub">×{{len .Members}}</span></td>
           <td class="ui-cell-state">{{template "ui/statebar" (dict "Parts" .Parts)}}</td>
-          <td colspan="5" class="ui-cell-muted">{{.Up}} running{{if .Problems}} · <span class="stack-reason">{{.Problems}} need attention</span>{{end}}{{if .Image}} · {{.Image}}{{end}}</td>
+          <td colspan="5" class="ui-cell-muted">{{.Up}} running{{if .Problems}} · <span class="stack-reason">{{.Problems}} need attention</span>{{end}}{{if .Image}} · {{template "ui/image-ref" .Image}}{{end}}</td>
         </tr>
         {{range .Members}}{{template "stack-container-row" (dict "Row" . "Prefix" "scg" "Member" true "Chev" true "Host" $.Host "Console" $.Console "CanRun" $.CanRun)}}{{end}}
         <tr class="ui-row-more" data-ct-more="{{.Name}}" hidden><td colspan="8"><button type="button" class="ui-button ui-button-outline ui-button-xs" data-ct-show-all="{{.Name}}"></button></td></tr>

@@ -295,6 +295,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		detail.Variables = h.stackVariables(name, variableError)
 		detail.ManagedSecrets = h.usesManagedSecrets(name)
 	}
+	detail.NeededSecrets = neededSecrets(r)
 	h.addHostTarget(r.Context(), detail, stack)
 	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
 		detail.Updates = h.shownUpdates(stack)
@@ -628,7 +629,11 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	location := "/stacks/" + name + "/edit"
-	if query := composeNotice(r.PostForm); query != "" {
+	query := composeNotice(r.PostForm)
+	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
+		query = strings.TrimPrefix(query+"&"+lacked, "&")
+	}
+	if query != "" {
 		location += "?" + query
 	}
 	w.Header().Set("HX-Redirect", location)
@@ -1111,7 +1116,11 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer made()
-	w.Header().Set("HX-Redirect", "/stacks/"+name)
+	location := "/stacks/" + name
+	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
+		location += "?" + lacked
+	}
+	w.Header().Set("HX-Redirect", location)
 	w.WriteHeader(http.StatusOK)
 }
 

@@ -12,6 +12,7 @@
 }
 .ui-notice > svg { display: none; }
 .ui-notice > :not(svg) { min-width: 0; }
+.ui-notice a { text-decoration: underline; }
 .ui-notice-flash { margin-top: var(--space-3); }
 .ui-notice-text { margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: break-word; }
 .ui-notice-info { --notice-tone: var(--status-info); --notice-symbol: var(--symbol-info); }
