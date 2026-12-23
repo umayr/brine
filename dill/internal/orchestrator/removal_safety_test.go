@@ -123,8 +123,9 @@ func TestVolumeRemovalActsOnOneName(t *testing.T) {
 				unknown: "partly gone", sent: 1, left: []string{"other"}},
 			{name: "a failure is not a removal", fake: prefixVolumes{names: []string{"app_data"}, status: 500},
 				unknown: "input/output error", sent: 1},
-			{name: "another volume went too", fake: prefixVolumes{names: []string{"app_data", "other"}, status: 204, also: "other"},
-				unknown: "other volumes are gone too: other", sent: 1},
+			{name: "a volume Podman could take for it went too", fake: prefixVolumes{names: []string{"app_data", "app-Data-old"}, status: 204, also: "app-Data-old"},
+				unknown: "other volumes are gone too: app-Data-old", sent: 1},
+			{name: "someone else removed another volume meanwhile", fake: prefixVolumes{names: []string{"app_data", "other"}, status: 204, also: "other"}, sent: 1},
 			{name: "the listing after fails", fake: prefixVolumes{names: []string{"app_data"}, status: 204, lost: true},
 				unknown: "could not be listed", sent: 1},
 		} {
@@ -148,6 +149,19 @@ func TestVolumeRemovalActsOnOneName(t *testing.T) {
 					t.Errorf("sent %v, left %v", fake.deletes, fake.names)
 				}
 			})
+		}
+	}
+}
+
+// As Podman 4.9 with SQLite answered: asked for zztest_a, it removed each of the
+// first four.
+func TestWhatPodmanCouldTakeForAVolume(t *testing.T) {
+	for other, want := range map[string]bool{
+		"zztest_ab": true, "zztest-ab": true, "ZZTEST_ab": true, "ZZTEST_A": true,
+		"zztest": false, "my-zztest_a": false, "zztest_b": false,
+	} {
+		if got := couldTake("zztest_a", other); got != want {
+			t.Errorf("%s: %v", other, got)
 		}
 	}
 }
