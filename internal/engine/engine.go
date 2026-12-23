@@ -13,7 +13,7 @@ type ContainerInfo struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Image            string            `json:"image"`
-	State            string            `json:"state"`  // running, exited, paused, created
+	State            string            `json:"state"`  // running, restarting, exited, paused, created; see SettleState
 	Status           string            `json:"status"` // "Up 2 hours", "Exited (0) 3 minutes ago"
 	Ports            []string          `json:"ports"`
 	Labels           map[string]string `json:"labels"`

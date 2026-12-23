@@ -80,6 +80,8 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
 		Created: at(c.GetCreatedAt()), Self: c.GetSelf(),
 	}
+	// An older agent reports a container between restarts as running.
+	engine.SettleState(&info)
 	// The local engine reports empty lists here, never nil ones.
 	if info.Ports == nil {
 		info.Ports = []string{}

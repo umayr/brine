@@ -102,7 +102,29 @@ func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, err
 		out = append(out, toContainerInfo(c))
 	}
 	e.fillHealth(ctx, out)
+	e.settleStates(ctx, out)
 	return out, nil
+}
+
+// settleStates reads the restart count of each container that has only just
+// started, which the list does not carry, and marks the ones between restarts.
+func (e *DockerEngine) settleStates(ctx context.Context, out []ContainerInfo) {
+	var recent []ContainerInfo
+	for _, c := range out {
+		if c.State == "running" && startedRecently(c.Status) {
+			recent = append(recent, c)
+		}
+	}
+	if len(recent) == 0 {
+		return
+	}
+	counts := e.ReadRestartCounts(ctx, recent)
+	for i := range out {
+		if n, ok := counts[out[i].ID]; ok {
+			out[i].RestartCount = &n
+			SettleState(&out[i])
+		}
+	}
 }
 
 // fillHealth fills in the health of running containers the list's Status
@@ -244,6 +266,10 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 			})
 		}
 		sort.SliceStable(info.Mounts, func(i, j int) bool { return info.Mounts[i].Destination < info.Mounts[j].Destination })
+	}
+	if started, err := time.Parse(time.RFC3339Nano, resp.State.StartedAt); err == nil &&
+		info.State == "running" && resp.RestartCount > 0 && time.Since(started) < steadyAfter {
+		info.State, info.Status = "restarting", "restarting"
 	}
 	configured := resp.Config.Healthcheck != nil && len(resp.Config.Healthcheck.Test) > 0 && resp.Config.Healthcheck.Test[0] != "NONE"
 	info.HealthConfigured = &configured

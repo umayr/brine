@@ -7,6 +7,10 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 **Containers** lists and inspects containers, starts, stops and restarts them,
 and streams logs.
 
+A container that the engine restarted and that has not yet stayed up for two
+minutes is **Restarting**, not Running, everywhere including the API. A crash
+loop therefore reads the same on every load.
+
 - A Dill-managed container's Start, Stop and Restart run Dill for its one service
   through the stack, and refuse if the stack or labels cannot be confirmed. An
   unconfirmed result is **unknown**.

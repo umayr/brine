@@ -497,7 +497,7 @@ func remoteRow(host hosts.Host, c engine.ContainerInfo, why string, service bool
 		}
 		row.Actions = append(row.Actions, a)
 	}
-	if c.State == "running" {
+	if c.State == "running" || c.State == "restarting" {
 		switch {
 		case managed:
 			add(rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true})
@@ -533,7 +533,7 @@ func remoteRow(host hosts.Host, c engine.ContainerInfo, why string, service bool
 // list has always had.
 func localRow(c engine.ContainerInfo) groupRowView {
 	row := groupRowView{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID, Base: "/web/containers/" + c.ID}
-	if c.State == "running" {
+	if c.State == "running" || c.State == "restarting" {
 		stop := rowAction{Label: "Stop", Verb: "stop"}
 		if c.Stack != "" {
 			stop = rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true}
