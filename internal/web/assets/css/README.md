@@ -1,53 +1,36 @@
 # Brine CSS
 
-`index.css` is bundled by esbuild (`npm run build:css`) into `static/vendor/brine.css`,
-which is committed like the other vendor outputs. `static/theme.css` holds every design
-token and is served directly, before the bundle.
+`npm run build:css` bundles `index.css` into `static/vendor/brine.css`, which is committed. `static/theme.css` holds every design token and is served directly, before the bundle.
 
-Layer order (fixed in `index.css`): `base, components, pages`. `base.css` is a small reset
-plus element defaults; `components/` holds one `ui-` prefixed file per component; `pages/`
-holds one file per page for layout only, plus `pages/app.css` (the frame under the shell
-header), imported last. There are no utility classes: reuse a component, or add a page class.
+Layers, in order: `base` (reset and element defaults), `components` (one `ui-` file each), `pages` (layout only, one file per page; `pages/app.css`, the frame under the header, is imported last). There are no utility classes: reuse a component or add a page class.
 
-## Token tiers
+## Tokens
 
-1. **Primitives** (theme.css, per theme): neutral ladder `--n-*`, accents `--accent-<name>`,
-   status hues `--hue-*`, syntax colours `--syntax-*`, scrim and shadow colours `--pal-*`.
-   The only place raw colours exist.
-2. **Semantic** (theme.css, once): `--surface-*`, `--text-*`, `--line-*`, `--accent`,
-   `--status-<tone>[-fill|-line]`, `--code-*`, spacing, type, radius, motion, `--z-*`, shadows.
-   References primitives only.
-3. **Component** (top of each component file): `.ui-badge { --badge-fill: ... }`,
-   derived only from semantic tokens. Components never contain colour literals or
-   tier-1 names (both enforced by `npm run test:components`).
+| Tier | Where | Holds |
+|---|---|---|
+| 1 primitives | `theme.css`, per theme | `--n-*`, `--accent-<name>`, `--hue-*`, `--syntax-*`, `--pal-*`. The only raw colors |
+| 2 semantic | `theme.css`, once | `--surface-*`, `--text-*`, `--line-*`, `--accent`, `--status-*`, `--code-*`, spacing, type, radius, motion, `--z-*`, shadows. References tier 1 |
+| 3 component | top of each component file | such as `--badge-fill`, from tier 2 only |
 
-## Add or change a theme
+`npm run test:components` rejects color literals and tier-1 names in components.
 
-A theme is edited in `static/theme.css` and nowhere else:
+## Themes
 
-1. Tier 1 only. Change the primitive values, or add a `:root[data-theme="name"]` block that
-   defines the same primitives as dark and light (the contract test checks parity), and add
-   the name to `themes` in `static/theme.js`. To change an accent, edit `--accent-*`; to
-   pin one colour for every palette set `--pal-accent`.
-2. Tier 2 maps meaning (`--surface-panel: var(--n-1)`). Touch it only to change what a
-   role means, not to change a colour.
-3. Components and pages use tier 2 (or their own tier-3 tokens), so they follow without edits.
-   `tests/theme-swap.spec.js` proves it by overriding only tier-1 primitives in both modes.
+Edit only `static/theme.css`:
+
+- Change tier-1 values, or add a `:root[data-theme="name"]` block defining the same primitives as dark and light, and add the name to `themes` in `static/theme.js`.
+- Accent: edit `--accent-*`; set `--pal-accent` to pin one color for every palette.
+- Change tier 2 only to change what a role means.
+
+`tests/theme-swap.spec.js` checks that overriding tier 1 alone re-themes both modes.
 
 ## Add a component
 
-1. Create `components/<name>.css`: declare tier 3 tokens on the root class, use semantic
-   tokens, prefix every class with `ui-`, use ARIA state (`aria-selected`,
-   `aria-expanded`, `aria-pressed`) instead of state classes, handle
-   `prefers-reduced-motion` for any animation, and cover the 680px breakpoint.
+1. Create `components/<name>.css`: tier-3 tokens on the root class, `ui-` prefixed classes, ARIA state (`aria-selected`, `aria-expanded`, `aria-pressed`) instead of state classes, `prefers-reduced-motion` for animation, and the 680px breakpoint.
 2. Import it in `index.css` with `layer(components)`.
-3. If templates use it, add a `{{define "ui/<name>"}}` partial in
-   `templates/ui/` (takes a `dict`) and a render case in `internal/web/ui_funcs_test.go`.
-4. Run `npm run build:css && npm run test:components`.
+3. If templates use it, add a `{{define "ui/<name>"}}` partial in `templates/ui/` (takes a `dict`) and a render case in `internal/web/ui_funcs_test.go`.
+4. `npm run build:css && npm run test:components`
 
 ## Icons
 
-`{{icon "name"}}` renders a Lucide icon inline. `npm run build:icons` collects the names
-used by templates, Go and JS (plus `EXTRA` in `scripts/build-icons.mjs`) into
-`static/vendor/icons.json`; an unknown name is a template error. Nothing ships the Lucide
-library: for an icon created in JS, copy the SVG children from `icons.json`.
+`{{icon "name"}}` renders a Lucide icon inline. `npm run build:icons` collects names used by templates, Go and JS, plus `EXTRA` in `scripts/build-icons.mjs`, into `static/vendor/icons.json`; an unknown name is a template error. For an icon made in JS, copy the SVG children from `icons.json`.
