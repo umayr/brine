@@ -137,6 +137,8 @@ func TestExplicitSocketPinsSDKAndSubprocesses(t *testing.T) {
 					fmt.Fprint(w, `[]`)
 				case strings.HasSuffix(r.URL.Path, "/containers/custom/json"):
 					fmt.Fprint(w, `{"Id":"immutable-id","Name":"/custom","Config":{"Image":"image","Labels":{"dill.managed":"true","dill.stack":"stack","dill.service":"app"}},"State":{"Running":true,"Status":"running"},"HostConfig":{},"NetworkSettings":{"Ports":{}}}`)
+				case strings.HasSuffix(r.URL.Path, "/containers/immutable-id/json"):
+					fmt.Fprint(w, `{"Id":"immutable-id","Name":"/custom","State":{"Running":false,"Status":"exited"}}`)
 				case strings.HasSuffix(r.URL.Path, "/containers/app/json"):
 					w.WriteHeader(404)
 					fmt.Fprint(w, `{"message":"no such container","response":404}`)

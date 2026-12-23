@@ -81,6 +81,9 @@ func TestStopServiceKeepsContainerGracePeriod(t *testing.T) {
 			if strings.HasSuffix(r.URL.Path, "/stop") {
 				query = append(query, r.URL.RawQuery)
 			}
+			if r.Method == http.MethodGet {
+				return contextResponse(r, http.StatusOK, `{"Id":"app","State":{"Running":false}}`), nil
+			}
 			return contextResponse(r, http.StatusNoContent, ""), nil
 		}))
 		if err := engine.StopService(context.Background(), "app"); err != nil {

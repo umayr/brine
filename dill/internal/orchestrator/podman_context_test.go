@@ -84,6 +84,9 @@ func TestPodmanOperationContext(t *testing.T) {
 		if r.Context().Err() != nil {
 			return nil, r.Context().Err()
 		}
+		if r.Method == http.MethodGet {
+			return contextResponse(r, http.StatusOK, `{"Id":"created-id","State":{"Running":false}}`), nil
+		}
 		return contextResponse(r, http.StatusNoContent, ""), nil
 	})
 	if err := engine.StopService(context.Background(), "created-id"); err != nil {
