@@ -5,6 +5,7 @@ import (
 	"errors"
 	"maps"
 	"slices"
+	"strconv"
 	"testing"
 	"time"
 
@@ -98,6 +99,52 @@ func TestDeployedStackIsNotAskedAboutItsVolumes(t *testing.T) {
 	born = time.Now().Add(time.Second) // deleted and created anew
 	if rec := mustPlan(t, s, in); !rec.TakeOver || !slices.Equal(rec.TakeOverVolumes, []string{"web_data"}) {
 		t.Fatalf("a new stack of the same name: %+v", rec)
+	}
+}
+
+// A first deploy that did not succeed, with its containers gone, still made the
+// volumes that carry Dill's labels for the stack. Those are not asked about.
+// What Dill did not make is asked about as before, as is everything where the
+// host declined the request, so that nothing of it ran.
+func TestFailedFirstDeployKnowsItsOwnVolumes(t *testing.T) {
+	ours := &agentapi.Volume{Name: "web_data", Stack: "web"}
+	foreign := &agentapi.Volume{Name: "web_pg", ComposeProject: "web"}
+	for _, tc := range []struct {
+		outcome string
+		volumes []*agentapi.Volume
+		want    []string
+	}{
+		{outcome: OutcomeFailed, volumes: []*agentapi.Volume{ours}},
+		{outcome: OutcomeCancelled, volumes: []*agentapi.Volume{ours}},
+		{outcome: OutcomeFailed, volumes: []*agentapi.Volume{ours, foreign}, want: []string{"web_pg"}},
+		{outcome: OutcomeDeclined, volumes: []*agentapi.Volume{ours}, want: []string{"web_data"}},
+	} {
+		t.Run(tc.outcome+"/"+strconv.Itoa(len(tc.volumes)), func(t *testing.T) {
+			f := newFake()
+			s, in := setup(t, f)
+			in.Host = LocalHost
+			born := time.Time{}
+			s.Known = func(string) (time.Time, error) { return born, nil }
+			f.apply = &applyStream{msgs: []*agentapi.ApplyResponse{
+				{Part: &agentapi.ApplyResponse_Result{Result: result(tc.outcome, "").GetResult()}},
+			}}
+			run, err := s.Apply(context.Background(), applyIn(mustPlan(t, s, in), in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			wait(t, run)
+
+			f.resources = hostVolumes(tc.volumes...)
+			rec := mustPlan(t, s, in)
+			if rec.TakeOver != (len(tc.want) > 0) || !slices.Equal(rec.TakeOverVolumes, tc.want) {
+				t.Fatalf("take over %v, volumes %v", rec.TakeOver, rec.TakeOverVolumes)
+			}
+			// A stack deleted and made anew did not make them.
+			born = time.Now().Add(time.Second)
+			if rec := mustPlan(t, s, in); !rec.TakeOver || len(rec.TakeOverVolumes) != len(tc.volumes) {
+				t.Fatalf("a new stack of the same name: %v", rec.TakeOverVolumes)
+			}
+		})
 	}
 }
 

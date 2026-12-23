@@ -89,7 +89,8 @@ The first deploy, update or job of a stack Brine has not deployed asks you to
 - On a paired host: containers, and volumes labelled for the stack's name or
   named `<stack>_<volume>`.
 - On this machine: only such volumes, and only for a stack with no containers
-  and no earlier deploy or request on record.
+  and no earlier deploy or request on record. A volume that a deploy or job made
+  before it failed, labelled by Dill for the stack, is not asked about.
 
 The new stack **uses those volumes with their data**. To start empty, remove or
 rename them on the host first. External volumes are not asked about. If volumes

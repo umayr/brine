@@ -645,6 +645,27 @@ func (s *Store) DeployedLocally(stack string, since time.Time) (bool, error) {
 	}), nil
 }
 
+// MadeLocally is those of volumes that were not on this machine when a deploy,
+// update or job of the stack made at since was reviewed, one that was then sent
+// and not declined. A review that could not read the volumes shows nothing.
+func (s *Store) MadeLocally(stack string, since time.Time, volumes []string) ([]string, error) {
+	all, err := s.ListSince(stack, since)
+	if err != nil {
+		return nil, err
+	}
+	var made []string
+	for _, name := range volumes {
+		if slices.ContainsFunc(all, func(r *Record) bool {
+			return r.Host == LocalHost && r.State != StateReviewed && r.Outcome != OutcomeDeclined &&
+				(IsDeploy(r.ActionName()) || r.ActionName() == ActionJob) &&
+				!r.VolumesUnknown && !slices.Contains(r.TakeOverVolumes, name)
+		}) {
+			made = append(made, name)
+		}
+	}
+	return made, nil
+}
+
 // Summary counts every stack's records and how many of them are unresolved. It
 // fails if any record cannot be read, so a restore drill sees damaged state.
 func (s *Store) Summary() (map[string][2]int, error) {
