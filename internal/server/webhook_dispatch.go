@@ -60,8 +60,8 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 	return nil, webhooks.ErrUnsupported
 }
 
-// Validate grants no browser identity. Source, quarantine, protected-state and
-// engine checks remain the runner's real gates, never a duplicate Dill planner.
+// Validate grants no browser identity. Source and engine checks remain the
+// runner's real gates, never a duplicate Dill planner.
 // HostStackAutomationReason is why a trigger does not act on a stack whose
 // target is no longer the trigger's. A trigger for this machine never deploys,
 // starts, stops or restarts a stack that deploys to a host (it may still sync the
@@ -69,20 +69,10 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 // moved.
 const HostStackAutomationReason = "trigger_target_changed"
 
-// RetiredTargetReason is why a trigger for an HTTPS target an earlier release
-// paired does nothing: those targets were removed, and the host must be
-// re-paired with Brine's agent and the trigger pointed at it.
-const RetiredTargetReason = "target_retired"
-
-// retiredTarget reports whether a trigger's target is an old HTTPS target.
-func retiredTarget(id string) bool { return strings.HasPrefix(id, webhooks.RetiredTargetPrefix) }
-
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
-	if t.Action == "procedure" {
-		return d.validateProcedure(t)
-	}
-	if retiredTarget(t.TargetID) {
-		return webhooks.ErrTargetRetired
+	if t.Action == webhooks.ActionGitPush {
+		_, err := d.pushStack(ctx, t)
+		return err
 	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
 		return d.validateHost(ctx, t)
@@ -103,7 +93,7 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 		return webhooks.ErrUnsupported
 	}
 	runner := d.s.agent.Dill()
-	if runner.CheckSource == nil || runner.BeforeLegacyAction == nil || runner.ResolveStack == nil {
+	if runner.CheckSource == nil || runner.ResolveStack == nil {
 		return webhooks.ErrUnsupported
 	}
 	st, e := d.findStack(ctx, t.StackID)
@@ -114,34 +104,8 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
 		return webhooks.ErrHostStack
 	}
-	// Disabling automation does not move its source to the local engine.
-	if st.RemoteGit != nil {
-		return webhooks.ErrUnsupported
-	}
-	if intents, ok := d.s.store.(store.ManualDeploymentStore); ok {
-		rows, e := intents.ListManualIntents()
-		if e != nil {
-			return webhooks.ErrUnsupported
-		}
-		for _, row := range rows {
-			// Resolution acknowledges inspection, not local deployment authority.
-			// Retained remote request evidence has no safe implicit target handoff.
-			if row.Stack == st.Name {
-				return webhooks.ErrUnsupported
-			}
-		}
-	} else {
-		return webhooks.ErrUnsupported
-	}
 	name, e := runner.ResolveStack(st.PklPath)
 	if e != nil || name != st.Name || runner.CheckSource(st.PklPath) != nil {
-		return webhooks.ErrUnsupported
-	}
-	if runner.CheckSourceProtection != nil {
-		if runner.CheckSourceProtection(st.Name) != nil {
-			return webhooks.ErrUnsupported
-		}
-	} else if st.SourceHistory != nil {
 		return webhooks.ErrUnsupported
 	}
 	content, e := d.s.store.ReadPkl(st.Name)
@@ -152,25 +116,14 @@ func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) er
 	if declared != "" && declared != runner.Engine {
 		return webhooks.ErrUnsupported
 	}
-	if runner.BeforeLegacyAction(ctx, st.PklPath) != nil {
-		return webhooks.ErrUnsupported
-	}
 	if t.Action == "git-sync" && (st.Git == nil || d.s.git == nil) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
 }
 
-// webhookDiscoveryKey marks a context in which triggers are only being
-// offered, not requested: a stack the gates refuse is left out, not logged.
-type webhookDiscoveryKey struct{}
-
 func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOption, error) {
-	ctx = context.WithValue(ctx, webhookDiscoveryKey{}, true)
 	out := []web.WebhookOption{}
-	if opt, ok := d.procedureOption(); ok {
-		out = append(out, opt)
-	}
 	if d.s.store == nil {
 		return out, webhooks.ErrUnsupported
 	}
@@ -191,6 +144,11 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 		actions := []string{}
 		if d.Validate(ctx, webhooks.Trigger{StackID: sid, TargetID: tid, Action: "plan"}) == nil {
 			for _, a := range webhooks.Actions {
+				if a == webhooks.ActionGitPush {
+					if d.Validate(ctx, webhooks.Trigger{StackID: sid, TargetID: tid, Action: a}) != nil {
+						continue
+					}
+				}
 				if a != "git-sync" || (st.Git != nil && d.s.git != nil) {
 					actions = append(actions, a)
 				}
@@ -218,12 +176,8 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	return out, nil
 }
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
-	if t.Action == "procedure" {
-		return d.executeProcedure(ctx, t, request)
-	}
-	if retiredTarget(t.TargetID) {
-		log.Printf("webhooks: %s refused: %s; re-pair the host with Brine's agent", t.Action, RetiredTargetReason)
-		return webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: RetiredTargetReason, OperationID: request.ID}
+	if t.Action == webhooks.ActionGitPush {
+		return d.executePush(ctx, t, request)
 	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t) {
 		return d.executeHost(ctx, t, request)
@@ -287,12 +241,6 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	st, e := d.findStack(ctx, t.StackID)
 	if e != nil || st.Name != stackName {
 		finish("operation.rejected", "unavailable", "none", "source_unavailable")
-		return result
-	}
-	if t.Action == "deploy" && d.s.cfg.StagingSocket != "" {
-		result.Status = "awaiting_review"
-		result.Reason = "interactive_review_required"
-		finish("operation.rejected", "unavailable", "none", "interactive_review_required")
 		return result
 	}
 	if t.Action != "git-sync" && op.Started(ctx) != nil {

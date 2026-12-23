@@ -12,7 +12,7 @@ Off by default. Enable with authentication on:
 | `--backup-keep` | Required, at least 1: verified snapshots to retain. |
 | `--backup-interval` | Default 0 (manual only), otherwise at least `1m`, for example `24h`. The next run is one interval after the newest snapshot; an overdue one runs at startup. |
 
-Take one now with the owner's API token; members and scoped keys are refused. `GET` on the same path returns the outcome history.
+Take one now with the owner's API token. `GET` on the same path returns the outcome history.
 
 ```sh
 curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup
@@ -21,7 +21,7 @@ curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backu
 
 ### Settings → Backup
 
-The same state is visible in the browser at **Settings → Backup** (also in the command palette). It shows the last run (result, relative time with the exact time on hover, manual or scheduled, snapshot name and the reported reason when it failed), the schedule, retention, the destination and the recorded history, newest first. **Back up now** starts one manual snapshot through the same runner as `POST /api/backup`; it needs an interactive owner browser session with a valid CSRF token, so API tokens, members and scoped keys cannot use it, and the button is disabled with a reason in those cases. Each run is recorded in the audit log as `backup.run` (a started entry, then a result entry), like `POST /api/backup`. Without JavaScript the form submit redirects back to the page and shows the result once, so a refresh does not start another backup. A run that finds another one in progress is reported as busy and records nothing; a failed run shows its reason. Without `--backup-dir` the page says backups are off and names the flags. If the history file cannot be read, the page and the attention queue say it is unavailable instead of showing success or an empty list.
+The same state is visible in the browser at **Settings → Backup** (also in the command palette). It shows the last run (result, relative time with the exact time on hover, manual or scheduled, snapshot name and the reported reason when it failed), the schedule, retention, the destination and the recorded history, newest first. **Back up now** starts one manual snapshot through the same runner as `POST /api/backup`; it needs an interactive owner browser session with a valid CSRF token, so an API token cannot use it, and the button is disabled with a reason in those cases. Each run is recorded in the audit log as `backup.run` (a started entry, then a result entry), like `POST /api/backup`. Without JavaScript the form submit redirects back to the page and shows the result once, so a refresh does not start another backup. A run that finds another one in progress is reported as busy and records nothing; a failed run shows its reason. Without `--backup-dir` the page says backups are off and names the flags. If the history file cannot be read, the page and the attention queue say it is unavailable instead of showing success or an empty list.
 
 The attention queue lists a scheduled run that failed and has not been followed by a success, a schedule whose newest successful snapshot is older than twice `--backup-interval`, and an unreadable history. Manual-only installs are never reported overdue. The restore drill is command-line only (below); the page shows no drill status.
 
@@ -31,19 +31,18 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 
 | Directory in the snapshot | Source |
 |---|---|
-| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credentials, members, scoped keys, protection, quarantine, deployment and broker state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
-| `files/registry` | The old HTTPS targets directory (`--remote-registry-dir`), kept as it was; it holds their pairing credentials |
-| `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, copied under its own append lock so a request in flight cannot tear it |
-| `files/webhooks` | Webhook database and lock |
+| `files/data` | The data directory: stacks (including Git clones), recipes, variables, credential hashes, deployment state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
+| `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, both files in one, copied under its own append lock so a request in flight cannot tear it |
+| `files/data/webhooks` | Webhook database, lock and encryption key |
+| `files/data/git-credentials.json` | The saved Git tokens and SSH keys |
 | `files/source-history` | Encrypted source revision archive |
-| `files/local-attempts` | That directory, when configured |
 | `files/data/metrics-history.db` (or `files/metrics-history`) | Metrics history, copied online. The data-folder file is also copied when the running Brine has history off; a custom `--metrics-history-dir` is not backed up once history is off |
 
 `manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.
 
-**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source and Brine-generated keys inside the data directory (such as `secret-state`). Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
+**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source, the saved Git tokens and SSH keys, and the webhook key with the signing secrets it protects. Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
 
-**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key and the source history key. Back those up separately; without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
+**The source history key is not copied.** The manifest records only its path. Back it up separately; without it the archive cannot be opened. A key inside a captured directory makes the snapshot fail.
 
 ### Consistency and refusals
 
@@ -62,7 +61,6 @@ Run the same Brine version against a snapshot, with the keys provisioned:
 ```sh
 brine --restore-drill /backups/brine-20260101T000000.000000000Z \
   --restore-drill-dir /srv/brine-drill \
-  --webhooks-key-file /keys/webhooks.key \
   --source-history-key /keys-history/source.key
 ```
 
@@ -84,7 +82,7 @@ A restore rolls back Brine's host deploy records and, for local stacks deployed 
 ### Not covered
 
 - Application data: containers, volumes and databases ([Dill #44](https://github.com/umayr/dill/issues/44)).
-- Remote agents' local state, including their deployment journals and staged projects, and any Dill or broker coordination directories outside the data directory.
+- Remote agents' local state, including their deployment journals and staged projects, and any Dill coordination directories outside the data directory.
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
 - Off-host copies, encryption of the snapshot and notifications.
 
@@ -94,7 +92,7 @@ Use this when built-in snapshots are not enabled, refuse, or you also need owner
 
 - [ ] Inventory the Brine version, image digest, bundled Dill version, service UID/GID, data directory, all bind/named mounts, configured external stores, and their mount paths. Record filesystem type and required ownership, modes, ACLs, xattrs, labels, and other platform constraints. Record key identities/locations, not key material in the inventory.
 - [ ] Schedule downtime. Stop admission of new work, then quiesce **all** writers: Brine processes, browser/API edits, automation, and any external process touching these files/stores. Confirm every process is stopped; one Brine process must own a data directory. Do not copy a live, changing tree and call it consistent.
-- [ ] With writers stopped, capture the complete private data directory and every configured external store and required key material as one coordinated recovery set. Include mount contents, not just mount-point directories. Inventory private configuration and credential files, workspaces (including Git metadata), operation evidence and webhook state, protection/broker state, the configured remote registry, and the source-history archive and key if enabled. Preserve ownership, modes, ACLs and required metadata; use storage tooling that can represent them. Keep credentials and keys encrypted and access-controlled, separate from ordinary inventories/logs, and limit access to authorized operators.
+- [ ] With writers stopped, capture the complete private data directory and every configured external store and required key material as one coordinated recovery set. Include mount contents, not just mount-point directories. Inventory private configuration and credential files, workspaces (including Git metadata), operation evidence and webhook state, protection state, and the source-history archive and key if enabled. Preserve ownership, modes, ACLs and required metadata; use storage tooling that can represent them. Keep credentials and keys encrypted and access-controlled, separate from ordinary inventories/logs, and limit access to authorized operators.
 - [ ] Record backup time, component versions, mount/source mapping, tool and method, and any exclusions. Verify all expected components are present and readable without exposing secrets. Resume service only after capture is complete.
 
 Brine private state can include source and operational metadata; do not assume the data directory alone recovers external dependencies. Optional encrypted source checkpoints are distinct from application data and require their archive and key; see [Stack source history](source-history.md). That archive retains eligible source bytes, not runtime state. Deploy records are evidence about requests, not health checks or backups; see [hosts](hosts.md).

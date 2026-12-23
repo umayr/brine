@@ -5,9 +5,11 @@ import (
 	"errors"
 	"io"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/core"
 )
 
@@ -109,17 +111,34 @@ func TestDeployRecoversPanics(t *testing.T) {
 	}
 }
 
-func TestDeployCancelAndTeardown(t *testing.T) {
-	for _, keep := range []bool{true, false} {
-		ctx, cancel := context.WithCancel(context.Background())
-		f := &seamFake{deployFake: &deployFake{}, cancel: cancel}
-		o := seamOptions(f)
-		o.KeepOnCancel = keep
-		err := core.Deploy(ctx, deployConfig(), o)
-		cancel()
-		var teardown *core.TeardownError
-		if !errors.Is(err, context.Canceled) || keep == slices.Contains(f.calls, "remove") || keep == errors.As(err, &teardown) {
-			t.Fatal(keep, err, f.calls)
-		}
+func TestDeployCancelLeavesContainers(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f := &seamFake{deployFake: &deployFake{}, cancel: cancel}
+	err := core.Deploy(ctx, deployConfig(), seamOptions(f))
+	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "left in place: web") ||
+		slices.Contains(f.calls, "remove") || slices.Contains(f.calls, "stop") {
+		t.Fatal(err, f.calls)
+	}
+}
+
+// notReady is an engine whose services never get ready.
+type notReady struct{ *jobFake }
+
+func (notReady) RemoveProbes(context.Context, string) error                        { return nil }
+func (notReady) ProbeService(context.Context, string, *core.Service, string) error { return nil }
+func (notReady) IsReady(context.Context, string, bool) (bool, error) {
+	return false, errors.New("unhealthy")
+}
+
+// The next up keeps web, so it does not run web's jobs: the failure names them.
+func TestFailedDeployNamesTheJobsItDidNotRun(t *testing.T) {
+	f := notReady{newJobFake()}
+	cfg := jobConfig(config.Job{})
+	hooks := cfg.Services["web"].Hooks
+	hooks.AfterUp, hooks.BeforeUp = hooks.BeforeUp, nil
+	err := core.Deploy(context.Background(), cfg, seamOptions(f))
+	if err == nil || !strings.Contains(err.Error(), "left in place: web") || !strings.Contains(err.Error(), "afterUp jobs not run: init") || len(f.created) != 0 {
+		t.Fatal(err, f.created)
 	}
 }

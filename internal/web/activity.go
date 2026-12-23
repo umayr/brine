@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -49,8 +48,6 @@ func outcomeTone(key string) string {
 
 // Source keys name where a record was read from.
 const (
-	srcManual   = "manual"
-	srcGit      = "git"
 	srcWebhooks = "webhooks"
 	srcDeploys  = "deploys"
 )
@@ -87,8 +84,8 @@ type activitySource struct {
 	Key, Label, State, Reason string
 }
 
-// Kinds: m manual intents, g Git, w webhooks, d deploys to hosts.
-var activityIDPattern = regexp.MustCompile(`^[mgwd]-[0-9a-f]{32}$`)
+// Kinds: w webhooks, d deploys to hosts.
+var activityIDPattern = regexp.MustCompile(`^[wd]-[0-9a-f]{32}$`)
 
 // validActivityID is checked before any lookup; nothing else reaches a source.
 func validActivityID(id string) bool { return activityIDPattern.MatchString(id) }
@@ -232,158 +229,11 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 	return out
 }
 
-var manualActions = map[string]string{
-	store.ManualPreparedUpdate: "update (prepared)",
-}
-
-// manualRecords adapts remote manual deployment and attended lifecycle intents.
-// The ledger stores no time and no result: an unresolved intent is unknown, and a
-// resolved one only says a verified terminal result was seen, not what it was.
-// rows are in append order; newer rows get a higher Order so ties sort newest first.
-func manualRecords(rows []store.ManualDeploymentIntent) []activityRecord {
-	out := make([]activityRecord, 0, len(rows))
-	for _, row := range rows {
-		action := row.Mode
-		if v, ok := manualActions[row.Mode]; ok {
-			action = v
-		}
-		rec := activityRecord{
-			ID: hashID("m", row.Request), Kind: srcManual, RecordKind: "Remote request",
-			Action: action, Stack: row.Stack, Target: row.Host, Source: "UI",
-		}
-		if row.Resolved && row.Refusal != "" {
-			rec.Outcome, rec.Label = outRefused, "Refused"
-			rec.Note = "Refused, nothing started: Dill refused this request before admitting it (" + row.Refusal + "). Review again to try once more."
-		} else if row.Resolved {
-			rec.Outcome, rec.Label = outUnknown, "Unknown"
-			rec.Note = "A verified terminal result closed this request, but Brine did not store what the result was."
-		} else {
-			rec.Outcome, rec.Label = outUnknown, "Unknown"
-			rec.Note = "Unresolved. No terminal result has been verified. Do not retry; check the original request."
-		}
-		resolved := "no"
-		if row.Resolved {
-			resolved = "yes"
-		}
-		addField(&rec.Fields, "Request ID", row.Request)
-		addField(&rec.Fields, "Journal ID", row.Journal)
-		addField(&rec.Fields, "Mode", row.Mode)
-		addField(&rec.Fields, "Prior request", row.PriorRequest)
-		addField(&rec.Fields, "Host", row.Host)
-		addField(&rec.Fields, "Target fingerprint", row.Target)
-		addField(&rec.Fields, "Selection", row.Selection)
-		addField(&rec.Fields, "Stage ID", row.Stage)
-		addField(&rec.Fields, "Manifest", row.Manifest)
-		addField(&rec.Fields, "Candidate digest", row.CandidateDigest)
-		addField(&rec.Fields, "Resolved", resolved)
-		addField(&rec.Fields, "Refusal", row.Refusal)
-		addField(&rec.Fields, "Time", "not recorded")
-		rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(row.Stack), ""})
-		out = append(out, rec)
-	}
-	// Newest appended first among records that share "no time".
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
-	return out
-}
-
-var gitReasons = map[string]string{
-	"awaiting-status":         "No terminal status has been recorded yet.",
-	"running":                 "Dill admitted the request and it is running.",
-	"unknown":                 "Dill admitted the request but cannot prove its outcome. Inspect the target; do not retry.",
-	"status-unavailable":      "The exact request or its original journal could not be verified.",
-	"staging-or-preview":      "Staging or preview did not complete. Inspect the receiver before taking further action.",
-	"journal-capacity":        "Dill reports that its journal is near capacity. No apply was sent.",
-	"no-journal":              "The agent does not advertise a recoverable journal. No apply was sent.",
-	"not-admitted":            "Dill fenced or refused the request without admitting it. Nothing was started. Automation is disabled and the same commit will not be resubmitted.",
-	"failed":                  "Dill reported a failure. Inspect the target before re-enabling automation.",
-	"source-sync-unconfirmed": "A source sync could not be confirmed.",
-}
-
-// gitRecords adapts the Git auto-deploy policy that is stored with each stack. The
-// policy keeps only the latest attempted commit, its request and phase, so there is
-// at most one row per stack and it has no time. A binding a person released
-// is still listed, and says so.
-func gitRecords(stacks []*store.Stack) []activityRecord {
-	var out []activityRecord
-	for _, st := range stacks {
-		p, released := st.RemoteGit, false
-		if p == nil {
-			p, released = st.RetiredRemoteGit, true
-		}
-		if p == nil || p.Commit == "" {
-			continue
-		}
-		rec := activityRecord{
-			Kind: srcGit, RecordKind: "Git auto-deploy (latest attempt)", Action: "deploy", Stack: st.Name,
-			Target: p.Host, Source: "Git auto-deploy",
-		}
-		rec.ID = hashID("g", st.Name+"\x00"+p.Source+"\x00"+p.Commit)
-		reason := gitReasons[p.Reason]
-		switch p.Phase {
-		case "succeeded":
-			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "The latest attempted commit is recorded as applied."
-		case "pending":
-			if p.Reason == "running" {
-				rec.Outcome, rec.Label, rec.Note = outPending, "In progress (as last seen)", reason+" This record has no time, so it may be out of date."
-			} else {
-				rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", reason
-				if reason == "" {
-					rec.Note = "No terminal status has been recorded."
-				}
-			}
-		case "blocked":
-			switch p.Reason {
-			case "failed":
-				rec.Outcome, rec.Label = outFailed, "Failed"
-			case "not-admitted", "no-journal", "journal-capacity":
-				rec.Outcome, rec.Label = outRefused, "Refused"
-			default:
-				rec.Outcome, rec.Label = outUnknown, "Unknown"
-			}
-			rec.Note = reason
-			if rec.Note == "" {
-				rec.Note = "Automation is blocked. Inspect the target before re-enabling it."
-			}
-		default:
-			// ready and disabled hold a seen commit, not an attempt with an outcome.
-			continue
-		}
-		enabled := "no"
-		if p.Enabled {
-			enabled = "yes"
-		}
-		addField(&rec.Fields, "Attempted commit", p.Commit)
-		addField(&rec.Fields, "Phase", p.Phase)
-		addField(&rec.Fields, "Reason code", p.Reason)
-		addField(&rec.Fields, "Request ID", p.Request)
-		addField(&rec.Fields, "Journal ID", p.Journal)
-		addField(&rec.Fields, "Last deployment request", p.DeploymentRequest)
-		addField(&rec.Fields, "Last deployment journal", p.DeploymentJournal)
-		addField(&rec.Fields, "Source sync request", p.SourceSync)
-		addField(&rec.Fields, "Host", p.Host)
-		addField(&rec.Fields, "Target fingerprint", p.Target)
-		addField(&rec.Fields, "Source fingerprint", p.Source)
-		addField(&rec.Fields, "Automation enabled", enabled)
-		if released {
-			addField(&rec.Fields, "Binding", "released; the stack no longer uses this target")
-		}
-		addField(&rec.Fields, "Time", "not recorded")
-		rec.Links = append(rec.Links, activityLink{"Open stack", stackHref(st.Name), ""})
-		out = append(out, rec)
-	}
-	return out
-}
-
 // activityNames resolves the opaque webhook stack and local target IDs from local
 // inventory only. It must not contact remote hosts.
 type activityNames struct {
 	Stacks      map[string]string
 	LocalTarget string
-	// RemoteHosts maps a remote target fingerprint to the host name recorded with
-	// remote requests and Git policies; it is read from those records only.
-	RemoteHosts map[string]string
 	// HostNames names a paired host by ID. It may be nil.
 	HostNames func(id string) string
 }
@@ -414,11 +264,6 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 					target = name
 				}
 			}
-		case strings.HasPrefix(b.TargetID, "remote_"):
-			target = "Remote target"
-			if host := names.RemoteHosts[strings.TrimPrefix(b.TargetID, "remote_")]; host != "" {
-				target = host
-			}
 		}
 		rec := activityRecord{
 			ID: hashID("w", r.ID), Kind: srcWebhooks, RecordKind: "Webhook request",
@@ -443,8 +288,6 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
 		case "cancelled":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Cancelled before it started (trigger changed or revoked)."
-		case "awaiting_review":
-			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "Awaiting review. Inspect the target before resolving."
 		default:
 			rec.Outcome, rec.Label, rec.Note = outUnknown, "Unknown", "Outcome could not be proved. Inspect the target before retrying."
 		}

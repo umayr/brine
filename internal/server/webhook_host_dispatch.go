@@ -89,44 +89,20 @@ func (d *webhookDispatcher) validateHost(ctx context.Context, t webhooks.Trigger
 	if err != nil {
 		return err
 	}
-	manual, err := d.manualIntentStacks()
-	if err != nil {
-		return err
-	}
-	if err := d.hostAdmits(st, t.Action, manual); err != nil {
+	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
 	if d.localAgentTrigger(t) {
-		return d.localAdmits(ctx, st, t.Action)
+		return d.localAdmits(st, t.Action)
 	}
 	return nil
 }
 
-// localAdmits applies to a trigger for a stack on this machine the gates the
-// dill program applied: the retired strict-secret record and unknown or
-// secret-enabled container history, and the record's source protection. A stop
-// uses no project, so neither applies to it, as on the stack page.
-func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, action string) error {
-	if action == "stop" {
-		return nil
-	}
-	// The engine check of a run, so a trigger it refuses is not saved.
-	if d.s.web.HostEngineBlocked(st) {
-		return webhooks.ErrUnsupported
-	}
-	if err := d.s.localGate(ctx, st.Name); err != nil {
-		// Offering the choices of the trigger form is not a request.
-		if ctx.Value(webhookDiscoveryKey{}) == nil {
-			log.Printf("webhooks: %s on stack %q refused by the legacy secret gate: %v", action, st.Name, err)
-		}
-		return webhooks.ErrUnsupported
-	}
-	runner := d.s.agent.Dill()
-	if runner.CheckSourceProtection != nil {
-		if runner.CheckSourceProtection(st.Name) != nil {
-			return webhooks.ErrUnsupported
-		}
-	} else if st.SourceHistory != nil {
+// localAdmits applies the engine check of a run to a trigger for a stack on this
+// machine, so a trigger it refuses is not saved. A stop uses no project, so it
+// does not apply to it, as on the stack page.
+func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
+	if action != "stop" && d.s.web.HostEngineBlocked(st) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -135,33 +111,12 @@ func (d *webhookDispatcher) localAdmits(ctx context.Context, st *store.Stack, ac
 // hostAdmits is validateHost's check of one stack, without calling the host.
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
-func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string, manual map[string]bool) error {
+func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
 	// A backup is offered on the stack's page, not among a trigger's actions.
 	if action != webhooks.ActionBackup && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
-	if st.RemoteGit != nil || manual[st.Name] {
-		return webhooks.ErrUnsupported
-	}
 	return nil
-}
-
-// manualIntentStacks names the stacks with a retained manual deploy request,
-// which no trigger acts on.
-func (d *webhookDispatcher) manualIntentStacks() (map[string]bool, error) {
-	intents, ok := d.s.store.(store.ManualDeploymentStore)
-	if !ok {
-		return nil, webhooks.ErrUnsupported
-	}
-	rows, err := intents.ListManualIntents()
-	if err != nil {
-		return nil, webhooks.ErrUnsupported
-	}
-	out := make(map[string]bool, len(rows))
-	for _, row := range rows {
-		out[row.Stack] = true
-	}
-	return out, nil
 }
 
 // hostAskTimeout bounds how long the options list waits for one host.
@@ -182,16 +137,10 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 	if d.s.web == nil || !d.s.web.HostDeployReady() {
 		return out, false
 	}
-	// Unreadable manual-request state hides every host stack, so the list says
-	// it is partial rather than looking complete.
-	manual, err := d.manualIntentStacks()
-	if err != nil {
-		return out, true
-	}
 	eligible := []*store.Stack{}
 	ask := map[string]bool{}
 	for _, st := range stacks {
-		if st.Host != "" && webhookStackID(st) != "" && d.hostAdmits(st, "plan", manual) == nil {
+		if st.Host != "" && webhookStackID(st) != "" && d.hostAdmits(st, "plan") == nil {
 			eligible = append(eligible, st)
 			ask[st.Host] = true
 		}
@@ -219,7 +168,11 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 		}
 		listed := func(action string) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
-		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, listed)}
+		actions := hostActions(st, d.s.git != nil, listed)
+		if d.Validate(ctx, webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: webhooks.ActionGitPush}) == nil {
+			actions = append(actions, webhooks.ActionGitPush)
+		}
+		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: actions}
 	}
 	return out, partial
 }
@@ -276,12 +229,6 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	if d.validateHost(ctx, t) != nil {
 		return refuse("admission_denied")
-	}
-	// A deploy waits for a person's review where this machine is set up for one.
-	if local && t.Action == "deploy" && d.s.cfg.StagingSocket != "" {
-		result.Status, result.Reason = "awaiting_review", "interactive_review_required"
-		finish("operation.rejected", "unavailable", "none", "interactive_review_required")
-		return result
 	}
 	if t.Action == "git-sync" {
 		// The operation is already open, so the pull does not open another.
@@ -433,11 +380,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "not_deployed_by_brine"
 	case errors.Is(err, hostdeploy.ErrNeedsTakeOver):
 		return "take_over_needs_review"
-	case errors.Is(err, hostdeploy.ErrBroker), errors.Is(err, hostdeploy.ErrTakeOverLabel):
+	case errors.Is(err, hostdeploy.ErrTakeOverLabel):
 		return "broker_stack"
-	case errors.Is(err, hostdeploy.ErrLegacySecret), errors.Is(err, hostdeploy.ErrQuarantined), errors.Is(err, hostdeploy.ErrNoQuarantine):
-		// The dill program's gate and its quarantine refused these as admission.
-		return "admission_denied"
 	case errors.Is(err, hostdeploy.ErrRollbackRefused):
 		return "rollback_unsupported"
 	case errors.As(err, &refused):
@@ -521,12 +465,8 @@ func (d *webhookDispatcher) validateLocalAgent(ctx context.Context, t webhooks.T
 		log.Printf("webhooks: %s on stack %q refused: %s", t.Action, st.Name, HostStackAutomationReason)
 		return webhooks.ErrHostStack
 	}
-	manual, err := d.manualIntentStacks()
-	if err != nil {
+	if err := d.hostAdmits(st, t.Action); err != nil {
 		return err
 	}
-	if err := d.hostAdmits(st, t.Action, manual); err != nil {
-		return err
-	}
-	return d.localAdmits(ctx, st, t.Action)
+	return d.localAdmits(st, t.Action)
 }

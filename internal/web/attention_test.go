@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 var attentionNow = time.Date(2026, 12, 16, 12, 0, 0, 0, time.UTC)
@@ -138,16 +139,6 @@ func TestBuildAttention(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "audit log near full warns",
-			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateNearFull, Used: 92, Max: 100}},
-			want: []string{"warn:Audit log:Nearly full"},
-		},
-		{
-			name: "audit log full is an error",
-			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateFull, Used: 100, Max: 100}},
-			want: []string{"err:Audit log:Full"},
-		},
-		{
 			name: "audit log unreadable is unknown, not empty",
 			in:   attentionInput{Now: attentionNow, Audit: &audit.Status{State: audit.StateUnavailable, Reason: "The audit log is damaged or unreadable."}},
 			want: []string{"unknown:Audit log:Unavailable"},
@@ -188,6 +179,22 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 	got := items[0]
 	if got.Reason != "indexer: Exited (137) 18 minutes ago (+1 more)" || got.Meta != "1/3 running" || got.Href != "/stacks/media" || got.Action != "Open" {
 		t.Fatalf("item %+v", got)
+	}
+}
+
+func TestTriggerAttention(t *testing.T) {
+	now := time.Now()
+	items := triggerAttention(attentionInput{Now: now, Triggers: []webhooks.Trigger{
+		{Name: "past", ExpiresAt: now.Add(-time.Hour)},
+		{Name: "later", ExpiresAt: now.Add(time.Hour)},
+		{Name: "forever", NoEndDate: true},
+	}})
+	if len(items) != 1 || items[0].Title != "past" || items[0].Kind != "Trigger expired" {
+		t.Fatalf("%+v", items)
+	}
+	items = triggerAttention(attentionInput{Now: now, TriggersUnavailable: true})
+	if len(items) != 1 || items[0].Sev != attentionUnknown {
+		t.Fatalf("%+v", items)
 	}
 }
 

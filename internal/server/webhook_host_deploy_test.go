@@ -99,6 +99,11 @@ func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
 }
+
+// ListSnapshots answers with no project copies, so none is removed.
+func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
+	return &agentapi.ListSnapshotsResponse{}, nil
+}
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
 	return upStream{}, nil
 }
@@ -402,7 +407,7 @@ func TestHostTriggerRefusesAnEngineMismatch(t *testing.T) {
 func TestHostTriggerRefusesUnknownActionsAndStaleTargets(t *testing.T) {
 	_, d, host, tr := hostAutomationRig(t)
 	ctx := context.Background()
-	for _, action := range []string{"procedure", "teardown", "down"} {
+	for _, action := range []string{"teardown", "down"} {
 		x := tr
 		x.Action = action
 		if err := d.Validate(ctx, x); err == nil {

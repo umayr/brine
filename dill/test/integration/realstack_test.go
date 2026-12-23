@@ -890,7 +890,7 @@ func realStackAnonymousVolume(t *testing.T, s *realStack) {
 	s.do(recreate)
 	survived("second recreate", old)
 
-	// A replacement that fails to start is stopped and kept with the data, and
+	// A replacement that fails to start is left in place with the data, and
 	// the next up continues from it.
 	s.vars["RS_BROKEN"] = "yes"
 	out, err := s.runner.Do(s.vars, recreate)
@@ -899,9 +899,6 @@ func realStackAnonymousVolume(t *testing.T, s *realStack) {
 	}
 	if got := volume(); got != old {
 		t.Fatalf("the kept container mounts %s, not %s", got, old)
-	}
-	if state := s.inspect("db", "{{.State.Status}}"); state == "running" || state == "restarting" {
-		t.Fatalf("the kept container is %s, want it stopped", state)
 	}
 	if !volumeExists(t, s.engine.name, old) {
 		t.Fatal("the anonymous volume, and with it the data, was deleted")

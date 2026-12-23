@@ -42,11 +42,6 @@ func TestAllRegisteredRoutesAreGuarded(t *testing.T) {
 		w := httptest.NewRecorder()
 		s.router.ServeHTTP(w, r)
 		wantAnonymous, wantWithoutCSRF := http.StatusUnauthorized, http.StatusForbidden
-		if route == "/accept-invitation" && (method == http.MethodGet || method == http.MethodPost) {
-			// Invitation redemption uses a single-use capability rather than a session.
-			// It must not be available at all with this deployment-managed login.
-			wantAnonymous, wantWithoutCSRF = http.StatusNotFound, http.StatusNotFound
-		}
 		if w.Code != wantAnonymous {
 			t.Errorf("unauthenticated %s %s: got %d, want %d", method, route, w.Code, wantAnonymous)
 		}

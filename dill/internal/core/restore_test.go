@@ -69,16 +69,13 @@ func (r *restoreRecords) Failed(_ string, state SnapshotState, _ string, stopped
 	r.say(what)
 }
 
-func restoreSetup(t *testing.T, spec config.Snapshot, runner *fakeRunner) (*snapshotRun, *saveEngine, *restoreRecords) {
+func restoreSetup(t *testing.T, spec config.Snapshot) (*snapshotRun, *saveEngine, *restoreRecords) {
 	t.Helper()
 	engine := &saveEngine{running: true, named: "old", result: orchestrator.JobResult{Known: true}}
 	records := &saveRecords{log: &engine.log}
 	notes := &restoreRecords{log: &engine.log}
 	run := &snapshotRun{engine: engine, stack: "app", recorder: records, notes: notes, request: "request",
 		restores: map[string]Restore{"db": {SnapshotID: "snap", SkipSafety: true}}}
-	if runner != nil {
-		runner.engine, run.runner = engine, runner
-	}
 	cfg := &Config{Services: map[string]*config.Service{"db": {Image: "db", Snapshot: &spec}}}
 	if err := run.findRestores(context.Background(), cfg, cfg.Services, []string{"db"}); err != nil {
 		t.Fatal(err)
@@ -94,17 +91,12 @@ func restoreMarked(engine *saveEngine) bool {
 }
 
 func TestRestore(t *testing.T) {
-	quickRuns(t)
 	one := config.GracePeriod(1)
 	timed := restoreSpec
 	timed.Timeout = &one
-	host := config.Snapshot{Host: "zfs"}
-	failed := errors.New("secret text")
 	done := []string{"note", "mark", "stop old", "create", "remove old", "run", "remove", "note restored", "unmark", "note done"}
-	hostDone := []string{"note", "mark", "stop old", "remove old", "host run", "note restored", "unmark", "note done"}
 	for name, test := range map[string]struct {
 		spec    config.Snapshot
-		runner  *fakeRunner
 		arrange func(*saveEngine, *restoreRecords)
 		state   SnapshotState // "" for a restore that succeeds
 		writing bool
@@ -138,30 +130,9 @@ func TestRestore(t *testing.T) {
 			log: []string{"note", "mark", "stop old", "create", "remove old", "run", "remove", "note failed"}},
 		"already unknown": {spec: restoreSpec, arrange: func(_ *saveEngine, r *restoreRecords) { r.unknown = true },
 			log: done},
-		"host restored": {spec: host, runner: &fakeRunner{run: HostSucceeded}, log: hostDone},
-		"host failed": {spec: host, runner: &fakeRunner{run: HostFailed}, state: SnapshotFailed, marked: true,
-			log: []string{"note", "mark", "stop old", "remove old", "host run", "note failed"}},
-		"host stopped is unknown data": {spec: host, runner: &fakeRunner{run: HostStopped}, state: SnapshotUnknown, marked: true,
-			log: []string{"note", "mark", "stop old", "remove old", "host run", "note unknown"}},
-		"host succeeded only by lookup": {spec: host, runner: &fakeRunner{runErr: failed, lookups: []HostRunState{HostSucceeded}},
-			state: SnapshotUnknown, marked: true,
-			log: []string{"note", "mark", "stop old", "remove old", "host run", "cancel", "lookup", "note unknown"}},
-		"host never started": {spec: host, runner: &fakeRunner{run: HostNotStarted, lookups: []HostRunState{HostNotStarted}},
-			state: SnapshotFailed,
-			log:   []string{"note", "mark", "stop old", "remove old", "host run", "unmark", "note abandoned"}},
-		"host never started, marked": {spec: host, runner: &fakeRunner{run: HostNotStarted},
-			arrange: func(_ *saveEngine, r *restoreRecords) { r.unknown = true }, state: SnapshotFailed, marked: true,
-			log: []string{"note", "mark", "stop old", "remove old", "host run", "note still unknown"}},
-		"an error with not_started, never run": {spec: host, runner: &fakeRunner{run: HostNotStarted, runErr: failed, lookups: []HostRunState{HostNotStarted}},
-			state: SnapshotFailed,
-			log:   []string{"note", "mark", "stop old", "remove old", "host run", "cancel", "lookup", "unmark", "note abandoned"}},
-		"an error with not_started stays unknown": {spec: host, runner: &fakeRunner{run: HostNotStarted, runErr: failed, lookups: []HostRunState{HostUnknown}},
-			state: SnapshotUnknown, writing: true, marked: true},
-		"host will not say": {spec: host, runner: &fakeRunner{runErr: failed, lookups: []HostRunState{HostRunning}},
-			state: SnapshotUnknown, writing: true, marked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
-			run, engine, notes := restoreSetup(t, test.spec, test.runner)
+			run, engine, notes := restoreSetup(t, test.spec)
 			if test.arrange != nil {
 				test.arrange(engine, notes)
 				if notes.unknown {
@@ -205,7 +176,7 @@ func TestRestore(t *testing.T) {
 // Nothing restores a service the request does not name, and the current data is
 // saved first: a save that fails changes nothing and starts the service.
 func TestRestoreSafetySave(t *testing.T) {
-	run, engine, _ := restoreSetup(t, restoreSpec, nil)
+	run, engine, _ := restoreSetup(t, restoreSpec)
 	if err := run.save(context.Background(), "web"); err != nil || len(engine.log) != 0 {
 		t.Fatal(err, engine.log)
 	}
@@ -230,50 +201,54 @@ type killed struct{}
 // A process that ends at any point leaves the data marked from the moment it
 // may have been touched until the restored service's mark is removed.
 func TestRestoreKilled(t *testing.T) {
-	quickRuns(t)
 	points := []string{"restore-saved", "restore-noted", "restore-marked", "restore-stopped", "restore-removed",
 		"restore-ran", "restore-restored", "restore-created", "restore-unmarked"}
-	for kind, spec := range map[string]config.Snapshot{"container": restoreSpec, "host": {Host: "zfs"}} {
-		for _, point := range points {
-			t.Run(kind+" "+point, func(t *testing.T) {
-				var runner *fakeRunner
-				if spec.Host != "" {
-					runner = &fakeRunner{run: HostSucceeded}
+	for _, point := range points {
+		t.Run(point, func(t *testing.T) {
+			run, engine, _ := restoreSetup(t, restoreSpec)
+			run.restoring["db"].restore.SkipSafety = false
+			run.step = func(at string) {
+				if at == point {
+					panic(killed{})
 				}
-				run, engine, _ := restoreSetup(t, spec, runner)
-				run.restoring["db"].restore.SkipSafety = false
-				if runner != nil {
-					runner.run = HostSucceeded
-				}
-				run.step = func(at string) {
-					if at == point {
-						panic(killed{})
-					}
-				}
-				func() {
-					defer func() {
-						if _, ok := recover().(killed); !ok {
-							t.Fatal("not reached")
-						}
-					}()
-					if err := run.save(context.Background(), "db"); err != nil {
-						t.Fatal(err)
-					}
-					if err := run.created(context.Background(), "db"); err != nil {
-						t.Fatal(err)
+			}
+			func() {
+				defer func() {
+					if _, ok := recover().(killed); !ok {
+						t.Fatal("not reached")
 					}
 				}()
-				marked := point != "restore-saved" && point != "restore-noted" && point != "restore-unmarked"
-				if got := restoreMarked(engine); got != marked {
-					t.Error("marked:", got)
+				if err := run.save(context.Background(), "db"); err != nil {
+					t.Fatal(err)
 				}
-				// Before the mark, nothing of the data has been touched.
-				if !marked && point != "restore-unmarked" && slices.ContainsFunc(engine.log, func(s string) bool {
-					return strings.HasPrefix(s, "remove old")
-				}) {
-					t.Error(engine.log)
+				if err := run.created(context.Background(), "db"); err != nil {
+					t.Fatal(err)
 				}
-			})
-		}
+			}()
+			marked := point != "restore-saved" && point != "restore-noted" && point != "restore-unmarked"
+			if got := restoreMarked(engine); got != marked {
+				t.Error("marked:", got)
+			}
+			// Before the mark, nothing of the data has been touched.
+			if !marked && point != "restore-unmarked" && slices.ContainsFunc(engine.log, func(s string) bool {
+				return strings.HasPrefix(s, "remove old")
+			}) {
+				t.Error(engine.log)
+			}
+		})
+	}
+}
+
+// The mark is what refuses a start to what has no records, as the dill command.
+func TestCheckSnapshotIdleMarker(t *testing.T) {
+	engine := &saveEngine{marker: map[string]string{orchestrator.JobStackLabel: "app", orchestrator.JobNameLabel: "snapshot:db",
+		orchestrator.SnapshotRunLabel: "run1"}}
+	err := orchestrator.CheckSnapshotIdle(context.Background(), engine, "app", "db")
+	if !errors.Is(err, orchestrator.ErrDataUnknown) {
+		t.Fatal(err)
+	}
+	// Another stack's volume of that name is not this one's.
+	if err := orchestrator.CheckSnapshotIdle(context.Background(), engine, "other", "db"); err != nil {
+		t.Fatal(err)
 	}
 }

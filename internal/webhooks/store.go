@@ -41,6 +41,7 @@ type Service struct {
 	backups           sync.WaitGroup // backup runs beside the request queue
 	incomingAdmission chan struct{}
 	incomingWaiters   chan struct{}
+	pushReads         chan struct{}
 	metadataObserve   MetadataObservationFunc
 	sample            func(context.Context) error
 	samplingStatus    atomic.Int32
@@ -158,7 +159,7 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64)}
+	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads)}
 	s.sink = httpSink{s}
 	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema); e != nil {
 		s.Close()
@@ -319,7 +320,7 @@ func (s *Service) prune(ctx context.Context) error {
 	if _, e = tx.ExecContext(ctx, "DELETE FROM lifecycle_records WHERE terminal_sent=1 AND updated<?", cutoff); e != nil {
 		return errStorage
 	}
-	if _, e = tx.ExecContext(ctx, `DELETE FROM incoming_requests WHERE updated<? AND status NOT IN ('accepted','running','unknown','awaiting_review')
+	if _, e = tx.ExecContext(ctx, `DELETE FROM incoming_requests WHERE updated<? AND status NOT IN ('accepted','running','unknown')
 		AND NOT (COALESCE(json_extract(CAST(binding AS TEXT),'$.action'),'')='backup' AND EXISTS(SELECT 1 FROM triggers t WHERE t.id=incoming_requests.trigger_id)
 		AND rowid IN (
 			(SELECT x.rowid FROM incoming_requests x WHERE x.trigger_id=incoming_requests.trigger_id ORDER BY x.created DESC,x.rowid DESC LIMIT 1),

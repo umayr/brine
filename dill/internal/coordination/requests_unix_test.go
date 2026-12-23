@@ -6,12 +6,14 @@ import (
 	"bufio"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 const (
@@ -366,5 +368,86 @@ func TestRequestEngineSetBeforeLock(t *testing.T) {
 	}
 	if got := lookup(t, s, requestA).Engine; got != "engine" {
 		t.Fatalf("engine %q", got)
+	}
+}
+
+// Only the resources of old resolved requests are dropped: the ID, what it was
+// used for and the outcome stay, and an unresolved request keeps everything.
+func TestRequestJournalIsTrimmed(t *testing.T) {
+	dir := stateDir(t)
+	s := requestState(t, dir)
+	resources := []RequestResource{{Kind: "container", Name: "web", Verb: "create", State: "done"}}
+	id := func(n int) string { return fmt.Sprintf("%032x", n) }
+	finish := func(n int, stack, outcome string) {
+		t.Helper()
+		p := admit(t, s, id(n), stack)
+		start(t, p)
+		if _, err := p.Finish(outcome, "", resources, 1); err != nil {
+			t.Fatal(err)
+		}
+		// Older than the file system's clock can tell apart.
+		when := time.Unix(int64(n), 0)
+		if err := os.Chtimes(filepath.Join(dir, recordName(id(n))), when, when); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finish(1, "web", OutcomeSucceeded)
+	finish(2, "web", OutcomeUnknown)
+	if _, err := s.Accept(context.Background(), id(2)); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(filepath.Join(dir, recordName(id(2))), time.Unix(2, 0), time.Unix(2, 0)); err != nil {
+		t.Fatal(err)
+	}
+	finish(3, "other", OutcomeSucceeded)
+	finish(4, "other-unknown", OutcomeUnknown)
+	for n := range keptRequests {
+		finish(10+n, "web", OutcomeSucceeded)
+	}
+	finish(100, "web", OutcomeFailed)
+	finish(101, "other-unknown-2", OutcomeSucceeded)
+	for _, n := range []int{1, 2} {
+		if r := lookup(t, s, id(n)); len(r.Resources) != 0 || r.Fingerprint == "" || r.Outcome == "" {
+			t.Fatalf("%d: %+v", n, r)
+		}
+	}
+	for _, n := range []int{3, 4, 11, 100} {
+		if r := lookup(t, s, id(n)); len(r.Resources) != 1 {
+			t.Fatalf("%d lost its resources", n)
+		}
+	}
+	if p, r, err := s.Admit(context.Background(), id(1), "print", "engine", "web", "up"); err != nil || p != nil || r.Outcome != OutcomeSucceeded {
+		t.Fatal("a repeated ID was not seen", err)
+	}
+	if _, _, err := s.Admit(context.Background(), id(1), "other print", "engine", "web", "up"); !errors.Is(err, ErrRequestReused) {
+		t.Fatal(err)
+	}
+}
+
+// An unresolved request is never trimmed, however old.
+func TestRequestJournalKeepsUnresolved(t *testing.T) {
+	dir := stateDir(t)
+	s := requestState(t, dir)
+	resources := []RequestResource{{Kind: "container", Name: "web", Verb: "create", State: "unknown"}}
+	p := admit(t, s, requestA, "web")
+	start(t, p)
+	if _, err := p.Finish(OutcomeUnknown, "", resources, 1); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Unix(1, 0)
+	if err := os.Chtimes(filepath.Join(dir, recordName(requestA)), old, old); err != nil {
+		t.Fatal(err)
+	}
+	// The stack is blocked, so others are written beside it.
+	for n := range keptRequests + 1 {
+		r := lookup(t, s, requestA)
+		r.ID, r.Outcome = fmt.Sprintf("%032x", n+1), OutcomeSucceeded
+		if err := s.writeRequest(r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s.trim("engine", "web")
+	if r := lookup(t, s, requestA); len(r.Resources) != 1 {
+		t.Fatal("an unresolved request was trimmed")
 	}
 }

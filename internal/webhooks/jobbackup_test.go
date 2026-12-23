@@ -49,7 +49,7 @@ func TestBackupScheduleRules(t *testing.T) {
 		}
 	}
 	saved := saveBackup(t, s, backupSchedule("demo", "10:05"))
-	if !saved.ExpiresAt.IsZero() || saved.MaxAgeHours != DefaultBackupMaxAgeHours {
+	if !saved.NoEndDate || !saved.ExpiresAt.IsZero() || saved.MaxAgeHours != DefaultBackupMaxAgeHours {
 		t.Fatalf("%+v", saved)
 	}
 	if _, _, err := s.SaveTrigger(ctx, backupSchedule("demo", "11:00")); !errors.Is(err, ErrConflict) {

@@ -13,9 +13,6 @@ import (
 // does not deploy the new version over it.
 func (h *stackHandler) goBack(w http.ResponseWriter, r *http.Request) {
 	privateResponse(w)
-	if refusePlanTag(w, r) {
-		return
-	}
 	var body struct {
 		Request string `json:"request"`
 		Pause   *bool  `json:"pause_auto_deploy"`

@@ -7,7 +7,7 @@ import (
 )
 
 // busyRequests counts what holds a stack on a target.
-const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
+const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
 
 // Called once per newly observed UTC minute by the single trigger worker. Do
 // not enumerate elapsed minutes. Insert the grant snapshot and local-date key
@@ -38,7 +38,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		return errStorage
 	}
 	for _, t := range grants {
-		if !t.Enabled || t.expired(now) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
+		if !t.Enabled || t.Expired(now) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
 			continue
 		}
 		if t.Action == ActionBackup {

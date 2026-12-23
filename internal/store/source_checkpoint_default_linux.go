@@ -54,9 +54,9 @@ func (s *FSStore) SourceCheckpointDefault() (bool, error) {
 func (s *FSStore) SetSourceCheckpointDefault(ctx context.Context, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	root, err := s.lockManualRoot() // Shared with automatic publication admission.
+	root, err := s.lockRoot() // Shared with automatic publication admission.
 	if err != nil {
-		return ErrSourceUnavailable
+		return err
 	}
 	defer unix.Close(root)
 	if _, err = readSourceCheckpointDefault(root); err != nil {

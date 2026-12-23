@@ -10,9 +10,7 @@ process.env.BRINE_FIXTURE_BASE_URL ||= testURL(82);
 if (managedAuth) {
   process.env.BRINE_VISUAL_BASE_URL = testURL(83);
   process.env.BRINE_VISUAL_PASSWORD = 'fixture-only-not-a-secret';
-  process.env.BRINE_STAGING_BASE_URL = testURL(84);
   process.env.BRINE_WEBHOOK_FIXTURE_BASE_URL = testURL(86);
-  process.env.BRINE_RETIRED_FIXTURE_BASE_URL = testURL(131);
   process.env.BRINE_STACK_BACKUPS_BASE_URL = testURL(98);
   process.env.BRINE_BACKUP_OK_BASE_URL = testURL(91);
   process.env.BRINE_BACKUP_FAILING_BASE_URL = testURL(92);
@@ -28,7 +26,6 @@ if (managedAuth) {
   process.env.BRINE_HOSTS_ATTENTION_BASE_URL ||= testURL(276);
   process.env.BRINE_MANAGED_SECRETS_BASE_URL ||= testURL(161);
 }
-process.env.BRINE_AUDIT_FULL_BASE_URL ||= testURL(89);
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= testURL(90);
 process.env.BRINE_BIG_FIXTURE_BASE_URL ||= testURL(87);
 process.env.BRINE_DOWN_FIXTURE_BASE_URL ||= testURL(88);
@@ -52,7 +49,6 @@ module.exports = defineConfig({
     fixture('--synthetic-rollback', 96),
     fixture('--synthetic-recipes', 97, ''),
     fixture('--scenario unavailable', 88, ''),
-    fixture('--auth --audit-state near-full', 89),
     fixture('--auth --audit-state unavailable', 90),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
     ...(!externalFixture ? [fixture('', 82, '')] : []),
@@ -68,12 +64,10 @@ module.exports = defineConfig({
       fixture('--synthetic-activity --activity-mode unreadable', 152),
       ...[['ok', 91], ['failing', 92], ['unreadable', 93]].map(([mode, offset]) => fixture(`--synthetic-backup ${mode}`, offset)),
       fixture('--synthetic-deployed --scenario busy', 141),
-      fixture('--synthetic-retired', 131),
       fixture('--synthetic-webhooks', 86),
       // Its own, so its schedules do not appear in the webhook checks.
       fixture('--synthetic-webhooks', 98),
       fixture('--auth', 83),
-      fixture('--synthetic-staging', 84),
     ] : []),
   ],
   use: {

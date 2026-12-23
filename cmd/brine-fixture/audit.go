@@ -1,7 +1,6 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
 	"time"
@@ -10,15 +9,10 @@ import (
 )
 
 // seedFixtureAudit opens a disposable audit log holding synthetic entries.
-// state is "" or "ok" (a normal log), "near-full" (over 90% of a small limit)
-// or "unavailable" (a damaged file). Nothing here touches a real log.
+// state is "" or "ok" (a normal log) or "unavailable" (a damaged file). Nothing here touches a real log.
 func seedFixtureAudit(dir, state string) (*audit.Store, error) {
 	auditDir := filepath.Join(dir, "audit")
-	max := audit.DefaultMaxBytes
-	if state == "near-full" {
-		max = audit.MinMaxBytes
-	}
-	store := audit.Open(auditDir, max)
+	store := audit.Open(auditDir, audit.DefaultMaxBytes)
 	now := time.Now()
 	rows := []audit.Entry{
 		{Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "homepage", Host: "local", Stack: "homepage", Revision: "sha256:9f2c4e7a1b3d5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10", RequestID: "req-0001"},
@@ -31,22 +25,11 @@ func seedFixtureAudit(dir, state string) (*audit.Store, error) {
 		{Actor: "admin", Via: "cookie", Action: "image.pull", Host: "local", Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.10"},
 		{Actor: "ci", Via: "bearer", Action: "container.stop", Object: "edge-1/3f2a9c1b", Host: "edge-1", Options: []string{"emergency"}, Result: audit.ResultAccepted, Status: 200, Remote: "192.0.2.44"},
 	}
-	switch state {
-	case "unavailable":
+	if state == "unavailable" {
 		if err := os.MkdirAll(auditDir, 0o700); err != nil {
 			return nil, err
 		}
 		return store, os.WriteFile(store.Path(), []byte("synthetic damaged audit file\n"), 0o600)
-	case "near-full":
-		for i := 0; store.Status().State != audit.StateNearFull; i++ {
-			e := rows[i%len(rows)]
-			e.Time = now.Add(-time.Duration(i) * time.Minute)
-			store.Record(e)
-			if i > 5000 {
-				return nil, fmt.Errorf("audit fixture never reached the warning level")
-			}
-		}
-		return store, nil
 	}
 	for i, e := range rows {
 		e.Time = now.Add(-time.Duration(len(rows)-i) * 7 * time.Minute)

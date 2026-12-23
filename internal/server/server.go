@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -52,6 +53,7 @@ type Server struct {
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
 	stopping          []stoppingWorker
+	gitDeployer       *gitAutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            *backup.Runner
@@ -79,12 +81,6 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Use(authn.Middleware)
 
 	// Login is public; logout requires authentication and CSRF for sessions.
-	if authn.RecoveryEnabled() {
-		r.Get("/recover-member", authn.HandleRecovery)
-		r.Post("/recover-member", authn.HandleRecovery)
-	}
-	r.Get("/accept-invitation", authn.HandleMemberInvite)
-	r.Post("/accept-invitation", authn.HandleMemberInvite)
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
@@ -97,13 +93,15 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
 	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
-	if cfg.StagingSocket != "" && cfg.StagingIdentity != "" {
-		h.EnableLocalStaging(cfg)
-	}
-	if cfg.LocalConsoleOrigin != "" {
-		h.EnableLocalConsole(cfg.LocalConsoleOrigin)
+	// Paired hosts give their own permission, so this is set up without --console.
+	if !cfg.Dev {
+		h.EnableConsole(cfg.Console, cfg.SecureCookies)
 	}
 	h.EnableAudit(auditLog)
+	if gr != nil {
+		gr.Credentials = gitcred.Open(cfg.DataDir)
+		h.EnableGitCredentials(gr.Credentials)
+	}
 	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	// Parse the page templates before any request, so no request pays for it.
 	// Run refuses to start if they don't parse.
@@ -144,7 +142,6 @@ const hostWatchInterval = time.Minute
 
 // Run starts HTTP until ctx is cancelled.
 func (s *Server) Run(ctx context.Context) (runErr error) {
-	defer s.web.CloseStaging()
 	defer s.web.CloseLocalConsole()
 	if err := s.cfg.Validate(); err != nil {
 		return err
@@ -152,22 +149,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if s.templatesErr != nil {
 		return fmt.Errorf("parse page templates: %w", s.templatesErr)
 	}
-	// Before anything can change a stack.
-	requests, err := s.unresolvedHTTPS()
-	if err != nil {
+	if err := s.openSecretSources(); err != nil {
 		return err
-	}
-	broker, records, err := s.openSecretSources()
-	if err != nil {
-		return err
-	}
-	if broker != nil {
-		defer broker.Close()
-		s.web.EnableLegacyBroker(broker, records)
-		if local, ok := s.agent.(*agent.LocalAgent); ok {
-			local.AddSecretRecordLookup(broker.Protected)
-		}
-		installBrokerLegacyGates(s.agent.Dill(), broker)
 	}
 	if s.cfg.SourceHistoryDir != "" {
 		archive, err := snapshothistory.OpenSourceArchive(s.cfg.SourceHistoryDir, s.cfg.SourceHistoryKey, s.cfg.DataDir, s.cfg.SourceHistoryLimits)
@@ -185,10 +168,13 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Do not start background mutations until the configuration is validated.
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
+	// Made before the webhook worker, which runs passes for push triggers.
+	if s.web != nil && s.git != nil {
+		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
+	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
 	}
-	s.web.EnableRetiredTargets(s.retiredHTTPS(ctx, requests))
 	defer func() {
 		if s.webhooks != nil {
 			if err := s.webhooks.Close(); err != nil {
@@ -196,8 +182,8 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
-	// Stops before the webhook and broker stores it reads are closed.
-	defer s.startBackups(workerCtx, broker)()
+	// Stops before the webhook store it reads is closed.
+	defer s.startBackups(workerCtx)()
 	// Paired hosts are read in the background, for Attention and webhooks.
 	// Stops before the webhook store it writes to is closed.
 	if watcher := s.web.HostWatcher(s.observeHost); watcher != nil {
@@ -219,9 +205,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	// Git auto-deploy for stacks that deploy through an agent. Runs before the
 	// stores its passes read are closed.
-	if s.web != nil && s.git != nil {
-		deployer := newGitAutoDeployer(s.web, s.store)
-		deployer.localReview = s.cfg.StagingSocket != ""
+	if deployer := s.gitDeployer; deployer != nil {
 		autoDeployed := make(chan struct{})
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
@@ -267,8 +251,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			awaitStopping(s.stopping, time.Until(deadline))
 		}
 		stopHistory()
-		// Cancel snapshot transfers and hijacked sockets before HTTP shutdown.
-		s.web.CloseStaging()
+		// Close hijacked sockets before HTTP shutdown.
 		s.web.CloseLocalConsole()
 		return shutdownHTTP(srv, 10*time.Second)
 	}

@@ -80,6 +80,31 @@ type fakeHost struct {
 	resourcesErr error
 	// saved is the host's list of snapshots; nil is one that cannot be read.
 	saved []*agentapi.DataSnapshot
+	// copies are the host's project copies, and removed those Brine removed.
+	copies    []*agentapi.Snapshot
+	removed   []string
+	removeErr error
+	images    []*agentapi.Image // nil is a list that cannot be read
+}
+
+func (f *fakeHost) ListImages(context.Context, *agentapi.ListImagesRequest, ...grpc.CallOption) (*agentapi.ListImagesResponse, error) {
+	if f.images == nil {
+		return nil, io.ErrUnexpectedEOF
+	}
+	return &agentapi.ListImagesResponse{Images: f.images}, nil
+}
+
+func (f *fakeHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListSnapshotsResponse, error) {
+	return &agentapi.ListSnapshotsResponse{Snapshots: f.copies}, nil
+}
+
+func (f *fakeHost) RemoveSnapshot(_ context.Context, in *agentapi.RemoveSnapshotRequest, _ ...grpc.CallOption) (*agentapi.RemoveSnapshotResponse, error) {
+	if f.removeErr != nil {
+		return nil, f.removeErr
+	}
+	f.removed = append(f.removed, in.GetSnapshotId())
+	f.copies = slices.DeleteFunc(f.copies, func(c *agentapi.Snapshot) bool { return c.GetSnapshotId() == in.GetSnapshotId() })
+	return &agentapi.RemoveSnapshotResponse{}, nil
 }
 
 func (f *fakeHost) ListDataSnapshots(context.Context, *agentapi.ListDataSnapshotsRequest, ...grpc.CallOption) (*agentapi.ListDataSnapshotsResponse, error) {
@@ -167,8 +192,6 @@ func newFake() *fakeHost {
 func setup(t *testing.T, f *fakeHost) (*Service, PlanInput) {
 	t.Helper()
 	s := New(dir{f}, NewStore(t.TempDir()), nil)
-	// No process quarantine record names a stack, as on most machines.
-	s.Quarantine = func(string) error { return nil }
 	in := PlanInput{
 		Stack: "web", Host: "h1", Entrypoint: "compose.pkl", Actor: "owner",
 		Variables: map[string]string{"BRINE_VAR_A": "1"},
@@ -467,27 +490,6 @@ func TestPlanRefusalIsAValue(t *testing.T) {
 	}
 }
 
-func TestBrokerRefusalNamesTheLabelledContainers(t *testing.T) {
-	f := newFake()
-	f.plan = &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: ReasonBrokerManaged}}}
-	f.containers = []*agentapi.Container{
-		{Name: "/web-worker", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}},
-		{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.broker.handle": "SECRET-VALUE", "dill.secret-enabled": "1"}},
-		{Name: "/web-plain", Stack: "web", Labels: map[string]string{"dill.stack": "web"}},
-		{Name: "/other", Stack: "other", Labels: map[string]string{"dill.secret-enabled": "1"}},
-	}
-	s, in := setup(t, f)
-	_, err := s.Plan(context.Background(), in)
-	var r *Refused
-	if !errors.As(err, &r) {
-		t.Fatalf("err = %v", err)
-	}
-	want := []string{"web-app (dill.broker.handle, dill.secret-enabled)", "web-worker (dill.secret-enabled)"}
-	if !slices.Equal(r.Labelled, want) {
-		t.Fatalf("labelled = %q, want %q", r.Labelled, want)
-	}
-}
-
 func TestUnreadableStateBlocks(t *testing.T) {
 	f := newFake()
 	s, in := setup(t, f)
@@ -691,76 +693,6 @@ func TestSecretWriteRetriesWhileTheStackIsBusy(t *testing.T) {
 	}
 	if err := (hostWriter{f}).Write(context.Background(), "web", req, []byte("v")); !errors.Is(err, secretfiles.ErrUnavailable) || f.written != busyRetries+1 {
 		t.Fatalf("write: %v after %d tries", err, f.written)
-	}
-}
-
-// A deploy on Brine's own host passes the dill program's legacy secret gate,
-// at the review and again at apply. Stop and down, and paired hosts, are not
-// gated.
-func TestLocalGateRefusesAtPlanAndApply(t *testing.T) {
-	f := newFake()
-	s, in := setup(t, f)
-	in.Host = LocalHost
-	refuse := true
-	s.LocalGate = func(_ context.Context, stack string) error {
-		if stack != "web" {
-			t.Fatalf("gate asked about %q", stack)
-		}
-		if refuse {
-			return errors.New("strict secret functionality is disabled")
-		}
-		return nil
-	}
-	if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrLegacySecret) || err.Error() != ErrLegacySecret.Error() {
-		// A cause without fixed words goes to the log only.
-		t.Fatalf("plan: %v", err)
-	}
-	if all, _ := s.Store.List("web"); len(all) != 0 {
-		t.Fatal("a refused plan left a record")
-	}
-	refuse = false
-	rec, err := s.Plan(context.Background(), in)
-	if err != nil {
-		t.Fatal(err)
-	}
-	refuse = true
-	if _, err := s.Apply(context.Background(), applyIn(rec, in)); !errors.Is(err, ErrLegacySecret) || f.applies != 0 {
-		t.Fatalf("apply: %v, applies %d", err, f.applies)
-	}
-	for _, action := range []string{ActionStop, ActionDown} {
-		if _, err := s.admitLocal(context.Background(), "web", LocalHost, action, "operator", false); err != nil {
-			t.Fatalf("%s gated: %v", action, err)
-		}
-	}
-	if _, err := s.admitLocal(context.Background(), "web", "h1", ActionUp, "operator", false); err != nil {
-		t.Fatalf("paired host gated: %v", err)
-	}
-	// A recover can start the containers it puts back, so it is gated too.
-	if _, err := s.admitLocal(context.Background(), "web", LocalHost, ActionRecover, "operator", false); !errors.Is(err, ErrLegacySecret) {
-		t.Fatalf("recover not gated: %v", err)
-	}
-}
-
-type causedRefusal string
-
-func (c causedRefusal) Error() string       { return "strict secret functionality is disabled: " + string(c) }
-func (c causedRefusal) LegacyCause() string { return string(c) }
-
-// The gate's cause, when it gives one in its fixed words, is the page's
-// sentence, so a retired record and a labelled container read differently.
-func TestLocalGateRefusalSaysWhichCause(t *testing.T) {
-	f := newFake()
-	s, in := setup(t, f)
-	in.Host = LocalHost
-	s.LocalGate = func(context.Context, string) error {
-		return causedRefusal("its container web-1 carries dill.secret-enabled")
-	}
-	_, err := s.Plan(context.Background(), in)
-	if !errors.Is(err, ErrLegacySecret) || err.Error() != "Brine does not deploy, start, restart or tear down this stack: its container web-1 carries dill.secret-enabled" {
-		t.Fatalf("plan: %v", err)
-	}
-	if all, _ := s.Store.List("web"); len(all) != 0 {
-		t.Fatal("a refused plan left a record")
 	}
 }
 

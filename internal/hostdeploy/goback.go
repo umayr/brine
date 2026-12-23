@@ -2,6 +2,7 @@ package hostdeploy
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -45,6 +46,14 @@ func RunningNow(records []*Record) *Record {
 		}
 	}
 	return out
+}
+
+// Unsettled reports whether the request that last changed the containers is a
+// deploy that did not succeed. What it left may not be ready, although a plan
+// finds nothing to change; deploying again starts it and waits for it.
+func Unsettled(records []*Record) bool {
+	r := RunningNow(records)
+	return r != nil && IsDeploy(r.ActionName()) && !r.Succeeded()
 }
 
 // leftNoChange reports whether Dill says a failed or cancelled request left the
@@ -94,10 +103,11 @@ type GoBacks struct {
 	host, engine string
 	support      Support
 	snapshots    map[string]string // ID to digest
+	images       ImagePresence
 }
 
-// GoBacks asks the host what it can run and which uploads it still has. It
-// changes nothing.
+// GoBacks asks the host what it can run and which uploads and images it still
+// has. It changes nothing.
 func (s *Service) GoBacks(ctx context.Context, stack, host string) (*GoBacks, error) {
 	client, desc, err := s.describe(ctx, host, ActionUp)
 	if err != nil {
@@ -107,7 +117,8 @@ func (s *Service) GoBacks(ctx context.Context, stack, host string) (*GoBacks, er
 	if err != nil {
 		return nil, err
 	}
-	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), support: supportOf(desc), snapshots: map[string]string{}}
+	// Images that could not be read rule nothing out: the plan asks Dill.
+	g := &GoBacks{host: host, engine: desc.GetEngine().GetId(), support: supportOf(desc), snapshots: map[string]string{}, images: s.HostImages(ctx, host)}
 	for _, snapshot := range list.GetSnapshots() {
 		if snapshot.GetStack() == stack {
 			g.snapshots[snapshot.GetSnapshotId()] = snapshot.GetDigest()
@@ -131,7 +142,20 @@ func (g *GoBacks) Images(r *Record) (services, jobs map[string]string, err error
 	case r.SnapshotID == "" || r.ArchiveDigest == "" || g.snapshots[r.SnapshotID] != r.ArchiveDigest:
 		return nil, nil, &GoBackError{"the host no longer has the files of that deploy"}
 	}
-	return recordedImages(r)
+	if services, jobs, err = recordedImages(r); err != nil {
+		return nil, nil, err
+	}
+	for _, service := range slices.Sorted(maps.Keys(services)) {
+		if g.images.Gone(services[service]) {
+			return nil, nil, &GoBackError{"the host no longer has the image that service " + service + " ran"}
+		}
+	}
+	for _, job := range slices.Sorted(maps.Keys(jobs)) {
+		if g.images.Gone(jobs[job]) {
+			return nil, nil, &GoBackError{"the host no longer has the image that job " + job + " ran"}
+		}
+	}
+	return services, jobs, nil
 }
 
 // recordedImages reads the image IDs from a deploy's plan and result. A service

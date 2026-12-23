@@ -1,8 +1,6 @@
 package web
 
 import (
-	"time"
-
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
@@ -13,32 +11,35 @@ type pageData struct {
 	Page          string
 	ParentHref    string // list page Esc returns to; rendered as <main data-parent-href>
 	RuntimeEngine string
+	EngineState   engineState
 	Target        target.Identity
 	CSRF          string
 	User          string
 	AuthEnabled   bool
-	// HostsEnabled shows the Hosts entry in the navigation; HostsLabel and
-	// HostsPath name it (see hosts.go).
-	HostsEnabled bool
-	HostsLabel   string
-	HostsPath    string
+	// HostsLabel and HostsPath name the Hosts navigation entry (see hosts.go).
+	HostsLabel string
+	HostsPath  string
 }
 
 type runtimePageData interface {
 	setRuntimeEngine(string)
 	setTarget(target.Identity)
+	setEngineState(engineState)
 }
 
-func (p *pageData) setHosts(on bool) {
-	p.HostsEnabled, p.HostsLabel, p.HostsPath = on, hostsLabel, hostsPath
-}
+// engineState is this machine's engine as the header shows it.
+type engineState struct{ Tone, Label string }
+
+func (p *pageData) setEngineState(state engineState) { p.EngineState = state }
+
+func (p *pageData) setHosts()                          { p.HostsLabel, p.HostsPath = hostsLabel, hostsPath }
 func (p *pageData) setTarget(identity target.Identity) { p.Target = identity }
 
 func (p *pageData) setRuntimeEngine(engine string) {
 	p.RuntimeEngine = engine
 }
 
-type hostsPageData interface{ setHosts(bool) }
+type hostsPageData interface{ setHosts() }
 
 type authPageData interface {
 	setAuth(csrf, user string, enabled bool)
@@ -69,15 +70,11 @@ type stackNewData struct {
 
 type stackDetailData struct {
 	pageData
-	StagingEnabled   bool
 	CheckpointNotice string
 	Variables        stackVariablesData
-	BrokerProtected  bool
 	ManagedSecrets   bool
-	BrokerMigration  bool
-	// RetiredBinding reviews the stack's binding to an old HTTPS target; nil
-	// when it has none.
-	RetiredBinding  *retiredBinding
+	// Console is whether the Containers tab offers consoles.
+	Console         bool
 	GitRevision     string
 	GitState        string
 	GitStateDetail  string
@@ -97,13 +94,15 @@ type stackDetailData struct {
 	HostName    string
 	HostChoices []targetChoice
 	HostNote    string
+	// ForgetOffered replaces Delete when the stack's host cannot answer it:
+	// HostGone means it is no longer paired, and ForgetUnresolved that a request
+	// sent to it has no final answer.
+	ForgetOffered, HostGone, ForgetUnresolved bool
 	// HostActions are the actions the host offers beyond deploying, in the words
 	// it uses. HostActionsUnknown is set when the host could not be asked.
 	HostCanUpdate, HostCanStart, HostCanStop, HostCanRestart, HostCanDown, HostCanTeardown bool
-	// HostCanRunJob is set when the host runs jobs; KnownJobs are the names Brine
-	// has seen, never necessarily all of them.
+	// HostCanRunJob is set when the host runs jobs.
 	HostCanRunJob      bool
-	KnownJobs          []string
 	HostActionsUnknown bool
 	// HostNoUpdate says why Update is not offered by a host that lists it.
 	HostNoUpdate string
@@ -116,11 +115,6 @@ type stackDetailData struct {
 	// DataUnknown are the services a restore left with unknown data.
 	DataUnknown                    []unknownView
 	HostCanRecover, RecoverBlocked bool
-	// BrokerLabelled names the stack's containers that carry Dill's secret
-	// broker or secret-enabled labels, with those labels: "web-1 (dill.secret-enabled)".
-	// Only with them is a stop, down or teardown that acknowledges the labels
-	// offered. Empty when none, and when the host could not be asked.
-	BrokerLabelled []string
 	// HostDeploy is set when the stack deploys through hostdeploy, and
 	// LocalDeploy when that is Brine's own agent on this machine. A stack on
 	// this machine always has LocalDeploy; LocalDeploysOff then says why it
@@ -140,10 +134,6 @@ type stackDetailData struct {
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool
-	// LocalInventory is what Brine found at startup that its own agent refuses
-	// or handles differently for this stack, checked at LocalInventoryChecked.
-	LocalInventory        []LocalInventoryFinding
-	LocalInventoryChecked time.Time
 }
 
 type targetChoice struct {
@@ -205,8 +195,6 @@ type containerDetailData struct {
 	Crumbs           []Crumb
 	Container        *engine.ContainerInfo
 	ConsoleAvailable bool
-	// ConsoleSwitchOff is Brine's own console switch being off, which no host can change.
-	ConsoleSwitchOff bool
 	MetricsAvailable bool
 	// Remote is set for a container of a paired host.
 	Remote *remoteContainer

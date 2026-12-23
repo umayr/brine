@@ -38,9 +38,6 @@ type auditPageData struct {
 	pageData
 	Status      audit.Status
 	Unavailable bool
-	NearFull    bool
-	Full        bool
-	Percent     int
 	Rows        []auditRow
 	Total       int
 	Filter      string
@@ -118,9 +115,6 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	data.Full = data.Status.State == audit.StateFull
-	data.NearFull = data.Status.State == audit.StateNearFull
-	data.Percent = data.Status.Percent()
 	data.UsedLabel, data.MaxLabel = humanBytes(data.Status.Used), humanBytes(data.Status.Max)
 	if data.Total > 0 {
 		data.From = (data.PageNo-1)*auditPageSize + 1

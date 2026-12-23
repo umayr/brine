@@ -11,24 +11,18 @@ explicit list, and anything not on it is the owner's:
 
 | Who | What they reach |
 | --- | --- |
-| Anyone | `/login`, `/accept-invitation`, `/recover-member` (when a recovery relay is configured), `/api/health`, `/static/` files |
+| Anyone | `/login`, `/api/health`, `/static/` files |
 | An agent | `GET /agent/connect` only; it proves its key inside the connection (see [hosts and trust](#hosts-and-trust)) |
-| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked ([webhooks](webhooks.md)) |
-| A **viewer** member | `GET /api/stacks/{stack}/containers` for the stacks granted to them |
-| An **operator** member | That, and `POST /api/stacks/{stack}/{start,stop,restart}` for those stacks |
-| An **admin** member | Those for every stack, and `GET /api/stacks` |
-| A scoped key | `GET /api/stacks` (`stacks:list`), `GET /api/recipes` (`recipes:list`), one member's `GET /api/stacks/{stack}/containers` (a member key), or `GET /metrics` alone (`metrics:read`, see [metrics](metrics.md)) |
+| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked. A [Git push trigger](webhooks.md#git-push-from-a-forge) takes the forge's signature, which has no timestamp: a captured delivery sent again can only start the auto-deploy Brine would run anyway |
+| The metrics key | `GET /metrics` alone ([metrics](metrics.md)) |
 | The owner | Everything, with a browser session or the owner API token |
 
-A scoped key lasts 1 to 90 days. The one exception is a `metrics:read` key, which
-the owner may create with no end date, since nobody renews a scraper's key. It
-still ends when revoked or when the owner's credentials change, and a key file
-that gives any other key no end date is refused whole.
-
-A member or key request with a query string or an encoded path is refused, so
-`?emergency=true` and `?force=true` are never reached through them. `TestEveryRouteIsClassified` (`internal/server`) lists every
-route with its class and checks each against real owner, member and key
-credentials, so a new route that nobody classified fails the build.
+The metrics key has no end date. It ends when replaced or revoked, or when the
+owner changes or resets their sign-in. It is refused on any other route, method
+or path, and with a query string. `TestEveryRouteIsClassified`
+(`internal/server`) lists every route with its class and checks each against the
+real owner and metrics key, so a new route that nobody classified fails the
+build.
 
 A browser session must send its CSRF token with every `POST`, `PUT`, `PATCH`
 and `DELETE`; an API token needs none, since a browser never sends it on its
@@ -51,10 +45,10 @@ on a paired host with `?host=<id>`. Each is audited with the owner as the actor,
 Routes that handle secrets, or that run a host-level shell, need a browser
 session and refuse the token:
 
-- credentials, members and scoped keys (**Settings → General**),
+- credentials and the metrics key (**Settings → General**),
 - backups, and the source history archive (**Settings → Backup**, Restore),
-- managed secret bindings, the retired broker's migrate and remove, and Release
-  of an old HTTPS target,
+- managed secret bindings,
+- Git credentials (**Settings → Git**),
 - pairing and revoking hosts,
 - the console, on this machine or a host,
 - host deploys: plan, apply, cancel, acknowledge, fence and target changes,
@@ -87,8 +81,8 @@ command and enforced on the host, limits what Brine may ask:
 - **read-only:** container, image, network and volume inventory, logs, and
   metrics. Environment values never leave the host, only their names.
 - **deploy:** also deploys with Dill, container start, stop and restart, image
-  pull and removal, secret files under `/run/dill/secrets`, and the console for
-  containers labelled for it. This is close to root on that host.
+  pull and removal, secret files under `/run/dill/secrets`, and, if the host
+  allows it, a console in its containers. This is close to root on that host.
 
 Brine's own agent, for stacks on this machine, holds Brine's engine socket and
 runs with deploy access. Engine socket access is host-level control, so whoever
@@ -98,33 +92,33 @@ can sign in as the owner controls every paired host with deploy access. See
 ## What a backup holds
 
 A snapshot (**Settings → Backup**, `POST /api/backup`) holds the data directory
-and what it names: stacks and their Git clones, variables, the owner's
-credentials and API token, members, scoped key hashes, paired hosts and the key
+and what it names: stacks and their Git clones, variables, the hashes of the
+owner's password, API token and metrics key, paired hosts and the key
 agents know Brine by, Brine's own agent's identity key and Dill journal, host
-deploy records, the old HTTPS targets' pairing credentials, the webhook
-database, the encrypted source history and the audit log. **It is secret
-material**: encrypt it before it leaves the host. It does not hold the webhook or
-source history keys, which are provisioned outside the data directory, or
-anything given as a flag or environment variable. See
+deploy records, the webhook
+database **and its key**, the saved Git tokens and SSH keys, the encrypted source
+history and the audit log. **It is secret material**: encrypt it before it leaves
+the host. It does not hold the source history key, which is provisioned outside
+the data directory, or anything given as a flag or environment variable. See
 [control-plane recovery](control-plane-recovery.md).
 
-Restoring old credential state brings back old passwords and keys and undoes
-revocations made since. After a restore, rotate the API token, revoke the scoped
-keys you no longer trust, and check the member list.
+Restoring old credential state brings back the old password, token and key and
+undoes revocations made since. After a restore, regenerate the API token and
+revoke the metrics key.
 
 ## Getting credentials back
 
-- **Owner password (file-backed):** stop Brine, then run
-  `brine --reset-owner-password --data-dir <dir> < <file-with-new-password>`. It
-  replaces only the password. With `--auth-password` or `BRINE_AUTH_PASSWORD`,
-  change it in the deployment configuration instead. See the README.
-- **Owner API token:** **Settings → General → Regenerate**, which invalidates
-  the old one at once. A token given by flag or environment is changed there.
-- **Members:** with a recovery relay configured, a member resets their own
-  password at `/recover-member` after verifying a mailbox; otherwise remove and
-  re-invite them.
-- **Scoped keys:** they cannot be shown again. Revoke and issue a new one.
+- **Owner password:** stop Brine, then run
+  `brine --reset-owner-password --data-dir <dir>` on its machine. It prints a new
+  password once and revokes the metrics key. With `--auth-password` or
+  `BRINE_AUTH_PASSWORD`, change it in the deployment configuration instead. See
+  the README.
+- **API token:** **Settings → General → Regenerate**, which stops the old one at
+  once. A token given by flag or environment is changed there.
+- **Metrics key:** it cannot be shown again. Replace it.
 - **The key agents know Brine by** (`<data-dir>/hosts`): restore it from a
   snapshot, or remove the folder and pair every host again.
 - **Webhook signing secrets:** rotate the endpoint or trigger; the new secret is
   shown once.
+- **Git credentials:** they are never shown again. Save a new one for the host in
+  **Settings → Git**, and revoke the old one at the host.

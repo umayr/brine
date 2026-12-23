@@ -585,7 +585,7 @@ func TestRemoteContainerDetail(t *testing.T) {
 	w := rig.get("/hosts/" + id + "/containers/" + web)
 	body := html.UnescapeString(strings.ReplaceAll(w.Body.String(), `\/`, "/"))
 	for _, want := range []string{
-		"No console here. Brine's console switch is off", "--local-console-origin", `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
+		"No console here. It needs", `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
 		`hx-post="/web/hosts/` + id + `/containers/` + web + `/stop?view=state"`, `hx-post="/web/hosts/` + id + `/containers/` + web + `/restart?view=state"`,
 		"/web/hosts/" + id + "/containers/" + web + "/logs?tail=", "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
 	} {

@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 )
 
@@ -21,18 +20,9 @@ var (
 	// one the stack deploys to, or whose action is not yet available on a host.
 	// It is never run on this machine instead.
 	ErrHostStack = fmt.Errorf("%w: the stack deploys to another target than this trigger's", ErrUnsupported)
-	// ErrTargetRetired is ErrUnsupported for a trigger bound to an HTTPS target
-	// an earlier release paired. It can only be deleted.
-	ErrTargetRetired = fmt.Errorf("%w: its HTTPS target was removed; delete the trigger and re-pair the host with Brine's agent", ErrUnsupported)
 )
 
-// RetiredTargetPrefix starts the target ID of a trigger bound to an HTTPS
-// target an earlier release paired.
-const RetiredTargetPrefix = "remote_"
-
-func retiredTarget(id string) bool { return strings.HasPrefix(id, RetiredTargetPrefix) }
-
-var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
+var Actions = []string{"plan", "git-sync", ActionGitPush, "deploy", "start", "stop", "restart"}
 
 type Trigger struct {
 	Schedule          *DailySchedule `json:"schedule,omitempty"`
@@ -43,14 +33,21 @@ type Trigger struct {
 	Action            string         `json:"action"`
 	Enabled           bool           `json:"enabled"`
 	RequestsPerMinute int            `json:"requests_per_minute"`
-	ExpiresAt         time.Time      `json:"expires_at"`
-	Version           int64          `json:"version"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	// NoEndDate is stored, so that a missing ExpiresAt is never read as one.
+	NoEndDate bool      `json:"no_end_date,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Job and MaxAgeHours are a backup's: the job it runs and how old the last
 	// backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
+}
+
+// Expired is the one test of a trigger's end date.
+func (t Trigger) Expired(now time.Time) bool {
+	return !t.NoEndDate && !now.Before(t.ExpiresAt)
 }
 
 type IncomingRequest struct {
@@ -122,7 +119,7 @@ func validID(v string) bool {
 }
 
 func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
-	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || ((t.Action == "procedure" || t.Action == ActionBackup) && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
+	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Action == ActionBackup && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
 	if t.Action == ActionBackup {
@@ -135,24 +132,21 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	} else if t.Job != "" || t.MaxAgeHours != 0 {
 		return Trigger{}, "", ErrInvalid
 	}
-	if retiredTarget(t.TargetID) {
-		return Trigger{}, "", ErrTargetRetired
-	}
 	if t.Schedule != nil {
+		if t.Action == ActionGitPush {
+			return Trigger{}, "", ErrInvalid
+		}
 		if _, e := t.Schedule.location(); e != nil {
 			return Trigger{}, "", e
 		}
 	}
 	now := s.now()
-	if t.Action == ActionBackup {
-		t.ExpiresAt = time.Time{}
-	} else {
-		if t.ExpiresAt.IsZero() {
-			t.ExpiresAt = now.Add(30 * 24 * time.Hour)
-		}
-		if !t.ExpiresAt.After(now) || t.ExpiresAt.After(now.Add(90*24*time.Hour)) {
-			return Trigger{}, "", ErrInvalid
-		}
+	// A trigger saved without a date has none. A backup never has one: a backup
+	// that stopped by itself would go unnoticed.
+	if t.Action == ActionBackup || t.ExpiresAt.IsZero() {
+		t.NoEndDate, t.ExpiresAt = true, time.Time{}
+	} else if t.NoEndDate || t.Expired(now) {
+		return Trigger{}, "", ErrInvalid
 	}
 	if t.RequestsPerMinute == 0 {
 		t.RequestsPerMinute = 5
@@ -198,9 +192,6 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 		if e != nil || json.Unmarshal(b, &old) != nil {
 			return Trigger{}, "", errStorage
-		}
-		if retiredTarget(old.TargetID) {
-			return Trigger{}, "", ErrTargetRetired
 		}
 		if (old.Schedule == nil) != (t.Schedule == nil) || old.Version != t.Version {
 			return Trigger{}, "", ErrConflict
@@ -302,9 +293,6 @@ func (s *Service) changeTriggerKey(ctx context.Context, id string, version int64
 	}
 	if e != nil || json.Unmarshal(b, &t) != nil {
 		return errStorage
-	}
-	if !remove && retiredTarget(t.TargetID) {
-		return ErrTargetRetired
 	}
 	if t.Version != version || (!remove && t.Schedule != nil) {
 		return ErrConflict

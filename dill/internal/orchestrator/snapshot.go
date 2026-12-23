@@ -20,13 +20,6 @@ func SnapshotContainerName(stack, service string) string {
 	return "dill-snapshot-" + hex.EncodeToString(sum[:8])
 }
 
-// RemovalMarkerName is the marker of a host command that removes a stored
-// snapshot of a service. It is not SnapshotContainerName, so that neither this
-// version nor 0.31.0 takes it for the marker of a save or a restore.
-func RemovalMarkerName(stack, service string) string {
-	return SnapshotContainerName(stack, service) + "-remove"
-}
-
 // ErrSnapshotRunning refuses to start a service whose snapshot command may
 // still be running.
 var ErrSnapshotRunning = errors.New("a snapshot command may still be running")
@@ -35,8 +28,7 @@ var ErrSnapshotRunning = errors.New("a snapshot command may still be running")
 const (
 	SnapshotRunLabel     = "dill.snapshot-run"
 	SnapshotRequestLabel = "dill.snapshot-request"
-	SnapshotHostLabel    = "dill.snapshot-host"
-	// SnapshotIDLabel is the stored snapshot a removal's marker is for.
+	// SnapshotIDLabel is the stored snapshot a removal's container is for.
 	SnapshotIDLabel = "dill.snapshot-id"
 	// SnapshotOperationLabel is "restore" on the marker of a restore, which
 	// marks the service's data unknown until it succeeds or is accepted.
@@ -75,11 +67,11 @@ func Unwrap(engine any) any {
 	}
 }
 
-// SnapshotMarkerEngine keeps the markers of host commands: an empty volume,
-// named as the service's snapshot container, that is there from before the
-// command starts until it is known to have stopped. It is how what cannot read
-// the host's records sees the command. It has none of a stack's own labels, so
-// it is in no list of its volumes.
+// SnapshotMarkerEngine keeps the markers of restores: an empty volume, named as
+// the service's snapshot container, that is there from before the restore may
+// touch the data until it succeeds or the data is accepted. It is how what
+// cannot read the host's records sees it. It has none of a stack's own labels,
+// so it is in no list of its volumes.
 type SnapshotMarkerEngine interface {
 	// InspectVolume returns nil, nil when there is no such volume.
 	InspectVolume(context.Context, string) (*VolumeInfo, error)
@@ -94,20 +86,11 @@ type SnapshotMarkerEngine interface {
 // SnapshotMarker returns the labels of a service's marker, or nil when there is
 // none.
 func SnapshotMarker(ctx context.Context, engine any, stack, service string) (map[string]string, error) {
-	return markerLabels(ctx, engine, SnapshotContainerName(stack, service), stack, service)
-}
-
-// RemovalMarker is [SnapshotMarker] for the marker of a removal.
-func RemovalMarker(ctx context.Context, engine any, stack, service string) (map[string]string, error) {
-	return markerLabels(ctx, engine, RemovalMarkerName(stack, service), stack, service)
-}
-
-func markerLabels(ctx context.Context, engine any, name, stack, service string) (map[string]string, error) {
 	markers, ok := engine.(SnapshotMarkerEngine)
 	if !ok {
 		return nil, nil
 	}
-	v, err := markers.InspectVolume(ctx, name)
+	v, err := markers.InspectVolume(ctx, SnapshotContainerName(stack, service))
 	if err != nil {
 		return nil, fmt.Errorf("service %q: look for its snapshot marker: %w", service, err)
 	}
@@ -189,14 +172,6 @@ func SnapshotContainerRefusal(stack, service string) error {
 		ErrSnapshotRunning, service, name, name, name)
 }
 
-// SnapshotMarkerRefusal is why a service with the marker of a save is not
-// started.
-func SnapshotMarkerRefusal(stack, service, command, runID string) error {
-	name := SnapshotContainerName(stack, service)
-	return fmt.Errorf("%w: service %q is not started while host command %q (run %s) may still be writing its data; a host agent settles it, or once the command is known to have ended, remove its marker with `docker volume rm %s` or `podman volume rm %s`",
-		ErrSnapshotRunning, service, command, runID, name, name)
-}
-
 // CheckSnapshotIdle is called before services are started. A command an earlier
 // run left behind may still be writing their data, and a restore that did not
 // succeed leaves it unknown.
@@ -207,18 +182,13 @@ func CheckSnapshotIdle(ctx context.Context, engine any, stack string, services .
 	}
 	for _, service := range slices.Sorted(maps.Keys(left)) {
 		switch l := left[service]; {
-		case l.Marker[SnapshotOperationLabel] == string(restoreOperation):
+		case l.Marker != nil:
 			return DataUnknownRefusal(service, l.Marker[SnapshotRunLabel])
 		case l.Container != nil:
 			return SnapshotContainerRefusal(stack, service)
-		case l.Marker != nil:
-			return SnapshotMarkerRefusal(stack, service, l.Marker[SnapshotHostLabel], l.Marker[SnapshotRunLabel])
 		}
 	}
 	return nil
 }
 
-const (
-	restoreOperation = "restore"
-	removeOperation  = "remove"
-)
+const removeOperation = "remove"

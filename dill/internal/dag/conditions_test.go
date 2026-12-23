@@ -43,6 +43,9 @@ func (e *gateEngine) WaitJob(ctx context.Context, _ string) (orchestrator.JobRes
 		return orchestrator.JobResult{}, ctx.Err()
 	}
 }
+func (e *gateEngine) InspectJob(context.Context, string) (orchestrator.JobState, error) {
+	return orchestrator.JobState{}, errors.New("not used")
+}
 func TestDependencyGates(t *testing.T) {
 	for _, tc := range []struct {
 		condition config.DependencyCondition

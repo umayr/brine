@@ -5,7 +5,6 @@ package coordination
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -55,28 +54,6 @@ type InspectionRequired struct{ Record *Record }
 func (e *InspectionRequired) Error() string {
 	return "coordination state requires inspection; no mutation permitted"
 }
-
-// StartError correlates an operation whose Begin failed after its ID was
-// allocated and state may have been installed. No mutation permission is given.
-// Error text is fixed; only context cancellation/deadline may be unwrapped.
-type StartError struct {
-	OperationID string
-	cause       error
-}
-
-func (e *StartError) Error() string { return "operation start not durable; inspection required" }
-func (e *StartError) Unwrap() error { return e.cause }
-
-// Session is not safe for concurrent use. Close releases locks without changing
-// any record; incomplete operations remain unknown, never replay instructions.
-type Session struct {
-	state              *State
-	locks              []*stacklock.Lock
-	record             Record
-	poisoned, finished bool
-}
-
-func (s *Session) OperationID() string { return s.record.OperationID }
 
 func (s *State) scope(target, stack string) ([32]byte, error) {
 	if !hexID(target, 64) || len(stack) == 0 || len(stack) > 1024 || strings.ContainsRune(stack, 0) {
@@ -171,68 +148,6 @@ func release(locks []*stacklock.Lock) error {
 // followed by every resource head. No effects are permitted until it returns.
 // Interrupted reservation installation is conservative: it may leave unknown
 // state even though no mutation was started. No automatic replay/lock stealing.
-func (s *State) Begin(ctx context.Context, target *Target, stack, source string, resources []ResourceInput) (*Session, error) {
-	if target == nil {
-		return nil, errors.New("qualified target required")
-	}
-	if _, err := s.scope(target.Identity(), stack); err != nil {
-		return nil, err
-	}
-	if source != "cli" && source != "brine" || ValidateInventory(resources) != nil {
-		return nil, errors.New("unsupported operation metadata")
-	}
-	record := Record{Version: JournalVersion, Source: source, Target: target.Identity(), Stack: s.token("stack", stack), Resources: []Resource{}, State: "in_progress", Outcome: "unknown", Effects: "unknown"}
-	for _, r := range resources {
-		if !resourceOK(r) {
-			return nil, errors.New("unsupported resource inventory")
-		}
-		record.Resources = append(record.Resources, Resource{r.Kind, s.token("resource:"+r.Kind, r.Name), r.Action})
-	}
-	keys := keysFor(s, record)
-	locks, err := s.acquire(ctx, keys)
-	if err != nil {
-		return nil, err
-	}
-	session := &Session{state: s, locks: locks, record: record}
-	for _, key := range keys {
-		old, err := s.load(nameFor(key), record.Target, "")
-		if err != nil {
-			session.Close()
-			return nil, err
-		}
-		if old != nil && needsInspection(*old) {
-			session.Close()
-			return nil, &InspectionRequired{old}
-		}
-	}
-	var id [16]byte
-	if _, err = rand.Read(id[:]); err != nil {
-		session.Close()
-		return nil, errors.New("operation entropy unavailable")
-	}
-	session.record.OperationID = "op_" + hex.EncodeToString(id[:])
-	// Stack first, so a partial reservation install cannot free the same stack.
-	stackKey := s.stackKey(record.Target, record.Stack)
-	if err = s.save(nameFor(stackKey), session.record); err == nil {
-		for i, key := range keys {
-			if key == stackKey || i > 0 && key == keys[i-1] {
-				continue
-			}
-			if err = s.save(nameFor(key), session.record); err != nil {
-				break
-			}
-		}
-	}
-	if err != nil {
-		session.Close()
-		return nil, &StartError{OperationID: session.record.OperationID}
-	}
-	if err = ctx.Err(); err != nil {
-		session.Close()
-		return nil, &StartError{OperationID: session.record.OperationID, cause: err}
-	}
-	return session, nil
-}
 func needsInspection(r Record) bool {
 	return r.State != "acknowledged" && (r.State == "in_progress" || r.Outcome == "unknown" || r.Effects == "partial" || r.Effects == "unknown")
 }
@@ -290,25 +205,6 @@ func (s *State) publish(r Record, ack bool) error {
 	}
 	return nil
 }
-func (s *Session) Finish(outcome, effects string) error {
-	if s.finished || s.poisoned || len(s.locks) == 0 {
-		return errors.New("operation cannot be finished")
-	}
-	if !axesOK(outcome, effects) {
-		return errors.New("invalid terminal axes")
-	}
-	r := s.record
-	r.State = "terminal"
-	r.Outcome = outcome
-	r.Effects = effects
-	if err := s.state.publish(r, false); err != nil {
-		s.poisoned = true
-		return errors.New("terminal outcome not durable; effects unknown; inspection required")
-	}
-	s.finished = true
-	return nil
-}
-func (s *Session) Close() error { err := release(s.locks); s.locks = nil; return err }
 func (s *State) save(name string, r Record) error {
 	data, err := json.Marshal(r)
 	if err != nil || len(data) > maxRecord {

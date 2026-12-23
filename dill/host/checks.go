@@ -492,7 +492,7 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 			add(c.Resource.Service, "", service)
 			if c.Verb == VerbCreate || c.Verb == VerbRecreate {
 				expected(c.Resource.Service, "", service)
-				if s := service.Snapshot; s != nil && s.Host == "" && !slices.Contains(unsaved, c.Resource.Service) {
+				if s := service.Snapshot; s != nil && !slices.Contains(unsaved, c.Resource.Service) {
 					expected(c.Resource.Service, "snapshot: ", s.Workload())
 				}
 			}
@@ -621,9 +621,6 @@ func images(ctx context.Context, engine orchestrator.Engine, cfg *config.DillCon
 	}
 	for _, name := range cfg.SnapshotServices() {
 		s := cfg.Services[name].Snapshot
-		if s.Host != "" {
-			continue
-		}
 		image := use(key{s.Image, "", cmp.Or(s.PullPolicy, string(PullMissing)), ""})
 		image.Snapshots = append(image.Snapshots, name)
 	}

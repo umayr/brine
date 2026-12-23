@@ -1,7 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
 const ok = process.env.BRINE_VISUAL_BASE_URL;
-const nearFull = process.env.BRINE_AUDIT_FULL_BASE_URL;
 const down = process.env.BRINE_AUDIT_DOWN_BASE_URL;
 const password = process.env.BRINE_VISUAL_PASSWORD;
 test.skip(!ok || !password, 'Requires disposable authenticated fixtures');
@@ -100,17 +99,6 @@ for (const theme of ['light', 'dark']) {
     });
   }
 }
-
-test('near-full log warns on the page and in the attention queue, and rows stay visible', async ({ browser }) => {
-  test.skip(!nearFull, 'near-full fixture not configured');
-  const { context, page } = await open(browser, nearFull);
-  const notice = page.getByRole('status').filter({ hasText: 'Audit log nearly full' });
-  await expect(notice).toBeVisible();
-  await expect(page.locator('#audit-body tr[data-row]').first()).toBeVisible();
-  await page.goto(new URL('/attention', nearFull).href);
-  await expect(page.getByText('Nearly full')).toBeVisible();
-  await context.close();
-});
 
 test('unreadable log is unavailable, never empty, and raises attention', async ({ browser }) => {
   test.skip(!down, 'unavailable fixture not configured');

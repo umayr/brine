@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-func TestDillRealEngineFailedStartCleanup(t *testing.T) {
+func TestDillRealEngineFailedStartKeepsSiblings(t *testing.T) {
 	env := integrationEnv(t)
 	root := repoRoot(t)
 	bin := dillBinary(t, root)
@@ -63,10 +63,21 @@ config {
 	if !strings.Contains(message, "port") && !strings.Contains(message, "proxy already running") {
 		t.Fatalf("expected port-conflict error: %s", out)
 	}
-	if got := stackContainerNames(t, env.engine, stack); got != "" {
-		t.Fatalf("failed-start container or sibling survived rollback: %s\n%s", got, out)
+	// The one the engine refused to start is gone; its healthy sibling stays.
+	if got := stackContainerNames(t, env.engine, stack); got != stack+"_good" {
+		t.Fatalf("containers after a failed start = %q, want only the healthy one\n%s", got, out)
 	}
 	if got := containerState(t, env.engine, blocker); got != "running" {
 		t.Fatalf("foreign blocker state = %q", got)
+	}
+	// With the port free, the next up finishes the job and keeps the sibling.
+	good := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_good")
+	runEngine(t, env.engine, "rm", "-f", blocker)
+	runDill(t, true, bin, "-f", cfg, "--timeout", testTimeout(), "up")
+	if got := containerState(t, env.engine, stack+"_bad"); got != "running" {
+		t.Fatalf("second up left the failed service %q", got)
+	}
+	if got := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_good"); got != good {
+		t.Fatal("second up replaced the healthy container")
 	}
 }

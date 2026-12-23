@@ -12,7 +12,7 @@ func (s *Service) UnresolvedRequests(ctx context.Context, cursor string) ([]Inco
 	if cursor != "" && !validID(cursor) {
 		return nil, "", ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE status IN ('accepted','running','unknown','awaiting_review') AND id>? ORDER BY id LIMIT 201", cursor)
+	rows, err := s.db.QueryContext(ctx, "SELECT record FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND id>? ORDER BY id LIMIT 201", cursor)
 	if err != nil {
 		return nil, "", errStorage
 	}

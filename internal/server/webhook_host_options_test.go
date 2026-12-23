@@ -17,7 +17,6 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
-	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -126,38 +125,5 @@ func TestWebhookOptionsAskEachHostOnce(t *testing.T) {
 	// Host stacks are not put through the local checks, which refuse and log each one.
 	if strings.Contains(logs.String(), "refused") {
 		t.Errorf("the options list logged refusals:\n%s", logs.String())
-	}
-}
-
-// unreadableIntents is a store whose manual deploy requests cannot be read.
-type unreadableIntents struct{ *store.FSStore }
-
-func (unreadableIntents) ListManualIntents() ([]store.ManualDeploymentIntent, error) {
-	return nil, errors.New("manual requests unreadable")
-}
-
-// When the manual requests cannot be read, no host stack can be shown as
-// eligible, and the list says it is partial instead of looking complete.
-func TestWebhookOptionsArePartialWhenManualRequestsAreUnreadable(t *testing.T) {
-	s, st, _, _ := dispatcherServer(t)
-	lab, err := hosttest.NewLab(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(lab.Close)
-	s.EnableHosts(countingDir{"h1": {}}, lab.Manager())
-	if err := st.SetHost("example", "h1"); err != nil {
-		t.Fatal(err)
-	}
-	s.store = unreadableIntents{st}
-	d := s.webhookDispatcher.(*webhookDispatcher)
-	opts, err := d.WebhookOptions(context.Background())
-	if !errors.Is(err, webhooks.ErrPartialInventory) {
-		t.Fatalf("unreadable manual requests left the list complete: %v %+v", err, opts)
-	}
-	for _, o := range opts {
-		if o.StackName == "example" {
-			t.Fatalf("a host stack was offered without its manual requests checked: %+v", o)
-		}
 	}
 }

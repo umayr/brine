@@ -56,10 +56,7 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LocalDeploysOff string
 		Target, Engine  string
 		Counts          chipCounts
-		// LocalInventory is what Brine found at startup that its own agent
-		// refuses or handles differently, nil when there is nothing.
-		LocalInventory *LocalInventory
-	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine, LocalInventory: h.localInventoryView()}
+	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
@@ -226,7 +223,6 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		State:            state,
 		LastAttempt:      last,
 		Deployed:         deployed,
-		StagingEnabled:   h.stagingStore != nil,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,
 		GitState:         gitState,
@@ -238,13 +234,11 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		FileContents:     fileContents,
 		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
 		Variables:        h.stackVariables(name, variableError),
-		BrokerProtected:  h.brokerMigratable(name),
 		ManagedSecrets:   h.usesManagedSecrets(name),
-		BrokerMigration:  h.brokerMigratable(name) && auth.IsOwner(r),
-		RetiredBinding:   h.retiredBindingFor(r, stack),
 	}
 	h.addHostTarget(r.Context(), detail, stack)
-	detail.AutoRollbackSetting = stack.RemoteGit == nil && auth.IsOwner(r) && auth.CookieAuthenticated(r)
+	detail.Console = h.consoleShown(r, stack.Host)
+	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	// Drift is a plan on the stack's host, which only the owner may ask for.
 	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	h.render(w, r, "stacks/detail.html", detail)
@@ -629,7 +623,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		summary := summarizeStack(name, all[name], true)
-		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)})
+		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Console: h.consoleShown(r, stack.Host), Summary: summary, Rows: problemViewsFirst(summary.Containers)})
 		return
 	}
 	if h.localDeploys && h.hostDeploy != nil {
@@ -669,7 +663,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 // renderLocalContainers renders the Containers tab of a stack on this machine.
 func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, name string, containers []engine.ContainerInfo) {
 	summary := summarizeStack(name, containers, true)
-	view := stackContainersView{Name: name, Summary: summary, Rows: problemViewsFirst(summary.Containers)}
+	view := stackContainersView{Name: name, Console: h.consoleShown(r, ""), Summary: summary, Rows: problemViewsFirst(summary.Containers)}
 	if len(containers) > groupedContainersThreshold {
 		view.Large = true
 		view.Groups = groupByService(summary.Containers)
@@ -681,7 +675,9 @@ func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, 
 // with problems first; Groups (large stacks only) lists them by service.
 type stackContainersView struct {
 	// Host is the host these containers are on, or "" for this machine.
-	Host    string
+	Host string
+	// Console is whether running containers offer a console.
+	Console bool
 	Name    string
 	Summary StackSummary
 	Rows    []containerView

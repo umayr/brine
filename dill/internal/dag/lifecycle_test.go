@@ -89,6 +89,7 @@ func TestRunReturnsOriginalAndCleanupErrors(t *testing.T) {
 	failure := errors.New("cleanup failure")
 	e := &lifecycleEngine{stopErr: failure, removeErr: failure}
 	g, _ := Build(map[string]*config.Service{"a": {PullPolicy: "never"}})
+	g.Rollback(true)
 	err := g.Run(context.Background(), e, "stack", time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
 	if !errors.Is(err, failure) || !strings.Contains(err.Error(), "readiness failed") || !strings.Contains(err.Error(), "created-id") {
 		t.Fatalf("lost failure: %v", err)

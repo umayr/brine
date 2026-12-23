@@ -8,42 +8,20 @@
   <header class="ui-head">
     <h1 id="hosts-heading" class="ui-head-title" tabindex="-1">{{.HostsLabel}}<span class="ui-head-count">{{len .Hosts}}</span></h1>
     <span class="ui-head-spacer"></span>
-    {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>{{end}}
+    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
     {{if and .CSRF (not .PairingOff)}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
   </header>
 
   <p class="hosts-live" data-hosts-live role="status"></p>
 
-  {{if .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>Pairing is off: start Brine with --agents-enabled to pair a host with Brine's agent.</span></p>{{end}}
-  {{if .Hosts}}
+  {{with .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>{{.}}</span></p>{{end}}
   <div id="hosts-region">{{template "ui/hosts-table" (dict "Hosts" .Hosts "Compact" .Compact)}}</div>
   <p class="hosts-foot">Charts show what each host reports while this page is open; a host's page also charts what Brine recorded, when metrics history is on. A host that has not reported yet, has metrics off or is disconnected shows a dash.</p>
-  {{end}}
   {{if and (not .Paired) (not .PairingOff)}}
-  <div{{if not .Hosts}} id="hosts-region"{{end}}>{{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}</div>
-  {{end}}
-  {{if or .Retired .RetiredUnreadable}}
-  <section class="hosts-retired" id="retired-targets" aria-labelledby="retired-targets-heading">
-    <h2 id="retired-targets-heading" class="ui-section-title">Old HTTPS targets</h2>
-    <p class="hosts-foot">An earlier release paired these hosts over HTTPS. Brine no longer uses them: re-pair each host with the new agent{{if not .PairingOff}} (Add host){{end}}, then point its stacks and triggers at it. Their files are left as they are.</p>
-    {{if .RetiredUnreadable}}<div class="ui-banner ui-banner-warn" role="alert" id="retired-targets-unreadable"><span class="ui-banner-title">Brine could not read the old HTTPS targets list</span><span class="ui-banner-text">The file is left as it is. Stacks, triggers and requests that name an old target are still listed below.</span></div>{{end}}
-    {{if .Retired}}
-    <table class="ui-table ui-table-cards" aria-labelledby="retired-targets-heading">
-      <thead><tr><th scope="col">Target</th><th scope="col">State</th><th scope="col">Bound to it</th></tr></thead>
-      <tbody>
-        {{range .Retired}}
-        <tr class="ui-row">
-          <td class="ui-cell-name">{{if .ID}}<bdi class="tgt-mono">{{.ID}}</bdi>{{else}}A target Brine cannot name{{end}}<div class="ui-cell-sub">{{if .SSH}}SSH entry from an older release{{else if .Listed}}HTTPS target{{else if .ID}}HTTPS target, not in the old list{{else}}Fingerprint <bdi class="tgt-mono">{{.Digest}}</bdi>{{end}}</div></td>
-          <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" "warn" "Label" "Not used")}}<div class="ui-cell-sub">Re-pair with the new agent</div></td>
-          <td data-l="Bound to it">{{if .Stacks}}<div>Stacks: {{range $i, $s := .Stacks}}{{if $i}}, {{end}}<a href="/stacks/{{$s}}">{{$s}}</a>{{end}}</div>{{end}}{{if .Triggers}}<div>Triggers, disabled: {{range $i, $t := .Triggers}}{{if $i}}, {{end}}{{$t}}{{end}}</div>{{end}}{{if .Requests}}<div>{{.Requests}} recorded request{{if ne .Requests 1}}s{{end}}, all resolved (Activity)</div>{{end}}{{if not (or .Stacks .Triggers .Requests)}}<span class="ui-cell-muted">Nothing</span>{{end}}</td>
-        </tr>
-        {{end}}
-      </tbody>
-    </table>
-    {{end}}
-  </section>
+  {{if .LoopbackOnly}}<p class="ui-action-note" id="hosts-loopback">{{icon "info"}}<span>Brine listens only on this computer, so another host reaches it only through a proxy or tunnel, or after a restart with --bind.</span></p>{{end}}
+  {{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}
   {{end}}
 </div>
-{{if .CSRF}}{{if not .PairingOff}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}{{end}}
-{{if or .Hosts (not .PairingOff)}}<script src="/static/hosts.js" defer></script>{{end}}
+{{if and .CSRF (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}
+<script src="/static/hosts.js" defer></script>
 {{end}}

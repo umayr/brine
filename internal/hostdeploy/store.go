@@ -57,6 +57,16 @@ var ErrNotFound = errors.New("deploy record not found")
 // missing or unreadable state never enables a mutation.
 var ErrUnreadable = errors.New("saved host deploy state is unreadable")
 
+// UnreadableError names the files of a stack's records that cannot be read. It
+// is ErrUnreadable; the records that can be read are returned beside it.
+type UnreadableError struct{ Files []string }
+
+func (e *UnreadableError) Error() string {
+	return ErrUnreadable.Error() + ": " + strings.Join(e.Files, ", ")
+}
+
+func (e *UnreadableError) Unwrap() error { return ErrUnreadable }
+
 var requestIDPattern = regexp.MustCompile(`^[0-9a-f]{32}$`)
 
 // ValidRequestID reports whether id has the form Dill accepts.
@@ -200,13 +210,6 @@ func (r *Record) NeedsTakeOver() error {
 	return &TakeOverError{Volumes: r.TakeOverVolumes, Unknown: r.VolumesUnknown, Containers: r.TakeOverContainers}
 }
 
-// BrokerRemoval reports whether the reviewed request acknowledges Dill's secret
-// broker labels. A request that cannot be read does not.
-func (r *Record) BrokerRemoval() bool {
-	var req agentapi.DeployRequest
-	return protojson.Unmarshal(r.Request, &req) == nil && req.GetAllowBrokerRemoval()
-}
-
 // PulledFirst reports whether the record is an update whose images were pulled
 // before it was planned.
 func (r *Record) PulledFirst() bool {
@@ -277,6 +280,16 @@ type Store struct {
 	dir   string
 	keyMu sync.Mutex
 	now   func() time.Time
+
+	// cache holds each record as last read, by path, while its file is the same,
+	// so that a page does not read and parse every record again.
+	cacheMu sync.Mutex
+	cache   map[string]cached
+}
+
+type cached struct {
+	info os.FileInfo
+	rec  Record
 }
 
 // NewStore returns a store rooted at dir, which is created on first use.
@@ -402,9 +415,11 @@ func (s *Store) Save(r *Record) error {
 	if err != nil {
 		return err
 	}
-	if err = os.Rename(name, filepath.Join(dir, r.RequestID+".json")); err != nil {
+	path := filepath.Join(dir, r.RequestID+".json")
+	if err = os.Rename(name, path); err != nil {
 		return err
 	}
+	s.forget(path)
 	return syncDir(dir)
 }
 
@@ -429,7 +444,22 @@ func (s *Store) Load(stack, id string) (*Record, error) {
 	return s.read(filepath.Join(dir, id+".json"), stack, id)
 }
 
+// read returns a copy of the record, so a caller's changes stay its own. Fields
+// are replaced by callers, never changed in place.
 func (s *Store) read(path, stack, id string) (*Record, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+	}
+	s.cacheMu.Lock()
+	c, ok := s.cache[path]
+	s.cacheMu.Unlock()
+	if ok && os.SameFile(c.info, info) && c.info.ModTime().Equal(info.ModTime()) && c.info.Size() == info.Size() && c.info.Mode() == info.Mode() {
+		return &c.rec, nil
+	}
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
@@ -441,7 +471,19 @@ func (s *Store) read(path, stack, id string) (*Record, error) {
 	if err := json.Unmarshal(data, &r); err != nil || r.Version != 1 || r.RequestID != id || r.Stack != stack {
 		return nil, ErrUnreadable
 	}
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	if s.cache == nil {
+		s.cache = map[string]cached{}
+	}
+	s.cache[path] = cached{info, r}
 	return &r, nil
+}
+
+func (s *Store) forget(path string) {
+	s.cacheMu.Lock()
+	defer s.cacheMu.Unlock()
+	delete(s.cache, path)
 }
 
 // Stamp changes whenever the stack's records do: each is written or removed
@@ -462,7 +504,8 @@ func (s *Store) Stamp(stack string) (time.Time, error) {
 }
 
 // List returns the stack's records, newest first. A record that cannot be read
-// fails the whole call, since it may be the one that blocks the stack.
+// makes it an UnreadableError, since it may be the one that blocks the stack:
+// only a caller that shows records may use those returned beside it.
 func (s *Store) List(stack string) ([]*Record, error) {
 	dir, err := s.stackDir(stack)
 	if err != nil {
@@ -476,28 +519,39 @@ func (s *Store) List(stack string) ([]*Record, error) {
 		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
 	}
 	var out []*Record
+	var unreadable []string
 	for _, e := range entries {
 		name := e.Name()
 		if len(name) == 0 || name[0] == '.' {
 			continue // temporary files of an interrupted Save
 		}
 		id := name[:len(name)-len(filepath.Ext(name))]
-		if filepath.Ext(name) != ".json" || !ValidRequestID(id) {
-			return nil, ErrUnreadable
+		var r *Record
+		if filepath.Ext(name) == ".json" && ValidRequestID(id) {
+			r, err = s.read(filepath.Join(dir, name), stack, id)
 		}
-		r, err := s.read(filepath.Join(dir, name), stack, id)
-		if err != nil {
-			return nil, err
+		if r == nil || err != nil {
+			unreadable = append(unreadable, filepath.Join(filepath.Base(s.dir), stack, name))
+			continue
 		}
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].CreatedAt.After(out[j].CreatedAt) })
+	if len(unreadable) > 0 {
+		return out, &UnreadableError{unreadable}
+	}
 	return out, nil
 }
 
 // Unresolved returns the record that blocks the stack, or nil.
 func (s *Store) Unresolved(stack string) (*Record, error) {
-	all, err := s.List(stack)
+	return s.UnresolvedSince(stack, time.Time{})
+}
+
+// UnresolvedSince is Unresolved for the stack made at since: a forgotten stack's
+// request does not block a new one of the same name.
+func (s *Store) UnresolvedSince(stack string, since time.Time) (*Record, error) {
+	all, err := s.ListSince(stack, since)
 	if err != nil {
 		return nil, err
 	}
@@ -518,9 +572,14 @@ func (s *Store) Delete(r *Record) error {
 	if err != nil {
 		return err
 	}
-	if err := os.Remove(filepath.Join(dir, r.RequestID+".json")); err != nil && !errors.Is(err, os.ErrNotExist) {
+	return s.remove(filepath.Join(dir, r.RequestID+".json"))
+}
+
+func (s *Store) remove(path string) error {
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
+	s.forget(path)
 	return nil
 }
 

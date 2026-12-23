@@ -12,7 +12,6 @@
   const error = get('error');
   const warning = get('warning');
   const token = get('token');
-  const show = get('show');
   const regenerate = get('regenerate');
   const copy = get('copy');
   const hide = get('hide');
@@ -25,13 +24,8 @@
   const confirm = (action, fields = {}) => {
     const [title, message, label] = {
       update: ['Update sign-in?', 'Confirm your current password to update your sign-in. All browser sessions will be signed out.', 'Update'],
-      show: ['Show API token', 'Confirm your current password to show this token.', 'Show'],
-      invite_member: ['Invite member?', `Issue a one-time invitation for ${fields.member?.login}.`, 'Invite member'],
-      list_members: ['List members', 'Review active members and pending invitations.', 'List members'],
-      remove_member: ['Remove member?', 'Cancel the invitation or revoke this member’s future requests.', 'Remove member'],
-      create_key: ['Create scoped API key?', fields.subject ? `Grant container inventory for stack ${fields.subject.stack} to member ${fields.subject.member_id} for one day. No other stack or operation is allowed.` : fields.no_expiry ? 'This metrics key has no end date: it works until you revoke it or change the owner credentials. Confirm your password to issue it.' : 'Confirm your password to issue the selected permissions.', 'Create key'],
-      list_keys: ['List unexpired keys', 'Only key identifiers, permissions and expiration dates will be listed. A member-bound key can still be blocked by current access rules.', 'List keys'],
-      revoke_key: ['Revoke scoped API key?', `Key ${fields.key_id} will stop working.`, 'Revoke key'],
+      create_metrics_key: ['Create metrics key?', 'Any earlier metrics key stops working.', 'Create key'],
+      revoke_metrics_key: ['Revoke metrics key?', 'Prometheus can no longer read /metrics with it.', 'Revoke key'],
       regenerate: ['Regenerate API token?', 'The old token stops working immediately. Update any scripts or integrations that use it.', 'Regenerate'],
     }[action];
     get('confirmation-title').textContent = title;
@@ -50,7 +44,6 @@
     token.textContent = value || masked;
     if (value) token.removeAttribute('aria-label');
     else token.setAttribute('aria-label', 'Token hidden');
-    show.hidden = Boolean(value);
     copy.hidden = hide.hidden = !value;
   };
 
@@ -79,10 +72,9 @@
   }
 
   if (token) {
-    show.disabled = regenerate.disabled = false;
-    show.addEventListener('click', () => confirm('show'));
+    regenerate.disabled = false;
     regenerate.addEventListener('click', () => confirm('regenerate'));
-    hide.addEventListener('click', () => { setToken(''); show.focus(); });
+    hide.addEventListener('click', () => { setToken(''); regenerate.focus(); });
     copy.addEventListener('click', async () => {
       try {
         await navigator.clipboard.writeText(token.textContent);
@@ -92,54 +84,25 @@
       }
     });
   }
-  const members = get('member-form');
-  const invite = get('invite');
-  const clearInvite = () => { if (invite) { invite.querySelector('code').textContent = ''; invite.hidden = true; } };
-  if (members) {
-    const {role,stacks} = members.elements; const sync = () => { stacks.disabled = role.value === 'admin'; stacks.required = !stacks.disabled; }; role.addEventListener('change',sync); sync();
-    members.addEventListener('submit',e=>{ e.preventDefault(); confirm('invite_member',{member:{login:members.elements.login.value,role:role.value,stacks:stacks.disabled?[]:stacks.value.split(',').map(s=>s.trim())}}); });
-    invite.querySelector('button').addEventListener('click',clearInvite);
-    get('list-members').addEventListener('click',()=>confirm('list_members'));
-  }
-  const keyForm = get('key-form');
-  function memberReadKeyForm(m) {
-    const form = document.createElement('form');
-    const label = document.createElement('label'); label.textContent = 'Stack for member key ';
-    const stack = document.createElement(m.role === 'admin' ? 'input' : 'select'); stack.required = true;
-    if (m.role !== 'admin') for (const name of m.stacks || []) stack.add(new Option(name, name));
-    label.append(stack); form.append(label);
-    const issue = document.createElement('button'); issue.type = 'submit'; issue.textContent = 'Issue one-day inventory key'; form.append(issue);
-    form.addEventListener('submit', e => { e.preventDefault(); confirm('create_key', {subject:{member_id:m.id, stack:stack.value}, scopes:['containers:list'], ttl_days:1}); });
-    return form;
-  }
+  const createKey = get('create-key');
+  const revokeKey = get('revoke-key');
   const keySecret = get('key-secret');
   function clearSecret() { if (keySecret) { keySecret.querySelector('code').textContent = ''; keySecret.hidden = true; } }
-  function renderKey(k) {
-    const li = document.createElement('li'); li.dataset.key = k.id;
-    li.append(`${k.id} · ${k.scopes.join(', ')}${k.subject ? ` · member ${k.subject.member_id} · stack ${k.subject.stack}` : ''} · ${k.no_expiry ? 'no end date' : `expires ${new Date(k.expires).toLocaleString()}`} `);
-    const revoke = document.createElement('button'); revoke.type = 'button'; revoke.className = 'ui-button ui-button-outline'; revoke.textContent = 'Revoke';
-    revoke.addEventListener('click', () => confirm('revoke_key', {key_id:k.id})); li.append(revoke); get('key-list').append(li);
+  function setKey(value) {
+    clearSecret();
+    if (value) { keySecret.querySelector('code').textContent = value; keySecret.hidden = false; }
+    createKey.textContent = value ? 'Replace key' : 'Create key';
+    revokeKey.hidden = !value;
+    get('key-status').textContent = value ? 'Key created.' : 'Key revoked.';
   }
-  if (keyForm) {
-    const submitKey = keyForm.querySelector('[type=submit]');
-    keyForm.addEventListener('input', e => {
-      // A metrics key has that permission alone.
-      if (e.target.checked && e.target.name === 'scope') keyForm.querySelectorAll('[name=scope]').forEach(box => {
-        if (box !== e.target && [box.value, e.target.value].includes('metrics:read')) box.checked = false;
-      });
-      submitKey.disabled = !keyForm.querySelector('[name=scope]:checked');
-      // Only a metrics key may have no end date.
-      const metrics = keyForm.querySelector('[value="metrics:read"]').checked;
-      get('key-no-expiry').hidden = !metrics;
-      if (!metrics) keyForm.elements.no_expiry.checked = false;
-      keyForm.elements.ttl.disabled = keyForm.elements.no_expiry.checked;
-    });
-    keyForm.addEventListener('submit', e => { e.preventDefault(); const data = new FormData(keyForm); confirm('create_key', {scopes:data.getAll('scope'), ...(data.has('no_expiry') ? {no_expiry:true} : {ttl_days:Number(data.get('ttl'))})}); });
-    get('list-keys').addEventListener('click', () => confirm('list_keys'));
+  if (createKey) {
+    createKey.disabled = revokeKey.disabled = false;
+    createKey.addEventListener('click', () => confirm('create_metrics_key'));
+    revokeKey.addEventListener('click', () => confirm('revoke_metrics_key'));
     keySecret.querySelector('button').addEventListener('click', clearSecret);
   }
   window.addEventListener('pagehide', () => {
-    clearSecret(); clearInvite();
+    clearSecret();
     pending?.abort();
     setToken('');
     if (dialog.open) dialog.close();
@@ -186,16 +149,14 @@
       dialog.close();
       if (result.durability_uncertain) {
         warning.hidden = false;
-        warning.textContent = ['create_key', 'revoke_key'].includes(payload.action)
-          ? 'Brine could not confirm the key change was saved durably. All scoped API keys are blocked. Inspect the private credential and key files before restarting; verify active keys afterward.'
-          : 'Brine could not confirm the credential change will survive a restart. Scoped keys are blocked. Check the credentials file before restarting.';
+        warning.textContent = 'Brine could not confirm the change will survive a restart. Check the credentials file before restarting.';
       }
       if (result.signed_out) {
         if (newPassword) newPassword.value = confirmPassword.value = '';
         if (!result.durability_uncertain) {
           location.replace(login);
         } else {
-          for (const button of [update, show, regenerate]) if (button) button.disabled = true;
+          for (const button of [update, regenerate, createKey, revokeKey]) if (button) button.disabled = true;
           setToken('');
           const link = document.createElement('a');
           link.href = login;
@@ -203,28 +164,16 @@
           warning.append(' ', link);
           link.focus();
         }
-      } else if (payload.action === 'invite_member') {
-        invite.querySelector('code').textContent=result.invite_token; invite.hidden=false; get('member-status').textContent='Invitation created.';
-      } else if (payload.action === 'list_members') {
-        const list=get('members'); list.replaceChildren(); for(const m of result.members){const li=document.createElement('li'), button=document.createElement('button'); li.append(`${m.login} · ${m.role} · ${m.pending?'pending':'active'} `); button.type='button';button.textContent='Remove';button.addEventListener('click',()=>confirm('remove_member',{member_id:m.id}));li.append(button);if(!m.pending)li.append(memberReadKeyForm(m));list.append(li);} get('member-status').textContent='Member list updated.';
-      } else if (payload.action === 'remove_member') {
-        get('members').replaceChildren(); clearInvite(); get('member-status').textContent='Member removed. List members to refresh.';
-      } else if (payload.action === 'create_key') {
-        renderKey(result.key); keySecret.querySelector('code').textContent = result.token; keySecret.hidden = false; get('key-status').textContent = result.durability_uncertain ? 'Key issued but blocked; see warning.' : 'Key created.';
-      } else if (payload.action === 'list_keys') {
-        get('key-list').replaceChildren(); result.keys.forEach(renderKey); get('key-status').textContent = `${result.keys.length} unexpired ${result.keys.length === 1 ? 'key' : 'keys'}.`;
-      } else if (payload.action === 'revoke_key') {
-        clearSecret(); for (const li of get('key-list').children) if (li.dataset.key === payload.key_id) { li.remove(); break; } get('key-status').textContent = result.durability_uncertain ? 'Revocation durability unconfirmed; all scoped keys blocked.' : 'Key revoked.';
+      } else if (payload.action === 'create_metrics_key' || payload.action === 'revoke_metrics_key') {
+        setKey(result.token);
       } else if (result.token) {
         setToken(result.token);
-        status.textContent = payload.action === 'regenerate' ? 'Token regenerated. The old token no longer works.' : '';
+        status.textContent = 'Token regenerated. The old token no longer works.';
         copy.focus();
       }
     } catch {
       if (flight.signal.aborted) return;
-      error.textContent = payload.action === 'show'
-        ? 'Couldn’t show the token. Try again.'
-        : 'Couldn’t confirm the outcome. Reload and check before retrying.';
+      error.textContent = 'Couldn’t confirm the outcome. Reload and check before retrying.';
       error.hidden = false;
       current.focus();
     } finally {

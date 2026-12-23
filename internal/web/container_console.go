@@ -7,14 +7,17 @@ import (
 	"errors"
 	"io"
 	"log"
+	"net"
 	"net/http"
-	"net/url"
+	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -26,26 +29,27 @@ const (
 	consoleFrameSize = agentapi.ConsoleFrameBytes
 )
 
-// localConsole is Brine's console switch: the browser origin it accepts, the
-// tickets it issues and the end of every attachment. local is whether Brine's
-// own engine may offer consoles too; host consoles need only the switch.
+// localConsole holds what every console needs: the tickets and the end of
+// every attachment. local is the switch for Brine's own machine; a paired host
+// has its own permission. secure is whether Brine is served over HTTPS.
 type localConsole struct {
-	origin, host string
-	local        bool
-	ctx          context.Context
-	stop         context.CancelFunc
-	launches     consoleLaunchGate
+	local, secure bool
+	// idle closes a console with nothing typed or printed for this long. A
+	// test sets a shorter one before the server starts.
+	idle     time.Duration
+	ctx      context.Context
+	stop     context.CancelFunc
+	launches consoleLaunchGate
 }
 
-// EnableLocalConsole is startup-only and accepts the validated browser origin.
-func (h *Handler) EnableLocalConsole(origin string) {
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" || h.auth == nil || !h.auth.Enabled() {
+// EnableConsole is startup-only. It does nothing without sign-in.
+func (h *Handler) EnableConsole(local, secure bool) {
+	if h.auth == nil || !h.auth.Enabled() {
 		return
 	}
-	local := h.engine == "docker" && h.agent != nil && engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine())
+	local = local && h.agent != nil && engine.Offers[engine.ContainerConsoleOpener](h.agent.Engine())
 	ctx, cancel := context.WithCancel(context.Background())
-	h.localConsole = &localConsole{origin: origin, host: u.Host, local: local, ctx: ctx, stop: cancel}
+	h.localConsole = &localConsole{local: local, secure: secure, idle: agentapi.ConsoleIdle, ctx: ctx, stop: cancel}
 }
 
 // CloseLocalConsole cancels hijacked attachments, which HTTP shutdown does not manage.
@@ -55,12 +59,51 @@ func (h *Handler) CloseLocalConsole() {
 	}
 }
 
-func (c *localConsole) allowsRequest(r *http.Request) bool {
-	if c == nil || c.ctx.Err() != nil || r.Host != c.host || r.URL.RawQuery != "" || r.URL.ForceQuery {
+// servable is whether a console can be used at the address of this request:
+// Brine over HTTPS, or plain HTTP on a literal loopback address.
+func (c *localConsole) servable(r *http.Request) bool {
+	if c == nil || c.ctx.Err() != nil {
 		return false
 	}
+	if c.secure {
+		return true
+	}
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = strings.Trim(r.Host, "[]")
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+// allowsRequest wants the Origin to be exactly the address the request is for.
+func (c *localConsole) allowsRequest(r *http.Request) bool {
+	if !c.servable(r) || r.URL.RawQuery != "" || r.URL.ForceQuery {
+		return false
+	}
+	origin := "http://" + r.Host
+	if c.secure {
+		origin = "https://" + r.Host
+	}
 	origins := r.Header.Values("Origin")
-	return len(origins) == 1 && origins[0] == c.origin
+	return len(origins) == 1 && origins[0] == origin
+}
+
+// consoleShown is whether the Console button belongs on a page: a signed-in
+// owner at a usable address, and consoles offered where the containers are.
+// host is a paired host's ID, or "" for Brine's own machine.
+func (h *Handler) consoleShown(r *http.Request, host string) bool {
+	if !h.localConsole.servable(r) || !auth.CookieAuthenticated(r) || !auth.IsOwner(r) {
+		return false
+	}
+	if host == "" {
+		return h.localConsole.local
+	}
+	if h.hosts == nil {
+		return false
+	}
+	paired, ok := h.hosts.dir.Get(host)
+	return ok && hostConsoleOffered(paired)
 }
 
 func (h *Handler) consoleLaunch(w http.ResponseWriter, r *http.Request) {
@@ -176,7 +219,7 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 	if err != nil {
 		log.Printf("%s unavailable actor=%q container=%s", what, actor, id)
 		release() // before the browser can see the refusal, so its retry is not "busy"
-		_ = ws.Close(websocket.StatusPolicyViolation, "Container not eligible or unavailable")
+		_ = ws.Close(websocket.StatusPolicyViolation, engine.ConsoleRefusalOf(err.Error()).Error())
 		return
 	}
 	defer log.Printf("%s attachment closed actor=%q container=%s", what, actor, id)
@@ -191,7 +234,7 @@ func (h *Handler) attachConsole(w http.ResponseWriter, r *http.Request, id, subj
 		_ = stream.Close()
 		return
 	}
-	bridgeConsole(ctx, cancel, ws, stream, release)
+	bridgeConsole(ctx, cancel, ws, stream, release, h.localConsole.idle)
 }
 
 // consoleSize is the browser's text frame: the terminal's size in cells.
@@ -229,9 +272,12 @@ func resizeConsole(ctx context.Context, stream io.ReadWriteCloser, size consoleS
 // bridgeConsole copies both ways until either side ends. It frees the console
 // slot once the container's stream is closed and before the browser is told, so
 // a person who sees the console end can start the next at once. Binary frames
-// from the browser are input; a text frame is a consoleSize.
-func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser, release func()) {
+// from the browser are input; a text frame is a consoleSize. A console with
+// nothing typed or printed for idleAfter is closed.
+func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket.Conn, stream io.ReadWriteCloser, release func(), idleAfter time.Duration) {
 	done := make(chan struct{}, 2)
+	var active atomic.Int64 // when bytes last moved
+	active.Store(time.Now().UnixNano())
 	go func() {
 		defer func() { done <- struct{}{} }()
 		remaining := consoleMaxInput
@@ -257,6 +303,7 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 				return
 			}
 			remaining -= len(buf)
+			active.Store(time.Now().UnixNano())
 			if n, err := stream.Write(buf); err != nil || n != len(buf) {
 				return
 			}
@@ -270,6 +317,7 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 			n, err := stream.Read(buf[:min(len(buf), remaining)])
 			if n > 0 {
 				remaining -= n
+				active.Store(time.Now().UnixNano())
 				if ws.Write(ctx, websocket.MessageBinary, buf[:n]) != nil {
 					return
 				}
@@ -279,15 +327,34 @@ func bridgeConsole(ctx context.Context, cancel context.CancelFunc, ws *websocket
 			}
 		}
 	}()
-	waiting := 2
-	select {
-	case <-done:
-		waiting--
-	case <-ctx.Done():
+	waiting, idle := 2, false
+	timer := time.NewTimer(idleAfter)
+	defer timer.Stop()
+wait:
+	for {
+		select {
+		case <-done:
+			waiting--
+		case <-ctx.Done():
+		case <-timer.C:
+			if quiet := time.Since(time.Unix(0, active.Load())); quiet < idleAfter {
+				timer.Reset(idleAfter - quiet)
+				continue
+			}
+			idle = true
+		}
+		break wait
 	}
-	cancel()
+	if !idle {
+		cancel()
+	}
 	_ = stream.Close()
 	release()
+	if idle {
+		// Before cancel, which would drop the connection with no reason.
+		_ = ws.Close(websocket.StatusPolicyViolation, "Console closed: nothing typed or printed for "+strconv.Itoa(int(idleAfter.Minutes()))+" minutes.")
+		cancel()
+	}
 	_ = ws.CloseNow()
 	for range waiting {
 		<-done

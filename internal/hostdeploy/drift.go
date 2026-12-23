@@ -37,7 +37,11 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	if s.busy(rec.Stack) {
 		return nil, &NotCheckedError{"A request on this stack is being planned or applied; it is checked again afterwards."}
 	}
-	if blocking, err := s.Store.Unresolved(rec.Stack); err != nil {
+	born, err := s.known(rec.Stack)
+	if err != nil {
+		return nil, err
+	}
+	if blocking, err := s.Store.UnresolvedSince(rec.Stack, born); err != nil {
 		return nil, err
 	} else if blocking != nil {
 		return nil, &NotCheckedError{"Request " + blocking.RequestID + " on this stack has no final answer yet."}
@@ -50,13 +54,6 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 		return nil, err
 	} else if digest != rec.VariablesDigest {
 		return nil, &NotCheckedError{"The variables changed since the last deploy, and the values it used are not kept."}
-	}
-	// The process quarantine and the legacy gate apply to a plan on this machine
-	// as to any other.
-	if _, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
-		return s.admitLocalLogged(ctx, rec.Stack, rec.Host, ActionUp, "", false, func(string, ...any) {})
-	}); err != nil {
-		return nil, err
 	}
 	type described struct {
 		client agentapi.HostServiceClient

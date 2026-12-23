@@ -114,23 +114,6 @@ func TestAuditPagePaginates(t *testing.T) {
 }
 
 func TestAuditPageStates(t *testing.T) {
-	// Near full: warning with the percentage, rows still shown.
-	near := audit.Open(t.TempDir(), audit.MinMaxBytes)
-	for near.Status().State != audit.StateNearFull {
-		near.Record(audit.Entry{Time: time.Now(), Actor: "admin", Action: "stack.stop", Result: audit.ResultAccepted, Status: 200})
-	}
-	body := auditGet(auditPageRouter(t, near, false), "/settings/audit", true).Body.String()
-	if !strings.Contains(body, "Audit log nearly full") || !strings.Contains(body, "stack.stop") {
-		t.Error("near-full state not shown")
-	}
-	// Full: recording stopped.
-	for near.Status().State != audit.StateFull {
-		near.Record(audit.Entry{Time: time.Now(), Actor: "admin", Action: "stack.stop", Result: audit.ResultAccepted, Status: 200})
-	}
-	body = auditGet(auditPageRouter(t, near, false), "/settings/audit", true).Body.String()
-	if !strings.Contains(body, "Audit log full") {
-		t.Error("full state not shown")
-	}
 	// Unavailable is never shown as an empty log, and export refuses.
 	broken := audit.Open(t.TempDir(), 0)
 	if err := os.WriteFile(broken.Path(), []byte("garbage\n"), 0o600); err != nil {
@@ -138,7 +121,7 @@ func TestAuditPageStates(t *testing.T) {
 	}
 	router := auditPageRouter(t, broken, false)
 	w := auditGet(router, "/settings/audit", true)
-	body = w.Body.String()
+	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, "Audit log unavailable") || strings.Contains(body, "No requests have been recorded") || strings.Contains(body, "<table") {
 		t.Errorf("unavailable page: %d", w.Code)
 	}

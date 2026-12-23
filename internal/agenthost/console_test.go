@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 )
 
 const consoleID = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -71,6 +72,9 @@ func (e *consoleEngine) OpenContainerConsole(_ context.Context, id string) (io.R
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.opened = append(e.opened, id)
+	if refusal := engine.ConsoleRefusal(""); errors.As(e.err, &refusal) {
+		return nil, refusal
+	}
 	if e.err != nil {
 		return nil, errors.New(planted)
 	}
@@ -168,8 +172,8 @@ func TestConsoleIsOfferedOnlyWhereAllowed(t *testing.T) {
 		t.Error("a console is offered without the operator's permission")
 	}
 	c, _, _ = connect(t, withConsole(&consoleEngine{console: newFakeConsole()}, &logs), func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN })
-	if has(c) {
-		t.Error("a console is offered on Podman")
+	if !has(c) {
+		t.Error("an allowed Podman agent does not offer a console")
 	}
 	c, _, _ = connect(t, withConsole(&consoleEngine{console: newFakeConsole()}, &logs), func(s *Service) {
 		s.Access = func() agentapi.Access { return agentapi.Access_ACCESS_READ_ONLY }
@@ -229,14 +233,8 @@ func TestConsoleResizes(t *testing.T) {
 func TestConsoleRefusals(t *testing.T) {
 	var logs []string
 	eng := &consoleEngine{console: newFakeConsole()}
-	for _, adjust := range []func(*Service){
-		func(s *Service) { s.AllowConsole = false },
-		func(s *Service) { s.Kind = agentapi.EngineKind_ENGINE_KIND_PODMAN },
-	} {
-		c, _, _ := connect(t, withConsole(eng, &logs), adjust)
-		stream := openConsole(t, c, t.Context(), consoleID)
-		wantReason(t, endOf(stream), agentapi.ReasonUnsupported)
-	}
+	off, _, _ := connect(t, withConsole(eng, &logs), func(s *Service) { s.AllowConsole = false })
+	wantReason(t, endOf(openConsole(t, off, t.Context(), consoleID)), agentapi.ReasonUnsupported)
 	// The real engine, against a daemon that has no such container.
 	c, _, _ := connect(t, func(s *Service) { s.AllowConsole = true })
 	wantReason(t, endOf(openConsole(t, c, t.Context(), consoleID)), agentapi.ReasonInvalidArgument)
@@ -262,11 +260,15 @@ func TestConsoleRefusals(t *testing.T) {
 	if strings.Contains(err.Error(), planted) || strings.Contains(err.Error(), "detail") {
 		t.Errorf("the refusal carries engine text: %v", err)
 	}
+	// A fixed refusal says why.
+	eng.err = engine.ErrConsoleNoShell
+	err = endOf(openConsole(t, c, t.Context(), consoleID))
+	if !strings.Contains(err.Error(), string(engine.ErrConsoleNoShell)) {
+		t.Errorf("the refusal does not say why: %v", err)
+	}
 	// Nothing opens within the wait.
-	saved := consoleOpenWait
-	consoleOpenWait = 50 * time.Millisecond
-	t.Cleanup(func() { consoleOpenWait = saved })
-	silent, err := c.Console(t.Context())
+	impatient, _, _ := connect(t, withConsole(eng, &logs), func(s *Service) { s.limits.openWait = 50 * time.Millisecond })
+	silent, err := impatient.Console(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -345,25 +347,27 @@ func TestConsoleLimits(t *testing.T) {
 		}
 	})
 	t.Run("total input is capped", func(t *testing.T) {
+		limit := 16 * agentapi.ConsoleFrameBytes
 		shell := newFakeConsole()
-		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs), func(s *Service) { s.limits.maxInput = limit })
 		stream := openConsole(t, c, t.Context(), consoleID)
 		ready(t, stream)
 		frame := make([]byte, agentapi.ConsoleFrameBytes)
-		for range agentapi.ConsoleMaxInputBytes/agentapi.ConsoleFrameBytes + 1 {
+		for range limit/agentapi.ConsoleFrameBytes + 1 {
 			if input(stream, frame) != nil {
 				break
 			}
 		}
 		wantReason(t, endOf(stream), agentapi.ReasonInvalidArgument)
 		<-shell.closed
-		if n := len(shell.sent()); n > agentapi.ConsoleMaxInputBytes {
+		if n := len(shell.sent()); n > limit {
 			t.Fatalf("%d bytes reached the shell", n)
 		}
 	})
 	t.Run("total output is capped", func(t *testing.T) {
+		limit := 1 << 20
 		shell := newFakeConsole()
-		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs), func(s *Service) { s.limits.maxOutput = limit })
 		stream := openConsole(t, c, t.Context(), consoleID)
 		ready(t, stream)
 		go func() {
@@ -382,17 +386,14 @@ func TestConsoleLimits(t *testing.T) {
 			}
 			got += len(m.GetOutput())
 		}
-		if got != agentapi.ConsoleMaxOutputBytes {
-			t.Fatalf("output %d, want %d", got, agentapi.ConsoleMaxOutputBytes)
+		if got != limit {
+			t.Fatalf("output %d, want %d", got, limit)
 		}
 		<-shell.closed
 	})
 	t.Run("the time is bounded", func(t *testing.T) {
-		saved := consoleTTL
-		consoleTTL = 150 * time.Millisecond
-		t.Cleanup(func() { consoleTTL = saved })
 		shell := newFakeConsole()
-		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs))
+		c, _, _ := connect(t, withConsole(&consoleEngine{console: shell}, &logs), func(s *Service) { s.limits.ttl = 150 * time.Millisecond })
 		stream := openConsole(t, c, t.Context(), consoleID)
 		ready(t, stream)
 		if err := endOf(stream); err != io.EOF {

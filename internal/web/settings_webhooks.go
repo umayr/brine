@@ -55,9 +55,6 @@ func hooksError(w http.ResponseWriter, e error) {
 		message = "The record changed or this action is no longer permitted. Refresh and review again."
 	case errors.Is(e, webhooks.ErrCapacity):
 		message = "Webhook capacity is exhausted"
-	case errors.Is(e, webhooks.ErrTargetRetired):
-		code = 403
-		message = "This trigger's HTTPS target was removed: only deleting it is allowed. " + RetiredTargetReason + "."
 	case errors.Is(e, webhooks.ErrUnsupported):
 		code = 403
 		message = "This action is unavailable for the selected stack and target"
@@ -105,7 +102,7 @@ func (h *Handler) hooksGuard(next http.HandlerFunc) http.HandlerFunc {
 			r = r.WithContext(ctx)
 		}
 		if h.webhooks == nil {
-			hooksReply(w, 503, map[string]string{"error": "Webhooks are not configured. Provision an encryption key and enable webhooks in the server configuration."})
+			hooksReply(w, 503, map[string]string{"error": "Webhooks are off. Start Brine with --webhooks-enabled."})
 			return
 		}
 		next(w, r)
@@ -233,7 +230,13 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	hooksReply(w, 200, map[string]any{"stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health(), "retired": map[string]string{"prefix": RetiredTargetPrefix, "reason": RetiredTargetReason}})
+	expired := []string{}
+	for _, t := range triggers {
+		if t.Expired(time.Now()) {
+			expired = append(expired, t.ID)
+		}
+	}
+	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
 }
 func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint
@@ -318,10 +321,7 @@ func (h *Handler) hooksSaveTrigger(w http.ResponseWriter, r *http.Request) {
 			hooksError(w, webhooks.ErrUnsupported)
 			return
 		}
-		if e := h.webhookDispatcher.Validate(ctx, t); errors.Is(e, webhooks.ErrTargetRetired) {
-			hooksError(w, e)
-			return
-		} else if e != nil {
+		if e := h.webhookDispatcher.Validate(ctx, t); e != nil {
 			hooksError(w, webhooks.ErrUnsupported)
 			return
 		}

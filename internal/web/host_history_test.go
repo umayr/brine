@@ -170,7 +170,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
-	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, "This machine") || !strings.Contains(body, "Pairing is off") || !strings.Contains(body, "/static/hosts.js") {
+	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, "This machine") || !strings.Contains(body, "Pairing needs sign-in") || !strings.Contains(body, `data-href="/containers"`) || !strings.Contains(body, "/static/hosts.js") {
 		t.Fatalf("Hosts index: %d", list.Code)
 	}
 	// Live cells wait visibly for their first sample, not blank.

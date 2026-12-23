@@ -2,7 +2,6 @@ package web
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"sort"
 	"strings"
@@ -70,56 +69,13 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	}
 	const stackReason = "The stack list could not be read."
 
-	// Remote manual deployment and attended lifecycle requests. Never provisions the
-	// ledger and never waits for, or takes the place of, an operation's lock: when a
-	// writer holds it the source is busy, which is not the same as unavailable.
-	var intents []store.ManualDeploymentIntent
-	var intentsErr error
-	switch reader := h.store.(type) {
-	case interface {
-		ReadManualIntentsIfIdle() ([]store.ManualDeploymentIntent, error)
-	}:
-		intents, intentsErr = reader.ReadManualIntentsIfIdle()
-	case interface {
-		ExistingManualIntents() ([]store.ManualDeploymentIntent, error)
-	}:
-		intents, intentsErr = reader.ExistingManualIntents()
-	default:
-		intentsErr = store.ErrManualIntent
-	}
-	switch {
-	case errors.Is(intentsErr, store.ErrManualBusy):
-		add(srcManual, "Remote requests", "busy", "The request ledger is in use by another operation right now. Try again in a moment.", nil)
-	case intentsErr != nil:
-		add(srcManual, "Remote requests", "unavailable", "The request ledger could not be read.", nil)
-	default:
-		add(srcManual, "Remote requests", "ok", "", manualRecords(intents))
-	}
-
-	// Git auto-deploy policy stored with each stack.
-	if stacksErr {
-		add(srcGit, "Git auto-deploy", "unavailable", stackReason, nil)
-	} else {
-		add(srcGit, "Git auto-deploy", "ok", "", gitRecords(stacks))
-	}
-
 	// Incoming webhook requests (newest 200 as kept by the webhook store).
 	if h.webhooks == nil {
 		add(srcWebhooks, "Webhook requests", "off", "Webhooks are not configured.", nil)
 	} else if reqs, err := h.webhooks.Requests(ctx, ""); err != nil {
 		add(srcWebhooks, "Webhook requests", "unavailable", "The webhook request store could not be read.", nil)
 	} else {
-		names := activityNames{RemoteHosts: map[string]string{}, HostNames: h.hostName}
-		for _, in := range intents {
-			names.RemoteHosts[in.Target] = in.Host
-		}
-		for _, st := range stacks {
-			for _, p := range []*store.RemoteGitPolicy{st.RemoteGit, st.RetiredRemoteGit} {
-				if p != nil && p.Target != "" && p.Host != "" {
-					names.RemoteHosts[p.Target] = p.Host
-				}
-			}
-		}
+		names := activityNames{HostNames: h.hostName}
 		resolved := false
 		if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
 			if sn, local, err := resolver.ActivityNames(); err == nil {
@@ -267,7 +223,7 @@ func (h *Handler) activityList(w http.ResponseWriter, r *http.Request) {
 		switch s.State {
 		case "unavailable":
 			data.Problems = append(data.Problems, s)
-		case "off", "busy":
+		case "off":
 			data.Notes = append(data.Notes, s)
 		}
 	}
@@ -323,11 +279,8 @@ func (h *Handler) activityDetail(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// A record whose source could not be read is unavailable, not missing.
-	key := map[byte]string{'m': srcManual, 'g': srcGit, 'w': srcWebhooks, 'd': srcDeploys}[id[0]]
-	if src := snap.source(key); src.State == "unavailable" || src.State == "busy" {
-		if src.State == "busy" {
-			w.Header().Set("Retry-After", "2")
-		}
+	key := map[byte]string{'w': srcWebhooks, 'd': srcDeploys}[id[0]]
+	if src := snap.source(key); src.State == "unavailable" {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		h.render(w, r, "activity/missing.html", &activityMissingData{
 			pageData: pageData{Page: "activity", ParentHref: "/activity"},

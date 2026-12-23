@@ -1,11 +1,44 @@
-# Local Docker container console
+# Container console
 
-The console is **off by default**. It opens an interactive `/bin/sh` as the container's configured user, not a host shell. This is privileged administration: commands can change container state, reveal secrets or reach services accessible to that container. Only enable it for a trusted administrator and an explicitly selected, trusted local Docker daemon. Brine's admission checks are not a sandbox or verification that the Unix socket is not forwarded. Podman, Dill-managed containers and development or unauthenticated mode are not supported.
+A console is a shell inside a running container: `/bin/bash`, or `/bin/sh` if the
+image has no bash. It runs as the container's user. It is **off by default**, and
+each machine has one switch:
 
-1. Configure `--engine docker --engine-socket unix:///var/run/docker.sock --local-console-origin https://brine.example.com --secure-cookies` for an HTTPS site. Use the browser-visible origin exactly (scheme, host and non-default port, with no trailing slash). The trusted proxy must preserve `Host` and `Origin` and support WebSocket upgrades; never log the `Sec-WebSocket-Protocol` request header. Plain HTTP is supported only on a literal loopback origin such as `http://127.0.0.1:8080`. Bind or publish to loopback only for that case.
-2. Individually label a container `io.brine.console=allowed` when you create it. Do not recreate an existing workload just to add the label without reviewing its state and data. The first release requires a running, unmanaged container with `/bin/sh`, no mounts, no privileged mode, no explicit capabilities, devices, security overrides or host/shared namespaces. Only the default, bridge, and none network modes are admitted. Engine inspection must succeed; the visible **Console** button is not proof of eligibility.
-3. Open the local container detail page, choose **Console**, review the warning, and select **Start console**. There is no bearer-token or remote route. Session and origin are checked again when the single-use launch is presented. Only one pending launch or attachment is allowed. Pending launches expire after 30 seconds; attachments close after at most ten minutes, 1 MiB of input, or 4 MiB of output, and are revoked on logout and server shutdown. There is no automatic reconnect.
+- **Brine's own machine:** start Brine with `--console`.
+- **A paired host:** tick **Allow consoles** in Add host or Edit host and run the
+  new command there (it adds `--allow-console` to the agent). The host also needs
+  deploy access.
 
-**Closing the attachment is not a kill signal.** A command or detached child can outlive the browser session. Verify and manage those processes on the target rather than assuming they stopped. Brine records the actor, container ID and attempt or closure, not the ticket, commands or terminal output. The browser discards its terminal buffer when the attachment closes. This does not prevent recording by the client, engine, proxy or container itself.
+Docker and Podman work the same. **Console** is on the container page and in a
+stack's Containers list.
 
-A paired host can offer the same console through its agent: see [Console on a host](hosts.md#console-on-a-host). It needs this switch on as well as the host's own `--allow-console`.
+## What you need
+
+Sign-in in a browser (API tokens are refused), and Brine opened over HTTPS with
+`--secure-cookies`, or over plain HTTP on a loopback address such as
+`http://127.0.0.1:8080`. A reverse proxy must keep `Host` and `Origin`, allow
+WebSocket upgrades and not log the `Sec-WebSocket-Protocol` header.
+
+## Refused containers
+
+The console says why it refuses a container that is:
+
+- not running,
+- privileged,
+- sharing a host namespace (network, PID, IPC, UTS or user),
+- mounting the engine socket, or a folder that holds it,
+
+or whose image has neither `/bin/bash` nor `/bin/sh`. These checks limit
+mistakes; they don't make a console harmless. Commands can change the container,
+read its secrets and reach what it can reach.
+
+## Limits
+
+One console at a time on Brine, and one on each host. It closes after 30 minutes
+with nothing typed or printed, after 8 hours, after 16 MiB of input or 512 MiB
+of output, when you sign out, and when Brine or the agent stops or the host is
+removed.
+
+**Closing a console does not stop what you started in it.** Check the container
+if that matters. Brine records who opened a console, on which container and
+host. It keeps nothing you type or see.

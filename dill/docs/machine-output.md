@@ -11,9 +11,8 @@ operand, so put command options before service names.
 ## Golden fixtures
 
 [`testdata/golden/manifest.json`](../testdata/golden/manifest.json) lists every
-golden set with its contract and directory, including the `dill.preflight/1` and
-`dill.operation/1` sets that stay beside their packages. Brine's tests read
-them in place; all data is synthetic.
+golden set with its contract and directory. Brine's tests read them in place;
+all data is synthetic.
 
 Each file under `testdata/golden/` is the exact bytes a Dill encoder wrote in a
 test: CLI stdout, or an HTTP response body. A test fails when an encoder's output
@@ -25,7 +24,6 @@ values are replaced with fixed ones after encoding, so digests that cover them
 | Set | What it holds |
 | --- | --- |
 | `cli` | `plan`, `validate` and `ps` with `--format json` |
-| `serve` | `dill-serve` health, status, snapshot staging and manifest, errors |
 
 ## Finite legacy JSON
 
@@ -164,34 +162,12 @@ Callers such as Brine and scripts should:
   `engineEffects`, and `stack`; errors still go to stderr and earlier failures
   may produce no object. It is offline validation, not a deployment guarantee.
   See [validation result](validation-operation-v1.md).
-* `operation-capabilities [--format json]`: static JSON discovery, default
-  JSON; invalid arguments exit 2 without a JSON result. `operation <action>
-  --contract dill.operation/1 --format json ...` returns a bounded, redacted
-  terminal result with independent outcome/effects, not a stream. It can prompt
-  on stderr for attended destructive actions. Its `plan`/`diff` drift exit
-  distinction persists. Missing/incomplete output means unknown, not success.
-  See [operation contract](operation-v1.md) for selectors, supported actions,
-  error codes, safety, and qualification boundaries.
-* `preflight-capabilities [--format json]` provides static versioned discovery;
-  `preflight <action> --contract dill.preflight/1 --format json ...` produces
-  a bounded review for a restricted qualified host. It is not a reservation
-  or authorization and may write coordination metadata. See
-  [named preflight](named-preflight-v1.md). Unsupported discovery arguments
-  can exit 2 without a result.
 * `coordination inspect` and `coordination acknowledge` produce one JSON object
   `{version,record,error}` on stdout, including fixed-message argument and
   operational failures (exits 2 and 1 respectively); success exits 0. They
   inspect or acknowledge offline state, not replay or repair it. Acknowledge
   changes local metadata and requires explicit inspection attestation. See
-  [coordination design](local-mutation-coordination-design.md).
-* Strict-secret operation was removed. `secret-capabilities`, `secrets check`
-  and the secret selector and proof flags are ordinary unknown commands and
-  flags. See [retired entrypoints](retired-secret-entrypoints.md).
-* `protocol` and `protocol run` are a separate experimental bounded transport,
-  not an execution API. `protocol` emits one newline-terminated discovery JSON
-  record; `protocol run` reads one bounded JSON request through EOF and emits
-  NDJSON records. Discovery/check advertise only `protocol.check`; see the
-  [protocol proposal](design/protocol-contract-19-proposal.md) and its fixtures.
+  [coordination state](../internal/coordination/README.md).
 
 ## Non-JSON, interactive and streaming commands
 
@@ -221,5 +197,5 @@ JSON logs/progress or replayable event stream, no generic machine interface for
 legacy JSON. Cross-command structured errors, reliable output delivery,
 stream framing/backpressure, explicit capability negotiation for each format,
 and security review are future design work, not current features. Prefer the
-specific versioned discovery and contracts above when their scope fits; never
+specific versioned formats above when their scope fits; never
 silently fall back from a required machine contract to human output.

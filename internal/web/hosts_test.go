@@ -23,8 +23,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
 	"github.com/umayr/brine/internal/httpx"
-	"github.com/umayr/brine/internal/oldtargets"
-	"github.com/umayr/brine/internal/store"
 )
 
 const hostsToken = "synthetic-hosts-token"
@@ -90,10 +88,11 @@ func (r *hostsRig) session() map[string]string {
 		r.t.Fatalf("login failed: %d", w.Code)
 	}
 	cookie := cookies[0].Name + "=" + cookies[0].Value
-	page := r.do("GET", "/hosts", map[string]string{"Cookie": cookie}, nil)
+	// Not /hosts, which may list this machine's containers.
+	page := r.do("GET", "/settings", map[string]string{"Cookie": cookie}, nil)
 	m := regexp.MustCompile(`name="csrf-token" content="([^"]+)"`).FindStringSubmatch(page.Body.String())
 	if len(m) != 2 {
-		r.t.Fatalf("no CSRF token on /hosts (%d)", page.Code)
+		r.t.Fatalf("no CSRF token on /settings (%d)", page.Code)
 	}
 	return map[string]string{"Cookie": cookie, "X-CSRF-Token": m[1]}
 }
@@ -134,26 +133,55 @@ func hsp(v string) *string    { return &v }
 
 func engineID(id string) func(int) *string { return func(int) *string { return hsp(id) } }
 
-func TestHostsAreOffUntilEnabled(t *testing.T) {
+// Without paired hosts the list still shows this machine and says why none can
+// be paired; no paired host's page answers.
+func TestHostsWithoutPairing(t *testing.T) {
 	rig := newHostsRig(t, false)
-	for _, p := range []string{"/hosts", "/hosts/abc", "/web/hosts/stream?host=abc&interval=5"} {
+	for _, p := range []string{"/hosts/abc", "/web/hosts/stream?host=abc&interval=5"} {
 		if w := rig.do("GET", p, hostsBearer(), nil); w.Code != http.StatusNotFound {
 			t.Errorf("GET %s with hosts off: %d", p, w.Code)
 		}
 	}
-	if w := rig.do("GET", "/settings", hostsBearer(), nil); strings.Contains(w.Body.String(), `data-nav="hosts"`) {
-		t.Error("the navigation names Hosts while hosts are off")
+	body := rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
+	for _, want := range []string{`data-host="local"`, "Pairing needs sign-in: restart Brine without --no-auth.", `data-nav="hosts"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("list lacks %q", want)
+		}
+	}
+	if strings.Contains(body, "data-host-open") {
+		t.Error("Add host is offered while pairing is off")
+	}
+	if w := rig.do("GET", "/web/palette", hostsBearer(), nil); !strings.Contains(w.Body.String(), `"label":"Hosts"`) {
+		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
 	rig.handler.EnableHosts(rig.lab.Manager(), nil)
 	if rig.handler.hostsOn() {
 		t.Error("hosts turned on without a pairing service")
 	}
-	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
-	if w := rig.do("GET", "/settings", hostsBearer(), nil); !strings.Contains(w.Body.String(), `data-nav="hosts"`) || !strings.Contains(w.Body.String(), `href="/hosts"`) {
-		t.Error("the navigation has no Hosts entry while hosts are on")
+}
+
+// A Brine that cannot pair says what to change, offers no command and creates
+// none. A loopback address is mentioned only while nothing is paired.
+func TestHostsSayWhatPairingNeeds(t *testing.T) {
+	rig := newHostsRig(t, true)
+	session := rig.session()
+	rig.handler.SetLoopbackOnly()
+	body := rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
+	if !strings.Contains(body, `id="hosts-loopback"`) || !strings.Contains(body, "data-host-open") {
+		t.Fatalf("loopback: %s", body)
 	}
-	if w := rig.do("GET", "/web/palette", hostsBearer(), nil); !strings.Contains(w.Body.String(), `"label":"Hosts"`) {
-		t.Errorf("palette has no Hosts: %s", w.Body)
+	const reason = "Set --agent-image."
+	rig.handler.SetPairingOff(reason)
+	body = rig.do("GET", "/hosts", map[string]string{"Cookie": session["Cookie"]}, nil).Body.String()
+	if !strings.Contains(body, reason) || strings.Contains(body, "data-host-open") || strings.Contains(body, `id="hosts-loopback"`) {
+		t.Fatalf("pairing off: %s", body)
+	}
+	form := url.Values{"name": {"media"}, "access": {"read-only"}, "engine": {"docker"}, "brine_url": {"https://brine.example.com"}}
+	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), reason) || strings.Contains(w.Body.String(), "command") {
+		t.Fatalf("join: %d %s", w.Code, w.Body.String())
+	}
+	if w := rig.do("POST", "/hosts/join", hostsBearer(), form); w.Code != http.StatusForbidden {
+		t.Fatalf("join with a token: %d", w.Code)
 	}
 }
 
@@ -211,7 +239,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
-	if len(rows) != 5 {
+	if len(rows) != 6 || !strings.Contains(rows[localHostName], `data-host="local"`) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
@@ -608,10 +636,13 @@ func TestJoinCommandAllowsConsolesOnlyWhereTheyCanRun(t *testing.T) {
 	if w := rig.do("POST", "/hosts/join", session, form("deploy", "docker", false)); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "allow-console") {
 		t.Fatalf("not asked for: %d", w.Code)
 	}
-	for _, bad := range []url.Values{form("read-only", "docker", true), form("deploy", "podman", true), form("deploy", "podman-rootless", true)} {
-		if w := rig.do("POST", "/hosts/join", session, bad); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "allow-console") {
-			t.Errorf("%v: %d %s", bad, w.Code, w.Body)
+	for _, engine := range []string{"podman", "podman-rootless"} {
+		if w := rig.do("POST", "/hosts/join", session, form("deploy", engine, true)); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "--allow-console") {
+			t.Errorf("%s: %d %s", engine, w.Code, w.Body)
 		}
+	}
+	if w := rig.do("POST", "/hosts/join", session, form("read-only", "docker", true)); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "allow-console") {
+		t.Errorf("read-only: %d %s", w.Code, w.Body)
 	}
 }
 
@@ -652,59 +683,24 @@ func TestBuildHostViewRefusedAndChecking(t *testing.T) {
 	}
 }
 
-// HTTPS targets an earlier release paired are listed for re-pairing, with
-// what is bound to them, even while pairing with the agent is off. Nothing
-// about them can be changed here.
-func TestHostsListsOldHTTPSTargets(t *testing.T) {
-	rig := newHostsRig(t, false)
-	rig.handler.EnableRetiredTargets(RetiredTargets{
-		Targets:  []oldtargets.Target{{ID: "edge", HTTPS: true}, {ID: "old-ssh"}},
-		Requests: []store.ManualDeploymentIntent{{Host: "edge", Stack: "web", Resolved: true}, {Host: "gone", Stack: "api", Resolved: true}},
-	})
-	w := rig.do("GET", "/hosts", hostsBearer(), nil)
-	body := w.Body.String()
-	if w.Code != http.StatusOK {
-		t.Fatalf("GET /hosts: %d", w.Code)
-	}
-	for _, want := range []string{`id="retired-targets"`, "Old HTTPS targets", ">edge</bdi>", ">old-ssh</bdi>", "SSH entry from an older release", ">gone</bdi>", "HTTPS target, not in the old list", "1 recorded request, all resolved", "Re-pair with the new agent", "Pairing is off"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("Hosts lacks %q", want)
+// Revoking names the stacks still bound to the host before it is confirmed.
+func TestRevokeDialogNamesBoundStacks(t *testing.T) {
+	r := newDeployRig(t)
+	const id = "h1"
+	page := func() string {
+		w := r.do("GET", "/hosts/"+id, r.session, nil)
+		if w.Code != 200 {
+			t.Fatalf("page: %d", w.Code)
 		}
+		return w.Body.String()
 	}
-	for _, unwanted := range []string{`id="retired-targets-unreadable"`, "Add host"} {
-		if strings.Contains(body, unwanted) {
-			t.Errorf("Hosts shows %q", unwanted)
-		}
+	if strings.Contains(page(), "data-revoke-stacks") {
+		t.Fatal("a host with no stacks names some")
 	}
-	section := body[strings.Index(body, `id="retired-targets"`):]
-	section = section[:strings.Index(section, "</section>")]
-	if strings.Contains(section, "<form") || strings.Contains(section, "<button") {
-		t.Error("the old targets can be acted on")
+	if err := r.store.SetHost("web", id); err != nil {
+		t.Fatal(err)
 	}
-	if w := rig.do("GET", "/hosts/edge", hostsBearer(), nil); w.Code != http.StatusNotFound {
-		t.Errorf("an old target has a host page: %d", w.Code)
-	}
-	if w := rig.do("GET", "/hosts", nil, nil); w.Code == http.StatusOK {
-		t.Error("Hosts served without signing in")
-	}
-}
-
-func TestHostsSaysWhenTheOldTargetsCannotBeRead(t *testing.T) {
-	rig := newHostsRig(t, true)
-	rig.handler.EnableRetiredTargets(RetiredTargets{Unreadable: true})
-	body := rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
-	if !strings.Contains(body, `id="retired-targets-unreadable"`) || !strings.Contains(body, "Brine could not read the old HTTPS targets list") {
-		t.Error("an unreadable list is not reported")
-	}
-	if strings.Contains(body, "Pairing is off") {
-		t.Error("pairing is on")
-	}
-}
-
-func TestHostsHasNoOldTargetsSectionWithoutAny(t *testing.T) {
-	rig := newHostsRig(t, true)
-	rig.handler.EnableRetiredTargets(RetiredTargets{})
-	if strings.Contains(rig.do("GET", "/hosts", hostsBearer(), nil).Body.String(), `id="retired-targets"`) {
-		t.Error("an empty section is shown")
+	if body := page(); !strings.Contains(body, "still bound to edge") || !strings.Contains(body, "<bdi>web</bdi>") {
+		t.Fatalf("the bound stack is not named: %s", body)
 	}
 }

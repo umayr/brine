@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/internal/config"
 )
 
@@ -44,10 +45,11 @@ func TestSecretFilesNeedRootfulUnmappedDocker(t *testing.T) {
 		{nil, false},
 	} {
 		var calls []string
-		engine, err := NewDockerEngineWithClient("http://engine", &http.Client{Transport: infoTransport{tc.options, &calls}})
+		cli, err := client.NewClientWithOpts(client.WithHost("http://engine"), client.WithHTTPClient(&http.Client{Transport: infoTransport{tc.options, &calls}}), client.WithAPIVersionNegotiation())
 		if err != nil {
 			t.Fatal(err)
 		}
+		engine := &DockerEngine{cli: cli}
 		err = CheckSecretFilesSupported(context.Background(), engine)
 		if tc.ok != (err == nil) || !tc.ok && !errors.Is(err, ErrSecretFilesUnsupported) {
 			t.Fatal(tc.options, err)

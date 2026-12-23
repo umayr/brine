@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"testing"
 	"time"
 
@@ -106,6 +107,7 @@ func TestRunCancellationRacingReadinessPreservesCleanupFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.Rollback(true)
 	err = g.Run(ctx, e, "stack", time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
 	if !errors.Is(err, context.Canceled) || !errors.Is(err, cleanupErr) {
 		t.Fatalf("lost cancellation or cleanup failure: %v", err)
@@ -124,6 +126,7 @@ func TestRunCancellationAfterFinalReadinessCleansUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	g.Rollback(true)
 	err = g.Run(ctx, e, "stack", time.Second, nil, func(_ string, status string) {
 		if status == "ready" {
 			cancel()
@@ -203,6 +206,7 @@ func TestRunCancellationAndIndependentRollback(t *testing.T) {
 					}
 				}()
 			}
+			g.Rollback(true)
 			err = g.Run(ctx, engine, "test", timeout, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
 			if err == nil {
 				t.Fatal("expected deployment failure")
@@ -231,3 +235,20 @@ func (*cancelReadyEngine) ProbeService(context.Context, string, *config.Service,
 	return nil
 }
 func (*cancelReadyEngine) RemoveProbes(context.Context, string) error { return nil }
+
+// readFailsWhenCanceled answers a canceled read as Podman's client does.
+type readFailsWhenCanceled struct{ orchestrator.Engine }
+
+func (readFailsWhenCanceled) IsReady(ctx context.Context, _ string, _ bool) (bool, error) {
+	<-ctx.Done()
+	return false, &url.Error{Op: "Get", URL: "http://d/json", Err: context.Cause(ctx)}
+}
+
+func TestReadinessCanceledByAnotherFailureIsNotTheEngineAway(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(orchestrator.ErrConditionFailed)
+	err := waitReady(ctx, readFailsWhenCanceled{}, "id", true, "web", func(string) {})
+	if !errors.Is(err, context.Canceled) || errors.As(err, new(*url.Error)) {
+		t.Fatal(err)
+	}
+}

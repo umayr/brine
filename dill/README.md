@@ -1,7 +1,6 @@
 # Dill
 
-**Secrets:** services can mount [secret files that live on the target](docs/secrets.md). The separate, explicitly provisioned [broker commands](docs/broker-secrets.md) remain, though Brine no longer uses them. The Alpha disposable profile and strict file-secret entrypoints were removed; see [retired entrypoints and retained protections](docs/retired-secret-entrypoints.md).
-
+**Secrets:** services can mount [secret files that live on the target](docs/secrets.md).
 See the [roadmap](ROADMAP.md) for the Dill/Brine vision, ownership boundaries,
 phased implementation tickets, and evaluated experimental Pkl design examples.
 The roadmap describes planned work, not additional features of the current schema.
@@ -148,7 +147,7 @@ relative imports against the directory of `-f` and requires it to be writable.
 Plan/diff JSON failures return an `error` string and the same `kind`; successful plan/diff JSON retains
 its existing shape. Diagnostics are written to stderr. JSON doctor retains its
 checks array but now exits nonzero if a check fails. These failure shapes are
-unversioned CLI output, not the experimental metadata-only operation protocol.
+unversioned CLI output.
 Scripts that previously relied on successful JSON validation/doctor exits for failed checks
 must handle the new nonzero exit.
 
@@ -187,7 +186,10 @@ removing a retained network manually. See [lifecycle failures](docs/lifecycle-fa
 timeout passes or you interrupt it, Dill removes the new containers and puts
 all the previous ones back: the same containers, with their settings and
 anonymous volumes. The command still fails, and names the restored services.
-Without the flag, `up` removes the old container first and restores nothing.
+Without the flag, `up` removes the old container first and restores nothing. If
+it fails, it leaves the new containers as they are, the failed one too, so you
+can read its logs; services it had not reached keep their old ones. Run `up`
+again to continue; see [after a failed `up`](docs/lifecycle-failures.md#after-a-failed-up).
 
 - **It restores containers, not data.** A database the new version migrated
   stays migrated. Dill warns when a replaced service has writable mounts: back
@@ -225,17 +227,6 @@ snapshot {
 The host agent's library runs it and records each save. Dill removes no saved
 data.
 
-The block can instead name a command of the host's own, which the program that
-embeds the library configures:
-
-```pkl
-snapshot = new HostSnapshot { host = "zfs"; keep { count = 5 } }
-```
-
-While such a command may still be running, nothing starts the service: an empty
-`dill-snapshot-…` volume marks it. A host agent settles it, or once you know the
-command has ended, remove the volume the refusal names.
-
 `dill up` has nowhere to record a save, so it refuses to replace a service with
 a `snapshot` block on another image unless `--skip-snapshots NAME` says to do so
 without saving. After `dill down`, `dill up` has no container to compare with
@@ -246,8 +237,8 @@ failed save leaves.
 
 `keep` only marks old snapshots expired. A snapshot block can also say how to
 delete a copy, and the host library does so when an `up` asks for it
-(`RemoveSnapshots`); `dill` cannot. It cannot be undone. A container block names
-a command:
+(`RemoveSnapshots`); `dill` cannot. It cannot be undone. The block names a
+command:
 
 ```pkl
 remove = List("sh", "-c", "cd /backups && rm -f \"${DILL_SNAPSHOT_ID:?}.sql\"")
@@ -259,17 +250,13 @@ copies somewhere else. It must exit 0 only when nothing is left of that ID: put
 look empty. Only snapshots saved with the block's present mounts and environment
 are removed.
 
-A host block has `remove = true`, and the host has to allow its command to
-remove. Dill knows such a command only by name, so a change in what the host
-does under it is not seen, and nothing keeps it from the service's data.
-
 The limits of the read-only protection, and what a failed removal leaves, are
 under "Removing stored snapshots" in the [host package](host/doc.go).
 
 ### Restore a snapshot
 
 The host library puts a saved snapshot back when an `up` asks for it; `dill`
-cannot. A container block needs a `restore` command, run like `save` while the
+cannot. The block needs a `restore` command, run like `save` while the
 service is stopped. This pair keeps a checksum with each copy, and the restore
 empties the data only once the copy matches it:
 
@@ -332,15 +319,6 @@ External dispatch requires the command as the first argument: Dill's global
 flags before an extension name are not forwarded. An extension defines its own
 options. No extensions are bundled or downloaded by Dill.
 
-#### Optional local status service
-
-`make dill` also builds the separate experimental `dill-serve` Unix-socket
-service. It exposes health and status and, when explicitly configured, accepts
-trusted project snapshots for staging. It cannot deploy services or deliver file
-secrets. Snapshots themselves may contain secrets. The standalone `dill` build
-remains independent. See [installation and security requirements](docs/dill-serve.md)
-and [snapshot staging](docs/snapshot-staging.md).
-
 #### Optional Compose importer
 
 `make dill` also builds `bin/dill-import`. Put it on `PATH`, then
@@ -374,71 +352,6 @@ before applying; conversion does not guarantee equivalent runtime behavior.
 `github.com/umayr/brine/dill/host` is the one public Go package: it plans and
 applies on one engine, and is what Brine's agent uses. See its
 [package documentation](host/doc.go). Everything else is internal.
-
-### Experimental protocol foundation
-
-`dill protocol` discovers `dill.dev/1`; `dill protocol run` checks one strict
-metadata request through EOF. No flags, config, Pkl, engines, artifacts or
-providers are accessed. `dill caps` is unchanged. This implemented experimental
-foundation is metadata-only. Its `protocol-foundation-1` gate passes after
-independent review, passing full final-head CI and merge to main; #19 remains open for
-its full acceptance criteria. See the
-[wire contract and support matrix](docs/design/protocol-contract-19-proposal.md).
-
-Only connected Unix stream sockets on **Linux** are supported. macOS currently
-fails closed for all descriptors: its public per-call `MSG_DONTWAIT` send flag
-did not prevent blocking under pressure. Ordinary shell pipes, files and
-terminals also fail closed (exit 1), even for discovery. On Linux, a small
-Python launcher can pass three socketpairs without changing shared fd flags.
-Python 3 sockets are non-inheritable by default; keep both ends non-inheritable
-so the child receives only the endpoints explicitly mapped to stdin/out/stderr,
-not the launcher's peers (which would suppress EOF/EPIPE):
-
-```python
-import select, socket, subprocess, time
-
-pairs = [socket.socketpair() for _ in range(3)]  # non-inheritable by default
-assert all(not s.get_inheritable() for pair in pairs for s in pair)
-parents, children = zip(*pairs)  # stdin, stdout, stderr
-try:
-    with subprocess.Popen(["./bin/dill", "protocol", "run"],
-                          stdin=children[0], stdout=children[1],
-                          stderr=children[2], close_fds=True) as child:
-        try:
-            for s in children:
-                s.close()
-            parents[0].sendall(b'{"protocolVersion":"dill.dev/1",'
-                               b'"operation":"protocol.check","requiredFeatures":[]}')
-            parents[0].shutdown(socket.SHUT_WR)  # EOF is mandatory
-            pending, data = list(parents[1:]), [bytearray(), bytearray()]
-            deadline = time.monotonic() + 8  # launcher guard, not server implementation
-            while pending:
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise TimeoutError("protocol child")
-                ready, _, _ = select.select(pending, [], [], left)
-                for s in ready:
-                    chunk = s.recv(4096)
-                    if chunk:
-                        data[parents[1:].index(s)].extend(chunk)
-                    else:
-                        pending.remove(s)
-            code = child.wait(timeout=max(0.01, deadline - time.monotonic()))
-            print(code, data[0].decode(), data[1].decode())
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-finally:
-    for pair in pairs:
-        for s in pair:
-            s.close()
-```
-
-A client must validate the NDJSON sequence and final, not infer success solely
-from exit 0. Missing/truncated output is unknown. Acquisition has a 5-second
-budget, then output has **one total 1-second budget** (including stderr), subject
-to normal OS scheduling. A broken/full output may prevent any final/diagnostic.
 
 #### Notes
 
@@ -474,8 +387,8 @@ checks the tagged Go build, the unit tests of Dill and Brine (`go test` with the
 tags from the Makefile and `./dill/...` runs only those of Dill), static
 analysis, and schema examples.
 Use `make integration-test-offline` for CLI subprocess and fixture tests. It
-ignores engine and qualification opt-ins; a green run is not evidence
-that either adapter works against a live engine.
+ignores an engine selection; a green run is not evidence that either adapter
+works against a live engine.
 
 For engine behavior, run the same integration suite on each disposable engine:
 
@@ -486,8 +399,7 @@ DILL_TEST_ENGINE=podman PODMAN_SOCKET=unix:///tmp/podman.sock make integration-t
 
 Run these against a disposable, isolated engine: the tests create and remove
 containers, networks, volumes, and images. `make integration-test` requires an
-explicit engine selection. Qualification tests (historically named `alpha`)
-still require their documented opt-ins even with an engine selected.
+explicit engine selection.
 
 Real stacks, shaped like the ones on a homelab host, have their own target and
 CI jobs:
@@ -609,7 +521,7 @@ Which volumes are anonymous comes from the engine. Docker before 23 did not reco
 
 This lasts only as long as a container holds the volume. `dill down` followed by `up` starts with empty volumes, as with Compose, and so does an `up` after the container was removed by hand. **Declare a volume for any data you care about.**
 
-If a container that carries such a volume fails to start or to become healthy, Dill stops it and keeps it instead of removing it, and the next `up` continues from it. Docker starts a stopped container with restart policy `always` again when its daemon restarts, so a kept one comes back then.
+If a container that carries such a volume fails to start, Dill stops it and keeps it instead of removing it, and the next `up` continues from it. One that starts and does not become healthy is left as it is, like any other. Docker starts a stopped container with restart policy `always` again when its daemon restarts, so a kept one comes back then.
 
 If the new container cannot be created at all, or the process is killed between removing the old container and creating the new one, no container holds the volume. The data is still on the engine under the printed name; mount it by declaring it `external`. The same is true of a network owner's consumers, which are removed before the owner is replaced: if the replacement owner fails, their volumes are named in the error.
 
@@ -827,14 +739,13 @@ service, so `ps`, `logs` and `plan` do not list it. Read its output with
 `down`, `rm` and `teardown` without service names remove job containers and their
 outcomes; `up` never does. See [job failures](docs/lifecycle-failures.md#job-outcomes).
 
-**Known limit:** jobs run only in ordinary CLI execution. Checked operations,
-including Brine remote deploys, refuse stacks that declare jobs until
+**Known limit:** jobs run only in ordinary CLI execution. Brine remote deploys
+refuse stacks that declare jobs until
 [#42](https://github.com/umayr/dill/issues/42). Jobs do not get the data-left-behind
 check: a relative bind source that resolves somewhere else than it did for the
 last run, such as under another `BindRoot`, is not noticed, because Dill's
-record of a job does not hold its mounts. Also not supported: broker secret
-delivery to jobs, command readiness probes, job history in machine results and triggers on a
-definition change. `trigger`, `timeout`, `successExitCodes` and `attempts` need
+record of a job does not hold its mounts. Also not supported: command readiness
+probes, job history in machine results and triggers on a definition change. `trigger`, `timeout`, `successExitCodes` and `attempts` need
 package 0.23.0 or newer.
 
 ### Stop behavior, ulimits, sysctls, terminal, shared memory and DNS
@@ -904,8 +815,7 @@ capability in both lists is an error at evaluation. `noNewPrivileges` maps to th
 `no-new-privileges` security option and is read back from the inspected security
 options. There is deliberately no generic `securityOpt` field. `pidMode` accepts
 only `"host"`; omit it for the engine's private PID namespace. Removing any of
-these replaces the container. `capDrop` and `noNewPrivileges` are not available
-to disposable or broker profiles.
+these replaces the container.
 
 Process, filesystem and logging fields:
 
@@ -958,6 +868,6 @@ configuration hash on either version.
 - **Type Safety:** Catch invalid ports or misspelled parameters in your IDE.
 - **Programmability:** Use loops, conditionals, and variables to build complex architectures.
 - **Engine Agnostic:** Deploy securely with Podman's daemonless architecture, or fallback to Docker when needed.
-- **DAG startup:** `dependsOn` is a `Listing<Dependency>`. The default condition `"ready"` waits for the dependency’s health check if configured, otherwise for running; a declared `NoTest` disables health checking (including the image’s) and counts as not configured, here and for `dill wait` and job prerequisites. To choose per edge, use `dependsOn { new Dependency { service = "db"; condition = "healthy" }; new Dependency { service = "migration"; condition = "completed" } }`. The `DependencyCondition` enum is `"ready" | "started" | "healthy" | "completed"`. `started` releases after a successful container start; `healthy` waits for the health status of an enabled check: the declared `healthcheck`, or without one the image’s `HEALTHCHECK` (Compose `service_healthy`). A declared check always wins, and `NoTest` never satisfies `healthy`. For an image check, `up`, `start` and `restart` verify it before any container is stopped, removed or created, pulling a missing image first as `pullPolicy` allows, and refuse the run if there is none; `plan` and `validate` do not check it. The default `ready` does not use image checks. Podman images must be in Docker format to carry a `HEALTHCHECK` (OCI images cannot). Completion requires a non-restarting service and a known zero exit status. A failed or unknown exit cannot release the dependent; ordinary repeat `up` does not rerun an unchanged completed migration. These explicit conditions are for ordinary service deployments, not checked remote execution or lifecycle-job dependencies.
+- **DAG startup:** `dependsOn` is a `Listing<Dependency>`. The default condition `"ready"` waits for the dependency’s health check if configured, otherwise for running; a declared `NoTest` disables health checking (including the image’s) and counts as not configured, here and for `dill wait` and job prerequisites. To choose per edge, use `dependsOn { new Dependency { service = "db"; condition = "healthy" }; new Dependency { service = "migration"; condition = "completed" } }`. The `DependencyCondition` enum is `"ready" | "started" | "healthy" | "completed"`. `started` releases after a successful container start; `healthy` waits for the health status of an enabled check: the declared `healthcheck`, or without one the image’s `HEALTHCHECK` (Compose `service_healthy`). A declared check always wins, and `NoTest` never satisfies `healthy`. For an image check, `up`, `start` and `restart` verify it before any container is stopped, removed or created, pulling a missing image first as `pullPolicy` allows, and refuse the run if there is none; `plan` and `validate` do not check it. The default `ready` does not use image checks. Podman images must be in Docker format to carry a `HEALTHCHECK` (OCI images cannot). Completion requires a non-restarting service and a known zero exit status. A failed or unknown exit cannot release the dependent; ordinary repeat `up` does not rerun an unchanged completed migration, but does rerun one that failed. These explicit conditions are for ordinary service deployments, not checked remote execution or lifecycle-job dependencies.
 - **Bounded parallel start:** `up`, `start` and `restart` act on services with no dependency between them concurrently, at most 4 at a time (inspect, pull, create and start). Waiting for dependencies, readiness or completion does not count, so more than 4 services can be starting up at once: a service may need a later one before it becomes healthy. Time spent queued counts against `--timeout`. The separate two-pull limit still applies. A failed deployment removes what it created, dependents first. Checked (journaled) `up`, `start`, `restart`, `stop` and `down` follow the same order: dependents are stopped and removed first, prerequisites started first, and a failed stop or removal retains its prerequisites. Ordering never changes which resources a checked operation acts on; that stays the exact compared set, with identity rechecked before each action, and resources with no service in the config go last. A saved update stops and removes all its replaced containers, dependents first, then starts the new ones, prerequisites first. Every identity is checked before the first stop; a failed start leaves the services not yet started removed, and the outcome is failed. Deferred: a configurable limit and parallel stop and removal (these are serial).
 - **Image-aware updates:** `pullPolicy: always` pulls before planning and recreates only when the image ID actually changed.

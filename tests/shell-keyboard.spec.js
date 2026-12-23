@@ -105,11 +105,11 @@ test('g then s goes to Stacks and shows a chord hint', async ({ page }) => {
   await page.keyboard.press('g');
   await page.keyboard.press(',');
   await landed(page, '/settings');
-  // Targets is always listed: the local engine is a target.
+  // Hosts is always listed: this machine is a host.
   await page.keyboard.press('g');
-  await expect(page.locator('#chord-hint')).toContainText('targets');
-  await page.keyboard.press('t');
-  await landed(page, '/targets');
+  await expect(page.locator('#chord-hint')).toContainText('hosts');
+  await page.keyboard.press('h');
+  await landed(page, '/hosts');
   await expect(page.locator('#chord-hint')).toBeHidden();
 });
 
@@ -170,7 +170,7 @@ test('? opens the shortcuts dialog and other keys stay quiet while it is open', 
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole('heading', { name: 'Keyboard shortcuts' })).toBeVisible();
   await expect(dialog).toContainText('Search or run');
-  await expect(dialog).toContainText('Targets');
+  await expect(dialog).toContainText('Hosts');
   await page.keyboard.press('j');
   await page.keyboard.press('g');
   await expect(page.locator('[data-row][aria-selected="true"]')).toHaveCount(0);
@@ -214,7 +214,7 @@ test('the code editor and console keep their own keys', async ({ page }) => {
 test('settings pages share a side navigation that includes Variables', async ({ page }) => {
   await open(page, '/settings');
   const nav = page.getByRole('navigation', { name: 'Settings sections' });
-  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Live Updates', 'General', 'Secrets', 'Source History', 'Metrics History', 'Webhooks', 'Audit log', 'Backup', 'Variables']);
+  await expect(nav.getByRole('link')).toHaveText(['Appearance', 'Live Updates', 'General', 'Secrets', 'Git', 'Source History', 'Metrics History', 'Webhooks', 'Audit log', 'Backup', 'Variables']);
   await expect(nav.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
   await nav.getByRole('link', { name: 'Variables', exact: true }).click();
   await landed(page, '/variables');

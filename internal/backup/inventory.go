@@ -11,10 +11,8 @@ import (
 	"strconv"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/oldtargets"
-	"github.com/umayr/brine/internal/secretbindings"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -25,7 +23,7 @@ import (
 type Inventory map[string][]string
 
 // Keys are the externally provisioned key files the loaders need.
-type Keys struct{ Webhooks, SourceHistory string }
+type Keys struct{ SourceHistory string }
 
 // Load opens a restored copy (target/<role>) with Brine's own loaders. It starts
 // no server, worker, engine or remote connection. Loaders may run their normal
@@ -43,15 +41,12 @@ func Load(ctx context.Context, manifest Manifest, target string, keys Keys) (Inv
 		switch source.Role {
 		case "data":
 			err = loadData(inventory, root)
-		case "registry":
-			err = loadRegistry(inventory, root)
-		case "webhooks":
-			err = loadWebhooks(ctx, inventory, root, keys.Webhooks)
+			if hooks := filepath.Join(root, "webhooks"); err == nil && exists(hooks) {
+				err = loadWebhooks(ctx, inventory, hooks)
+			}
 		case "source-history":
 			// The archive is bound to its original path, not to this copy.
 			err = loadSourceHistory(ctx, inventory, root, source.Path, keys.SourceHistory, filepath.Join(target, "data"))
-		case "local-attempts":
-			// Retired local attempt history in an older backup: nothing reads it.
 		}
 		// Loader errors can quote file contents, so only the section is reported.
 		if err != nil {
@@ -112,23 +107,18 @@ func loadData(inventory Inventory, data string) error {
 		}
 		slices.Sort(inventory["recipes"])
 	}
+	credentials, err := gitcred.Open(data).List()
+	if err != nil {
+		return err
+	}
+	for _, c := range credentials {
+		inventory["git credentials"] = append(inventory["git credentials"], c.Host+" ("+c.Kind+")")
+	}
 	members, err := auth.AccountInventory(data)
 	if err != nil {
 		return err
 	}
 	inventory["accounts"] = members
-	if exists(filepath.Join(data, "quarantine.json")) {
-		if _, err := secretbindings.OpenQuarantine(data); err != nil {
-			return err
-		}
-	}
-	if exists(filepath.Join(data, "manual-deployments.json")) {
-		intents, err := st.ExistingManualIntents()
-		if err != nil {
-			return err
-		}
-		inventory["deployment records"] = []string{strconv.Itoa(len(intents))}
-	}
 	if exists(filepath.Join(data, "host-deploys")) {
 		summary, err := hostdeploy.NewStore(filepath.Join(data, "host-deploys")).Summary()
 		if err != nil {
@@ -141,14 +131,6 @@ func loadData(inventory Inventory, data string) error {
 	}
 	if agent := localAgentInventory(data); agent != nil {
 		inventory["Brine's own agent"] = agent
-	}
-	broker, err := legacybroker.OpenState(data, nil)
-	if err != nil {
-		return err
-	}
-	if broker != nil {
-		inventory["retired secret broker"] = []string{"opened"}
-		broker.Close()
 	}
 	return nil
 }
@@ -174,23 +156,8 @@ func localAgentInventory(data string) []string {
 	}
 }
 
-// loadRegistry lists the old HTTPS targets by ID only; their pairings are not
-// decoded.
-func loadRegistry(inventory Inventory, root string) error {
-	targets, err := oldtargets.List(root)
-	if err != nil {
-		return err
-	}
-	inventory["targets"] = []string{}
-	for _, t := range targets {
-		inventory["targets"] = append(inventory["targets"], t.ID)
-	}
-	slices.Sort(inventory["targets"])
-	return nil
-}
-
-func loadWebhooks(ctx context.Context, inventory Inventory, root, keyFile string) error {
-	key, err := webhooks.LoadKey(keyFile)
+func loadWebhooks(ctx context.Context, inventory Inventory, root string) error {
+	key, err := webhooks.LoadKey(filepath.Join(root, webhooks.KeyFile))
 	if err != nil {
 		return err
 	}

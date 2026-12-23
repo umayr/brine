@@ -164,6 +164,20 @@ func TestInProcessValidation(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	t.Run("jobs are listed from the recipe", func(t *testing.T) {
+		text := strings.Replace(inProcessCases["valid"], "config {\n", "config {\n  jobs {\n    [\"seed\"] { image = \"nginx:alpine\"; command = List(\"true\") }\n    [\"backup\"] { image = \"nginx:alpine\"; command = List(\"true\") }\n  }\n", 1)
+		r := inProcessRunner(t, pkl)
+		got, err := r.Jobs(ctx, inProcessProject(t, schema, text))
+		if err != nil || !slices.Equal(got, []string{"backup", "seed"}) {
+			t.Fatalf("got %v %v", got, err)
+		}
+		if got, err = r.Jobs(ctx, inProcessProject(t, schema, inProcessCases["valid"])); err != nil || len(got) != 0 {
+			t.Fatalf("a recipe without jobs: %v %v", got, err)
+		}
+		if _, err = r.Jobs(ctx, inProcessProject(t, schema, inProcessCases["type"])); err == nil {
+			t.Fatal("a recipe that does not evaluate has unknown jobs")
+		}
+	})
 	t.Run("a draft is located in the entrypoint and nothing is written", func(t *testing.T) {
 		path := inProcessProject(t, schema, inProcessCases["valid"])
 		err := inProcessRunner(t, pkl).ValidateContent(ctx, path, inProcessCases["type"])
@@ -332,9 +346,8 @@ func TestInProcessValidationKeepsTheChecks(t *testing.T) {
 	}
 	refused := errors.New("refused")
 	for name, configure := range map[string]func(*Runner){
-		"source":        func(r *Runner) { r.CheckSource = func(string) error { return refused } },
-		"secret record": func(r *Runner) { r.BeforeLegacyValidate = func(context.Context, string) error { return refused } },
-		"stack":         func(r *Runner) { r.ResolveStack = nil },
+		"source": func(r *Runner) { r.CheckSource = func(string) error { return refused } },
+		"stack":  func(r *Runner) { r.ResolveStack = nil },
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := inProcessRunner(t, pkl)

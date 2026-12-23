@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"flag"
 	"io"
 	"log"
@@ -35,10 +34,10 @@ func TestRetiredOptionsAreUnknownFlags(t *testing.T) {
 	}
 }
 
-func TestGeneratedCredentialsNotLogged(t *testing.T) {
-	var output bytes.Buffer
+func TestGeneratedCredentialsShownOnceAndNotLoggedOrStored(t *testing.T) {
+	var logs, shown bytes.Buffer
 	old := log.Writer()
-	log.SetOutput(&output)
+	log.SetOutput(&logs)
 	defer log.SetOutput(old)
 	// Persistent credentials reject writable/symlinked temp ancestry; use a
 	// canonical, private service-HOME fixture just like real default state.
@@ -59,42 +58,31 @@ func TestGeneratedCredentialsNotLogged(t *testing.T) {
 	cfg.DataDir = dataDir
 	cfg.AuthPassword = ""
 	cfg.APIToken = ""
-	if _, err := buildAuth(cfg); err != nil {
+	if _, err := buildAuth(cfg, &shown); err != nil {
 		t.Fatalf("startup credential fixture requires canonical ACL-free HOME ancestry (CI: scripts/ci-test-go.sh): %v", err)
 	}
 	raw, err := os.ReadFile(cfg.DataDir + "/credentials.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, marker := range []string{"password:", "api token:"} {
-		if strings.Contains(output.String(), marker) {
-			t.Fatal("credentials logged")
+	var secrets []string
+	for _, line := range strings.Split(shown.String(), "\n") {
+		for _, label := range []string{"  password:  ", "  API token: "} {
+			if secret, ok := strings.CutPrefix(line, label); ok {
+				secrets = append(secrets, secret)
+			}
 		}
 	}
-	var creds struct {
-		Password string `json:"password"`
-		APIToken string `json:"api_token"`
+	if len(secrets) != 2 {
+		t.Fatal("password and token were not each shown once")
 	}
-	if err := json.Unmarshal(raw, &creds); err != nil {
-		t.Fatal(err)
-	}
-	for _, secret := range []string{creds.Password, creds.APIToken} {
-		if secret == "" || strings.Contains(output.String(), secret) {
-			t.Fatal("missing or logged credential")
+	for _, secret := range secrets {
+		if len(secret) < 20 || strings.Contains(logs.String(), secret) || bytes.Contains(raw, []byte(secret)) {
+			t.Fatal("secret is short, logged or stored")
 		}
 	}
-}
-
-func TestRetiredSSHAndRevealFlagsFailWithExplanation(t *testing.T) {
-	for _, arg := range []string{"-remote-forward-dir", "--remote-forward-dir=/x", "--remote-reveal-enabled", "-remote-reveal-seed-path=/s", "--remote-reveal-audit-dir"} {
-		err := rejectRetiredFlags([]string{"--port", "1", arg})
-		if err == nil || !strings.Contains(err.Error(), "was removed") || !strings.Contains(err.Error(), "HTTPS") {
-			t.Fatalf("%s: %v", arg, err)
-		}
-	}
-	for _, args := range [][]string{{"--remote-enabled", "--remote-registry-dir=/r"}, {"--", "--remote-forward-dir"}, {"/remote-forward-dir"}, {"x=-remote-forward-dir"}} {
-		if err := rejectRetiredFlags(args); err != nil {
-			t.Fatalf("%v: %v", args, err)
-		}
+	shown.Reset()
+	if _, err := buildAuth(cfg, &shown); err != nil || shown.Len() != 0 {
+		t.Fatal("secrets offered again", err)
 	}
 }

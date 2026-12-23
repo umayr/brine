@@ -40,14 +40,13 @@ A probe is never started, so these fail while Dill is already changing the engin
 Target preflight (#40) is partial:
 
 - Ordinary `up` checks ownership, external volumes and networks, image metadata and job outcomes, then probes each changing container spec. It does not repeat the other checks immediately before each disruptive action.
-- Checked operations compare a reviewed selection again before the first write; see [named preflight](../named-preflight-v1.md). Local Docker only.
 - Dill does not look at bind sources on the client's filesystem: the engine may be on another host. `TestUpLeavesBindSourcesToTheEngine` covers this.
 - Artifact preparation is separate only when asked for: `dill pull`, or [digest preparation](../private-image-preparation.md), then `up --pull never`. Ordinary `up` pulls per `pullPolicy`, `missing` by default.
 - Readiness is checked after start, never predicted.
 - The `host` package plans an `up` with PASS/FAIL/UNKNOWN checks of published host ports and bind sources, and `Apply` runs them again under the locks and declines a FAIL before it changes anything. A recipe that needs what the engine lacks is still refused at plan, with the limits listed by ID in `Error.Checks`. See "Checks" in the `host` package documentation. `TestHostApplyChecks` covers this on both engines.
 - The `host` package can run an `up` from recorded image IDs, never pulling, and keeps replaced images by tags of its own when asked. See "Running recorded images" in its documentation; `TestHostApplyRecordedImages` covers it on both engines. An image ID is local to one engine. With Docker's containerd image store, a single-platform container's image ID was seen to be its image's ID, and an image rebuilt locally under the same tag is gone before Dill can keep it, which the container's result says. Multi-platform images on that store have not been verified.
-- A service's snapshot block has the `host` package run a save in a container before an up changes its image; see "Saving data before an update" in its documentation. It saves only: restoring is by hand, expiry only marks, and Dill removes no saved data. `dill up` refuses such a replacement without `--skip-snapshots`. `TestHostApplySnapshot` and `TestHostApplySnapshotKilled` cover it on both engines. A block may name a host command instead, run by the embedding program through `host.Options.Snapshots`; `TestHostApplyHostSnapshot` covers it with a fake runner. Restore, and restore on rollback, are not implemented.
-- Not implemented: checks in the CLI and `dill operation` (which reports `OPERATION_FAILED` for a missing capability, and whose `validate` and `plan` do not check adapter capabilities); an operator policy for unknowns; permission, size and mount-identity checks.
+- A service's snapshot block has the `host` package run a save in a container before an up changes its image; see "Saving data before an update" in its documentation. It saves only: restoring is by hand, expiry only marks, and Dill removes no saved data. `dill up` refuses such a replacement without `--skip-snapshots`. `TestHostApplySnapshot` and `TestHostApplySnapshotKilled` cover it on both engines. Restore on rollback is not implemented.
+- Not implemented: checks in the CLI; an operator policy for unknowns; permission, size and mount-identity checks.
 
 ## Fixtures
 
@@ -56,8 +55,8 @@ Target preflight (#40) is partial:
 | VPN with namespace consumers | `TestNetworkOwnerRealEngine` (shared namespace, owner replacement, refused partial update), `TestDillUnchangedStackIsIdempotent` | |
 | Sized tmpfs | `TestDillProcessFields` reads size, mode and flags from `/proc/mounts` | |
 | TV worker with entrypoint and host-gateway | `TestServiceEntrypointOverride`, `TestDillUnchangedStackIsIdempotent` (both on one service), `TestDillProcessFields` (`/etc/hosts`) | `host-gateway` can be unavailable on Podman host or none networking |
-| Completed database job | `TestManualJobOutcomeGatesConsumer`, `completed` edges, lifecycle hook tests | Checked operations refuse stacks with jobs (#42) |
-| Dashboard with secret refs | Secret-sentinel tests for command output, logs, previews and operation results | Secret references are #10; ordinary deploy rejects file secrets |
+| Completed database job | `TestManualJobOutcomeGatesConsumer`, `completed` edges, lifecycle hook tests | Brine remote deploys refuse stacks with jobs (#42) |
+| Dashboard with secret refs | Secret-sentinel tests for command output, logs and previews | Secret references are #10; ordinary deploy rejects file secrets |
 | Protected storage | Rejected, see above | #39, #41 |
 | Privileged monitoring denied by policy | Rejected without `--allow-privileged`, see above | Operator policy is #41 |
 
@@ -65,10 +64,9 @@ Target preflight (#40) is partial:
 
 | Area | Evidence | Limit |
 |---|---|---|
-| Ownership and failure | `TestDillForeignContainerOwnership`, `TestDillRealEngineFailedStartCleanup` | Cleanup is not restoration of replaced containers or application data |
+| Ownership and failure | `TestDillForeignContainerOwnership`, `TestDillRealEngineFailedStartKeepsSiblings` | Cleanup is not restoration of replaced containers or application data |
 | Cancellation | `TestDillCancelledUpRollsBack`, `TestDillCancelledCommands` | No durable outcomes or cross-process locking (#42) |
 | Partial and no-op | `TestDillPartialUpKeepsOtherServices`, `TestDillOwnedContainerReconciles`, `TestDillUnchangedStackIsIdempotent` | |
-| Stale reviewed selection | `TestAlphaQualified…` tests (`PREFLIGHT_MISMATCH`), Docker only | Qualified coordination is not offered on Podman |
 | Redaction | `TestSensitiveEnvironmentRenderedConformance` and the sentinel tests | Plan-diff redaction is a key-name heuristic. `config --show-env` prints plaintext values, and engine inspection exposes them |
 
 ## Skips
@@ -79,10 +77,8 @@ A skip is logged with its reason and is not a pass.
 |---|---|---|
 | Podman-only preflight cases | Docker | Docker supports the request |
 | Two network attachments rejection | Podman 5+ | Supported there |
-| `stale-reviewed-selection` | both | Needs qualified coordination; see the Docker-only row above |
 | `cpuset` | Podman CI | The rootless runner has no `cpuset` cgroup controller |
 | Unpublished port, logging `maxFile` and `compress`, second network attachment in the unchanged-stack test | Podman | Unsupported, or one attachment before Podman 5 |
-| `TestAlphaQualified…` coordination and managed-lifecycle tests | Podman | Docker-only profiles |
 
 ## Golden contracts
 

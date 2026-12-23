@@ -208,14 +208,6 @@ func TestStartAndRestartWriteSecretFilesWithoutRecordingADeploy(t *testing.T) {
 	if _, err := s.Plan(context.Background(), in); err != nil || f.written != 0 {
 		t.Fatalf("stop: %v written=%d", err, f.written)
 	}
-
-	s.Secrets.Protected = func(string) (bool, error) { return true, nil }
-	for _, action := range []string{ActionUp, ActionStart, ActionRestart, ActionTeardown} {
-		in.Action = action
-		if _, err := s.Plan(context.Background(), in); !errors.Is(err, ErrBroker) {
-			t.Fatalf("%s of a broker stack: %v", action, err)
-		}
-	}
 }
 
 // A container's own start, stop and restart name its service. Dill finds it

@@ -21,7 +21,7 @@
         hx-swap="innerHTML"
       >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
       {{if and .ConsoleAvailable .CSRF}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open>{{icon "terminal"}}<span>Console</span></button>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/hosts/{{.Remote.HostID}}/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
       {{end}}
     </div>
 {{else}}
@@ -47,7 +47,7 @@
         hx-swap="innerHTML"
       >{{icon "rotate-ccw"}}<span>Restart</span></button>
       {{if and .ConsoleAvailable .CSRF}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open>{{icon "terminal"}}<span>Console</span></button>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
       {{end}}
     </div>
 {{end}}
@@ -138,26 +138,11 @@
     </section>
   </div>
 
-  {{if and .Remote (not .ConsoleAvailable)}}<p class="cd-note" id="console-remote-note">{{if .ConsoleSwitchOff}}No console here. Brine's console switch is off: start Brine with <code>--local-console-origin</code> and sign-in enabled to offer consoles.{{else}}No console here. A console needs a Docker host that allows it, deploy access, and a container labelled <code>io.brine.console=allowed</code> that Dill does not manage, opened from Brine's own address.{{end}}</p>{{end}}
+  {{if and .Remote (not .ConsoleAvailable)}}<p class="cd-note" id="console-remote-note">No console here. It needs a running container, a host that allows consoles and changes, and Brine opened over HTTPS.</p>{{end}}
   {{if .Remote}}
   <script src="/static/host-containers.js" defer></script>{{end}}
 
-  {{if and .ConsoleAvailable .CSRF}}
-  <link rel="stylesheet" href="/static/vendor/container-console.css">
-  <dialog class="ui-dialog" data-console-dialog data-console-url="{{if .Remote}}/web/hosts/{{.Remote.HostID}}/containers/{{.Container.ID}}/console{{else}}/web/containers/{{.Container.ID}}/console{{end}}" aria-labelledby="console-heading" aria-describedby="console-warning">
-    <section class="ui-dialog-panel ui-console-panel">
-      <h2 id="console-heading" class="ui-dialog-title">Console: {{.Container.Name}}</h2>
-      <p id="console-warning" class="ui-banner ui-banner-warn">This opens an interactive shell inside the container. Commands can change its state. Closing the attachment does not stop commands already running.</p>
-      <div data-console-terminal class="cd-console-term" aria-label="Container terminal"></div>
-      <p data-console-status class="ui-dialog-text" role="status"></p>
-      <div class="ui-dialog-actions">
-        <button type="button" class="ui-button ui-button-outline" data-console-close>Close console</button>
-        <button type="button" class="ui-button ui-button-primary" data-console-start>Start console</button>
-      </div>
-    </section>
-  </dialog>
-  <script type="module" src="/static/vendor/container-console.js"></script>
-  {{end}}
+  {{if and .ConsoleAvailable .CSRF}}{{template "ui/console-dialog"}}{{end}}
 
   {{if .MetricsAvailable}}
   <section id="container-metrics-panel" class="cd-panel cd-wide" aria-labelledby="container-metrics-heading">

@@ -65,8 +65,7 @@ A second Dill instance of the same stack can run beside the live one. For local 
 2. **Use different host ports.** Edit the copy's `published` ports (the importer rejects `$` in ports, but the Pkl accepts `read("env:PORT").toInt()`), or publish nothing.
 3. **Do not share storage by accident.** Run the copy without `--pin-volumes`: a pinned external volume is the live data, and both stacks would write to it. A managed volume is created empty as `<project>_<key>`; restore a backup into it if needed. A bind mount is the same host directory in both instances, so change its `source` in the copy.
 4. **Do not share names.** A `containerName`, a fixed network `name` or an external network or volume is the same resource in both instances. Remove or rename fixed container names in the copy; share external networks only on purpose.
-5. **Run with its own directory** if you also use `dill lock`, since `dill.lock` sits beside the configuration file. The qualified coordination layout (Linux Docker, opt-in) keeps journals under `--coordination-state-dir`; give each instance its own.
-6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. `down` retains the copy's volumes and network and exits non-zero for the network; remove them yourself.
+5. **Run with its own directory** if you also use `dill lock`, since `dill.lock` sits beside the configuration file.6. Run `dill -p copy -f copy.pkl plan`, `up`, test, then `dill -p copy -f copy.pkl down`. The live stack is not touched. `down` retains the copy's volumes and network and exits non-zero for the network; remove them yourself.
 
 ## What the report checks
 

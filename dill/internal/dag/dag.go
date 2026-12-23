@@ -7,6 +7,7 @@ import (
 	"io"
 	"maps"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -74,13 +75,12 @@ type Graph struct {
 	nodes           []*node
 	index           map[string]*node
 
-	beforeChange                func(context.Context) error
-	observeFirst                map[string]bool
-	alsoProbe                   func(context.Context) error
-	keepOnCancel, recoverPanics bool
-	rollback                    bool
-	keepContext                 context.Context
-	before                      func(context.Context, string, Action) error
+	beforeChange  func(context.Context) error
+	observeFirst  map[string]bool
+	alsoProbe     func(context.Context) error
+	recoverPanics bool
+	rollback      bool
+	before        func(context.Context, string, Action) error
 }
 
 // Build constructs a Graph from the services map.
@@ -161,15 +161,6 @@ func (g *Graph) BeforeChange(f func(context.Context) error) { g.beforeChange = f
 // BeforeChange callback, for what else needs a container to be checked.
 func (g *Graph) AlsoProbe(f func(context.Context) error) { g.alsoProbe = f }
 
-// KeepOnCancel leaves the containers Run created if the context is cancelled.
-func (g *Graph) KeepOnCancel(keep bool) { g.keepOnCancel = keep }
-
-// KeepContext is the context whose end, by cancellation or by its deadline,
-// KeepOnCancel keeps the containers for. Run's own timeout is not part of it:
-// that one is a failure of the deployment and tears it down. Without it the
-// context Run is given decides, and only its cancellation counts.
-func (g *Graph) KeepContext(ctx context.Context) { g.keepContext = ctx }
-
 // RecoverPanics makes a panic in a goroutine of Preflight or Run its error.
 func (g *Graph) RecoverPanics(recover bool) { g.recoverPanics = recover }
 
@@ -202,24 +193,12 @@ const maxConcurrentStarts = 4
 // each goroutine waits for its dependencies to be ready before acting.
 //
 // If any service fails to become ready within timeout, the entire deployment
-// is aborted and all containers started during this run are torn down.
+// is aborted. The containers created during this run stay as they are, except
+// with Rollback, which removes them and puts the previous ones back.
 func (g *Graph) Run(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, prog Progress, mkSink MakePullSink) error {
-	return g.run(ctx, engine, stackName, timeout, actions, prog, mkSink, nil)
-}
-
-func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, prog Progress, mkSink MakePullSink, capturedIDs map[string]string) error {
-	caller := ctx
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	// A compared capture constrains the existing runner; it is not another
-	// planner. Validate its WHOLE set before the first network ensure. Later
-	// checks may reject drift, never silently authorize a replacement identity.
-	if capturedIDs != nil {
-		if err := g.validateCapturedIDs(ctx, engine, stackName, capturedIDs); err != nil {
-			return err
-		}
-	}
 	for _, n := range g.nodes {
 		if n.waitCompletion {
 			if _, ok := engine.(exitWaiter); !ok {
@@ -237,9 +216,9 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 	}
 
 	var mu sync.Mutex
-	var started []string         // immutable container IDs created during this run (for failure cleanup)
-	holds := map[string]string{} // of those, the service of each that holds carried data
-	var previous []replaced      // with rollback: the containers being replaced, in that order
+	var started []string    // immutable container IDs created during this run (for rollback)
+	var created []string    // the services they are of
+	var previous []replaced // with rollback: the containers being replaced, in that order
 	var failures []error
 	slots := make(chan struct{}, maxConcurrentStarts)
 
@@ -373,9 +352,6 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				if bound := g.namespaceOwners[n.name]; bound != "" && bound != containerID {
 					return fmt.Errorf("network owner %q changed during replacement; retained", n.name)
 				}
-				if capturedIDs != nil && containerID != capturedIDs[n.name] {
-					return ErrCapturedSelectionChanged
-				}
 			}
 
 			desired := n.svc
@@ -421,7 +397,17 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 					if err != nil || st == nil || st.State == "" {
 						return fmt.Errorf("unknown state for completion dependency %q", n.name)
 					}
+					failed := false
 					if st.State == "exited" || st.State == "stopped" {
+						job, err := engine.(exitWaiter).InspectJob(egCtx, containerID)
+						if err != nil || !job.Exited {
+							return fmt.Errorf("unknown state for completion dependency %q", n.name)
+						}
+						// One that failed is run again: its failure is all an
+						// earlier up left.
+						failed = job.ExitCode != 0
+					}
+					if !failed && (st.State == "exited" || st.State == "stopped") {
 						if n.waitReady {
 							return fmt.Errorf("dependency %q already exited before readiness", n.name)
 						}
@@ -498,10 +484,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 				n.unmoored = false
 				mu.Lock()
-				started = append(started, id)
-				if len(n.carried) > 0 {
-					holds[id] = n.name
-				}
+				created = append(created, n.name)
 				mu.Unlock()
 				containerID = id
 
@@ -515,10 +498,7 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 				}
 				n.unmoored = false
 				mu.Lock()
-				started = append(started, id)
-				if len(n.carried) > 0 {
-					holds[id] = n.name
-				}
+				started, created = append(started, id), append(created, n.name)
 				mu.Unlock()
 				containerID = id
 			}
@@ -571,7 +551,17 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 			failures = append(failures, fmt.Errorf("service %q: %s is not attached to any container", n.name, orchestrator.DescribeVolumes(n.carried)))
 		}
 	}
-	if err != nil && g.keepOnCancel && !g.rollback && g.keepEnded(caller) {
+	if err != nil && !g.rollback {
+		// The old containers are gone, so the new ones are all the stack has.
+		if len(created) > 0 {
+			slices.Sort(created)
+			failures = append(failures, fmt.Errorf("the new containers were left in place: %s", strings.Join(created, ", ")))
+			for _, n := range g.nodes {
+				if len(n.carried) > 0 && slices.Contains(created, n.name) {
+					failures = append(failures, fmt.Errorf("service %q: %s", n.name, orchestrator.KeptMessage))
+				}
+			}
+		}
 		return errors.Join(failures...)
 	}
 	if err != nil {
@@ -580,27 +570,10 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 		defer teardownCancel()
 		// Creation order is prerequisite-first; remove dependents first.
 		slices.Reverse(started)
-		var removable []string
-		var errs []error
-		for _, id := range started {
-			service, keep := holds[id]
-			if !keep {
-				removable = append(removable, id)
-				continue
-			}
-			if err := engine.StopService(teardownCtx, id); err != nil {
-				errs = append(errs, err)
-			}
-			failures = append(failures, fmt.Errorf("service %q: %s", service, orchestrator.KeptMessage))
-		}
-		errs = append(errs, teardown(teardownCtx, engine, removable, nil))
-		if err := errors.Join(errs...); err != nil {
+		if err := teardown(teardownCtx, engine, started, nil); err != nil {
 			failures = append(failures, &TeardownError{err})
 		}
-		if g.rollback {
-			return settle(ctx, engine, stackName, previous, errors.Join(failures...))
-		}
-		return errors.Join(failures...)
+		return settle(ctx, engine, stackName, previous, errors.Join(failures...))
 	}
 	if g.rollback {
 		return settle(ctx, engine, stackName, previous, nil)
@@ -611,21 +584,17 @@ func (g *Graph) run(ctx context.Context, engine orchestrator.Engine, stackName s
 	return nil
 }
 
-// keepEnded says whether the context that decides ended the way that keeps the
-// containers.
-func (g *Graph) keepEnded(caller context.Context) bool {
-	if g.keepContext != nil {
-		return g.keepContext.Err() != nil
-	}
-	return errors.Is(caller.Err(), context.Canceled)
-}
-
 // waitReady polls until the container is running, or healthy when hasHealthCheck.
 func waitReady(ctx context.Context, engine orchestrator.Engine, containerID string, hasHealthCheck bool, name string, emit func(string)) error {
 	pollStart := time.Now()
 	var lastWaitEmit time.Time
 	for {
 		ready, err := engine.IsReady(ctx, containerID, hasHealthCheck)
+		// Another service's failure cancels this read. Podman's client words
+		// that as a request that failed, which is not the engine being away.
+		if err != nil && ctx.Err() != nil {
+			err = ctx.Err()
+		}
 		if err != nil {
 			return fmt.Errorf("service %q readiness check: %w", name, err)
 		}

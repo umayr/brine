@@ -28,16 +28,6 @@ func TestHostMessageShowsBrinesErrorsAsSentences(t *testing.T) {
 	}
 }
 
-// A broker_managed refusal names each labelled container and its labels.
-func TestHostMessageNamesTheLabelledContainers(t *testing.T) {
-	h := &Handler{}
-	err := &hostdeploy.Refused{Refusal: &agentapi.Refusal{Reason: hostdeploy.ReasonBrokerManaged}, Labelled: []string{"web-app (dill.secret-enabled)"}}
-	n := h.hostMessage(err)
-	if !strings.Contains(n.Text, "Reason: broker_managed") || !strings.Contains(n.Text, "secret-enabled labels: web-app (dill.secret-enabled)") {
-		t.Fatalf("%+v", n)
-	}
-}
-
 // Pkl's refusal of a file outside the stack's folder names the folder and the
 // import, never the path the host copied the folder to.
 func TestStackMessageRewritesTheOutsideFolderRefusal(t *testing.T) {

@@ -327,15 +327,12 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 	if rootless && engine != agentapi.EngineKind_ENGINE_KIND_PODMAN {
 		return "", ErrInvalidJoin("Rootless is offered for Podman only.")
 	}
-	if console && (engine != agentapi.EngineKind_ENGINE_KIND_DOCKER || access != agentapi.Access_ACCESS_DEPLOY) {
-		return "", ErrInvalidJoin("A console is offered for Docker with deploy access only.")
+	if console && access != agentapi.Access_ACCESS_DEPLOY {
+		return "", ErrInvalidJoin("A console needs deploy access.")
 	}
 	switch engine {
 	case agentapi.EngineKind_ENGINE_KIND_DOCKER:
 		run, mount = "docker run", "/var/run/docker.sock"
-		if console {
-			flags = " --allow-console"
-		}
 		if replace {
 			prepare = "docker stop -t " + stopTimeout + " brine-agent && docker rm brine-agent && "
 		}
@@ -355,6 +352,9 @@ func joinCommand(engine agentapi.EngineKind, access agentapi.Access, rootless, c
 		prepare += "mkdir -p " + state + " && "
 	default:
 		return "", ErrInvalidJoin("Choose Docker or Podman.")
+	}
+	if console {
+		flags += " --allow-console"
 	}
 	return prepare + fmt.Sprintf("%s=%s %s -d --name brine-agent --restart unless-stopped --stop-timeout %s --no-healthcheck -e %s -v %s -v %s --entrypoint brine %s agent%s",
 		agentlink.JoinVariable, code, run, stopTimeout, agentlink.JoinVariable, sameInside(mount), sameInside(state), image, flags), nil

@@ -6,21 +6,15 @@ Brine owns event delivery and automation admission; Dill owns planning and execu
 
 On a manager configured for webhooks, open **Settings → Webhooks → Incoming triggers → Create trigger**. Choose a stack, target and action, then set **Local time** and an IANA **Time zone**. Review the time and grant before confirming. Leave time blank for an ordinary signed webhook. A trigger for this machine keeps the same target whether its Plan, Deploy and Stop run through the dill program or through Brine's own agent (see [Automation for host stacks](hosts.md#automation-for-host-stacks)); start, restart and Git sync stay on the dill program. A daily schedule has no usable incoming URL or signing credential. To change between scheduled and signed invocation, create a new grant. Both use the same target admission, expiry, queue and inspection rules; scheduling a deploy cannot approve it. A stack whose target is a paired host offers that host as the target, with Plan and Deploy (and Git sync for Git stacks); see `docs/webhooks-support.md` for what is refused and why.
 
-The worker considers only a newly observed minute. It does not backfill missed minutes while stopped or busy, or dispatch late if revalidation crosses the minute boundary. A spring-forward gap is skipped and a repeated fall-back minute shares one local-date idempotency key. **Recent requests** shows observed slots, including conflicts with running, unknown or awaiting-review work. A queued schedule cancelled by restart is not replayed. Unobserved slots or a full history store do not produce a new history record, except that a [stack's backup](stack-backups.md) records a missed time. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
+A trigger of any kind has no end date unless you set one. Past its **End date** it is refused and starts nothing, and it is shown as expired on the page and in **Needs attention** until you change or remove the date, or delete it. Disabling, deleting and rotating the secret take effect at once.
 
-## Enablement and key custody
+The worker considers only a newly observed minute. It does not backfill missed minutes while stopped or busy, or dispatch late if revalidation crosses the minute boundary. A spring-forward gap is skipped and a repeated fall-back minute shares one local-date idempotency key. **Recent requests** shows observed slots, including conflicts with running or unknown work. A queued schedule cancelled by restart is not replayed. Unobserved slots or a full history store do not produce a new history record, except that a [stack's backup](stack-backups.md) records a missed time. Edit, disable or delete to cancel queued work; an already admitted operation can finish. This mode schedules built-in actions only, not scripts.
 
-Webhooks are off by default. First provision the key, then initialize a new, empty state directory with `--init-webhooks` plus all the settings below (and your explicit `--data-dir`). This offline command exits without contacting an engine or starting HTTP. It refuses existing state. Normal startup only opens initialized state: a missing database or lock is an error, never an empty installation.
+## Turning webhooks on
 
-Configure all of:
+Start Brine with `--webhooks-enabled`. The first start makes `<data-dir>/webhooks` (owner only) with a new encryption key and an empty database. Later starts open them. If the folder is there and the key, database or lock is missing or readable by others, Brine does not start: it never takes lost state as a first run. Webhooks cannot be enabled with `--no-auth`.
 
-- `--webhooks-enabled`
-- `--webhooks-dir /absolute/private/state`
-- `--webhooks-key-file /absolute/separate/keys/webhooks.key`
-
-Provision the encryption key independently: exactly **32 raw random bytes**, not 64 hexadecimal characters. Its regular file must be owned by Brine's effective user, readable by that user only (0400 or 0600), and have one link. Symlink and hardlink keys are rejected. Keep the key outside Brine's data directory and the webhook state directory, including through parent-directory aliases. Startup neither generates nor repairs keys. Back up state and key separately; losing the key makes stored signing secrets unrecoverable. Replacing an existing encryption key is not signing-secret rotation and will fail startup.
-
-Explicit initialization creates the state directory privately if absent; an existing directory must be owner-only 0700. Its SQLite database and sidecars must remain private regular files. Only one Brine process may hold this state directory at a time. Never place webhook state in stack source or Git repositories. Key directories and mount topology are trusted operator configuration: do not bind-mount or otherwise expose the key subtree beneath stack data. Brine resolves parent-directory symlinks but cannot protect against a privileged operator copying or remounting key material into source. Webhooks cannot be enabled with `--no-auth`.
+The key is kept beside the database, so **a backup of the data directory holds the webhook signing secrets**. Treat it as secret material (see [Recovery](control-plane-recovery.md)).
 
 Optional restart-only settings:
 
@@ -57,8 +51,6 @@ Stack registration commits produce `stack.created`, `stack.updated`, and `stack.
 
 The private `meta.json` event head closes the metadata-commit-to-outbox crash window and preserves successive rapid changes. Recovery requires a readable matching stack incarnation and exact commit marker, or confirmed registration absence under an intact inventory root for deletion. Missing inventory roots, unreadable metadata, and unresolved Restore fences remain unconfirmed; they never become successful or deleted events. Restore cleanup uncertainty retains the existing source recovery fence rather than publishing success prematurely. Recovered events set `reconciled: true` without replacing the original source-only reason. Terminal internal journal rows can be reclaimed after immutable event fanout; delivery/deduplication history keeps its own retention. External filesystem writers and disabled capture are not an audit source.
 
-HTTPS targets were removed, so no `target.*` event is emitted for them. A trigger bound to an old HTTPS target is shown disabled and refused with `target_retired`; see [old HTTPS targets](hosts.md#old-https-targets).
-
 ## Runtime observations
 
 When local runtime observation is configured, Brine samples its existing read-only engine adapter every five seconds (ten-second overall budget, five-second engine-read budget, at most 256 containers). This server-side notification sampling is independent of browser Live Updates. `container.state_changed`, `container.health_changed`, `stack.health_changed`, and local `target.connectivity_changed` describe accepted observations, not engine commands or exhaustive engine-event history. First sight establishes a baseline; no synthetic initial change is sent. Snapshot advancement and transition journaling are atomic, so delivery backpressure never advances a baseline without durable notification intent.
@@ -69,13 +61,13 @@ Baselines and pending transition intents are bounded separately. Inactive unavai
 
 ### Paired hosts
 
-With `--agents-enabled`, Brine also observes each paired host, from the [background read](hosts.md#background-reading) about once a minute, so a change and its undoing between two reads is not seen. The same four event types are sent, with the same availability values, first-sight baseline, 256-container limit and exclusion of unresolved manual deployments and remote Git policies. The target is the host: kind `host`, the ID that host triggers use (`host_` and the host's ID) and the host's name. A stack is associated only when it deploys to that host and the container carries its managed labels. Health is read for each container, within 20 seconds for a host.
+Brine also observes each paired host, from the [background read](hosts.md#background-reading) about once a minute, so a change and its undoing between two reads is not seen. The same four event types are sent, with the same availability values, first-sight baseline, 256-container limit and exclusion of unresolved manual deployments and remote Git policies. The target is the host: kind `host`, the ID that host triggers use (`host_` and the host's ID) and the host's name. A stack is associated only when it deploys to that host and the container carries its managed labels. Health is read for each container, within 20 seconds for a host.
 
 A host that cannot be read (disconnected, refused, timed out, or its engine not answering) is one `target.connectivity_changed` to unavailable. Unlike this machine's sample, it sends no container or stack events: what was last seen is kept, nothing is reported as stopped, and once the host is readable again only what differs from before is sent. In the two minutes after Brine starts, no host is reported unreadable, since agents are still reconnecting; a restart sends nothing for what has not changed. A revoked host is not read again and sends no further observation; what was already queued is still delivered. Outgoing endpoints are limited by stack, not by target: one limited to stacks receives no connectivity events, as on this machine.
 
 ## Incoming requests
 
-A trigger grants one action on one immutable stack/target binding. It uses its own signing secret, not Brine's general API token. POST JSON to the exact `/hooks/{trigger_id}` URL:
+A trigger grants one action on one immutable stack/target binding. It uses its own signing secret, not Brine's general API token. A [Git push](#git-push-from-a-forge) trigger takes the forge's format; every other one takes Brine's, described here. POST JSON to the exact `/hooks/{trigger_id}` URL:
 
 ```json
 {"id":"your-stable-unique-request-id"}
@@ -87,19 +79,30 @@ A valid request returns HTTP 202 with its durable acceptance record. Repeat the 
 
 Admission is checked again immediately before execution. Existing source protection, ownership, target capability, and review rules still apply. An incoming request never fabricates a browser session or approves a reviewed operation. Available action/binding choices are supplied by the dispatcher; an unavailable option is not an execution fallback.
 
-Settings → Webhooks → Incoming triggers → **View all unresolved requests** lists accepted, running, unknown and awaiting-review records independently of the latest 200 requests and deleted triggers. Pages use stable request identity ordering, not execution priority. Refresh from the first page to discover newly admitted records behind the current cursor. Authenticated API readers can use `GET /api/webhooks/requests?unresolved=1` and pass the returned `next_cursor` as `cursor`; each page contains at most 200 records. Inspection keeps its exact binding, request and updated-time checks and never executes anything.
+Settings → Webhooks → Incoming triggers → **View all unresolved requests** lists accepted, running and unknown records independently of the latest 200 requests and deleted triggers. Pages use stable request identity ordering, not execution priority. Refresh from the first page to discover newly admitted records behind the current cursor. Authenticated API readers can use `GET /api/webhooks/requests?unresolved=1` and pass the returned `next_cursor` as `cursor`; each page contains at most 200 records. Inspection keeps its exact binding, request and updated-time checks and never executes anything.
 
 Trigger discovery distinguishes known ineligible bindings from unavailable target probes. Partial discovery retains verified local/remote choices and warns that omitted targets may be unavailable, not permissionless. Each paired host is asked once per discovery, all hosts at the same time, and its answer serves all its stacks; a host that does not answer in time leaves its stacks offered without stop and marks the list partial, without affecting other hosts' stacks. Discovery is not an authority cache: save, admission and execution still revalidate the exact binding. One-time signing-key responses are discarded from presentation after navigation, another dialog, or pagehide; rotate the intended integration again if its key was not captured. Keys are never persisted in browser storage.
 
-One active or uncertain request occupies a stack/target binding. After a crash, an executing request becomes **unknown** and is never automatically replayed. Unknown and awaiting-review records keep the binding blocked until an authenticated operator reviews the exact request and independently inspects the target. The inspection acknowledgement releases Brine's block only; it does not change the reported outcome, retry, approve, deploy, or restore anything. Queue status and reported operation outcome are separate: a history-write failure can retain an unknown/blocked queue disposition alongside a received success or failure outcome. A known-stopped worker refuses new admissions while authenticated duplicates remain readable.
+One active or uncertain request occupies a stack/target binding. After a crash, an executing request becomes **unknown** and is never automatically replayed. Unknown records keep the binding blocked until an authenticated operator reviews the exact request and independently inspects the target. The inspection acknowledgement releases Brine's block only; it does not change the reported outcome, retry, approve, deploy, or restore anything. Queue status and reported operation outcome are separate: a history-write failure can retain an unknown/blocked queue disposition alongside a received success or failure outcome. A known-stopped worker refuses new admissions while authenticated duplicates remain readable.
 
+## Git push from a forge
+
+A **Git push** trigger lets GitHub, Forgejo or Gitea start a stack's [Git auto-deploy](hosts.md#git-auto-deploy) as soon as you push, instead of at the next pull. The stack needs auto-deploy on. It works for a stack on this machine or a paired host.
+
+1. **Settings → Webhooks → Incoming triggers → Create trigger**, choose the stack and **Git push**.
+2. Copy the URL and the secret (shown once).
+3. In the repository, open **Settings → Webhooks** and add a webhook (GitHub: **Add webhook**; Forgejo, Gitea: **Add Webhook → Forgejo** or **Gitea**). Paste the URL and secret, set the content type to `application/json` and send push events only.
+
+The forge must reach that URL. A push to the stack's repository and branch runs one auto-deploy pass, under the same rules: each commit is sent once, and nothing is deployed where auto-deploy would not deploy. The repository matches by host name and path, from the delivery's HTTPS, SSH or web address, so the stack's Git URL must use the host name the forge gives.
+
+The delivery is authenticated by `X-Hub-Signature-256` (or `X-Forgejo-Signature` / `X-Gitea-Signature`) with the trigger's secret, up to 10 MiB. A delivery ID Brine has seen does nothing, for as long as the request is kept (`--webhooks-retention`). A ping, another event, another branch or another repository answers 200 and starts nothing. One push may wait behind a running one; more are refused with 409, and the next pull finds them.
 ## Management and diagnostics
 
 Settings → Webhooks manages endpoints and triggers, displays delivery/request history, and offers a synthetic `webhook.test` connectivity event. Test acceptance is not successful delivery, and a successful delivery test does not verify lifecycle integration.
 
 Configuration changes and secret display require a browser session and CSRF protection. Authenticated API reads do not expose signing keys. Keys are shown only once after creation/rebinding/rotation and are cleared from the page when dismissed. Worker liveness is reported separately; a stopped worker does not imply an empty queue or a failed deployment.
 
-History and deduplication are bounded by configured retention. Unresolved unknown/awaiting-review incoming records are retained until inspection. Queue or journal exhaustion refuses new work explicitly rather than dropping it or inventing successful delivery.
+History and deduplication are bounded by configured retention. Unresolved unknown incoming records are retained until inspection. Queue or journal exhaustion refuses new work explicitly rather than dropping it or inventing successful delivery.
 
 ## Verification boundaries
 

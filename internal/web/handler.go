@@ -12,10 +12,8 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
-	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/projectreview"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -32,23 +30,17 @@ type Handler struct {
 	devFS             fs.FS
 	engine            string
 	deployTimeout     time.Duration
-	stagingConfig     *config.Config
-	stagingStore      *projectreview.Store
-	stagingAdmission  chan struct{}
-	stagingLifecycle  *stagingLifecycle
-	retired           *RetiredTargets
 	hosts             *hostsAccess
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
 	driftCache        driftCache
 	metrics           metricsData
+	gitCredentials    *gitcred.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome
-	legacy            *legacybroker.State
-	brokerMigrations  *legacybroker.Records
 	secrets           *secretfiles.Manager
 	audit             *audit.Store
 	hostDeploy        *hostdeploy.Service
@@ -62,14 +54,14 @@ type Handler struct {
 	localCache localHostCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.
 	localStackData string
+	// pairingOff, when set, says why no host can be paired. loopbackOnly says
+	// Brine listens on this computer only.
+	pairingOff   string
+	loopbackOnly bool
 	// gitAuto is the last Git auto-deploy pass of each stack, as the poller
 	// noted it; gitAutoMu guards it.
 	gitAutoMu sync.Mutex
 	gitAuto   map[string]GitAutoDeployStatus
-	// localInventory is what Brine found at startup about local stacks that its
-	// own agent refuses or handles differently; localInventoryMu guards it.
-	localInventoryMu sync.Mutex
-	localInventory   *LocalInventory
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
@@ -92,12 +84,6 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 
 // EnableAudit is startup-only, before requests are served.
 func (h *Handler) EnableAudit(store *audit.Store) { h.audit = store }
-
-// EnableLegacyBroker is startup-only, before requests are served. The state is
-// the retired broker's, read only, and the records say which stacks migrated.
-func (h *Handler) EnableLegacyBroker(state *legacybroker.State, records *legacybroker.Records) {
-	h.legacy, h.brokerMigrations = state, records
-}
 
 // PrepareTemplates parses the page templates and caches them, so the first
 // request does not spend hundreds of milliseconds parsing them, which it would

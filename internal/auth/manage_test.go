@@ -32,16 +32,12 @@ func useCredentialSession(t *testing.T, a *Authenticator) (*http.Request, string
 
 func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
 	dir := credentialTestDir(t)
-	a, _, _, err := NewWithCredentials(Config{}, dir)
+	a, creds, _, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if a.CredentialFields() != (ManagedFields{true, true, true}) {
 		t.Fatal("new file should manage all fields")
-	}
-	creds, _, _, err := LoadOrCreate(dir, "", "", "")
-	if err != nil {
-		t.Fatal(err)
 	}
 	req, _ := useCredentialSession(t, a)
 	other, _ := useCredentialSession(t, a)
@@ -54,27 +50,23 @@ func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
 	call := func(action CredentialAction, pw string) (CredentialResult, error) {
 		return a.ManageCredentials(req, CredentialChange{Action: action, CurrentPassword: pw})
 	}
-	if got, err := call(ShowAPIToken, "wrong"); !errors.Is(err, ErrCredentialPassword) || got.Token != "" {
-		t.Fatal("wrong password revealed the token")
-	}
-	got, err := call(ShowAPIToken, creds.Password)
-	if err != nil || got.Token != creds.APIToken {
-		t.Fatal("could not reveal the current API token", err)
+	if got, err := call(RegenerateAPIToken, "wrong"); !errors.Is(err, ErrCredentialPassword) || got.Token != "" {
+		t.Fatal("wrong password issued a token")
 	}
 	rotated, err := call(RegenerateAPIToken, creds.Password)
 	if err != nil || rotated.Token == "" || rotated.Token == creds.APIToken || a.sessionFromRequest(req) == nil || a.sessionFromRequest(other) == nil {
 		t.Fatal("rotation failed or invalidated a session", err)
 	}
-	if _, ok := a.tokenIdentity(creds.APIToken); ok {
+	if _, ok, _ := a.tokenIdentity(creds.APIToken); ok {
 		t.Fatal("old API token still valid")
 	}
-	if _, ok := a.tokenIdentity(rotated.Token); !ok {
+	if _, ok, _ := a.tokenIdentity(rotated.Token); !ok {
 		t.Fatal("replacement API token is not valid")
 	}
 	username := "new-admin"
 	password := "new example password"
 	change := CredentialChange{Action: UpdateSignIn, Username: &username, CurrentPassword: creds.Password, NewPassword: password}
-	got, err = a.ManageCredentials(req, change)
+	got, err := a.ManageCredentials(req, change)
 	if err != nil || !got.SignedOut || a.sessionFromRequest(req) != nil || a.sessionFromRequest(other) != nil {
 		t.Fatal("sign-in update didn't revoke all sessions", err)
 	}
@@ -82,7 +74,7 @@ func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
 	if _, err := a.createSession(oldLogin); !errors.Is(err, errLoginChanged) {
 		t.Fatal("in-flight authentication could create an old-login session", err)
 	}
-	if user, ok := a.tokenIdentity(rotated.Token); !ok || user != username {
+	if user, ok, _ := a.tokenIdentity(rotated.Token); !ok || user != username {
 		t.Fatal("sign-in update did not preserve the API token with its new identity")
 	}
 	if _, err := a.ManageCredentials(req, change); !errors.Is(err, ErrCredentialSession) {
@@ -92,14 +84,14 @@ func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
 	if err != nil || !restarted.login.verify(username, password) || restarted.login.verify(creds.User, creds.Password) {
 		t.Fatal("new sign-in did not persist", err)
 	}
-	if _, ok := restarted.tokenIdentity(rotated.Token); !ok {
+	if _, ok, _ := restarted.tokenIdentity(rotated.Token); !ok {
 		t.Fatal("rotated token did not persist")
 	}
 }
 
 func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 	dir := credentialTestDir(t)
-	base, _, path, err := LoadOrCreate(dir, "", "", "")
+	_, base, path, err := NewWithCredentials(Config{}, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +113,9 @@ func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 	if err != nil || got.Token == "" {
 		t.Fatal("could not rotate independently managed token", err)
 	}
-	disk, _, _, err := LoadOrCreate(dir, "", "", "")
-	if err != nil || disk.User != base.User || disk.Password != base.Password || disk.APIToken != got.Token {
+	disk := storedAt(t, dir)
+	restarted, _, _, err := NewWithCredentials(Config{}, dir)
+	if err != nil || disk.User != base.User || !restarted.login.verify(base.User, base.Password) || string(disk.APIToken) != string(hashToken(got.Token)) {
 		t.Fatal("rotation overwrote startup-only values in the file")
 	}
 	locked, _, _, err := NewWithCredentials(Config{APIToken: "synthetic-external-token"}, dir)
@@ -133,9 +126,9 @@ func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 		t.Fatal("token override must lock just the token")
 	}
 	lockedReq, _ := useCredentialSession(t, locked)
-	for _, action := range []CredentialAction{ShowAPIToken, RegenerateAPIToken} {
+	for _, action := range []CredentialAction{RegenerateAPIToken} {
 		if res, err := locked.ManageCredentials(lockedReq, CredentialChange{Action: action, CurrentPassword: base.Password}); !errors.Is(err, ErrCredentialManaged) || res.Token != "" {
-			t.Fatal("external token became visible or mutable", err)
+			t.Fatal("external token became mutable", err)
 		}
 	}
 	external, _, file, err := NewWithCredentials(Config{Password: "external", APIToken: "external"}, dir)
@@ -149,7 +142,7 @@ func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 	if err := os.Symlink(path+".old", path); err != nil {
 		t.Fatal(err)
 	}
-	for _, action := range []CredentialAction{ShowAPIToken, RegenerateAPIToken} {
+	for _, action := range []CredentialAction{RegenerateAPIToken, CreateMetricsKey} {
 		if res, err := a.ManageCredentials(req, CredentialChange{Action: action, CurrentPassword: cfg.Password}); !errors.Is(err, ErrCredentialUnavailable) || res.Token != "" {
 			t.Fatal("unsafe file did not fail closed", err)
 		}
@@ -163,7 +156,7 @@ func TestCredentialOwnershipAndUnavailableState(t *testing.T) {
 	if _, err := os.Lstat(path); !os.IsNotExist(err) {
 		t.Fatal("runtime credential change recreated a deleted file")
 	}
-	if _, ok := a.tokenIdentity(got.Token); !ok {
+	if _, ok, _ := a.tokenIdentity(got.Token); !ok {
 		t.Fatal("failed publish changed the active token")
 	}
 }
@@ -179,11 +172,11 @@ func TestCredentialReauthenticationSharesLoginRateLimit(t *testing.T) {
 			t.Fatal("could not fill shared budget")
 		}
 	}
-	if _, err := a.ManageCredentials(req, CredentialChange{Action: ShowAPIToken, CurrentPassword: "wrong"}); !errors.Is(err, ErrCredentialRate) {
+	if _, err := a.ManageCredentials(req, CredentialChange{Action: RegenerateAPIToken, CurrentPassword: "wrong"}); !errors.Is(err, ErrCredentialRate) {
 		t.Fatal("credential reauthentication bypassed the login budget", err)
 	}
 	ctx := withInfo(context.Background(), requestInfo{method: "bearer", user: "admin"})
-	if _, err := a.ManageCredentials(req.WithContext(ctx), CredentialChange{Action: ShowAPIToken, CurrentPassword: strings.Repeat("x", 20)}); !errors.Is(err, ErrCredentialSession) {
+	if _, err := a.ManageCredentials(req.WithContext(ctx), CredentialChange{Action: RegenerateAPIToken, CurrentPassword: strings.Repeat("x", 20)}); !errors.Is(err, ErrCredentialSession) {
 		t.Fatal("bearer identity admitted to browser settings", err)
 	}
 }

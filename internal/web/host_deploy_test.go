@@ -112,9 +112,6 @@ type deployHost struct {
 	onPlan, onApply func()
 	// planErr, when set, is Plan's error, as gRPC returns an agent's.
 	planErr error
-	// brokerRefuses refuses a stop, down or teardown that does not acknowledge
-	// the broker's labels while an existing container carries one, as Dill does.
-	brokerRefuses bool
 	// answer, when it returns changes, is Plan's answer to that request.
 	answer func(*agentapi.DeployRequest) []*agentapi.PlannedChange
 	// pulled is every pull the agent was asked for; pullLines is what one
@@ -232,17 +229,6 @@ func (d *deployHost) UploadProject(ctx context.Context, _ ...grpc.CallOption) (g
 	}
 	return fakeUp{sum: new([]byte), refuse: d.uploadRefusal}, nil
 }
-func (d *deployHost) brokerLabelled() bool {
-	for _, c := range d.existing {
-		for _, label := range []string{"dill.secret-enabled", "dill.broker-registration", "dill.broker-generation", "dill.broker-handle"} {
-			if _, ok := c.GetLabels()[label]; ok {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	d.planReqs = append(d.planReqs, in)
 	if d.onPlan != nil {
@@ -261,12 +247,6 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 	}
 	if in.GetRequest().GetRollback() && d.rollbackRefusal != "" {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "unsupported", Detail: d.rollbackRefusal}}}, nil
-	}
-	if req := in.GetRequest(); d.brokerRefuses && !req.GetAllowBrokerRemoval() && d.brokerLabelled() {
-		switch req.GetAction() {
-		case agentapi.DeployAction_DEPLOY_ACTION_STOP, agentapi.DeployAction_DEPLOY_ACTION_DOWN, agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN:
-			return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "broker_managed"}}}, nil
-		}
 	}
 	if d.unevaluable && in.GetRequest().GetRecipe() != nil {
 		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "evaluation_failed"}}}, nil
@@ -764,59 +744,6 @@ func TestHostPlanThatRunsOutOfTimeSaysWhere(t *testing.T) {
 	}
 }
 
-func TestHostStackWithBrokerLabelsOffersAnAcknowledgedRemoval(t *testing.T) {
-	r := newDeployRig(t)
-	r.store.SetHost("web", "h1")
-	r.host.actions = []string{"up", "stop", "down", "teardown"}
-	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
-	if strings.Contains(page(), `id="broker-removal"`) {
-		t.Fatal("offered for a stack with no labelled container")
-	}
-	form := url.Values{"action": {"down"}, "acknowledge_broker": {"on"}}
-	if w := r.post("/web/stacks/web/host/plan", form); !strings.Contains(w.Body.String(), "nothing to acknowledge") || len(r.host.planReqs) != 0 {
-		t.Fatalf("acknowledging with no labels: %s", w.Body.String())
-	}
-
-	r.host.existing = []*agentapi.Container{{Name: "/web-app", Stack: "web", Labels: map[string]string{"dill.secret-enabled": "SECRET-VALUE", "dill.stack": "web"}}}
-	body := page()
-	if !strings.Contains(body, "Start and restart stay refused while labelled containers remain") {
-		t.Fatalf("the page does not say what stays refused: %s", body)
-	}
-	if !strings.Contains(body, `id="broker-removal"`) || !strings.Contains(body, "web-app (dill.secret-enabled)") || !strings.Contains(body, "A teardown does not run down hooks") || strings.Contains(body, "SECRET-VALUE") {
-		t.Fatalf("the offer: %s", body)
-	}
-	for _, action := range []string{"stop", "down", "teardown"} {
-		if !strings.Contains(body, `"action":"`+action+`","acknowledge_broker":"on"`) {
-			t.Errorf("no %s with the acknowledgement offered", action)
-		}
-	}
-
-	// A browser session passed the CSRF check; a token does not.
-	if w := r.do("POST", "/web/stacks/web/host/plan", hostsBearer(), form); w.Code != 403 || len(r.host.planReqs) != 0 {
-		t.Fatalf("with a token: %d", w.Code)
-	}
-	// Without the acknowledgement the request is as it was.
-	if r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}}); r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAllowBrokerRemoval() {
-		t.Fatal("a plain down carried the acknowledgement")
-	}
-
-	review := r.post("/web/stacks/web/host/plan", form).Body.String()
-	if !strings.Contains(review, "data-host-broker-removal") || !strings.Contains(review, `name="confirm"`) ||
-		!strings.Contains(review, "does not clean up the broker's registrations or any secret store") || !strings.Contains(review, "not while Brine's strict-secret record remains") || !strings.Contains(review, "A teardown does not run down hooks") {
-		t.Fatalf("review: %s", review)
-	}
-	if !r.host.planReqs[len(r.host.planReqs)-1].GetRequest().GetAllowBrokerRemoval() {
-		t.Fatal("the host was not asked with the acknowledgement")
-	}
-	id := requestID(t, review)
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}); w.Code != 409 || r.host.applies != 0 || !strings.Contains(w.Body.String(), "exact name") {
-		t.Fatalf("apply without the name: %d %s", w.Code, w.Body.String())
-	}
-	if w := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "confirm": {"web"}}); w.Code != 200 || r.host.applies != 1 {
-		t.Fatalf("apply with the name: %d applies=%d", w.Code, r.host.applies)
-	}
-}
-
 // A refused host says why where a plan or an action would say it is not
 // connected, and that nothing was sent.
 func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
@@ -830,5 +757,26 @@ func TestARefusedHostIsNamedNotCalledDisconnected(t *testing.T) {
 	}
 	if got := hostDownText(hosts.Host{Name: "edge"}); got != "edge is disconnected." {
 		t.Fatal(got)
+	}
+}
+
+// One record that cannot be read is named beside the others, and still blocks a
+// deploy.
+func TestHostHistoryNamesAnUnreadableRecord(t *testing.T) {
+	r := newDeployRig(t)
+	r.store.SetHost("web", "h1")
+	dir := t.TempDir()
+	r.svc.Store = hostdeploy.NewStore(dir)
+	r.post("/web/stacks/web/host/apply", url.Values{"request": {requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())}})
+	bad := strings.Repeat("f", 32) + ".json"
+	if err := os.WriteFile(filepath.Join(dir, "web", bad), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	body := r.do("GET", "/web/stacks/web/host/history", r.session, nil).Body.String()
+	if !strings.Contains(body, filepath.Join("web", bad)) || !strings.Contains(body, "Succeeded") || strings.Contains(body, "No request has been sent") {
+		t.Fatal(body)
+	}
+	if w := r.post("/web/stacks/web/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") || r.host.applies != 1 {
+		t.Fatal(w.Body.String())
 	}
 }

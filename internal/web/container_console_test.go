@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -34,9 +35,13 @@ func (e *consoleFixtureEngine) OpenContainerConsole(_ context.Context, _ string)
 	return client, nil
 }
 
-func TestConsoleBrowserSessionBoundary(t *testing.T) {
-	const password = "synthetic-console-login"
-	a, err := auth.New(auth.Config{User: "admin", Password: password, APIToken: "synthetic-console-api"})
+const consolePassword = "synthetic-console-login"
+
+// consoleServer serves Brine's own console over a synthetic engine. idle, when
+// set, replaces the normal idle limit before the server starts.
+func consoleServer(t *testing.T, idle time.Duration) (*httptest.Server, string, *consoleFixtureEngine) {
+	t.Helper()
+	a, err := auth.New(auth.Config{User: "admin", Password: consolePassword, APIToken: "synthetic-console-api"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,38 +53,85 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	r.Post("/logout", a.HandleLogout)
 	r.Get("/test/csrf", func(w http.ResponseWriter, r *http.Request) { w.Header().Set("X-Test-CSRF", a.CSRFFor(r)) })
 	s := httptest.NewUnstartedServer(r)
-	origin := "http://" + s.Listener.Addr().String()
-	h.EnableLocalConsole(origin)
+	h.EnableConsole(true, false)
+	if idle != 0 {
+		h.localConsole.idle = idle
+	}
 	Mount(r, h, httpx.Timeouts{})
 	s.Start()
-	defer s.Close()
-	defer h.CloseLocalConsole()
+	t.Cleanup(s.Close)
+	t.Cleanup(h.CloseLocalConsole)
+	return s, "http://" + s.Listener.Addr().String(), e
+}
 
-	login := func() (*http.Client, string) {
-		t.Helper()
-		jar, _ := cookiejar.New(nil)
-		c := &http.Client{Jar: jar, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-		resp, err := c.PostForm(s.URL+"/login", url.Values{"user": {"admin"}, "password": {password}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != 303 {
-			t.Fatalf("login status = %d", resp.StatusCode)
-		}
-		resp, err = c.Get(s.URL + "/test/csrf")
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		csrf := resp.Header.Get("X-Test-CSRF")
-		if csrf == "" {
-			t.Fatal("browser CSRF context unavailable")
-		}
-		return c, csrf
+// consoleLogin is a signed-in browser and its CSRF token.
+func consoleLogin(t *testing.T, s *httptest.Server) (*http.Client, string) {
+	t.Helper()
+	jar, _ := cookiejar.New(nil)
+	c := &http.Client{Jar: jar, Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := c.PostForm(s.URL+"/login", url.Values{"user": {"admin"}, "password": {consolePassword}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	client, csrf := login()
-	otherSession, _ := login()
+	resp.Body.Close()
+	if resp.StatusCode != 303 {
+		t.Fatalf("login status = %d", resp.StatusCode)
+	}
+	resp, err = c.Get(s.URL + "/test/csrf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	csrf := resp.Header.Get("X-Test-CSRF")
+	if csrf == "" {
+		t.Fatal("browser CSRF context unavailable")
+	}
+	return c, csrf
+}
+
+// A console with nothing typed or printed is closed, and says so.
+func TestConsoleIdleIsClosed(t *testing.T) {
+	s, origin, _ := consoleServer(t, 200*time.Millisecond)
+	client, csrf := consoleLogin(t, s)
+	endpoint := "/web/containers/" + strings.Repeat("a", 64) + "/console"
+	req, err := http.NewRequest(http.MethodPost, s.URL+endpoint, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", origin)
+	req.Header.Set("X-CSRF-Token", csrf)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var launch struct{ Ticket string }
+	err = json.NewDecoder(resp.Body).Decode(&launch)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+	defer cancel()
+	ws, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(s.URL, "http")+endpoint, &websocket.DialOptions{
+		HTTPClient: client, HTTPHeader: http.Header{"Origin": {origin}}, Subprotocols: []string{consoleProtocol, "ticket." + launch.Ticket},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ws.CloseNow()
+	if _, ready, err := ws.Read(ctx); err != nil || string(ready) != "ready" {
+		t.Fatal("not ready", err)
+	}
+	var closed websocket.CloseError
+	if _, _, err := ws.Read(ctx); !errors.As(err, &closed) || closed.Code != websocket.StatusPolicyViolation || !strings.Contains(closed.Reason, "nothing typed or printed") {
+		t.Fatalf("an idle console ended with %v", err)
+	}
+}
+
+func TestConsoleBrowserSessionBoundary(t *testing.T) {
+	s, origin, e := consoleServer(t, 0)
+	client, csrf := consoleLogin(t, s)
+	otherSession, _ := consoleLogin(t, s)
 	id := strings.Repeat("a", 64)
 	endpoint := "/web/containers/" + id + "/console"
 	post := func(c *http.Client, path, requestOrigin, token string) *http.Response {
@@ -169,6 +221,38 @@ func TestConsoleBrowserSessionBoundary(t *testing.T) {
 	}
 	if _, _, err = ws.Read(ctx); err == nil || ctx.Err() != nil {
 		t.Fatal("logout failed to revoke open attachment")
+	}
+}
+
+func TestConsoleOriginIsExact(t *testing.T) {
+	request := func(host string, origin ...string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "http://"+host+"/web/containers/x/console", nil)
+		for _, o := range origin {
+			r.Header.Add("Origin", o)
+		}
+		return r
+	}
+	https, plain := &localConsole{secure: true, ctx: context.Background()}, &localConsole{ctx: context.Background()}
+	for name, c := range map[string]struct {
+		console *localConsole
+		r       *http.Request
+		want    bool
+	}{
+		"HTTPS":                   {https, request("brine.example", "https://brine.example"), true},
+		"HTTP origin on HTTPS":    {https, request("brine.example", "http://brine.example"), false},
+		"another host":            {https, request("brine.example", "https://other.example"), false},
+		"another port":            {https, request("brine.example", "https://brine.example:8443"), false},
+		"two origins":             {https, request("brine.example", "https://brine.example", "https://brine.example"), false},
+		"no origin":               {https, request("brine.example"), false},
+		"loopback":                {plain, request("127.0.0.1:8080", "http://127.0.0.1:8080"), true},
+		"IPv6 loopback":           {plain, request("[::1]:8080", "http://[::1]:8080"), true},
+		"plain HTTP on a network": {plain, request("192.0.2.5:8080", "http://192.0.2.5:8080"), false},
+		"plain HTTP by name":      {plain, request("nas.lan", "http://nas.lan"), false},
+		"consoles off altogether": {nil, request("127.0.0.1", "http://127.0.0.1"), false},
+	} {
+		if got := c.console.allowsRequest(c.r); got != c.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }
 

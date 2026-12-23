@@ -65,8 +65,7 @@ Without an explicit socket each process uses its own ambient default, so two
 processes with different defaults can reach different daemons; Dill does not detect this.
 The endpoint is a local socket path only. It is never remote-target evidence: the
 client filesystem and a socket spelling do not prove which daemon or host is behind
-it, and the qualified coordination mode accepts a target only after the daemon ID read
-over that connection matches the operator's assertion. Project Pkl cannot select an
+it. Project Pkl cannot select an
 endpoint, evaluator path or secret policy (unknown properties are rejected), and
 `--env-file` refuses `DILL_PKL_PATH` and `DILL_SECRET_POLICY`. It can still set
 `DILL_ENGINE_SOCKET` as described above; named trusted contexts and provider
@@ -101,39 +100,16 @@ Do not put credentials in endpoint values. Invalid-override diagnostics do not
 echo input. Legacy errors/output are not a general secret-safe protocol: arbitrary
 backend errors and application log/exec output still have legacy behavior.
 
-## Protocol compatibility and outstanding safety gates
+## Limits
 
-The existing experimental protocol is unchanged: bootstrap `dill.bootstrap/1`,
-wire `dill.dev/1`, only `protocol.check`, no IR/target/provider capabilities.
-`--engine-socket` is **not accepted by `dill protocol` or `protocol run`**. Protocol
-dispatch still occurs before legacy flags/environment/config/engine setup; invalid
-protocol invocations do not echo the socket value. Discovery/check do not inspect
-the endpoint, authenticate a target, or authorize a mutation. See the
-[protocol contract](design/protocol-contract-19-proposal.md) and shared
-[`internal/protocol/testdata`](../internal/protocol/testdata) compatibility fixtures.
-Their partial/cancelled/unknown/change streams are codec fixtures, not implemented
-runtime operations. The supported production protocol transport remains connected
-Unix stream sockets on Linux only; ordinary pipes and macOS remain unsupported.
+`plan` exits nonzero for changes; `diff` exits zero for drift unless it fails.
 
-Legacy `plan` still exits nonzero for changes; `diff` exits zero for drift unless
-it fails. Their unversioned JSON and legacy lifecycle text are not promoted to the
-machine protocol by endpoint pinning. No binary-version inference or human-log
-parsing establishes compatibility with future machine operations.
-
-**Not implemented / not advertised:** authenticated daemon identity, trusted named
-contexts/host assertions/provider configuration (#47), target-side preflight and
-apply revalidation (#40), operator-authoritative policy (#41), secret-reference IR
-and versioned semantic hashes (#38/#16/#10), artifact validation/apply (#19),
-canonical target/stack cross-process locks, durable operation lookup/final/UNKNOWN
-records, recovery or resumability (#42). A Unix socket can proxy a remote daemon;
-local syntax does not prove target locality, authenticate its peer or make local
-filesystem checks authoritative. Socket permissions and launcher trust remain the
-operator's responsibility.
-
-Brine must keep unsupported managed machine mutations disabled until those
-contracts and runtime safety gates exist. Do not substitute a Brine/process-local
-mutex for Dill locking. A disconnect or ambiguous mutation outcome is not permission
-to retry automatically.
+**Not implemented:** authenticated daemon identity, trusted named contexts, host
+assertions and provider configuration (#47). A Unix socket can proxy a remote
+daemon; local syntax does not prove target locality, authenticate its peer or
+make local filesystem checks authoritative. Socket permissions and launcher
+trust remain the operator's responsibility. A disconnect or ambiguous mutation
+outcome is not permission to retry automatically.
 
 ## Evidence
 
@@ -148,9 +124,6 @@ to retry automatically.
   wrong-default fake receives zero requests.
 - Missing-endpoint and cancellation tests cover no fallback and bounded caller
   cancellation while acquiring a selected endpoint.
-- Existing protocol boundary/codec tests continue to assert strict compatibility,
-  redaction, ordering and failure handling, with new socket-flag negative cases.
-
 - `TestEngineCLIIsStoppedWithDill`: SIGTERM reaches the engine subprocess.
 - `TestDillEndpointSelection` and `TestDillCancelledCommands` (real Docker and
   Podman): an explicit socket is used over conflicting ambient selectors, a
@@ -158,5 +131,4 @@ to retry automatically.
   `restart` leave the documented state.
 
 The tests before the last two are fake-backed contract tests, not real
-Docker/Podman conformance, and none is a Brine integration test. Cross-process contention/crash-recovery tests belong with the
-unimplemented locking/durable-outcome slice, not this endpoint selection change.
+Docker/Podman conformance, and none is a Brine integration test.

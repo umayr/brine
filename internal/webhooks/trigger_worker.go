@@ -66,9 +66,6 @@ func (s *Service) recoverIncoming(ctx context.Context) error {
 				r.Status = "completed"
 			case "operation.rejected":
 				r.Status = "rejected"
-				if terminal.Reason == "interactive_review_required" {
-					r.Status = "awaiting_review"
-				}
 			case "operation.outcome_unknown":
 				r.Status = "unknown"
 			default:
@@ -177,7 +174,7 @@ func (s *Service) claimIncoming(ctx context.Context) (IncomingRequest, Trigger, 
 	}
 	r.UpdatedAt = s.now()
 	r.Status = "running"
-	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.expired(s.now()) {
+	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.Expired(s.now()) {
 		r.Status = "cancelled"
 		r.Reason = "trigger_revoked"
 	}
@@ -230,9 +227,6 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 		}
 	}()
 	validationErr := d.Validate(runCtx, t)
-	if errors.Is(validationErr, ErrTargetRetired) {
-		result.Reason = "target_retired"
-	}
 	if validationErr == nil {
 		admitted, err := s.admitIncoming(runCtx, &r, t)
 		if err != nil {
@@ -262,7 +256,7 @@ func (s *Service) executeOne(ctx context.Context, d TriggerDispatcher) (bool, er
 
 // finishIncoming records how a claimed request ended.
 func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerResult) error {
-	if !contains([]string{"completed", "awaiting_review", "rejected", "unknown"}, result.Status) {
+	if !contains([]string{"completed", "rejected", "unknown"}, result.Status) {
 		result = TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "execution_unconfirmed"}
 	}
 	if len(result.OperationID) > 256 || len(result.Outcome) > 128 || len(result.Reason) > 128 {
@@ -272,10 +266,7 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 		result.Outcome = "unknown"
 	}
 	r.Status = result.Status
-	// An uncertain response cannot replace the slot ID persisted at admission.
-	if result.Status != "unknown" || r.OperationID == "" {
-		r.OperationID = result.OperationID
-	}
+	r.OperationID = result.OperationID
 	r.Outcome = result.Outcome
 	r.Reason = result.Reason
 	r.UpdatedAt = s.now()

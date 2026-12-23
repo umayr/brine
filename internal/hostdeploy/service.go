@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"maps"
 	"slices"
 	"sort"
@@ -58,18 +57,11 @@ var (
 	ErrNeedsTakeOver      = errors.New("this stack was not deployed by Brine; confirm taking it over")
 	ErrTakeOverLabel      = errors.New("the running containers use Dill's secret broker or secret-enabled labels; taking them over is not supported")
 	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
-	// ErrBrokerRemoval refuses the acknowledgement of Dill's secret broker
-	// labels on anything but a person's review of a whole-stack stop, down or
-	// teardown.
-	ErrBrokerRemoval = errors.New("only a person's reviewed stop, down or teardown of a whole stack can acknowledge the secret broker's labels")
-	// ErrNotLabelled refuses that acknowledgement for a stack that has nothing
-	// to acknowledge, so it cannot be used to loosen an ordinary request.
-	ErrNotLabelled = errors.New("no container of this stack carries Dill's secret broker or secret-enabled labels, so there is nothing to acknowledge")
 	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
 	ErrActionUnavailable = errors.New("this host does not offer that action")
 	// ErrConfirmStack refuses a teardown whose typed stack name is not the
 	// stack's exact name. It is checked here, on the server, for every caller.
-	ErrConfirmStack = errors.New("a teardown, or a removal that acknowledges the secret broker's labels, needs the stack's exact name typed to confirm it")
+	ErrConfirmStack = errors.New("a teardown needs the stack's exact name typed to confirm it")
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = errors.New("only start, stop and restart can be limited to services")
 	// ErrStackGone refuses a plan or an apply of a stack Brine no longer has.
@@ -130,7 +122,7 @@ func pullPolicy(action string, pulled bool) agentapi.PullPolicy {
 // NeedsProject reports whether an action needs the stack's project. Dill runs
 // only a stop or down without one, by the stack's labels, so these are refused
 // when the project cannot be read, and they are the actions the engine check
-// and the retired broker's protection gate, as they are for the dill program.
+// holds back.
 func NeedsProject(action string) bool {
 	switch action {
 	case "", ActionUp, ActionUpdate, ActionStart, ActionRestart, ActionTeardown, ActionJob:
@@ -172,11 +164,6 @@ func (e *BlockedError) Error() string {
 // Refused is Dill's refusal, as a value.
 type Refused struct {
 	Refusal *agentapi.Refusal
-	// Labelled names, for a broker_managed refusal, each container of the
-	// stack that carries Dill's secret broker or secret-enabled labels and
-	// those labels, as the host listed them: "web-1 (dill.secret-enabled)".
-	// Never a label's value.
-	Labelled []string
 	// Upgrade says, when the recipe was refused by an agent of an older
 	// release than this Brine, that upgrading it may be what is needed.
 	Upgrade string
@@ -215,20 +202,6 @@ type Service struct {
 	// BrineVersion is this Brine's release, to say when an agent is older.
 	// Set at startup.
 	BrineVersion string
-	// LocalGate, when set, admits an action that uses the project (deploy,
-	// start, restart, teardown) on a stack of Brine's own host. It is the gate
-	// the dill program had: a stack with a retired strict-secret record, a
-	// container with Dill's secret-enabled label, or containers whose secret
-	// history is unknown is not deployed. Stop and down are not gated, as
-	// there.
-	// Set at startup.
-	LocalGate func(ctx context.Context, stack string) error
-	// Quarantine refuses every action on a stack of Brine's own host while a
-	// process quarantine record that the dill program left before the upgrade
-	// names it. An error reading the records refuses too: it is never taken for
-	// no record. Set at startup; while it is nil, every local action is refused
-	// with ErrNoQuarantine.
-	Quarantine func(stack string) error
 	// Known, when set, answers when the stack Brine has now was made, and errors
 	// for one it no longer has. Plan and Apply ask it under the stack's lock, so a
 	// delete that holds the lock (Hold) cannot be followed by a request for the
@@ -342,13 +315,6 @@ type PlanInput struct {
 	// container's own buttons do. Dill finds them through the project, so a
 	// request with services always sends it and never runs by labels.
 	Services []string
-	// AllowBrokerRemoval asks Dill to stop, take down or tear down a stack whose
-	// containers carry its secret broker or secret-enabled labels, which it
-	// refuses otherwise. It is set only by a person's review on the pages,
-	// never by Automate, and is sent inside the reviewed request, so the plan's
-	// digest binds it. Brine does not clean up the broker's registrations or any
-	// secret store.
-	AllowBrokerRemoval bool
 	// Job names the job the job action runs. RetryJob lets Dill start it again
 	// when its last attempt has no known exit: a person's explicit choice, never
 	// set by Brine itself.
@@ -395,15 +361,6 @@ type PlanInput struct {
 	unrecorded []Unrecorded
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
-	// brokerMigration lets AllowBrokerRemoval through on a stack the retired
-	// secret broker protects. Only RemoveForBroker sets it.
-	brokerMigration bool
-}
-
-// removes reports whether the action takes containers away or stops them: the
-// actions the acknowledgement of the broker's labels can apply to.
-func removes(action string) bool {
-	return action == ActionStop || action == ActionDown || action == ActionTeardown
 }
 
 // scoped reports whether the input names services.
@@ -525,7 +482,6 @@ func pinned(req *agentapi.DeployRequest) bool {
 // the stack's containers by their labels.
 func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req := &agentapi.DeployRequest{Action: protoActions[action], Stack: in.Stack, Services: in.Services}
-	req.AllowBrokerRemoval = in.AllowBrokerRemoval && removes(action)
 	req.Pull = pullPolicy(action, in.Pulled)
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if IsDeploy(action) {
@@ -588,11 +544,6 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if in.RemoveSnapshots && !removable {
 		return nil, ErrRemovalRequest
 	}
-	// RemoveForBroker's probe and PreviewBrokerRemoval are the only transient
-	// plans that carry it: they are never saved or sent.
-	if in.AllowBrokerRemoval && (!removes(action) || in.scoped() || (in.Transient && !in.brokerMigration)) {
-		return nil, ErrBrokerRemoval
-	}
 	unlock, err := bounded(ctx, PlanAnswerTimeout, PhaseStack, func(ctx context.Context) (func(), error) {
 		return s.lockCtx(ctx, in.Stack)
 	})
@@ -604,7 +555,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
-	blocking, err := s.Store.Unresolved(in.Stack)
+	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
 	if err != nil {
 		return nil, err
 	}
@@ -622,32 +573,6 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		if action == ActionStart {
 			in.Services = slices.Clone(in.AcceptData)
 		}
-	}
-	// A stack that uses the broker never deploys to a host, so the actions that
-	// use the project say so, as the dill program's gate refuses them; stopping
-	// or removing what is there is not blocked by it. The protected-state
-	// classification stays on those actions for the same reason: a stop or down
-	// changes no local state, no secret file is written and nothing is settled,
-	// so there is nothing for it to protect there.
-	// The acknowledgement is one more way to take containers away, so the
-	// classification applies to it on every action. The down that migrating or
-	// removing a protected stack makes (RemoveForBroker) is let past a stack
-	// that is protected, never past state that cannot be read.
-	if s.Secrets != nil && (NeedsProject(action) || in.AllowBrokerRemoval) {
-		if protected, err := s.Secrets.IsProtected(in.Stack); err != nil {
-			return nil, err
-		} else if protected && !in.brokerMigration {
-			return nil, ErrBroker
-		}
-	}
-	// The acknowledgement skips the legacy gate for this one removal and for
-	// nothing else: the record and the labels still refuse an up, start or
-	// restart afterwards.
-	overridden, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) (bool, error) {
-		return s.admitLocal(ctx, in.Stack, in.Host, action, in.Actor, in.AllowBrokerRemoval)
-	})
-	if err != nil {
-		return nil, err
 	}
 	type described struct {
 		client agentapi.HostServiceClient
@@ -681,20 +606,6 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	in.Rollback = in.Rollback || (in.RollbackIfSupported && rollbackSupported)
 	removalSupported := removable && desc.GetDeploy().GetSnapshotRemoval()
 	in.RemoveSnapshots = in.RemoveSnapshots || (in.RemoveSnapshotsIfSupported && removalSupported)
-	if in.AllowBrokerRemoval {
-		labelled, err := bounded(ctx, PlanAnswerTimeout, PhaseAnswer, func(ctx context.Context) ([]string, error) {
-			return listLabelled(ctx, client, in.Stack)
-		})
-		if err != nil {
-			return nil, fmt.Errorf("the host could not be asked which containers this stack has: %w", err)
-		}
-		if len(labelled) == 0 {
-			return nil, ErrNotLabelled
-		}
-		if overridden && !in.Transient { // a preview or probe overrides nothing
-			noteOverride(in.Stack, action, in.Actor)
-		}
-	}
 	engine := desc.GetEngine().GetId()
 
 	var (
@@ -949,108 +860,9 @@ func (s *Service) plan(ctx context.Context, c agentapi.HostServiceClient, req *a
 		return nil, err
 	}
 	if ref := answer.GetRefusal(); ref != nil || answer.GetPlan() == nil {
-		refused := &Refused{Refusal: ref}
-		if ref.GetReason() == ReasonBrokerManaged {
-			refused.Labelled = labelledContainers(ctx, c, req.GetStack())
-		}
-		return nil, refused
+		return nil, &Refused{Refusal: ref}
 	}
 	return answer.GetPlan(), nil
-}
-
-// ErrLegacySecret is LocalGate's refusal, in the pages' words.
-var ErrLegacySecret = errors.New("this stack has a retired strict-secret record, or containers whose secret history is unknown or secret-enabled, so Brine does not deploy, start, restart or tear it down")
-
-// ErrNoQuarantine refuses a local action when the process quarantine was never
-// wired: a missing check must not admit one.
-var ErrNoQuarantine = errors.New("Brine's process quarantine is not configured, so Brine does not plan or run anything on this machine")
-
-// ErrQuarantined is the process quarantine's refusal, in the pages' words.
-var ErrQuarantined = errors.New("a process quarantine record that the dill program left before the upgrade names this stack, so Brine does not plan or run anything on it until the record is recovered offline (see docs/process-quarantine.md)")
-
-// admitLocal applies, on Brine's own host, the process quarantine to every
-// action and LocalGate to an action that uses the project, or is a recover. The page gets the
-// refusal's sentence only; the cause, which can name a path in the data
-// directory, goes to the log. A broker removal gets past no quarantine.
-func (s *Service) admitLocal(ctx context.Context, stack, host, action, actor string, brokerRemoval bool) (overridden bool, err error) {
-	return s.admitLocalLogged(ctx, stack, host, action, actor, brokerRemoval, log.Printf)
-}
-
-// admitLocalLogged is admitLocal with where its refusals are logged: a drift
-// check, asked every 30 seconds while a page is open, logs none.
-func (s *Service) admitLocalLogged(ctx context.Context, stack, host, action, actor string, brokerRemoval bool, logf func(string, ...any)) (overridden bool, err error) {
-	if host != LocalHost {
-		return false, nil
-	}
-	if s.Quarantine == nil {
-		logf("stack %s: %s for %s refused: the process quarantine is not configured", stack, cmp.Or(action, ActionUp), actorSource(actor))
-		return false, ErrNoQuarantine
-	}
-	if err := s.Quarantine(stack); err != nil {
-		logf("stack %s: %s for %s refused by the process quarantine: %v", stack, cmp.Or(action, ActionUp), actorSource(actor), err)
-		if errors.Is(err, ErrNoQuarantine) {
-			return false, ErrNoQuarantine
-		}
-		return false, ErrQuarantined
-	}
-	// A recover takes no project, but can start the containers it puts back.
-	if s.LocalGate == nil || (!NeedsProject(action) && action != ActionRecover) {
-		return false, nil
-	}
-	if err := s.LocalGate(ctx, stack); err != nil {
-		// A reviewed removal that acknowledges the broker's labels is let past
-		// the two causes the gate marks for it, and no other: state that cannot
-		// be read or matched still refuses.
-		var ack interface{ AcknowledgesBrokerRemoval() bool }
-		if brokerRemoval && removes(action) && errors.As(err, &ack) && ack.AcknowledgesBrokerRemoval() {
-			return true, nil
-		}
-		if action == "" {
-			action = ActionUp
-		}
-		logf("stack %s: %s for %s refused by the legacy secret gate: %v", stack, action, actorSource(actor), err)
-		var c interface{ LegacyCause() string }
-		if errors.As(err, &c) {
-			return false, &LegacySecretError{Cause: c.LegacyCause()}
-		}
-		return false, &LegacySecretError{}
-	}
-	return false, nil
-}
-
-// noteOverride logs that a person's reviewed removal went ahead past the legacy
-// gate's refusal of the broker's labels or record.
-func noteOverride(stack, action, actor string) {
-	log.Printf("stack %s: %s for %s goes ahead past the legacy secret gate: a person acknowledged the broker's labels", stack, action, actorSource(actor))
-}
-
-// LegacySecretError is LocalGate's refusal, with the cause that applies when
-// the gate gave one in its fixed words. It is ErrLegacySecret to errors.Is.
-type LegacySecretError struct{ Cause string }
-
-func (e *LegacySecretError) Error() string {
-	if e.Cause == "" {
-		return ErrLegacySecret.Error()
-	}
-	return "Brine does not deploy, start, restart or tear down this stack: " + e.Cause
-}
-
-func (e *LegacySecretError) Is(target error) bool { return target == ErrLegacySecret }
-
-// actorSource names where a request came from, for the log, by its actor:
-// a webhook, Git auto-deploy, or a person on the pages or the API.
-func actorSource(actor string) string {
-	switch {
-	case strings.HasPrefix(actor, "webhook: "):
-		return actor
-	case strings.HasPrefix(actor, "git: "):
-		return "Git auto-deploy"
-	case strings.HasPrefix(actor, "brine: "):
-		return strings.TrimPrefix(actor, "brine: ")
-	case actor == "":
-		return "an unnamed request"
-	}
-	return "a person (" + actor + ") on the pages or the API"
 }
 
 // MaxJobName bounds a job name a request can carry.
@@ -1065,45 +877,6 @@ func NeedsRetry(err error, job string) bool {
 	var refused *Refused
 	return errors.As(err, &refused) && refused.Refusal.GetReason() == "invalid_request" && job != "" &&
 		strings.Contains(refused.Refusal.GetDetail(), "`dill job "+job+" --retry`")
-}
-
-// ReasonBrokerManaged is Dill's refusal of a stack whose containers carry its
-// secret broker or secret-enabled labels.
-const ReasonBrokerManaged = "broker_managed"
-
-// labelledContainers names the stack's containers that carry Dill's secret
-// broker or secret-enabled labels, with those labels, or nil when the host
-// does not list them.
-func labelledContainers(ctx context.Context, c agentapi.HostServiceClient, stack string) []string {
-	out, _ := listLabelled(ctx, c, stack)
-	return out
-}
-
-// listLabelled is labelledContainers with the host's failure to list them.
-func listLabelled(ctx context.Context, c agentapi.HostServiceClient, stack string) ([]string, error) {
-	list, err := c.ListContainers(ctx, &agentapi.ListContainersRequest{})
-	if err != nil {
-		return nil, err
-	}
-	var out []string
-	for _, ct := range list.GetContainers() {
-		if ct.GetStack() != stack {
-			continue
-		}
-		var labels []string
-		for k := range ct.GetLabels() {
-			if k == "dill.secret-enabled" || strings.HasPrefix(k, "dill.broker") {
-				labels = append(labels, k)
-			}
-		}
-		if len(labels) == 0 {
-			continue
-		}
-		sort.Strings(labels)
-		out = append(out, strings.TrimPrefix(ct.GetName(), "/")+" ("+strings.Join(labels, ", ")+")")
-	}
-	sort.Strings(out)
-	return out, nil
 }
 
 // Why a stop or down was planned without the project.
@@ -1489,8 +1262,14 @@ func ResultOf(r *Record) *agentapi.DeployResult {
 // outcome never goes back to running, and a success promotes the secret files
 // the request needed, however Brine learned of it.
 func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
-	if r.Final() && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
+	wasFinal := r.Final()
+	if wasFinal && (res.GetOutcome() == OutcomeRunning || res.GetOutcome() == "") {
 		return nil
+	}
+	// Dill drops the resources of old requests from its journal, so an answer
+	// without them does not replace those kept here.
+	if wasFinal && res.GetOutcome() == r.Outcome && len(res.GetResources()) == 0 {
+		res.Resources = ResultOf(r).GetResources()
 	}
 	// Dill does not keep why it declined: only the answer of the Apply has it,
 	// and a later Status must not lose it.
@@ -1547,12 +1326,6 @@ type ApplyInput struct {
 	// BeforeSend, when set, runs once every check has passed and before the
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
-	// brokerMigration lets a request that acknowledges the broker's labels be
-	// sent on a stack the retired broker protects. Only RemoveForBroker sets it,
-	// for the plan it has just made, so a review it left behind (Brine stopped
-	// between the two) cannot be applied from the stack page, which would skip
-	// the broker page's cleanup.
-	brokerMigration bool
 }
 
 // Apply sends a reviewed request. It saves the record as sending, durably,
@@ -1579,7 +1352,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if rec.Host != in.Host {
 		return nil, errors.New("the stack's host changed since the review")
 	}
-	blocking, err := s.Store.Unresolved(in.Stack)
+	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
 	if err != nil {
 		return nil, err
 	}
@@ -1591,12 +1364,6 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 			return nil, err
 		}
 	}
-	// The acknowledgement is read from the request that was reviewed, the one
-	// that is sent, so nothing else can add or remove it.
-	acknowledged := rec.BrokerRemoval()
-	if acknowledged && !removes(rec.ActionName()) {
-		return nil, ErrUnreadable
-	}
 	if rec.ConfirmedByName() && (rec.Stack == "" || in.Confirm != rec.Stack) {
 		return nil, ErrConfirmStack
 	}
@@ -1604,24 +1371,6 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		if !slices.Contains(in.RestoreUnrecorded, u.ID) {
 			return nil, ErrUnrecordedSnapshot
 		}
-	}
-	// Read again: the stack may have become protected since the review, and a
-	// state that cannot be read refuses.
-	if acknowledged && s.Secrets != nil {
-		if protected, err := s.Secrets.IsProtected(rec.Stack); err != nil {
-			return nil, err
-		} else if protected && !in.brokerMigration {
-			return nil, ErrBroker
-		}
-	}
-	// Checked again: the record or the containers may have changed since the
-	// review.
-	overridden, err := s.admitLocal(ctx, rec.Stack, rec.Host, rec.ActionName(), cmp.Or(in.Actor, rec.Actor), acknowledged)
-	if err != nil {
-		return nil, err
-	}
-	if overridden {
-		noteOverride(rec.Stack, rec.ActionName(), cmp.Or(in.Actor, rec.Actor))
 	}
 	client, desc, err := s.describe(ctx, rec.Host, rec.ActionName())
 	if err != nil {
@@ -1722,6 +1471,9 @@ func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack
 			return
 		}
 		final = rec
+		if rec.Final() {
+			s.retire(rec)
+		}
 	}
 	for {
 		m, err := stream.Recv()
@@ -1946,7 +1698,11 @@ func (s *Service) Follow(stack, id string) *Run {
 func (s *Service) SetTarget(stack string, change func() error) error {
 	unlock := s.lock(stack)
 	defer unlock()
-	blocking, err := s.Store.Unresolved(stack)
+	born, err := s.known(stack)
+	if err != nil {
+		return err
+	}
+	blocking, err := s.Store.UnresolvedSince(stack, born)
 	if err != nil {
 		return err
 	}

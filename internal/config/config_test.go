@@ -20,21 +20,20 @@ func TestLocalBindPolicy(t *testing.T) {
 	}
 }
 
-// The old HTTPS targets directory is only read, but only from a clean
-// absolute path.
-func TestOldTargetsDirectoryMustBeACleanAbsolutePath(t *testing.T) {
-	for dir, valid := range map[string]bool{
-		"":                     true,
-		"/private/registry":    true,
-		"relative/registry":    false,
-		"/private/../registry": false,
-		"/private/registry/":   false,
-		"/private//registry":   false,
+func TestConsoleNeedsSignIn(t *testing.T) {
+	for name, c := range map[string]struct {
+		set func(*Config)
+		ok  bool
+	}{
+		"on":      {func(*Config) {}, true},
+		"no auth": {func(c *Config) { c.NoAuth = true }, false},
+		"dev":     {func(c *Config) { c.Dev = true }, false},
 	} {
-		c := Default()
-		c.RemoteRegistryDir = dir
-		if err := c.Validate(); (err == nil) != valid {
-			t.Errorf("%q: %v", dir, err)
+		cfg := Default()
+		cfg.Console = true
+		c.set(cfg)
+		if err := cfg.Validate(); (err == nil) != c.ok {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }

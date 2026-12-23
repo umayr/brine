@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -311,41 +310,6 @@ func TestStartupRewriteWritesFilesOnly(t *testing.T) {
 	}
 }
 
-func TestStartupRewriteSkipsRemoteAndProtectedStacks(t *testing.T) {
-	f := secretsServer(t)
-	captureLog(t)
-	f.bind(t)
-	f.webhook(t, "deploy", "req_written")
-	f.log(t)
-
-	gate := f.runner.BeforeLegacyAction
-	f.runner.BeforeLegacyAction = func(context.Context, string) error { return errors.New("protected deployment") }
-	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); strings.Contains(calls, "secrets write") {
-		t.Fatalf("protected stack written:\n%s", calls)
-	}
-	f.runner.BeforeLegacyAction = gate
-
-	stack, err := f.st.Get("example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	remote := *stack
-	remote.RemoteGit = &store.RemoteGitPolicy{Enabled: true}
-	f.s.store = fixedStore{f.st, &remote}
-	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); strings.Contains(calls, "secrets write") {
-		t.Fatalf("remote stack written locally:\n%s", calls)
-	}
-}
-
-type fixedStore struct {
-	store.StackStore
-	stack *store.Stack
-}
-
-func (s fixedStore) Get(string) (*store.Stack, error) { return s.stack, nil }
-
 func secretsLogin(t *testing.T, s *Server) (cookie, csrf string) {
 	t.Helper()
 	login := request(s, http.MethodPost, "/login", "user=admin&password=fixture-only-password", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
@@ -468,24 +432,6 @@ func TestManagedSecretRoutes(t *testing.T) {
 	}
 	if !strings.Contains(auditFile(t, f.s), "stack.managed-secrets.bind") {
 		t.Fatal("binding change not audited")
-	}
-
-	// A broker-registered stack has no managed panel and refuses bindings.
-	f.s.secrets.Protected = func(string) (bool, error) { return true, nil }
-	remove := url.Values{"_csrf": {csrf}, "revision": {"1"}, "action": {"delete"}, "name": {"db-password"}}
-	for _, values := range []url.Values{save, remove} {
-		if code, _ := form(values, nil); code != http.StatusForbidden {
-			t.Fatalf("registered stack accepted a binding change: %d", code)
-		}
-	}
-	page = request(f.s, http.MethodGet, "/stacks/example", "", map[string]string{"Cookie": cookie})
-	if strings.Contains(page.Body.String(), "managed-secrets") {
-		t.Fatal("broker stack shows the managed panel")
-	}
-	f.log(t)
-	f.s.rewriteSecrets(context.Background())
-	if calls := f.log(t); strings.Contains(calls, "secrets write") {
-		t.Fatalf("broker stack had files written:\n%s", calls)
 	}
 }
 

@@ -52,13 +52,13 @@ const (
 )
 
 // removeRefusal is the one rule of what may be removed, for the plan and again
-// before each command. It is "" for a snapshot that may be. how is the host
-// command the block names now, place its mounts and environment, held are those that do not expire, and listed,
+// before each command. It is "" for a snapshot that may be. place is the block's
+// mounts and environment now, held are those that do not expire, and listed,
 // when not nil, those the reviewed plan showed.
 //
 // A removal that was started and not seen to end is settled, to remove_failed,
 // before it is asked about.
-func removeRefusal(records []SnapshotRecord, id, how, place string, held, listed []string) string {
+func removeRefusal(records []SnapshotRecord, id, place string, held, listed []string) string {
 	i := slices.IndexFunc(records, func(r SnapshotRecord) bool { return r.ID == id })
 	if i < 0 {
 		return "there is no record of it"
@@ -67,8 +67,6 @@ func removeRefusal(records []SnapshotRecord, id, how, place string, held, listed
 	switch {
 	case record.State != SnapshotExpired && record.State != SnapshotRemoveFailed:
 		return "it is " + string(record.State) + ", not expired"
-	case record.Host != how:
-		return "it was saved another way than the snapshot block says now"
 	case record.Place == "":
 		return "where it was saved is not recorded, as by Dill 0.31.0"
 	case record.Place != place:
@@ -81,7 +79,7 @@ func removeRefusal(records []SnapshotRecord, id, how, place string, held, listed
 	// Records are appended in order, so a newer one is a later one.
 	kind := cmp.Or(record.Kind, SnapshotUpdate)
 	if !slices.ContainsFunc(records[i+1:], func(r SnapshotRecord) bool {
-		return r.Service == record.Service && r.State == SnapshotSaved && r.Host == how && r.Place == place && cmp.Or(r.Kind, SnapshotUpdate) == kind
+		return r.Service == record.Service && r.State == SnapshotSaved && r.Place == place && cmp.Or(r.Kind, SnapshotUpdate) == kind
 	}) {
 		return "no newer snapshot of its kind is saved"
 	}
@@ -96,13 +94,9 @@ type removalSeen struct {
 
 // place is the fingerprint of where a service's snapshot block saves: its
 // mounts and its environment, keyed since the latter can hold secrets. A place
-// named only in the command's text is not in it. A host command has only its
-// name: what the host does under it cannot be seen.
+// named only in the command's text is not in it.
 func (h *Host) place(cfg *config.DillConfig, stack, service string) string {
 	spec := cfg.Services[service].Snapshot
-	if spec.Host != "" {
-		return h.state.Sign(marshal(struct{ Host string }{spec.Host}))
-	}
 	mounts, err := spec.Workload().NormalizedVolumes()
 	if err != nil {
 		return ""
@@ -169,7 +163,7 @@ func planRemovals(cfg *config.DillConfig, request Request, steps []SnapshotStep,
 			records := slices.Clone(found.history)
 			for _, step := range steps {
 				if step.Service == name && step.Action == SnapshotSave {
-					records = append(records, SnapshotRecord{Service: name, State: SnapshotSaved, Kind: step.Kind, Host: step.Host, Place: seen.place, Created: now})
+					records = append(records, SnapshotRecord{Service: name, State: SnapshotSaved, Kind: step.Kind, Place: seen.place, Created: now})
 				}
 			}
 			expired(records, name, cfg.Services[name].Snapshot.Keep, now, keep...)
@@ -180,13 +174,12 @@ func planRemovals(cfg *config.DillConfig, request Request, steps []SnapshotStep,
 					records[i].State = SnapshotRemoveFailed
 				}
 			}
-			how := cfg.Services[name].Snapshot.Host
 			for _, record := range records {
-				if record.Service == name && record.Host == how && record.Place != seen.place &&
+				if record.Service == name && record.Place != seen.place &&
 					(record.State == SnapshotExpired || record.State == SnapshotRemoveFailed) {
 					entry.Why = whyElsewhere
 				}
-				if record.Service != name || removeRefusal(records, record.ID, how, seen.place, keep, nil) != "" {
+				if record.Service != name || removeRefusal(records, record.ID, seen.place, keep, nil) != "" {
 					continue
 				}
 				all = append(all, candidate{len(out), RemovableSnapshot{ID: record.ID, Kind: cmp.Or(record.Kind, SnapshotUpdate),
@@ -245,41 +238,14 @@ func (h *Host) observeRemovals(ctx context.Context, engine orchestrator.Engine, 
 	for _, name := range services {
 		seen, l := removalSeen{place: h.place(cfg, stack, name)}, left[name]
 		switch {
-		case file.Restores[name] != nil || l.Marker[orchestrator.SnapshotOperationLabel] == string(SnapshotOperationRestore):
+		case file.Restores[name] != nil || l.Marker != nil:
 			seen.why = whyMarked
-		case l.Marker != nil || l.Container != nil:
+		case l.Container != nil:
 			seen.why = whySaving
-		case cfg.Services[name].Snapshot.Host != "":
-			seen.why = h.refusedRemoval(ctx, stack, cfg.Services[name].Snapshot.Host)
 		}
 		out.removals[name] = seen
 	}
 	return nil
-}
-
-// refusedRemoval is why the host runs no removal under a name, or "".
-func (h *Host) refusedRemoval(ctx context.Context, stack, name string) string {
-	if h.snapshots == nil {
-		return fmt.Sprintf("this host runs no host commands, so %q removes nothing", name)
-	}
-	switch allowed, err := h.snapshots.Allowed(ctx, name, stack, SnapshotOperationRemove); {
-	case err != nil:
-		return fmt.Sprintf("could not check whether host command %q may remove", name)
-	case !allowed:
-		return fmt.Sprintf("host command %q is not allowed to remove for this stack", name)
-	}
-	return ""
-}
-
-// RemovalSent reports that a removal's command may have been run.
-func (r *snapshotRecords) RemovalSent(service, id string) (bool, error) {
-	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
-	if err != nil {
-		return false, err
-	}
-	i := slices.IndexFunc(file.Records, func(s SnapshotRecord) bool { return s.Service == service && s.ID == id })
-	// Without a record, nothing says it was not.
-	return i < 0 || file.Records[i].State == SnapshotRemoving, nil
 }
 
 // left reports a record of a removal that an earlier request may still run.
@@ -287,36 +253,16 @@ func (r *snapshotRecords) left(s SnapshotRecord, service string) bool {
 	return s.Service == service && s.State == SnapshotRemoving && s.RemoveRequestID != r.a.req.RequestID
 }
 
-// RemovalsLeft are the runs of a host command that the records of earlier
-// requests name. A record a v0.31.0 host rewrote names none.
-func (r *snapshotRecords) RemovalsLeft(service string) (map[string]string, error) {
-	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, s := range file.Records {
-		if r.left(s, service) && s.Host != "" && s.RemoveRequestID != "" {
-			out[s.ID] = core.RemovalRunID(s.RemoveRequestID, service, s.ID)
-		}
-	}
-	return out, nil
-}
-
-// RemovalStopped is told by core that nothing of an earlier removal runs. One
-// that was not seen to succeed may have removed part.
-func (r *snapshotRecords) RemovalStopped(service string, removed []string) error {
+// RemovalStopped is told by core that nothing of an earlier removal runs. It
+// may have removed part.
+func (r *snapshotRecords) RemovalStopped(service string) error {
 	file, err := r.a.h.readSnapshots(r.a.engineID, r.a.stack)
 	if err != nil || !slices.ContainsFunc(file.Records, func(s SnapshotRecord) bool { return r.left(s, service) }) {
 		return err
 	}
 	return r.change(func(f *snapshotFile) {
 		for i := range f.Records {
-			switch {
-			case !r.left(f.Records[i], service):
-			case slices.Contains(removed, f.Records[i].ID):
-				f.Records[i].State = SnapshotRemoved
-			default:
+			if r.left(f.Records[i], service) {
 				f.Records[i].State = SnapshotRemoveFailed
 			}
 		}
@@ -395,7 +341,7 @@ func (a *applyRun) settleRemovals(ctx context.Context, engine orchestrator.Engin
 	if l := left[service]; l.Marker != nil || l.Container != nil {
 		return errors.New(whySaving)
 	}
-	return core.SettleRemoval(ctx, engine, a.h.snapshots, &snapshotRecords{a: a}, a.stack, service)
+	return core.SettleRemoval(ctx, engine, &snapshotRecords{a: a}, a.stack, service)
 }
 
 // removeOne removes one listed snapshot, if it still may be. The result says
@@ -416,23 +362,8 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 	case marker != nil || file.Restores[service] != nil:
 		why = whyMarked
 	}
-	// Settling an earlier removal can have found that it had succeeded.
-	if slices.ContainsFunc(file.Records, func(r SnapshotRecord) bool { return r.ID == id && r.State == SnapshotRemoved }) {
-		var started error
-		a.with(func() {
-			if started = a.start(it); started == nil {
-				it.res.Stopped = true
-				a.done(it)
-			}
-		})
-		if started != nil {
-			return afterFailure
-		}
-		return ""
-	}
-	block := a.ev.cfg.Services[service].Snapshot
 	if why == "" {
-		why = removeRefusal(file.Records, id, block.Host, a.h.place(a.ev.cfg, a.stack, service), held(a.req.Request, file.Restores), listed)
+		why = removeRefusal(file.Records, id, a.h.place(a.ev.cfg, a.stack, service), held(a.req.Request, file.Restores), listed)
 	}
 	if why != "" {
 		a.with(func() { a.settled(it, ResourceKept, "not removed: "+why) })
@@ -447,7 +378,7 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 	}
 	recorded := false
 	result := core.RemoveSnapshot(ctx, engine, a.ev.cfg, core.Removal{Stack: a.stack, Service: service, SnapshotID: id,
-		RunID: core.RemovalRunID(a.req.RequestID, service, id), RequestID: a.req.RequestID, Runner: a.h.snapshots, Starting: func() error {
+		RunID: core.RemovalRunID(a.req.RequestID, service, id), RequestID: a.req.RequestID, Starting: func() error {
 			if applyHook != nil {
 				applyHook("snapshot-marked")
 			}
@@ -477,9 +408,6 @@ func (a *applyRun) removeOne(ctx context.Context, engine orchestrator.Engine, se
 	}
 	if applyHook != nil {
 		applyHook("snapshot-recorded")
-	}
-	if err == nil && result.Settled != nil {
-		result.Settled()
 	}
 	text := detail(result.Detail, a.ev.values)
 	a.with(func() {

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/metadata"
@@ -384,6 +385,59 @@ func TestUpdateFailureNamesWhatBrineRefused(t *testing.T) {
 	for _, err := range []error{ErrHostVariables, ErrHostEngine} {
 		if n := h.updateFailure(&store.Stack{Name: "web"}, err); strings.Contains(n.Text, "call to the host") || !strings.Contains(n.Text, "Nothing was sent.") {
 			t.Errorf("%v: %q", err, n.Text)
+		}
+	}
+}
+
+// A failed deploy leaves its containers, so the next plan can find nothing to
+// change while they are not ready. That is not up to date, and can be applied.
+func TestNoChangeAfterAFailedDeployCanBeApplied(t *testing.T) {
+	for _, target := range bothTargets {
+		for _, action := range []string{"up", "update"} {
+			t.Run(target+"/"+action, func(t *testing.T) {
+				r, _ := updateRig(t, target, unchanged())
+				host := "h1"
+				if target == "local" {
+					host = hostdeploy.LocalHost
+				}
+				review := func() string {
+					if action == "update" {
+						return r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
+					}
+					r.host.answer = func(*agentapi.DeployRequest) []*agentapi.PlannedChange {
+						return []*agentapi.PlannedChange{unchanged()}
+					}
+					return r.plan(nil)
+				}
+				ran := func(outcome, state string, ago time.Duration) {
+					rec := hostRecord(host, "up", outcome, "workspace", "", ago, `{"resources":[{"state":"`+state+`"}]}`)
+					rec.Stack = "web"
+					if err := r.svc.Store.Save(rec); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// Later than the stack was made.
+				ran("succeeded", "done", -2*time.Minute)
+				if out := review(); !strings.Contains(out, "data-host-nothing") || strings.Contains(out, "data-host-apply-button") {
+					t.Fatalf("after a success: %s", out)
+				}
+				ran("failed", "not_attempted", -3*time.Minute)
+				if out := review(); !strings.Contains(out, "data-host-nothing") {
+					t.Fatalf("after a failure that changed nothing: %s", out)
+				}
+				ran("failed", "failed", -4*time.Minute)
+				out := review()
+				if strings.Contains(out, "data-host-nothing") || strings.Contains(out, "up to date") || !strings.Contains(out, "data-host-unsettled") || !strings.Contains(out, "data-host-apply-button") {
+					t.Fatalf("after a failure: %s", out)
+				}
+				applies := r.host.applies
+				if r.apply(t, out); r.host.applies != applies+1 {
+					t.Fatal("not sent")
+				}
+				if update, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, false, false); err != nil || !update.Unsettled {
+					t.Fatal(update.Unsettled, err)
+				}
+			})
 		}
 	}
 }

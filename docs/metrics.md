@@ -9,24 +9,16 @@ and containers use node_exporter and cAdvisor.
 
 1. Start Brine with `--metrics`. It is off by default, needs authentication, and
    answers `404` while off.
-2. In **Settings → General → Scoped API keys**, choose **Read Prometheus
-   metrics**, then **No end date** (or a lifetime of 1–90 days) and create the
-   key. It is shown once and opens `GET /metrics` only.
+2. In **Settings → General → Metrics key**, choose **Create key**. It is shown
+   once and opens `GET /metrics` only.
 3. Put the key alone in a file that only Prometheus can read.
 
-Only a metrics key may have no end date; it works until you revoke it in the
-same list or change the owner's credentials, which ends every key. Brine does
-not record when a key was last used, so revoke one you cannot account for. Over
-the settings API, send `"action": "create_key"`, `"scopes": ["metrics:read"]`,
-`"no_expiry": true` and the current password, with no `ttl_days`. A key that has
-ended shows as `up == 0`.
+There is one key. It works until you replace or revoke it, or change your
+sign-in. A revoked key shows as `up == 0`.
 
-Scoped keys need a file-managed owner. With credentials supplied by flags or
-environment variables, only the owner API token can read the page, and that
-token can do everything.
-
-A release before this one cannot read a key file that holds a metrics key, and
-refuses every scoped key. Revoke the metrics key before going back.
+When both the password and API token come from flags or environment variables
+there is no key, and only the API token can read the page. That token can do
+everything.
 
 ## Scrape config
 

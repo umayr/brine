@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -242,55 +241,6 @@ func TestSentinelNeverReachesLogs(t *testing.T) {
 	}
 	if logs.Len() == 0 {
 		t.Fatal("no log lines captured")
-	}
-}
-
-// Operation results carry Dill's fixed text only, even when the engine or Pkl
-// error holds the value. captureOperation fails on any "SENTINEL" in its output.
-func TestSentinelNeverReachesOperationResults(t *testing.T) {
-	pkl, _ := sentinelFixture(t)
-	t.Setenv("DILL_SENTINEL_DB_PASSWORD", sentinelEnv)
-	mistyped := mistypedPkl(t)
-	for _, tc := range []struct{ command, file, outcome string }{
-		{"validate", pkl, "succeeded"},
-		{"plan", pkl, "changes"},
-		{"diff", pkl, "changes"},
-		{"up", pkl, "succeeded"},
-		{"validate", mistyped, "failed"},
-		{"up", mistyped, "failed"},
-	} {
-		unsetEngineSocket(t)
-		oldFactory := engineFactory
-		engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return newFakeEngine(), nil }
-		result, _, stderr := captureOperation(t, "", operationArgs(tc.command, "docker", "-f", tc.file))
-		engineFactory = oldFactory
-		if result.Outcome != tc.outcome || stderr != "" {
-			t.Errorf("%s: %+v %q", tc.command, result, stderr)
-		}
-	}
-	engine := &failingLifecycleEngine{fakeEngine: newFakeEngine(), failure: errors.New("engine said " + sentinelEnv)}
-	engine.statuses["app_app"] = &orchestrator.ContainerStatus{Name: "app_app", State: "exited"}
-	unsetEngineSocket(t)
-	oldFactory := engineFactory
-	t.Cleanup(func() { engineFactory = oldFactory })
-	engineFactory = func(context.Context, string, string) (orchestrator.Engine, error) { return engine, nil }
-	if result, _, _ := captureOperation(t, "", operationArgs("stop", "docker", "-f", pkl)); len(result.Errors) == 0 {
-		t.Errorf("want a failed stop: %+v", result)
-	}
-}
-
-// The preview the agent returns over HTTPS is this document.
-func TestSentinelNeverReachesPreview(t *testing.T) {
-	for _, action := range []string{"up", "start", "restart", "stop", "down"} {
-		f := newCoordinatedDocker(t, true)
-		cfg := syntheticConfig()
-		cfg.Services["web"].Environment = map[string]string{"DB_PASSWORD": sentinelEnv}
-		useSyntheticConfig(t, cfg)
-		var out bytes.Buffer
-		if err := runNamedPreview(context.Background(), namedPreviewArgs(f, action), &out); err != nil {
-			t.Fatalf("%s: %v %s", action, err, out.String())
-		}
-		assertNoSentinel(t, "preview "+action, out.String())
 	}
 }
 

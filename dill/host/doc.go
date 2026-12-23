@@ -113,28 +113,12 @@
 // names it: let it finish or stop it with the engine, then try again, or
 // acknowledge the request.
 //
-// A block that names a host command ([HostSnapshot] in the schema) is run by
-// [Options.Snapshots] instead of a container; nil, or a name it does not allow,
-// fails [CheckSnapshot]. The service is started only once the runner proves the
-// run has stopped: by succeeded, failed, stopped or, after a Cancel that
-// worked, not_started. Run may also answer not_started itself, which is taken
-// at its word. A save whose run is [HostStopped] is recorded failed,
-// and a later restore has to treat it as unknown. While the command may run, an
-// empty volume named as the snapshot container marks it on the engine. It is
-// not one of the stack's volumes, and teardown leaves it. The dill command,
-// which cannot read the host's records, goes by the marker alone, so one that
-// was removed or pruned leaves only this host refusing.
-//
 // What a save left behind is settled by the next Up, Start, Restart or Recover
 // that puts a container back, for every service it starts or replaces, whether
 // or not the recipe still gives it a snapshot block. An Up of a service without
 // one cannot save, so there a leftover of an unacknowledged request is a failed
-// [CheckSnapshot]. A run proven stopped is noted and the marker
-// removed. Once the request that left it is acknowledged with
-// [Host.Acknowledge], a running snapshot container is stopped, and a host
-// command is cancelled and looked up: one still running refuses, and one the
-// runner cannot answer for is passed on the operator's word, which the result's
-// detail of the service says.
+// [CheckSnapshot]. Once the request that left it is acknowledged with
+// [Host.Acknowledge], a running snapshot container is stopped.
 //
 // The request's Timeout bounds a save too; the block's timeout does not extend
 // it. A plan says so, with an unknown [CheckSnapshot], when the block allows
@@ -179,8 +163,8 @@
 //
 // # Removing stored snapshots
 //
-// A container block may have a remove command, and a host block may set remove;
-// [Info.SnapshotRemoval] says a host runs them. An Up with
+// A snapshot block may have a remove command; [Info.SnapshotRemoval] says a
+// host runs them. An Up with
 // Request.RemoveSnapshots that succeeds deletes the
 // stored copies of expired snapshots, and nothing deletes one outside such a
 // request. It cannot be undone. [Plan.Removals] has an entry for each service
@@ -190,8 +174,7 @@
 // An automatic update that does not set the field removes nothing.
 //
 // Only an expired snapshot of a service the request deploys is removed, never
-// the newest saved one of its kind, one a restore may need, or one saved
-// another way than the block says now. Nothing of a service is removed while a
+// the newest saved one of its kind, or one a restore may need. Nothing of a service is removed while a
 // restore has marked its data. At most 10 go in a request, those never tried
 // first, oldest first, then the ones to try again.
 //
@@ -206,20 +189,7 @@
 // before the command runs, and without it nothing is removed. Without it, an
 // unmounted share looks like copies that are already gone.
 //
-// A host block has only its command's name for a fingerprint, so a snapshot
-// saved under it, since Dill notes it, is removed by whatever the host runs
-// under that name now: Dill cannot see a change in the runner's own
-// configuration. The host has to keep a name pointing where its saves went.
-// Plan asks [SnapshotRunner].Allowed about [SnapshotOperationRemove]; a runner
-// that refuses, or cannot answer, removes nothing and Plan.Removals says why,
-// while the deployment goes on. The run has a new ID, the removed snapshot in
-// [HostRun].SnapshotID, and succeeds only when nothing of that ID is left.
-//
-// A runner has to refuse an operation it does not know, in Allowed and in Run.
-// One that takes "remove" for a save writes over the copy, and it is recorded
-// as removed.
-//
-// A container's command runs as a save does, with DILL_SNAPSHOT_OPERATION
+// The remove command runs as a save does, with DILL_SNAPSHOT_OPERATION
 // remove, while the service runs on. Each volume the service mounts is mounted read-only, as
 // is each bind at, above or below one of its binds, and each volume Dill can
 // tell is one of these under another name: by the options of its driver and by
@@ -227,9 +197,7 @@
 // same, above or below, whatever their server, protocol and options, so a share
 // that only looks like the service's is mounted read-only too. So copies kept in the service's own volume cannot
 // be removed. The command is to exit 0 only when nothing of the ID is left,
-// also when it was already gone, and to touch no other ID. None of this
-// read-only protection applies to a host command: Dill cannot keep one from the
-// service's data.
+// also when it was already gone, and to touch no other ID.
 //
 // What read-only does not protect:
 //
@@ -261,40 +229,24 @@
 // that may still be running leaves nothing to acknowledge: the next request
 // that removes, saves or restores the service settles it, before it changes
 // anything. It tells the command to stop, and does nothing with the service's
-// snapshots until the container is removed, or for a host command until the run
-// is seen to have ended: after Cancel, Lookup has to answer succeeded, failed,
-// stopped or not_started, unless the record shows that the command was never
-// sent. A host command then seen to have succeeded is [SnapshotRemoved]; a
-// container's exit code does not show that. A save or restore that cannot settle
-// it is declined, and a plan of one has an unknown
-// [CheckSnapshot] while the marker is there.
-//
-// While a host command runs, an empty volume on the engine marks it, named as
-// the snapshot container with "-remove" added. Once the command is known to
-// have ended, removing that volume by hand says so. Without the marker, as also
-// after a volume prune, the record still names the run, and a runner that says
-// it is running holds the service's snapshots back; any other answer lets the
-// request go on.
+// snapshots until the container is removed. A save or restore that cannot
+// settle it is declined.
 //
 // A leftover removal does not hold back Start, Restart, or an Up that saves
-// nothing, of either kind. A container's command cannot write the service's
-// data. Dill does not keep a host command from it, running or left over, and
-// holding the service down would be worse than that risk.
+// nothing: its command cannot write the service's data.
 //
 // A killed process leaves the whole request unknown, as at any step, and the
 // stack blocked until it is acknowledged.
 //
 // A host of v0.31.0 keeps the new states and refuses to restore such a
 // snapshot. It takes a running remove container for a save's: it does not start
-// the service beside it. It does not see the marker of a host command's
-// removal: it starts, saves and restores as though none ran.
+// the service beside it.
 //
 // # Restoring a snapshot
 //
 // An Up with Request.Restore, naming a service and a [SnapshotRecord.ID], puts a
 // saved or expired snapshot back; [Info.Restore] says a host does that. Nothing
-// else restores, and a run is never repeated. The block needs a restore command,
-// or names a host command whose runner allows [SnapshotOperationRestore].
+// else restores, and a run is never repeated. The block needs a restore command.
 // Images must give the service the record's ImageID. Rollback, NoDeps and
 // shared network namespaces are refused, and so is a service with anonymous
 // volumes, or whose volumes a container that keeps running mounts.
@@ -309,8 +261,7 @@
 //
 // Only a command that succeeded, or one proven never to have started, leaves the
 // data known. After any other end, a timeout, a cancel or a killed process
-// included, the data is unknown: a [HostStopped] run and a success that is only
-// looked up later count so too. Up, Start, Restart, Recover and the dill command
+// included, the data is unknown. Up, Start, Restart, Recover and the dill command
 // then refuse the service, with [ReasonDataUnknown] and [Plan.DataUnknown] or
 // [Error.DataUnknown]. Stop and the removals work. There are three ways on:
 //
@@ -319,12 +270,9 @@
 //   - name the service in Request.AcceptData, on an Up or a Start, to run it on
 //     the data as it is.
 //
-// None of these is done while the earlier run may still be going: it has to be
-// proven stopped, or its request acknowledged, after which it is told to stop. A
-// restore runs only once it is proven to have stopped. AcceptData alone also
-// takes the operator's word for a host command the runner cannot answer for,
-// which the result says; one still running refuses it. A restore after that is
-// an ordinary one, with a safety save. [Host.Acknowledge] never accepts data.
+// None of these is done while the earlier run may still be going: its container
+// has to be gone, or its request acknowledged, after which it is told to stop.
+// [Host.Acknowledge] never accepts data.
 //
 // If the command succeeded and the service was created before the request was
 // interrupted, the container may have written since: only AcceptData goes on,
@@ -332,8 +280,9 @@
 // holds when only the mark is left and the service has a container: without a
 // record of the restore, what the container wrote cannot be ruled out.
 //
-// The mark is the same volume a host command's save makes, so the dill command
-// sees it; the records hold it too, in case the volume is pruned. The dill
+// The mark is an empty volume on the engine, named as the snapshot container,
+// so the dill command sees it; the records hold it too, in case the volume is
+// pruned. It is not one of the stack's volumes, and teardown leaves it. The dill
 // command cannot restore or accept.
 //
 // The mark belongs to the stack's name on the engine. Removing the stack, or its
@@ -393,7 +342,9 @@
 // Apply records its request ID before it does anything else, so one that was
 // declined has used up its ID. The same ID never runs twice: repeating it
 // returns what is recorded, and using it for a different request is refused
-// with [ReasonRequestIDReused]. IDs are kept for the life of the state folder.
+// with [ReasonRequestIDReused]. IDs and outcomes are kept for the life of the
+// state folder. The resources of a resolved request are dropped once its stack
+// has 20 newer ones; an unresolved request keeps them.
 //
 // If a caller cannot tell whether a request arrived, [Host.Status] looks it up,
 // and [Host.Fence] makes sure an ID Dill has not seen can never run.
@@ -553,10 +504,11 @@
 //
 // Before the first change, nothing is changed and the outcome is cancelled.
 // After it, Dill starts no further step and does not roll back what already
-// happened. Containers it created stay when the context ends, whether it was
-// cancelled or its deadline passed: both are the caller's. A time limit of
-// Dill's own, [Request.Timeout] for health and jobs, is an ordinary failure and
-// removes what the request created, as the dill command does.
+// happened. Containers it created stay as they are, and stay after a failure
+// too, [Request.Timeout] included, as with the dill command: the result names
+// them by ID. Only [Request.Rollback] removes them. The next Up waits for one
+// that is not ready and starts one that is stopped, although its plan finds
+// nothing to change.
 //
 // A change that has started is seen through on a context the cancellation does
 // not reach, with a deadline of two minutes, or, for stopping a container, its
@@ -575,8 +527,8 @@
 // not in the engine's reply, has no known result: the outcome is unknown, with
 // [ReasonEngineUnavailable]. After the engine replies to a change with an
 // error, Dill looks at the container and records what is there; if it cannot
-// look, the outcome is unknown. A failed removal while cleaning up after a
-// failure is unknown too. Reads while waiting for health or a job are repeated
+// look, the outcome is unknown. A failed removal while rolling back is
+// unknown too. Reads while waiting for health or a job are repeated
 // until the request's timeout, counted from the first change, so that a restart
 // of the engine in the middle of a wait is not an outcome; only when it does
 // not come back in time is the outcome unknown. Reads made before the first

@@ -21,6 +21,8 @@
 .hosts-name { color: var(--text-default); }
 .hosts-name:hover { text-decoration: underline; }
 .hosts-addr { font-family: var(--font-family-code); font-weight: var(--font-weight-normal); }
+.hosts-socket { overflow-wrap: anywhere; }
+.hosts-containers { margin-top: var(--space-1); }
 .hosts-metric { width: 7rem; }
 .hosts-disk { white-space: nowrap; }
 .hosts-spark { display: inline-block; line-height: 0; }

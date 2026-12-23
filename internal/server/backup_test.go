@@ -3,7 +3,6 @@ package server
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"io/fs"
 	"log"
@@ -21,9 +20,6 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/legacybroker"
-	"github.com/umayr/brine/internal/legacybroker/legacytest"
-	"github.com/umayr/brine/internal/secretbroker"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -70,18 +66,18 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	cfg.DataDir = private("data")
 	cfg.BackupDir = filepath.Join(root, "backups")
 	cfg.BackupKeep = 2
-	keyFile := filepath.Join(private("keys"), "webhooks.key")
-	key := bytes.Repeat([]byte("K"), 32)
-	must(os.WriteFile(keyFile, key, 0600))
-	cfg.WebhooksEnabled, cfg.WebhooksDir, cfg.WebhooksKeyFile = true, filepath.Join(cfg.DataDir, "webhooks"), keyFile
-	cfg.RemoteRegistryDir = private("registry")
+	cfg.WebhooksEnabled = true
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
-	// Explicit flags persist nothing, so write the documents a running install has.
-	must(os.WriteFile(filepath.Join(cfg.DataDir, "credentials.json"), []byte(`{"user":"owner","password":"`+backupSentinel+`","api_token":"token-`+backupSentinel+`"}`), 0600))
-	invite := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{1}, 32))
-	must(os.WriteFile(filepath.Join(cfg.DataDir, "members.json"), []byte(`{"version":1,"members":[{"id":"abcdefghijklmnopqrstuv","login":"casey","role":"admin","stacks":[],"invite_hash":"`+invite+`","invite_expiry":"2099-01-01T00:00:00Z"}]}`), 0600))
+	// Explicit flags persist nothing, so write the document a running install
+	// has, under another folder's generated hashes.
+	stored := private("stored")
+	_, _, storedPath, err := auth.NewWithCredentials(auth.Config{User: "owner"}, stored)
+	must(err)
+	document, err := os.ReadFile(storedPath)
+	must(err)
+	must(os.WriteFile(filepath.Join(cfg.DataDir, "credentials.json"), document, 0600))
 
 	st, err := store.NewFSStore(cfg.DataDir)
 	must(err)
@@ -96,25 +92,17 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
 	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
-	// The old HTTPS targets are backed up as files and listed by ID; the
-	// synthetic pairing is never decoded.
-	must(os.WriteFile(filepath.Join(cfg.RemoteRegistryDir, "targets.json"), []byte(`{"version":2,"targets":[{"id":"example","https_address":"192.0.2.1:9443","https_pairing":"synthetic","revision":1}]}`), 0o600))
-
-	must(InitializeWebhooks(cfg))
-	legacytest.Seed(t, cfg.DataDir, secretbroker.Scope{RegistrationID: strings.Repeat("b", 32), StackName: "alpha", TargetRegistration: "local"}, nil)
-	broker, err := legacybroker.OpenState(cfg.DataDir, nil)
-	must(err)
-	defer broker.Close()
+	must(webhooks.Provision(cfg.WebhooksDir()))
 
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
-	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: bytes.Clone(key)})
+	s.webhooks, err = openWebhooks(cfg)
 	must(err)
 	defer s.webhooks.Close()
 	ctx := context.Background()
 	trigger, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "fixture", StackID: "fixture-stack", TargetID: "fixture-target", Action: "plan", Enabled: true})
 	must(err)
 
-	defer s.startBackups(ctx, broker)()
+	defer s.startBackups(ctx)()
 	call := func(method, token string) *httptest.ResponseRecorder {
 		request := httptest.NewRequest(method, "/api/backup", nil)
 		if token != "" {
@@ -139,20 +127,13 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	}
 
 	snapshot := filepath.Join(cfg.BackupDir, outcome.Snapshot)
-	// No key bytes, and nothing readable by others.
+	// Nothing is readable by others: the snapshot holds the webhook key.
 	must(filepath.WalkDir(cfg.BackupDir, func(path string, d fs.DirEntry, err error) error {
 		must(err)
 		info, err := d.Info()
 		must(err)
 		if info.Mode().Perm()&0077 != 0 {
 			t.Errorf("not owner-only: %s %v", path, info.Mode())
-		}
-		if !d.IsDir() {
-			data, err := os.ReadFile(path)
-			must(err)
-			if bytes.Contains(data, key) {
-				t.Errorf("key bytes captured in %s", path)
-			}
 		}
 		return nil
 	}))
@@ -162,18 +143,15 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	var report bytes.Buffer
 	target := filepath.Join(root, "drill")
-	if err := backup.Drill(ctx, snapshot, target, backup.Keys{Webhooks: keyFile}, &report); err != nil {
+	if err := backup.Drill(ctx, snapshot, target, backup.Keys{}, &report); err != nil {
 		t.Fatalf("drill: %v\n%s", err, &report)
 	}
 	for _, want := range []string{
 		"stacks: matched 2 [alpha (workspace) beta (workspace)]",
-		"accounts: matched 2 [admin casey owner owner]",
-		"targets: matched 1 [example]",
+		"accounts: matched 1 [owner owner]",
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
-		"retired secret broker: matched 1",
 		"host deploy requests: matched 1 [alpha=1 (1 unresolved)]",
-		"provision separately: webhook encryption key",
 	} {
 		if !strings.Contains(report.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, &report)
@@ -194,8 +172,10 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 		t.Fatalf("restored host deploy state: %v %v", restored, err)
 	}
 
-	// A drill without the key must fail rather than report a match.
-	if err := backup.Drill(ctx, snapshot, filepath.Join(root, "keyless"), backup.Keys{}, &bytes.Buffer{}); err == nil {
-		t.Error("drill without the webhook key succeeded")
+	// With webhooks off again the database is still copied, not refused.
+	s.webhooks.Close()
+	s.webhooks, s.cfg.WebhooksEnabled = nil, false
+	if _, err := backup.Take(ctx, cfg.BackupDir, s.backupSource()); err != nil {
+		t.Fatal("backup with webhooks off:", err)
 	}
 }

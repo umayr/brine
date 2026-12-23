@@ -38,8 +38,7 @@ func runAgent(args []string) error {
 	engineName := flags.String("engine", "docker", "container engine on this host: docker or podman")
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
 	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
-	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in containers labelled io.brine.console=allowed that Dill does not manage (Docker only, needs deploy access). Off by default")
-	helperSocket := flags.String("host-helper-socket", "", "absolute path of brine-host-helper's socket, to run the host commands that snapshot blocks name (default: none is run)")
+	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in this host's containers (needs deploy access). Off by default")
 	pklName := flags.String("pkl", "pkl", "the Pkl program Dill evaluates projects with")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	flags.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
@@ -58,9 +57,6 @@ func runAgent(args []string) error {
 	if keepImages < 0 {
 		return errors.New("--keep-images must be 0 or more")
 	}
-	if *helperSocket != "" && !filepath.IsAbs(*helperSocket) {
-		return errors.New("--host-helper-socket must be an absolute path")
-	}
 	kind, path := agentapi.EngineKind_ENGINE_KIND_DOCKER, "/var/run/docker.sock"
 	switch *engineName {
 	case "docker":
@@ -68,9 +64,6 @@ func runAgent(args []string) error {
 		kind, path = agentapi.EngineKind_ENGINE_KIND_PODMAN, "/run/podman/podman.sock"
 	default:
 		return fmt.Errorf("--engine must be docker or podman, not %q", *engineName)
-	}
-	if *allowConsole && kind != agentapi.EngineKind_ENGINE_KIND_DOCKER {
-		return errors.New("--allow-console is for Docker only")
 	}
 	if *socket != "" {
 		path = *socket
@@ -108,7 +101,7 @@ func runAgent(args []string) error {
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
-	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, pairedBindRoot(*deployDir), true, agenthost.NewHostCommands(*helperSocket, log.Printf))
+	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, pairedBindRoot(*deployDir), true)
 	if err != nil {
 		// An agent that cannot deploy can still read.
 		log.Printf("deploying is off: %v", err)
@@ -174,8 +167,7 @@ func pairedBindRoot(deployDir string) func(string) (string, error) {
 // relative bind mounts resolve against; nil leaves them in the uploaded copy.
 // ship has Dill put the project's bound files into that folder on each up, for a
 // folder that is the agent's own rather than the stack's project folder.
-// commands runs the host commands of snapshot blocks; nil runs none.
-func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error), ship bool, commands host.SnapshotRunner) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error), ship bool) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("--deploy-dir must be an absolute path")
 	}
@@ -212,7 +204,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 	open = func(ctx context.Context) (*agenthost.Deploying, error) {
 		h, err := host.Open(ctx, host.Options{
 			Engine: kind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
-			PklPath: pklPath, PklCacheDir: folders["pkl-cache"], KeepImages: keepImages, Snapshots: commands,
+			PklPath: pklPath, PklCacheDir: folders["pkl-cache"], KeepImages: keepImages,
 		})
 		if err != nil {
 			return nil, err

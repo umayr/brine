@@ -177,7 +177,7 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 	up(changed) // a changed recipe
 	holds("recreate after a failed start")
 
-	// The new container starts and is unhealthy: the teardown keeps it.
+	// The new container starts and is unhealthy: it stays.
 	fails(recipe{value: "two", health: "false"}, "kept because it holds data")
 	runEngine(t, env.engine, "inspect", db)
 	up(changed)

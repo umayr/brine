@@ -304,13 +304,6 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		t.Errorf("teardown: %d %s calls=%v", w.Code, w.Body.String(), fake.calls)
 	}
 	fake.calls = fake.calls[:3]
-	// A plan tag cannot be checked on a host, so it is refused, not ignored.
-	if w := do("up", map[string]string{planTagHeader: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
-		t.Errorf("plan tag: %d calls=%v", w.Code, fake.calls)
-	}
-	if w := do("update", map[string]string{planTagHeader: "tag"}); w.Code != 409 || len(fake.calls) != 3 {
-		t.Errorf("plan tag on an update: %d calls=%v", w.Code, fake.calls)
-	}
 	// What the host answers is reported as the local routes report theirs.
 	fake.run = HostRun{Outcome: "failure", Reason: "execution_failed", RequestID: "abc"}
 	if w := do("stop", nil); w.Code != 200 || !strings.Contains(w.Body.String(), "[brine:error] stop failed") {
@@ -321,7 +314,7 @@ func TestHostStackLifecycleGoesToTheHostAndNothingElseDoes(t *testing.T) {
 		t.Errorf("unknown: %s", w.Body.String())
 	}
 	// A refusal sends nothing and says why, with a status for each kind.
-	for reason, status := range map[string]int{"stack_busy": 409, "unresolved_request": 409, "engine_mismatch": 409, "host_unavailable": 503, "admission_denied": 404, "secret_history": 409} {
+	for reason, status := range map[string]int{"stack_busy": 409, "unresolved_request": 409, "engine_mismatch": 409, "host_unavailable": 503, "admission_denied": 404} {
 		fake.run = HostRun{Refused: reason}
 		if w := do("stop", nil); w.Code != status || !strings.Contains(w.Body.String(), reason) || !strings.Contains(w.Body.String(), "No operation was started") {
 			t.Errorf("%s: %d %s", reason, w.Code, w.Body.String())

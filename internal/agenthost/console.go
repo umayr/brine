@@ -1,6 +1,7 @@
 package agenthost
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"time"
@@ -11,19 +12,20 @@ import (
 	"github.com/umayr/brine/internal/engine"
 )
 
-// The limits of time are variables so that a test need not wait them out.
-var (
-	consoleTTL      = agentapi.ConsoleTTL
-	consoleOpenWait = agentapi.ConsoleOpenWait
-)
+// consoleLimits are a Service's console limits. A zero one is the normal
+// default; a test sets smaller ones before the Service serves anything.
+type consoleLimits struct {
+	ttl, openWait       time.Duration
+	maxInput, maxOutput int
+}
 
-var errConsoleRefused = agentapi.NewError(agentapi.ReasonInvalidArgument, "this container cannot have a console")
+var errConsoleRefused = agentapi.NewError(agentapi.ReasonInvalidArgument, string(engine.ErrConsoleUnavailable))
 
 // consoleOffered is whether this agent offers consoles at all: the operator
-// allowed them on this host, the engine is Docker, and the engine can open one.
-// Access is checked by the link, before a call gets here.
+// allowed them on this host and the engine can open one. Access is checked by
+// the link, before a call gets here.
 func (s *Service) consoleOffered() (engine.ContainerConsoleOpener, bool) {
-	if !s.AllowConsole || s.Kind != agentapi.EngineKind_ENGINE_KIND_DOCKER || s.Engine == nil {
+	if !s.AllowConsole || s.Engine == nil {
 		return nil, false
 	}
 	opener, ok := s.Engine.(engine.ContainerConsoleOpener)
@@ -31,9 +33,8 @@ func (s *Service) consoleOffered() (engine.ContainerConsoleOpener, bool) {
 }
 
 // Console relays one interactive shell. The engine package decides whether a
-// container is eligible, from a fresh inspect, exactly as for this host's own
-// console: a full ID, the console label, no Dill label, nothing mounted or
-// privileged. Nothing of the session is kept or logged beyond the container ID.
+// container may have one, from a fresh inspect, exactly as for Brine's own
+// machine. Nothing of the session is kept or logged beyond the container ID.
 func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleRequest, agentapi.ConsoleResponse]) error {
 	opener, ok := s.consoleOffered()
 	if !ok {
@@ -41,11 +42,11 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 	}
 	release, ok := s.consoles.take(1)
 	if !ok {
-		return agentapi.NewError(agentapi.ReasonBusy, "a console is already open on this host")
+		return agentapi.NewError(agentapi.ReasonBusy, string(engine.ErrConsoleBusy))
 	}
 	defer release()
 
-	first, err := recvWithin(stream, consoleOpenWait)
+	first, err := recvWithin(stream, cmp.Or(s.limits.openWait, agentapi.ConsoleOpenWait))
 	if err != nil {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "the console was not opened")
 	}
@@ -53,10 +54,13 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 	if first.GetOpen() == nil || !engine.IsConsoleContainerID(id) {
 		return errConsoleRefused
 	}
-	ctx, cancel := context.WithTimeout(stream.Context(), consoleTTL)
+	ctx, cancel := context.WithTimeout(stream.Context(), cmp.Or(s.limits.ttl, agentapi.ConsoleTTL))
 	defer cancel()
 	console, err := opener.OpenContainerConsole(ctx, id)
-	if err != nil || console == nil {
+	if err != nil {
+		return agentapi.NewError(agentapi.ReasonInvalidArgument, string(engine.ConsoleRefusalOf(err.Error())))
+	}
+	if console == nil {
 		return errConsoleRefused
 	}
 	defer console.Close()
@@ -73,7 +77,7 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 	// Output is read here, and sent by this call's own goroutine below, one
 	// frame at a time: a client that reads slowly holds back the engine.
 	go func() {
-		remaining := agentapi.ConsoleMaxOutputBytes
+		remaining := cmp.Or(s.limits.maxOutput, agentapi.ConsoleMaxOutputBytes)
 		var buf [agentapi.ConsoleFrameBytes]byte
 		for remaining > 0 {
 			n, err := console.Read(buf[:min(len(buf), remaining)])
@@ -92,7 +96,7 @@ func (s *Service) Console(stream grpc.BidiStreamingServer[agentapi.ConsoleReques
 		ended <- nil
 	}()
 	go func() {
-		remaining := agentapi.ConsoleMaxInputBytes
+		remaining := cmp.Or(s.limits.maxInput, agentapi.ConsoleMaxInputBytes)
 		for {
 			request, err := stream.Recv()
 			if err != nil {

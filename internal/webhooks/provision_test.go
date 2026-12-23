@@ -9,17 +9,26 @@ import (
 )
 
 func TestExistingStorageNeverSilentlyReinitializes(t *testing.T) {
-	cfg := Config{Directory: filepath.Join(t.TempDir(), "state"), EncryptionKey: bytes.Repeat([]byte{1}, 32)}
+	cfg := Config{Directory: filepath.Join(t.TempDir(), "state")}
 	if s, e := OpenExisting(cfg); e == nil {
 		s.Close()
 		t.Fatal("uninitialized state opened")
 	}
-	if e := Initialize(cfg); e != nil {
+	if e := Provision(cfg.Directory); e != nil {
 		t.Fatal(e)
 	}
-	if e := Initialize(cfg); e == nil {
-		t.Fatal("initialization overwrote existing state")
+	key, e := LoadKey(filepath.Join(cfg.Directory, KeyFile))
+	if e != nil {
+		t.Fatal(e)
 	}
+	cfg.EncryptionKey = key
+	if e := Provision(cfg.Directory); e != nil {
+		t.Fatal(e)
+	}
+	if again, e := LoadKey(filepath.Join(cfg.Directory, KeyFile)); e != nil || !bytes.Equal(again, key) {
+		t.Fatal("provisioning replaced the key", e)
+	}
+	cfg.EncryptionKey = bytes.Clone(key)
 	s, e := OpenExisting(cfg)
 	if e != nil {
 		t.Fatal(e)

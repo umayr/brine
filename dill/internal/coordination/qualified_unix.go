@@ -4,10 +4,34 @@ package coordination
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 
 	"github.com/umayr/brine/dill/internal/stacklock"
 )
+
+// DockerIdentity is the journal's token for a Docker daemon, derived from the
+// daemon ID.
+func DockerIdentity(id string) (string, error) {
+	if !safeDaemonID(id) {
+		return "", errors.New("invalid qualified daemon identity")
+	}
+	sum := sha256.Sum256([]byte("dill-local-docker-v1\x00" + id))
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func safeDaemonID(s string) bool {
+	if len(s) < 8 || len(s) > 128 {
+		return false
+	}
+	for _, c := range s {
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == ':' || c == '-') {
+			return false
+		}
+	}
+	return true
+}
 
 // HoldQualified takes, without waiting, the locks the qualified operation
 // journal would take for a Docker daemon, a stack and the resources an

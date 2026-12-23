@@ -5,41 +5,11 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/webhooks"
 )
-
-// Existing ancestors are resolved so a parent-directory alias cannot put the
-// encryption key inside stack data or the encrypted database directory.
-func webhookRealPath(path string) (string, error) {
-	tail := []string{}
-	for {
-		resolved, e := filepath.EvalSymlinks(path)
-		if e == nil {
-			for i := len(tail) - 1; i >= 0; i-- {
-				resolved = filepath.Join(resolved, tail[i])
-			}
-			return resolved, nil
-		}
-		if !os.IsNotExist(e) {
-			return "", e
-		}
-		parent := filepath.Dir(path)
-		if parent == path {
-			return "", e
-		}
-		tail = append(tail, filepath.Base(path))
-		path = parent
-	}
-}
-func webhookWithin(path, root string) bool {
-	rel, e := filepath.Rel(root, path)
-	return e == nil && (rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))))
-}
 
 // Only this exact HMAC-authenticated POST route is outside browser auth. Other
 // paths/methods (including encoded/cleaned variants) keep ordinary auth+CSRF.
@@ -72,42 +42,6 @@ func (s *Server) withWebhookIngress(next http.Handler) http.Handler {
 	})
 }
 
-func loadWebhookKey(cfg *config.Config) ([]byte, error) {
-	keyPath, e := webhookRealPath(cfg.WebhooksKeyFile)
-	if e != nil {
-		return nil, webhooks.ErrKey
-	}
-	dataPath, e := webhookRealPath(cfg.DataDir)
-	if e != nil {
-		return nil, webhooks.ErrKey
-	}
-	statePath, e := webhookRealPath(cfg.WebhooksDir)
-	if e != nil {
-		return nil, webhooks.ErrKey
-	}
-	if webhookWithin(keyPath, dataPath) || webhookWithin(keyPath, statePath) {
-		return nil, webhooks.ErrKey
-	}
-	return webhooks.LoadKey(cfg.WebhooksKeyFile)
-}
-
-// InitializeWebhooks is an explicit offline provisioning action, never startup
-// recovery. It refuses existing state and never generates/replaces key material.
-func InitializeWebhooks(cfg *config.Config) error {
-	if !cfg.WebhooksEnabled {
-		return config.ErrWebhookSettings
-	}
-	if e := cfg.Validate(); e != nil {
-		return e
-	}
-	key, e := loadWebhookKey(cfg)
-	if e != nil {
-		return e
-	}
-	defer clear(key)
-	return webhooks.Initialize(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: key, AllowPrivateCIDRs: cfg.WebhooksAllowPrivateCIDRs, MaxPending: cfg.WebhooksMaxPending, Retention: cfg.WebhooksRetention})
-}
-
 func (s *Server) prepareWebhooks(ctx context.Context) error {
 	if !s.cfg.WebhooksEnabled {
 		return nil
@@ -115,12 +49,16 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 	if s.authn == nil || !s.authn.Enabled() {
 		return errors.New("webhooks require authentication")
 	}
-	key, e := loadWebhookKey(s.cfg)
+	dir := s.cfg.WebhooksDir()
+	if e := webhooks.Provision(dir); e != nil {
+		return errors.New("webhook storage cannot be created in the data directory")
+	}
+	key, e := webhooks.LoadKey(filepath.Join(dir, webhooks.KeyFile))
 	if e != nil {
 		return e
 	}
 	defer clear(key)
-	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: s.cfg.WebhooksDir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention})
+	svc, e := webhooks.OpenExisting(webhooks.Config{Directory: dir, EncryptionKey: key, AllowPrivateCIDRs: s.cfg.WebhooksAllowPrivateCIDRs, MaxPending: s.cfg.WebhooksMaxPending, Retention: s.cfg.WebhooksRetention})
 	if e != nil {
 		return errors.New("webhook storage unavailable or insecure")
 	}

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -61,16 +62,11 @@ type DeployOptions struct {
 	// Wrap replaces the engine the deployment acts through, after privilege has
 	// been authorized on the one Open returned, which Deploy still closes.
 	Wrap func(DeployEngine) DeployEngine
-	// KeepOnCancel leaves the containers a deployment created when the context
-	// Deploy was given ends, by cancellation or by its deadline. Other failures
-	// still remove them, Timeout's included: that is Deploy's own limit, not the
-	// caller's. A container that was created and not started is removed whenever
-	// its start fails, unless it carries volumes: those are kept stopped, as for
-	// any failed start.
-	KeepOnCancel bool
 	// Rollback keeps each container the deployment replaces until everything is
-	// ready, and puts them back if it is not, or if the caller's context ends:
-	// it takes precedence over KeepOnCancel. It restores containers, not data.
+	// ready, and puts them back if it is not, or if the caller's context ends.
+	// Without it, the containers a failed or cancelled deployment created stay
+	// as they are; only one whose start the engine refused is removed, unless it
+	// carries volumes. It restores containers, not data.
 	// Deploy refuses it, unchanged, where that is not enough: with removals, a
 	// shared network namespace, or jobs. See [RolledBackError] and
 	// [RollbackError].
@@ -81,8 +77,6 @@ type DeployOptions struct {
 	Snapshots SnapshotRecorder
 	// SkipSnapshots names services that are replaced without their save.
 	SkipSnapshots []string
-	// SnapshotRunner runs the host commands of snapshot blocks that name one.
-	SnapshotRunner SnapshotRunner
 	// RequestID, when set, is noted on what a save leaves behind.
 	RequestID string
 	// Restore puts snapshots back: each service is stopped with what depends on
@@ -105,7 +99,8 @@ type DeployOptions struct {
 // not include the panic value.
 type PanicError = dag.PanicError
 
-// TeardownError is a failed removal of containers a failed deployment created.
+// TeardownError is a failed removal, before a rollback, of containers a failed
+// deployment created.
 type TeardownError = dag.TeardownError
 
 type discardSink struct{}
@@ -420,7 +415,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	if err := hooked.pullMounting(ctx, hookJobs); err != nil {
 		return err
 	}
-	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, runner: o.SnapshotRunner, request: o.RequestID,
+	saves := &snapshotRun{engine: raw, stack: o.Stack, recorder: o.Snapshots, request: o.RequestID,
 		restores: o.Restore, notes: o.Restores, step: o.Step}
 	restored := slices.Sorted(maps.Keys(o.Restore))
 	candidates := slices.DeleteFunc(snapshotCandidates(selected, actions, o.SkipSnapshots), func(n string) bool {
@@ -454,9 +449,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 			return o.BeforeChange(ctx)
 		})
 	}
-	graph.KeepOnCancel(o.KeepOnCancel)
 	graph.Rollback(o.Rollback)
-	graph.KeepContext(ctx)
 	graph.RecoverPanics(o.RecoverPanics)
 	if err := graph.Preflight(ctx, engine, o.Stack, o.Timeout, actions, sink); err != nil {
 		return err
@@ -508,6 +501,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	}
 	before := jobRun{cfg: cfg, engine: engine, stack: o.Stack}
 	var post []string
+	afterUp := map[string][]string{} // the same jobs, by service
 	var ordered []string
 	for n := range actions {
 		ordered = append(ordered, n)
@@ -518,7 +512,8 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if a == dag.ActionNoop || a == dag.ActionRestart {
 			continue
 		}
-		post = append(post, config.MatchedJobs(selected[n].Hooks, "afterUp", hookChange(a))...)
+		afterUp[n] = config.MatchedJobs(selected[n].Hooks, "afterUp", hookChange(a))
+		post = append(post, afterUp[n]...)
 	}
 	var runCtx context.Context
 	var cancel context.CancelFunc
@@ -547,10 +542,21 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	for name := range saves.restoring {
 		actions[name] = dag.ActionCreate
 	}
-	graph.AfterStart(saves.created)
+	var skipped []string // the afterUp jobs of what was created
+	var skippedMu sync.Mutex
+	graph.AfterStart(func(c context.Context, n string) error {
+		skippedMu.Lock()
+		skipped = append(skipped, afterUp[n]...)
+		skippedMu.Unlock()
+		return saves.created(c, n)
+	})
 	runCtx, cancel = context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
 	err = graph.Run(runCtx, engine, o.Stack, o.Timeout, actions, o.Progress, sink)
+	if err != nil && len(skipped) > 0 {
+		slices.Sort(skipped)
+		err = fmt.Errorf("%w; afterUp jobs not run: %s (the next up does not run them for a container it keeps; use dill job)", err, strings.Join(slices.Compact(skipped), ", "))
+	}
 	if restartErr := saves.restart(ctx); restartErr != nil {
 		err = errors.Join(err, restartErr)
 	}

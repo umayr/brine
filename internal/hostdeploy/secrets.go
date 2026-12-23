@@ -1,9 +1,7 @@
 package hostdeploy
 
 import (
-	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 	"time"
@@ -18,9 +16,6 @@ var (
 	busyRetries = 5
 	busyWait    = time.Second
 )
-
-// ErrBroker means the stack uses the secret broker, which has no host path yet.
-var ErrBroker = errors.New("this stack uses the secret broker, which does not deploy to hosts")
 
 // secretTarget is where a host's secret bindings are kept. Brine's own agent
 // writes the files local operations always wrote, so it uses theirs.
@@ -97,13 +92,6 @@ func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient
 	if s.Secrets == nil {
 		return nil, nil
 	}
-	protected, err := s.Secrets.IsProtected(stack)
-	if err != nil {
-		return nil, err
-	}
-	if protected {
-		return nil, ErrBroker
-	}
 	target := secretTarget(host)
 	open := func(context.Context) (secretfiles.Writer, error) {
 		if !desc.GetDeploy().GetSecretFiles() {
@@ -136,12 +124,8 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 
 // RewriteSecrets writes the stack's managed secret files to its host again, as
 // before a deploy, and starts nothing: a reboot clears the files of stacks on
-// this machine while their containers come back. The gate of a deploy on
-// Brine's own host applies, so a stack it refuses has nothing written.
+// this machine while their containers come back.
 func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
-	if _, err := s.admitLocal(ctx, in.Stack, in.Host, ActionUp, cmp.Or(in.Actor, "brine: the startup secret rewrite"), false); err != nil {
-		return err
-	}
 	c, desc, err := s.describe(ctx, in.Host, ActionUp)
 	if err != nil {
 		return err

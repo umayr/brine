@@ -109,17 +109,6 @@ func TestAttachmentsFromAliasesAreSorted(t *testing.T) {
 	}
 }
 
-func TestDisposableAndBrokerProfilesRejectNetworks(t *testing.T) {
-	cfg := &config.DillConfig{Networks: []config.NetworkDeclaration{{Name: "n", Ownership: config.NetworkManaged}}, Services: map[string]*config.Service{"a": {Image: "x", PullPolicy: "never"}}}
-	if ValidateDisposableConfig(cfg) == nil {
-		t.Fatal("disposable profile accepted network declarations")
-	}
-	cfg = &config.DillConfig{Services: map[string]*config.Service{"a": {Image: "x", PullPolicy: "never", Networks: []config.NetworkAttachment{{Network: "n"}}}}}
-	if ValidateDisposableConfig(cfg) == nil || validateBrokerService(cfg.Services["a"]) == nil {
-		t.Fatal("restricted profiles accepted attachments")
-	}
-}
-
 // Every limit is reported, each with its ID, and the first is the error's text.
 func TestCapabilityErrorListsEveryLimit(t *testing.T) {
 	err := ValidateCapabilities("podman", map[string]*config.Service{

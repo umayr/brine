@@ -82,7 +82,8 @@ service HostService {
   // outcome, which unblocks the stack. Needs deploy.
   rpc Acknowledge(AcknowledgeRequest) returns (AcknowledgeResponse);
 
-  // Snapshots are never removed automatically.
+  // The agent removes no snapshot by itself. Brine removes those no record of
+  // the stack uses; RemoveSnapshot refuses the current one and those in use.
   rpc ListSnapshots(ListSnapshotsRequest) returns (ListSnapshotsResponse);
   rpc RemoveSnapshot(RemoveSnapshotRequest) returns (RemoveSnapshotResponse);
   // ListDataSnapshots lists what was saved of a stack's data, as Dill records
@@ -121,9 +122,9 @@ enum Feature {
   // Dill's host package for its engine. See DescribeResponse.deploy.
   FEATURE_DEPLOY = 5;
   // FEATURE_CONSOLE is listed only when the operator allowed consoles on this
-  // agent (brine agent --allow-console), the engine is Docker, and the agent has
-  // deploy access. It says the agent will open a shell for a container that is
-  // labelled for it and is not managed by Dill.
+  // agent (brine agent --allow-console) and the agent has deploy access. It says
+  // the agent will open a shell in a running container, unless it is privileged,
+  // shares a host namespace or mounts the engine socket.
   FEATURE_CONSOLE = 6;
   // FEATURE_CONSOLE_RESIZE is listed with FEATURE_CONSOLE when the agent accepts
   // ConsoleRequest.size. An agent without it ends a console that is sent one.
@@ -762,8 +763,7 @@ message PlannedSnapshot {
   string action = 2;
   // detail says why one is skipped or not needed.
   string detail = 3;
-  // host is the name of the host command, empty for a container.
-  string host = 4;
+  reserved 4;
   bool while_running = 5;
   repeated string shared_with = 6;
   // kind is "safety" for the save of a restored service's current data.
@@ -1068,7 +1068,7 @@ message DataSnapshot {
   google.protobuf.Timestamp created = 4;
   string request_id = 5;
   string image_id = 6;
-  string host = 7;
+  reserved 7;
   // kind is update or safety.
   string kind = 8;
   // remove_request_id is the request that last tried to remove it.

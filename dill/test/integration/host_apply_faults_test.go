@@ -530,9 +530,7 @@ func TestHostApplyKilledAt(t *testing.T) {
 // startChild runs Apply in a process of its own, which the test can kill.
 func (f *applyFixture) startChild(id string, r host.Request, p host.Plan, env ...string) *exec.Cmd {
 	f.t.Helper()
-	options := f.options
-	options.Snapshots = nil // the child makes its own: see DILL_APPLY_HOST_RUN
-	data, err := json.Marshal(childJob{Options: options, Request: host.ApplyRequest{RequestID: id, Request: r, Digest: p.Digest}})
+	data, err := json.Marshal(childJob{Options: f.options, Request: host.ApplyRequest{RequestID: id, Request: r, Digest: p.Digest}})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -576,15 +574,6 @@ func TestHostApplyChild(t *testing.T) {
 		})
 	}
 	ctx := context.Background()
-	if started := os.Getenv("DILL_APPLY_HOST_RUN"); started != "" {
-		job.Options.Snapshots = &engineRunner{run: func(context.Context, host.HostRun) (host.HostRunState, error) {
-			if err := os.WriteFile(started, nil, 0o600); err != nil {
-				return "", err
-			}
-			time.Sleep(time.Hour) // until the test kills this process
-			return "", errors.New("not killed")
-		}}
-	}
 	h, err := host.Open(ctx, job.Options)
 	if err != nil {
 		t.Fatal(err)
@@ -679,9 +668,8 @@ func TestHostApplySecretChanged(t *testing.T) {
 	}
 }
 
-// The caller's deadline is a cancel: nothing is removed. Dill's own timeout for
-// health is a failure, and removes what the request created (see
-// TestHostApplyFailures).
+// The caller's deadline is a cancel. Dill's own timeout for health is a failure
+// (see TestHostApplyFailures). Neither removes anything.
 func TestHostApplyCallerDeadline(t *testing.T) {
 	f := newApplyFixture(t)
 	f.recipe(map[string]string{"web": sleeper(`healthcheck { test = new ExecTest { argv { "false" } }; interval = 1.s; retries = 100 }`)})

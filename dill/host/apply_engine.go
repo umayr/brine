@@ -305,8 +305,8 @@ func (a *applyRun) look(inner orchestrator.Engine, id string) (string, error) {
 	return status.State, nil
 }
 
-// removed notes that a container is gone. One this run created was removed
-// because the deployment failed, so the service has nothing now. One that was
+// removed notes that a container is gone. One this run created was removed to
+// roll back, so the service has nothing now. One that was
 // there before is replaced, so the result must not name it any more. a.mu is
 // held.
 func (a *applyRun) removed(it *item, id string, created bool) {

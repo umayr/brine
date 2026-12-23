@@ -15,7 +15,7 @@ import (
 
 // admitted is a request that has not started, with a journal entry.
 func admitted(t *testing.T, id string) (*applyRun, context.Context) {
-	a, ctx := leftoverRun(t, nil)
+	a, ctx := leftoverRun(t)
 	pending, _, err := a.h.state.Admit(ctx, id, "fingerprint", "", "app", string(Up))
 	if err != nil || pending == nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestPlanImagesOfSnapshots(t *testing.T) {
 	cfg := &config.DillConfig{Services: map[string]*config.Service{
 		"db":    {Image: "postgres", Snapshot: &config.Snapshot{Image: "tool", Save: []string{"dump"}}},
 		"cache": {Image: "redis", Snapshot: &config.Snapshot{Image: "redis", Save: []string{"dump"}, PullPolicy: "missing"}},
-		"files": {Image: "nginx", Snapshot: &config.Snapshot{Host: "zfs"}},
+		"files": {Image: "nginx"},
 	}}
 	out, err := images(context.Background(), localImages{}, cfg, Request{Action: Up})
 	if err != nil {
@@ -127,7 +127,7 @@ func TestPlanImagesOfSnapshots(t *testing.T) {
 		}
 	}
 
-	a, _ := leftoverRun(t, nil)
+	a, _ := leftoverRun(t)
 	ev := &evaluated{cfg: cfg, stack: "app", request: Request{Action: Up, Stack: "app"}}
 	var digests []string
 	for _, image := range []string{"tool", "tool:2"} {

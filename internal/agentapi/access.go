@@ -12,9 +12,11 @@ const MaxMessageBytes = 16 << 20
 // frames are small so that a slow reader holds back the engine within a frame.
 const (
 	ConsoleFrameBytes     = 4096
-	ConsoleMaxInputBytes  = 1 << 20
-	ConsoleMaxOutputBytes = 4 << 20
-	ConsoleTTL            = 10 * time.Minute
+	ConsoleMaxInputBytes  = 16 << 20
+	ConsoleMaxOutputBytes = 512 << 20
+	ConsoleTTL            = 8 * time.Hour
+	// ConsoleIdle is how long Brine keeps a console with nothing typed or printed.
+	ConsoleIdle = 30 * time.Minute
 	// ConsoleOpenWait is how long the agent waits for the first request.
 	ConsoleOpenWait = 10 * time.Second
 	// A terminal size is within these bounds, and each one counts as

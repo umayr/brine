@@ -3,7 +3,9 @@
 package coordination
 
 // The request journal keeps one record per caller-chosen request ID, forever,
-// beside the coordination journal in the same state directory. A request holds
+// beside the coordination journal in the same state directory, so that an ID
+// never runs twice. What became of each resource is kept only for the newest
+// requests of a stack and for those that are unresolved (see trim). A request holds
 // its own lock while it is live, which is how an interrupted one is told from a
 // running one, and its stack's lock while it works.
 //
@@ -13,13 +15,17 @@ package coordination
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
 	"os"
 	"slices"
+	"strings"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/umayr/brine/dill/internal/stacklock"
 )
@@ -28,6 +34,9 @@ const (
 	requestVersion   = "dill.request/1"
 	maxRequestRecord = 4 << 20
 	requestWait      = 10 * time.Second
+	// keptRequests is how many resolved requests of a stack keep their
+	// resources.
+	keptRequests = 20
 
 	PhaseReceived = "received"
 	PhaseRunning  = "running"
@@ -394,7 +403,64 @@ func (p *PendingRequest) Finish(outcome, reason string, resources []RequestResou
 		return RequestRecord{}, err
 	}
 	p.record = r
+	if p.stack != nil {
+		p.state.trim(r.Engine, r.Stack)
+	}
 	return r, nil
+}
+
+// trim drops the resources of a stack's old resolved requests, which are what
+// makes the journal grow. Their ID, fingerprint and outcome stay, so a repeated
+// ID is still seen. A request that is live or has an unaccepted unknown outcome
+// is left whole, as is a record that cannot be read. It is best effort: what
+// fails is tried again after the next request. The caller holds the stack's
+// lock.
+func (s *State) trim(engine, stack string) {
+	entries, err := s.names()
+	if err != nil {
+		return
+	}
+	type old struct {
+		record   RequestRecord
+		modified int64
+	}
+	var all []old
+	for _, name := range entries {
+		id, ok := strings.CutPrefix(name, "request-")
+		if id, ok = strings.CutSuffix(id, ".json"); !ok || !hexID(id, 32) {
+			continue
+		}
+		var st unix.Stat_t
+		if unix.Fstatat(int(s.dir.Fd()), name, &st, unix.AT_SYMLINK_NOFOLLOW) != nil {
+			continue
+		}
+		r, err := s.readRequest(id)
+		if err != nil || r.Engine != engine || r.Stack != stack || r.Phase != PhaseFinished ||
+			r.Outcome == OutcomeUnknown && !r.Acknowledged || len(r.Resources) == 0 {
+			continue
+		}
+		all = append(all, old{r, st.Mtim.Nano()})
+	}
+	slices.SortFunc(all, func(a, b old) int { return cmp.Compare(b.modified, a.modified) })
+	for i := keptRequests; i < len(all); i++ {
+		r := all[i].record
+		r.Resources = nil
+		if s.writeRequest(r) != nil {
+			return
+		}
+	}
+}
+
+// names lists the state directory through a descriptor of its own: btrfs lists
+// only what existed when a descriptor was opened.
+func (s *State) names() ([]string, error) {
+	fd, err := unix.Openat(int(s.dir.Fd()), ".", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, err
+	}
+	dir := os.NewFile(uintptr(fd), "coordination state")
+	defer dir.Close()
+	return dir.Readdirnames(-1)
 }
 
 // Close releases the locks without recording anything. It is safe to repeat.

@@ -59,15 +59,20 @@ config {
 	if _, err := runEngineRaw(t, env.engine, "inspect", stack+"_app"); err == nil {
 		t.Fatal("launched blocked app")
 	}
+	start := func() string {
+		return runEngine(t, env.engine, "inspect", "--format", "{{.State.StartedAt}}", stack+"_migration")
+	}
+	// The same recipe runs the failed one again.
+	before := start()
+	if out, err := exec.Command(bin, args...).CombinedOutput(); err == nil || !strings.Contains(string(out), "status 7") || start() == before {
+		t.Fatalf("failed dependency not run again: %s %v", out, err)
+	}
 	write(0)
 	runDill(t, true, bin, args...)
 	if containerState(t, env.engine, stack+"_app") != "running" {
 		t.Fatal("app not started")
 	}
-	start := func() string {
-		return runEngine(t, env.engine, "inspect", "--format", "{{.State.StartedAt}}", stack+"_migration")
-	}
-	before := start()
+	before = start()
 	runDill(t, true, bin, args...)
 	if start() != before {
 		t.Fatal("replayed completed dependency")

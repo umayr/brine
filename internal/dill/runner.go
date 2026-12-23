@@ -11,7 +11,7 @@ import (
 )
 
 // Runner holds what Brine checks before it touches a stack on this machine:
-// the stack lock, the source and protected-state gates, and validation and
+// the stack lock, the source checks, and validation and
 // formatting with Dill's host package inside Brine. It runs no dill program;
 // stacks deploy through Brine's own agent.
 type Runner struct {
@@ -21,22 +21,16 @@ type Runner struct {
 	CheckSource  func(string) error
 	Variables    *configvars.Store // non-secret evaluation variables
 
-	// BeforeLegacyAction is configured at startup to prohibit downgrade of known secret deployments.
-	BeforeLegacyAction   func(context.Context, string) error
-	BeforeLegacyValidate func(context.Context, string) error
 	// InProcess is how Validate, ValidateContent and Fmt open Dill's host
 	// package. Without it they answer that validation is unavailable. Set at
 	// startup.
 	InProcess *host.ValidateOptions
-	// Source retention additionally requires affirmative, current protection-state classification.
-	CheckSourceProtection func(string) error
 
 	Coordinator secretbindings.Coordinator
 }
 
-// ErrSecretUnavailable refuses an action on a stack whose secret state cannot
-// be classified.
-var ErrSecretUnavailable = errors.New("strict secret functionality is disabled")
+// ErrStackUnresolved refuses a recipe that cannot be matched to one stack or read.
+var ErrStackUnresolved = errors.New("Brine cannot match this recipe to one readable stack")
 
 // errNoHostPackage answers when Dill's host package could not be opened.
 var errNoHostPackage = errors.New("Dill's host package is unavailable, so the file cannot be checked; see Brine's log")
@@ -52,15 +46,6 @@ func (r *Runner) LockStack(name string) func() {
 // LockStackContext waits for the same coordinator lock as LockStack.
 func (r *Runner) LockStackContext(ctx context.Context, name string) (func(), error) {
 	return r.Coordinator.LockContext(ctx, secretbindings.DeploymentID(name))
-}
-
-// ConfigureQuarantine runs before the Runner is shared with handlers. A stack
-// with a process quarantine record left by an earlier release stays refused
-// until the record is recovered offline.
-func (r *Runner) ConfigureQuarantine(q *secretbindings.Quarantine) {
-	if q != nil {
-		r.Coordinator.CheckAdmission = q.Check
-	}
 }
 
 // checkSource rejects unsafe recipe paths before source-consuming commands.
@@ -87,15 +72,23 @@ func (r *Runner) validate(ctx context.Context, pklPath string, content *string) 
 	if err := r.checkSource(pklPath); err != nil {
 		return err
 	}
-	if r.BeforeLegacyValidate != nil {
-		if err := r.BeforeLegacyValidate(ctx, pklPath); err != nil {
-			return err
-		}
-	}
 	if r.InProcess == nil {
 		return errNoHostPackage
 	}
-	return r.validateInProcess(ctx, pklPath, content)
+	_, err := r.validateInProcess(ctx, pklPath, content)
+	return err
+}
+
+// Jobs evaluates the .pkl file and returns the names of its jobs. An error means
+// they are not known, which is not the same as there being none.
+func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
+	if err := r.checkSource(pklPath); err != nil {
+		return nil, err
+	}
+	if r.InProcess == nil {
+		return nil, errNoHostPackage
+	}
+	return r.validateInProcess(ctx, pklPath, nil)
 }
 
 // Fmt formats content with Dill's host package. pklPath names the file the

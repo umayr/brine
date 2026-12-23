@@ -91,7 +91,7 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 	var st Stack
 	d := json.NewDecoder(bytes.NewReader(raw))
 	d.DisallowUnknownFields()
-	if d.Decode(&st) != nil || d.Decode(new(any)) != io.EOF || st.Name != name || st.Git != nil || st.RemoteGit != nil || st.CreatedAt.IsZero() || st.UpdatedAt.IsZero() || !st.SourceHistory.valid() {
+	if d.Decode(&st) != nil || d.Decode(new(any)) != io.EOF || st.Name != name || st.Git != nil || st.CreatedAt.IsZero() || st.UpdatedAt.IsZero() || !st.SourceHistory.valid() {
 		return v, nil, ErrSourceUnavailable
 	}
 	// Source publication accepts only the registration format written by
@@ -206,8 +206,8 @@ func (s *FSStore) ReviewSource(ctx context.Context, name string) (SourceView, er
 }
 
 // Caller holds deployment admission for the review/commit. The store mutex
-// excludes local editor/API writers; the root flock excludes cross-process
-// ledger transactions from the admission check through workspace publication.
+// excludes local editor/API writers; the root flock excludes another process
+// from the admission check through workspace publication.
 // External concurrent workspace writers are unsupported.
 func (s *FSStore) CommitSource(ctx context.Context, name, baseline string, build SourceChange) error {
 	return s.commitSource(ctx, name, baseline, false, build)
@@ -219,20 +219,11 @@ func (s *FSStore) CommitAutomaticCheckpoint(ctx context.Context, name, baseline 
 func (s *FSStore) commitSource(ctx context.Context, name, baseline string, automatic bool, build SourceChange) (resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	root, err := s.lockManualRoot()
+	root, err := s.lockRoot()
 	if err != nil {
-		return ErrSourceUnavailable
+		return err
 	}
 	defer unix.Close(root)
-	rows, err := existingManualIntentsLocked(root)
-	if err != nil {
-		return ErrSourceUnavailable
-	}
-	for _, r := range rows {
-		if r.Stack == name && !r.Resolved {
-			return ErrSourceUnavailable
-		}
-	}
 	if err := s.sourceInterrupted(name); err != nil {
 		return err
 	}

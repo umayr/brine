@@ -3,7 +3,7 @@ package main
 var allCommands = []string{
 	cmdUp, cmdDown, cmdTeardown, cmdStop, cmdStart, cmdRestart,
 	cmdPs, cmdLogs, cmdPull, cmdImages, cmdExec, cmdPlan, cmdConfig,
-	"diagnostics", "lock", cmdInit, cmdValidate, cmdFmt, cmdVersion, cmdStatus, cmdDoctor, cmdCaps, cmdProtocol, cmdCoordination, cmdOperation, cmdOperationCapabilities,
+	"diagnostics", "lock", cmdInit, cmdValidate, cmdFmt, cmdVersion, cmdStatus, cmdDoctor, cmdCaps, cmdCoordination,
 	cmdDiff, cmdStacks, cmdLs, cmdRm, cmdWait, cmdPort, cmdTop, cmdCp, cmdCutover, cmdRecover, cmdCatalog, cmdSecretFiles,
 }
 

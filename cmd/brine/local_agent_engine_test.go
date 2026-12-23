@@ -83,7 +83,7 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	// folder, and refuses later changes on that engine while markers name several
 	// folders. Registered before the agent's Close, this runs after it.
 	t.Cleanup(func() { removeStateMarkers(t, address, filepath.Join(data, "local-agent", "state")) })
-	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), "", kind, address, containers, t.Logf)
+	own, err := startLocalAgent(data, filepath.Join(data, "secrets"), kind, address, containers, t.Logf)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,13 +95,9 @@ func startOwnAgent(t *testing.T) *ownAgentRig {
 	return &ownAgentRig{own: own, containers: containers, described: d, address: address, kind: kind, schema: string(schema), data: data}
 }
 
-// ownService deploys through Brine's own agent the way the server does. Its
-// data directory is new, so no process quarantine record names a stack: the
-// check admits all, where the server reads the real records.
+// ownService deploys through Brine's own agent the way the server does.
 func ownService(t *testing.T, own *localAgent) *hostdeploy.Service {
-	svc := hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
-	svc.Quarantine = func(string) error { return nil }
-	return svc
+	return hostdeploy.New(ownHost{own}, hostdeploy.NewStore(t.TempDir()), nil)
 }
 
 // TestBrinesOwnAgentPlansOnARealEngine starts Brine's own agent the way Brine

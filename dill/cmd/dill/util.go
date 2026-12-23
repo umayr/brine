@@ -21,7 +21,6 @@ type commandOptions struct {
 	allowPrivileged   bool
 	rollback          bool     // up: put replaced containers back if it fails
 	skipSnapshots     []string // up: services replaced without their save
-	operation         *operationState
 	secretDiagnostics *secretDiagnostics
 	secretFiles       *secretFileState
 	SecretsDir        string
@@ -41,6 +40,9 @@ type commandOptions struct {
 	ForceRecreate     bool
 	NoPrune           bool
 }
+
+// output is where a command writes what it would do.
+func (o commandOptions) output() io.Writer { return os.Stdout }
 
 // printProgress writes a clean, fixed-width progress line to stdout.
 func printProgress(service, status string) {
@@ -128,34 +130,17 @@ func addTimeoutFlag(fs *flag.FlagSet, opts *commandOptions) {
 }
 
 func confirmDestructive(action string, opts commandOptions) (bool, error) {
-	if opts.operation != nil {
-		count, digest, complete := opts.operation.recorder.IntentSummary()
-		if !complete {
-			return false, fmt.Errorf("operation intent inventory incomplete")
-		}
-		action = fmt.Sprintf("Confirm destructive operation (%d resource intents; %s; inventoryComplete=true; not saved-plan authorization)", count, digest)
-	}
 	if opts.Yes {
 		return true, nil
 	}
 	fmt.Fprintf(os.Stderr, "%s. Continue? [y/N] ", action)
-	var answer string
-	var err error
-	if opts.operation != nil {
-		answer, err = readOperationConfirmation(opts.operation.ctx, os.Stdin)
-	} else {
-		reader := bufio.NewReader(os.Stdin)
-		answer, err = reader.ReadString('\n')
-	}
+	reader := bufio.NewReader(os.Stdin)
+	answer, err := reader.ReadString('\n')
 	if err != nil && len(answer) == 0 {
 		return false, err
 	}
 	answer = strings.TrimSpace(strings.ToLower(answer))
-	confirmed := answer == "y" || answer == "yes"
-	if opts.operation != nil && !confirmed {
-		opts.operation.declined = true
-	}
-	return confirmed, nil
+	return answer == "y" || answer == "yes", nil
 }
 
 // downProgress returns a Progress func that strips the stack name prefix
@@ -184,21 +169,6 @@ func resolveStackNameWithOptions(cfg *config.DillConfig, opts commandOptions) st
 }
 
 func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillConfig, retErr error) {
-	if opts.operation != nil && opts.operation.config != nil {
-		if opts.secretMode() {
-			return nil, config.ErrSecretUnavailable
-		}
-		if opts.operation.broker != nil {
-			if _, _, err := opts.operation.broker.References(opts.operation.config, false); err != nil {
-				return nil, err
-			}
-		} else if opts.acceptsSecretFiles() {
-			opts.secretFilesLoaded(opts.operation.config)
-		} else if hasSecretGrants(opts.operation.config) {
-			return nil, config.ErrSecretUnavailable
-		}
-		return opts.operation.config, nil
-	}
 	if opts.secretMode() {
 		return nil, config.ErrSecretUnavailable
 	}
@@ -219,8 +189,6 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 	}
 	if opts.secretMode() {
 		ctx = config.WithPrivateEvaluation(ctx)
-	} else if opts.operation != nil {
-		ctx = config.WithMachineEvaluation(ctx)
 	}
 	cfg, err := configLoader(ctx, opts.ConfigFile)
 	result = cfg

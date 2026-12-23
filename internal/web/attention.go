@@ -154,6 +154,10 @@ type attentionInput struct {
 	StackBackupsUnavailable bool
 	PendingAfter            time.Duration // an unfinished attempt older than this is an unknown outcome
 
+	// Triggers are the incoming triggers, for the owner only.
+	Triggers            []webhooks.Trigger
+	TriggersUnavailable bool
+
 	Hooks            []hookOutcome
 	HooksUnavailable bool
 
@@ -197,7 +201,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		if s.Git == nil || s.Git.SyncError == "" {
 			continue
 		}
-		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: s.Git.SyncError, Href: stackHref(s.Name), Action: "Open"}
+		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(s.Name), Action: "Open"}
 		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
 			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
 		}
@@ -269,13 +273,8 @@ func buildAttention(in attentionInput) []attentionItem {
 		if a.WriteFailed {
 			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Cannot record", Reason: "The last attempt to write the audit log failed, so recent operations may not be recorded. Operations continue; check disk space and permissions on the host.", Href: "/settings/audit", Action: "Open", At: in.Now})
 		}
-		switch a.State {
-		case audit.StateUnavailable:
+		if a.State == audit.StateUnavailable {
 			add(attentionItem{Sev: attentionUnknown, Title: "Audit log", Kind: "Unavailable", Reason: a.Reason + " Operations continue, but their records may be missing.", Href: "/settings/audit", Action: "Open", At: in.Now})
-		case audit.StateFull:
-			add(attentionItem{Sev: attentionErr, Title: "Audit log", Kind: "Full", Reason: "The audit log reached its size limit. New operations are not being recorded. Export it, then provision more space.", Href: "/settings/audit", Action: "Open", At: in.Now})
-		case audit.StateNearFull:
-			add(attentionItem{Sev: attentionWarn, Title: "Audit log", Kind: "Nearly full", Reason: fmt.Sprintf("The audit log is %d%% full. Recording stops at the limit; nothing is deleted.", a.Percent()), Href: "/settings/audit", Action: "Open", At: in.Now})
 		}
 	}
 	if in.HooksUnavailable {
@@ -285,6 +284,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	items = append(items, unknownDataAttention(in.Deploys, in.Noted)...)
 	items = append(items, stuckRemovalAttention(in.Deploys)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
+	items = append(items, triggerAttention(in)...)
 	items = append(items, backupAttention(in)...)
 	items = append(items, backupItems...)
 	items = append(items, hostAttention(in)...)
@@ -691,6 +691,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			if h.webhooks != nil && auth.IsOwner(r) && !in.StacksUnavailable {
 				in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks)
 			}
+			if h.webhooks != nil && auth.IsOwner(r) {
+				in.Triggers, err = h.webhooks.Triggers(r.Context())
+				in.TriggersUnavailable = err != nil
+			}
 		}
 	}
 	if h.backup != nil {
@@ -761,6 +765,21 @@ func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
 		Count int
 		Err   bool
 	}{len(snap.Items), summarizeAttention(snap.Items).Err > 0})
+}
+
+// triggerAttention is an item for each incoming trigger past its end date.
+func triggerAttention(in attentionInput) []attentionItem {
+	const href = "/settings/webhooks#incoming"
+	if in.TriggersUnavailable {
+		return []attentionItem{{Sev: attentionUnknown, Title: "Incoming triggers", Kind: "Unavailable", Reason: "Triggers could not be read, so none can be assumed to run.", Href: href, Action: "Open", At: in.Now}}
+	}
+	var items []attentionItem
+	for _, t := range in.Triggers {
+		if t.Expired(in.Now) {
+			items = append(items, attentionItem{Sev: attentionWarn, Title: t.Name, Kind: "Trigger expired", Reason: "It starts nothing until its end date is changed or removed.", Href: href, Action: "Open", At: t.ExpiresAt, AtLabel: "ended"})
+		}
+	}
+	return items
 }
 
 // backupAttention reports a scheduled run that failed and has not been followed by a

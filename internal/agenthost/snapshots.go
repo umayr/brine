@@ -645,7 +645,7 @@ func (s *Service) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsR
 }
 
 // RemoveSnapshot removes one snapshot, never the stack's current one or one a
-// running request uses. Nothing else removes snapshots.
+// running request uses. Only Brine asks, for those no deploy record uses.
 func (s *Service) RemoveSnapshot(ctx context.Context, in *agentapi.RemoveSnapshotRequest) (*agentapi.RemoveSnapshotResponse, error) {
 	d, err := s.deployer()
 	if err != nil {

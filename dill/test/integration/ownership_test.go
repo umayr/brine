@@ -103,6 +103,36 @@ func TestDillForeignContainerOwnership(t *testing.T) {
 	}
 }
 
+func TestDillUpNoPruneKeepsOmittedService(t *testing.T) {
+	env := integrationEnv(t)
+	root := repoRoot(t)
+	bin := dillBinary(t, root)
+	stack := fmt.Sprintf("dill-no-prune-%d", time.Now().UnixNano())
+	cfg := filepath.Join(t.TempDir(), "compose.pkl")
+	writeOwnershipConfig(t, cfg, root, env.engine, stack, "", "missing", "300")
+	cleanupStack(t, bin, cfg, stack)
+	one, err := os.ReadFile(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	other := fmt.Sprintf("  services {\n    [\"other\"] { image = %q; command = List(\"sleep\", \"300\") }\n", ownershipImage)
+	if err := os.WriteFile(cfg, []byte(strings.Replace(string(one), "  services {\n", other, 1)), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runDill(t, true, bin, "-f", cfg, "up")
+	id := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_other")
+	if err := os.WriteFile(cfg, one, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runDill(t, true, bin, "-f", cfg, "up", "--no-prune")
+	if got := runEngine(t, env.engine, "inspect", "--format", "{{.Id}}", stack+"_other"); got != id {
+		t.Fatal("omitted service was replaced")
+	}
+	if state := containerState(t, env.engine, id); state != "running" {
+		t.Fatalf("omitted service state = %s, want running", state)
+	}
+}
+
 func TestDillOwnedContainerReconciles(t *testing.T) {
 	env := integrationEnv(t)
 	root := repoRoot(t)

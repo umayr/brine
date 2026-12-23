@@ -38,122 +38,63 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   const password = dialog.getByLabel('Current password');
   await expect(page.getByLabel('Current password')).toBeHidden();
   expect((await page.content()).includes(originalToken)).toBe(false);
-  const members = page.getByRole('region',{name:'Members'});
-  await members.getByLabel('Member username').fill('reader');
-  await members.getByLabel('Assigned stacks',{exact:false}).fill('media');
-  await members.getByRole('button',{name:'Invite member'}).click();
-  await password.fill(original); await dialog.getByRole('button',{name:'Invite member'}).click();
-  await expect(members.getByRole('status')).toHaveText('Invitation created.');
-  const inviteCode = await members.locator('code').textContent();
-  await members.getByRole('button',{name:'Invite member'}).click();
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
-  await expect(members.locator('code')).toHaveText(inviteCode);
-  const invited = await browser.newContext(); const memberPage = await invited.newPage();
-  await memberPage.goto(root+'/accept-invitation');
-  await memberPage.getByLabel('Invited username').fill('reader'); await memberPage.getByLabel('Invitation code').fill(inviteCode); await memberPage.getByLabel('New password').fill('fixture-members-password');
-  await memberPage.getByRole('button',{name:'Accept invitation'}).click(); await expect(memberPage).toHaveURL(root+'/login');
-  await memberPage.getByLabel('Username').fill('reader'); await memberPage.getByLabel('Password',{exact:true}).fill('fixture-members-password'); await memberPage.getByRole('button',{name:'Sign in'}).click();
-  await expect(memberPage.getByRole('heading',{name:'My stacks'})).toBeVisible(); await expect(memberPage.getByRole('link',{name:'media'})).toHaveAttribute('href','/api/stacks/media/containers');
-  expect((await invited.request.get(root+'/settings/general')).status()).toBe(403);
-  expect((await invited.request.get(root+'/api/stacks/other/containers')).status()).toBe(403);
-  // A member names no paired host, not even on its own stack; owner only.
-  for (const p of ['/api/containers?host=abc', '/api/images?host=abc', '/api/stacks/media/containers?host=abc']) expect((await invited.request.get(root+p)).status()).toBe(403);
-  await members.getByRole('button',{name:'List members'}).click(); await password.fill(original); await dialog.getByRole('button',{name:'List members'}).click();
-  await expect(members.getByRole('listitem')).toContainText('reader · viewer · active');
-  const memberKeys = page.getByRole('region',{name:'Scoped API keys'});
-  await members.getByLabel('Stack for member key').selectOption('media'); await members.getByRole('button',{name:'Issue one-day inventory key'}).click();
-  await expect(dialog).toContainText('stack media'); await expect(dialog).toContainText('for one day'); await password.fill(original); await dialog.getByRole('button',{name:'Create key'}).click();
-  await expect(memberKeys.getByRole('status')).toHaveText('Key created.'); const memberToken=await memberKeys.locator('code').textContent();
-  expect(await apiStatus(memberToken)).toBe(403);
-  await members.getByRole('button',{name:'Issue one-day inventory key'}).click();
-  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
-  await expect(memberKeys.locator('code')).toHaveText(memberToken);
-  await memberKeys.getByRole('button',{name:'Dismiss'}).click();
-  await expect(memberKeys.getByRole('listitem')).toContainText('stack media'); await memberKeys.getByRole('button',{name:'Revoke'}).click();await password.fill(original);await dialog.getByRole('button',{name:'Revoke key'}).click();await expect(memberKeys.getByRole('status')).toHaveText('Key revoked.'); expect(await apiStatus(memberToken)).toBe(401);
-  await members.getByRole('button',{name:'Remove',exact:true}).click(); await password.fill(original); await dialog.getByRole('button',{name:'Remove member'}).click();
-  await expect(members.getByRole('status')).toHaveText('Member removed. List members to refresh.'); await memberPage.reload(); await expect(memberPage).toHaveURL(/\/login\?/); await invited.close();
-  const scoped = page.getByRole('region', {name:'Scoped API keys'});
-  // A metrics key has that permission alone.
-  await scoped.getByLabel('Read Prometheus metrics').check();
-  await scoped.getByLabel('List stacks').check();
-  await expect(scoped.getByLabel('Read Prometheus metrics')).not.toBeChecked();
-  await scoped.getByLabel('Read Prometheus metrics').check();
-  await expect(scoped.getByLabel('List stacks')).not.toBeChecked();
-  // Only a metrics key may have no end date, and it is listed as such.
-  await scoped.getByLabel('No end date').check();
-  await expect(scoped.getByLabel('Expires in days')).toBeDisabled();
-  await scoped.getByLabel('List stacks').check();
-  await expect(scoped.getByLabel('No end date')).toBeHidden();
-  await expect(scoped.getByLabel('Expires in days')).toBeEnabled();
-  await scoped.getByLabel('Read Prometheus metrics').check();
-  await scoped.getByLabel('No end date').check();
-  await scoped.getByRole('button', {name:'Create key'}).click();
-  await expect(dialog).toContainText('no end date');
+  const metrics = page.getByRole('region', { name: 'Metrics key' });
+  const keyStatus = async (key, path = '/metrics') => (await request.get(root + path, {
+    headers: { Authorization: 'Bearer ' + key },
+  })).status();
+  await expect(metrics.getByRole('status')).toHaveText('No key.');
+  await metrics.getByRole('button', { name: 'Create key' }).click();
   await password.fill(original);
-  await dialog.getByRole('button', {name:'Create key'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('Key created.');
-  await scoped.getByRole('button', {name:'Dismiss'}).click();
-  await scoped.getByRole('button', {name:'List unexpired keys'}).click();
+  await dialog.getByRole('button', { name: 'Create key' }).click();
+  await expect(metrics.getByRole('status')).toHaveText('Key created.');
+  const key = await metrics.locator('.set-secret code').textContent();
+  expect(await keyStatus(key)).toBe(200);
+  expect(await keyStatus(key, '/api/stacks')).toBe(403);
+  await metrics.getByRole('button', { name: 'Dismiss' }).click();
+  expect((await page.content()).includes(key)).toBe(false);
+  await metrics.getByRole('button', { name: 'Revoke key' }).click();
   await password.fill(original);
-  await dialog.getByRole('button', {name:'List keys'}).click();
-  await expect(scoped.getByRole('list', {name:'Active keys'})).toContainText('metrics:read · no end date');
-  await scoped.getByRole('button',{name:'Revoke'}).click();
+  await dialog.getByRole('button', { name: 'Revoke key' }).click();
+  await expect(metrics.getByRole('status')).toHaveText('Key revoked.');
+  expect(await keyStatus(key)).toBe(401);
+  await metrics.getByRole('button', { name: 'Create key' }).click();
   await password.fill(original);
-  await dialog.getByRole('button', {name:'Revoke key'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('Key revoked.');
-  await scoped.getByLabel('List stacks').check();
-  await scoped.getByRole('button', {name:'Create key'}).click();
-  await password.fill(original);
-  await dialog.getByRole('button', {name:'Create key'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('Key created.');
-  const scopedToken = await scoped.locator('code').textContent();
-  expect(await apiStatus(scopedToken)).toBe(200);
-  expect((await request.get(root+'/api/recipes',{headers:{Authorization:'Bearer '+scopedToken}})).status()).toBe(403);
-  await scoped.getByRole('button', {name:'Dismiss'}).click();
-  await scoped.getByRole('button', {name:'List unexpired keys'}).click();
-  await password.fill(original);
-  await dialog.getByRole('button', {name:'List keys'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('1 unexpired key.');
-  expect((await page.content()).includes(scopedToken)).toBe(false);
-  await scoped.getByRole('button',{name:'Revoke'}).click();
-  await password.fill(original);
-  await dialog.getByRole('button',{name:'Revoke key'}).click();
-  await expect(scoped.getByRole('status')).toHaveText('Key revoked.');
-  expect(await apiStatus(scopedToken)).toBe(401);
-  const reveal = { action: 'show', current_password: original };
-  const noCSRF = await first.request.post(root + '/settings/general', { data: reveal });
+  await dialog.getByRole('button', { name: 'Create key' }).click();
+  await expect(metrics.getByRole('status')).toHaveText('Key created.');
+  const lastKey = await metrics.locator('.set-secret code').textContent();
+  await page.reload();
+  await expect(metrics.getByRole('status')).toHaveText('A key is active.');
+  await expect(metrics.getByRole('button', { name: 'Replace key' })).toBeVisible();
+
+  const change = { action: 'regenerate', current_password: original };
+  const noCSRF = await first.request.post(root + '/settings/general', { data: change });
   expect(noCSRF.status()).toBe(403);
   const bearer = await request.post(root + '/settings/general', {
-    headers: { Authorization: 'Bearer ' + originalToken }, data: reveal,
+    headers: { Authorization: 'Bearer ' + originalToken }, data: change,
   });
   expect(bearer.status()).toBe(403);
-
-  await api.getByRole('button', { name: 'Show', exact: true }).click();
-  await expect(password).toBeFocused();
-  await password.fill('incorrect-fixture-password');
-  await dialog.getByRole('button', { name: 'Show', exact: true }).click();
-  await expect(dialog.getByRole('alert')).toContainText('current password is incorrect');
-  await password.fill(original);
-  const [revealed] = await Promise.all([
-    page.waitForResponse(response => response.url() === root + '/settings/general' && response.request().method() === 'POST'),
-    dialog.getByRole('button', { name: 'Show', exact: true }).click(),
-  ]);
-  expect(revealed.headers()['cache-control']).toBe('no-store');
-  await expect(api.getByText(originalToken)).toBeVisible();
-  await api.getByRole('button', { name: 'Hide', exact: true }).click();
-  await expect(api.getByText(originalToken)).toHaveCount(0);
 
   await api.getByRole('button', { name: 'Regenerate', exact: true }).click();
   await expect(dialog.getByText('The old token stops working immediately.', { exact: false })).toBeVisible();
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   expect(await apiStatus(originalToken)).toBe(200);
   await api.getByRole('button', { name: 'Regenerate', exact: true }).click();
-  await password.fill(original);
+  await expect(password).toBeFocused();
+  await password.fill('incorrect-fixture-password');
   await dialog.getByRole('button', { name: 'Regenerate', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('current password is incorrect');
+  await password.fill(original);
+  const [regenerated] = await Promise.all([
+    page.waitForResponse(response => response.url() === root + '/settings/general' && response.request().method() === 'POST'),
+    dialog.getByRole('button', { name: 'Regenerate', exact: true }).click(),
+  ]);
+  expect(regenerated.headers()['cache-control']).toBe('no-store');
   await expect(api.getByRole('status')).toContainText('Token regenerated');
   const token = await api.locator('code').textContent();
   expect(await apiStatus(originalToken)).toBe(401);
   expect(await apiStatus(token)).toBe(200);
+  await api.getByRole('button', { name: 'Hide', exact: true }).click();
+  await expect(api.getByText(token)).toHaveCount(0);
   await other.reload();
   await expect(other.getByRole('heading', { name: 'General' })).toBeVisible();
 
@@ -172,6 +113,7 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await other.reload();
   await expect(other).toHaveURL(/\/login\?/);
   expect(await apiStatus(token)).toBe(200);
+  expect(await keyStatus(lastKey)).toBe(401);
   await signIn(page, 'updated-admin', replacement);
   await expect(signin.getByLabel('Username')).toHaveValue('updated-admin');
   expect(errors).toEqual([]);

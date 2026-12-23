@@ -30,7 +30,7 @@ var openHostState = coordination.OpenExisting
 // The caller defers the returned release.
 func lockHostStack(ctx context.Context, opts commandOptions, engine orchestrator.Engine, kind, stack string) (func(), error) {
 	none := func() {}
-	if opts.operation != nil || opts.DryRun {
+	if opts.DryRun {
 		return none, nil
 	}
 	source, ok := engine.(orchestrator.StateMarkerEngine)

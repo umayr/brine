@@ -645,11 +645,11 @@
       urlWarning.hidden = !unreachable(urlInput.value);
       deployWarning.hidden = form.elements.access.value !== 'deploy';
       rootlessNote.hidden = form.elements.engine.value !== 'podman-rootless';
-      // A console is for Docker with deploy access. Otherwise it is off, and a
-      // disabled box is not sent.
+      // A console needs deploy access. Otherwise it is off, and a disabled box
+      // is not sent.
       const consoleBox = form.elements.console;
       if (consoleBox) {
-        const offered = form.elements.access.value === 'deploy' && form.elements.engine.value === 'docker';
+        const offered = form.elements.access.value === 'deploy';
         consoleBox.disabled = !offered;
         if (!offered) consoleBox.checked = false;
       }

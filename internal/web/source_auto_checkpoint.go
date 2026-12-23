@@ -86,7 +86,7 @@ func (h *Handler) BeginSourceSave(r *http.Request) (observe func(string) store.S
 			}
 			return ""
 		}
-		if st.Git != nil || st.RemoteGit != nil {
+		if st.Git != nil {
 			return ""
 		}
 		enabled, err := h.effectiveCheckpoint(st)
@@ -160,8 +160,7 @@ func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, setOverri
 	if h.sourceHistory == nil || !auth.CookieAuthenticated(r) || r.Context().Err() != nil {
 		return store.ErrSourceUnavailable
 	}
-	_, pending, err := h.manualRows(st.Name)
-	if err != nil || !h.sourceEligible(r, st, pending) {
+	if !h.sourceEligible(r, st) {
 		return store.ErrSourceUnavailable
 	}
 	s := h.sourceHistory
@@ -189,9 +188,6 @@ func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, setOverri
 		commit = s.workspace.CommitAutomaticCheckpoint
 	}
 	return commit(r.Context(), st.Name, v.Baseline, func(current store.SourceView) (store.SourceUpdate, error) {
-		if err := h.agent.Dill().CheckSourceProtection(st.Name); err != nil {
-			return store.SourceUpdate{}, store.ErrSourceUnavailable
-		}
 		update := store.SourceUpdate{SetAutoCheckpoint: setOverride, AutoCheckpoint: override}
 		if !records {
 			return update, nil

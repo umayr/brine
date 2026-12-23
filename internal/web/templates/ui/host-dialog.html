@@ -20,7 +20,7 @@
           <p class="hosts-warning" data-deploy-warning role="note" hidden>Deploy access is close to root on that host. Anyone who controls Brine can run any container there, including ones that mount the host's files. Use it only for a host you want Brine to manage.</p>
         </fieldset>
         <div class="ui-field ui-dialog-field">
-          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets Brine open a shell in containers that carry the label <code>io.brine.console=allowed</code> and are not managed by Dill. Docker hosts with changes allowed only. Closing a console does not stop commands already started.</span></label>
+          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets you open a shell in this host's containers. Needs changes allowed. Closing a console does not stop commands already started.</span></label>
         </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-engine"><span class="ui-label-text">Container engine on the host</span></label>
@@ -53,7 +53,6 @@
         <pre class="hosts-command" data-command tabindex="0" aria-label="Command to run on the host"></pre>
       </div>
       <p class="ui-dialog-text hosts-hint">It is shown only here and only now. It contains a secret: do not paste it into chat or tickets. If you close this dialog, create another command.</p>
-      <p class="ui-dialog-text hosts-hint">Optional, off by default: the command does not connect the agent to a <code>brine-host-helper</code> on the host. For stacks whose snapshots run a command there, add <code>-v /run/brine-host-helper:/run/brine-host-helper:ro</code> before <code>--entrypoint</code>, and <code>--host-helper-socket /run/brine-host-helper/helper.sock</code> at the end.{{if eq .Mode "edit"}} If the running agent has them, add them again.{{end}}</p>
       <p class="ui-dialog-text" data-result-status role="status">Waiting for the command to be run. {{if eq .Mode "edit"}}When it has, this host is updated with the new name and access.{{else}}The host appears in the list once it connects. If this machine is already paired, it is renamed and its access changed instead.{{end}}</p>
       <div class="ui-dialog-actions">
         <button type="button" class="ui-button ui-button-outline" data-host-copy>{{icon "copy"}}<span>Copy command</span></button>

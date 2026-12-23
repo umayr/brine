@@ -233,15 +233,19 @@ func TestRunAbortStartsNoQueuedService(t *testing.T) {
 	}
 }
 
-func TestRunFailureCleanupRemovesDependentsFirst(t *testing.T) {
+func TestRollbackRemovesDependentsFirst(t *testing.T) {
 	e := &startEngine{ready: func(id string) (bool, error) {
 		if id == "web" {
 			return false, errors.New("readiness failed")
 		}
 		return true, nil
 	}}
-	svcs := services(map[string][]string{"db": nil, "api": {"db"}, "web": {"api"}})
-	if err := receive(t, runServices(context.Background(), t, e, 5*time.Second, svcs)); err == nil {
+	g, err := Build(services(map[string][]string{"db": nil, "api": {"db"}, "web": {"api"}}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Rollback(true)
+	if err := g.Run(context.Background(), e, "s", 5*time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} }); err == nil {
 		t.Fatal("expected failure")
 	}
 	if !slices.Equal(e.removed, []string{"web", "api", "db"}) {

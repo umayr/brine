@@ -86,25 +86,3 @@ test('Webhooks manages real persisted configuration without executing or fabrica
  await page.route('**/api/webhooks/',r=>r.fulfill({status:503,contentType:'application/json',body:'{"error":"Fixture read unavailable"}'}));await page.getByRole('button',{name:'Refresh',exact:true}).click();await expect(page.getByRole('heading',{name:'Webhook configuration unavailable'})).toBeVisible();
  expect(errors).toEqual([]);expect(csrf).toBeTruthy();await context.close();
 });
-
-test('a trigger bound to an old HTTPS target is shown disabled with the reason, and only Delete is offered', async ({ browser }) => {
- const context = await browser.newContext({viewport:{width:1440,height:1000}}), page = await context.newPage(), errors=[];
- page.on('pageerror',e=>errors.push(e.message));
- await page.goto(root+'/login?next=%2Fsettings%2Fwebhooks');
- await page.getByLabel('Username',{exact:true}).fill('admin');await page.getByLabel('Password',{exact:true}).fill('fixture-only-not-a-secret');await page.getByRole('button',{name:'Sign in',exact:true}).click();
- await page.waitForURL('**/settings/webhooks');
- const retired={id:'trg_old_https',name:'Old edge deploy',stack_id:'fixture-homepage',target_id:'remote_'+'a'.repeat(64),action:'deploy',enabled:true,requests_per_minute:60,expires_at:'2027-06-01T00:00:00Z'};
- // Its stack has no current choice, so the server names it from local inventory.
- const unlisted={...retired,id:'trg_old_unlisted',name:'Old bound deploy',stack_id:'stk_bound'};
- await page.route('**/api/webhooks/',async route=>{const response=await route.fetch(),body=await response.json();body.triggers=[...body.triggers,retired,unlisted];body.stack_names={...body.stack_names,stk_bound:'edge-app'};await route.fulfill({response,json:body});});
- await page.goto(root+'/settings/webhooks#incoming');await page.reload();
- const row=page.getByRole('row',{name:/^Old edge deploy/});
- await expect(row).toContainText('homepage → old HTTPS target');
- await expect(row).toContainText('disabled');
- await expect(row).toContainText('HTTPS targets were removed: re-pair the host with the new agent');
- for(const name of ['Edit','Enable','Disable','Rotate secret'])await expect(row.getByRole('button',{name,exact:true})).toHaveCount(0);
- await expect(row.getByRole('button',{name:'Delete',exact:true})).toBeVisible();
- await expect(page.getByRole('row',{name:/^Old bound deploy/})).toContainText('edge-app → old HTTPS target');
- expect(errors).toEqual([]);
- await context.close();
-});

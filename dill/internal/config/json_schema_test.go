@@ -87,6 +87,7 @@ func TestCurrentSchemaJSONBoundaries(t *testing.T) {
 		{"duration null value", `"healthcheck":{"test":["CMD","x"],"interval":{"value":null,"unit":"s"}}`, `value`},
 		{"duration null unit", `"healthcheck":{"test":["CMD","x"],"interval":{"value":1,"unit":null}}`, `unit`},
 		{"wrong element type", `"command":[3]`, `command[0]`},
+		{"snapshot host command removed", `"snapshot":{"host":"zfs","remove":false,"saveWhile":"stopped"}`, `host commands were removed from snapshot blocks; run the command in a container, with image and save`},
 		{"optional nullable", `"command":null,"environment":null,"healthcheck":null,"containerName":null`, ""},
 		{"nested optional nullable", `"ports":[{"target":80,"published":null,"hostIp":null}],"mounts":[{"type":"bind","target":"/x","source":"/h","volume":null}],"healthcheck":{"test":["CMD","true"],"interval":null,"retries":null}`, ""},
 		{"omitted defaults", `"ports":[{"target":80}],"mounts":[{"type":"tmpfs","target":"/x"}]`, ""},

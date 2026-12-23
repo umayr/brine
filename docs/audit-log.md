@@ -1,10 +1,10 @@
 # Audit log
 
-Brine records every state-changing request (POST, PUT, PATCH, DELETE) in a bounded, append-only log. It is always on.
+Brine records every state-changing request (POST, PUT, PATCH, DELETE) in a bounded log. It is always on.
 
 ## What is recorded
 
-One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via` (cookie, bearer, scoped, member, none), `action` (a stable name such as `stack.deploy`), `object` (stack, container, snippet or webhook id from the route), `host`, `stack`, `revision`, `options`, `result`, `status`, `request_id` (only a short `X-Request-Id` token) and `remote` and, for operations that start work, `op`.
+One JSON line per request: `time`, `actor` (account name, or `anonymous`), `via` (cookie, bearer, key, none), `action` (a stable name such as `stack.deploy`), `object` (stack, container, snippet or webhook id from the route), `host`, `stack`, `revision`, `options`, `result`, `status`, `request_id` (only a short `X-Request-Id` token) and `remote` and, for operations that start work, `op`.
 
 - `host` is the paired host's ID, or `local` for this machine. It comes from the route or `?host=`, or, for a stack action, from the stack's target as the deploy service resolves it.
 - `stack` is the stack the route or the deploy names.
@@ -27,22 +27,17 @@ Paths are canonicalised (`//`, `.`, `..` and a trailing slash are resolved, as t
 
 ## Storage and limits
 
-`<data-dir>/audit/audit.jsonl`, mode 0600 in a 0700 directory (`--audit-dir` moves it). The default limit is 4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB). Each append is fsynced, so every state-changing request pays one disk flush; that is the price of not losing a record in a crash. The flush happens under the append lock, so concurrent state-changing requests record one at a time; there is no asynchronous queue, by design, so an entry is on disk before the request is answered.
+`<data-dir>/audit/audit.jsonl` and one older file, `audit.jsonl.1`, mode 0600 in a 0700 directory (`--audit-dir` moves them). The default limit of both together is 4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB). Each append is fsynced, so every state-changing request pays one disk flush; that is the price of not losing a record in a crash. The flush happens under the append lock, so concurrent state-changing requests record one at a time; there is no asynchronous queue, by design, so an entry is on disk before the request is answered.
 
-- At 90% the Settings page and the Needs attention queue warn.
-- At the limit new entries are **not recorded**; requests are never blocked and nothing is deleted. Export the file, then archive or move it on the host.
-- Entries with no authenticated actor (anonymous refusals, webhook deliveries) are rate limited and may use at most half the limit, so they cannot fill the log.
+- When the current file reaches half the limit it replaces the older one, which drops the oldest entries, and recording goes on.
+- Entries with no authenticated actor (anonymous refusals, webhook deliveries) are rate limited and may use at most half of each file, so they cannot push the others out by themselves.
 - A final line cut off by a crash or a full disk is a torn tail. It does not stop recording: the next append terminates it, writes an `audit.recovered` entry and continues. The fragment stays in the file and is skipped when reading; nothing is deleted.
 - The dropped and rate-limited counts shown on the page are kept in memory and reset when Brine restarts.
 - A failed write (full disk, permissions) is reported on its own as "Cannot record" on the page and in Needs attention; it does not make the log unavailable, and recording is retried with the next request.
 - A missing log is empty. An unreadable, non-private, damaged or half-written log is **unavailable**: the page says so, export is refused, the attention queue raises it, and Brine does not append to it. Operations continue.
 
-Reading, exporting and backing up read a snapshot of the append-only file and never block recording. The log is copied into backups as of one append boundary.
+Reading, export and backup cover both files, from a snapshot that never blocks recording. A backup holds them as one `audit.jsonl`, copied as of one append boundary.
 
 ## Reading it
 
-Settings, Audit log (owner browser session or owner API token; members and scoped keys are refused). Newest first, 100 rows per page, with host and stack in their own columns, a deploy's revision under its stack (shortened, the whole one on hover) and options as tags beside the action. Filter by actor, action, object, host, stack or revision (Enter searches the whole log); exact times on hover. `GET /settings/audit/export` downloads the JSON lines. It accepts the owner API token, for log shipping, because the log holds no secret values; the routes that do hold secrets (credentials, backups, source history) need a browser session. See [security](security.md).
-
-## Rolling back
-
-A release before the one that added `host`, `stack`, `revision` and `options` reads an entry with those fields as damage. It still serves every request and still includes the file in backups, but it shows the log as **unavailable**, raises it in the attention queue, and drops every new entry, because it never extends a log it cannot read back. Before rolling back to such a release, export the log and move `audit.jsonl` aside; the older release starts a new one.
+Settings, Audit log (owner browser session or owner API token). Newest first, 100 rows per page, with host and stack in their own columns, a deploy's revision under its stack (shortened, the whole one on hover) and options as tags beside the action. Filter by actor, action, object, host, stack or revision (Enter searches the whole log); exact times on hover. `GET /settings/audit/export` downloads the JSON lines. It accepts the owner API token, for log shipping, because the log holds no secret values; the routes that do hold secrets (credentials, backups, source history) need a browser session. See [security](security.md).

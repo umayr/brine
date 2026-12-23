@@ -7,13 +7,11 @@ import (
 
 var ErrCheckedUpRequired = errors.New("container cannot be started or restarted directly; use checked stack up")
 
-// LifecycleGuard blocks direct start/restart for Dill-associated containers (those run through Dill, see agent.ResolveManagedService) and
-// consults the trusted deployment record even if its container label vanished.
-// A nil record lookup means no Brine secret state has been configured.
+// LifecycleGuard blocks direct start/restart for Dill-associated containers
+// (those run through Dill, see agent.ResolveManagedService).
 type LifecycleGuard struct {
 	Engine
-	SecretEnabled func(string) (bool, error)
-	LockStack     func(context.Context, string) (func(), error)
+	LockStack func(context.Context, string) (func(), error)
 }
 
 // DillAssociated reports whether labels or stack association tie c to Dill.
@@ -47,12 +45,6 @@ func (g *LifecycleGuard) inspectStart(ctx context.Context, id, expectedStack str
 	if hasManaged || hasStack || hasService || c.Stack != "" {
 		if managed != "true" || stack == "" || service == "" || c.Stack != stack {
 			return "", ErrCheckedUpRequired
-		}
-		if g.SecretEnabled != nil {
-			enabled, e := g.SecretEnabled(stack)
-			if e != nil || enabled {
-				return "", ErrCheckedUpRequired
-			}
 		}
 	}
 	if !restart && DillAssociated(c) {

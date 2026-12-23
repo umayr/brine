@@ -51,8 +51,7 @@ func (s *Service) hostRequest(d *Deploying, in *agentapi.DeployRequest) (host.Re
 		JobName: in.GetJobName(), RetryJob: in.GetRetryJob(), Prune: in.GetPrune(), ForceRecreate: in.GetForceRecreate(),
 		Pull: pull, AllowPrivileged: in.GetAllowPrivileged(), ForceImageRemoval: in.GetForceImageRemoval(),
 		// Dill refuses it on every action but stop, down and teardown.
-		AllowBrokerRemoval: in.GetAllowBrokerRemoval(),
-		Rollback:           in.GetRollback(), Recover: choice,
+		Rollback: in.GetRollback(), Recover: choice,
 		// Dill refuses each on an action that does not take it.
 		SkipSnapshots: in.GetSkipSnapshots(), AcceptData: in.GetAcceptData(), RemoveSnapshots: in.GetRemoveSnapshots(),
 	}
@@ -133,7 +132,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 		}
 	}
 	for _, step := range p.Snapshots {
-		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail, Host: step.Host,
+		m := &agentapi.PlannedSnapshot{Service: step.Service, Action: string(step.Action), Detail: step.Detail,
 			WhileRunning: step.WhileRunning, SharedWith: step.SharedWith, Kind: string(step.Kind),
 			SnapshotId: step.SnapshotID, ImageId: step.ImageID, Stops: step.Stops}
 		if !step.Created.IsZero() {

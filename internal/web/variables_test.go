@@ -74,11 +74,6 @@ func TestVariablesRoutes(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "BRINE_VAR_DOMAIN") || !strings.Contains(w.Body.String(), `href="/variables" aria-current="page"`) {
 		t.Fatalf("shared page: %d %s", w.Code, w.Body.String())
 	}
-	w = httptest.NewRecorder()
-	router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/settings/variables", nil))
-	if w.Code != http.StatusMovedPermanently || w.Header().Get("Location") != "/variables" {
-		t.Fatalf("old settings route: %d %q", w.Code, w.Header().Get("Location"))
-	}
 	if w = post("/stacks/app/variables", url.Values{"name": {"invalid-name"}, "value": {"x"}, "action": {"save"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name must start") || !strings.Contains(w.Body.String(), "BRINE_VAR_REGION") {
 		t.Fatalf("invalid stack variable: %d", w.Code)
 	}

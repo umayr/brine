@@ -137,23 +137,12 @@ func TestPaletteShape(t *testing.T) {
 			t.Errorf("missing page %q", want)
 		}
 	}
-	if labels["Targets"].Href != "/targets" || strings.Join(labels["Targets"].Keys, " ") != "g t" {
-		t.Errorf("Targets entry %+v: local is a target, so it is listed without remote", labels["Targets"])
+	if labels["Hosts"].Href != "/hosts" || strings.Join(labels["Hosts"].Keys, " ") != "g h" {
+		t.Errorf("Hosts entry %+v: this machine is a host, so it is listed without pairing", labels["Hosts"])
 	}
 	if labels["Variables"].Href != "/variables" || labels["Variables"].Group != "Settings" {
 		t.Errorf("Variables entry %+v", labels["Variables"])
 	}
-}
-
-func TestPaletteTargetsPointsAtTargetsPage(t *testing.T) {
-	h := newPaletteHandler(containerListEngine{}, inventoryStore{})
-	out := decodePalette(t, getPalette(t, paletteRouter(t, h), bearer))
-	for _, p := range out.Pages {
-		if p.Label == "Targets" && p.Href == "/targets" {
-			return
-		}
-	}
-	t.Fatalf("Targets missing: %+v", out.Pages)
 }
 
 func TestPaletteSurvivesUnavailableEngine(t *testing.T) {
