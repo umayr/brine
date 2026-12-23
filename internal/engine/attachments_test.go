@@ -17,7 +17,7 @@ func TestInspectContainerAttachments(t *testing.T) {
 		wantNetworks           []NetworkAttachment
 		wantMounts             []MountAttachment
 	}{
-		{"reported", `,"Networks":{"z":null,"a":{"IPAddress":"192.0.2.20","GlobalIPv6Address":"2001:db8::20"}}`, `,"Mounts":[{"Type":"volume","Name":"test","Destination":"/z","RW":true},{"Type":"bind","Source":"/private/host","Destination":"/a","RW":false}]`, []NetworkAttachment{{"a", "192.0.2.20", "2001:db8::20"}, {"z", "", ""}}, []MountAttachment{{"/a", "bind", "", false}, {"/z", "volume", "test", true}}},
+		{"reported", `,"Networks":{"z":null,"a":{"IPAddress":"192.0.2.20","GlobalIPv6Address":"2001:db8::20"}}`, `,"Mounts":[{"Type":"volume","Name":"test","Destination":"/z","RW":true},{"Type":"bind","Source":"/private/host","Destination":"/a","RW":false}]`, []NetworkAttachment{{"a", "192.0.2.20", "2001:db8::20"}, {"z", "", ""}}, []MountAttachment{{"/a", "bind", "", false, "/private/host"}, {"/z", "volume", "test", true, ""}}},
 		{"empty", `,"Networks":{}`, `,"Mounts":[]`, []NetworkAttachment{}, []MountAttachment{}},
 		{"unavailable", "", "", nil, nil},
 	} {

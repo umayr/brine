@@ -79,6 +79,7 @@ func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, contain
 	a, err := serveLocalAgent(&agenthost.Service{
 		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
+		OwnDataFolder: true,
 	}, open, closeDeploy, logf)
 	if a != nil {
 		a.deployOff = deployOff

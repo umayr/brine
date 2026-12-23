@@ -35,6 +35,8 @@ type NetworkAttachment struct {
 type MountAttachment struct {
 	Destination, Type, Volume string
 	Writable                  bool
+	// Source is the path on the engine's host, empty when not reported.
+	Source string
 }
 
 // ImageInfo holds information about a local image.
