@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -245,5 +247,55 @@ func TestBrinesOwnEngineIsReadAgainLater(t *testing.T) {
 	a.own.Store(&cachedOwn{engine: first.engine, at: first.at.Add(-ownEngineFor)})
 	if own, err := a.OwnEngine(t.Context()); err != nil || own.ID != "docker:OWN" || a.own.Load().at.Before(first.at) {
 		t.Fatalf("not read again: %+v, %v", own, err)
+	}
+}
+
+// ownContainer is an engine that says where Brine's container has its mounts.
+type ownContainer struct {
+	*hosttest.Engine
+	mounts []engine.MountAttachment
+}
+
+func (o ownContainer) InspectContainer(context.Context, string) (*engine.ContainerInfo, error) {
+	return &engine.ContainerInfo{Mounts: o.mounts}, nil
+}
+
+// A data folder in the container's own layer is warned about once; a mounted
+// one, and one nothing can be told about, are not.
+func TestWarnsOfAnUnmountedDataFolder(t *testing.T) {
+	data := t.TempDir()
+	mounted := []engine.MountAttachment{{Source: "/elsewhere", Destination: data}}
+	other := []engine.MountAttachment{{Source: "/run/x.sock", Destination: "/run/x.sock"}}
+	for name, c := range map[string]struct {
+		self   string
+		mounts []engine.MountAttachment
+		warned int
+	}{
+		"own layer":           {"me", other, 1},
+		"mounted":             {"me", mounted, 0},
+		"mounts not reported": {"me", nil, 0},
+		"not in a container":  {"", other, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			was := ownContainerID
+			t.Cleanup(func() { ownContainerID = was })
+			ownContainerID = func() string { return c.self }
+			var mu sync.Mutex
+			warned := 0
+			a, err := startLocalAgent(data, "", "docker", "tcp://127.0.0.1:2375", ownContainer{hosttest.NewEngine("OWN"), c.mounts}, func(format string, args ...any) {
+				mu.Lock()
+				defer mu.Unlock()
+				if strings.Contains(format, "not on a mount") {
+					warned++
+				}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			a.Close()
+			if warned != c.warned {
+				t.Fatalf("warned %d times, want %d", warned, c.warned)
+			}
+		})
 	}
 }

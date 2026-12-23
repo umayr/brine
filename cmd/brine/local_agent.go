@@ -69,6 +69,7 @@ func deployAccess() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 // deploy through this agent. Until then deploy is false, and Describe reports
 // that the agent cannot deploy.
 func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, containers agenthost.Engine, logf func(format string, args ...any)) (*localAgent, error) {
+	warnf := logf
 	logf = prefixed("Brine's own agent: ", logf)
 	deployOff := ""
 	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost)
@@ -76,15 +77,34 @@ func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, contain
 		logf("deploying is off: %v", err)
 		deployOff = localDeploysOffReason(err)
 	}
-	a, err := serveLocalAgent(&agenthost.Service{
-		Version: version, DillVersion: version, Self: agenthost.OwnContainerID("/proc/self/mountinfo"),
+	service := &agenthost.Service{
+		Version: version, DillVersion: version, Self: ownContainerID(),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
 		OwnDataFolder: true,
-	}, open, closeDeploy, logf)
+	}
+	a, err := serveLocalAgent(service, open, closeDeploy, logf)
 	if a != nil {
 		a.deployOff = deployOff
+		a.opening.Add(1)
+		go func() {
+			defer a.opening.Done()
+			warnUnmountedData(service, dataDir, warnf)
+		}()
 	}
 	return a, err
+}
+
+// ownContainerID is the ID of the container Brine runs in, or "".
+var ownContainerID = func() string { return agenthost.OwnContainerID("/proc/self/mountinfo") }
+
+// warnUnmountedData says once, at startup, that what Brine saves is lost with
+// its container.
+func warnUnmountedData(service *agenthost.Service, dataDir string, logf func(format string, args ...any)) {
+	data, err := filepath.Abs(dataDir)
+	if err != nil || !service.InOwnLayer(context.Background(), data) {
+		return
+	}
+	logf(`warning: the data folder %s is not on a mount: everything saved there is lost when this container is removed. Mount a host folder there, as "Docker" in the README shows`, data)
 }
 
 // errNotUnixSocket is why Brine's own agent cannot deploy through an engine

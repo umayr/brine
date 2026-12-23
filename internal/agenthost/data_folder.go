@@ -23,30 +23,46 @@ const (
 // container says where the folder comes from. It is false whenever that cannot
 // be told.
 func (s *Service) unseen(ctx context.Context, dir string) bool {
-	if !s.OwnDataFolder || s.Self == "" || s.Engine == nil || dir == "" {
+	source, destination, told := s.ownMount(ctx, dir)
+	switch {
+	case !told:
 		return false
-	}
-	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
-	defer cancel()
-	own, err := s.Engine.InspectContainer(ctx, s.Self)
-	if err != nil || own == nil || own.Mounts == nil {
-		return false
-	}
-	source, destination := "", ""
-	for _, m := range own.Mounts {
-		if _, inside := relative(m.Destination, dir); inside && len(m.Destination) > len(destination) {
-			source, destination = m.Source, m.Destination
-		}
-	}
-	if destination == "" {
+	case destination == "":
 		return true // the folder is in the container's own layer
-	}
-	if source == "" {
+	case source == "":
 		return false
 	}
 	rel, _ := relative(destination, dir)
 	// Docker Desktop reports the Mac's folders under /host_mnt.
 	return filepath.Join(strings.TrimPrefix(source, "/host_mnt"), rel) != filepath.Clean(dir)
+}
+
+// InOwnLayer reports that dir is on no mount of Brine's own container, so what
+// is in it is lost with the container. It is false whenever that cannot be told.
+func (s *Service) InOwnLayer(ctx context.Context, dir string) bool {
+	_, destination, told := s.ownMount(ctx, dir)
+	return told && destination == ""
+}
+
+// ownMount is the mount of Brine's own container that dir is on, with no
+// destination if it is on none. told is false where Brine does not run in a
+// container or the engine does not say.
+func (s *Service) ownMount(ctx context.Context, dir string) (source, destination string, told bool) {
+	if !s.OwnDataFolder || s.Self == "" || s.Engine == nil || dir == "" {
+		return "", "", false
+	}
+	ctx, cancel := context.WithTimeout(ctx, describeTimeout)
+	defer cancel()
+	own, err := s.Engine.InspectContainer(ctx, s.Self)
+	if err != nil || own == nil || own.Mounts == nil {
+		return "", "", false
+	}
+	for _, m := range own.Mounts {
+		if _, inside := relative(m.Destination, dir); inside && len(m.Destination) > len(destination) {
+			source, destination = m.Source, m.Destination
+		}
+	}
+	return source, destination, true
 }
 
 func relative(base, path string) (string, bool) {
