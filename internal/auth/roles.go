@@ -135,6 +135,14 @@ var routeRoles = map[string]Role{
 	"POST /web/stacks/{name}/host/discard":           RoleDeployer,
 }
 
+// personRoutes are also reached by anyone who signed in through the provider,
+// whatever their role: everyone makes and revokes their own tokens.
+var personRoutes = map[string]bool{
+	"GET /settings/tokens":         true,
+	"POST /settings/tokens":        true,
+	"POST /settings/tokens/revoke": true,
+}
+
 // SetRoutes is startup-only: the router whose patterns name the request's route.
 // Without it every route is the owner's.
 func (a *Authenticator) SetRoutes(routes chi.Routes) {
@@ -153,8 +161,18 @@ func (a *Authenticator) permits(r *http.Request, role Role) bool {
 	if r.Method == http.MethodPost && path.Clean(r.URL.Path) == "/logout" {
 		return role >= RoleViewer
 	}
-	if a.routes == nil {
+	route, ok := a.route(r)
+	if !ok {
 		return false
+	}
+	need, listed := routeRoles[route]
+	return listed && role >= need
+}
+
+// route names the route r asks for as the tables do.
+func (a *Authenticator) route(r *http.Request) (string, bool) {
+	if a.routes == nil {
+		return "", false
 	}
 	routePath := ""
 	if rctx := chi.RouteContext(r.Context()); rctx != nil {
@@ -167,13 +185,12 @@ func (a *Authenticator) permits(r *http.Request, role Role) bool {
 	}
 	match := chi.NewRouteContext()
 	if !a.routes.Match(match, r.Method, routePath) {
-		return false
+		return "", false
 	}
-	need, listed := routeRoles[r.Method+" "+strings.TrimSuffix(match.RoutePattern(), "/")]
 	if match.RoutePattern() == "/" {
-		need, listed = routeRoles[r.Method+" /"]
+		return r.Method + " /", true
 	}
-	return listed && role >= need
+	return r.Method + " " + strings.TrimSuffix(match.RoutePattern(), "/"), true
 }
 
 // ContextRole is the role of the signed-in account that ctx's request is from.

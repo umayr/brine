@@ -80,6 +80,11 @@ func (rig *peopleRig) create(name string, role Role, life time.Duration) (secret
 	return secret, err
 }
 
+func (rig *peopleRig) tokens() (tokens []Token, err error) {
+	rig.serve(rig.request(http.MethodGet, "/"), func(r *http.Request) { tokens, err = rig.a.Tokens(r) })
+	return tokens, err
+}
+
 func (rig *peopleRig) document() string {
 	b, err := os.ReadFile(filepath.Join(rig.dir, peopleFile))
 	if err != nil {
@@ -168,7 +173,7 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	stream := open(revoked)
-	tokens, err := rig.a.Tokens()
+	tokens, err := rig.tokens()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +199,7 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 func TestDamagedPeopleDocument(t *testing.T) {
 	for name, damage := range map[string]func(path, good string) error{
 		"not JSON":      func(p, _ string) error { return os.WriteFile(p, []byte("{"), 0600) },
-		"unknown field": func(p, _ string) error { return os.WriteFile(p, []byte(`{"tokens":[],"people":[]}`), 0600) },
+		"unknown field": func(p, _ string) error { return os.WriteFile(p, []byte(`{"tokens":[],"groups":[]}`), 0600) },
 		"unknown role": func(p, good string) error {
 			return os.WriteFile(p, []byte(strings.Replace(good, `"viewer"`, `"root"`, 1)), 0600)
 		},
@@ -227,7 +232,7 @@ func TestDamagedPeopleDocument(t *testing.T) {
 			if _, err := rig.create("more", RoleViewer, time.Hour); !errors.Is(err, ErrTokensUnavailable) {
 				t.Fatal(err)
 			}
-			if _, err := rig.a.Tokens(); !errors.Is(err, ErrTokensUnavailable) {
+			if _, err := rig.tokens(); !errors.Is(err, ErrTokensUnavailable) {
 				t.Fatal("a damaged document reads as a list:", err)
 			}
 			if rig.document() != before {

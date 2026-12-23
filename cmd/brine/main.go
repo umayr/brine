@@ -101,6 +101,14 @@ func run() error {
 	flag.StringVar(&cfg.APIToken, "api-token", cfg.APIToken, "bearer token for API clients (default: generated and persisted)")
 	flag.BoolVar(&cfg.NoAuth, "no-auth", false, "disable authentication (local development only)")
 	flag.BoolVar(&cfg.SecureCookies, "secure-cookies", false, "mark session cookies Secure (enable when serving over TLS)")
+	flag.StringVar(&cfg.OIDC.PublicURL, "public-url", "", "the address people open Brine at, for sign-in through a provider (https, or http on loopback)")
+	flag.StringVar(&cfg.OIDC.Issuer, "oidc-issuer", "", "OpenID Connect provider's issuer address; turns on sign-in through it")
+	flag.StringVar(&cfg.OIDC.ClientID, "oidc-client-id", "", "client ID Brine has at the provider")
+	flag.StringVar(&cfg.OIDC.ClientSecretFile, "oidc-client-secret-file", "", "private file (0600) holding the client secret")
+	flag.StringVar(&cfg.OIDC.OwnerGroup, "oidc-owner-group", "", "provider group whose members are owners")
+	flag.StringVar(&cfg.OIDC.DeployerGroup, "oidc-deployer-group", "", "provider group whose members are deployers")
+	flag.StringVar(&cfg.OIDC.ViewerGroup, "oidc-viewer-group", "", "provider group whose members are viewers")
+	flag.StringVar(&cfg.OIDC.GroupsClaim, "oidc-groups-claim", "", "claim that lists a person's groups (default \"groups\")")
 	flag.DurationVar(&cfg.SessionTTL, "session-ttl", cfg.SessionTTL, "login session lifetime")
 	flag.DurationVar(&cfg.RequestTimeout, "request-timeout", cfg.RequestTimeout, "timeout for ordinary HTTP handlers")
 	flag.DurationVar(&cfg.DeployTimeout, "deploy-timeout", cfg.DeployTimeout, "timeout for deploy/teardown/git commands")
@@ -311,6 +319,9 @@ func openHosts(cfg *config.Config) (*hosts.Manager, error) {
 // written to out, not the log, and never again.
 func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if cfg.NoAuth {
+		if cfg.OIDC.Set() {
+			return nil, fmt.Errorf("sign-in through a provider needs authentication; remove --no-auth")
+		}
 		log.Printf("warning: authentication disabled (--no-auth); do not expose this instance")
 		return auth.New(auth.Config{NoAuth: true})
 	}
@@ -326,7 +337,13 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		return nil, fmt.Errorf("resolve credentials: %w", err)
 	}
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
-		log.Printf("personal API tokens are not accepted: %v", err)
+		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v", err)
+	}
+	if cfg.OIDC.Set() {
+		if err := authn.EnableOIDC(cfg.OIDC); err != nil {
+			return nil, err
+		}
+		log.Printf("sign-in through %s is on", cfg.OIDC.Issuer)
 	}
 	if path != "" {
 		log.Printf("auth enabled: using credentials from %s", path)

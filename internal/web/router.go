@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
 )
 
@@ -89,6 +90,14 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/settings/tokens", h.settingsTokens)
 		r.Post("/settings/tokens", h.createToken)
 		r.Post("/settings/tokens/revoke", h.revokeToken)
+		if h.auth.OIDCEnabled() {
+			r.Get("/settings/people", h.settingsPeople)
+			// One route each, so that the audit log names what was done.
+			r.Post("/settings/people/role", h.changePerson(auth.GiveRole))
+			r.Post("/settings/people/disable", h.changePerson(auth.DisablePerson))
+			r.Post("/settings/people/enable", h.changePerson(auth.EnablePerson))
+			r.Post("/settings/people/remove", h.changePerson(auth.RemoveWaiting))
+		}
 		r.Get("/settings/live-updates", h.settingsLiveUpdates)
 		r.Get("/settings/audit", h.settingsAudit)
 		r.Get("/settings/audit/export", h.settingsAuditExport)

@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "backup"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "backup" "SSO" .SSO)}}<div class="ui-settings-body">
 <div class="bak">
   <h2 class="ui-section-title">Backup</h2>
   <p class="set-lead">Snapshots of Brine's own state: stacks, history, targets and keys. Workloads, volumes and databases of your stacks are not included.</p>

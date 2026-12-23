@@ -51,6 +51,15 @@ const ingressAction = "webhook.ingress"
 // ExportPath is the audit export route; it is a read, recorded as audit.export.
 const ExportPath = "/settings/audit/export"
 
+// SignInPath is where a sign-in provider sends the browser back. It is a GET
+// that signs someone in, so it is recorded like a change.
+const SignInPath = "/login/oidc/callback"
+
+// signsIn reports whether r is that request and Brine answers it.
+func signsIn(routes chi.Routes, r *http.Request, cp string) bool {
+	return r.Method == http.MethodGet && cp == SignInPath && routes != nil && routes.Match(chi.NewRouteContext(), r.Method, cp)
+}
+
 // Middleware records every state-changing request. Install it before the
 // authentication middleware so that refusals made by authentication itself
 // (missing CSRF token, role refusal, invalid token) are recorded too; the
@@ -64,7 +73,7 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cp := canonicalPath(r.URL.Path)
-			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath)) {
+			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath) || signsIn(routes, r, cp)) {
 				serveRead(store, routes, next, w, r)
 				return
 			}
@@ -94,6 +103,9 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
 				note.fill(&e)
+				if reason := sink.Reason(); reason != "" {
+					e.Object = noteText(reason)
+				}
 				if sink.Refused() {
 					// Held to the same limit as a stranger's, so that refusals
 					// cannot push the history out.
@@ -284,6 +296,9 @@ func ingressShape(p string) bool {
 }
 
 func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
+	if r.Method == http.MethodGet && cp == SignInPath {
+		return resolved{rule: Rule{Action: "auth.sso"}}
+	}
 	if r.Method == http.MethodGet {
 		return resolved{rule: Rule{Action: "audit.export"}}
 	}

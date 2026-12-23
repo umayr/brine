@@ -4,7 +4,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" "appearance"}}{{else}}{{template "ui/settings-nav-reader" "appearance"}}{{end}}<div class="ui-settings-body">
+<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "appearance" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "appearance" "Person" .Person)}}{{end}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Appearance</h2>
   <p class="set-lead">Changes apply immediately and stay in this browser. No server settings are changed.</p>
   <noscript><div class="ui-notice ui-notice-info">Appearance controls require JavaScript. No server settings are changed by this page.</div></noscript>

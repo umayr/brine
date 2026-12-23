@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/snapshothistory"
 )
 
@@ -61,6 +62,9 @@ type Config struct {
 	APIToken      string
 	NoAuth        bool
 	SecureCookies bool
+
+	// Sign-in through an OpenID Connect provider; all empty means none.
+	OIDC auth.OIDCConfig
 
 	SessionTTL     time.Duration
 	RequestTimeout time.Duration // ordinary HTTP handlers

@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "webhooks"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "webhooks" "SSO" .SSO)}}<div class="ui-settings-body">
 <div class="hooks-page">
  <h2 class="ui-section-title">Webhooks</h2>
  <p class="set-lead">Keep your tools in the loop. Let trusted automation request the next step.</p>

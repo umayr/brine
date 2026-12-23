@@ -4,7 +4,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "general"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">General</h2>
   <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API.</p>
   {{if not .BrowserSession}}

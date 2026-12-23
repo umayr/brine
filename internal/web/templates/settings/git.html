@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "git"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "git" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Git</h2>
   <p class="set-lead">Credentials for private repositories. Each is sent only to its own host, and is never shown again.</p>
   <section class="set-section" aria-labelledby="git-saved">

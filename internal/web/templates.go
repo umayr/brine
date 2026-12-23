@@ -257,6 +257,9 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 	if page, ok := data.(authPageData); ok && h.auth != nil {
 		page.setAuth(h.auth.CSRFFor(r), h.auth.User(r), h.auth.Enabled())
 	}
+	if page, ok := data.(interface{ setProvider(on, person bool) }); ok && h.auth != nil {
+		page.setProvider(h.auth.OIDCEnabled(), h.auth.Person(r) != "")
+	}
 	return data
 }
 

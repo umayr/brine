@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "metrics-history"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Metrics History</h2>
   <section class="set-section" aria-labelledby="metrics-history-heading" id="metrics-history">
     <h3 id="metrics-history-heading" class="set-subhead">Recording</h3>

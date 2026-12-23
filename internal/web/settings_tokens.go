@@ -18,11 +18,14 @@ type tokenSettingsData struct {
 	Secret      string // a token just made, shown this once
 	SecretName  string
 	Error, Done string
+	// Holders is set for an owner where others have tokens. CanMake is whether
+	// this session may make one now, and Password whether it must give one.
+	Holders, CanMake, Password bool
 }
 
 type tokenRow struct {
-	ID, Name, Role, Ends string
-	Expired              bool
+	ID, Name, Role, Ends, Whose string
+	Expired                     bool
 }
 
 // tokenLives are the end dates a new token is offered, in days.
@@ -32,11 +35,21 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 	data.pageData = pageData{Page: "settings"}
 	data.BrowserSession = auth.CookieAuthenticated(r)
 	if data.BrowserSession {
-		tokens, err := h.auth.Tokens()
+		tokens, err := h.auth.Tokens(r)
 		data.Unreadable = err != nil
 		for _, t := range tokens {
-			data.Tokens = append(data.Tokens, tokenRow{ID: t.ID, Name: t.Name, Role: t.Role.String(), Ends: t.Expires.UTC().Format("2 Jan 2006"), Expired: t.Expired})
+			whose := t.Person
+			if whose == "" {
+				whose = "local owner"
+			} else if auth.RoleOf(r) == auth.RoleOwner {
+				data.Holders = true
+			}
+			data.Tokens = append(data.Tokens, tokenRow{ID: t.ID, Name: t.Name, Role: t.Role.String(), Ends: t.Expires.UTC().Format("2 Jan 2006"), Expired: t.Expired, Whose: whose})
 		}
+		person, fresh := h.auth.Person(r) != "", h.auth.FreshSignIn(r)
+		// Someone without the owner password signs in again instead.
+		data.Password = !person || (!fresh && auth.RoleOf(r) == auth.RoleOwner)
+		data.CanMake = !person || fresh || data.Password
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	if status != http.StatusOK {
@@ -72,7 +85,7 @@ func (h *Handler) revokeToken(w http.ResponseWriter, r *http.Request) {
 
 func tokenStatus(err error) int {
 	switch {
-	case errors.Is(err, auth.ErrCredentialSession), errors.Is(err, auth.ErrCredentialPassword):
+	case errors.Is(err, auth.ErrCredentialSession), errors.Is(err, auth.ErrCredentialPassword), errors.Is(err, auth.ErrSignInAgain):
 		return http.StatusForbidden
 	case errors.Is(err, auth.ErrTokenInput), errors.Is(err, auth.ErrTokenLimit):
 		return http.StatusBadRequest

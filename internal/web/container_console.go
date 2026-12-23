@@ -139,7 +139,7 @@ func (h *Handler) launchConsole(w http.ResponseWriter, r *http.Request, id, subj
 		http.Error(w, "Console launch unavailable", http.StatusForbidden)
 		return
 	}
-	ticket, ok := h.localConsole.launches.issue(subject, h.auth.CSRFFor(r), time.Now())
+	ticket, ok := h.localConsole.launches.issueFor(h.auth.SessionLife(r), subject, h.auth.CSRFFor(r), time.Now())
 	if !ok {
 		http.Error(w, "Console busy; close the current attachment or let its launch expire", http.StatusConflict)
 		return

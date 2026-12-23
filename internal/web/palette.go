@@ -76,6 +76,9 @@ func (h *Handler) palettePages() []palettePage {
 		}
 		pages = append(pages[:at], append([]palettePage{{"Activity", "/activity", "Go to", []string{"g", "y"}}}, pages[at:]...)...)
 	}
+	if h.auth.OIDCEnabled() {
+		pages = append(pages, palettePage{"People", "/settings/people", "Settings", nil})
+	}
 	return pages
 }
 
@@ -161,7 +164,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 
 // ownerPage reports whether a palette entry is for a page only an owner opens.
 func ownerPage(href string) bool {
-	if href == "/settings/live-updates" {
+	if href == "/settings/live-updates" || href == "/settings/tokens" {
 		return false
 	}
 	return href == "/stacks/new" || href == "/recipes" || href == "/variables" || strings.HasPrefix(href, "/settings/")

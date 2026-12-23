@@ -16,6 +16,9 @@ type pageData struct {
 	CSRF          string
 	User          string
 	AuthEnabled   bool
+	// SSO is set where people can sign in through a provider, and Person where
+	// one did to see this page.
+	SSO, Person bool
 	// HostsLabel and HostsPath name the Hosts navigation entry (see hosts.go).
 	HostsLabel string
 	HostsPath  string
@@ -51,6 +54,8 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 	p.User = user
 	p.AuthEnabled = enabled
 }
+
+func (p *pageData) setProvider(on, person bool) { p.SSO, p.Person = on, person }
 
 type unreadableStackData struct {
 	pageData

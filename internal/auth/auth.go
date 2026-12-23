@@ -56,6 +56,7 @@ type Authenticator struct {
 	metricsHash []byte // nil: no metrics key
 	management  *credentialManagement
 	people      *people    // nil: no personal tokens
+	oidc        *provider  // nil: no sign-in through a provider
 	routes      chi.Routes // see SetRoutes
 
 	noAuth bool
@@ -76,11 +77,18 @@ type Authenticator struct {
 type session struct {
 	// submission serializes logout with the start and completion of an authorized transfer.
 	submission chan struct{}
-	done       chan struct{} // closed under a.mu when the session is revoked
-	user       string
-	role       Role
-	csrf       string
-	expires    time.Time
+	// life ends when the session is signed out, expired or revoked. What the
+	// session has open ends with it.
+	life    context.Context
+	end     context.CancelFunc
+	user    string
+	role    Role
+	csrf    string
+	expires time.Time
+	// person is the handle of who signed in through the provider, at signedIn;
+	// empty for the local owner.
+	person   string
+	signedIn time.Time
 }
 
 type attempt struct {
@@ -121,6 +129,7 @@ type requestInfo struct {
 	user   string
 	csrf   string
 	role   Role // 0 for the metrics key
+	person string
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -179,7 +188,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "none", user: "dev", role: RoleOwner})))
 			return
 		}
-		if r.URL.RawPath == "" && path.Clean(r.URL.Path) == r.URL.Path && isPublicPath(r.URL.Path) {
+		if r.URL.RawPath == "" && path.Clean(r.URL.Path) == r.URL.Path && (isPublicPath(r.URL.Path) || a.isProviderPath(r.URL.Path)) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -196,19 +205,30 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
-			if !a.permits(r, sess.role) {
+			route, _ := a.route(r)
+			if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
 				refuseRole(w, r, "cookie", sess.user)
 				return
 			}
 			// Kept nowhere, so that Back after sign-out asks again instead
 			// of redrawing what was on the screen.
 			w.Header().Set("Cache-Control", "no-store")
-			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{
+			ctx := withInfo(r.Context(), requestInfo{
 				method: "cookie",
 				user:   sess.user,
 				csrf:   sess.csrf,
 				role:   sess.role,
-			})))
+				person: sess.person,
+			})
+			// A stream ends with its session. A change that was admitted
+			// finishes.
+			if !requiresCSRF(r.Method) {
+				live, cancel := context.WithDeadline(ctx, sess.expires)
+				defer cancel()
+				defer context.AfterFunc(sess.life, cancel)()
+				ctx = live
+			}
+			next.ServeHTTP(w, r.WithContext(ctx))
 			return
 		}
 
@@ -234,13 +254,12 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
 		return
 	}
-	name, role, expires, revoked, ok := a.personalToken(token)
+	actor, role, expires, revoked, ok := a.personalToken(token)
 	if !ok {
 		noteRefusal(r.Context())
 		writeJSONError(w, http.StatusUnauthorized, "invalid API token")
 		return
 	}
-	actor := "token:" + name
 	if !a.permits(r, role) {
 		refuseRole(w, r, "bearer", actor)
 		return
@@ -508,16 +527,21 @@ func (a *Authenticator) SessionContext(r *http.Request) (context.Context, func()
 		return nil, nil, false
 	}
 	ctx, cancel := context.WithDeadline(r.Context(), sess.expires)
-	done := sess.done
+	stop := context.AfterFunc(sess.life, cancel)
 	a.mu.Unlock()
-	go func() {
-		select {
-		case <-done:
-			cancel()
-		case <-ctx.Done():
+	return ctx, func() { stop(); cancel() }, true
+}
+
+// SessionLife ends when the cookie session behind r does.
+func (a *Authenticator) SessionLife(r *http.Request) context.Context {
+	if a != nil {
+		if sess := a.sessionFromRequest(r); sess != nil {
+			return sess.life
 		}
-	}()
-	return ctx, cancel, true
+	}
+	ended, cancel := context.WithCancel(context.Background())
+	cancel()
+	return ended
 }
 
 func (a *Authenticator) SubmissionLease(r *http.Request) (context.Context, func(), bool) {
@@ -556,6 +580,7 @@ func (a *Authenticator) SubmissionLease(r *http.Request) (context.Context, func(
 
 // HandleLogout clears the session and redirects to the login page.
 func (a *Authenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
+	to := "/login"
 	if a != nil {
 		if c, err := r.Cookie(SessionCookie); err == nil {
 			a.mu.Lock()
@@ -581,8 +606,10 @@ func (a *Authenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if a.sessions[c.Value] == sess {
-					delete(a.sessions, c.Value)
-					close(sess.done)
+					a.endLocked(c.Value, sess)
+				}
+				if sess.person != "" {
+					to = "/login?sso=out"
 				}
 				a.mu.Unlock()
 				<-sess.submission
@@ -590,7 +617,7 @@ func (a *Authenticator) HandleLogout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	a.ClearSessionCookie(w)
-	http.Redirect(w, r, "/login", http.StatusSeeOther)
+	http.Redirect(w, r, to, http.StatusSeeOther)
 }
 
 // ClearSessionCookie removes the browser's cookie after server-side revocation.
@@ -615,10 +642,21 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 		Error     string
 		Next      string
 		SignedOut bool
+		SSO       string // where the provider button leads; "" for none
+		Notice    string
 	}{
 		Error:     errMsg,
 		Next:      safeNext(next),
 		SignedOut: r.URL.Query().Get("signedout") == "1",
+	}
+	if a.oidc != nil {
+		data.SSO = ssoStartPath
+		if data.Next != "/" {
+			data.SSO += "?" + url.Values{"next": {data.Next}}.Encode()
+		}
+		if errMsg == "" {
+			data.Error, data.Notice = ssoMessage(r.URL.Query().Get("sso"))
+		}
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -657,7 +695,8 @@ func (a *Authenticator) tokenIdentity(token string) (user string, owner, metrics
 	return a.login.user, subtle.ConstantTimeCompare(got, a.tokenHash) == 1, subtle.ConstantTimeCompare(got, a.metricsHash) == 1
 }
 
-// StartSession signs a person who is not the password's owner in with role.
+// StartSession gives a name that is not the password's owner a session with
+// role. No route calls it: sign-in through a provider goes by person.
 func (a *Authenticator) StartSession(user string, role Role) (string, error) {
 	if user == "" || role.String() == "" {
 		return "", errors.New("a session needs a user and a role")
@@ -674,31 +713,47 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 }
 
 func (a *Authenticator) newSession(login loginCredential, role Role) (string, error) {
-	idRaw := make([]byte, 32)
-	if _, err := rand.Read(idRaw); err != nil {
+	id, sess, err := a.mintSession(login.user, role)
+	if err != nil {
 		return "", err
-	}
-	csrfRaw := make([]byte, 32)
-	if _, err := rand.Read(csrfRaw); err != nil {
-		return "", err
-	}
-	id := base64.RawURLEncoding.EncodeToString(idRaw)
-	sess := &session{
-		submission: make(chan struct{}, 1),
-		done:       make(chan struct{}),
-		user:       login.user,
-		role:       role,
-		csrf:       base64.RawURLEncoding.EncodeToString(csrfRaw),
-		expires:    a.now().Add(a.ttl),
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.login.revision != login.revision {
+		sess.end()
 		return "", errLoginChanged
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess
 	return id, nil
+}
+
+// mintSession makes a session that is not admitted yet.
+func (a *Authenticator) mintSession(user string, role Role) (string, *session, error) {
+	idRaw := make([]byte, 32)
+	if _, err := rand.Read(idRaw); err != nil {
+		return "", nil, err
+	}
+	csrfRaw := make([]byte, 32)
+	if _, err := rand.Read(csrfRaw); err != nil {
+		return "", nil, err
+	}
+	id := base64.RawURLEncoding.EncodeToString(idRaw)
+	sess := &session{
+		submission: make(chan struct{}, 1),
+		user:       user,
+		role:       role,
+		csrf:       base64.RawURLEncoding.EncodeToString(csrfRaw),
+		expires:    a.now().Add(a.ttl),
+	}
+	sess.life, sess.end = context.WithCancel(context.Background())
+	return id, sess, nil
+}
+
+// endLocked revokes a session. Callers must hold a.mu.
+func (a *Authenticator) endLocked(id string, sess *session) {
+	delete(a.sessions, id)
+	sess.end()
 }
 
 func (a *Authenticator) sessionFromRequest(r *http.Request) *session {
@@ -713,8 +768,7 @@ func (a *Authenticator) sessionFromRequest(r *http.Request) *session {
 		return nil
 	}
 	if !a.now().Before(sess.expires) {
-		delete(a.sessions, c.Value)
-		close(sess.done)
+		a.endLocked(c.Value, sess)
 		return nil
 	}
 	return sess
@@ -725,8 +779,7 @@ func (a *Authenticator) pruneLocked() {
 	now := a.now()
 	for id, sess := range a.sessions {
 		if !now.Before(sess.expires) {
-			delete(a.sessions, id)
-			close(sess.done)
+			a.endLocked(id, sess)
 		}
 	}
 }
@@ -867,6 +920,7 @@ type IdentitySink struct {
 	mu           sync.Mutex
 	method, user string
 	refused      bool
+	reason       string
 	onAdmit      func()
 }
 
@@ -881,6 +935,22 @@ func (s *IdentitySink) Refused() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.refused
+}
+
+// noteReason says why a sign-in was refused, in words that are safe to keep.
+func noteReason(ctx context.Context, reason string) {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.mu.Lock()
+		sink.reason = reason
+		sink.mu.Unlock()
+	}
+}
+
+// Reason is why a sign-in was refused, or "".
+func (s *IdentitySink) Reason() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.reason
 }
 
 // noteRefusal reports that the request's token or role was refused.
@@ -962,12 +1032,15 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
   <main class="login-card">
     <div class="login-brand"><span class="login-dot" aria-hidden="true">B</span><span>Brine / Control plane</span></div>
     <h1>Welcome back.</h1>
-    {{if .SignedOut}}<p class="login-intro" role="status">You were signed out. Sign in to go back; anything you had typed there was not saved.</p>{{else}}<p class="login-intro">Sign in to manage your self-hosted services.</p>{{end}}
-    <form method="post" action="/login">
-    {{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
+    {{if .Notice}}<p class="login-intro" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p class="login-intro" role="status">You were signed out. Sign in to go back; anything you had typed there was not saved.</p>{{else}}<p class="login-intro">Sign in to manage your self-hosted services.</p>{{end}}
+    {{if .SSO}}{{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
+    <a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
+    <p class="login-or">Or with the owner password</p>
+    {{end}}<form method="post" action="/login">
+    {{if and .Error (not .SSO)}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
     <input type="hidden" name="next" value="{{.Next}}">
     <label for="user">Username</label>
-    <input id="user" name="user" autocomplete="username" autofocus required>
+    <input id="user" name="user" autocomplete="username"{{if not .SSO}} autofocus{{end}} required>
     <label for="password">Password</label>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button type="submit">Sign in</button>

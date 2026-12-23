@@ -13,13 +13,15 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 )
 
-// people.json holds the personal API tokens, as hashes. It is apart from
-// credentials.json, which an older Brine still reads whole.
+// people.json holds who has signed in through the provider and the personal API
+// tokens, as hashes. It is apart from credentials.json, which an older Brine
+// still reads whole.
 const peopleFile = "people.json"
 
 const (
@@ -27,19 +29,77 @@ const (
 	TokenPrefix = "brt_"
 	// MaxTokenLife is the longest a personal token lasts.
 	MaxTokenLife = 366 * 24 * time.Hour
-	// maxTokens keeps the document well within what Brine reads.
-	maxTokens = 100
+
+	// The limits keep the document within maxPeopleBytes, so that a change
+	// which takes access away can always be written.
+	maxPeopleBytes    = 512 * 1024
+	maxTokens         = 100
+	maxTokensOfPerson = 10
+	maxPeople         = 200
+	maxWaiting        = 50
+	maxSubject        = 255 // as OpenID Connect limits it
+	maxNameRunes      = 64
+	maxHandle         = 32
+
+	// waitingFor is how long someone waits for a role before their place may go
+	// to someone else.
+	waitingFor = 30 * 24 * time.Hour
+	// seenFor is how long after their last sign-in a person's tokens work, so
+	// that someone removed at the provider loses them.
+	seenFor = 30 * 24 * time.Hour
+	// freshFor is how long after signing in through the provider a session may
+	// do what otherwise needs the local password.
+	freshFor = 10 * time.Minute
 )
+
+// personPrefix and tokenPrefix start the names the audit log gives those who are
+// not the local owner, whose own name may not start with either.
+const (
+	personPrefix = "sso:"
+	tokenPrefix  = "token:"
+)
+
+func reservedName(name string) bool {
+	name = strings.ToLower(name)
+	return strings.HasPrefix(name, personPrefix) || strings.HasPrefix(name, tokenPrefix)
+}
 
 var (
 	ErrTokensUnavailable = errors.New("people.json is damaged, unreadable or changed outside Brine; inspect it and restart Brine")
 	ErrTokenInput        = errors.New("a token needs an unused name of up to 64 characters, a role and an end date within a year")
 	ErrTokenLimit        = errors.New("there are too many tokens; revoke one first")
 	ErrTokenNotFound     = errors.New("that token no longer exists")
+	ErrSignInAgain       = errors.New("sign in again, or give the owner password")
+	ErrPersonNotFound    = errors.New("that person is not listed")
+	ErrRoleFromProvider  = errors.New("roles come from the provider's groups")
+	ErrPersonRole        = errors.New("choose viewer, deployer or owner")
 )
 
 type storedPeople struct {
-	Tokens []storedToken `json:"tokens"`
+	People []storedPerson `json:"people,omitempty"`
+	Tokens []storedToken  `json:"tokens"`
+}
+
+// storedPerson is someone who signed in through the provider. They are matched
+// on Issuer and Subject only; Handle is what Brine calls them, and no other
+// person is ever given it.
+type storedPerson struct {
+	Handle  string `json:"handle"`
+	Issuer  string `json:"issuer"`
+	Subject string `json:"sub"`
+	Name    string `json:"name,omitempty"`
+	// Role is empty for someone who has none: waiting for one, or in no group.
+	Role     string    `json:"role,omitempty"`
+	Disabled bool      `json:"disabled,omitempty"`
+	Seen     time.Time `json:"seen"`
+}
+
+func (p storedPerson) role() Role {
+	role, _ := ParseRole(p.Role)
+	if p.Disabled {
+		return 0
+	}
+	return role
 }
 
 type storedToken struct {
@@ -49,23 +109,33 @@ type storedToken struct {
 	Hash    []byte    `json:"token_hash"`
 	Created time.Time `json:"created"`
 	Expires time.Time `json:"expires"`
+	// Person is the handle of whose token it is; empty for the local owner's.
+	Person string `json:"person,omitempty"`
 }
 
 // Token is what may be shown of a personal token.
 type Token struct {
-	ID, Name         string
+	ID, Name, Person string
 	Role             Role
 	Created, Expires time.Time
 	Expired          bool
 }
 
+// Person is what may be shown of someone who signed in through the provider.
+type Person struct {
+	Handle, Name string
+	Role         Role // 0: no access
+	Disabled     bool
+	Seen         time.Time
+}
+
 // people is the live copy of people.json. Authenticator.mu guards it.
 type people struct {
-	dir    string
-	tokens []storedToken
+	dir string
+	storedPeople
 	digest [sha256.Size]byte // of the document, or of nothing when there is none
-	// broken: the document could not be read, so no token is accepted and it is
-	// never written.
+	// broken: the document could not be read, so no token is accepted, nobody
+	// signs in through the provider and it is never written.
 	broken bool
 	// revoked ends what a token has open, by token ID.
 	revoked map[string]revocation
@@ -76,21 +146,48 @@ type revocation struct {
 	cancel context.CancelFunc
 }
 
+func (p *storedPeople) person(handle string) *storedPerson {
+	for i := range p.People {
+		if p.People[i].Handle == handle {
+			return &p.People[i]
+		}
+	}
+	return nil
+}
+
 func parsePeople(data []byte) (storedPeople, error) {
+	invalid := errors.New("invalid people document")
 	var p storedPeople
 	d := json.NewDecoder(bytes.NewReader(data))
 	d.DisallowUnknownFields()
-	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || len(p.Tokens) > maxTokens {
-		return storedPeople{}, errors.New("invalid people document")
+	if d.Decode(&p) != nil || d.Decode(new(any)) != io.EOF || len(p.Tokens) > maxTokens || len(p.People) > maxPeople {
+		return storedPeople{}, invalid
 	}
 	seen := map[string]bool{}
+	for _, one := range p.People {
+		_, known := ParseRole(one.Role)
+		who := "who " + one.Issuer + "\x00" + one.Subject
+		if !strings.HasPrefix(one.Handle, personPrefix) || one.Issuer == "" || one.Subject == "" || (one.Role != "" && !known) || seen[one.Handle] || seen[who] {
+			return storedPeople{}, invalid
+		}
+		seen[one.Handle], seen[who] = true, true
+	}
 	for _, t := range p.Tokens {
-		if _, ok := ParseRole(t.Role); !ok || t.ID == "" || t.Name == "" || len(t.Hash) != sha256.Size || t.Expires.IsZero() || seen["id "+t.ID] || seen["name "+t.Name] {
-			return storedPeople{}, errors.New("invalid people document")
+		if _, ok := ParseRole(t.Role); !ok || t.ID == "" || t.Name == "" || len(t.Hash) != sha256.Size || t.Expires.IsZero() || seen["id "+t.ID] || seen["name "+t.Name] || (t.Person != "" && !seen[t.Person]) {
+			return storedPeople{}, invalid
 		}
 		seen["id "+t.ID], seen["name "+t.Name] = true, true
 	}
 	return p, nil
+}
+
+func lockPeople(dir string) (*credentialState, error) {
+	state, err := lockCredentialState(dir, false)
+	if err != nil {
+		return nil, err
+	}
+	state.name, state.limit = peopleFile, maxPeopleBytes
+	return state, nil
 }
 
 // readPeople reads people.json in dir. A missing folder or document holds
@@ -100,12 +197,11 @@ func readPeople(dir string) (storedPeople, [sha256.Size]byte, error) {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return storedPeople{}, none, nil
 	}
-	state, err := lockCredentialState(dir, false)
+	state, err := lockPeople(dir)
 	if err != nil {
 		return storedPeople{}, none, ErrTokensUnavailable
 	}
 	defer state.close()
-	state.name = peopleFile
 	data, exists, err := state.read()
 	if err != nil {
 		return storedPeople{}, none, ErrTokensUnavailable
@@ -120,9 +216,10 @@ func readPeople(dir string) (storedPeople, [sha256.Size]byte, error) {
 	return p, sha256.Sum256(data), nil
 }
 
-// EnablePeople is startup-only: it loads the personal tokens kept in dir. A
-// document that cannot be read is reported and accepts no token; the owner's
-// password, the old API token and the metrics key work without it.
+// EnablePeople is startup-only: it loads the people and personal tokens kept in
+// dir. A document that cannot be read is reported, accepts no token and lets
+// nobody in through the provider; the local owner's password, the old API token
+// and the metrics key work without it.
 func (a *Authenticator) EnablePeople(dir string) error {
 	if !a.Enabled() || dir == "" {
 		return nil
@@ -134,46 +231,167 @@ func (a *Authenticator) EnablePeople(dir string) error {
 	stored, digest, err := readPeople(abs)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.people = &people{dir: abs, tokens: stored.Tokens, digest: digest, broken: err != nil, revoked: map[string]revocation{}}
+	a.people = &people{dir: abs, storedPeople: stored, digest: digest, broken: err != nil, revoked: map[string]revocation{}}
 	return err
 }
 
-// Tokens lists the personal tokens.
-func (a *Authenticator) Tokens() ([]Token, error) {
+// changePeopleLocked writes what change makes of a copy of the document, which
+// must be the one that was last read or written. Callers must hold a.mu.
+func (a *Authenticator) changePeopleLocked(change func(*storedPeople) error) error {
+	p := a.people
+	if p == nil || p.broken {
+		return ErrTokensUnavailable
+	}
+	state, err := lockPeople(p.dir)
+	if err != nil {
+		return ErrTokensUnavailable
+	}
+	defer state.close()
+	data, exists, err := state.read()
+	if err != nil {
+		return ErrTokensUnavailable
+	}
+	if !exists {
+		data = nil
+	}
+	if sha256.Sum256(data) != p.digest {
+		return ErrTokensUnavailable
+	}
+	next := storedPeople{People: slices.Clone(p.People), Tokens: slices.Clone(p.Tokens)}
+	if err := change(&next); err != nil {
+		return err
+	}
+	data, err = json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return ErrTokensUnavailable
+	}
+	data = append(data, '\n')
+	err = state.write(data)
+	if err != nil && !errors.Is(err, errCredentialDurability) {
+		return ErrTokensUnavailable
+	}
+	// Published even if the directory could not be synced.
+	p.storedPeople, p.digest = next, sha256.Sum256(data)
+	return nil
+}
+
+// endTokenLocked closes what a token has open.
+func (a *Authenticator) endTokenLocked(id string) {
+	if live, ok := a.people.revoked[id]; ok {
+		live.cancel()
+		delete(a.people.revoked, id)
+	}
+}
+
+// endPersonLocked stops every session and token a person has open. Their tokens
+// stay, and are judged again when they are next used.
+func (a *Authenticator) endPersonLocked(handle string) {
+	for id, sess := range a.sessions {
+		if sess.person == handle {
+			a.endLocked(id, sess)
+		}
+	}
+	for _, t := range a.people.Tokens {
+		if t.Person == handle {
+			a.endTokenLocked(t.ID)
+		}
+	}
+}
+
+// cookieSession is the live session behind a cookie request.
+func (a *Authenticator) cookieSession(r *http.Request) (*session, bool) {
+	if !a.Enabled() || !CookieAuthenticated(r) {
+		return nil, false
+	}
+	sess := a.sessionFromRequest(r)
+	return sess, sess != nil
+}
+
+// FreshSignIn reports whether r's session signed in through the provider lately
+// enough to stand in for the local password.
+func (a *Authenticator) FreshSignIn(r *http.Request) bool {
+	sess, ok := a.cookieSession(r)
+	return ok && sess.person != "" && a.now().Sub(sess.signedIn) < freshFor
+}
+
+// OwnerName is the local owner's username.
+func (a *Authenticator) OwnerName() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.login.user
+}
+
+// Person is the handle of who signed in through the provider to send r, or ""
+// for the local owner and tokens.
+func (a *Authenticator) Person(r *http.Request) string {
+	info, _ := r.Context().Value(ctxKey{}).(requestInfo)
+	return info.person
+}
+
+// confirm asks of a session what a stolen one could not give: the local owner's
+// password, or a sign-in through the provider moments ago.
+func (a *Authenticator) confirm(r *http.Request, sess *session, password string) error {
+	if sess.person != "" && password == "" {
+		if a.now().Sub(sess.signedIn) < freshFor {
+			return nil
+		}
+		return ErrSignInAgain
+	}
+	a.mu.Lock()
+	login := a.login
+	a.mu.Unlock()
+	name := sess.user
+	if sess.person != "" {
+		name = login.user
+	}
+	select {
+	case a.derivations <- struct{}{}:
+		defer func() { <-a.derivations }()
+	default:
+		return ErrCredentialBusy
+	}
+	if !a.allowAttempt(clientIP(r)) {
+		return ErrCredentialRate
+	}
+	if !login.verify(name, password) {
+		return ErrCredentialPassword
+	}
+	return nil
+}
+
+// Tokens lists the personal tokens r's session may revoke: every one for an
+// owner, otherwise the person's own.
+func (a *Authenticator) Tokens(r *http.Request) ([]Token, error) {
+	sess, ok := a.cookieSession(r)
+	if !ok {
+		return nil, ErrCredentialSession
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.people == nil || a.people.broken {
 		return nil, ErrTokensUnavailable
 	}
-	out := make([]Token, 0, len(a.people.tokens))
-	for _, t := range a.people.tokens {
+	out := []Token{}
+	for _, t := range a.people.Tokens {
+		if !mayHandle(sess, t) {
+			continue
+		}
 		role, _ := ParseRole(t.Role)
-		out = append(out, Token{ID: t.ID, Name: t.Name, Role: role, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
+		out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Role: role, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
 	}
 	return out, nil
 }
 
-// ownerSession is the live cookie session of an owner behind a change to the
-// tokens.
-func (a *Authenticator) ownerSession(r *http.Request) (*session, bool) {
-	if !a.Enabled() || !CookieAuthenticated(r) || !IsOwner(r) || r.Method != http.MethodPost {
-		return nil, false
-	}
-	cookie, err := r.Cookie(SessionCookie)
-	if err != nil {
-		return nil, false
-	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	sess := a.sessions[cookie.Value]
-	return sess, sess != nil && a.now().Before(sess.expires)
+func mayHandle(sess *session, t storedToken) bool {
+	return sess.role == RoleOwner || (sess.person != "" && sess.person == t.Person)
 }
 
-// CreateToken makes a personal token for an owner who gives their password, and
-// returns it. This is the only time it exists outside its holder.
+// CreateToken makes a personal token and returns it. This is the only time it
+// exists outside its holder. The local owner gives their password; someone who
+// signed in through the provider may instead have signed in moments ago.
 func (a *Authenticator) CreateToken(r *http.Request, password, name string, role Role, life time.Duration) (string, error) {
-	sess, ok := a.ownerSession(r)
-	if !ok {
+	sess, ok := a.cookieSession(r)
+	if !ok || r.Method != http.MethodPost || (sess.person == "" && sess.role != RoleOwner) {
 		return "", ErrCredentialSession
 	}
 	name = strings.TrimSpace(name)
@@ -181,23 +399,8 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 		role.String() == "" || role > sess.role || life <= 0 || life > MaxTokenLife {
 		return "", ErrTokenInput
 	}
-	a.mu.Lock()
-	login := a.login
-	a.mu.Unlock()
-	select {
-	case a.derivations <- struct{}{}:
-	default:
-		return "", ErrCredentialBusy
-	}
-	valid := a.allowAttempt(clientIP(r))
-	if !valid {
-		<-a.derivations
-		return "", ErrCredentialRate
-	}
-	valid = login.verify(sess.user, password)
-	<-a.derivations
-	if !valid {
-		return "", ErrCredentialPassword
+	if err := a.confirm(r, sess, password); err != nil {
+		return "", err
 	}
 	secret, err := randomSecret(32)
 	if err != nil {
@@ -209,14 +412,27 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 	}
 	secret = TokenPrefix + secret
 	now := a.now().UTC()
-	err = a.changeTokens(func(tokens []storedToken) ([]storedToken, error) {
-		if slices.ContainsFunc(tokens, func(t storedToken) bool { return t.Name == name }) {
-			return nil, ErrTokenInput
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	// Revoked while the password was checked: nothing is made.
+	if sess.life.Err() != nil {
+		return "", ErrCredentialSession
+	}
+	err = a.changePeopleLocked(func(p *storedPeople) error {
+		own := 0
+		for _, t := range p.Tokens {
+			if t.Name == name {
+				return ErrTokenInput
+			}
+			if t.Person == sess.person {
+				own++
+			}
 		}
-		if len(tokens) >= maxTokens {
-			return nil, ErrTokenLimit
+		if len(p.Tokens) >= maxTokens || (sess.person != "" && own >= maxTokensOfPerson) {
+			return ErrTokenLimit
 		}
-		return append(slices.Clone(tokens), storedToken{ID: id, Name: name, Role: role.String(), Hash: hashToken(secret), Created: now, Expires: now.Add(life)}), nil
+		p.Tokens = append(p.Tokens, storedToken{ID: id, Name: name, Role: role.String(), Hash: hashToken(secret), Created: now, Expires: now.Add(life), Person: sess.person})
+		return nil
 	})
 	if err != nil {
 		return "", err
@@ -226,74 +442,125 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 
 // RevokeToken ends a personal token and everything it has open.
 func (a *Authenticator) RevokeToken(r *http.Request, id string) error {
-	if _, ok := a.ownerSession(r); !ok {
+	sess, ok := a.cookieSession(r)
+	if !ok || r.Method != http.MethodPost {
 		return ErrCredentialSession
 	}
-	err := a.changeTokens(func(tokens []storedToken) ([]storedToken, error) {
-		at := slices.IndexFunc(tokens, func(t storedToken) bool { return t.ID == id })
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if sess.life.Err() != nil {
+		return ErrCredentialSession
+	}
+	err := a.changePeopleLocked(func(p *storedPeople) error {
+		// Someone else's token is, to its asker, not there.
+		at := slices.IndexFunc(p.Tokens, func(t storedToken) bool { return t.ID == id && mayHandle(sess, t) })
 		if at < 0 {
-			return nil, ErrTokenNotFound
+			return ErrTokenNotFound
 		}
-		return slices.Delete(slices.Clone(tokens), at, at+1), nil
+		p.Tokens = slices.Delete(p.Tokens, at, at+1)
+		return nil
 	})
 	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	if live, ok := a.people.revoked[id]; ok {
-		live.cancel()
-		delete(a.people.revoked, id)
-	}
+	a.endTokenLocked(id)
 	return nil
 }
 
-// changeTokens writes the tokens change returns. The document must be the one
-// that was last read or written.
-func (a *Authenticator) changeTokens(change func([]storedToken) ([]storedToken, error)) error {
+// People lists who has signed in through the configured provider.
+func (a *Authenticator) People() ([]Person, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	p := a.people
-	if p == nil || p.broken {
-		return ErrTokensUnavailable
+	if a.oidc == nil || a.people == nil || a.people.broken {
+		return nil, ErrTokensUnavailable
 	}
-	state, err := lockCredentialState(p.dir, false)
-	if err != nil {
-		return ErrTokensUnavailable
+	out := []Person{}
+	for _, p := range a.people.People {
+		if p.Issuer != a.oidc.issuer {
+			continue
+		}
+		role, _ := ParseRole(p.Role)
+		out = append(out, Person{Handle: p.Handle, Name: p.Name, Role: role, Disabled: p.Disabled, Seen: p.Seen})
 	}
-	defer state.close()
-	state.name = peopleFile
-	data, exists, err := state.read()
-	if err != nil {
-		return ErrTokensUnavailable
+	return out, nil
+}
+
+// PersonAction is a change an owner makes in People.
+type PersonAction int
+
+const (
+	DisablePerson PersonAction = iota + 1
+	EnablePerson
+	GiveRole      // only without provider groups
+	RemoveWaiting // someone who never had a role
+)
+
+// ChangePerson is an owner's change to someone who signed in through the
+// provider. It takes effect at once on everything they have open. The local
+// owner is not a person here, so nothing can take away their way in.
+func (a *Authenticator) ChangePerson(r *http.Request, handle string, action PersonAction, role Role, password string) error {
+	sess, ok := a.cookieSession(r)
+	if !ok || r.Method != http.MethodPost || sess.role != RoleOwner || a.oidc == nil {
+		return ErrCredentialSession
 	}
-	if !exists {
-		data = nil
+	if action == GiveRole {
+		if a.oidc.groups() {
+			return ErrRoleFromProvider
+		}
+		if role.String() == "" {
+			return ErrPersonRole
+		}
+		if role == RoleOwner {
+			if err := a.confirm(r, sess, password); err != nil {
+				return err
+			}
+		}
 	}
-	if sha256.Sum256(data) != p.digest {
-		return ErrTokensUnavailable
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if sess.life.Err() != nil {
+		return ErrCredentialSession
 	}
-	tokens, err := change(p.tokens)
+	changed := false
+	err := a.changePeopleLocked(func(p *storedPeople) error {
+		one := p.person(handle)
+		if one == nil || one.Issuer != a.oidc.issuer {
+			return ErrPersonNotFound
+		}
+		before := *one
+		switch action {
+		case DisablePerson:
+			one.Disabled = true
+		case EnablePerson:
+			one.Disabled = false
+		case GiveRole:
+			one.Role = role.String()
+		case RemoveWaiting:
+			if one.Role != "" || one.Disabled || slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == handle }) {
+				return ErrPersonNotFound
+			}
+			p.People = slices.DeleteFunc(p.People, func(x storedPerson) bool { return x.Handle == handle })
+			return nil
+		default:
+			return ErrPersonNotFound
+		}
+		changed = *one != before
+		return nil
+	})
 	if err != nil {
 		return err
 	}
-	data, err = json.MarshalIndent(storedPeople{Tokens: tokens}, "", "  ")
-	if err != nil {
-		return ErrTokensUnavailable
+	if changed {
+		a.endPersonLocked(handle)
 	}
-	data = append(data, '\n')
-	err = state.write(data)
-	if err != nil && !errors.Is(err, errCredentialDurability) {
-		return ErrTokensUnavailable
-	}
-	// Published even if the directory could not be synced.
-	p.tokens, p.digest = tokens, sha256.Sum256(data)
 	return nil
 }
 
-// personalToken finds the live personal token a bearer presented. done ends when
-// the token does: at its end date or when it is revoked.
-func (a *Authenticator) personalToken(secret string) (name string, role Role, expires time.Time, revoked context.Context, ok bool) {
+// personalToken finds the live personal token a bearer presented, and what it
+// may do now: a person's token does no more than the person may. revoked ends
+// when the token is revoked or its holder changed; expires is when it stops by
+// itself.
+func (a *Authenticator) personalToken(secret string) (actor string, role Role, expires time.Time, revoked context.Context, ok bool) {
 	if !strings.HasPrefix(secret, TokenPrefix) {
 		return
 	}
@@ -305,7 +572,7 @@ func (a *Authenticator) personalToken(secret string) (name string, role Role, ex
 	}
 	// Every hash is compared, so the time taken does not say which one matched.
 	var found storedToken
-	for _, t := range a.people.tokens {
+	for _, t := range a.people.Tokens {
 		if subtle.ConstantTimeCompare(got, t.Hash) == 1 {
 			found = t
 		}
@@ -313,11 +580,194 @@ func (a *Authenticator) personalToken(secret string) (name string, role Role, ex
 	if found.ID == "" || !a.now().Before(found.Expires) {
 		return
 	}
+	role, _ = ParseRole(found.Role)
+	expires = found.Expires
+	if found.Person != "" {
+		holder := a.people.person(found.Person)
+		if holder == nil || a.oidc == nil || holder.Issuer != a.oidc.issuer {
+			return
+		}
+		role = min(role, holder.role())
+		if until := holder.Seen.Add(seenFor); until.Before(expires) {
+			expires = until
+		}
+		if role == 0 || !a.now().Before(expires) {
+			return
+		}
+	}
 	live, exists := a.people.revoked[found.ID]
 	if !exists {
 		live.ctx, live.cancel = context.WithCancel(context.Background())
 		a.people.revoked[found.ID] = live
 	}
-	role, _ = ParseRole(found.Role)
-	return found.Name, role, found.Expires, live.ctx, true
+	return tokenPrefix + found.Name, role, expires, live.ctx, true
+}
+
+// identity is what a verified answer from the provider says about who signed in.
+type identity struct {
+	issuer, subject string
+	preferred       string // preferred_username
+	name, email     string
+}
+
+// label is text from the provider made safe to keep and show: printable and
+// bounded.
+func label(text string) string {
+	text = strings.TrimSpace(strings.Map(func(c rune) rune {
+		if !unicode.IsPrint(c) || c == unicode.ReplacementChar {
+			return -1
+		}
+		return c
+	}, text))
+	if runes := []rune(text); len(runes) > maxNameRunes {
+		text = string(runes[:maxNameRunes])
+	}
+	return text
+}
+
+// newHandle is a handle nobody else has, made of plain characters only, so that
+// one cannot be mistaken for another in the audit log.
+func newHandle(p *storedPeople, who identity, owner string) string {
+	local, _, _ := strings.Cut(who.email, "@")
+	base := ""
+	for _, from := range []string{who.preferred, local, who.name} {
+		base = strings.Trim(strings.Map(func(c rune) rune {
+			switch {
+			case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '.', c == '_', c == '-':
+				return c
+			case c >= 'A' && c <= 'Z':
+				return c + 'a' - 'A'
+			}
+			return '-'
+		}, from), "-._")
+		if base != "" {
+			break
+		}
+	}
+	if base == "" {
+		base = "user"
+	}
+	if len(base) > maxHandle {
+		base = base[:maxHandle]
+	}
+	handle := personPrefix + base
+	for n := 2; p.person(handle) != nil || strings.EqualFold(handle, owner); n++ {
+		handle = personPrefix + base + "-" + strconv.Itoa(n)
+	}
+	return handle
+}
+
+// signInRefusal is why a verified identity was not let in.
+type signInRefusal string
+
+func (r signInRefusal) Error() string { return string(r) }
+
+const (
+	refusedNoGroup  signInRefusal = "no matching group"
+	refusedDisabled signInRefusal = "disabled"
+	refusedWaiting  signInRefusal = "waiting for a role"
+	refusedFull     signInRefusal = "too many people are listed"
+	refusedUnsaved  signInRefusal = "people.json cannot be used"
+	refusedName     signInRefusal = "name is the local owner's"
+)
+
+// signInPerson records that who signed in and gives them a session. groups is
+// whether roles come from the provider's groups, and granted the role its groups
+// give them now. handle names the person even when they are refused, if they are
+// listed.
+func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (id, handle string, err error) {
+	// Its name is filled in under the lock.
+	id, sess, err := a.mintSession("", RoleViewer)
+	if err != nil {
+		return "", "", err
+	}
+	defer func() {
+		if err != nil {
+			sess.end()
+		}
+	}()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.people == nil || a.people.broken {
+		return "", "", refusedUnsaved
+	}
+	now := a.now().UTC()
+	known := slices.IndexFunc(a.people.People, func(p storedPerson) bool {
+		return p.Issuer == who.issuer && p.Subject == who.subject
+	})
+	var one storedPerson
+	if known >= 0 {
+		one = a.people.People[known]
+		handle = one.Handle
+	}
+	var refusal error
+	before := one
+	switch {
+	case groups && granted == 0:
+		refusal = refusedNoGroup
+		if known < 0 {
+			return "", "", refusal
+		}
+		one.Role = ""
+	case one.Disabled:
+		return "", handle, refusedDisabled
+	default:
+		one.Seen = now
+		if groups {
+			one.Role = granted.String()
+		}
+		for _, text := range []string{who.name, who.preferred, who.email} {
+			if one.Name = label(text); one.Name != "" {
+				break
+			}
+		}
+	}
+	if known >= 0 && strings.EqualFold(one.Handle, a.login.user) {
+		return "", "", refusedName
+	}
+	err = a.changePeopleLocked(func(p *storedPeople) error {
+		if known >= 0 {
+			p.People[known] = one
+			return nil
+		}
+		// Those who have waited long make room.
+		p.People = slices.DeleteFunc(p.People, func(x storedPerson) bool {
+			return x.Role == "" && !x.Disabled && now.Sub(x.Seen) > waitingFor &&
+				!slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == x.Handle })
+		})
+		waiting := 0
+		for _, x := range p.People {
+			if x.Role == "" {
+				waiting++
+			}
+		}
+		if len(p.People) >= maxPeople || (one.Role == "" && waiting >= maxWaiting) {
+			return refusedFull
+		}
+		one.Issuer, one.Subject, one.Handle = who.issuer, who.subject, newHandle(p, who, a.login.user)
+		p.People = append(p.People, one)
+		return nil
+	})
+	if err != nil {
+		var full signInRefusal
+		if errors.As(err, &full) {
+			return "", "", full
+		}
+		return "", handle, refusedUnsaved
+	}
+	handle = one.Handle
+	if known >= 0 && before.Role != one.Role {
+		a.endPersonLocked(handle)
+	}
+	switch {
+	case refusal != nil:
+		return "", handle, refusal
+	case one.Role == "":
+		return "", handle, refusedWaiting
+	}
+	sess.user, sess.person, sess.signedIn = handle, handle, now
+	sess.role = one.role()
+	a.pruneLocked()
+	a.sessions[id] = sess
+	return id, handle, nil
 }

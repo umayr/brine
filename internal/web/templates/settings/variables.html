@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "variables"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "variables" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Variables</h2>
   <p class="set-lead">Shared configuration values available to every stack.</p>
   <div class="ui-notice ui-notice-warning" role="note"><span><strong>Not for secrets.</strong> Values are stored on disk and may appear in plans, diagnostics and container inspection. Do not enter passwords or tokens.</span></div>

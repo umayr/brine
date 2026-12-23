@@ -1,20 +1,22 @@
-{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, tokens, secrets, git,source-history, metrics-history, webhooks, backup, audit or variables. */ -}}
+{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, people, tokens, secrets, git,source-history, metrics-history, webhooks, backup, audit or variables. */ -}}
 {{define "ui/settings-nav"}}<nav class="ui-settings-nav" aria-label="Settings sections">
-  <a href="/settings"{{if eq . "appearance"}} aria-current="page"{{end}}>Appearance</a>
-  <a href="/settings/live-updates"{{if eq . "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
-  <a href="/settings/general"{{if eq . "general"}} aria-current="page"{{end}}>General</a>
-  <a href="/settings/tokens"{{if eq . "tokens"}} aria-current="page"{{end}}>API tokens</a>
-  <a href="/settings/secrets"{{if eq . "secrets"}} aria-current="page"{{end}}>Secrets</a>
-  <a href="/settings/git"{{if eq . "git"}} aria-current="page"{{end}}>Git</a>
-  <a href="/settings/source-history"{{if eq . "source-history"}} aria-current="page"{{end}}>Source History</a>
-  <a href="/settings/metrics-history"{{if eq . "metrics-history"}} aria-current="page"{{end}}>Metrics History</a>
-  <a href="/settings/webhooks"{{if eq . "webhooks"}} aria-current="page"{{end}}>Webhooks</a>
-  <a href="/settings/audit"{{if eq . "audit"}} aria-current="page"{{end}}>Audit log</a>
-  <a href="/settings/backup"{{if eq . "backup"}} aria-current="page"{{end}}>Backup</a>
-  <a href="/variables"{{if eq . "variables"}} aria-current="page"{{end}}>Variables</a>
+  <a href="/settings"{{if eq .At "appearance"}} aria-current="page"{{end}}>Appearance</a>
+  <a href="/settings/live-updates"{{if eq .At "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
+  <a href="/settings/general"{{if eq .At "general"}} aria-current="page"{{end}}>General</a>
+  {{if .SSO}}<a href="/settings/people"{{if eq .At "people"}} aria-current="page"{{end}}>People</a>
+  {{end}}<a href="/settings/tokens"{{if eq .At "tokens"}} aria-current="page"{{end}}>API tokens</a>
+  <a href="/settings/secrets"{{if eq .At "secrets"}} aria-current="page"{{end}}>Secrets</a>
+  <a href="/settings/git"{{if eq .At "git"}} aria-current="page"{{end}}>Git</a>
+  <a href="/settings/source-history"{{if eq .At "source-history"}} aria-current="page"{{end}}>Source History</a>
+  <a href="/settings/metrics-history"{{if eq .At "metrics-history"}} aria-current="page"{{end}}>Metrics History</a>
+  <a href="/settings/webhooks"{{if eq .At "webhooks"}} aria-current="page"{{end}}>Webhooks</a>
+  <a href="/settings/audit"{{if eq .At "audit"}} aria-current="page"{{end}}>Audit log</a>
+  <a href="/settings/backup"{{if eq .At "backup"}} aria-current="page"{{end}}>Backup</a>
+  <a href="/variables"{{if eq .At "variables"}} aria-current="page"{{end}}>Variables</a>
 </nav>{{end}}
 {{/* ui/settings-nav-reader: the sections of an account that is not an owner. */ -}}
 {{define "ui/settings-nav-reader"}}<nav class="ui-settings-nav" aria-label="Settings sections">
-  <a href="/settings"{{if eq . "appearance"}} aria-current="page"{{end}}>Appearance</a>
-  <a href="/settings/live-updates"{{if eq . "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
-</nav>{{end}}
+  <a href="/settings"{{if eq .At "appearance"}} aria-current="page"{{end}}>Appearance</a>
+  <a href="/settings/live-updates"{{if eq .At "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
+  {{if .Person}}<a href="/settings/tokens"{{if eq .At "tokens"}} aria-current="page"{{end}}>API tokens</a>
+{{end}}</nav>{{end}}

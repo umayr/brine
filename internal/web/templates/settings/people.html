@@ -1,0 +1,43 @@
+{{template "layout.html" .}}
+
+{{define "title"}}People — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people" "SSO" .SSO)}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">People</h2>
+  <p class="set-lead">{{if .Groups}}Roles come from your provider’s groups.{{else}}A new person has no access until you give a role.{{end}} Disable stops a person at once.</p>
+  {{if not .BrowserSession}}
+  <p class="ui-notice ui-notice-info">Sign in with a browser session to manage people.</p>
+  {{else if .Unreadable}}
+  <p class="ui-notice ui-notice-error" role="alert">people.json cannot be read, so nobody can sign in through the provider. It was not changed. Repair it and restart Brine.</p>
+  {{else}}
+  {{if .Error}}<p class="ui-notice ui-notice-error" role="alert">{{.Error}}</p>{{end}}
+  {{if .Done}}<p class="ui-notice ui-notice-info" role="status">{{.Done}}</p>{{end}}
+  {{if .Confirm}}
+  <section class="set-section" aria-labelledby="confirm-owner">
+    <h3 id="confirm-owner" class="set-subhead">Make {{.Confirm}} an owner</h3>
+    <form class="ui-form" method="post" action="/settings/people/role">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="handle" value="{{.Confirm}}"><input type="hidden" name="role" value="owner">
+      <label for="person-password">{{if .Person}}Owner password{{else}}Current password{{end}}</label>
+      <input class="ui-input" id="person-password" name="password" type="password" autocomplete="current-password" required autofocus>
+      <div class="ui-form-actions"><button class="ui-button ui-button-primary" type="submit">Give owner role</button>{{if .Person}} <a class="ui-button ui-button-outline" href="/login/oidc?next=/settings/people">Sign in again</a>{{end}}</div>
+    </form>
+  </section>
+  {{end}}
+  <table class="ui-table ui-table-cards">
+    <thead><tr><th>Person</th><th>Role</th><th>Seen</th><th><span class="sr-only">Action</span></th></tr></thead>
+    <tbody>
+    <tr><td data-l="Person">{{.Owner}}<div class="ui-cell-sub">Local password</div></td><td data-l="Role">owner</td><td data-l="Seen"></td><td></td></tr>
+    {{range .People}}<tr>
+      <td data-l="Person">{{.Handle}}{{if .Name}}<div class="ui-cell-sub">{{.Name}}</div>{{end}}</td>
+      <td data-l="Role">{{if $.Groups}}{{or .Role "no access"}}{{if .Disabled}} · disabled{{end}}{{else if .Disabled}}{{or .Role "no access"}} · disabled{{else}}<form class="set-actions-inline" method="post" action="/settings/people/role"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><select class="ui-select" name="role" aria-label="Role of {{.Handle}}" required>{{if .Waiting}}<option value="" selected>no access</option>{{end}}<option value="viewer"{{if eq .Role "viewer"}} selected{{end}}>viewer</option><option value="deployer"{{if eq .Role "deployer"}} selected{{end}}>deployer</option><option value="owner"{{if eq .Role "owner"}} selected{{end}}>owner</option></select><button class="ui-button ui-button-outline ui-button-sm" aria-label="Save role of {{.Handle}}">Save</button></form>{{end}}</td>
+      <td data-l="Seen" class="stack-nowrap"><time data-relative datetime="{{.SeenISO}}">{{.Seen}}</time><span class="exact-time" hidden>{{.Seen}}</span></td>
+      <td>{{if .Disabled}}<form method="post" action="/settings/people/enable"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="Enable {{.Handle}}">Enable</button></form>{{else if and .Waiting (not $.Groups)}}<form method="post" action="/settings/people/remove"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="Remove {{.Handle}}">Remove</button></form>{{else}}<form method="post" action="/settings/people/disable"><input type="hidden" name="_csrf" value="{{$.CSRF}}"><input type="hidden" name="handle" value="{{.Handle}}"><button class="ui-button ui-button-outline ui-button-sm" aria-label="Disable {{.Handle}}" data-confirm-title="Disable person" data-confirm="Disable {{.Handle}}? Their sessions and tokens stop at once.">Disable</button></form>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+</div></div>
+{{end}}

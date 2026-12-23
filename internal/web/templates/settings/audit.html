@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "audit"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "audit" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Audit log</h2>
   <p class="set-lead">Every state-changing request is recorded: who, what, on which object and the HTTP outcome. Request bodies, values and secrets are never recorded. “Accepted” means the request was accepted, not that the operation succeeded; check the operation's own result.</p>
   {{if .Unavailable}}

@@ -103,7 +103,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		}
 		if change.Username != nil {
 			user := *change.Username
-			if user == "" || len(user) > 128 || user != strings.TrimSpace(user) || strings.ContainsFunc(user, unicode.IsControl) {
+			if user == "" || len(user) > 128 || user != strings.TrimSpace(user) || strings.ContainsFunc(user, unicode.IsControl) || reservedName(user) {
 				return result, ErrCredentialInput
 			}
 		}
@@ -149,7 +149,12 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		if !a.allowAttempt(clientIP(r)) {
 			return ErrCredentialRate
 		}
-		if !login.verify(sess.user, change.CurrentPassword) {
+		// The local owner's password, whichever owner gives it.
+		name := sess.user
+		if sess.person != "" {
+			name = login.user
+		}
+		if !login.verify(name, change.CurrentPassword) {
 			return ErrCredentialPassword
 		}
 		if change.Action == UpdateSignIn {
@@ -239,8 +244,7 @@ func (a *Authenticator) ManageCredentials(r *http.Request, change CredentialChan
 		next.revision++
 		a.login = next
 		for id, session := range a.sessions {
-			delete(a.sessions, id)
-			close(session.done)
+			a.endLocked(id, session)
 		}
 		result.SignedOut = true
 	}
