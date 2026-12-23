@@ -15,8 +15,10 @@ import (
 )
 
 const (
-	Contract    = "dill.secrets/1"
-	DefaultRoot = "/run/dill/secrets"
+	Contract = "dill.secrets/1"
+	// DefaultRoot is on disk: the engine starts containers at boot by itself,
+	// and one whose secret file is gone then stays stopped.
+	DefaultRoot = "/var/lib/dill/secrets"
 	RootEnv     = "DILL_SECRETS_DIR"
 	MaxSize     = 65536
 )

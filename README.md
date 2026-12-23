@@ -178,15 +178,18 @@ The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** re
 
 ```sh
 docker build -t brine .
-docker run -d --name brine --stop-timeout 200 \
+docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v brine-data:/data \
+  -v /var/lib/dill/secrets:/var/lib/dill/secrets \
   -e BRINE_AUTH_PASSWORD='choose-something' \
   brine --bind 0.0.0.0
 ```
 
 The container must bind its internal interface; publish only to host loopback.
+`/var/lib/dill/secrets` holds the [secret files](docs/secrets.md) of your stacks,
+and has to be the same path inside and outside.
 `--stop-timeout 200` gives Brine time to finish deploys its own agent is running
 when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200s`.
 A password or token you don't set is generated and printed once, at first start:
@@ -198,10 +201,13 @@ container a writable `/tmp` (`--tmpfs /tmp`), or it reports unhealthy while Brin
 serves. Podman runs it only from a Docker-format image; an OCI-format image has no
 health check.
 
-For Podman, mount its socket and override the engine flags:
+For Podman, mount its socket and override the engine flags. Podman starts containers
+at boot only when they have `--restart always` and its `podman-restart` service is
+enabled (`systemctl --user enable podman-restart` when rootless, which also needs
+`loginctl enable-linger`):
 
 ```sh
-docker run -d --name brine --stop-timeout 200 \
+docker run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /run/user/1000/podman/podman.sock:/run/podman/podman.sock \
   -v brine-data:/data \

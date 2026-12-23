@@ -81,7 +81,7 @@ command and enforced on the host, limits what Brine may ask:
 - **read-only:** container, image, network and volume inventory, logs, and
   metrics. Environment values never leave the host, only their names.
 - **deploy:** also deploys with Dill, container start, stop and restart, image
-  pull and removal, secret files under `/run/dill/secrets`, and, if the host
+  pull and removal, secret files in the agent's own folder, and, if the host
   allows it, a console in its containers. This is close to root on that host.
 
 Brine's own agent, for stacks on this machine, holds Brine's engine socket and

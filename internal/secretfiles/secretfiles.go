@@ -16,7 +16,7 @@ import (
 
 const (
 	Contract       = "dill.secrets/1"
-	DefaultDir     = "/run/dill/secrets"
+	DefaultDir     = "/var/lib/dill/secrets"
 	LocalTarget    = "local"
 	maxStackSecret = 256
 )

@@ -82,7 +82,7 @@ func Default() *Config {
 		SessionTTL:     12 * time.Hour,
 		RequestTimeout: 30 * time.Second,
 		DeployTimeout:  30 * time.Minute,
-		SecretsDir:     "/run/dill/secrets",
+		SecretsDir:     "/var/lib/dill/secrets",
 	}
 }
 
