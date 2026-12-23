@@ -246,6 +246,16 @@ class Running(unittest.TestCase):
         self.assertEqual(run.newest_release("verify-x v0.19.0-rc1 v0.18.0 v0.9.0"), "v0.18.0")
         self.assertIsNone(run.newest_release("verify-x"))
 
+    def test_a_release_is_not_upgraded_from_itself(self):
+        args = mock.Mock(previous_image=None, previous_dill_pkl="dill.pkl")
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(run, "ROOT", root):
+            for argv in (["init", "-q"], ["commit", "-q", "--allow-empty", "-m", "one"], ["tag", "v0.1.0"],
+                         ["commit", "-q", "--allow-empty", "-m", "two"], ["tag", "v0.2.0"]):
+                run.output("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false",
+                           "-c", "tag.gpgsign=false", *argv)
+            run.previous_release(args)
+        self.assertEqual(args.previous_image, f"{run.RELEASE_IMAGE}:v0.1.0")
+
 
 class Restarting(unittest.TestCase):
     def brine(self, *answers, kind="podman"):
