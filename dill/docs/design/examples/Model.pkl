@@ -1,6 +1,6 @@
 /// Experimental design fixture, NOT the supported dill.pkl or a runnable deployment.
-/// Types demonstrate authoring; cross-reference, DAG, policy and host checks belong
-/// to the semantic/target validators specified in ROADMAP.md.
+/// Types demonstrate authoring; they have no cross-reference, DAG, policy or host
+/// checks.
 module dill.design
 
 typealias Name = String(!isEmpty)

@@ -3,7 +3,7 @@
 // Conformance assertions shared by the Docker and Podman CI jobs: both run this
 // package, and every case below is the same code on both engines. A case an
 // engine cannot express is skipped with its reason, and the skips are listed in
-// docs/design/conformance-current.md.
+// docs/conformance.md.
 
 package integration
 

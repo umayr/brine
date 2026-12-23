@@ -6,7 +6,7 @@ import (
 )
 
 func TestChangeKindJSONRoundTrip(t *testing.T) {
-	for _, want := range []ChangeKind{KindCreate, KindRecreate, KindRemove, KindNoop} {
+	for _, want := range []ChangeKind{KindCreate, KindRecreate, KindRestart, KindRemove, KindNoop} {
 		raw, err := json.Marshal(Change{Service: "example", Kind: want})
 		if err != nil {
 			t.Fatal(err)

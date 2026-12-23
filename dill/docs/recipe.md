@@ -1,0 +1,204 @@
+# Recipe reference
+
+A recipe is a Pkl file that amends Dill's schema and sets `config`. Dill reads `compose.pkl` unless `-f` names another file.
+
+```pkl
+amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
+
+config {
+  name = "web"
+  engine = "docker"
+  services {
+    ["web"] {
+      image = "nginx:alpine"
+      ports { new Port { target = 80; published = 8080 } }
+    }
+  }
+}
+```
+
+Unknown properties and duplicate keys are errors. Your module may have extra top-level properties (for variables), and Pkl loops and `read("env:NAME")` work. Omitted optional properties leave the engine or image default. Removing a property from a deployed service recreates its container. [`dill.pkl`](../dill.pkl) is the source of this page.
+
+## Value formats
+
+| Type | Format |
+|---|---|
+| Name (stack, service, job, volume, network) | letter or digit, then letters, digits, `_` `.` `-`; up to 255. `containerName` and volume `name` need at least 2 |
+| Image | no whitespace |
+| User | `name` or `uid`, optionally `:group` |
+| Secret name | lowercase letter, then up to 62 of `a-z`, `0-9`, `-` |
+| Duration, size | Pkl units: `10.s`, `5.min`, `512.mib` |
+| Capability | Linux name without `CAP_`, such as `NET_ADMIN` |
+
+## `config`
+
+| Property | Type | Default | Meaning |
+|---|---|---|---|
+| `name` | Name | adjective-animal derived from the file path | Stack name. Set it: moving the file changes a derived name |
+| `engine` | `"podman"`, `"docker"` | `"podman"` | |
+| `services` | Mapping of `Service` | required | |
+| `volumes` | Mapping of `Volume` | empty | Every mounted named volume must be declared |
+| `networks` | Listing of `Network` | empty | |
+| `secrets` | Listing of `SecretRequirement` (`name`) | empty | See [secrets](secrets.md) |
+| `jobs` | Mapping of `Job` | empty | See [jobs](jobs.md) |
+
+## Service
+
+### Process
+
+| Property | Type | Default | Meaning |
+|---|---|---|---|
+| `image` | Image | required | |
+| `containerName` | Name | `<stack>_<service>` | Must be unique |
+| `pullPolicy` | `"always"`, `"missing"`, `"never"` | `"missing"` | `always` pulls, then recreates only if the image ID changed |
+| `platform` | `linux/amd64`, `arm64`, `arm/v7`, `arm/v6`, `386`, `ppc64le`, `s390x`, `riscv64` | engine | Written as `"linux/arm64"` |
+| `entrypoint` | non-empty List | image | Replaces the entrypoint; also drops the image command unless `command` is set |
+| `command` | non-empty List | image | Arguments |
+| `workingDir` | absolute path | image | |
+| `user` | User | image | |
+| `groupAdd` | distinct Listing of ID or group name | none | Supplementary groups |
+| `environment` | Mapping | none | Keys are non-empty, without `=` |
+| `labels` | Mapping | none | `dill.` keys are reserved |
+| `init` | Boolean | engine | Run an init process |
+| `tty`, `stdinOpen` | Boolean | off | |
+| `stopSignal` | `SIG…` name | image, else SIGTERM | |
+| `stopGracePeriod` | whole seconds | engine (10 s) | Time before the kill |
+| `logging` | `JsonFileLogging`, `LocalLogging`, `JournaldLogging`, `NoLogging` | engine | |
+
+`JsonFileLogging` and `LocalLogging` take `maxSize` (size), `maxFile` (1 to 1000) and `compress`; the last two need `maxSize`.
+
+### Lifecycle
+
+| Property | Type | Default | Meaning |
+|---|---|---|---|
+| `restart` | `"no"`, `"always"`, `"on-failure"`, `"unless-stopped"` | `"no"` | |
+| `restartRetries` | Int ≥ 0 | no limit | Only with `on-failure`; 0 is no limit. Delay and backoff are the engine's |
+| `dependsOn` | Listing of `Dependency`, one per service | none | |
+| `healthcheck` | `HealthCheck` | image | |
+| `hooks` | `LifecycleHooks` | none | Run [jobs](jobs.md) |
+| `snapshot` | `ContainerSnapshot` | none | [Save data before an update](data.md#snapshots) |
+
+`Dependency`:
+
+| Property | Default | Meaning |
+|---|---|---|
+| `service` | required | Service name |
+| `condition` | `"ready"` | `ready`: healthy if a health check is declared, else running. `started`: running. `healthy`: passes the declared check or the image's `HEALTHCHECK`. `completed`: exits 0 (needs `restart = "no"`) |
+| `required` | `true` | `false`: ignore a service missing from the recipe; a failed condition releases the consumer and `up` reports partial failure |
+| `onReplace` | `"none"` | `"restart"` or `"recreate"` this service when `up` replaces the dependency |
+
+A declared check wins over the image's, and `NoTest` never counts as healthy. Dill checks an image-only `HEALTHCHECK` before it changes containers, not in `plan` or `validate`. On Podman only Docker-format images can carry one. A finished `completed` dependency is not rerun unless it failed or changed. Cycles are errors.
+
+Services with no dependency between them start in parallel, at most 4 at a time, and each Dill process pulls at most 2 images at once. Stops and removals run one at a time, dependents first.
+
+`HealthCheck`: `test` is `ExecTest { argv }`, `ShellTest { script }` or `NoTest {}` (disables the image's). `interval`, `timeout`, `startPeriod` are at least 1 ms; `retries` at least 1.
+
+`LifecycleHooks`: `beforeUp` and `afterUp` list `UpHook { job; onChange }` where `onChange` is `"create"`, `"replace"` or `"createOrReplace"` (default). `beforeDown` and `afterDown` list `DownHook { job }`.
+
+### Mounts, ports, networking
+
+| Property | Type | Default | Meaning |
+|---|---|---|---|
+| `mounts` | Listing of mounts, distinct targets | none | See below |
+| `shmSize` | size ≥ 1 byte | engine (64 MiB) | `/dev/shm` |
+| `readOnlyRootFilesystem` | Boolean | `false` | |
+| `ports` | Listing of `Port` | none | |
+| `networks` | Listing of `NetworkAttachment` | the stack network | [Networks](networks.md) |
+| `networkMode` | `"bridge"`, `"host"`, `"none"` | unset | `host` and `none` exclude `ports`, `networks`, `networkOwner` |
+| `networkOwner` | service name | none | [Share its network namespace](networks.md#share-another-services-network) |
+| `hostname` | DNS name, ≤ 64 | engine | Not with host mode or `networkOwner` |
+| `extraHosts` | Listing of `ExtraHost { hostname; address }` | none | `address` is an IP or `"host-gateway"` |
+| `dns` | distinct IPs | engine | |
+| `dnsSearch`, `dnsOptions` | distinct strings | engine | The three DNS properties exclude host mode and `networkOwner` |
+
+Mounts (every `target` is an absolute container path other than `/`):
+
+| Mount | Properties |
+|---|---|
+| `VolumeMount` | `volume` (declared name), `target`, `readOnly` (false) |
+| `BindMount` | `source` (absolute, or `./` and `../` relative to the recipe), `target`, `readOnly` (false), `propagation`, `expect` |
+| `TmpfsMount` | `target`, `size`, `mode` (0 to `0o7777`), `noexec`, `nosuid`, `nodev` (all true) |
+
+- A bind never creates a missing host path; `up` fails.
+- `propagation` is `private`, `rprivate` (default), `shared`, `rshared`, `slave` or `rslave`. The `shared` and `slave` modes need a shared host mount; rootless Podman may refuse them.
+- `expect = new StorageMarker { id = "…"; file = ".dill-storage" }` refuses to use the wrong storage. Needs an absolute `source`. See [storage markers](data.md#storage-markers).
+
+`Port`: `target` (1 to 65535), `published` (0 to 65535; 0 picks a free port; omitted publishes nothing), `protocol` (`tcp` default, `udp`, `sctp`), `hostIp` (needs `published`). Two services cannot publish the same port and protocol on overlapping addresses; an unset, `0.0.0.0` or `::` address overlaps everything.
+
+`NetworkAttachment`: `network` (a declared name or `"default"`), `aliases` (distinct).
+
+### Limits and privileges
+
+| Property | Type | Meaning |
+|---|---|---|
+| `memLimit` | size ≥ 6 MiB | |
+| `memReservation` | size > 0, ≤ `memLimit` | |
+| `cpus` | number ≥ 0.01 | Cores, rounded down to 0.00001 |
+| `cpuShares` | 2 to 262144 | |
+| `cpuset` | Listing of CPU numbers and `CpuRange { first; last }` | |
+| `pidsLimit` | positive, or -1 (unlimited) | |
+| `ulimits` | Mapping: name to number or `Ulimit { soft; hard }` | -1 is unlimited. Names: `core cpu data fsize locks memlock msgqueue nice nofile nproc rss rtprio rttime sigpending stack` |
+| `sysctls` | Mapping | Only `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `fs.mqueue.*`; no `net.*` with host mode or `networkOwner` |
+| `devices` | Listing of `Device { hostPath; containerPath; permissions }` | `hostPath` under `/dev/`; permissions from `r w m`, default `rwm`. Docker only |
+| `capAdd` | distinct capabilities | |
+| `capDrop` | distinct capabilities or `"ALL"` | A named capability cannot be in both lists |
+| `noNewPrivileges` | Boolean (false) | |
+| `privileged` | Boolean (false) | Needs authorization |
+| `pidMode` | `"host"` | Shares the host's processes; needs authorization |
+| `secrets` | Listing of `SecretGrant` | One per secret; see [secrets](secrets.md) |
+
+`SecretGrant`: `name`, `target` (under `/run/secrets/`), `uid` and `gid` (0), `mode` (`0o400` default, or `0o440`).
+
+**Privileged services.** `privileged`, `pidMode = "host"` and a `capAdd` of `SYS_ADMIN`, `SYS_MODULE`, `SYS_RAWIO`, `SYS_PTRACE`, `BPF`, `PERFMON`, `MAC_ADMIN` or `DAC_READ_SEARCH` can take over the host. `dill up` refuses them unless you pass both `--allow-privileged` and `--engine-socket`, and the engine is local and rootful:
+
+```sh
+dill up --allow-privileged --engine-socket /run/podman/podman.sock
+```
+
+Do not use the flag in unattended deploys. Rootless Podman cannot run these services. Brine deploys never get this authority.
+
+## Volume
+
+| Property | Default | Meaning |
+|---|---|---|
+| `ownership` | `"managed"` | `managed`: Dill creates it. `external`: must exist, never created, labelled or removed |
+| `name` | `<stack>_<key>` | Engine name; required for external |
+| `driver`, `driverOptions`, `labels` | none | Managed only. Do not put credentials in options |
+| `expect` | none | [Storage marker](data.md#storage-markers) |
+
+See [data](data.md).
+
+## Network
+
+| Property | Default | Meaning |
+|---|---|---|
+| `name` | required | Not `default` |
+| `ownership` | `"managed"` | `external` must already exist |
+| `engineName` | `name` (external), `<stack>_<name>` (managed) | Not `bridge`, `host`, `none`, `default` |
+| `driver` | bridge | Only `"bridge"`, managed only |
+| `internal` | `false` | No outside connectivity; managed only |
+
+## Job
+
+| Property | Default | Meaning |
+|---|---|---|
+| `image`, `command` | required | Command is the entrypoint and arguments |
+| `user`, `environment`, `capDrop`, `noNewPrivileges`, `pullPolicy`, `secrets`, `mounts` | as a service | |
+| `dependsOn` | none | Services that must run first |
+| `afterJobs` | none | Jobs that must finish first |
+| `trigger` | `"eachDeployment"` | or `"manual"` |
+| `timeout` | none | Per attempt, whole seconds |
+| `successExitCodes` | `0` | `= new Listing { 2 }` replaces; `{ 2 }` adds |
+| `attempts` | 1 | 1 to 5; only failures are retried |
+
+## ContainerSnapshot
+
+| Property | Default | Meaning |
+|---|---|---|
+| `image`, `save` | required | Image and command that saves |
+| `restore` | none | Command that puts a snapshot back |
+| `remove` | none | Command that deletes a stored copy |
+| `keep` | required | `count` (≥ 1), `age` (whole seconds) or both |
+| `saveWhile` | `"stopped"` | or `"running"` |
+| `timeout` | none | Per command. A restore and its safety save default to 6 h |
+| `user`, `environment`, `secrets`, `mounts`, `pullPolicy` | as a service | |
