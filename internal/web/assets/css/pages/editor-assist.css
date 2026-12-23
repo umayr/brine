@@ -1,0 +1,31 @@
+/* The editor's help around the editor. CodeMirror's own parts, such as the
+   list and the tooltips, are styled in assets/editor/look.js. */
+
+/* "Insert block" on the file bar and its list. */
+.ed-blocks { margin-left: auto; margin-bottom: var(--space-1); white-space: nowrap; }
+.ed-blockmenu { position: absolute; z-index: 20; right: var(--space-2); top: 2.75rem; width: min(20rem, calc(100% - 1rem)); display: grid; gap: var(--space-1); padding: var(--space-1-5); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-panel); background: var(--surface-panel); box-shadow: var(--shadow-menu); }
+.ed-blockmenu[hidden], .ed-blockmenu [hidden] { display: none; }
+.ed-blockmenu input { width: 100%; }
+.ed-blocklist { max-height: 16rem; overflow-y: auto; }
+.ed-blockcat { padding: var(--space-1-5) var(--space-2) 0; color: var(--text-dim); font-size: var(--font-size-xs); font-weight: var(--font-weight-semibold); text-transform: uppercase; letter-spacing: var(--tracking-label); }
+.ed-block { display: grid; width: 100%; gap: 0.125rem; padding: var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--text-default); text-align: left; font: inherit; font-size: var(--font-size-sm); }
+.ed-block b, .ed-block span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-block span { color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-block:is(:hover, :focus-visible), .ed-blocklink:is(:hover, :focus-visible) { background: var(--surface-raised); }
+.ed-blocknone { margin: 0; padding: var(--space-2); }
+.ed-blocklink { display: block; padding: var(--space-1-5) var(--space-2); border-radius: var(--radius-control); color: var(--text-muted); font-size: var(--font-size-xs); }
+
+/* The faint line that says what usually comes next. */
+.ed-ghost { color: var(--text-dim); font-style: italic; pointer-events: none; }
+.ed-ghost kbd { margin-left: var(--space-2); font-style: normal; }
+
+/* Keys and touch buttons under the editor. */
+.ed-under { display: grid; gap: var(--space-2); }
+.ed-keys { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin: 0; color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-touch { display: none; flex-wrap: wrap; gap: var(--space-2); }
+.ed-touch .ui-button { flex: 1; min-height: 2.75rem; white-space: nowrap; }
+@media (pointer: coarse) {
+  .ed-touch { display: flex; }
+  .ed-keys { display: none; }
+  .ed-block, .ed-blocklink { min-height: 2.75rem; align-content: center; }
+}

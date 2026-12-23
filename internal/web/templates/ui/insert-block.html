@@ -1,0 +1,16 @@
+{{/* "Insert block": the button goes on the file bar, the list after the bar. */}}
+{{define "ui/insert-block-button"}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ed-blocks" data-blocks-button aria-expanded="false" aria-controls="ed-blockmenu">{{icon "plus"}}<span>Insert block</span></button>{{end}}
+
+{{define "ui/insert-block-menu"}}<div id="ed-blockmenu" class="ed-blockmenu" data-blocks-menu role="group" aria-label="Building blocks" hidden>
+  <input type="search" class="ui-input ui-input-sm" aria-label="Filter building blocks" placeholder="Filter building blocks" autocomplete="off">
+  <div class="ed-blocklist">
+    {{range $category, $blocks := .}}<div data-blocks-group="{{$category}}">
+      {{if $category}}<div class="ed-blockcat">{{$category}}</div>{{end}}
+      {{range $blocks}}<button type="button" class="ed-block" data-slug="{{.Slug}}" aria-label="Insert {{.Name}} at cursor"><b>{{.Name}}</b>{{if .Description}}<span>{{.Description}}</span>{{end}}</button>{{end}}
+    </div>{{end}}
+    <p class="set-note ed-blocknone" data-blocks-none hidden>No building blocks match.</p>
+    {{if not .}}<p class="set-note ed-blocknone">No building blocks yet.</p>{{end}}
+  </div>
+  <a href="/recipes" class="ed-blocklink" data-blocks-link>Manage blocks</a>
+  <a href="/recipes/new" class="ed-blocklink" data-blocks-link>New building block</a>
+</div>{{end}}

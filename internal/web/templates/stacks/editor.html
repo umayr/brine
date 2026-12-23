@@ -8,7 +8,7 @@
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) (or (and .ReadOnlyStack "Files") "Edit") ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{.Stack.Name}}</h1></div>
 {{if .NeededSecrets}}<p class="ui-notice ui-notice-info" role="status">This stack needs {{if eq (len .NeededSecrets) 1}}a secret{{else}}secrets{{end}} before you deploy it: {{range $i, $s := .NeededSecrets}}{{if $i}}, {{end}}<span class="ui-mono">{{$s}}</span>{{end}}. {{if .ManagedSecrets}}Bind each one under Secrets on the <a href="/stacks/{{.Stack.Name}}">stack page</a>'s Variables tab, or put the secret file on the host that runs the stack.{{else}}Put the secret file on the host that runs the stack.{{end}}</p>{{end}}
-<div class="nf-layout{{if .ReadOnlyStack}} nf-layout-single{{end}}">
+<div class="nf-layout">
 
   <div class="nf-editor">
     {{if .EngineAlignment.HasWarning}}
@@ -27,7 +27,9 @@
         {{end}}
       </div>
       {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="document.getElementById('new-file-modal').showModal()" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
+      {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-button"}}{{end}}
     </div>
+    {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-menu" .Snippets}}{{end}}
 
     {{if .NestedListWarning}}<p class="ui-notice ui-notice-warning">Nested module list unavailable; root files remain available.</p>{{end}}
     {{if .NestedFile}}<p class="ui-notice ui-notice-warning">Save this module, then validate the saved entrypoint on the stack detail page. Draft validation and formatting are unavailable for nested modules.</p>{{end}}
@@ -108,35 +110,6 @@
     {{end}}
   </div>
 
-  {{if not .ReadOnlyStack}}<aside class="nf-snippets" aria-label="Building blocks">
-    <div class="nf-snippets-head">
-      <h2 class="ui-section-title">Building blocks</h2>
-      <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New building block" aria-label="New building block">{{icon "plus"}}</a>
-    </div>
-    <div class="nf-snippets-list">
-      {{if .Snippets}}
-      {{range $cat, $snippets := .Snippets}}
-      <div class="nf-snippet-group">
-        <div class="nf-snippet-cat">{{$cat}}</div>
-        {{range $snippets}}
-        <div class="nf-snippet">
-          <div class="nf-snippet-text">
-            <div class="ui-cell-name">{{.Name}}</div>
-            {{if .Description}}<div class="ui-cell-sub">{{.Description}}</div>{{end}}
-          </div>
-          <button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="insertSnippet('{{.Slug}}')" title="Insert at cursor" aria-label="Insert {{.Name}} at cursor">{{icon "corner-down-left"}}</button>
-        </div>
-        {{end}}
-      </div>
-      {{end}}
-      {{else}}
-      <div class="nf-snippet-empty">
-        <p class="set-note">No building blocks yet.</p>
-        <a href="/recipes/new">Create one</a>
-      </div>
-      {{end}}
-    </div>
-  </aside>{{end}}
 
 </div>
 
@@ -175,14 +148,17 @@
 </dialog>{{end}}
 
 {{if not (or .BinaryFile .ReadOnlyFile)}}<script type="module">
-import { createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
+import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
   minHeight: 'var(--editor-edit-min-height)',
   snippets: {{toJSON .SnippetCompletions}},
   plain: {{.PlainFile}},
+  variables: {{toJSON .VariableNames}},
+  schema: '{{dillSchema}}',
 });
+bindBlockMenu(slug => insertSnippet(slug));
 window._pklView = view;
 // Dill's reported lines for the validated draft: marked in the editor and
 // reachable from the list in the result area. Any edit clears the marks.

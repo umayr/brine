@@ -116,7 +116,7 @@ export function scan(text) {
       fresh ||= last?.v === ']';
     } else if (h.some(t => t.t === 'id' && GENERATOR.has(t.v))) {
       block.kind = 'same'; generated = true; top.spread = true;
-    } else if (h[0]?.t === 'id' && h[0].v !== 'new') {
+    } else if (h[0]?.t === 'id' && !['new', 'local', 'function', 'const', 'hidden'].includes(h[0].v)) {
       block.kind = 'prop'; block.name = h[0].v;
       top.set.set(block.name, { keyTok: h[0], value: [], block });
       fresh ||= h.length === 1;

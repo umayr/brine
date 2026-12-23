@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"net/http"
 	"net/url"
 	"path"
@@ -433,7 +434,21 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		EngineAlignment:    h.engineAlignmentFor(stack, fileContents),
 		NeededSecrets:      neededSecrets(r),
 		ManagedSecrets:     h.usesManagedSecrets(name),
+		VariableNames:      h.variableNames(name),
 	})
+}
+
+// variableNames are a stack's variable names, or none when they cannot be read.
+// Values stay on the Variables tab.
+func (h *Handler) variableNames(stack string) []string {
+	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
+		return nil
+	}
+	variables, err := h.agent.Dill().Variables.Effective(stack)
+	if err != nil {
+		return nil
+	}
+	return slices.Sorted(maps.Keys(variables))
 }
 
 func (h *Handler) snippetCompletions() []map[string]string {

@@ -185,6 +185,9 @@ type stackEditorData struct {
 	// ManagedSecrets says whether Brine can bind them.
 	NeededSecrets  []string
 	ManagedSecrets bool
+	// VariableNames are the stack's configuration variables, offered inside
+	// read("env:…"). Names only.
+	VariableNames []string
 }
 
 type recipeListData struct {

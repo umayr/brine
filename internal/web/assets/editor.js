@@ -1,6 +1,6 @@
 import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
-import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
+import { closeBrackets, closeBracketsKeymap, completionKeymap, startCompletion } from '@codemirror/autocomplete';
 import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import {
@@ -20,6 +20,10 @@ import {
   rectangularSelection,
 } from '@codemirror/view';
 import { pkl } from './editor/language.js';
+import { suggestions, suggestKey } from './editor/complete.js';
+import { fragment, schemaState } from './editor/state.js';
+
+export { bindBlockMenu } from './editor/blocks.js';
 
 // Dill validation diagnostics: 1-based line numbers shown as a line highlight
 // and a gutter marker. They describe the draft that was validated, so any edit
@@ -86,37 +90,6 @@ function stepDiagnostic(view, dir) {
   return jumpToEditorLine(view, target);
 }
 
-const pklTerms = [
-  'amends', 'import', 'config', 'engine', 'services', 'image', 'command',
-  'environment', 'ports', 'mounts', 'volumes', 'dependsOn', 'healthcheck',
-  'labels', 'pullPolicy', 'restart', 'user', 'containerName', 'networkMode',
-  'init', 'capAdd', 'devices', 'cpuset', 'memLimit', 'memReservation', 'cpus',
-  'cpuShares', 'pidsLimit', 'target', 'published', 'protocol', 'hostIp',
-  'name', 'source', 'readOnly', 'volume', 'service', 'condition', 'required',
-  'onReplace', 'ownership', 'driver', 'driverOptions', 'job', 'onChange',
-  'hooks', 'beforeUp', 'afterUp', 'beforeDown', 'afterDown',
-  'hostPath', 'containerPath', 'permissions', 'first', 'last', 'argv', 'script',
-  'test', 'interval', 'timeout', 'retries', 'startPeriod',
-  'privileged', 'networkOwner', 'aliases',
-  'readOnlyRootFilesystem', 'groupAdd', 'platform', 'workingDir', 'extraHosts',
-  'logging', 'hostname', 'address', 'maxSize', 'maxFile', 'compress',
-  'size', 'mode', 'noexec', 'nosuid', 'nodev',
-  'capDrop', 'noNewPrivileges', 'pidMode', 'propagation',
-  'restartRetries', 'stopSignal', 'stopGracePeriod', 'ulimits', 'sysctls',
-  'tty', 'stdinOpen', 'shmSize', 'dns', 'dnsSearch', 'dnsOptions',
-  'trigger', 'successExitCodes', 'attempts',
-  'List', 'Mapping', 'Listing', 'new',
-  'Port', 'VolumeMount', 'BindMount', 'TmpfsMount', 'Dependency', 'Ulimit',
-  'ExecTest', 'ShellTest', 'NoTest', 'UpHook', 'DownHook', 'Device', 'CpuRange',
-  'NetworkAttachment', 'ExtraHost', 'JsonFileLogging', 'LocalLogging',
-  'JournaldLogging', 'NoLogging',
-];
-
-const baseCompletions = pklTerms.map(label => ({
-  label,
-  type: /^[A-Z]/.test(label) ? 'class' : 'property',
-}));
-
 function snippetPlugin(snippets) {
   const bodies = snippets
     .map(s => (s.body || s.apply || '').trim())
@@ -153,25 +126,31 @@ function snippetPlugin(snippets) {
   });
 }
 
-function pklCompletionSource(snippets) {
-  const snippetCompletions = snippets.map(snippet => ({
-    label: snippet.name,
-    type: 'text',
-    detail: 'snippet',
-    info: snippet.description || snippet.category || 'Reusable Pkl fragment',
-    apply: snippet.body,
-  }));
-  const options = [...baseCompletions, ...snippetCompletions];
+const element = (tag, className, text) => {
+  const el = document.createElement(tag);
+  el.className = className;
+  if (text) el.textContent = text;
+  return el;
+};
 
-  return context => {
-    const word = context.matchBefore(/[A-Za-z_][\w-]*/);
-    if (!word && !context.explicit) return null;
-    return {
-      from: word ? word.from : context.pos,
-      options,
-      validFor: /^[A-Za-z_][\w-]*$/,
-    };
+// The keys under the editor, and on touch the buttons that stand for them.
+function underBar(view) {
+  const bar = element('div', 'ed-under');
+  const touch = bar.appendChild(element('div', 'ed-touch'));
+  const button = (label, run) => {
+    const el = touch.appendChild(element('button', 'ui-button ui-button-ghost ui-button-sm', label));
+    el.type = 'button';
+    // The cursor stays where it is.
+    el.addEventListener('pointerdown', event => event.preventDefault());
+    el.addEventListener('click', () => { view.focus(); run(view); });
   };
+  button('Suggest', startCompletion);
+  const keys = bar.appendChild(element('p', 'ed-keys'));
+  for (const [key, what] of [[suggestKey(), 'suggest']]) {
+    const item = keys.appendChild(element('span', ''));
+    item.append(element('kbd', 'ui-kbd', key), ' ' + what);
+  }
+  view.dom.after(bar);
 }
 
 export function createBrinePklEditor(textarea, options = {}) {
@@ -186,9 +165,12 @@ export function createBrinePklEditor(textarea, options = {}) {
       color: 'var(--editor-text)',
       fontSize: 'var(--font-size-base)',
     },
+    '&.cm-focused': { outline: 'var(--border-width) solid var(--accent)' },
     '.cm-scroller': {
       fontFamily: 'var(--font-family-code)',
       minHeight,
+      maxHeight: '70vh',
+      overflow: 'auto',
       lineHeight: 'var(--line-height)',
     },
     '&.cm-focused .cm-selectionBackground, .cm-selectionBackground': {
@@ -208,17 +190,6 @@ export function createBrinePklEditor(textarea, options = {}) {
     },
     '.cm-activeLine, .cm-activeLineGutter': {
       backgroundColor: 'var(--editor-active-line)',
-    },
-    '.cm-tooltip': {
-      border: 'var(--border-width) solid var(--editor-border)',
-      backgroundColor: 'var(--editor-bg)',
-      color: 'var(--editor-text)',
-      borderRadius: 'var(--radius-panel)',
-      overflow: 'hidden',
-    },
-    '.cm-tooltip-autocomplete ul li[aria-selected]': {
-      backgroundColor: 'var(--accent)',
-      color: 'var(--text-on-accent)',
     },
     '.cm-brine-diag-line': {
       backgroundColor: 'var(--editor-diag-line)',
@@ -258,6 +229,7 @@ export function createBrinePklEditor(textarea, options = {}) {
         highlightActiveLine(),
         highlightSelectionMatches(),
         diagnosticExtension,
+        options.plain ? [] : [schemaState, fragment.of(!!options.fragment), suggestions({ variables: options.variables || [], snippets, schema: options.schema })],
         keymap.of([
           { key: 'F8', run: view => stepDiagnostic(view, 1), preventDefault: true },
           { key: 'Shift-F8', run: view => stepDiagnostic(view, -1), preventDefault: true },
@@ -268,7 +240,6 @@ export function createBrinePklEditor(textarea, options = {}) {
           ...searchKeymap,
           ...historyKeymap,
           ...foldKeymap,
-          ...completionKeymap,
         ]),
         options.plain ? [] : pkl(),
         colorTheme.of(EditorView.theme({}, { dark: document.documentElement.dataset.theme === 'dark' })),
@@ -281,7 +252,6 @@ export function createBrinePklEditor(textarea, options = {}) {
         }),
         theme,
         EditorView.lineWrapping,
-        autocompletion({ override: [pklCompletionSource(snippets)] }),
         snippetPlugin(snippets),
         EditorView.updateListener.of(update => {
           if (update.docChanged) {
@@ -291,9 +261,10 @@ export function createBrinePklEditor(textarea, options = {}) {
         }),
       ],
     }),
-    parent: textarea.parentElement,
   });
+  textarea.after(view.dom);
 
   textarea.style.display = 'none';
+  if (!options.plain) underBar(view);
   return view;
 }
