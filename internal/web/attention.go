@@ -821,6 +821,14 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			}
 		}
 	}
+	if !mayOf(r).CanRun() {
+		// A viewer reaches the stack but no review.
+		for i := range snap.Items {
+			if snap.Items[i].Action == "Review" {
+				snap.Items[i].Action = "Open"
+			}
+		}
+	}
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap

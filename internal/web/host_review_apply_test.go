@@ -97,3 +97,27 @@ func TestHostDownReviewMarksTheNetworkKept(t *testing.T) {
 		t.Fatalf("deploy review:\n%s", up)
 	}
 }
+
+// A plan that changes nothing still waits for a second person, so its review
+// says whose it is before anyone discards it.
+func TestHostReviewWithNothingToChangeSaysWhoseItIs(t *testing.T) {
+	r := newDeployRig(t)
+	if err := r.handler.store.SetApproval("web", true, "local"); err != nil {
+		t.Fatal(err)
+	}
+	quiet := &agentapi.DeployPlan{Changes: []*agentapi.PlannedChange{change("none", "container", "web-app")}}
+	raw, err := protojson.Marshal(quiet)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &hostdeploy.Record{Version: 1, RequestID: strings.Repeat("b", 32), Stack: "web", Host: "h1", State: hostdeploy.StateReviewed, PlannedBy: "sso:bob", Plan: raw}
+	d, err := reviewView(t.Context(), r.handler, rec, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	r.handler.renderPartial(w, httptest.NewRequest("GET", "/", nil), "host-review", d)
+	if body := w.Body.String(); !strings.Contains(body, "Nothing to apply.") || !strings.Contains(body, "Planned by bob") {
+		t.Errorf("the review does not say whose the plan is:\n%s", body)
+	}
+}
