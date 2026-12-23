@@ -274,3 +274,15 @@ func TestParseConsoleSizeAcceptsOnlyTheBrowsersForm(t *testing.T) {
 		}
 	}
 }
+
+// With --secure-cookies, a launch from a plain HTTP page says why it fails.
+func TestConsoleOverPlainHTTPWithSecureCookiesSaysWhy(t *testing.T) {
+	h := &Handler{localConsole: &localConsole{secure: true, ctx: context.Background()}}
+	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/web/containers/x/console", nil)
+	r.Header.Set("Origin", "http://127.0.0.1:8080")
+	w := httptest.NewRecorder()
+	h.launchConsole(w, r, "x", "x")
+	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "HTTPS") || w.Body.Len() > 200 {
+		t.Fatalf("%d %q", w.Code, w.Body)
+	}
+}
