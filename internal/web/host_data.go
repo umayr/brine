@@ -704,7 +704,11 @@ func snapshotFields(rec *hostdeploy.Record, add func(label, value string)) {
 		add(label, value)
 	}
 	if accepted := rec.Accepts(); len(accepted) > 0 {
-		add("Data used as it is", strings.Join(accepted, ", "))
+		label := "Data used as it is"
+		if rec.DataAction() == "Start fresh" {
+			label = "Started fresh"
+		}
+		add(label, strings.Join(accepted, ", "))
 	}
 }
 

@@ -36,6 +36,7 @@ var funcMap = template.FuncMap{
 	"isPlanPort":        func(field string) bool { return strings.HasPrefix(field, "port.") },
 	"rawJSON":           rawJSON,
 	"shortID":           shortID,
+	"shortImage":        shortImage,
 	"containerClass":    classifyContainer,
 	"containerHealth":   containerHealth,
 	"restartCount":      restartCount,
@@ -65,6 +66,10 @@ func shortID(id string) string {
 	}
 	return id[:12]
 }
+
+// shortImage is an image ID as the pages show it on every engine: Docker writes
+// "sha256:" before the digest and Podman does not.
+func shortImage(id string) string { return shortID(strings.TrimPrefix(id, "sha256:")) }
 
 func toJSON(v any) template.JS {
 	data, err := json.Marshal(v)

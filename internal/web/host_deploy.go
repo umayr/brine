@@ -640,7 +640,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	if len(rec.Restores()) > 0 {
 		v.Action = "Restore data"
 	} else if len(rec.Accepts()) > 0 {
-		v.Action = "Use data as it is"
+		v.Action = rec.DataAction()
 	}
 	v.Poll = v.Unresolved
 	return v
