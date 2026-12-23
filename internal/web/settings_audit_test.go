@@ -167,3 +167,14 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 		t.Error("the filter does not search the host")
 	}
 }
+
+// The entry written before an operation runs has no answer yet: it is neither
+// an error nor an HTTP status.
+func TestAuditPageShowsAStartedOperationAsStarted(t *testing.T) {
+	store := audit.Open(t.TempDir(), 1<<20)
+	store.Record(audit.Entry{Time: time.Now(), Actor: "admin", Via: "cookie", Action: "stack.deploy", Object: "web", Result: audit.ResultStarted})
+	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
+	if !strings.Contains(body, "Started") || strings.Contains(body, "HTTP 0") || strings.Contains(body, ">Error<") {
+		t.Fatal(body)
+	}
+}
