@@ -35,6 +35,7 @@ type Handler struct {
 	sourceHistory     *sourceHistoryAccess
 	driftCache        driftCache
 	metrics           metricsData
+	imageUpdates      imageUpdates
 	gitCredentials    *gitcred.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher

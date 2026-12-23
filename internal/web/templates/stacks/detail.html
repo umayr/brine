@@ -37,6 +37,8 @@
     {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
   </div>
 
+  {{with .Updates}}{{template "stack-updates" .}}{{end}}
+
   {{$engineReason := "Update config.engine to match the runtime engine first"}}
   {{if .Stack.Host}}
   <div class="ui-actions" role="group" aria-label="Stack actions">

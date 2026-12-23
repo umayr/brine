@@ -21,6 +21,11 @@ var Routes = map[string]Rule{
 	"POST /logout":           {"auth.logout", nil},
 	"POST /settings/general": {"credentials.update", nil},
 
+	// Checks for newer images.
+	"POST /settings/general/image-updates": {"settings.image-updates", nil},
+	"POST /web/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
+	"POST /api/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
+
 	// Backup.
 	"POST /api/backup":          {"backup.run", nil},
 	"POST /settings/backup/run": {"backup.run", nil},

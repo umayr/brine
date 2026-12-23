@@ -81,6 +81,8 @@ type stackDetailData struct {
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool
+	// Updates is nil for a stack never deployed.
+	Updates *updateView
 	// Console is whether the Containers tab offers consoles.
 	Console         bool
 	GitRevision     string

@@ -462,6 +462,8 @@ type Support struct {
 	PullPlatform bool
 	// SnapshotRemoval says an up can delete expired snapshots.
 	SnapshotRemoval bool
+	// ImageUpdates says it can ask registries for newer images.
+	ImageUpdates bool
 }
 
 // Supports asks the host what its agent supports.
@@ -483,6 +485,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		PinnedImages:    d.GetDeploy().GetPinnedImages(),
 		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
 		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
+		ImageUpdates:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_UPDATES),
 	}
 }
 

@@ -1,0 +1,55 @@
+const { test, expect } = require('@playwright/test');
+
+// The rollback fixture's "library" stack has been deployed, and its synthetic
+// agent says a newer image exists. No registry is asked.
+const base = process.env.BRINE_ROLLBACK_BASE_URL;
+const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+
+async function open(page, path) {
+  await page.goto(`${base}/login?next=${encodeURIComponent(path)}`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(`**${path}`);
+}
+
+test.describe.configure({ mode: 'serial' });
+
+for (const theme of ['dark', 'light']) {
+  for (const width of [390, 1440]) {
+    test(`an update is shown on the stack and the list (${theme}, ${width}px)`, async ({ page }, info) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+      await open(page, '/stacks/library');
+      const line = page.locator('#stack-updates');
+      const check = line.getByRole('button', { name: 'Check now' });
+      await check.focus();
+      await page.keyboard.press('Enter');
+      await expect(line).toContainText('update available');
+      await expect(line).toContainText('web');
+      await expect(line).toContainText('checked');
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await info.attach('stack', { body: await page.screenshot(), contentType: 'image/png' });
+      await page.goto(`${base}/stacks`);
+      await expect(page.locator('#stack-row-library [data-stack-update]')).toBeVisible();
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await info.attach('list', { body: await page.screenshot(), contentType: 'image/png' });
+    });
+  }
+}
+
+test('checks can be turned off and on by keyboard', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page, '/settings/general');
+  const toggle = page.getByRole('checkbox', { name: 'Check for newer images' });
+  for (const on of [false, true]) {
+    await toggle.focus();
+    await page.keyboard.press('Space');
+    await expect(page.locator('#image-updates-status')).toHaveText('Saved.');
+    await page.reload();
+    await expect(toggle).toBeChecked({ checked: on });
+  }
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await toggle.scrollIntoViewIfNeeded();
+  await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
+});
