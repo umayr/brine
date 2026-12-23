@@ -2,7 +2,8 @@
 
 ## Who reaches what
 
-Sign-in admits by an explicit list; anything else is the owner's.
+One table, `internal/auth/roles.go`, names the lowest role for each route. A
+route it does not list is the owner's.
 
 | Who | Reaches |
 | --- | --- |
@@ -10,11 +11,43 @@ Sign-in admits by an explicit list; anything else is the owner's.
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
-| The owner | Everything, by browser session or owner API token |
+| A viewer | What is running, logs, deploy history, saved-data lists and update notices. No source, variables, secrets or label values |
+| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 
-`TestEveryRouteIsClassified` fails the build on an unclassified route.
+`TestEveryRouteIsClassified` asks every route as each of them.
 
-There is one owner. The **API token is the owner's full credential**, including
+Teardown, deleting, restoring or accepting data, skipping a save, taking over
+and an emergency stop are the owner's, though they travel on a deployer's routes.
+So is every check, format or conversion of text sent with the request, the check
+while typing included: evaluating Pkl reads the stack's and global variables and
+can reach the network. A deployer validates what is saved. Below deployer, containers carry
+label names without their values; mounts are shown to every role.
+An owner can also make a stack [need a second
+person](deploying.md#needs-a-second-person).
+
+A refused role or token is in the audit log, by route, without the token.
+What deployers and viewers do is kept in [files of their
+own](audit-log.md#storage), so that what one sends cannot push anyone else's
+entries out; refusals are also limited for each account.
+
+### Personal tokens
+
+**Settings → API tokens** makes one, with a name of lowercase letters, digits,
+`.`, `-` and `_`, a role and an end date of at most a year, after your password.
+The audit log calls it `token:<name>`, followed by whose it is for a person's.
+Someone who signed in [through a provider](sign-in.md) makes their own, up to
+their role, within ten minutes of proving who they are there (or with the
+owner's password). Such a token does no more than its person may now, and works
+only while they are enabled and signed in within the last 30 days. You revoke
+your own; an owner revokes anyone's. It is shown once; `<data-dir>/people.json`
+keeps only its hash. It ends at its date or when revoked, open streams with it.
+Changing the sign-in does not revoke it. If `people.json` is damaged, unreadable
+or changed while Brine runs, no personal token is accepted, nobody signs in
+through the provider and Brine does not rewrite it, until it is restarted; the
+password, the API token and the metrics key still work.
+
+The **API token is the owner's full credential**, including
 an emergency stop (`POST /api/containers/{id}/stop?emergency=true`) and forced
 image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
@@ -22,7 +55,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 These need a browser session and refuse the token: credentials and the metrics
 key, source history, managed secret bindings, Git credentials, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
-acknowledge, fence, target), and changes to webhooks. The token does deploy,
+acknowledge, fence, target), changes to People, and changes to webhooks. The token does deploy,
 stop and tear down stacks through [the API](api.md#actions), and starts
 [backups](control-plane-recovery.md). Reads without secrets accept it, including
 audit export.
@@ -31,6 +64,30 @@ Browser changes (`POST`, `PUT`, `PATCH`, `DELETE`) need the CSRF token. No `GET`
 starts anything, except the console WebSocket, which needs a one-time ticket from
 a CSRF-checked `POST` and the right origin. Reading a host request's status saves
 the host's answer.
+
+## Sign-in through a provider
+
+Off unless [its flags](sign-in.md) are given; a session cannot add or change a
+provider.
+
+- Authorization code with PKCE, `state` and `nonce`, held by Brine and tied to a
+  10-minute, single-use `HttpOnly` cookie. The ID token's signature (asymmetric
+  only), issuer, audience, authorized party, expiry and nonce are checked, and
+  UserInfo must name the same subject.
+- The provider's answers are limited to 1 MiB and 10 seconds, redirects stay on
+  one host, and only `https` is used (`http` for a loopback issuer).
+- The client secret is read from a private file and never shown or logged.
+- A failed sign-in tells the browser nothing but that; the reason, without codes
+  or tokens, goes to the log and the audit log.
+- `<data-dir>/people.json` holds each person's handle, issuer, subject, name,
+  e-mail, role, whether disabled and last sign-in, and the handles of people no
+  longer listed, so that no one else gets them. Restoring a backup brings back disabled people and
+  revoked tokens.
+- **Disable**, or a role change, stops that person's sessions, tokens, open
+  streams and consoles at once. An operation already sent to a host finishes.
+- Signing out ends Brine's session only. Brine is not told when someone signs out
+  or is removed at the provider: see [when roles apply](sign-in.md#roles).
+- The local owner cannot be disabled, lowered or removed from People.
 
 ## Sign-in
 
@@ -42,10 +99,17 @@ the host's answer.
   Flags and environment lock their fields; with both password and token set that
   way there is no credentials file and no metrics key.
 - Sessions are in memory; a restart signs you out.
-- 20 login or confirmation attempts per client IP in 5 minutes, successes
-  included. Brine ignores forwarded headers, so **behind a proxy all users share
-  one budget** and can lock each other out. Limit per client at the proxy. With
-  10,000 addresses tracked, new ones are refused.
+- `/login/oidc` does not follow a link from another site.
+- 20 sign-in attempts per client IP in 5 minutes, successes included; sign-ins
+  through a provider are counted apart. A password given to confirm something is
+  counted for the session or person giving it. With 10,000 tracked, new ones are
+  refused.
+- Brine ignores forwarded headers, so **behind a proxy all users share one
+  address** and can lock each other out, unless you name the proxy with
+  `--trusted-proxy` (an address or CIDR, repeatable). From those addresses alone
+  `X-Forwarded-For` is read, from the right, up to the first address that is not
+  one of them; limits and the audit log use that one. Name only proxies that set
+  the header themselves or add to it.
 - `--no-auth` disables sign-in and CSRF. Loopback only, for development. Never
   proxy it.
 
@@ -76,7 +140,8 @@ after a successful deploy.
 
 ## Backups
 
-A backup contains credential hashes, pairing and agent keys, Git credentials and
+Restoring a backup also restores `people.json`, so **revoked tokens work again**
+until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials and
 the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a
 restore, regenerate the API token and revoke the metrics key.

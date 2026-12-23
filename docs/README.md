@@ -7,6 +7,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Deploying stacks](deploying.md): plan, apply, update, jobs, take-over, drift.
 - [Stopping and removing](removing.md): stop, down, teardown, delete, deleting data.
 - [Going back](going-back.md): rollback, recover, earlier versions, restores.
+- [The stack editor](editor.md): suggestions, help and checks as you type.
 - [Stack files and variables](stack-files.md): variables, bound files, storage markers.
 - [Git stacks](git.md): credentials, pull, push, auto-deploy.
 - [Snapshots and restore](snapshots.md): save data before an update.
@@ -21,8 +22,10 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Other hosts](hosts.md): pair, upgrade, move, revoke, proxy.
 - [REST API](api.md): routes and request bodies.
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.
+- [Alerts](alerts.md): ntfy, Pushover, Discord, Slack.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.
+- [Sign-in through a provider](sign-in.md): OpenID Connect and People.
 - [Audit log](audit-log.md): what is recorded.
 - [Metrics](metrics.md): Prometheus page, alerts and host charts.
 - [Known limits](known-limits.md): symptoms and fixes.

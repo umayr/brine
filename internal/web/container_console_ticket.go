@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -24,6 +25,8 @@ type consolePendingLaunch struct {
 	sessionHash [sha256.Size]byte
 	containerID string
 	expires     time.Time
+	// session ends when whoever was given the ticket is signed out.
+	session context.Context
 }
 
 // consoleAttachment is compared by pointer identity; the blank byte keeps it
@@ -31,13 +34,18 @@ type consolePendingLaunch struct {
 type consoleAttachment struct{ _ byte }
 
 func (g *consoleLaunchGate) issue(containerID, sessionBinding string, now time.Time) (string, bool) {
+	return g.issueFor(context.Background(), containerID, sessionBinding, now)
+}
+
+// issueFor issues a ticket that dies when session ends.
+func (g *consoleLaunchGate) issueFor(session context.Context, containerID, sessionBinding string, now time.Time) (string, bool) {
 	if containerID == "" || sessionBinding == "" {
 		return "", false
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
-	if g.pending != nil && !now.Before(g.pending.expires) {
+	if g.pending != nil && (!now.Before(g.pending.expires) || g.pending.session.Err() != nil) {
 		g.pending = nil
 	}
 	if g.pending != nil || g.active != nil {
@@ -53,6 +61,7 @@ func (g *consoleLaunchGate) issue(containerID, sessionBinding string, now time.T
 		sessionHash: sha256.Sum256([]byte(sessionBinding)),
 		containerID: containerID,
 		expires:     now.Add(consoleLaunchTTL),
+		session:     session,
 	}
 	return ticket, true
 }
@@ -68,7 +77,7 @@ func (g *consoleLaunchGate) claim(ticket, containerID, sessionBinding string, no
 	if p == nil {
 		return nil, false
 	}
-	if !now.Before(p.expires) {
+	if !now.Before(p.expires) || p.session.Err() != nil {
 		g.pending = nil
 		return nil, false
 	}

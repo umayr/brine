@@ -288,6 +288,11 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, why, http.StatusBadRequest)
 		return
 	}
+	made, ok := h.changing(w, r, name)
+	if !ok {
+		return
+	}
+	defer made()
 	switch err := h.secrets.Store.Set(name, form.Get("name"), revision, h.auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrBadBinding):
 		http.Error(w, "Invalid reference. Secret names use lowercase letters, digits and hyphens, starting with a letter.", http.StatusBadRequest)

@@ -1,0 +1,13 @@
+services:
+  tracker:
+    image: registry.example/episode-tracker:4
+    environment:
+      - PGID=1002
+      - PUID=1002
+      - TZ=Africa/Cairo
+    ports: ["8989:8989"]
+    volumes:
+      - /srv/tracker:/config
+      - /tank/shows:/shows
+      - /tank/incoming:/incoming
+    restart: always

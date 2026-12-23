@@ -6,10 +6,12 @@ for (const path of ['/stacks/homepage/edit', '/stacks/new']) {
     await page.setViewportSize({ width: 390, height: 850 });
     await page.route('**/api/recipes/*', route => route.fulfill({ json: { body: '// fixture snippet' } }));
     await page.goto(new URL(path, baseURL).href);
+    await page.getByRole('button', { name: 'Insert block' }).click();
     const insert = page.getByRole('button', { name: 'Insert PostgreSQL Database at cursor' });
     await expect(insert).toBeVisible();
     await expect(insert).toHaveCSS('opacity', '1');
     await expect(page.getByRole('link', { name: 'New building block' })).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Manage blocks' })).toBeVisible();
     await insert.focus();
     await expect(insert).toBeFocused();
     await page.screenshot({ path: testInfo.outputPath('snippet-control.png') });
@@ -38,6 +40,7 @@ test('failed snippet fetch reports an error without changing the draft', async (
   await page.goto(new URL('/stacks/homepage/edit', baseURL).href);
   const editor = page.locator('.cm-content');
   const original = await editor.innerText();
+  await page.getByRole('button', { name: 'Insert block' }).click();
   await page.getByRole('button', { name: 'Insert PostgreSQL Database at cursor' }).click();
   await expect(page.locator('#toasts')).toContainText('Failed to load building block');
   expect(await editor.innerText()).toBe(original);

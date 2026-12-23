@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"net/url"
@@ -14,6 +15,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -41,8 +43,10 @@ type stackHandler struct {
 	localDeploys    bool
 	localDeploysOff string
 	hostReads       *pairedHosts
-	onDeleted       func(context.Context, *store.Stack) error
-	removeSecrets   func(context.Context, *store.Stack) error
+	// engine is the engine of this machine, which a converted recipe names.
+	engine        string
+	onDeleted     func(context.Context, *store.Stack) error
+	removeSecrets func(context.Context, *store.Stack) error
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -144,12 +148,19 @@ func (h *stackHandler) get(w http.ResponseWriter, r *http.Request) {
 type createRequest struct {
 	Name       string `json:"name"`
 	PklContent string `json:"pkl_content"`
+	// Compose, when given, is what the stack is converted from: the values of
+	// its env files are saved with the stack, and pkl_content may be left out.
+	Compose *composeRequest `json:"compose"`
 }
 
 func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 	var req createRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if req.Compose != nil {
+		h.createFromCompose(w, r, req.Name, req.PklContent, *req.Compose)
 		return
 	}
 	if req.Name == "" || req.PklContent == "" {
@@ -168,6 +179,10 @@ func (h *stackHandler) create(w http.ResponseWriter, r *http.Request) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())
+		return
+	}
+	if err := h.store.RecordChange(stack.Name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
@@ -194,6 +209,11 @@ func (h *stackHandler) update(w http.ResponseWriter, r *http.Request) {
 	if refuseStaleSave(w, r, func() (string, error) { return h.store.ReadPkl(name) }) {
 		return
 	}
+	made, ok := h.changing(w, r, name)
+	if !ok {
+		return
+	}
+	defer made()
 	stack, err := h.store.Update(name, req.PklContent)
 	if err != nil {
 		switch {
@@ -268,6 +288,13 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
+		return
+	}
+
+	// Deleting would take the setting with it, and the name could be made again
+	// without it.
+	if stack.Approval != nil && stack.Approval.Required {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "This stack needs a second person. Turn that off before deleting it. Nothing was deleted.", "code": "not_deleted"})
 		return
 	}
 
@@ -752,13 +779,21 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer unlock()
+	// The lock is held to read and copy the files, not while they are evaluated.
+	release := sync.OnceFunc(unlock)
+	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if err := h.agent.Dill().Validate(r.Context(), stack.PklPath); err != nil {
+	copied, err := h.agent.Dill().Copy(stack.PklPath)
+	release()
+	if err == nil {
+		defer copied.Close()
+		err = copied.Validate(r.Context(), nil)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": err.Error()})
 		return
 	}
@@ -799,7 +834,7 @@ func (h *stackHandler) containers(w http.ResponseWriter, r *http.Request) {
 			filtered = append(filtered, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, filtered)
+	writeJSON(w, http.StatusOK, shown(r, filtered))
 }
 
 // --- Stack file management ---
@@ -882,6 +917,11 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusRequestEntityTooLarge, "The file is larger than the stack's files may be")
 			return
 		}
+		made, ok := h.changing(w, r, name)
+		if !ok {
+			return
+		}
+		defer made()
 		if err := files.WriteFileBytes(name, filename, data); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -897,6 +937,11 @@ func (h *stackHandler) writeFile(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	made, ok := h.changing(w, r, name)
+	if !ok {
+		return
+	}
+	defer made()
 	if err := h.store.WriteFile(name, filename, body.Content); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -915,6 +960,11 @@ func (h *stackHandler) deleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	made, ok := h.changing(w, r, name)
+	if !ok {
+		return
+	}
+	defer made()
 	if err := h.store.DeleteFile(name, filename); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -939,6 +989,11 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	made, ok := h.changing(w, r, name)
+	if !ok {
+		return
+	}
+	defer made()
 	if err := h.store.SetEntrypoint(name, body.Filename); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -981,6 +1036,10 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 	stack, err := gitpkg.CreateStack(ctx, h.store, h.git, req.Name, &req.Git, req.Entrypoint)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
+		return
+	}
+	if err := h.store.RecordChange(stack.Name, auth.By(r.Context())); err != nil {
+		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
@@ -1220,6 +1279,13 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	if patch.PollInterval != nil {
 		src.PollInterval = *patch.PollInterval
 	}
+	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder {
+		made, ok := h.changing(w, r, name)
+		if !ok {
+			return
+		}
+		defer made()
+	}
 	if err := h.store.UpdateGitSource(name, &src); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1300,4 +1366,27 @@ func (h *stackHandler) shippedFile(ctx context.Context, name, filename string) b
 func (h *stackHandler) isGitStack(name string) bool {
 	stack, err := h.store.Get(name)
 	return err == nil && stack.Git != nil
+}
+
+// changing records the person as one who changed what a plan of the stack reads,
+// every stack's when name is "". It is called before the change, which is not
+// made when that fails, and what it returns once the change is made, so that a
+// plan which read what was there before does not count it as deployed.
+func (h *stackHandler) changing(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
+	by := auth.By(r.Context())
+	record := func() error {
+		if name == "" {
+			return h.store.RecordGlobalChange(by)
+		}
+		return h.store.RecordChange(name, by)
+	}
+	if err := record(); err != nil {
+		writeError(w, http.StatusInternalServerError, "Who is changing the stack could not be saved, so nothing was changed")
+		return nil, false
+	}
+	return func() {
+		if err := record(); err != nil {
+			log.Print("Who changed a stack could not be saved again after the change")
+		}
+	}, true
 }

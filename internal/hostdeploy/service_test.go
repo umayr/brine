@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -20,6 +21,7 @@ import (
 )
 
 type upStream struct {
+	digest string
 	grpc.ClientStream
 	got int
 	err error
@@ -33,7 +35,7 @@ func (u *upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
 	if u.err != nil {
 		return nil, u.err
 	}
-	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: "abc"}, nil
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap1", Digest: cmp.Or(u.digest, "abc")}, nil
 }
 
 type applyStream struct {
@@ -74,7 +76,8 @@ type fakeHost struct {
 	lastReq    *agentapi.ApplyRequest
 	planReqs   []*agentapi.PlanRequest
 	planFor    func(*agentapi.PlanRequest) *agentapi.PlanResponse
-	uploadErr  error // the host's answer to an upload
+	uploadErr  error  // the host's answer to an upload
+	uploaded   string // the digest it answers, when set
 	// resources is the host's listing; nil is a host with no volumes.
 	resources    *agentapi.ListResourcesResponse
 	resourcesErr error
@@ -131,7 +134,7 @@ func (f *fakeHost) ListContainers(context.Context, *agentapi.ListContainersReque
 	return &agentapi.ListContainersResponse{Containers: f.containers}, nil
 }
 func (f *fakeHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
-	return &upStream{err: f.uploadErr}, nil
+	return &upStream{err: f.uploadErr, digest: f.uploaded}, nil
 }
 func (f *fakeHost) Plan(_ context.Context, r *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	f.planReqs = append(f.planReqs, r)

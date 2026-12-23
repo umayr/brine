@@ -8,7 +8,8 @@
     let active;
 
     function select(next, focus = false) {
-      if (!next || next.hidden) next = tab('Compose');
+      // An account that is given no source has no Compose tab.
+      if (!next || next.hidden) next = tab('Compose') || tabs[0];
       const name = next.dataset.stackTab;
       for (const item of tabs) {
         const selected = item === next;

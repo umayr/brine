@@ -36,6 +36,8 @@ var (
 	ErrDeleteDataRequest     = errors.New("a stack's data is deleted only by a teardown that a person reviews")
 
 	ErrRemoveServicesRequest = errors.New("only a deploy of the whole stack removes what left the recipe")
+	// ErrOwnerOnly is a deployer asking for what destroys, overrides or takes.
+	ErrOwnerOnly = errors.New("only an owner may tear down, delete, restore or accept data, skip a save or take over")
 )
 
 // RemovesServices reports whether the request removes the containers of

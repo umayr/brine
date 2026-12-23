@@ -236,6 +236,10 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		if r.Acknowledged {
 			addField(&rec.Fields, "Acknowledged", "yes")
 		}
+		if r.ApprovedBy != "" {
+			addField(&rec.Fields, "Planned by", plannerName(r))
+			addField(&rec.Fields, "Approved by", personName(r.ApprovedBy))
+		}
 		addField(&rec.Fields, "Reviewed", stamp(r.CreatedAt))
 		if r.SentAt != nil {
 			addField(&rec.Fields, "Sent", stamp(*r.SentAt))

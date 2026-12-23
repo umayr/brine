@@ -493,7 +493,9 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 	}
 	actor := auth.Identity(r)
 	err = s.workspace.CommitSource(r.Context(), name, v.Baseline, func(current store.SourceView) (store.SourceUpdate, error) {
-		return s.createUpdate(r.Context(), current, actor, id)
+		update, err := s.createUpdate(r.Context(), current, actor, id)
+		update.By = auth.By(r.Context())
+		return update, err
 	})
 	if err != nil {
 		switch {

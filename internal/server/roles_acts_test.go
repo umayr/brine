@@ -1,0 +1,185 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/config"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
+)
+
+const (
+	sourceSentinel = "SENTINEL-source-text"
+	valueSentinel  = "SENTINEL-variable-value"
+)
+
+// quietEngine answers the inventory with one stack container. Anything else it
+// is asked panics, which the router turns into a 500.
+type quietEngine struct{ engine.Engine }
+
+func (quietEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	return []engine.ContainerInfo{{ID: "c1", Name: "web-app-1", Stack: "web", State: "running", Labels: map[string]string{"dill.stack": "web"}}}, nil
+}
+
+func (quietEngine) InspectContainer(ctx context.Context, _ string) (*engine.ContainerInfo, error) {
+	list, _ := quietEngine{}.ListContainers(ctx)
+	return &list[0], nil
+}
+
+func (quietEngine) ListImages(context.Context) ([]engine.ImageInfo, error) { return nil, nil }
+
+// withStack is the class fixture with a stack that holds source and a variable.
+func withStack(t *testing.T) *classFixture {
+	t.Helper()
+	f := newClassFixture(t)
+	dataDir := t.TempDir()
+	stacks, err := store.NewFSStore(dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stacks.Create("web", "// "+sourceSentinel+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	variables, err := configvars.New(dataDir, stacks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := variables.Set("web", "APP_DOMAIN", valueSentinel, false); err != nil {
+		t.Fatal(err)
+	}
+	runner := dill.New()
+	runner.Variables = variables
+	cfg := config.Default()
+	cfg.DataDir = dataDir
+	f.s = New(cfg, agent.NewLocalAgent(quietEngine{}, runner), stacks, nil, nil, f.authn)
+	return f
+}
+
+func (f *classFixture) send(r *http.Request) *httptest.ResponseRecorder {
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+	defer cancel()
+	w := httptest.NewRecorder()
+	f.s.router.ServeHTTP(w, r.WithContext(ctx))
+	return w
+}
+
+// What a page hides, no answer to that account carries: every page, partial and
+// API read a viewer reaches is free of the stack's source and values, and a
+// deployer's of its values.
+func TestAnswersCarryOnlyWhatTheRoleSees(t *testing.T) {
+	f := withStack(t)
+	accounts := map[auth.Role][]func(path string) *http.Request{}
+	for _, role := range []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner} {
+		p, token := f.session(t, "sso:"+role.String(), role), f.token(t, role.String()+"-token", role)
+		accounts[role] = []func(string) *http.Request{
+			func(path string) *http.Request { return f.as(p, false, http.MethodGet, path) },
+			func(path string) *http.Request { return withToken(token, http.MethodGet, path) },
+		}
+	}
+	page := f.send(accounts[auth.RoleOwner][0]("/stacks/web")).Body.String()
+	if !strings.Contains(page, sourceSentinel) || !strings.Contains(page, valueSentinel) {
+		t.Fatal("the owner's stack page shows neither: this test would prove nothing")
+	}
+	var paths []string
+	for _, route := range walkRoutes(t, f.s) {
+		method, pattern, _ := strings.Cut(route, " ")
+		if method != http.MethodGet || classRank[routeClasses[route]] == 0 {
+			continue
+		}
+		path := strings.NewReplacer("{name}", "web", "{filename}", "compose.pkl", "{id}", "c1").Replace(pattern)
+		paths = append(paths, routePath(path))
+	}
+	for _, path := range append(paths, "/stacks/web?tab=compose", "/stacks/web?tab=variables") {
+		for role, forbidden := range map[auth.Role][]string{auth.RoleViewer: {sourceSentinel, valueSentinel}, auth.RoleDeployer: {valueSentinel}} {
+			for _, as := range accounts[role] {
+				body := f.send(as(path)).Body.String()
+				for _, secret := range forbidden {
+					if strings.Contains(body, secret) {
+						t.Errorf("%s GET %s carries %s", role, path, secret)
+					}
+				}
+			}
+		}
+	}
+	// The page a viewer gets offers nothing it may not do.
+	viewer := f.send(accounts[auth.RoleViewer][0]("/stacks/web")).Body.String()
+	for _, control := range []string{`id="host-plan-button"`, `id="stack-delete-button"`, "data-open-history", "panel-Compose", "panel-Variables", "/stacks/web/edit"} {
+		if strings.Contains(viewer, control) {
+			t.Errorf("viewer's stack page has %s", control)
+		}
+	}
+	deployer := f.send(accounts[auth.RoleDeployer][0]("/stacks/web")).Body.String()
+	if !strings.Contains(deployer, `id="host-plan-button"`) || !strings.Contains(deployer, "panel-Compose") {
+		t.Error("deployer's stack page lacks Plan or Compose")
+	}
+	for _, control := range []string{`id="stack-delete-button"`, "data-open-history", "panel-Variables", "/stacks/web/edit"} {
+		if strings.Contains(deployer, control) {
+			t.Errorf("deployer's stack page has %s", control)
+		}
+	}
+}
+
+// An emergency stop goes past Dill, so it is the owner's, though stopping a
+// container is a deployer's. The refusal is in the audit log without the token.
+func TestEmergencyStopIsTheOwners(t *testing.T) {
+	f := withStack(t)
+	session := f.session(t, "sso:deployer", auth.RoleDeployer)
+	token := f.token(t, "ci", auth.RoleDeployer)
+	for name, r := range map[string]*http.Request{
+		"api": withToken(token, http.MethodPost, "/api/containers/c1/stop?emergency=true"),
+		"form": func() *http.Request {
+			r := fixtureRequest(http.MethodPost, "/web/containers/c1/stop", "emergency=1&_csrf="+session.csrf)
+			r.AddCookie(session.cookie)
+			return r
+		}(),
+	} {
+		if w := f.send(r); w.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	log := auditFile(t, f.s)
+	for _, want := range []string{`"actor":"token:ci"`, `"actor":"sso:deployer"`, `"result":"refused"`} {
+		if !strings.Contains(log, want) {
+			t.Errorf("audit log lacks %s:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, token) {
+		t.Error("the token is in the audit log")
+	}
+}
+
+// A refused read and an unknown token are recorded by the route, never by what
+// was asked for or presented.
+func TestRefusedReadsAreAudited(t *testing.T) {
+	f := withStack(t)
+	token := f.token(t, "wall", auth.RoleViewer)
+	const wrong = auth.TokenPrefix + "not-a-real-token"
+	if w := f.send(withToken(token, http.MethodGet, "/api/stacks/web?q=SENTINEL-query")); w.Code != http.StatusForbidden {
+		t.Fatal(w.Code)
+	}
+	if w := f.send(withToken(wrong, http.MethodGet, "/api/stacks")); w.Code != http.StatusUnauthorized {
+		t.Fatal(w.Code)
+	}
+	f.send(withToken(token, http.MethodGet, "/api/containers"))
+	log := auditFile(t, f.s)
+	if n := strings.Count(log, `"action":"auth.refused"`); n != 2 {
+		t.Errorf("%d refusals recorded, want 2:\n%s", n, log)
+	}
+	if !strings.Contains(log, `"actor":"token:wall"`) || !strings.Contains(log, `"object":"/api/stacks/{name}`) {
+		t.Errorf("refusal does not say who and what:\n%s", log)
+	}
+	for _, secret := range []string{token, wrong, "SENTINEL-query"} {
+		if strings.Contains(log, secret) {
+			t.Errorf("audit log carries %s", secret)
+		}
+	}
+}

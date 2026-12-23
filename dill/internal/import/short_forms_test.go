@@ -105,11 +105,11 @@ func TestShortFormBindMounts(t *testing.T) {
 		"nocopy":              "/a:/b:nocopy",
 		"empty mode":          "/a:/b:",
 		"too many parts":      "/a:/b:ro:x",
-		"relative":            "./a:/b",
 		"parent":              "../a:/b",
+		"whole folder":        ".:/b",
+		"hidden parent":       "./a/../../b:/c",
 		"home":                "~/a:/b",
-		"dollar":              "$HOME/a:/b",
-		"dollar braces":       "${D}:/b",
+		"home variable":       "~/$A:/b",
 		"non-canonical":       "/a/../b:/c",
 		"relative target":     "/a:b",
 		"target clean":        "/a:/b/../c",
@@ -129,7 +129,7 @@ func TestShortFormDiagnosticsDoNotIncludeInput(t *testing.T) {
 		"    environment:\n      - $secret_value=x\n",
 		"    labels:\n      - secret_value\n",
 		"    volumes:\n      - /secret_value:/b:secret_value\n",
-		"    volumes:\n      - ./secret_value:/b\n",
+		"    volumes:\n      - ~/secret_value:/b\n",
 	} {
 		_, err := convertService(t, body)
 		if err == nil || strings.Contains(err.Error(), "secret_value") {

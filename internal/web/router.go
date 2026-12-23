@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/httpx"
 )
 
@@ -54,6 +55,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
 		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
 		r.Post("/settings/backup/run", h.backupRun)
+		// A check asks a registry for each service, one after the other.
+		r.Post("/web/stacks/{name}/updates", h.stackUpdates)
+		r.Post("/api/stacks/{name}/updates", h.StackUpdates)
 		r.Post("/web/containers/{id}/start", h.containerStart)
 		r.Post("/web/containers/{id}/stop", h.containerStop)
 		r.Post("/web/containers/{id}/restart", h.containerRestart)
@@ -78,6 +82,13 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/activity/{id}", h.activityDetail)
 		r.Get("/settings", h.settingsAppearance)
 		r.Get("/settings/secrets", h.secretSettings)
+		r.Get("/settings/alerts", h.settingsAlerts)
+		r.Get("/settings/alerts/fields", h.alertFields)
+		r.Post("/settings/alerts", h.alertSave)
+		r.Post("/settings/alerts/{id}", h.alertSave)
+		r.Post("/settings/alerts/{id}/test", h.alertTest)
+		r.Post("/settings/alerts/{id}/delete", h.alertDelete)
+		r.Get("/api/alerts", h.apiAlerts)
 		r.Get("/settings/git", h.settingsGit)
 		r.Post("/settings/git", h.gitSave)
 		r.Post("/settings/git/fingerprint", h.gitFingerprint)
@@ -86,6 +97,18 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/stacks/{name}/managed-secrets", h.saveManagedSecret)
 		r.Get("/settings/general", h.settingsGeneral)
 		r.Post("/settings/general", h.settingsCredentials)
+		r.Get("/settings/tokens", h.settingsTokens)
+		r.Post("/settings/tokens", h.createToken)
+		r.Post("/settings/tokens/revoke", h.revokeToken)
+		if h.auth.OIDCEnabled() {
+			r.Get("/settings/people", h.settingsPeople)
+			// One route each, so that the audit log names what was done.
+			r.Post("/settings/people/role", h.changePerson(auth.GiveRole))
+			r.Post("/settings/people/disable", h.changePerson(auth.DisablePerson))
+			r.Post("/settings/people/enable", h.changePerson(auth.EnablePerson))
+			r.Post("/settings/people/remove", h.changePerson(auth.RemoveWaiting))
+			r.Post("/settings/people/remove-waiting", h.changePerson(auth.RemoveAllWaiting))
+		}
 		r.Get("/settings/live-updates", h.settingsLiveUpdates)
 		r.Get("/settings/audit", h.settingsAudit)
 		r.Get("/settings/audit/export", h.settingsAuditExport)
@@ -111,6 +134,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
 		r.Get("/recipe-stacks/{id}", h.recipeStackForm)
+		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
+		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {
@@ -119,11 +144,18 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			// Header attention pill (read-only fragment)
 			r.Get("/attention/count", h.attentionCount)
 
+			// The editor's data for the schema version a file amends
+			r.Get("/editor/schema", h.editorSchema)
+
 			// Stack partials
 			r.Get("/stacks", h.stackInventory)
 			r.Post("/stacks", h.stackCreate)
+			// Not under /stacks, so that no stack name is shadowed.
+			r.Post("/compose", h.stackCompose)
+			r.Post("/compose/stacks", h.composeCreate)
 			r.Put("/stacks/{name}", h.stackUpdate)
 			r.Post("/stacks/{name}/validate", h.stackValidate)
+			r.Post("/stacks/{name}/validate/saved", h.stackValidateSaved)
 			r.Post("/stacks/{name}/fmt", h.stackFmt)
 			r.Get("/stacks/{name}/history", h.stackHistory)
 			r.Post("/stacks/{name}/history/review", h.stackSourceReview)
@@ -142,6 +174,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			// Git partials (pull is mounted in the lifecycle group)
 			r.Put("/stacks/{name}/git", h.stackGitUpdateSource)
 			r.Post("/stacks/{name}/auto-rollback", h.stackAutoRollback)
+			r.Post("/stacks/{name}/approval/on", h.stackApproval(true))
+			r.Post("/stacks/{name}/approval/off", h.stackApproval(false))
 
 			// Container partials
 			r.Get("/containers", h.containerRows)

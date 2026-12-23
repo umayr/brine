@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -37,6 +38,8 @@ var ErrGitRevision = errors.New("the checkout's revision is unavailable")
 
 // GitAutoDeployResult is what one Git auto-deploy pass did.
 type GitAutoDeployResult struct {
+	// Waiting is set when the commit's plan is already waiting for approval.
+	Waiting bool
 	// Commit is the checkout's revision after the pull.
 	Commit string
 	// AlreadySent means a deploy of Commit was already sent to the stack's host,
@@ -54,8 +57,8 @@ type GitAutoDeployResult struct {
 type GitAutoDeployStatus struct {
 	// Commit is the checkout's revision; empty when the pull failed.
 	Commit string
-	// State is succeeded, failed, refused (nothing was sent) or unknown (sent,
-	// with no final outcome).
+	// State is succeeded, failed, refused (nothing was sent), waiting (planned,
+	// for a person to approve) or unknown (sent, with no final outcome).
 	State string
 	// Reason is a fixed word: why it was refused, or Dill's reason for a
 	// failure.
@@ -72,6 +75,8 @@ func (s GitAutoDeployStatus) Label() string {
 		return "Failed"
 	case "refused":
 		return "Refused"
+	case "waiting":
+		return "Waiting for approval"
 	}
 	return "Unknown"
 }
@@ -82,7 +87,7 @@ func (s GitAutoDeployStatus) Tone() string {
 		return "ok"
 	case "failed":
 		return "err"
-	case "refused":
+	case "refused", "waiting":
 		return "warn"
 	}
 	return "unknown"
@@ -181,6 +186,18 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if out.Sent, err = h.gitCommitSent(name, host, out.Commit); err != nil || out.Sent != nil {
 		out.AlreadySent = out.Sent != nil
 		return out, err
+	}
+	// One plan waits for each commit, and is not planned again, which would
+	// upload and ask the host. A person's waiting plan holds nothing up.
+	waiting, err := h.hostDeploy.WaitingPlans(name)
+	if err != nil {
+		return out, err
+	}
+	if slices.ContainsFunc(waiting, func(w *hostdeploy.Record) bool {
+		return w.PlannedBy == hostdeploy.AutomaticPlanner && w.Host == host && w.Revision == out.Commit
+	}) {
+		out.Waiting = true
+		return out, nil
 	}
 	// A deploy on this machine is not cancelled when Brine stops: Brine waits
 	// for it, so the pass waits too and notes the deploy's outcome, within the

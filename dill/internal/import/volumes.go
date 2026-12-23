@@ -167,10 +167,7 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 		return bad()
 	}
 	if n.Kind == yaml.ScalarNode && n.Tag == "!!str" {
-		if strings.Contains(n.Value, "$") {
-			return bad()
-		}
-		parts := strings.Split(n.Value, ":")
+		parts := splitOutsideBraces(n.Value, ':')
 		if len(parts) < 2 || len(parts) > 3 {
 			return bad()
 		}
@@ -181,7 +178,7 @@ func parseVolumeMount(n *yaml.Node, declarations map[string]config.VolumeDeclara
 				return bad()
 			}
 		}
-		if path.IsAbs(source) || strings.HasPrefix(source, ".") {
+		if isBindSource(source) {
 			return mount{}, false, nil
 		}
 	} else if n.Kind == yaml.MappingNode {
@@ -262,23 +259,26 @@ func trimTrailingSlashes(p string) string {
 // parseShortBind reads a short-form bind mount, `/host:/container[:ro|rw]`.
 // Compose's long form defaults create_host_path to true; Dill's engine bind
 // mounts never create the source, so a missing host path fails `dill up`.
-// Paths must be canonical and absolute. The mode is ro, rw, a propagation
+// The target must be canonical and absolute; see bindPlace for the source. The mode is ro, rw, a propagation
 // mode or a comma list of one of each; SELinux labels and nocopy are rejected.
-func parseShortBind(n *yaml.Node) (mount, error) {
+func parseShortBind(n *yaml.Node, place bindPlace) (mount, error) {
 	if n.Tag != "!!str" {
 		return mount{}, problem(n, "invalid volume mount")
 	}
-	if strings.Contains(n.Value, "$") {
-		return mount{}, problem(n, "bind mounts do not support $ or interpolation")
-	}
-	parts := strings.Split(n.Value, ":")
+	parts := splitOutsideBraces(n.Value, ':')
 	if len(parts) < 2 || len(parts) > 3 {
 		return mount{}, problem(n, "bind mount must be /host:/container[:ro|rw[,propagation]]")
 	}
-	src, dst := parts[0], parts[1]
-	src, dst = trimTrailingSlashes(src), trimTrailingSlashes(dst)
-	if !path.IsAbs(src) || path.Clean(src) != src || !path.IsAbs(dst) || path.Clean(dst) != dst {
+	src, dst := parts[0], trimTrailingSlashes(parts[1])
+	if strings.Contains(strings.Join(parts[1:], ""), "$") {
+		return mount{}, problem(n, "variables are only read in the source of a mount")
+	}
+	if !path.IsAbs(dst) || path.Clean(dst) != dst {
 		return mount{}, problem(n, "bind paths must be canonical absolute paths")
+	}
+	m, err := place.bindSource(n, src)
+	if err != nil {
+		return mount{}, err
 	}
 	ro := false
 	propagation := ""
@@ -302,7 +302,8 @@ func parseShortBind(n *yaml.Node) (mount, error) {
 			}
 		}
 	}
-	return mount{source: src, target: dst, readOnly: ro, propagation: propagation}, nil
+	m.target, m.readOnly, m.propagation = dst, ro, propagation
+	return m, nil
 }
 
 // parsePropagation reads a long-form bind.propagation value.
@@ -333,9 +334,9 @@ type pinNote struct {
 }
 
 func (n pinNote) render(b *strings.Builder) {
-	fmt.Fprintf(b, "    // Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.\n", n.engine)
+	writeComment(b, "    ", "Pins the existing Compose volume %s: retained by Dill, never created, modified or removed.", n.engine)
 	if len(n.dropped) > 0 {
-		fmt.Fprintf(b, "    // Compose settings dropped because external volumes cannot set them: %s.\n", strings.Join(n.dropped, ", "))
+		writeComment(b, "    ", "Compose settings dropped because external volumes cannot set them: %s.", strings.Join(n.dropped, ", "))
 	}
 }
 

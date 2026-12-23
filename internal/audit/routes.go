@@ -17,9 +17,23 @@ type Rule struct {
 // recorded, as Unmapped.
 var Routes = map[string]Rule{
 	// Authentication and sessions.
-	"POST /login":            {"auth.login", nil},
-	"POST /logout":           {"auth.logout", nil},
-	"POST /settings/general": {"credentials.update", nil},
+	"POST /login":                  {"auth.login", nil},
+	"POST /logout":                 {"auth.logout", nil},
+	"POST /settings/general":       {"credentials.update", nil},
+	"POST /settings/tokens":        {"token.create", nil},
+	"POST /settings/tokens/revoke": {"token.revoke", nil},
+
+	// People who signed in through the provider.
+	"POST /settings/people/role":           {"person.role", nil},
+	"POST /settings/people/disable":        {"person.disable", nil},
+	"POST /settings/people/enable":         {"person.enable", nil},
+	"POST /settings/people/remove":         {"person.remove", nil},
+	"POST /settings/people/remove-waiting": {"person.remove_waiting", nil},
+
+	// Checks for newer images.
+	"POST /settings/general/image-updates": {"settings.image-updates", nil},
+	"POST /web/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
+	"POST /api/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
 
 	// Backup.
 	"POST /api/backup":          {"backup.run", nil},
@@ -30,6 +44,7 @@ var Routes = map[string]Rule{
 	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},
 
 	// Stacks: REST API.
+	"POST /api/compose":                          {"compose.convert", nil},
 	"POST /api/stacks":                           {"stack.create", nil},
 	"POST /api/stacks/git":                       {"stack.create.git", nil},
 	"PUT /api/stacks/{name}":                     {"stack.update", []string{"name"}},
@@ -69,6 +84,8 @@ var Routes = map[string]Rule{
 	"DELETE /api/recipes/{slug}":                 {"snippet.delete", []string{"slug"}},
 
 	// Stacks: browser pages.
+	"POST /web/compose":                               {"compose.convert", nil},
+	"POST /web/compose/stacks":                        {"stack.create", nil},
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
@@ -81,6 +98,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/host/discard":            {"stack.host_discard", []string{"name"}},
 	"PUT /web/stacks/{name}":                          {"stack.update", []string{"name"}},
 	"POST /web/stacks/{name}/validate":                {"stack.validate", []string{"name"}},
+	"POST /web/stacks/{name}/validate/saved":          {"stack.validate", []string{"name"}},
 	"POST /web/stacks/{name}/fmt":                     {"stack.format", []string{"name"}},
 	"POST /web/stacks/{name}/history/review":          {"stack.restore.review", []string{"name"}},
 	"POST /web/stacks/{name}/history/confirm":         {"stack.restore.confirm", []string{"name"}},
@@ -91,6 +109,8 @@ var Routes = map[string]Rule{
 	"DELETE /web/stacks/{name}/files/{filename}":      {"stack.file.delete", []string{"name", "filename"}},
 	"POST /web/stacks/{name}/entrypoint":              {"stack.entrypoint", []string{"name"}},
 	"PUT /web/stacks/{name}/git":                      {"stack.git.source", []string{"name"}},
+	"POST /web/stacks/{name}/approval/on":             {"stack.approval.on", []string{"name"}},
+	"POST /web/stacks/{name}/approval/off":            {"stack.approval.off", []string{"name"}},
 	"POST /web/stacks/{name}/auto-rollback":           {"stack.auto_rollback.set", []string{"name"}},
 	"POST /web/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
 	"POST /web/stacks/{name}/git/remote":              {"stack.git.remote.review", []string{"name"}},
@@ -120,6 +140,12 @@ var Routes = map[string]Rule{
 	"POST /settings/git":             {"git.credential.save", nil},
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
+
+	// Alerts: the form, which holds keys, is never recorded.
+	"POST /settings/alerts":             {"alert.destination.create", nil},
+	"POST /settings/alerts/{id}":        {"alert.destination.update", []string{"id"}},
+	"POST /settings/alerts/{id}/test":   {"alert.destination.test", []string{"id"}},
+	"POST /settings/alerts/{id}/delete": {"alert.destination.delete", []string{"id"}},
 
 	// Webhooks (configuration; signed ingress is not an operator request).
 	"POST /api/webhooks/endpoints":                 {"webhook.endpoint.create", nil},

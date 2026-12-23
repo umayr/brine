@@ -68,6 +68,7 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 		return e
 	}
 	s.webhooks = svc
+	svc.ConfigureAlerts(s.alertName)
 	if s.webhookDispatcher == nil {
 		s.webhookDispatcher = &webhookDispatcher{s: s}
 	}

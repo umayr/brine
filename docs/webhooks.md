@@ -128,9 +128,13 @@ Events never carry source, environment values, secrets or logs.
 | Events | When |
 |---|---|
 | `operation.accepted`, `.started`, then `.completed`, `.rejected` or `.outcome_unknown` | Any deploy, start, stop, restart, down, teardown, recover or backup sent to an agent, from any caller. Carries Dill's outcome. `rolled_back` is a failure. An unknown stays unknown |
+| `deploy.waiting_for_approval` | A deploy by a trigger, Git, a token or the API was planned on a stack that [needs a second person](deploying.md#needs-a-second-person) |
 | `git.sync.started`, `.completed`, `.failed`, `.outcome_unknown` | Git sync; `completed` has `changes_detected` |
 | `stack.created`, `.updated`, `.deleted` | Stack records changed; `reconciled: true` if recovered after a crash |
 | `source.revision_created`, `source.restored` | Source history; implies no deploy |
+| `schedule.skipped`, `brine.backup_succeeded`, `brine.backup_failed` | A scheduled time passed without a run; Brine's own backup ended |
+| `image.update_available` | A [newer image](deploying.md#newer-images) was found for a stack, once for each new digest. Names the stack only |
+| `image.pin_outdated` | As above, for a recipe that pins a digest: an update does not fetch the new one |
 | `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed` | Observed, not commands |
 
 A terminal operation event that saved, restored or removed saved data has

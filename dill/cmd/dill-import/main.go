@@ -16,7 +16,7 @@ func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
 func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 || args[0] != "compose" {
-		fmt.Fprintln(stderr, "usage: dill-import compose [--schema URI] [--compose-project NAME] [--pin-volumes] FILE (use - for stdin)")
+		fmt.Fprintln(stderr, "usage: dill-import compose [--schema URI] [--compose-project NAME] [--pin-volumes] [--project-dir DIR] FILE (use - for stdin)")
 		return 2
 	}
 	fs := flag.NewFlagSet("compose", flag.ContinueOnError)
@@ -24,6 +24,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	amends := fs.String("schema", schema.URI, "Pkl schema amends URI or path")
 	project := fs.String("compose-project", "", "Compose project name the stack was deployed under (default: the file's top-level name)")
 	pin := fs.Bool("pin-volumes", false, "emit Compose-managed named volumes as external references to the existing <project>_<key> volumes")
+	dir := fs.String("project-dir", "", "with --pin-volumes: the absolute folder of the Compose file on the engine's host, which its relative bind mounts are in")
 	if err := fs.Parse(args[1:]); err != nil {
 		if err == flag.ErrHelp {
 			return 0
@@ -48,7 +49,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		defer f.Close()
 		reader = f
 	}
-	result, err := importer.ConvertWithOptions(reader, *amends, importer.Options{Project: *project, PinVolumes: *pin})
+	result, err := importer.ConvertWithOptions(reader, *amends, importer.Options{Project: *project, PinVolumes: *pin, ProjectDir: *dir})
 	if err != nil {
 		if errors.Is(err, importer.ErrProjectRequired) {
 			fmt.Fprintln(stderr, "dill-import: --pin-volumes requires --compose-project NAME (or a top-level name: in the Compose file)")

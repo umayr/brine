@@ -2,6 +2,8 @@
 
 Routes are under `/api` and need `Authorization: Bearer <api-token>` or a
 signed-in session (with its CSRF token for changes). `/api/health` is public.
+The token is the owner's API token or a personal one, whose
+[role](security.md#who-reaches-what) may refuse the route with `403`.
 Some actions need a browser session: see [security](security.md).
 
 ```sh
@@ -32,6 +34,9 @@ in one call and wait. Refusals send nothing. The answer ends `[brine:done]`,
 `[brine] check {json}` lines, or says why in a `[brine] Nothing was changed. The
 host said: …` line. A request is refused while another is open. An
 unknown body key is `400`.
+Where the stack [needs a second person](deploying.md#needs-a-second-person), a
+call that deploys or removes anything is refused with `waiting_for_approval` and
+its plan is left for a person to approve. A token never approves.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
 
@@ -57,6 +62,13 @@ add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 
 **Plan:** `GET .../plan` returns `{"target":"host","host":…,"action":"up","plan":{…}}`,
 also for this machine (host `local`). It saves nothing.
+
+`GET .../updates` says whether [newer images](deploying.md#newer-images) exist:
+`enabled`, `known`, `checked_at`, `note` and `services` (`service`, `image`,
+`state` of `available`, `current`, `pin_outdated`, `cannot_tell` or
+`not_running`, `reason`, `digest`, `checked_at`, `since`). `pin_outdated` means
+the recipe's digest has to be edited: an update does not fetch `digest`. `known: false` does not mean up to date. `POST .../updates`
+checks now and answers the same.
 
 ## Saved data
 
@@ -116,7 +128,10 @@ Owner only; the metrics key gets `403`.
 
 | Route | Does |
 |---|---|
+| `POST /api/compose` | `{"compose","name","running","project","folder","env_files"}` (`env_files` is name to text) gives `{"recipe","variables","secrets","notes","volumes","project","folders","env_files"}`, or `422` with `problems` and `env_files`. [Stores nothing](deploying.md#start-from-a-compose-file) |
+| `POST /api/stacks` with `compose` | `{"name","compose":{the body above, without name},"pkl_content"?}` creates the stack with the env files' values as its variables, or nothing |
 | `GET/POST /api/recipes`, `GET/PUT/PATCH/DELETE /api/recipes/{slug}` | [Snippets](recipes.md) |
 | `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |
 | `GET /api/webhooks/requests?unresolved=1` | [Unresolved requests](webhooks.md#unknown-and-unresolved-requests) |
+| `GET /api/alerts` | [Alert destinations](alerts.md), without keys |

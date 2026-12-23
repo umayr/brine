@@ -141,6 +141,8 @@ type deployHost struct {
 	// access answers CheckImageAccess by reference; an image not named is open.
 	access  map[string]agentapi.ImageAccess
 	checked []string
+	// updateState, when set, answers every check for a newer image.
+	updateState agentapi.UpdateState
 	// saves and restoring say the agent reports snapshots and restore; saved is
 	// its list of them, savedErr the listing's error, steps a plan's saved data
 	// and dataUnknown the services it reports as unknown.

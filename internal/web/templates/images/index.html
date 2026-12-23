@@ -9,10 +9,10 @@
   <header class="ui-head">
     <h1 id="image-inventory-title" class="ui-head-title" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
-    <button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>
+    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
 
-  {{template "images-pull-dialog" .}}
+  {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
 
   <div id="image-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
     <span class="ui-banner-title">Not confirmed</span>
@@ -135,9 +135,9 @@ function reportImagePullUnconfirmed() {
   <header class="ui-head">
     <h1 id="image-inventory-title" class="ui-head-title" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
-    <button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>
+    {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
-  {{template "images-pull-dialog" .}}
+  {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
   <div id="host-action-notice" class="ui-banner ui-banner-warn" role="alert" hidden>
     <span class="ui-banner-title" data-notice-title></span>
     <span class="ui-banner-text" data-notice-text></span>

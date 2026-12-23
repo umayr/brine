@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net"
 	"path/filepath"
 	"time"
@@ -8,6 +9,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
 )
 
 // EnableHosts adds the paired hosts to the Hosts page, and ?host=<id> to the
@@ -73,7 +75,31 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 			}
 			return st.CreatedAt, nil
 		}
+		s.deploys.Approval = func(stack string) (*store.Approval, error) {
+			st, err := s.store.Get(stack)
+			if err != nil {
+				return nil, err
+			}
+			return st.Approval, nil
+		}
+		s.deploys.Changers = s.store.Changers
+		s.deploys.ChangesDeployed = s.store.ChangesDeployed
+		s.deploys.BackupJob = func(ctx context.Context, stack string) (string, error) {
+			if s.webhooks == nil {
+				return "", nil
+			}
+			st, err := s.store.Get(stack)
+			if err != nil {
+				return "", err
+			}
+			t, err := s.webhooks.BackupTrigger(ctx, webhookStackID(st))
+			if err != nil || t == nil {
+				return "", err
+			}
+			return t.Job, nil
+		}
 		s.deploys.Journal = webhookDeployJournal{s}
+		s.deploys.OnWaiting = s.publishWaiting
 	}
 	return s.deploys
 }

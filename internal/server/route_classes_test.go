@@ -3,6 +3,7 @@
 package server
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -25,32 +27,37 @@ import (
 	"github.com/umayr/brine/internal/dill"
 )
 
-// Who the server admits on each route. Every route must be listed: a new route
-// without an entry fails TestEveryRouteIsClassified.
+// The lowest role that reaches each route. Every route must be listed: a new
+// route without an entry fails TestEveryRouteIsClassified.
 //
 //   - public: no sign-in.
-//   - owner: the owner's browser session, with a CSRF token on a change, or the
-//     owner's API token. Every route that is not public admits the owner.
+//   - viewer, deployer, owner: that role or a higher one, by browser session
+//     with a CSRF token on a change, or by API token. The old API token is an
+//     owner's.
 //   - metrics: the owner, and the metrics key.
 //
-// The decisions are made in auth.Middleware, before any handler. Some owner
-// routes also refuse the API token in their handler (credentials, backups,
+// The decisions are made in auth.Middleware, before any handler, from the one
+// table in internal/auth/roles.go; a route that table leaves out is the owner's.
+// Some routes also refuse an API token in their handler (credentials, backups,
 // source history, secret bindings, pairing, console, host deploy writes,
-// webhook changes): that narrows the owner class, and each handler's own tests
-// cover it. docs/security.md lists them.
+// webhook changes), and some fields of a deployer's route are the owner's
+// (roles_acts_test.go). docs/security.md lists them.
 var routeClasses = map[string]string{
-	"GET /login":      "public",
-	"POST /login":     "public",
-	"GET /api/health": "public",
-	"POST /logout":    "owner",
-	"GET /metrics":    "metrics",
+	"GET /settings/tokens":         "owner",
+	"POST /settings/tokens":        "owner",
+	"POST /settings/tokens/revoke": "owner",
+	"GET /login":                   "public",
+	"POST /login":                  "public",
+	"GET /api/health":              "public",
+	"POST /logout":                 "viewer",
+	"GET /metrics":                 "metrics",
 
-	"GET /api/stacks/":                  "owner",
+	"GET /api/stacks/":                  "viewer",
 	"GET /api/recipes/":                 "owner",
-	"GET /api/stacks/{name}/containers": "owner",
-	"POST /api/stacks/{name}/start":     "owner",
-	"POST /api/stacks/{name}/stop":      "owner",
-	"POST /api/stacks/{name}/restart":   "owner",
+	"GET /api/stacks/{name}/containers": "viewer",
+	"POST /api/stacks/{name}/start":     "deployer",
+	"POST /api/stacks/{name}/stop":      "deployer",
+	"POST /api/stacks/{name}/restart":   "deployer",
 
 	"DELETE /api/images/{id}":                     "owner",
 	"DELETE /api/recipes/{slug}/":                 "owner",
@@ -60,37 +67,44 @@ var routeClasses = map[string]string{
 	"DELETE /api/webhooks/triggers/{id}":          "owner",
 	"DELETE /web/recipes/{slug}":                  "owner",
 	"DELETE /web/stacks/{name}/files/{filename}":  "owner",
-	"GET /":                                           "owner",
-	"GET /activity":                                   "owner",
-	"GET /activity/{id}":                              "owner",
+	"GET /":                                           "viewer",
+	"GET /activity":                                   "viewer",
+	"GET /activity/{id}":                              "viewer",
 	"GET /api/backup":                                 "owner",
-	"GET /api/containers/":                            "owner",
-	"GET /api/containers/{id}/":                       "owner",
-	"GET /api/containers/{id}/logs":                   "owner",
-	"GET /api/images/":                                "owner",
+	"GET /api/containers/":                            "viewer",
+	"GET /api/containers/{id}/":                       "viewer",
+	"GET /api/containers/{id}/logs":                   "viewer",
+	"GET /api/images/":                                "viewer",
 	"GET /api/recipes/{slug}/":                        "owner",
-	"GET /api/stacks/{name}/":                         "owner",
-	"GET /api/stacks/{name}/files":                    "owner",
-	"GET /api/stacks/{name}/files/{filename}/":        "owner",
-	"GET /api/stacks/{name}/git":                      "owner",
-	"GET /api/stacks/{name}/plan":                     "owner",
-	"GET /api/stacks/{name}/validate":                 "owner",
+	"GET /api/stacks/{name}/":                         "deployer",
+	"GET /api/stacks/{name}/files":                    "deployer",
+	"GET /api/stacks/{name}/files/{filename}/":        "deployer",
+	"GET /api/stacks/{name}/git":                      "deployer",
+	"GET /api/stacks/{name}/plan":                     "deployer",
+	"GET /api/stacks/{name}/validate":                 "deployer",
 	"GET /api/webhooks/":                              "owner",
 	"GET /api/webhooks/deliveries/{id}/attempts":      "owner",
 	"GET /api/webhooks/requests":                      "owner",
-	"GET /attention":                                  "owner",
-	"GET /containers":                                 "owner",
-	"GET /containers/{id}":                            "owner",
-	"GET /hosts":                                      "owner",
-	"GET /hosts/{id}":                                 "owner",
-	"GET /hosts/{id}/containers/{cid}":                "owner",
-	"GET /images":                                     "owner",
+	"GET /attention":                                  "viewer",
+	"GET /containers":                                 "viewer",
+	"GET /containers/{id}":                            "viewer",
+	"GET /hosts":                                      "viewer",
+	"GET /hosts/{id}":                                 "viewer",
+	"GET /hosts/{id}/containers/{cid}":                "viewer",
+	"GET /images":                                     "viewer",
 	"GET /recipe-stacks/{id}":                         "owner",
 	"GET /recipes":                                    "owner",
 	"GET /recipes/new":                                "owner",
 	"GET /recipes/{slug}/edit":                        "owner",
-	"GET /resources":                                  "owner",
-	"GET /settings":                                   "owner",
+	"GET /resources":                                  "viewer",
+	"GET /settings":                                   "viewer",
+	"GET /api/alerts":                                 "owner",
+	"GET /settings/alerts":                            "owner",
+	"GET /settings/alerts/fields":                     "owner",
+	"POST /settings/alerts":                           "owner",
+	"POST /settings/alerts/{id}":                      "owner",
+	"POST /settings/alerts/{id}/delete":               "owner",
+	"POST /settings/alerts/{id}/test":                 "owner",
 	"GET /settings/audit":                             "owner",
 	"GET /settings/audit/export":                      "owner",
 	"GET /settings/backup":                            "owner",
@@ -99,80 +113,88 @@ var routeClasses = map[string]string{
 	"POST /settings/git":                              "owner",
 	"POST /settings/git/fingerprint":                  "owner",
 	"POST /settings/git/delete":                       "owner",
-	"GET /settings/live-updates":                      "owner",
+	"GET /settings/live-updates":                      "viewer",
 	"GET /settings/metrics-history":                   "owner",
 	"GET /settings/metrics-history/clear":             "owner",
 	"GET /api/metrics-history/clear":                  "owner",
 	"GET /settings/secrets":                           "owner",
 	"GET /settings/source-history":                    "owner",
 	"GET /settings/webhooks":                          "owner",
-	"GET /stacks":                                     "owner",
+	"GET /stacks":                                     "viewer",
 	"GET /stacks/new":                                 "owner",
-	"GET /stacks/{name}":                              "owner",
+	"GET /stacks/{name}":                              "viewer",
 	"GET /stacks/{name}/edit":                         "owner",
 	"GET /stacks/{name}/variables":                    "owner",
 	"GET /variables":                                  "owner",
-	"GET /web/attention/count":                        "owner",
-	"GET /web/containers":                             "owner",
+	"GET /web/attention/count":                        "viewer",
+	"GET /web/containers":                             "viewer",
 	"GET /web/containers/{id}/console":                "owner",
-	"GET /web/containers/{id}/logs":                   "owner",
-	"GET /web/containers/{id}/metrics":                "owner",
-	"GET /web/dashboard/hosts":                        "owner",
-	"GET /web/attention/hosts":                        "owner",
-	"GET /web/host-groups/{host}":                     "owner",
-	"GET /web/hosts/stream":                           "owner",
+	"GET /web/containers/{id}/logs":                   "viewer",
+	"GET /web/containers/{id}/metrics":                "viewer",
+	"GET /web/dashboard/hosts":                        "viewer",
+	"GET /web/attention/hosts":                        "viewer",
+	"GET /web/host-groups/{host}":                     "viewer",
+	"GET /web/hosts/stream":                           "viewer",
 	"GET /web/hosts/{host}/containers/{id}/console":   "owner",
-	"GET /web/hosts/{host}/containers/{id}/logs":      "owner",
-	"GET /web/hosts/{host}/containers/{id}/metrics":   "owner",
-	"GET /web/hosts/{host}/history":                   "owner",
-	"GET /web/hosts/{host}/summary":                   "owner",
-	"GET /web/images":                                 "owner",
-	"GET /web/palette":                                "owner",
+	"GET /web/hosts/{host}/containers/{id}/logs":      "viewer",
+	"GET /web/hosts/{host}/containers/{id}/metrics":   "viewer",
+	"GET /web/hosts/{host}/history":                   "viewer",
+	"GET /web/hosts/{host}/summary":                   "viewer",
+	"GET /web/images":                                 "viewer",
+	"GET /web/palette":                                "viewer",
+	"GET /web/editor/schema":                          "owner",
 	"GET /web/recipes":                                "owner",
-	"GET /web/stacks":                                 "owner",
-	"GET /web/stacks/{name}/containers":               "owner",
+	"GET /web/stacks":                                 "viewer",
+	"GET /web/stacks/{name}/containers":               "viewer",
 	"GET /web/stacks/{name}/history":                  "owner",
-	"GET /web/stacks/{name}/jobs":                     "owner",
-	"GET /web/stacks/{name}/volumes":                  "owner",
-	"GET /web/stacks/{name}/drift":                    "owner",
-	"GET /web/stacks/{name}/host/history":             "owner",
-	"GET /web/stacks/{name}/host/snapshots":           "owner",
-	"GET /web/stacks/{name}/host/output":              "owner",
-	"GET /web/stacks/{name}/host/status":              "owner",
+	"GET /web/stacks/{name}/jobs":                     "deployer",
+	"GET /web/stacks/{name}/volumes":                  "viewer",
+	"GET /web/stacks/{name}/drift":                    "viewer",
+	"GET /web/stacks/{name}/host/history":             "viewer",
+	"GET /web/stacks/{name}/host/snapshots":           "viewer",
+	"GET /web/stacks/{name}/host/output":              "viewer",
+	"GET /web/stacks/{name}/host/status":              "viewer",
+	"GET /api/stacks/{name}/updates":                  "viewer",
 	"GET /web/stacks/{name}/managed-secrets":          "owner",
 	"PATCH /api/recipes/{slug}/":                      "owner",
 	"PATCH /api/stacks/{name}/git":                    "owner",
+	"POST /web/stacks/{name}/approval/on":             "owner",
+	"POST /web/stacks/{name}/approval/off":            "owner",
+	"GET /web/stacks/{name}/host/review":              "deployer",
 	"POST /web/stacks/{name}/auto-rollback":           "owner",
 	"PUT /api/stacks/{name}/auto-rollback":            "owner",
 	"POST /api/backup":                                "owner",
-	"POST /api/containers/{id}/restart":               "owner",
-	"POST /api/containers/{id}/start":                 "owner",
-	"POST /api/containers/{id}/stop":                  "owner",
+	"POST /api/containers/{id}/restart":               "deployer",
+	"POST /api/containers/{id}/start":                 "deployer",
+	"POST /api/containers/{id}/stop":                  "deployer",
+	"POST /api/compose":                               "owner",
+	"POST /web/compose":                               "owner",
+	"POST /web/compose/stacks":                        "owner",
 	"POST /api/images/pull":                           "owner",
 	"POST /api/recipes/":                              "owner",
 	"POST /api/stacks/":                               "owner",
 	"POST /api/stacks/git":                            "owner",
-	"POST /api/stacks/{name}/down":                    "owner",
+	"POST /api/stacks/{name}/down":                    "deployer",
 	"POST /api/stacks/{name}/entrypoint":              "owner",
-	"POST /api/stacks/{name}/git/pull":                "owner",
+	"POST /api/stacks/{name}/git/pull":                "deployer",
 	"GET /api/stacks/{name}/git/push":                 "owner",
 	"POST /api/stacks/{name}/git/push":                "owner",
 	"POST /api/stacks/{name}/teardown":                "owner",
 	"POST /api/stacks/{name}/restore-data":            "owner",
 	"POST /api/stacks/{name}/accept-data":             "owner",
-	"GET /api/stacks/{name}/snapshots":                "owner",
-	"POST /api/stacks/{name}/recover":                 "owner",
-	"POST /api/stacks/{name}/goback":                  "owner",
-	"POST /api/stacks/{name}/update/pull":             "owner",
-	"POST /api/stacks/{name}/up":                      "owner",
-	"POST /api/stacks/{name}/job":                     "owner",
-	"GET /api/stacks/{name}/backup":                   "owner",
-	"POST /api/stacks/{name}/backup":                  "owner",
-	"GET /web/stacks/{name}/backups":                  "owner",
+	"GET /api/stacks/{name}/snapshots":                "viewer",
+	"POST /api/stacks/{name}/recover":                 "deployer",
+	"POST /api/stacks/{name}/goback":                  "deployer",
+	"POST /api/stacks/{name}/update/pull":             "deployer",
+	"POST /api/stacks/{name}/up":                      "deployer",
+	"POST /api/stacks/{name}/job":                     "deployer",
+	"GET /api/stacks/{name}/backup":                   "viewer",
+	"POST /api/stacks/{name}/backup":                  "deployer",
+	"GET /web/stacks/{name}/backups":                  "viewer",
 	"POST /web/stacks/{name}/backups":                 "owner",
-	"POST /web/stacks/{name}/backups/run":             "owner",
+	"POST /web/stacks/{name}/backups/run":             "deployer",
 	"POST /web/stacks/{name}/backups/remove":          "owner",
-	"POST /api/stacks/{name}/update":                  "owner",
+	"POST /api/stacks/{name}/update":                  "deployer",
 	"POST /api/webhooks/deliveries/{id}/redeliver":    "owner",
 	"POST /api/webhooks/endpoints":                    "owner",
 	"POST /api/webhooks/endpoints/{id}/rotate":        "owner",
@@ -186,18 +208,21 @@ var routeClasses = map[string]string{
 	"POST /settings/metrics-history/clear":            "owner",
 	"POST /api/metrics-history/clear":                 "owner",
 	"POST /settings/general":                          "owner",
+	"POST /settings/general/image-updates":            "owner",
+	"POST /web/stacks/{name}/updates":                 "deployer",
+	"POST /api/stacks/{name}/updates":                 "deployer",
 	"POST /settings/source-history":                   "owner",
 	"POST /stacks/{name}/managed-secrets":             "owner",
 	"POST /stacks/{name}/variables":                   "owner",
 	"POST /variables":                                 "owner",
 	"POST /web/containers/{id}/console":               "owner",
-	"POST /web/containers/{id}/restart":               "owner",
-	"POST /web/containers/{id}/start":                 "owner",
-	"POST /web/containers/{id}/stop":                  "owner",
+	"POST /web/containers/{id}/restart":               "deployer",
+	"POST /web/containers/{id}/start":                 "deployer",
+	"POST /web/containers/{id}/stop":                  "deployer",
 	"POST /web/hosts/{host}/containers/{id}/console":  "owner",
-	"POST /web/hosts/{host}/containers/{id}/restart":  "owner",
-	"POST /web/hosts/{host}/containers/{id}/start":    "owner",
-	"POST /web/hosts/{host}/containers/{id}/stop":     "owner",
+	"POST /web/hosts/{host}/containers/{id}/restart":  "deployer",
+	"POST /web/hosts/{host}/containers/{id}/start":    "deployer",
+	"POST /web/hosts/{host}/containers/{id}/stop":     "deployer",
 	"POST /web/hosts/{host}/images/pull":              "owner",
 	"POST /web/hosts/{host}/images/{id}/remove":       "owner",
 	"POST /web/images/pull":                           "owner",
@@ -208,9 +233,9 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/entrypoint":              "owner",
 	"POST /web/stacks/{name}/files":                   "owner",
 	"POST /web/stacks/{name}/files/upload":            "owner",
-	"GET /web/stacks/{name}/download":                 "owner",
+	"GET /web/stacks/{name}/download":                 "deployer",
 	"POST /web/stacks/{name}/fmt":                     "owner",
-	"POST /web/stacks/{name}/git/pull":                "owner",
+	"POST /web/stacks/{name}/git/pull":                "deployer",
 	"POST /web/stacks/{name}/git/remote":              "owner",
 	"POST /web/stacks/{name}/git/remote/apply":        "owner",
 	"POST /web/stacks/{name}/history/auto-checkpoint": "owner",
@@ -218,13 +243,14 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/history/review":          "owner",
 	"POST /web/stacks/{name}/host":                    "owner",
 	"POST /web/stacks/{name}/host/acknowledge":        "owner",
-	"POST /web/stacks/{name}/host/apply":              "owner",
-	"POST /web/stacks/{name}/host/update-pull":        "owner",
-	"POST /web/stacks/{name}/host/cancel":             "owner",
-	"POST /web/stacks/{name}/host/discard":            "owner",
+	"POST /web/stacks/{name}/host/apply":              "deployer",
+	"POST /web/stacks/{name}/host/update-pull":        "deployer",
+	"POST /web/stacks/{name}/host/cancel":             "deployer",
+	"POST /web/stacks/{name}/host/discard":            "deployer",
 	"POST /web/stacks/{name}/host/fence":              "owner",
-	"POST /web/stacks/{name}/host/plan":               "owner",
+	"POST /web/stacks/{name}/host/plan":               "deployer",
 	"POST /web/stacks/{name}/validate":                "owner",
+	"POST /web/stacks/{name}/validate/saved":          "deployer",
 	"PUT /api/recipes/{slug}/":                        "owner",
 	"PUT /api/stacks/{name}/":                         "owner",
 	"PUT /api/stacks/{name}/files/{filename}/":        "owner",
@@ -265,6 +291,7 @@ type classFixture struct {
 	authn      *auth.Authenticator
 	owner      principal
 	ownerToken string
+	password   string
 	metricsKey string
 }
 
@@ -301,7 +328,10 @@ func newClassFixture(t *testing.T) *classFixture {
 	cfg.DataDir = dataDir
 	cfg.BackupDir = filepath.Join(root, "backups")
 	cfg.Console = true
-	f := &classFixture{authn: authn, ownerToken: creds.APIToken}
+	if err := authn.EnablePeople(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	f := &classFixture{authn: authn, ownerToken: creds.APIToken, password: creds.Password}
 	f.s = New(cfg, agent.NewLocalAgent(nil, dill.New()), nil, nil, nil, authn)
 	f.owner = f.signIn(t, creds.User, creds.Password)
 
@@ -385,6 +415,8 @@ func walkRoutes(t *testing.T, s *Server) []string {
 	return routes
 }
 
+var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner}
+
 func TestEveryRouteIsClassified(t *testing.T) {
 	f := newClassFixture(t)
 	routes := walkRoutes(t, f.s)
@@ -403,13 +435,20 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		}
 	}
 
+	roles := []auth.Role{auth.RoleViewer, auth.RoleDeployer, auth.RoleOwner}
+	sessions, tokens := map[auth.Role]principal{}, map[auth.Role]string{}
+	for _, role := range roles {
+		sessions[role] = f.session(t, "sso:"+role.String(), role)
+		tokens[role] = f.token(t, role.String()+"-token", role)
+	}
+
 	for _, route := range routes {
 		method, pattern, _ := strings.Cut(route, " ")
-		classes := strings.Fields(routeClasses[route])
-		has := func(c string) bool { return slices.Contains(classes, c) }
-		public := has("public")
-		if len(classes) != 1 || !public && !has("owner") && !has("metrics") {
-			t.Errorf("%s: unknown class %q", route, classes)
+		class := routeClasses[route]
+		public := class == "public"
+		need := classRank[class]
+		if !public && need == 0 {
+			t.Errorf("%s: unknown class %q", route, class)
 		}
 		switch method {
 		case http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
@@ -438,13 +477,70 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		}
 
 		// A change needs the session's CSRF token or a key.
-		check("owner session", f.as(f.owner, true, method, path), true)
-		check("owner session without CSRF", f.as(f.owner, false, method, path), !mutatingMethod(method))
-		check("owner token", withToken(f.ownerToken, method, path), true)
+		check("password session", f.as(f.owner, true, method, path), true)
+		for _, role := range roles {
+			allowed := role >= need
+			name := role.String()
+			check(name+" session", f.as(sessions[role], true, method, path), allowed)
+			check(name+" session without CSRF", f.as(sessions[role], false, method, path), allowed && !mutatingMethod(method))
+			check(name+" token", withToken(tokens[role], method, path), allowed)
+			if !allowed {
+				// And the server answers a refusal, not the page.
+				for who, r := range map[string]*http.Request{"session": f.as(sessions[role], true, method, path), "token": withToken(tokens[role], method, path)} {
+					w := httptest.NewRecorder()
+					f.s.router.ServeHTTP(w, r)
+					if w.Code != http.StatusForbidden {
+						t.Errorf("%s %s %s: %d, want 403", name, who, route, w.Code)
+					}
+				}
+			}
+		}
+		check("old API token", withToken(f.ownerToken, method, path), true)
 		check("invalid token", withToken("not-a-token", method, path), false)
 
-		check("metrics key", withToken(f.metricsKey, method, path), has("metrics"))
+		check("metrics key", withToken(f.metricsKey, method, path), class == "metrics")
 	}
+}
+
+// session signs in as a person of a role.
+func (f *classFixture) session(t *testing.T, user string, role auth.Role) principal {
+	t.Helper()
+	id, err := f.authn.StartSession(user, role)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := principal{cookie: &http.Cookie{Name: auth.SessionCookie, Value: id}}
+	r := fixtureRequest(http.MethodGet, "/", "")
+	r.AddCookie(p.cookie)
+	f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		p.csrf = f.authn.CSRFFor(r)
+	})).ServeHTTP(httptest.NewRecorder(), r)
+	if p.csrf == "" {
+		t.Fatalf("no CSRF token for %s", user)
+	}
+	return p
+}
+
+// asOwner runs do as a change the password's owner sends from a page.
+func (f *classFixture) asOwner(do func(r *http.Request)) {
+	r := fixtureRequest(http.MethodPost, "/settings/tokens", "")
+	r.AddCookie(f.owner.cookie)
+	r.Header.Set("X-CSRF-Token", f.owner.csrf)
+	f.authn.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { do(r) })).ServeHTTP(httptest.NewRecorder(), r)
+}
+
+// token makes a personal API token.
+func (f *classFixture) token(t *testing.T, name string, role auth.Role) string {
+	t.Helper()
+	var secret string
+	err := errors.New("not admitted")
+	f.asOwner(func(r *http.Request) {
+		secret, err = f.authn.CreateToken(r, f.password, name, role, time.Hour)
+	})
+	if err != nil {
+		t.Fatalf("token %s was not made: %v", name, err)
+	}
+	return secret
 }
 
 // Static files are public and carry nothing private; no other path under

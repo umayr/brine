@@ -1,0 +1,45 @@
+// What the stack editor knows about Dill's schema, read with pkl:reflect.
+// {{MODULE}} is the schema to read.
+import "pkl:reflect"
+import "{{MODULE}}" as dill
+
+local module_ = reflect.Module(dill)
+
+// Only these defaults are safe to read: some others break their own constraint.
+local function plain(t) =
+  (t is reflect.DeclaredType && List("Boolean", "Int", "String", "DependencyCondition", "UpChange", "NetworkOwnership", "VolumeOwnership", "PosixId").contains(t.referent.name))
+    || t is reflect.UnionType
+
+local function show(t) =
+  if (t is reflect.DeclaredType)
+    t.referent.name + (if (t.typeArguments.isEmpty) "" else "<" + t.typeArguments.map((x) -> show(x)).join(",") + ">")
+  else if (t is reflect.NullableType) show(t.member) + "?"
+  else if (t is reflect.UnionType) t.members.map((x) -> show(x)).join("|")
+  else if (t is reflect.StringLiteralType) "\"" + t.value + "\""
+  else t.getClass().simpleName
+
+output {
+  renderer = new JsonRenderer { omitNullProperties = true }
+  value = new Dynamic {
+    classes = new Mapping {
+      for (name, c in module_.classes) {
+        [name] = new Dynamic {
+          doc = c.docComment
+          props = new Mapping {
+            for (propertyName, p in c.properties) {
+              [propertyName] = new Dynamic {
+                type = show(p.type)
+                doc = p.docComment
+                def = if (plain(p.type)) p.defaultValue else null
+                `fixed` = if (p.modifiers.contains("fixed")) true else null
+              }
+            }
+          }
+        }
+      }
+    }
+    aliases = new Mapping {
+      for (name, a in module_.typeAliases) { [name] = show(a.referent) }
+    }
+  }
+}

@@ -150,7 +150,9 @@ type attentionInput struct {
 	// agent included; reviewed requests that were never sent are left out.
 	Deploys            []stackDeploy
 	DeploysUnavailable bool
-	Noted              []stackNoted
+	// Waiting are the plans that wait for a second person.
+	Waiting []waitingPlan
+	Noted   []stackNoted
 	// StackBackups are the stacks' scheduled backup jobs, which are not
 	// Brine's backup of itself (Backups below).
 	StackBackups            []stackBackup
@@ -166,11 +168,20 @@ type attentionInput struct {
 	Hooks            []hookOutcome
 	HooksUnavailable bool
 
+	// Alerts are the alert destinations, for the owner only.
+	Alerts            []webhooks.AlertDestination
+	AlertsUnavailable bool
+	AlertsLost        bool
+
 	// Backups is every recorded snapshot outcome; BackupInterval is the configured
 	// schedule (0: manual only, so nothing can be overdue).
 	Backups            []backup.Record
 	BackupInterval     time.Duration
 	BackupsUnavailable bool
+	// PeopleLow says the list of people who signed in can take only PeopleFree
+	// more without a role; for the owner only.
+	PeopleLow  bool
+	PeopleFree int
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
 	// toldJobs is set by buildAttention: see containerPlace.Told.
@@ -192,6 +203,10 @@ func buildAttention(in attentionInput) []attentionItem {
 			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: "Inventory unavailable", Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
 		}
+	}
+
+	if in.PeopleLow {
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
 	}
 
 	for _, s := range in.Unreadable {
@@ -257,6 +272,15 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(item)
 	}
 
+	for _, w := range in.Waiting {
+		item := attentionItem{Sev: attentionWarn, Title: w.Stack, Kind: "Waiting for approval", Reason: "Planned by " + w.PlannedBy + ". Another person has to approve it.",
+			Href: stackHref(w.Stack) + "?review=waiting", Action: "Review", At: w.At, AtLabel: "planned"}
+		if w.Expired {
+			item.Kind, item.Reason = "Approval expired", "The automatic deploy was not approved in 7 days, so this commit is not deployed. Plan again."
+		}
+		add(item)
+	}
+
 	newestHook := map[string]hookOutcome{}
 	for _, o := range in.Hooks {
 		if cur, ok := newestHook[o.Endpoint]; !ok || o.At.After(cur.At) {
@@ -286,6 +310,19 @@ func buildAttention(in attentionInput) []attentionItem {
 			item.Reason = "No delivery detail was recorded."
 		}
 		add(item)
+	}
+	if in.AlertsLost {
+		add(attentionItem{Sev: attentionUnknown, Title: "Alerts", Kind: "An alert was lost", Reason: "An alert could not be recorded or sent. Check Brine's log.", Href: "/settings/alerts", Action: "Open", At: in.Now})
+	}
+	for _, d := range in.Alerts {
+		if d.Broken {
+			add(attentionItem{Sev: attentionUnknown, Title: d.Name, Kind: "Alert destination unreadable", Reason: d.Error, Href: "/settings/alerts", Action: "Open", At: in.Now})
+		} else if d.Error != "" {
+			add(attentionItem{Sev: attentionWarn, Title: d.Name, Kind: "Alerts not delivered", Reason: d.Error, Href: "/settings/alerts", Action: "Open", At: d.FailedAt})
+		}
+	}
+	if in.AlertsUnavailable {
+		add(attentionItem{Sev: attentionUnknown, Title: "Alerts", Kind: "Unavailable", Reason: "The alert destinations could not be read, so none can be assumed to work.", Href: "/settings/alerts", Action: "Open", At: in.Now})
 	}
 	if a := in.Audit; a != nil {
 		if a.WriteFailed {
@@ -674,6 +711,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			in.Unreadable, err = h.unreadableStacks()
 		}
 		in.StacksUnavailable = err != nil
+		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
 	}
 	if h.agent != nil {
 		snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
@@ -722,13 +760,16 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.webhooks != nil && auth.IsOwner(r) && !in.StacksUnavailable {
+			if h.webhooks != nil && auth.IsAccount(r) && !in.StacksUnavailable {
 				in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks)
 			}
-			if h.webhooks != nil && auth.IsOwner(r) {
+			if h.webhooks != nil && auth.IsAccount(r) {
 				in.Triggers, err = h.webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
 				in.Automation = h.webhooks.Health()
+				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
+				in.AlertsUnavailable = err != nil
+				in.AlertsLost = h.webhooks.AlertsLost()
 			}
 		}
 	}
@@ -740,7 +781,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			in.Backups = nil
 		}
 	}
-	if h.audit != nil && auth.IsOwner(r) {
+	if h.auth != nil && auth.IsOwner(r) {
+		in.PeopleFree, in.PeopleLow = h.auth.ListRoom()
+	}
+	if h.audit != nil && auth.IsAccount(r) {
 		st := h.audit.Status()
 		in.Audit = &st
 	}
@@ -769,6 +813,22 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 
 	snap.Input = in
 	snap.Items = buildAttention(in)
+	if !mayOf(r).CanOwn() {
+		// The item stays; the page it would open is the owner's.
+		for i := range snap.Items {
+			if ownerPage(snap.Items[i].Href) {
+				snap.Items[i].Href, snap.Items[i].Action = "", ""
+			}
+		}
+	}
+	if !mayOf(r).CanRun() {
+		// A viewer reaches the stack but no review.
+		for i := range snap.Items {
+			if snap.Items[i].Action == "Review" {
+				snap.Items[i].Action = "Open"
+			}
+		}
+	}
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap

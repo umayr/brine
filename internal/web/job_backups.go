@@ -76,6 +76,7 @@ var backupReasons = map[string]string{
 	"project_does_not_evaluate":   "The stack's recipe does not evaluate.",
 	"variables_unavailable":       "The stack's variables could not be read.",
 	"secrets_unavailable":         "A secret of the stack could not be provided.",
+	"backup_source_not_approved":  "Skipped: the stack's files or variables are not those last approved and deployed.",
 	"deploy_state_unreadable":     "What was last deployed could not be read.",
 	"not_deployed_by_brine":       "The stack was not deployed by Brine. Deploy it from its page first.",
 	"broker_stack":                "The stack's containers carry Dill's secret broker or secret-enabled labels.",
@@ -237,11 +238,13 @@ type backupPanel struct {
 	ConcernReason   string
 	ConcernTone     string
 	BlockedByUnsure bool
+	may
 }
 
 const backupsOff = "Scheduled backups use Brine's schedules, which need webhooks to be enabled in the server configuration."
 
-// backupAccess admits the owner, and for a change only the signed-in browser
+// backupAccess admits a signed-in account, whose role the route already
+// checked, and for a change only the browser
 // session that passed the CSRF check, as schedules and jobs do.
 func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -249,7 +252,7 @@ func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write boo
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 		return nil, false
 	}
-	if !auth.IsOwner(r) || (write && !auth.CookieAuthenticated(r)) {
+	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
 		http.Error(w, "Only the owner, signed in with a browser session, can manage backups", http.StatusForbidden)
 		return nil, false
 	}
@@ -266,13 +269,13 @@ func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write boo
 }
 
 func (h *Handler) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
-	p := backupPanel{Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	p := backupPanel{may: mayOf(r), Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if h.webhooks == nil {
 		p.Off = backupsOff
 	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
 		p.Off = "The backup schedule and its records cannot be read, so nothing is known about backups."
 	} else {
-		if h.hostDeploy != nil {
+		if h.hostDeploy != nil && p.CanOwn() {
 			p.Jobs = h.knownJobs(stack.Name)
 		}
 		if b != nil {
@@ -375,6 +378,11 @@ func (h *Handler) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusForbidden, "This stack cannot run a backup job on its target now.")
 		return
 	}
+	made, ok := h.changing(w, r, stack.Name)
+	if !ok {
+		return
+	}
+	defer made()
 	switch _, _, err := h.webhooks.SaveTrigger(r.Context(), t); {
 	case errors.Is(err, webhooks.ErrInvalid):
 		refuse(http.StatusBadRequest, "Check the job name, the time, the IANA time zone and the limit.")
@@ -395,6 +403,11 @@ func (h *Handler) removeStackBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	made, ok := h.changing(w, r, stack.Name)
+	if !ok {
+		return
+	}
+	defer made()
 	t, err := h.webhooks.BackupTrigger(r.Context(), webhooks.StackID(stack.Name, stack.CreatedAt))
 	if err == nil && t != nil {
 		err = h.webhooks.DeleteTrigger(r.Context(), t.ID, t.Version)

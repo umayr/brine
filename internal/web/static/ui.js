@@ -64,3 +64,23 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BrineUI = api;
 })(typeof window === 'undefined' ? globalThis : window);
+
+// A button with data-copy copies that text. Where the browser refuses, the
+// text before the button is selected, to be copied with the keyboard.
+(function (root) {
+  if (!root.document) return;
+  root.document.addEventListener('click', async event => {
+    const button = event.target.closest?.('[data-copy]');
+    if (!button) return;
+    const label = button.querySelector('span') || button;
+    try {
+      await root.navigator.clipboard.writeText(button.dataset.copy);
+      label.textContent = 'Copied';
+    } catch (_) {
+      const range = root.document.createRange();
+      range.selectNodeContents(button.previousElementSibling);
+      const selection = root.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+      label.textContent = 'Selected: copy it with your keyboard';
+    }
+  });
+})(typeof window === 'undefined' ? globalThis : window);

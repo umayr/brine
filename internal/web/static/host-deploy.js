@@ -12,6 +12,18 @@
     planTab.click();
     document.getElementById('plan-tools').hidden = false;
   }
+  // A plan that waits for approval is read, not planned.
+  document.addEventListener('htmx:beforeRequest', event => {
+    if (!event.detail.elt.hasAttribute('data-host-waiting')) return;
+    pulling?.abort();
+    result.replaceChildren();
+    showPlanTab();
+  });
+  // Needs attention links here to open it.
+  const waiting = document.querySelector('[data-host-waiting]');
+  if (waiting && new URLSearchParams(location.search).get('review') === 'waiting') {
+    window.addEventListener('load', () => waiting.click(), { once: true });
+  }
   document.addEventListener('htmx:beforeRequest', event => {
     if (event.detail.elt !== button && !event.detail.elt.hasAttribute('data-host-plan-button')) return;
     pulling?.abort(); // another plan takes the pull's place
@@ -21,7 +33,7 @@
   });
   // A plan that fails before any answer replaces the spinner with why; nothing
   // was planned, so nothing can be applied. htmx swaps no error response.
-  const isPlan = elt => elt === button || elt?.hasAttribute?.('data-host-plan-button');
+  const isPlan = elt => elt === button || elt?.hasAttribute?.('data-host-plan-button') || elt?.hasAttribute?.('data-host-waiting');
   function planFailed(status, message) {
     const note = document.createElement('p');
     note.className = 'ui-notice ui-notice-warning';

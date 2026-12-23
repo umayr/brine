@@ -1,0 +1,93 @@
+package dill
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/pkl"
+)
+
+// MaxComposeBytes is the largest Compose file Brine converts.
+const MaxComposeBytes = host.MaxComposeBytes
+
+// ComposeRequest is a Compose file to make a stack's recipe from.
+type ComposeRequest struct {
+	Compose string
+	// Name is the stack's, which the recipe takes.
+	Name string
+	// Running says the stack already runs under Compose or Portainer: its
+	// volumes are then used by their real names, under Project.
+	Running bool
+	Project string
+	// Folder is the running stack's Compose folder on the target, where its
+	// relative bind mounts are.
+	Folder string
+	// EnvFiles holds the text of the files env_file names, by name.
+	EnvFiles map[string]string
+}
+
+// ConvertCompose makes the recipe for a stack on the given engine. It stores
+// nothing and asks no target. Its error is [host.ComposeProblems], or a plain
+// sentence that holds nothing from the file.
+func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error) {
+	var none host.ComposeResult
+	// A browser sends a form's line endings as CRLF.
+	text := strings.ReplaceAll(r.Compose, "\r\n", "\n")
+	files, size := map[string]string{}, len(text)
+	for name, content := range r.EnvFiles {
+		files[name] = strings.ReplaceAll(content, "\r\n", "\n")
+		size += len(files[name])
+	}
+	switch {
+	case strings.TrimSpace(text) == "":
+		return none, errors.New("Paste or choose a Compose file.")
+	case size > MaxComposeBytes:
+		return none, errors.New("The Compose file and env files are larger than 1 MiB together.")
+	case r.Running && r.Project != "" && !host.ValidComposeProject(r.Project):
+		return none, errors.New("A Compose project name has lowercase letters, digits, - and _, and starts with a letter or digit.")
+	}
+	options := host.ComposeOptions{Name: r.Name, Engine: cmp.Or(engine, "docker"), PinVolumes: r.Running,
+		VariablePrefix: configvars.Prefix, EnvFiles: files}
+	if r.Running {
+		options.Project = r.Project
+		if options.ProjectDir = strings.TrimSpace(r.Folder); len(options.ProjectDir) > 1 {
+			options.ProjectDir = strings.TrimRight(options.ProjectDir, "/")
+		}
+	}
+	result, err := host.ConvertCompose(text, pkl.SchemaURI, options)
+	var problems host.ComposeProblems
+	switch {
+	case err == nil:
+		// A variable the Variables tab cannot take would never get a value.
+		var unusable []string
+		for _, v := range result.Variables {
+			if !configvars.ValidName(v.Name) {
+				unusable = append(unusable, v.Name)
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(result.Values)) {
+			if len(result.Values[name]) > configvars.MaxValueBytes {
+				return none, fmt.Errorf("The value of %s is larger than a variable can hold (16 KiB). Keep it in a file and use secrets.", name)
+			}
+		}
+		if len(unusable) > 0 {
+			return none, fmt.Errorf("Brine cannot hold these variables: %s. A variable's name has capital letters, digits and _, starts with a letter and is at most 64 long. Rename them in the file.", strings.Join(unusable, ", "))
+		}
+		return result, nil
+	case errors.As(err, &problems):
+		return result, err
+	case strings.Contains(err.Error(), "Compose folder"):
+		return none, errors.New("Give the Compose folder as a plain full path on the target, such as /srv/app.")
+	case strings.Contains(err.Error(), "exactly one YAML document"):
+		return none, errors.New("Give one YAML document: remove the --- lines and what follows them.")
+	case strings.Contains(err.Error(), "project name"):
+		return none, errors.New("The name: at the top of the file is not a project name. Give the project name yourself.")
+	}
+	return none, errors.New("This file cannot be converted. Check that it is a Compose file, that no two services use one port or container name, and that depends_on has no loop.")
+}

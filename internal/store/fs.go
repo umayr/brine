@@ -905,3 +905,23 @@ func (s *FSStore) RepoDir(name string) (string, error) {
 	}
 	return s.repoDir(name), nil
 }
+
+// SetApproval sets Stack.Approval. Setting what is already set keeps who set it.
+func (s *FSStore) SetApproval(name string, required bool, by string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return fmt.Errorf("stack %q not found", name)
+	}
+	if (stack.Approval != nil && stack.Approval.Required) == required {
+		return nil
+	}
+	now := time.Now().UTC()
+	stack.Approval = &Approval{Required: required, By: by, At: now}
+	stack.UpdatedAt = now
+	return s.writeMeta(stack)
+}

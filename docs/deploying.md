@@ -12,6 +12,44 @@ back to running `dill` or to this machine.
 On the stack page only the owner, signed in with a browser, can plan, apply,
 cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
 
+## Start from a Compose file
+
+**Stacks → New stack → From Compose** takes a pasted or chosen file of up to
+1 MiB, and the stack's name.
+
+- **Not running yet:** volumes are new and empty, except those marked
+  `external`.
+- **Running under Compose or Portainer:** give its project name. The recipe uses
+  the existing volumes by their real names and never creates, changes or deletes
+  them. If the file mounts relative paths such as `./data`, also give the full
+  path on the target of the folder the Compose file is in.
+
+A new stack keeps relative paths, in its
+[own folder](stack-files.md#relative-bind-mounts); add the files the app reads
+from there, such as a config file, to the stack. `${VAR}` becomes the variable
+`VAR` of the Variables tab, which is [not for passwords](stack-files.md).
+
+If the file has `env_file`, **Convert** asks for each file: paste it or choose
+it; one marked `required: false` may be left empty. **Create stack** saves the
+stack and those values as its variables, or nothing
+([how they are read](../dill/docs/move-from-compose.md#env-files)).
+**Variables are not secrets**: Brine keeps them unencrypted and in its backups,
+and the containers' environment shows them. Where the app can read a password
+from a file, use [secrets](secrets.md).
+
+**Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
+secrets written in plain text, the variables to set on the Variables tab and
+other notes. If it cannot convert, it lists each problem with its line and what
+to do ([what is not converted](../dill/docs/move-from-compose.md#not-converted)).
+**Create stack** saves the recipe.
+
+For a running stack, then back up, remove the old containers in Compose or
+Portainer **keeping the volumes**, and Plan and Apply. Brine does not stop,
+remove or adopt them. Plan fails while a Compose container of the same service
+still writes to a volume or folder of the stack. If the app then starts empty,
+the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
+for the checks and the way back.
+
 ## Plan and apply
 
 1. **Plan** uploads the project and asks Dill on the target for a plan. Nothing
@@ -25,7 +63,10 @@ host, 10 minutes of upload, or 2 minutes waiting for another request on the
 stack. If variables changed since the review, nothing is sent; plan again.
 
 **Checks** show what Dill tested on the target, such as a free port or an
-existing bind source. A failed check disables Apply; an unknown one only warns.
+existing bind source, or that no running Compose copy of a service writes to the
+same data. A failed check disables Apply; an unknown one only warns. A volume
+that a Compose service of another name is writing to is a warning: it may be the
+same service renamed, so stop it unless both are meant to share the volume.
 An agent without checks shows **not checked**. An automatic deploy declined for a
 check records `check_failed` and is not retried.
 
@@ -52,6 +93,61 @@ remove one.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
+## Needs a second person
+
+An owner turns this on for a stack, under **Details**. Whoever applies a plan
+must then not be whoever made it, owners included: the review says **Approve and
+deploy**.
+
+- It covers deploy, update, go back, recover, jobs, down, teardown, restore and
+  accept data. A stack that has it on cannot be deleted.
+- One person is one person: the local password, the old API token and the local
+  owner's tokens are the local owner; someone's sign-in and tokens are them.
+- A token may plan, never approve. `POST /up` answers `waiting_for_approval`
+  and leaves the plan.
+- A new plan replaces your own waiting one, never another person's. The review
+  lists the others and shows each; discarding one is allowed only from a review
+  that says whose it is, and the [audit log](audit-log.md) says so.
+- Git auto-deploy and triggers plan and wait, one plan per commit. They never
+  replace a person's waiting plan, and no person's waiting plan holds them up:
+  both wait. The plan shows on the stack and in Needs attention, and
+  `deploy.waiting_for_approval` is [sent](webhooks.md).
+- A plan made with a token was read by nobody, so it counts as an automatic one;
+  the token's holder cannot approve it either.
+- An automatic plan, or a token's, can be approved by anyone who has not changed what it reads since
+  the last deploy that was approved and succeeded: the stack's files, its
+  variables, the global variables (they count on every stack), secret bindings,
+  target or backup job, or a pull they asked for. So editing and then firing a
+  trigger is not two people. A pull that Brine makes adds and removes nobody.
+  A deploy of an earlier version or of some services ends nothing. The review
+  names who changed it; if that cannot be read, nothing is approved. A plan a
+  person makes on a page can be approved by any other person, whoever changed
+  what it reads.
+- What is applied is exactly what was reviewed. A file, variable or secret
+  binding changed since, or a changed host, means planning again. A secret's
+  value changing at its provider does not. A plan expires after 7 days.
+- A scheduled or asked-for backup runs only while the stack's files, variables
+  and secret bindings are those of its last deploy, and that deploy succeeded and was
+  approved (or was sent before the setting was turned on), and the job is the
+  one that was the backup job when that deploy was planned: the review names it,
+  and naming another before the approval means planning again. Otherwise it is
+  skipped and says so.
+- Turning it off asks for what making a token asks. The stack says who turned it
+  off and when, and a plan that was waiting cannot be applied.
+
+It does not protect against:
+
+- Stop, start, restart and container actions, which stay free. A restart or
+  start evaluates the current recipe and its secret bindings again and writes
+  its secret files: a changed binding or secret reaches running containers on
+  one person's say. Planning a deploy already writes them to the host.
+- An owner turning it off, or anyone who controls Brine's machine or the host.
+- Who wrote the change. It checks who planned, and for an automatic plan who
+  changed things in Brine.
+- A Git commit's author, which is not checked: someone who pushes a commit and
+  changes nothing in Brine can approve the plan of it. The review says so.
+- One human with both the local password and a provider account.
+
 ## Update images
 
 **Update** pulls first, then reviews.
@@ -74,6 +170,33 @@ images stay on the host** if you cancel. A successful update is a deploy.
 - A job with `pullPolicy = "always"` is pulled when it runs; the review does not
   show its image change.
 - Update needs an agent that reports each service's image and pull policy.
+
+## Newer images
+
+Brine says when the registry has another image under a service's tag than the one
+that runs: on the stack list and stack page, in
+`GET /api/stacks/{name}/updates` and on [/metrics](metrics.md). Act on it with
+**Update**. Nothing is pulled or deployed by the check.
+
+- Deployed stacks are checked every six hours or so, again after a deploy, and
+  with **Check now**. **Settings → General** turns the background checks off. A
+  registry that does not answer is left alone for longer each time.
+- The stack's host asks the registry itself, from the agent, with the logins in
+  the agent's Docker `config.json` or containers `auth.json`, if it has any.
+  Engine settings such as mirrors or insecure registries are not used.
+- A check is a `HEAD` request, which Docker Hub does not count as a pull. When a
+  multi-platform tag has moved, up to three manifests are read once, to see
+  whether this platform's image changed; those do count.
+- A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
+  it is **pin outdated**: Update will not fetch it, so edit the digest in the
+  recipe to the one shown.
+- **Cannot tell**, with the reason: a digest without a tag or a locally built
+  image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
+  have, too) or does not answer. **Not
+  known**: not checked yet, or the host's agent is too old or read-only. Neither
+  means up to date.
+- Only the tag the recipe names is compared. A newer version tag (`1.5.0` for a
+  pinned `1.4.2`) is not looked for.
 
 ## Jobs
 

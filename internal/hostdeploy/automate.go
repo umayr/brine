@@ -109,6 +109,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNotDeployedByBrine
 	}
+	// Asked before before, so that nothing is told the request is on its way.
+	// Apply asks again.
+	if _, err := s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
+		s.notSent(in.Stack, rec, err)
+		return out, err
+	}
 	if before != nil {
 		if err := before(); err != nil {
 			_ = s.Discard(in.Stack, rec.RequestID)
@@ -162,11 +168,21 @@ func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, request
 	return s.send(ctx, in, out)
 }
 
+// notSent keeps a plan that waits for another person and discards any other
+// that was not sent.
+func (s *Service) notSent(stack string, rec *Record, why error) {
+	if errors.Is(why, ErrNeedsApproval) {
+		s.waits(rec)
+		return
+	}
+	_ = s.Discard(stack, rec.RequestID)
+}
+
 // send applies out.Record, the plan just made from in, and waits for the
-// answer. A plan it could not send is discarded.
+// answer. A plan it could not send is discarded, unless it waits for approval.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, PerRunVariable: in.PerRunVariable})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only
@@ -176,7 +192,7 @@ func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (A
 		case errors.Is(lerr, ErrNotFound):
 			return out, ErrReviewReplaced
 		case lerr == nil && cur.State == StateReviewed:
-			_ = s.Discard(in.Stack, rec.RequestID)
+			s.notSent(in.Stack, cur, err)
 		default:
 			out.Sent = true
 		}

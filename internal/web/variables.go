@@ -140,6 +140,24 @@ func (h *Handler) variableLosers(values map[string]string) map[string]string {
 	return out
 }
 
+// variableAuthority holds a browser session open while variables are saved, so
+// that signing out stops the write. It is nil for other requests.
+func (h *Handler) variableAuthority(r *http.Request) func(context.Context) (context.Context, func(), error) {
+	if !auth.CookieAuthenticated(r) {
+		return nil
+	}
+	return func(context.Context) (context.Context, func(), error) {
+		if h.auth == nil {
+			return nil, nil, errVariableSession
+		}
+		ctx, release, ok := h.auth.SubmissionLease(r)
+		if !ok {
+			return nil, nil, errVariableSession
+		}
+		return ctx, release, nil
+	}
+}
+
 func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
 	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil || h.variableModeDisabled() {
 		http.Error(w, "Configuration variables unavailable in this profile", http.StatusServiceUnavailable)
@@ -163,19 +181,13 @@ func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid action", http.StatusBadRequest)
 		return
 	}
-	var authority func(context.Context) (context.Context, func(), error)
-	if auth.CookieAuthenticated(r) {
-		authority = func(context.Context) (context.Context, func(), error) {
-			if h.auth == nil {
-				return nil, nil, errVariableSession
-			}
-			ctx, release, ok := h.auth.SubmissionLease(r)
-			if !ok {
-				return nil, nil, errVariableSession
-			}
-			return ctx, release, nil
-		}
+	authority := h.variableAuthority(r)
+	// A global variable, with no stack named, is every stack's.
+	made, ok := h.changing(w, r, stack)
+	if !ok {
+		return
 	}
+	defer made()
 	if err := h.agent.Dill().Variables.SetContext(r.Context(), stack, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
 		if r.Context().Err() != nil {
 			http.Error(w, "Save cancelled", http.StatusRequestTimeout)

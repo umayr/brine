@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -51,6 +52,15 @@ const ingressAction = "webhook.ingress"
 // ExportPath is the audit export route; it is a read, recorded as audit.export.
 const ExportPath = "/settings/audit/export"
 
+// SignInPath is where a sign-in provider sends the browser back. It is a GET
+// that signs someone in, so it is recorded like a change.
+const SignInPath = "/login/oidc/callback"
+
+// signsIn reports whether r is that request and Brine answers it.
+func signsIn(routes chi.Routes, r *http.Request, cp string) bool {
+	return r.Method == http.MethodGet && cp == SignInPath && routes != nil && routes.Match(chi.NewRouteContext(), r.Method, cp)
+}
+
 // Middleware records every state-changing request. Install it before the
 // authentication middleware so that refusals made by authentication itself
 // (missing CSRF token, role refusal, invalid token) are recorded too; the
@@ -64,8 +74,8 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cp := canonicalPath(r.URL.Path)
-			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath)) {
-				next.ServeHTTP(w, r)
+			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath) || signsIn(routes, r, cp)) {
+				serveRead(store, routes, next, w, r)
 				return
 			}
 			started := time.Now()
@@ -77,6 +87,15 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 			op := ""
 			if StartsOperation(target.rule.Action) {
 				sink.OnAdmit(func() {
+					// An account whose requests keep failing starts nothing for a
+					// moment, so that what it did before is not pushed out by the
+					// records of what it starts. Owners are not held back.
+					if role := sink.Role(); role != 0 && role < auth.RoleOwner {
+						if _, user := sink.Get(); store.limited(user) {
+							note.hold()
+							return
+						}
+					}
 					op = NewOp() // set before the handler runs; read after it returns
 					e := entryFor(r, sink, target, 0, started)
 					e.Result, e.Op = ResultStarted, op
@@ -94,6 +113,21 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
 				note.fill(&e)
+				if ww.Header().Get(failedHeader) != "" && e.Result == ResultAccepted {
+					e.Result = ResultInvalid
+				}
+				if note.held() {
+					refused(&e)
+				}
+				if reason := sink.Reason(); reason != "" {
+					e.Object = noteText(reason)
+				}
+				if sink.Refused() {
+					refused(&e)
+				}
+				if (sink.Nothing() || note.quiet()) && e.Result == ResultAccepted {
+					return
+				}
 				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
@@ -102,6 +136,67 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 	}
 }
 
+// refusedRead is the action for a read that was refused its token or role.
+const refusedRead = "auth.refused"
+
+// serveRead serves a request that changes nothing, and records it only when its
+// token or role was refused.
+func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	if store == nil {
+		next.ServeHTTP(w, r)
+		return
+	}
+	started := time.Now()
+	ctx, sink := auth.WithIdentitySink(r.Context())
+	ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+	next.ServeHTTP(ww, r.WithContext(ctx))
+	if !sink.Refused() {
+		return
+	}
+	// The route's pattern, never the path or query that was asked for.
+	t := resolved{rule: Rule{Action: refusedRead}}
+	rctx := chi.NewRouteContext()
+	if routes != nil && routes.Match(rctx, r.Method, canonicalPath(r.URL.Path)) {
+		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
+	}
+	e := entryFor(r, sink, t, ww.Status(), started)
+	refused(&e)
+	store.Record(e)
+}
+
+// refused marks an entry whose token or role was not accepted, and limits it so
+// that refusals cannot push the history out. An account below owner is limited
+// by itself, so that nobody else can use up the room its refusals are kept in;
+// anything else is held to the limit of strangers.
+func refused(e *Entry) {
+	e.Result = ResultRefused
+	if e.Below != "" {
+		e.Refusal = true
+		return
+	}
+	e.Untrusted = true
+}
+
+// Throttle answers a request that was not let start. Install it after the
+// authentication middleware, which is where a request is admitted.
+func Throttle(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n, ok := r.Context().Value(objectNoteKey{}).(*objectNote); ok && n.held() {
+			w.Header().Set("Retry-After", strconv.Itoa(int(anonymousEvery/time.Second)))
+			http.Error(w, "Too many requests failed. Wait a moment, then try again. Nothing was done.", http.StatusTooManyRequests)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// failedHeader marks an answer that says in its page that the request failed,
+// under a status that says it did not.
+const failedHeader = "Brine-Failed"
+
+// Failed marks the answer being written to w as a failure for the log.
+func Failed(w http.ResponseWriter) { w.Header().Set(failedHeader, "1") }
+
 type objectNoteKey struct{}
 
 type objectNote struct {
@@ -109,6 +204,39 @@ type objectNote struct {
 	object                string
 	host, stack, revision string
 	options, volumes      []string
+	unrecorded, stopped   bool
+}
+
+func (n *objectNote) hold() {
+	n.mu.Lock()
+	n.stopped = true
+	n.mu.Unlock()
+}
+
+func (n *objectNote) held() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.stopped
+}
+
+func (n *objectNote) quiet() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.unrecorded
+}
+
+// Quiet leaves the request being audited out of the log if it is accepted: for a
+// request the page makes by itself, many times over, that changes nothing. A
+// refusal or a failure is still recorded. Outside an audited request it does
+// nothing.
+func Quiet(ctx context.Context) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	n.unrecorded = true
+	n.mu.Unlock()
 }
 
 // fill completes e with what the handler noted. What the route itself names
@@ -251,6 +379,9 @@ func ingressShape(p string) bool {
 }
 
 func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
+	if r.Method == http.MethodGet && cp == SignInPath {
+		return resolved{rule: Rule{Action: "auth.sso"}}
+	}
 	if r.Method == http.MethodGet {
 		return resolved{rule: Rule{Action: "audit.export"}}
 	}
@@ -322,6 +453,9 @@ func entryFor(r *http.Request, sink *auth.IdentitySink, t resolved, status int, 
 		if method == "" && status >= 300 && status < 400 && t.rule.Action != "auth.login" && !t.signed {
 			e.Result = ResultRefused
 		}
+	}
+	if role := sink.Role(); role != 0 && role < auth.RoleOwner {
+		e.Below = role.String()
 	}
 	if method != "" {
 		e.Via = method

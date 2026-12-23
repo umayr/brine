@@ -3,8 +3,13 @@ package git
 import (
 	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/internal/auth"
 )
 
 type fakePullRunner struct {
@@ -26,11 +31,17 @@ type fakePullStatus struct {
 	name, commit, syncErr string
 	at                    time.Time
 	err                   error
+	by                    []string
 }
 
 func (s *fakePullStatus) UpdateGitStatus(name, commit, syncErr string, at time.Time) error {
 	s.name, s.commit, s.syncErr, s.at = name, commit, syncErr, at
 	return s.err
+}
+
+func (s *fakePullStatus) RecordChange(_, by string) error {
+	s.by = append(s.by, by)
+	return nil
 }
 
 func TestPullAndRecord(t *testing.T) {
@@ -57,9 +68,34 @@ func TestPullAndRecord(t *testing.T) {
 			if changed != tc.wantChanged || commit != tc.wantCommit || !errors.Is(err, tc.wantErr) || tc.runner.refCalled != tc.wantRef {
 				t.Fatalf("result changed=%v commit=%q err=%v refCalled=%v", changed, commit, err, tc.runner.refCalled)
 			}
+			// A pull by Brine adds nobody, and a pull that changed nothing says nothing.
+			for _, by := range status.by {
+				if by != "" {
+					t.Fatalf("source recorded: %q", status.by)
+				}
+			}
 			if status.name != "demo" || status.commit != tc.wantCommit || status.syncErr != tc.wantSyncErr || status.at.Before(before) || status.at.After(time.Now()) {
 				t.Fatalf("status: %+v", status)
 			}
 		})
+	}
+}
+
+// A pull a person asked for adds them to those who changed the files, and a pull
+// by Brine takes nobody away.
+func TestAPullIsRecordedOnlyAsThePersonsWhoAskedForIt(t *testing.T) {
+	var person context.Context
+	var none *auth.Authenticator // no sign-in: whoever is here is the local owner
+	r := httptest.NewRequest(http.MethodGet, "http://127.0.0.1/", nil)
+	r.RemoteAddr = "127.0.0.1:1"
+	none.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { person = r.Context() })).ServeHTTP(httptest.NewRecorder(), r)
+	status := &fakePullStatus{}
+	for _, ctx := range []context.Context{person, context.Background()} {
+		if _, _, err := PullAndRecord(ctx, &fakePullRunner{changed: true, ref: "abc"}, status, "web", "/repo", "main"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := slices.DeleteFunc(status.by, func(by string) bool { return by == "" }); !slices.Equal(got, []string{auth.LocalOwner}) {
+		t.Fatalf("recorded %q", got)
 	}
 }

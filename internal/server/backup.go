@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -38,8 +39,7 @@ func (s *Server) backupSource() backup.Source {
 		if auditDir != filepath.Join(cfg.DataDir, "audit") {
 			dir("audit", auditDir)
 		}
-		source.Databases[s.audit.Path()] = s.audit.BackupTo
-		source.Databases[s.audit.OlderPath()] = s.audit.BackupOlderTo
+		maps.Copy(source.Databases, s.audit.Backups())
 	}
 	dir("source-history", cfg.SourceHistoryDir)
 	key("source history key", cfg.SourceHistoryKey)
@@ -157,6 +157,7 @@ func (s *Server) startBackups(ctx context.Context) func() {
 	life, cancel := context.WithCancel(ctx)
 	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource()}
 	runner.Source.Version = s.Version
+	runner.Done = s.alertBackup
 	s.backup, s.backupContext = &runner, life
 	s.web.EnableBackup(webBackup{s: s})
 	done := make(chan struct{})

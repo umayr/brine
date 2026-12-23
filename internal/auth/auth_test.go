@@ -258,7 +258,7 @@ func TestSessionPruneAtDeadline(t *testing.T) {
 	a.pruneLocked()
 	a.mu.Unlock()
 	select {
-	case <-sess.done:
+	case <-sess.life.Done():
 	default:
 		t.Fatal("pruning at expiry did not revoke the session")
 	}

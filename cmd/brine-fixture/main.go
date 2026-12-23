@@ -51,7 +51,7 @@ func main() {
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
-	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, in the fixture's own temporary data only")
+	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe or a Compose file, in the fixture's own temporary data only")
 	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
 	flag.Parse()
 	if *syntheticRollback {
@@ -181,19 +181,23 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
-			// Git credentials go to the fixture's own temporary folder.
-			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/git")
+			// Git credentials and alert destinations go to temporary folders of the fixture.
+			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
-			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
+			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
 			// update's pull reaches the synthetic agent, which fetches nothing.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
 			// The rollback fixture's apply answers a fixed result and runs nothing.
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
-			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/")
+			// New stacks, from a ready-made recipe or a Compose file, go to the
+			// fixture's own temporary folder.
+			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/stacks")
+			// A check reaches the synthetic agent; the setting is the fixture's own.
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/settings/general/image-updates")
 			// A save from content that was never there is refused, and writes nothing.
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -301,6 +305,15 @@ func (*fixtureStore) WriteFileBytes(string, string, []byte) error {
 // CreateFiles is reached only with --synthetic-recipes.
 func (s *fixtureStore) CreateFiles(name, entrypoint string, files map[string]string) (*store.Stack, error) {
 	return s.StackStore.(store.FilesCreator).CreateFiles(name, entrypoint, files)
+}
+
+// CreateFilesPrepared is reached only with --synthetic-recipes. Variables are
+// kept for the time Get says the stack was made.
+func (s *fixtureStore) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*store.Stack) error) (*store.Stack, error) {
+	return s.StackStore.(store.PreparedCreator).CreateFilesPrepared(name, entrypoint, files, func(staged *store.Stack) error {
+		seen := *staged
+		return prepare(s.timestamp(&seen))
+	})
 }
 
 type fixtureStore struct {

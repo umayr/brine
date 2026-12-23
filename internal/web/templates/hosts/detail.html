@@ -21,7 +21,7 @@
         </div>
       </div>
       <span class="ui-head-spacer"></span>
-      {{if and .CSRF (not $h.Local)}}
+      {{if and .CSRF .CanOwn (not $h.Local)}}
       {{if not .PairingOff}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-open data-palette-action="Edit host">Edit</button>{{end}}
       <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Revoke host">Revoke</button>
       {{end}}
@@ -87,7 +87,7 @@
   {{end}}
 </div>
 
-{{if and .CSRF (not $h.Local)}}
+{{if and .CSRF .CanOwn (not $h.Local)}}
 {{template "ui/host-dialog" (dict "Mode" "edit" "Name" $h.Name "Access" $h.EditAccess "Engine" $h.EditEngine "Console" $h.EditConsole)}}
 <dialog id="host-revoke-dialog" class="ui-dialog" aria-labelledby="host-revoke-title" data-revoke-dialog data-host-id="{{$h.ID}}" data-host-name="{{$h.Name}}">
   <div class="ui-dialog-panel hosts-dialog">

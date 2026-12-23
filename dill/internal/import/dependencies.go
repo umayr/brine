@@ -1,6 +1,7 @@
 package importer
 
 import (
+	"cmp"
 	"sort"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -59,8 +60,11 @@ func parseDependencies(n *yaml.Node) ([]dependencyEdge, error) {
 					}
 				}
 			}
-			v := opts["condition"]
-			value, err := literal(v, "dependency condition")
+			v := cmp.Or(opts["condition"], n.Content[i])
+			value, err := literal(opts["condition"], "dependency condition")
+			if opts["condition"] == nil {
+				return nil, problem(v, "dependency condition must be an explicit string")
+			}
 			if err != nil {
 				return nil, err
 			}

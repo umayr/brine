@@ -31,6 +31,14 @@ type credentialState struct {
 	name   string // fixed internal basename, never taken from a request
 	dir    *os.File
 	loaded *unix.Stat_t
+	limit  int // largest document; 0 means maxCredentialDocumentBytes
+}
+
+func (s *credentialState) max() int {
+	if s.limit > 0 {
+		return s.limit
+	}
+	return maxCredentialDocumentBytes
 }
 
 func credentialDirSafe(fd int, private bool) bool {
@@ -130,8 +138,8 @@ func (s *credentialState) read() ([]byte, bool, error) {
 	if unix.Fstat(fd, &before) != nil || !credentialFileSafe(&before) || !credentialACLSafe(fd) {
 		return nil, false, ErrCredentialState
 	}
-	data, err := io.ReadAll(io.LimitReader(f, maxCredentialDocumentBytes+1))
-	if err != nil || len(data) > maxCredentialDocumentBytes || unix.Fstat(fd, &after) != nil || !credentialFileSafe(&after) || before.Size != after.Size || before.Mtim != after.Mtim || !credentialACLSafe(fd) {
+	data, err := io.ReadAll(io.LimitReader(f, int64(s.max())+1))
+	if err != nil || len(data) > s.max() || unix.Fstat(fd, &after) != nil || !credentialFileSafe(&after) || before.Size != after.Size || before.Mtim != after.Mtim || !credentialACLSafe(fd) {
 		return nil, false, ErrCredentialState
 	}
 	s.loaded = &after
@@ -160,7 +168,7 @@ func (s *credentialState) unchanged() bool {
 }
 
 func (s *credentialState) write(data []byte) error {
-	if len(data) > maxCredentialDocumentBytes || !credentialDirSafe(int(s.dir.Fd()), true) {
+	if len(data) > s.max() || !credentialDirSafe(int(s.dir.Fd()), true) {
 		return ErrCredentialState
 	}
 	n, err := randomSecret(18)

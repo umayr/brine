@@ -65,7 +65,8 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	}
 	// Entries for routes that no longer exist are stale.
 	for key := range audit.Routes {
-		if !seen[key] && !literalRoute(key) && key != "POST /web/containers/{id}/console" && key != "POST /web/hosts/{host}/containers/{id}/console" && !strings.HasPrefix(key, "POST /login") && !strings.HasPrefix(key, "POST /logout") {
+		if !seen[key] && !literalRoute(key) && key != "POST /web/containers/{id}/console" && key != "POST /web/hosts/{host}/containers/{id}/console" && !strings.HasPrefix(key, "POST /login") && !strings.HasPrefix(key, "POST /logout") &&
+			!strings.HasPrefix(key, "POST /settings/people/") { // only with a sign-in provider: sso_test.go
 			t.Errorf("audit.Routes entry %q matches no registered route", key)
 		}
 	}
@@ -84,11 +85,11 @@ func request(s *Server, method, path, body string, headers map[string]string) *h
 
 func auditFile(t *testing.T, s *Server) string {
 	t.Helper()
-	b, err := os.ReadFile(s.audit.Path())
-	if err != nil {
+	var b strings.Builder
+	if err := s.audit.Export(&b); err != nil {
 		t.Fatal(err)
 	}
-	return string(b)
+	return b.String()
 }
 
 func TestAuditRecordsRefusalsAndNeverSecrets(t *testing.T) {

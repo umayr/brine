@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -315,6 +316,23 @@ type groupRowView struct {
 	Actions           []rowAction
 	Why               string // why a button is off for the whole host, or ""
 	WhyID             string
+}
+
+// allowedActions are the buttons an account may press: none for a viewer, and
+// no emergency stop for a deployer.
+func allowedActions(actions []rowAction, m may) []rowAction {
+	if !m.CanRun() {
+		return nil
+	}
+	return slices.DeleteFunc(actions, func(a rowAction) bool { return a.Emergency && !m.CanOwn() })
+}
+
+// limit takes from a group what the account may not do with it.
+func (g *hostGroup) limit(m may) {
+	g.Images.may = m
+	for i := range g.Rows {
+		g.Rows[i].Actions = allowedActions(g.Rows[i].Actions, m)
+	}
 }
 
 // rowAction is one button of a row. A button that is off has no request.

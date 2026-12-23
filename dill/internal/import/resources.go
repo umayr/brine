@@ -259,6 +259,64 @@ func canonicalDevicePermissions(s string) (string, bool) {
 	return out.String(), true
 }
 
+// deployLimits reads deploy.resources.limits, which Compose applies without
+// Swarm as mem_limit and cpus, into those two fields. Nothing else of deploy is
+// converted, and a limit given both ways must be the same.
+func deployLimits(m map[string]*yaml.Node) error {
+	deploy := m["deploy"]
+	if deploy == nil {
+		return nil
+	}
+	resources, err := mapping(deploy, "deploy", "resources")
+	if err != nil {
+		return err
+	}
+	if resources["resources"] == nil {
+		return problem(deploy, "deploy without resources is not converted")
+	}
+	inner, err := mapping(resources["resources"], "deploy.resources", "limits")
+	if err != nil {
+		return err
+	}
+	if inner["limits"] == nil {
+		return problem(deploy, "deploy without resources.limits is not converted")
+	}
+	limits, err := mapping(inner["limits"], "deploy.resources.limits", "memory", "cpus")
+	if err != nil {
+		return err
+	}
+	if n := limits["memory"]; n != nil {
+		if n.Tag != "!!str" {
+			return problem(n, "deploy.resources.limits.memory must be a string")
+		}
+		v, err := parseMemory(n, "deploy.resources.limits.memory")
+		if err != nil {
+			return err
+		}
+		if other := m["mem_limit"]; other == nil {
+			m["mem_limit"] = n
+		} else if o, err := parseMemory(other, "mem_limit"); err != nil {
+			return err
+		} else if o != v {
+			return problem(n, "mem_limit and deploy.resources.limits.memory differ")
+		}
+	}
+	if n := limits["cpus"]; n != nil {
+		v, err := parseCpus(n)
+		if err != nil {
+			return err
+		}
+		if other := m["cpus"]; other == nil {
+			m["cpus"] = n
+		} else if o, err := parseCpus(other); err != nil {
+			return err
+		} else if o != v {
+			return problem(n, "cpus and deploy.resources.limits.cpus differ")
+		}
+	}
+	return nil
+}
+
 func parseResourceFields(m map[string]*yaml.Node) (resourceFields, error) {
 	var f resourceFields
 	var err error

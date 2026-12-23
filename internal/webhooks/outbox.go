@@ -31,9 +31,24 @@ func (s *Service) publish(ctx context.Context, event Event, only string) error {
 		return errStorage
 	}
 	defer tx.Rollback()
+	if e = s.publishTx(ctx, tx, event, only); e != nil {
+		return e
+	}
+	if tx.Commit() != nil {
+		return errStorage
+	}
+	return nil
+}
+
+// publishTx stores an event, its deliveries and its alerts in tx. Nothing is
+// written when it returns ErrCapacity, ErrConflict or ErrInvalid.
+func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only string) error {
+	if !validEvent(event) {
+		return ErrInvalid
+	}
 	payload := marshal(event)
 	var previous []byte
-	e = tx.QueryRowContext(ctx, "SELECT payload FROM events WHERE id=?", event.ID).Scan(&previous)
+	e := tx.QueryRowContext(ctx, "SELECT payload FROM events WHERE id=?", event.ID).Scan(&previous)
 	if e == nil {
 		if bytes.Equal(previous, payload) {
 			return nil
@@ -101,8 +116,8 @@ func (s *Service) publish(ctx context.Context, event Event, only string) error {
 			return errStorage
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
+	if only == "" {
+		s.recordAlerts(ctx, tx, alertChanges(event))
 	}
 	return nil
 }

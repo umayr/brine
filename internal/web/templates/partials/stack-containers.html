@@ -11,7 +11,7 @@
   <td class="ui-cell-muted" data-l="">{{range $r.Ports}}{{.}} {{end}}</td>
   <td class="ui-cell-act ui-cell-right">
     {{if and .Console (eq $r.State "running")}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-console-open data-console-url="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/console" data-console-name="{{$r.Name}}">{{icon "terminal"}}<span>Console</span></button>{{end}}
-    {{if or (eq $r.State "running") (eq $r.State "restarting")}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/stop" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Stop</button>
+    {{if not .CanRun}}{{else if or (eq $r.State "running") (eq $r.State "restarting")}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/stop" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Stop</button>
     {{else}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/start" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Start</button>{{end}}
   </td>
 </tr>{{end}}
@@ -43,19 +43,19 @@
           <td class="ui-cell-state">{{template "ui/statebar" (dict "Parts" .Parts)}}</td>
           <td colspan="5" class="ui-cell-muted">{{.Up}} running{{if .Problems}} · <span class="stack-reason">{{.Problems}} need attention</span>{{end}}{{if .Image}} · {{.Image}}{{end}}</td>
         </tr>
-        {{range .Members}}{{template "stack-container-row" (dict "Row" . "Prefix" "scg" "Member" true "Chev" true "Host" $.Host "Console" $.Console)}}{{end}}
+        {{range .Members}}{{template "stack-container-row" (dict "Row" . "Prefix" "scg" "Member" true "Chev" true "Host" $.Host "Console" $.Console "CanRun" $.CanRun)}}{{end}}
         <tr class="ui-row-more" data-ct-more="{{.Name}}" hidden><td colspan="8"><button type="button" class="ui-button ui-button-outline ui-button-xs" data-ct-show-all="{{.Name}}"></button></td></tr>
-        {{else}}{{range .Members}}{{template "stack-container-row" (dict "Row" . "Prefix" "scg" "Chev" true "Host" $.Host "Console" $.Console)}}{{end}}{{end}}
+        {{else}}{{range .Members}}{{template "stack-container-row" (dict "Row" . "Prefix" "scg" "Chev" true "Host" $.Host "Console" $.Console "CanRun" $.CanRun)}}{{end}}{{end}}
         {{end}}
       </tbody>
       <tbody data-ct-view="flat" hidden>
-        {{range .Rows}}{{template "stack-container-row" (dict "Row" . "Prefix" "sc" "Chev" true "Host" $.Host "Console" $.Console)}}{{end}}
+        {{range .Rows}}{{template "stack-container-row" (dict "Row" . "Prefix" "sc" "Chev" true "Host" $.Host "Console" $.Console "CanRun" $.CanRun)}}{{end}}
         <tr class="ui-row-more" data-ct-more="flat" hidden><td colspan="8"><button type="button" class="ui-button ui-button-outline ui-button-xs" data-ct-show-all="flat"></button> <span class="ui-cell-sub">· problems are listed first</span></td></tr>
         <tr class="ui-row-more" data-ct-none hidden><td colspan="8" class="ui-table-empty">No containers match.</td></tr>
       </tbody>
       {{else}}
       <tbody data-ct-view="flat">
-        {{range .Rows}}{{template "stack-container-row" (dict "Row" . "Prefix" "sc" "Host" $.Host "Console" $.Console)}}{{end}}
+        {{range .Rows}}{{template "stack-container-row" (dict "Row" . "Prefix" "sc" "Host" $.Host "Console" $.Console "CanRun" $.CanRun)}}{{end}}
       </tbody>
       {{end}}
     </table>

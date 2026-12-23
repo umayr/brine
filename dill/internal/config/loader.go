@@ -136,6 +136,9 @@ func load(ctx context.Context, path string, applyLock bool) (result *DillConfig,
 			}
 			var exitErr *exec.ExitError
 			if errors.As(err, &exitErr) {
+				if plain, ok := missingImage(exitErr.Stderr); ok {
+					return nil, &EvaluatorError{Err: errors.New(plain)}
+				}
 				return nil, &EvaluatorError{Err: fmt.Errorf("pkl eval failed:\n%s", exitErr.Stderr), Diagnostics: ParsePklDiagnostics(exitErr.Stderr, filepath.Dir(path))}
 			}
 			return nil, fmt.Errorf("pkl eval: %w", err)

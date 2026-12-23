@@ -393,6 +393,12 @@ func hostRefusalReason(w *web.Handler, err error) string {
 			return "stack_busy"
 		}
 		return "unresolved_request"
+	case errors.Is(err, hostdeploy.ErrNeedsApproval):
+		return "waiting_for_approval"
+	case errors.Is(err, hostdeploy.ErrApprovalOff):
+		return "approval_turned_off"
+	case errors.Is(err, hostdeploy.ErrBackupWaits):
+		return "backup_source_not_approved"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
 	case errors.Is(err, hostdeploy.ErrHostBusy):
@@ -422,6 +428,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "engine_mismatch"
 	case errors.Is(err, hosts.ErrNotConnected):
 		return "host_unavailable"
+	case errors.Is(err, hostdeploy.ErrNotReady), errors.Is(err, hosts.ErrChecking):
+		return "host_not_ready"
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		return "host_not_deployable"
 	case errors.Is(err, hostdeploy.ErrActionUnavailable):

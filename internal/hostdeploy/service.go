@@ -23,9 +23,11 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/secretfiles"
+	"github.com/umayr/brine/internal/store"
 )
 
 // DeployAPI is the only host.Info API version Brine has been tested with.
@@ -210,6 +212,18 @@ type Service struct {
 	Known func(stack string) (time.Time, error)
 	// Journal, when set, hears each request Apply sends. Set at startup.
 	Journal Journal
+	// Approval is the stack's Needs a second person setting.
+	Approval func(stack string) (*store.Approval, error)
+	// Changers is everyone who changed what a plan of the stack reads since the
+	// last approved deploy, and ChangesDeployed ends that once one succeeded.
+	Changers        func(stack string) ([]string, error)
+	ChangesDeployed func(stack string, through time.Time) error
+	// BackupJob is the job of the stack's backup schedule, "" without one.
+	BackupJob func(ctx context.Context, stack string) (string, error)
+	// Current is the stack's source and entrypoint as they are now.
+	Current func(ctx context.Context, stack string) (Source, string, error)
+	// OnWaiting is told of a plan that was left waiting for approval.
+	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
 
 	mu    sync.Mutex
@@ -305,6 +319,9 @@ type PlanInput struct {
 	// Pulled says that every image of an update has been pulled on the host, so
 	// the plan and the apply pull nothing.
 	Pulled bool
+	// PerRunVariable marks the plan of a backup job and names the variable that
+	// differs on every run of it.
+	PerRunVariable string
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
@@ -464,6 +481,8 @@ type Support struct {
 	PullPlatform bool
 	// SnapshotRemoval says an up can delete expired snapshots.
 	SnapshotRemoval bool
+	// ImageUpdates says it can ask registries for newer images.
+	ImageUpdates bool
 }
 
 // Supports asks the host what its agent supports.
@@ -485,6 +504,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		PinnedImages:    d.GetDeploy().GetPinnedImages(),
 		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
 		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
+		ImageUpdates:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_UPDATES),
 	}
 }
 
@@ -565,6 +585,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if in.DeleteData && action != ActionTeardown {
 		return nil, ErrDeleteDataRequest
 	}
+	if (action == ActionTeardown || in.DeleteData || data+len(in.SkipSnapshots)+len(in.RestoreUnrecorded) > 0 || TakeOverVolumes(ctx) != nil) && !auth.OwnerAct(ctx) {
+		return nil, ErrOwnerOnly
+	}
 	// Going back may need what is stored, so it deletes nothing either.
 	removable := IsDeploy(action) && data == 0 && in.GoBack == ""
 	if in.RemoveSnapshots && !removable {
@@ -577,6 +600,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		return nil, err
 	}
 	defer unlock()
+	// Before anything of the stack is read.
+	readAt := time.Now().UTC()
 	born, err := s.known(in.Stack)
 	if err != nil {
 		return nil, err
@@ -588,6 +613,15 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if blocking != nil {
 		return nil, &BlockedError{blocking}
 	}
+	approval, err := s.approval(in.Stack)
+	if err != nil {
+		return nil, err
+	}
+	planner, byToken, person := auth.Who(ctx)
+	if !person {
+		planner = AutomaticPlanner
+	}
+	protected := approval != nil && approval.Required
 	// Nothing that restores or accepts has rollback: it restores containers.
 	var dataImages map[string]string
 	if data > 0 {
@@ -740,6 +774,18 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 			}
 		}
 	}
+	bindings, err := s.bindings(in.Stack)
+	if err != nil {
+		return nil, err
+	}
+	// Read after the files were, so that whoever changed what was sent is not
+	// missed.
+	var changedBy []string
+	if s.Changers != nil {
+		if changedBy, err = s.Changers(in.Stack); err != nil {
+			return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
+		}
+	}
 	reqJSON, err := protojson.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -748,9 +794,17 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
+	// The job this deploy would let run with nobody asked, as the review names
+	// it. One that cannot be read is none, and no approval is then given.
+	var backupJob string
+	if s.BackupJob != nil && IsDeploy(action) {
+		if backupJob, err = s.BackupJob(ctx, in.Stack); err != nil {
+			backupJob = ""
+		}
+	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor, Action: action, Fallback: fallback,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ByToken: person && byToken, BackupJob: backupJob, ChangedBy: changedBy, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
@@ -791,16 +845,30 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if in.Transient {
 		return rec, nil
 	}
-	// An older review that was never sent is replaced by this one.
+	// An older review that was never sent is replaced by this one. Where a
+	// second person is needed, a plan that waits for one is replaced only by
+	// another such plan, and not by a backup's. Another person's stays until
+	// it expires or someone who was shown whose it is discards it.
 	old, err := s.Store.List(in.Stack)
 	if err != nil {
 		return nil, err
+	}
+	replaces := rec.NeedsSecondPerson() && in.PerRunVariable == ""
+	// One plan waits for each thing to deploy, so that a trigger or a poll that
+	// asks again does not start its seven days again.
+	if protected && !person && replaces {
+		for _, o := range old {
+			if o.State == StateReviewed && samePlan(o, rec) {
+				return o, nil
+			}
+		}
 	}
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
 	for _, o := range old {
-		if o.State == StateReviewed {
+		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())
+		if o.State == StateReviewed && (!protected || !o.NeedsSecondPerson() || (replaces && !theirs)) {
 			_ = s.Store.Delete(o)
 		}
 	}
@@ -1366,6 +1434,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 		return err
 	}
 	s.settleSecrets(r)
+	s.settleChanges(r)
 	return nil
 }
 
@@ -1386,6 +1455,8 @@ type ApplyInput struct {
 	// BeforeSend, when set, runs once every check has passed and before the
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
+	// PerRunVariable is PlanInput's.
+	PerRunVariable string
 }
 
 // Apply sends a reviewed request. It saves the record as sending, durably,
@@ -1406,8 +1477,17 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		return nil, ErrNotReviewed
 	}
 	noteRecord(ctx, rec)
+	// A deployer may send a review an owner made, so the record is asked too.
+	if (rec.ActionName() == ActionTeardown || rec.DeletesData() || len(rec.Restores())+len(rec.Accepts())+len(rec.Skips())+len(rec.Unrecorded)+len(in.RestoreUnrecorded) > 0 || rec.TakeOver || in.TakeOver) && !auth.OwnerAct(ctx) {
+		return nil, ErrOwnerOnly
+	}
 	if rec.State != StateReviewed {
 		return nil, ErrNotReviewed
+	}
+	// Before anything is written to the host.
+	approver, err := s.mayApply(ctx, rec, in.PerRunVariable)
+	if err != nil {
+		return nil, err
 	}
 	if rec.Host != in.Host {
 		return nil, errors.New("the stack's host changed since the review")
@@ -1485,6 +1565,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	rec.State = StateSending
 	rec.Actor = in.Actor
+	rec.ApprovedBy = approver
 	sent := time.Now().UTC()
 	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {

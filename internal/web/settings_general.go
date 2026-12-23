@@ -16,11 +16,20 @@ type generalSettingsData struct {
 	Managed        auth.ManagedFields
 	MetricsKey     bool // one is active
 	MetricsOn      bool // /metrics is served
+	// Updates is nil when nothing checks for newer images.
+	Updates *imageUpdatesSetting
 }
+
+type imageUpdatesSetting struct{ On, Unreadable bool }
 
 func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
+	var setting *imageUpdatesSetting
+	if c := h.imageUpdates.checker; c != nil {
+		setting = &imageUpdatesSetting{On: c.Enabled(), Unreadable: c.Err() != nil}
+	}
 	h.render(w, r, "settings/general.html", &generalSettingsData{
+		Updates:        setting,
 		pageData:       pageData{Page: "settings"},
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.auth.CredentialFields(),

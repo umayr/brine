@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -66,7 +67,7 @@ type Server struct {
 // New wires up all dependencies and returns a ready-to-run server.
 func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, authn *auth.Authenticator) *Server {
 	r := chi.NewRouter()
-	// Do not trust client-supplied forwarding headers for login rate limiting.
+	// Forwarding headers are read only from --trusted-proxy; see installAudit.
 	// Do not log request URLs: query strings may contain sensitive data.
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
@@ -81,11 +82,18 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
 	r.Use(authn.Middleware)
+	r.Use(audit.Throttle)
+	// The role table is read against the router's own patterns.
+	authn.SetRoutes(r)
 
 	// Login is public; logout requires authentication and CSRF for sessions.
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
+	if authn.OIDCEnabled() {
+		r.Get("/login/oidc", authn.HandleSSOStart)
+		r.Get(audit.SignInPath, authn.HandleSSOCallback)
+	}
 
 	timeouts := httpx.Timeouts{
 		Default:   cfg.RequestTimeout,
@@ -95,6 +103,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Web / HTMX routes and shared source-save policy for the API.
 	h := web.New(ag, st, rs, gr, cfg.Engine, cfg.Dev, authn, cfg.DeployTimeout)
 	mount := api.MountObservingSourceSaves(r, ag, st, rs, gr, timeouts, cfg.DeployTimeout, h.BeginSourceSave)
+	mount.UseEngine(cfg.Engine)
 	// Paired hosts give their own permission, so this is set up without --console.
 	if !cfg.Dev {
 		h.EnableConsole(cfg.Console, cfg.SecureCookies)
@@ -135,7 +144,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 // request is recorded whichever branch serves it. Call it again whenever base
 // is replaced.
 func (s *Server) installAudit() {
-	s.router = audit.Middleware(s.audit, s.mux)(s.base)
+	s.router = auth.TrustProxies(s.cfg.TrustedProxies, audit.Middleware(s.audit, s.mux)(s.base))
 }
 
 // hostWatchInterval is how often each paired host's containers are read in the
@@ -173,6 +182,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Made before the webhook worker, which runs passes for push triggers.
 	if s.web != nil && s.git != nil {
 		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
+		s.gitDeployer.tell = s.alertAutoDeploy
 	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
@@ -192,6 +202,14 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		watched := make(chan struct{})
 		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
 		defer func() { stopWorkers(); <-watched }()
+	}
+	// Newer images are looked for in the background, through each stack's host.
+	if s.store != nil && s.cfg.DataDir != "" {
+		checker := s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		s.web.PublishUpdates()
+		checkedUpdates := make(chan struct{})
+		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()
+		defer func() { stopWorkers(); <-checkedUpdates }()
 	}
 	// Scrapes never ask this machine's engine; this does, for them.
 	if s.cfg.Metrics {

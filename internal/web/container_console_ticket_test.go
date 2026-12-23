@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"encoding/base64"
 	"sync"
 	"testing"
@@ -112,5 +113,29 @@ func TestConsoleLaunchGateExpiry(t *testing.T) {
 	}
 	if _, ok := g.claim(ticket, "container", "session", now.Add(consoleLaunchTTL)); ok {
 		t.Fatal("old ticket accepted")
+	}
+}
+
+// A ticket dies with the session that was given it: signed out, disabled or
+// lowered. It no longer holds the gate either.
+func TestConsoleTicketDiesWithItsSession(t *testing.T) {
+	var g consoleLaunchGate
+	now := time.Now()
+	session, end := context.WithCancel(context.Background())
+	ticket, ok := g.issueFor(session, "container", "session", now)
+	if !ok {
+		t.Fatal("no ticket")
+	}
+	end()
+	if _, ok := g.claim(ticket, "container", "session", now); ok {
+		t.Fatal("claimed after the session ended")
+	}
+	session, end = context.WithCancel(context.Background())
+	if _, ok := g.issueFor(session, "container", "session", now); !ok {
+		t.Fatal("no ticket")
+	}
+	end()
+	if _, ok := g.issue("other", "other", now); !ok {
+		t.Fatal("a dead ticket still holds the gate")
 	}
 }

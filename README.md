@@ -82,7 +82,8 @@ run, and hosts connect out to Brine, so they open no port.
 ### When not to use it
 
 - You want to keep your Compose files as they are. Brine
-  [converts them](dill/docs/move-from-compose.md), once, and does not run them.
+  [converts them](docs/deploying.md#start-from-a-compose-file), once, and does
+  not run them.
 - You need several users, image builds, Swarm or Kubernetes.
 - You need something long proven. Brine is young: try it on a stack you can
   afford to lose first, and keep backups.
@@ -254,6 +255,11 @@ flag or environment is changed there instead.
    Keep `config.name` equal to the stack's name, and `engine` equal to the
    target's engine; Brine refuses to plan a mismatch. Change `published` if
    Brine is on port 8080.
+
+   **Coming from Compose or Portainer?** Choose **From Compose**, paste the file
+   and say whether the stack is running. Brine shows the recipe and what needs
+   attention, or every line it cannot convert
+   ([details](docs/deploying.md#start-from-a-compose-file)).
 2. **Plan**, read the review, then **Apply**. See [deploying](docs/deploying.md)
    and [removing](docs/removing.md).
 
@@ -283,11 +289,13 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--auth-password` (`BRINE_AUTH_PASSWORD`) | generated | Owner password |
 | `--api-token` (`BRINE_API_TOKEN`) | generated | API bearer token |
 | `--secure-cookies` | off | `Secure` session cookie; use behind TLS |
+| `--trusted-proxy` | none | Reverse proxy (address or CIDR) whose `X-Forwarded-For` is [believed](docs/security.md#sign-in); repeatable |
 | `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
 | `--session-ttl` | `12h` | Login lifetime |
+| `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
-| `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md) and schedules |
+| `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md), schedules and [alerts](docs/alerts.md) |
 | `--webhooks-max-pending` | `10000` | Pending deliveries, 1–100000 |
 | `--webhooks-retention` | `168h` | History kept, 24h–2160h |
 | `--webhooks-allow-private-cidr` | none | Private receiver subnet; repeatable |
@@ -334,5 +342,6 @@ engine on <http://127.0.0.1:18082>.
 
 - [Documentation index](docs/README.md)
 - [REST API](docs/api.md)
+- [Sign-in through a provider](docs/sign-in.md)
 - [Known limits](docs/known-limits.md)
 - [Roadmap](ROADMAP.md)

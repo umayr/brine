@@ -1,7 +1,8 @@
 # Audit log
 
 Brine records every state-changing request (POST, PUT, PATCH, DELETE), refused
-ones included. It is always on. Read and export it under **Settings → Audit log**
+ones included. The one exception is the editor's
+[check while typing](editor.md#checks): an accepted one is not recorded. It is always on. Read and export it under **Settings → Audit log**
 (owner session or API token; `GET /settings/audit/export` gives JSON lines).
 Filter by actor, action, object, host, stack or revision.
 
@@ -17,7 +18,10 @@ Filter by actor, action, object, host, stack or revision.
   `delete data`;
   `volumes` names what a data-deleting teardown was sent to delete (not whether
   it did; see History).
-- `remote` is the direct peer (your proxy, behind one).
+- `remote` is the direct peer, or behind a
+  [trusted proxy](security.md#sign-in) the address it gives.
+- A person's token is `token:<name> (sso:<handle>)`.
+- A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),
   `refused` (401, 403, 429), `invalid` (other 4xx), `error` (5xx). An accepted
   deploy can still fail.
@@ -31,12 +35,27 @@ query strings (beyond the host and options above) or file contents.
 
 ## Storage
 
-`<data-dir>/audit/audit.jsonl` plus one older `audit.jsonl.1`, mode 0600 in a
-0700 folder (`--audit-dir`). Together 4 MiB (`--audit-max-bytes`, 64 KiB to
-32 MiB). Every entry is flushed to disk before the request is answered.
+`<data-dir>/audit/`, mode 0600 files in a 0700 folder (`--audit-dir`), with
+three journals of two files each:
 
-- At half the limit the current file replaces the older one, **dropping the
-  oldest entries**.
+| Files | Holds |
+|---|---|
+| `audit.jsonl`, `audit.jsonl.1` | The owner, webhooks, sign-ins and refusals of strangers |
+| `audit-deployer.jsonl`, `.1` | Deployers and their tokens |
+| `audit-viewer.jsonl`, `.1` | Viewers and their tokens |
+
+The page and the export show them as one list by time. Each journal keeps up to
+4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB), so up to 12 MiB in all. Every
+entry is flushed to disk before the request is answered.
+
+- At half its limit a journal's current file replaces the older one, **dropping
+  its oldest entries**. A flood by one role pushes out nothing of another.
+- An action that was allowed and did not fail is always recorded. Below owner,
+  one account's refusals and failed requests are rate limited together (20, then
+  one every 3 seconds) and those left out are counted. A request that starts an
+  operation and was let run keeps its entries; past the limit the account is
+  answered 429 and starts nothing until it may be recorded again. Requests that
+  succeed are not limited.
 - Anonymous refusals and webhook deliveries are rate limited and use at most half
   of each file.
 - A torn last line after a crash or full disk is skipped, noted with
@@ -46,4 +65,4 @@ query strings (beyond the host and options above) or file contents.
   **unavailable**: export is refused and nothing is appended; operations
   continue.
 
-Backups include both files as one `audit.jsonl`.
+Backups include both files of a journal as one.

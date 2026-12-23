@@ -22,7 +22,7 @@ import (
 // when the owner is signed in and at least one host is paired. Otherwise the
 // page is the one it has always been.
 func (h *Handler) groupsOn(r *http.Request) bool {
-	return h.hosts != nil && auth.IsOwner(r) && len(h.hosts.dir.List()) > 0
+	return h.hosts != nil && auth.IsAccount(r) && len(h.hosts.dir.List()) > 0
 }
 
 type hostChoice struct {
@@ -90,6 +90,7 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 		}
 		g = h.hosts.engines.groupOf(r.Context(), host, kind)
 	}
+	g.limit(mayOf(r))
 	h.renderPartial(w, r, "container-group", g)
 }
 
@@ -149,11 +150,11 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	data := &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers?host=" + host.ID},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
-		Container:        c,
+		Container:        shownLabels(r, c),
 		MetricsAvailable: remoteMetrics(host, h.hosts.engines.Engine(host.ID)),
 		ConsoleAvailable: h.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
-			HostID: host.ID, HostName: host.Name, Row: row, Why: why, Actions: detailActions(*c, why, service),
+			HostID: host.ID, HostName: host.Name, Row: row, Why: why, Actions: allowedActions(detailActions(*c, why, service), mayOf(r)),
 			LogsURL:    "/web/hosts/" + host.ID + "/containers/" + c.ID + "/logs",
 			MetricsURL: "/web/hosts/" + host.ID + "/containers/" + c.ID + "/metrics",
 		},
@@ -218,8 +219,8 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 			http.NotFound(w, r)
 			return
 		}
-		if !auth.CookieAuthenticated(r) || !auth.IsOwner(r) {
-			http.Error(w, "Changing a container needs the owner signed in with a browser session.", http.StatusForbidden)
+		if !auth.CookieAuthenticated(r) {
+			http.Error(w, "Changing a container needs someone signed in with a browser session.", http.StatusForbidden)
 			return
 		}
 		host, ok := h.hosts.dir.Get(chi.URLParam(r, "host"))
@@ -254,6 +255,9 @@ func (h *Handler) hostContainerChange(verb string) http.HandlerFunc {
 			audit.NoteOption(r.Context(), "emergency")
 		}
 		switch {
+		case emergency && !auth.OwnerAct(r.Context()):
+			refuse(w, http.StatusForbidden, "Not sent", "Only an owner may make an emergency stop.")
+			return
 		case managed && emergency:
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "host", host.ID, "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		case managed:
@@ -348,7 +352,9 @@ func (h *Handler) hostChanged(w http.ResponseWriter, r *http.Request, host hosts
 		h.renderPartial(w, r, "container-state", c)
 		return
 	}
-	h.renderPartial(w, r, "host-container-row", remoteRow(host, *c, changeRefusal(host), h.hostServiceOK(host, c)))
+	sent := remoteRow(host, *c, changeRefusal(host), h.hostServiceOK(host, c))
+	sent.Actions = allowedActions(sent.Actions, mayOf(r))
+	h.renderPartial(w, r, "host-container-row", sent)
 }
 
 // detailActions are start, stop and restart. A container Dill manages has its

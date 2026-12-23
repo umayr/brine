@@ -2,7 +2,10 @@ package git
 
 import (
 	"context"
+	"log"
 	"time"
+
+	"github.com/umayr/brine/internal/auth"
 )
 
 // PullRunner is the Git functionality needed by a manual pull.
@@ -15,6 +18,7 @@ type PullRunner interface {
 // PullStatusStore persists the latest manual pull observation.
 type PullStatusStore interface {
 	UpdateGitStatus(name, commit, syncErr string, syncTime time.Time) error
+	RecordChange(name, by string) error
 }
 
 // PullAndRecord runs a manual pull and records its outcome on a best-effort
@@ -28,6 +32,13 @@ func PullAndRecord(ctx context.Context, runner PullRunner, status PullStatusStor
 	if err != nil {
 		_ = status.UpdateGitStatus(name, "", err.Error(), time.Now())
 		return false, "", err
+	}
+	if changed {
+		// Whoever wrote the commits is not known: the person who pulled them is
+		// recorded, and a pull by Brine adds and removes nobody.
+		if err := status.RecordChange(name, auth.By(ctx)); err != nil {
+			log.Print("Who last changed a stack's files could not be saved after a pull")
+		}
 	}
 	commit, _ = runner.ShortRef(ctx, repoDir)
 	_ = status.UpdateGitStatus(name, commit, "", time.Now())

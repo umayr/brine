@@ -47,6 +47,7 @@ type imageRowsData struct {
 	// Why says why a change is off for the whole host, or "".
 	Why    string
 	Images []imageRow
+	may
 	// UsedByUnavailable is set when the container list could not be read. "Unused"
 	// would then be a guess, so it is shown as unavailable instead.
 	UsedByUnavailable bool
@@ -87,7 +88,7 @@ func (h *Handler) imageRows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	containers, containerErr := h.agent.Engine().ListContainers(r.Context())
-	h.renderPartial(w, r, "image-rows", imageRowsData{Images: imageUsers(images, containers), UsedByUnavailable: containerErr != nil})
+	h.renderPartial(w, r, "image-rows", imageRowsData{may: mayOf(r), Images: imageUsers(images, containers), UsedByUnavailable: containerErr != nil})
 }
 
 // imagePull sends one notice to the HTMX form after reading the engine response.

@@ -23,7 +23,7 @@
   {{if .Rec.Links}}
   <h2 class="ui-section-title">Existing pages for this record</h2>
   <ul class="activity-links" data-activity-links>
-    {{range .Rec.Links}}<li><a href="{{.Href}}">{{.Label}}</a>{{with .Note}} <span class="stack-help">{{.}}</span>{{end}}</li>{{end}}
+    {{range .Rec.Links}}{{if or $.CanOwn (ne .Href "/settings/webhooks")}}<li><a href="{{.Href}}">{{.Label}}</a>{{with .Note}} <span class="stack-help">{{.}}</span>{{end}}</li>{{end}}{{end}}
   </ul>
   {{end}}
   <p><a href="/activity?stack={{.Rec.Stack | urlquery}}">All activity for this stack</a></p>

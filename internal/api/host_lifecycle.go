@@ -348,6 +348,8 @@ func hostRefusalStatus(reason string) int {
 		return http.StatusServiceUnavailable
 	}
 	switch reason {
+	case "owner_only":
+		return http.StatusForbidden
 	case "admission_denied":
 		return http.StatusNotFound
 	case "host_unavailable", "host_not_deployable":
@@ -386,7 +388,7 @@ func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, na
 			filtered = append(filtered, c)
 		}
 	}
-	writeJSON(w, http.StatusOK, filtered)
+	writeJSON(w, http.StatusOK, shown(r, filtered))
 }
 
 // hostPlan answers GET /plan for a host stack with the host's own plan. Dill's

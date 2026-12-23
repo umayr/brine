@@ -50,6 +50,21 @@ type Stack struct {
 	// stacks and off for those made before it existed. A person's review and the
 	// API's up make their own choice.
 	AutoRollback bool `json:"auto_rollback,omitempty"`
+	// Approval is the stack's Needs a second person setting, nil when it was
+	// never set.
+	Approval *Approval `json:"approval,omitempty"`
+	// ChangedBy is who changed what a plan of the stack reads, as auth.Who
+	// names them, and when each last did. See Changers.
+	ChangedBy      map[string]time.Time `json:"changed_by,omitempty"`
+	ChangedThrough time.Time            `json:"changed_through,omitzero"`
+}
+
+// Approval is who last turned Needs a second person on or off, and when. It is
+// kept when off, so that the stack can say who turned it off.
+type Approval struct {
+	Required bool      `json:"required"`
+	By       string    `json:"by"`
+	At       time.Time `json:"at"`
 }
 
 // EffectiveEntrypoint reports the filename used to read the workspace configuration.
@@ -117,6 +132,18 @@ type StackStore interface {
 
 	// SetAutoRollback sets whether automatic deploys of the stack roll back.
 	SetAutoRollback(name string, on bool) error
+
+	// SetApproval sets whether another person than the planner has to apply the
+	// stack's plans, and records that by did so.
+	SetApproval(name string, required bool, by string) error
+
+	// RecordChange and RecordGlobalChange record who changed what a plan
+	// reads, Changers answers who did since the last approved deploy, and
+	// ChangesDeployed ends that for what such a deploy read.
+	RecordChange(name, by string) error
+	RecordGlobalChange(by string) error
+	Changers(name string) ([]string, error)
+	ChangesDeployed(name string, through time.Time) error
 
 	// Git-backed stack methods
 

@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
+	"strings"
 )
 
 // paletteLimit bounds each list so a very large inventory cannot bloat the payload.
@@ -55,9 +57,11 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Appearance", "/settings", "Settings", nil},
 		palettePage{"Live Updates", "/settings/live-updates", "Settings", nil},
 		palettePage{"General", "/settings/general", "Settings", nil},
+		palettePage{"API tokens", "/settings/tokens", "Settings", nil},
 		palettePage{"Secrets", "/settings/secrets", "Settings", nil},
 		palettePage{"Source History", "/settings/source-history", "Settings", nil},
 		palettePage{"Metrics History", "/settings/metrics-history", "Settings", nil},
+		palettePage{"Alerts", "/settings/alerts", "Settings", nil},
 		palettePage{"Webhooks", "/settings/webhooks", "Settings", nil},
 		palettePage{"Audit log", "/settings/audit", "Settings", nil},
 		palettePage{"Backup", "/settings/backup", "Settings", nil},
@@ -72,6 +76,9 @@ func (h *Handler) palettePages() []palettePage {
 			}
 		}
 		pages = append(pages[:at], append([]palettePage{{"Activity", "/activity", "Go to", []string{"g", "y"}}}, pages[at:]...)...)
+	}
+	if h.auth.OIDCEnabled() {
+		pages = append(pages, palettePage{"People", "/settings/people", "Settings", nil})
 	}
 	return pages
 }
@@ -88,6 +95,11 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.fleetOn(r) {
 		out.Pages = append(out.Pages, h.hostPalette()...)
+	}
+	if !mayOf(r).CanOwn() {
+		out.Pages = slices.DeleteFunc(out.Pages, func(p palettePage) bool {
+			return ownerPage(p.Href)
+		})
 	}
 
 	var containersErr error
@@ -149,4 +161,12 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	_ = json.NewEncoder(w).Encode(out)
+}
+
+// ownerPage reports whether a palette entry is for a page only an owner opens.
+func ownerPage(href string) bool {
+	if href == "/settings/live-updates" || href == "/settings/tokens" {
+		return false
+	}
+	return href == "/stacks/new" || href == "/recipes" || href == "/variables" || strings.HasPrefix(href, "/settings/")
 }

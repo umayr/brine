@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "source-history"}}<div class="ui-settings-body">
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "source-history" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Source History</h2>
   <section class="set-section" aria-labelledby="default-checkpoint-heading">
     <h3 id="default-checkpoint-heading" class="set-subhead">Default Auto-Checkpoint</h3>

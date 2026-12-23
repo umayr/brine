@@ -56,6 +56,8 @@ disappear.
 | `brine_stack_drift_check_timestamp_seconds` | `host`, `stack` | When checked |
 | `brine_service_last_save_info` | `host`, `stack`, `service`, `result` | `saved`, `failed`, `unknown` |
 | `brine_service_snapshot_timestamp_seconds` | `host`, `stack`, `service` | Newest saved snapshot |
+| `brine_service_update_info` | `host`, `stack`, `service`, `state` (`available`, `current`, `pin_outdated`, `cannot_tell`) | 1. No series until the stack's current deploy has been checked for [newer images](deploying.md#newer-images). |
+| `brine_stack_update_check_timestamp_seconds` | `host`, `stack` | When the oldest of those answers was asked for. A registry that is backing off keeps its old time. |
 | `brine_stack_backup_readable` | `host`, `stack` | For stacks with a [backup](stack-backups.md) |
 | `brine_stack_last_backup_info` | `host`, `stack`, `result` | `succeeded`, `failed`, `did_not_run`, `skipped`, `unknown`, `queued`, `running` |
 | `brine_stack_last_backup_timestamp_seconds` | `host`, `stack` | When queued or due |

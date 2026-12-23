@@ -22,6 +22,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -38,7 +39,30 @@ import (
 // for and Dill's answers; Dill owns the plan and the outcome.
 
 // EnableHostDeploys is startup-only. Without it, stacks cannot be given a host.
-func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) { h.hostDeploy = svc }
+func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
+	if svc != nil && svc.Approval == nil {
+		svc.Approval = func(stack string) (*store.Approval, error) {
+			st, err := h.store.Get(stack)
+			if err != nil {
+				return nil, err
+			}
+			return st.Approval, nil
+		}
+		svc.Changers = func(stack string) ([]string, error) { return h.store.Changers(stack) }
+		svc.ChangesDeployed = func(stack string, through time.Time) error { return h.store.ChangesDeployed(stack, through) }
+	}
+	if svc != nil && svc.Current == nil {
+		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
+			st, err := h.store.Get(name)
+			if err != nil {
+				return hostdeploy.Source{}, "", err
+			}
+			source, err := h.hostSource(ctx, st)
+			return source, st.EffectiveEntrypoint(), err
+		}
+	}
+	h.hostDeploy = svc
+}
 
 func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
 
@@ -106,6 +130,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
 		r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
+		r.Get("/web/stacks/{name}/host/review", h.hostWaiting)
 		r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
 		r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
 		r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
@@ -124,6 +149,10 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
+		return
+	}
+	if stack.Approval != nil && stack.Approval.Required {
+		http.Error(w, "This stack needs a second person. Turn that off under Details before deleting it.", http.StatusConflict)
 		return
 	}
 	host, _ := h.deployHost(stack)
@@ -207,9 +236,10 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 	h.renderPartial(w, r, "stack-jobs", data)
 }
 
-// hostAccess lets only the owner in. Changes also need the browser session that
-// passed the CSRF check; the same people who may run a deploy here may run it on
-// the stack's host, and members and scoped keys never reach these pages.
+// hostAccess lets only a signed-in account in, whose role the route already
+// checked. Changes also need the browser session that passed the CSRF check; the
+// same people who may run a deploy here may run it on the stack's host, and the
+// metrics key never reaches these pages.
 func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.hostDeployOn() && !h.localDeployOn() {
@@ -220,7 +250,7 @@ func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool)
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 		return nil, false
 	}
-	if !auth.IsOwner(r) || (write && !auth.CookieAuthenticated(r)) {
+	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
 		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
 		return nil, false
 	}
@@ -292,6 +322,10 @@ type hostReviewData struct {
 	Quiet       int
 	Hooks       []hostHook
 	TakeOver    bool
+	// Approval is set where a second person is needed.
+	Approval *approvalView
+	// OwnerOnly leaves out what only an owner may choose.
+	OwnerOnly bool
 	// What a take-over is about: resources on the host, volumes that hold
 	// existing data, or volumes that could not be read.
 	TakeOverResources bool
@@ -386,8 +420,11 @@ type hostRecordView struct {
 	Label, Tone                string
 	Source, Revision           string
 	Actor                      string
-	CreatedAt, UpdatedAt       time.Time
-	Resources                  []hostResourceRow
+	// PlannedBy is who planned what Actor approved, where a second person was
+	// needed.
+	PlannedBy            string
+	CreatedAt, UpdatedAt time.Time
+	Resources            []hostResourceRow
 	// Output is what failed jobs and unready containers last wrote. It is set
 	// only when one request is opened, and is stored nowhere.
 	Output []hostdeploy.Output
@@ -473,6 +510,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
+	d.OwnerOnly = !mayOfContext(ctx).CanOwn()
+	d.Approval = h.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
@@ -606,6 +645,9 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
 		NoRollback: rec.NoRollback,
+	}
+	if rec.ApprovedBy != "" {
+		v.PlannedBy = plannerName(rec)
 	}
 	v.Job, v.Retry = rec.Job()
 	// Records that cannot be read leave the change unsaid.
@@ -829,6 +871,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
 	switch {
+	case errors.Is(err, hostdeploy.ErrNeedsApproval):
+		n.Title = "Waiting for approval"
+		n.Text = approvalWhy(err) + " Nothing was sent."
+	case errors.Is(err, hostdeploy.ErrApprovalOff):
+		n.Text = approvalWhy(err) + " Nothing was sent."
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
 		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
@@ -927,7 +974,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
 		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
 		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
-		errors.Is(err, hostdeploy.ErrRemoveServicesRequest):
+		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1185,6 +1232,9 @@ func (h *Handler) csrf(r *http.Request) string {
 }
 
 func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
+	if n.Tone == "err" || n.Tone == "warn" {
+		audit.Failed(w)
+	}
 	h.renderPartial(w, r, "host-notice", n)
 }
 
@@ -1331,6 +1381,15 @@ func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
 	h.writeRecord(w, r, rec, err)
 }
 
+// limit takes from a record what the account may not do with it: cancelling and
+// going back are a deployer's, and settling an unknown outcome is an owner's.
+func (v *hostRecordView) limit(m may) {
+	v.CanCancel = v.CanCancel && m.CanRun()
+	v.CanGoBack = v.CanGoBack && m.CanRun()
+	v.CanFence = v.CanFence && m.CanOwn()
+	v.CanAcknowledge = v.CanAcknowledge && m.CanOwn()
+}
+
 func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostdeploy.Record, err error) {
 	if rec == nil {
 		if errors.Is(err, hostdeploy.ErrNotFound) {
@@ -1341,6 +1400,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		return
 	}
 	v := h.recordView(rec, h.csrf(r))
+	v.limit(mayOf(r))
 	if err != nil {
 		n := h.hostMessage(err)
 		v.Unavailable = n.Title + ". " + n.Text
@@ -1375,6 +1435,16 @@ func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
 		case "fence":
 			rec, err = h.hostDeploy.Fence(ctx, stack.Name, id)
 		case "discard":
+			// Another person's waiting plan goes only from a page that showed
+			// whose it is.
+			if old, e := h.hostDeploy.Store.Load(stack.Name, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
+				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
+				if r.PostFormValue("planned_by") != old.PlannedBy {
+					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
+					return
+				}
+				audit.NoteOption(r.Context(), "plan of "+old.PlannedBy)
+			}
 			if err = h.hostDeploy.Discard(stack.Name, id); err == nil {
 				h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "Review discarded", Text: "Nothing was sent."})
 				return
@@ -1439,6 +1509,12 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		data.Rows = append(data.Rows, v)
 	}
 	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
+	for _, v := range data.Rows {
+		v.limit(mayOf(r))
+	}
+	if data.Blocking != nil {
+		data.Blocking.limit(mayOf(r))
+	}
 	h.renderPartial(w, r, "host-history", data)
 }
 
@@ -1485,6 +1561,15 @@ func (h *Handler) HostRunActive(stack, id string) bool {
 
 // HostName returns the display name of a paired host.
 func (h *Handler) HostName(id string) string { return h.hostName(id) }
+
+// PairedHost is a paired host's name, and whether it is still paired.
+func (h *Handler) PairedHost(id string) (string, bool) {
+	if h.hosts == nil {
+		return "", false
+	}
+	host, ok := h.hosts.dir.Get(id)
+	return host.Name, ok
+}
 
 // AutomateHostDeploy plans a deploy of a stack to its host for automation, with
 // the same inputs the review page uses, and applies it when apply is set.
@@ -1595,7 +1680,7 @@ func (h *Handler) AutomateHostBackup(ctx context.Context, name, job, backupID st
 	}
 	vars := map[string]string{backupIDVariable: backupID}
 	maps.Copy(vars, in.Variables)
-	in.Job, in.Variables = job, vars
+	in.Job, in.Variables, in.PerRunVariable = job, vars, backupIDVariable
 	return h.hostDeploy.Automate(ctx, in, before)
 }
 
@@ -1817,6 +1902,11 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
 	defer cancel()
+	made, ok := h.changing(w, r, stack.Name)
+	if !ok {
+		return
+	}
+	defer made()
 	// The checks and the change happen while no request can start on the stack.
 	why, paused := "", false
 	var err error
@@ -1919,7 +2009,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
-	d.DataUnknown = h.unknownData(stack, nil, nil, nil)
+	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.HostName = h.hostName(id)

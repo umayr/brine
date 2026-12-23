@@ -16,9 +16,13 @@ type pageData struct {
 	CSRF          string
 	User          string
 	AuthEnabled   bool
+	// SSO is set where people can sign in through a provider, and Person where
+	// one did to see this page.
+	SSO, Person bool
 	// HostsLabel and HostsPath name the Hosts navigation entry (see hosts.go).
 	HostsLabel string
 	HostsPath  string
+	may
 }
 
 type runtimePageData interface {
@@ -50,6 +54,8 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 	p.User = user
 	p.AuthEnabled = enabled
 }
+
+func (p *pageData) setProvider(on, person bool) { p.SSO, p.Person = on, person }
 
 type unreadableStackData struct {
 	pageData
@@ -84,6 +90,8 @@ type stackDetailData struct {
 	CheckpointNotice string
 	Variables        stackVariablesData
 	ManagedSecrets   bool
+	// Updates is nil for a stack never deployed.
+	Updates *updateView
 	// Console is whether the Containers tab offers consoles.
 	Console         bool
 	GitRevision     string
@@ -147,6 +155,12 @@ type stackDetailData struct {
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool
+	// Waiting is set while a plan waits for a second person. ApprovalPassword
+	// asks for one before that setting is turned off, and OnePerson says that
+	// only the local owner can sign in.
+	Waiting          *waitingView
+	ApprovalPassword bool
+	OnePerson        bool
 }
 
 type targetChoice struct {
@@ -188,6 +202,13 @@ type stackEditorData struct {
 	// ManagedSecrets says whether Brine can bind them.
 	NeededSecrets  []string
 	ManagedSecrets bool
+	// ComposeProject and ComposeVariables are set for a stack just made from
+	// a Compose file: the project it still runs under, and what it reads.
+	ComposeProject   string
+	ComposeVariables []string
+	// VariableNames are the stack's configuration variables, offered inside
+	// read("env:…"). Names only.
+	VariableNames []string
 }
 
 type recipeListData struct {

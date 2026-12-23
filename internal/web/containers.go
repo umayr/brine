@@ -30,6 +30,15 @@ func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/index.html", data)
 }
 
+// shownLabels is c as r's role may read it: below deployer, label names only.
+func shownLabels(r *http.Request, c *engine.ContainerInfo) *engine.ContainerInfo {
+	if auth.SeesValues(r) {
+		return c
+	}
+	named := c.LabelNames()
+	return &named
+}
+
 func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	c, err := h.agent.Engine().InspectContainer(r.Context(), id)
@@ -40,7 +49,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/detail.html", &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
-		Container:        c,
+		Container:        shownLabels(r, c),
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.consoleShown(r, "") && engine.ConsoleCandidate(c),
 	})
@@ -55,7 +64,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
-	h.renderPartial(w, r, "container-rows", problemsFirst(containers))
+	h.renderPartial(w, r, "container-rows", containerRowsFor(problemsFirst(containers), mayOf(r)))
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action
@@ -64,6 +73,10 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
 	if action == "stop" && r.PostFormValue("emergency") == "1" {
 		audit.NoteOption(r.Context(), "emergency")
+		if !auth.OwnerAct(r.Context()) {
+			http.Error(w, "Only an owner may make an emergency stop", http.StatusForbidden)
+			return true
+		}
 		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		}
@@ -169,7 +182,7 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 	// Render a single row as a slice of one
 	row := []engine.ContainerInfo{*c}
 	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), row)
-	h.renderPartial(w, r, "container-rows", row)
+	h.renderPartial(w, r, "container-rows", containerRowsFor(row, mayOf(r)))
 }
 
 // containerLogsSSE streams container logs as Server-Sent Events.

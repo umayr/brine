@@ -96,6 +96,23 @@ type Record struct {
 	// Records made before it was kept have none.
 	SentAt *time.Time `json:"sent_at,omitempty"`
 	Actor  string     `json:"actor,omitempty"`
+	// PlannedBy is who made the plan and ApprovedBy who sent it where a second
+	// person was needed, both as auth.Who names them; PlannedBy may also be
+	// AutomaticPlanner.
+	PlannedBy  string `json:"planned_by,omitempty"`
+	ApprovedBy string `json:"approved_by,omitempty"`
+	// ChangedBy is who had changed what the plan reads since the last approved
+	// deploy, and ReadAt when planning began to read it.
+	ChangedBy []string  `json:"changed_by,omitempty"`
+	ReadAt    time.Time `json:"read_at,omitzero"`
+	// ByToken says a token of PlannedBy made the plan, so nobody may have read
+	// what it deploys.
+	ByToken bool `json:"planned_by_token,omitempty"`
+	// BackupJob is the stack's backup job when this deploy was planned.
+	BackupJob string `json:"backup_job,omitempty"`
+	// BindingsRevision is the revision of the stack\'s secret bindings at the
+	// plan.
+	BindingsRevision int64 `json:"bindings_revision,omitempty"`
 
 	// Action is what the request does: up (also when empty, as older records),
 	// stop or down. Fallback says why a stop or down was planned without the

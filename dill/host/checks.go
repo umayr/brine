@@ -45,6 +45,9 @@ const (
 	// CheckBindSource is whether the source of a bind mount is there, and of the
 	// kind the project has at that place.
 	CheckBindSource = "bind.source"
+	// CheckData is whether a running Compose container writes the data of a
+	// service. It never passes: it is made only when one does.
+	CheckData = "data.in-use"
 	// CheckSnapshot is whether a save can run. It reports only a failure.
 	CheckSnapshot = "snapshot.ready"
 	// CheckStorage is whether a mount holds the storage marker the recipe expects
@@ -580,6 +583,73 @@ func sourceChecks(service, job string, workload *config.Service, user string, pa
 	return out
 }
 
+// systemFolders hold what containers of one host ordinarily share, such as the
+// time zone or the engine's socket, and no app's own data.
+var systemFolders = []string{"/dev", "/etc", "/proc", "/run", "/sys", "/usr", "/var/run"}
+
+// dataChecks fails a service that Up starts while a running Compose container of
+// the same service writes to a volume or folder it would write to too: two
+// copies of a database on one set of files destroy it. A volume written by
+// another service may be the same one renamed, or shared on purpose, which a
+// recipe cannot say: that is left to the user.
+func dataChecks(cfg *config.DillConfig, stack string, changes []Change, composed []orchestrator.ComposeMount) []Check {
+	// An engine in a virtual machine reports the machine's own folders under /host_mnt.
+	clean := func(path string) string { return filepath.Clean(strings.TrimPrefix(path, "/host_mnt")) }
+	var out []Check
+	for _, c := range changes {
+		service := cfg.Services[c.Resource.Service]
+		if c.Resource.Kind != Container || !startsContainer(c.Verb) || service == nil {
+			continue
+		}
+		workload := *service
+		if workload.DeclaredVolumes == nil {
+			workload.DeclaredVolumes = cfg.Volumes
+		}
+		mounts, err := workload.NormalizedVolumes()
+		if err != nil {
+			continue // validated before
+		}
+		for _, m := range mounts {
+			if m.ReadOnly {
+				continue
+			}
+			for _, other := range composed {
+				if other.ReadOnly || other.Type != m.Type {
+					continue
+				}
+				same := other.Service == c.Resource.Service
+				var resource Resource
+				switch m.Type {
+				case "volume":
+					if name := m.EngineName(stack); name != "" && other.Name == name {
+						resource = Resource{Kind: Volume, Name: name, Service: c.Resource.Service}
+					}
+				case "bind":
+					source := clean(m.Source)
+					system := slices.ContainsFunc(systemFolders, func(dir string) bool {
+						_, inside := within(dir, source)
+						return inside
+					})
+					// Different apps ordinarily share a folder, such as their media.
+					if same && !system && clean(other.Source) == source {
+						resource = Resource{Kind: Bind, Name: m.Source, Service: c.Resource.Service}
+					}
+				}
+				if resource.Name != "" {
+					status, which, remedy := CheckFail, ", the same service,", "stop and remove that container, keeping its volumes"
+					if !same {
+						status, which, remedy = CheckUnknown, ", service "+other.Service+",", remedy+", unless both are meant to share it"
+					}
+					out = append(out, Check{ID: CheckData, Status: status, Resource: resource,
+						Detail: "container " + other.Container + " of Compose project " + other.Project + which + " is running and writes to it; two copies can destroy the data",
+						Remedy: remedy})
+				}
+			}
+		}
+	}
+	return out
+}
+
 // jobChecks are those of a job run: the bind sources of the jobs it runs. None
 // is a [CheckFail], which would decline: a job run is not declined by a check.
 func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
@@ -601,7 +671,8 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 // checks are those of an Up, in a fixed order.
 func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
-	return ev.presented(append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...))
+	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...)
+	return ev.presented(append(out, dataChecks(ev.cfg, ev.stack, changes, found.composed)...))
 }
 
 // presented are checks without the recipe's values, sorted.
