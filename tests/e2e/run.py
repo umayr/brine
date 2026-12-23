@@ -77,7 +77,8 @@ def previous_release(args):
     """fills in the released image and its schema; leaves both unset when unknown"""
     tag = None
     if not args.previous_image:
-        tag = newest_release(output("git", "tag", "--sort=-v:refname"))
+        # Not the tag this very commit is being released as: its image comes later.
+        tag = newest_release(output("git", "tag", "--sort=-v:refname", "--no-contains", "HEAD"))
         if not tag:
             return
         args.previous_image = f"{RELEASE_IMAGE}:{tag}"
