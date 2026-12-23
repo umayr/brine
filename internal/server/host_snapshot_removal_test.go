@@ -55,6 +55,21 @@ func TestAPIUpHeldBackByARemovalSaysWhatToDo(t *testing.T) {
 	}
 }
 
+// A decline for any other reason says which, in the host's words: "declined"
+// alone does not tell an engine that failed a call from a stale review.
+func TestAPIUpDeclinedSaysWhatTheHostSaid(t *testing.T) {
+	s, _, host, _ := hostAutomationRig(t)
+	host.outcome, host.reason = "declined", "engine_unavailable"
+	host.detail = "volume with name dill-state-1 already\nexists"
+	out := hostStacks{s}.Run(httptest.NewRequest("POST", "/", nil), "example", "owner", "up", "")
+	if out.Outcome != "failure" || out.Reason != "target_declined" {
+		t.Fatalf("%+v", out)
+	}
+	if want := "Nothing was changed. The host said: engine_unavailable: volume with name dill-state-1 already exists"; out.Note != want {
+		t.Fatalf("note: %q", out.Note)
+	}
+}
+
 // With automatic rollback on, a trigger's deploy asks for both. One that failed,
 // was rolled back or was declined says nothing of a snapshot being deleted.
 func TestTriggerDeployThatDidNotSucceedDeletesNothing(t *testing.T) {
