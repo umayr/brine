@@ -756,8 +756,12 @@ def backup(case):
     def files():
         return s.in_volume("ctl", "cd /d && ls -d backup-* 2>/dev/null || true").split()
 
-    asked = back_up()
-    last = ended(asked["request_id"])
+    def first():
+        # As op does: a host that was not ready was sent nothing, so ask again.
+        asked = back_up()
+        last = ended(asked["request_id"])
+        return None if (last["status"], last["reason"]) == ("rejected", "host_not_ready") else (asked, last)
+    asked, last = wait_for(first, 90, "the host to be ready to back up")
     ensure(last["status"] == "completed" and last["outcome"] == "success", "the backup succeeds", last)
     ensure(last["backup_id"] == asked["backup_id"], "the recorded ID stays", last)
     name = "backup-" + asked["backup_id"]

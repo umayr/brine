@@ -182,6 +182,11 @@ func TestHostPlanUp(t *testing.T) {
 		for _, c := range cli.Changes {
 			line := c.Service + " " + c.Kind
 			for _, d := range c.Diffs {
+				// The host leaves the raw hash out beside a difference that
+				// says what changed; the CLI's JSON keeps it.
+				if d.Field == "config_hash" && len(c.Diffs) > 1 {
+					continue
+				}
 				line += fmt.Sprint(" ", d.Field, "=", d.Before, ">", d.After)
 			}
 			want = append(want, line)
