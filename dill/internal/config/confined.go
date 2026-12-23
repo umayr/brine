@@ -126,6 +126,9 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 		if !errors.As(err, &exit) {
 			return nil, fmt.Errorf("pkl eval: %w", err)
 		}
+		if plain, ok := missingImage(stderr.Bytes()); ok {
+			return nil, &EvaluatorError{Err: errors.New(plain)}
+		}
 		diagnostics := ParsePklDiagnostics(stderr.Bytes(), c.Root)
 		message := stderr.String()
 		if c.Name != "" {
