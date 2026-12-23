@@ -1,0 +1,110 @@
+# REST API
+
+Routes are under `/api` and need `Authorization: Bearer <api-token>` or a
+signed-in session (with its CSRF token for changes). `/api/health` is public.
+Some actions need a browser session: see [security](security.md).
+
+```sh
+curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://localhost:8080/api/stacks
+```
+
+## Stacks
+
+All `{name}` routes start with `/api/stacks/{name}`.
+
+| Route | Does |
+|---|---|
+| `GET/POST /api/stacks` | List, create |
+| `POST /api/stacks/git` | Create from Git |
+| `GET/PUT/DELETE /api/stacks/{name}` | Read, write, [delete](#delete) |
+| `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
+| `GET/POST .../files`, `GET/PUT/DELETE .../files/{file}`, `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
+| `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md) |
+| `GET/POST .../git/push` | See [push](#git-push) |
+| `PUT .../auto-rollback` | `{"auto_rollback":true}` ([automatic deploys](going-back.md#automatic-deploys)) |
+| `GET/POST .../backup` | [Backups](stack-backups.md#api) |
+
+## Actions
+
+`POST .../up`, `/start`, `/stop`, `/restart`, `/down`, `/teardown` plan and apply
+in one call and wait. Refusals send nothing. The answer ends `[brine:done]`,
+`[brine:error]` or `[brine:unknown]`. A request is refused while another is open.
+On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
+deploy.
+
+| Route | Body |
+|---|---|
+| `.../up` | Optional `"rollback": true`, `"remove_snapshots": true` (both off when omitted) |
+| `.../teardown` | `{"confirm":"<stack name>"}` |
+| `.../update/pull` | Optional `{"credentials":[{"registry":"…","username":"…","password":"…"}]}` (signed-in session only), `rollback`, `remove_snapshots`. Returns `request_id`, the plan and what was pulled |
+| `.../update` | `{"request":"<request_id>"}` |
+| `.../job` | `{"job":"name"}`, `"retry_job": true` to retry. Errors `job_retry_required`, `unknown_job` |
+| `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
+| `.../goback` | `{"request":"<request_id>"}`, optional `"pause_auto_deploy": false` ([go back](going-back.md#go-back-to-this-version)) |
+
+**Take-over:** to confirm [existing volumes](deploying.md#existing-volumes-and-containers),
+add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
+`/update/pull`, `/update`, `/job`, `/goback`, `/restore-data` or `/accept-data`
+(send it to both update calls). A changed or unreadable list is refused, and
+`take_over_not_needed` means nothing is left to take over.
+
+## Saved data
+
+With the role of a teardown ([snapshots](snapshots.md)).
+
+```text
+GET  /api/stacks/{name}/snapshots      image_missing: the image is gone
+POST /api/stacks/{name}/restore-data   {"service":"db","snapshot":"<id>","confirm":"<stack>"}
+POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
+```
+
+- `restore-data` takes `"restore_unrecorded":true` for snapshots Brine has no
+  record of, and `"pause_auto_deploy":false` to leave Git auto-deploy on.
+- `accept-data` uses the data as it is. Add `"may_be_writing":true` when the
+  command is not known to have stopped (else `restore_may_still_be_writing`), and
+  `"start_fresh":true` for data you deleted. It works as the first call on a
+  remade stack; data only the host knows about counts as possibly being written.
+
+## Delete
+
+`DELETE /api/stacks/{name}`. On this machine **containers keep running** unless
+you send `{"remove_containers": true}`; add `"confirm":"<stack name>"` to allow
+removal by label when the project cannot be used (answers `200`, not `204`). On a
+paired host it deletes only Brine's record, or answers `409` with the reason. An
+invalid body is `400` and changes nothing.
+
+## Git push
+
+`GET .../git/push` lists `files`, `commits`, `arrived`, `secrets` and a `token`.
+`POST` it with `{"token":"…","message":"…"}`; the message is optional (default
+`chore: update stack via brine`), the body at most 64 KiB. Not for read-only
+stacks.
+
+## Containers and images
+
+These act on this machine; add `?host=<id>` (from **Hosts**) for a paired host.
+Owner only; the metrics key gets `403`.
+
+| Route | Does |
+|---|---|
+| `GET /api/containers`, `/{id}`, `/{id}/logs` | List, inspect, log stream (SSE) |
+| `POST /api/containers/{id}/start`, `/stop`, `/restart` | On a Dill-managed container these run Dill for its service; `/stop?emergency=true` goes straight to the engine. On a paired host only `start` and `restart` run Dill (for a stack deployed there) and only an emergency stop is sent; otherwise `409` |
+| `GET /api/images`, `POST /api/images/pull`, `DELETE /api/images/{id}` | `?force=true` removes an image in use (not on a Podman host); `?kept=true` removes a [kept](going-back.md#kept-images) one |
+
+- A host read waits 5 seconds (`504` timeout, `503` disconnected, `502` engine
+  down). A change on a read-only host is `403`, on a disconnected one `503`, with
+  nothing sent.
+- An unconfirmed change is `202` with `"status":"unknown"`. Check the host before
+  retrying.
+- A pull with `?host=` accepts `registry`, `registry_user` and
+  `registry_password` (all or none, not Docker Hub), used once and not stored.
+  Without `?host=` no credentials are accepted.
+
+## Others
+
+| Route | Does |
+|---|---|
+| `GET/POST /api/recipes`, `GET/PUT/PATCH/DELETE /api/recipes/{slug}` | [Snippets](recipes.md) |
+| `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
+| `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |
+| `GET /api/webhooks/requests?unresolved=1` | [Unresolved requests](webhooks.md#unknown-and-unresolved-requests) |

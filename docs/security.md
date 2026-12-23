@@ -1,125 +1,101 @@
 # Security model
 
-Who may do what, how hosts are trusted, what a backup holds and how to get
-credentials back. The details live in the linked pages; this page is the
-summary to check them against.
+## Who reaches what
 
-## Who may use each route
+Sign-in admits by an explicit list; anything else is the owner's.
 
-Every request passes sign-in before any route runs. Sign-in admits by an
-explicit list, and anything not on it is the owner's:
-
-| Who | What they reach |
+| Who | Reaches |
 | --- | --- |
-| Anyone | `/login`, `/api/health`, `/static/` files |
-| An agent | `GET /agent/connect` only; it proves its key inside the connection (see [hosts and trust](#hosts-and-trust)) |
-| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked. A [Git push trigger](webhooks.md#git-push-from-a-forge) takes the forge's signature, which has no timestamp: a captured delivery sent again can only start the auto-deploy Brine would run anyway |
-| The metrics key | `GET /metrics` alone ([metrics](metrics.md)) |
-| The owner | Everything, with a browser session or the owner API token |
+| Anyone | `/login`, `/api/health`, `/static/` |
+| An agent | `GET /agent/connect`, proving its key inside the connection |
+| A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
+| The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
+| The owner | Everything, by browser session or owner API token |
 
-The metrics key has no end date. It ends when replaced or revoked, or when the
-owner changes or resets their sign-in. It is refused on any other route, method
-or path, and with a query string. `TestEveryRouteIsClassified`
-(`internal/server`) lists every route with its class and checks each against the
-real owner and metrics key, so a new route that nobody classified fails the
-build.
+`TestEveryRouteIsClassified` fails the build on an unclassified route.
 
-A browser session must send its CSRF token with every `POST`, `PUT`, `PATCH`
-and `DELETE`; an API token needs none, since a browser never sends it on its
-own. No `GET` starts anything, except the console's WebSocket, which needs a
-one-time ticket from a CSRF-checked `POST` and the configured origin. One `GET`
-saves something: a host stack's status
-(`/web/stacks/{name}/host/status?request=…`) asks the host for that request's
-answer and keeps what the host said. It creates nothing new and sends nothing
-to run.
+There is one owner. The **API token is the owner's full credential**, including
+an emergency stop (`POST /api/containers/{id}/stop?emergency=true`) and forced
+image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
+`?host=<id>`. These are audited with the option.
 
-### Owner API token or browser session
+These need a browser session and refuse the token: credentials and the metrics
+key, backups and source history, managed secret bindings, Git credentials,
+pairing and revoking hosts, consoles, host deploys (plan, apply, cancel,
+acknowledge, fence, target), and webhook endpoints and triggers. Reads without
+secrets accept it, including audit export.
 
-The owner API token is the owner's full credential, for automation. It can do
-what the owner can through `/api`, including an emergency stop of a
-Dill-managed container (`POST /api/containers/{id}/stop?emergency=true`) and a
-forced image removal (`DELETE /api/images/{id}?force=true`), on this machine or
-on a paired host with `?host=<id>`. Each is audited with the owner as the actor,
-`bearer` as the means, and the option (`emergency`, `force`).
+Browser changes (`POST`, `PUT`, `PATCH`, `DELETE`) need the CSRF token. No `GET`
+starts anything, except the console WebSocket, which needs a one-time ticket from
+a CSRF-checked `POST` and the right origin. Reading a host request's status saves
+the host's answer.
 
-Routes that handle secrets, or that run a host-level shell, need a browser
-session and refuse the token:
+## Sign-in
 
-- credentials and the metrics key (**Settings → General**),
-- backups, and the source history archive (**Settings → Backup**, Restore),
-- managed secret bindings,
-- Git credentials (**Settings → Git**),
-- pairing and revoking hosts,
-- the console, on this machine or a host,
-- host deploys: plan, apply, cancel, acknowledge, fence and target changes,
-- webhook endpoint and trigger changes, which return signing secrets.
+- Cookie is `HttpOnly`, `SameSite=Lax`; add `--secure-cookies` behind TLS. Brine
+  does not terminate TLS.
+- Passwords need at least 15 characters. **Settings → General** changes user name,
+  password, API token and metrics key, each confirming your password. A sign-in
+  change signs out all sessions and revokes the metrics key (the token stays).
+  Flags and environment lock their fields; with both password and token set that
+  way there is no credentials file and no metrics key.
+- Sessions are in memory; a restart signs you out.
+- 20 login or confirmation attempts per client IP in 5 minutes, successes
+  included. Brine ignores forwarded headers, so **behind a proxy all users share
+  one budget** and can lock each other out. Limit per client at the proxy. With
+  10,000 addresses tracked, new ones are refused.
+- `--no-auth` disables sign-in and CSRF. Loopback only, for development. Never
+  proxy it.
 
-Reads that hold no secrets accept the token, including the audit log export
-(`GET /settings/audit/export`), which suits log shipping: the
-[audit log](audit-log.md) never holds a secret value.
+## Hosts
 
-## Hosts and trust
+The agent connects out over a WebSocket and runs its own TLS 1.3 inside it. The
+agent learns Brine's key from the one-time join command (15 minutes, or until
+restart); Brine learns the agent's at pairing. A proxy, self-signed certificate or
+plain HTTP cannot read or alter it. Still put Brine behind TLS for your browser.
 
-A host runs a Brine agent, which connects out to Brine over a WebSocket at
-`/agent/connect`. Inside that WebSocket the two run their own TLS 1.3 session,
-and each side proves its key:
+The host enforces its access level:
 
-- The agent learns Brine's key from the one-time join command, and refuses a
-  Brine that does not hold it.
-- Brine learns the agent's key at pairing, and refuses any other.
+- **read-only:** inventory, logs, metrics. Environment values never leave the
+  host.
+- **deploy:** also deploys, start/stop/restart, image pull and removal, secret
+  files and, if allowed, consoles. **Close to root on that host.**
 
-That inner session protects the connection whatever is in front of Brine: a
-reverse proxy, a self-signed certificate or plain HTTP. Still put Brine behind
-TLS for the browser (`--secure-cookies`), since sessions and the API token
-travel over it. The join command holds a single-use secret valid for 15 minutes,
-or until Brine restarts.
+Brine's own agent has deploy access. **Whoever signs in as the owner controls
+every host with deploy access.** The engine socket is host-level control.
+Dill and Pkl run with Brine's file permissions; do not put credentials in project
+files or logs. Run only trusted [Git sources](git.md#git-trust).
 
-**What an agent can do.** It holds the host's engine socket, so it can do on
-that host what the engine can. The host's access setting, chosen in the join
-command and enforced on the host, limits what Brine may ask:
+## Uploaded projects
 
-- **read-only:** container, image, network and volume inventory, logs, and
-  metrics. Environment values never leave the host, only their names.
-- **deploy:** also deploys with Dill, container start, stop and restart, image
-  pull and removal, secret files in the agent's own folder, and, if the host
-  allows it, a console in its containers. This is close to root on that host.
+A target keeps the projects uploaded to it in a folder only the agent's user can
+read. They can hold credentials. Copies that no kept record uses are removed
+after a successful deploy.
 
-Brine's own agent, for stacks on this machine, holds Brine's engine socket and
-runs with deploy access. Engine socket access is host-level control, so whoever
-can sign in as the owner controls every paired host with deploy access. See
-[connecting other hosts](hosts.md).
+## Backups
 
-## What a backup holds
-
-A snapshot (**Settings → Backup**, `POST /api/backup`) holds the data directory
-and what it names: stacks and their Git clones, variables, the hashes of the
-owner's password, API token and metrics key, paired hosts and the key
-agents know Brine by, Brine's own agent's identity key and Dill journal, host
-deploy records, the webhook
-database **and its key**, which lies beside it (so the database's encryption does
-not protect a backup), the saved Git tokens and SSH keys, the encrypted source
-history and the audit log. **It is secret material**: encrypt it before it leaves
-the host. It does not hold the source history key, which is provisioned outside
-the data directory, or anything given as a flag or environment variable. See
-[control-plane recovery](control-plane-recovery.md).
-
-Restoring old credential state brings back the old password, token and key and
-undoes revocations made since. After a restore, regenerate the API token and
-revoke the metrics key.
+A backup contains credential hashes, pairing and agent keys, Git credentials and
+the webhook key with its signing secrets. **Treat it as secret** and encrypt it
+before it leaves the host. See [recovery](control-plane-recovery.md). After a
+restore, regenerate the API token and revoke the metrics key.
 
 ## Getting credentials back
 
-- **Owner password:** stop Brine, then run
-  `brine --reset-owner-password --data-dir <dir>` on its machine. It prints a new
-  password once and revokes the metrics key. With `--auth-password` or
-  `BRINE_AUTH_PASSWORD`, change it in the deployment configuration instead. See
-  the README.
-- **API token:** **Settings → General → Regenerate**, which stops the old one at
-  once. A token given by flag or environment is changed there.
-- **Metrics key:** it cannot be shown again. Replace it.
-- **The key agents know Brine by** (`<data-dir>/hosts`): restore it from a
-  snapshot, or remove the folder and pair every host again.
-- **Webhook signing secrets:** rotate the endpoint or trigger; the new secret is
-  shown once.
-- **Git credentials:** they are never shown again. Save a new one for the host in
-  **Settings → Git**, and revoke the old one at the host.
+| Lost | Do |
+|---|---|
+| Owner password | [Reset it](../README.md#first-login); set by flag or environment, change it there |
+| API token | **Settings → General**, regenerate; the old one stops at once |
+| Metrics key | It is never shown again; create a new one |
+| `<data-dir>/hosts` | Restore it, or remove it and pair every host again |
+| Webhook secrets | Rotate the endpoint or trigger |
+| Git credential | Save a new one in **Settings → Git** and revoke the old one at the server |
+
+## Data folder
+
+`--data-dir` must be a real folder (no symlink), owned by Brine's user, mode
+0700, with no ancestor that group or others can write (so not under `/tmp`) and
+no ACL that grants access. `credentials.json` must be a regular file with one
+link, mode 0600. Brine refuses anything else and does not repair it; fix or move
+the folder yourself. File-based credentials need Linux or macOS; elsewhere, set
+both the password and the token. One Brine uses a folder at a time. After editing
+`credentials.json` by hand, restart.
