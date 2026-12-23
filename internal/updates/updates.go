@@ -1,0 +1,483 @@
+// Package updates keeps what is known of newer images for deployed stacks, and
+// checks again in the background. It pulls and deploys nothing: what it says
+// is acted on through the update review.
+package updates
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/distribution/reference"
+
+	"github.com/umayr/brine/internal/agentapi"
+)
+
+const (
+	// Interval is how often a stack is checked, and Spread how far that is
+	// drawn apart at random, so stacks do not all ask at once.
+	Interval = 6 * time.Hour
+	Spread   = time.Hour
+	// firstSpread spreads the first checks of stacks not checked before.
+	firstSpread = 10 * time.Minute
+	// retrySoon is when a host that could not be asked is tried again.
+	retrySoon = 15 * time.Minute
+	// backoff doubles for each failure of a registry, up to maxBackoff.
+	backoff    = 30 * time.Minute
+	maxBackoff = 24 * time.Hour
+	askTimeout = 45 * time.Second
+	// maxNotified bounds the digests remembered as told of.
+	maxNotified = 32
+)
+
+// The states of a service, as the pages and the API name them.
+const (
+	Available  = "available"
+	Current    = "current"
+	CannotTell = "cannot_tell"
+	NotRunning = "not_running"
+)
+
+var (
+	// ErrUnsupported is a host whose agent cannot check: it is older, or may
+	// not deploy.
+	ErrUnsupported = errors.New("the host's agent cannot check for updates")
+	// ErrHost is a host that could not be asked.
+	ErrHost = errors.New("the host could not be asked")
+	// ErrState is state that cannot be read; nothing is written over it.
+	ErrState = errors.New("the saved update checks cannot be read")
+)
+
+// Stack is a stack Brine has.
+type Stack struct {
+	Name    string
+	Created time.Time
+	Host    string // empty for Brine's own machine
+}
+
+// Image is what a service was last deployed with.
+type Image struct {
+	Service, Reference string
+	// Never is pull policy never: an update would not pull it.
+	Never bool
+}
+
+// Deploy is a stack's last successful deploy. ID is empty for a stack that was
+// never deployed.
+type Deploy struct {
+	ID     string
+	Host   string
+	Images []Image
+}
+
+// Source is what the checker reads and asks.
+type Source interface {
+	Stacks() ([]Stack, error)
+	Deploy(Stack) (Deploy, error)
+	Ask(ctx context.Context, host string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error)
+}
+
+// Service is what is known of one service.
+type Service struct {
+	Service string `json:"service"`
+	Image   string `json:"image"`
+	State   string `json:"state"`
+	Reason  string `json:"reason,omitempty"`
+	// Digest is what the registry had under the tag.
+	Digest string `json:"digest,omitempty"`
+	// Since is when this digest was first seen to differ.
+	Since   *time.Time `json:"since,omitempty"`
+	ImageID string     `json:"image_id,omitempty"`
+}
+
+// Result is the last check of a stack.
+type Result struct {
+	Created time.Time `json:"created"`
+	Host    string    `json:"host,omitempty"`
+	// Deploy is the request ID of the deploy that was checked.
+	Deploy  string    `json:"deploy,omitempty"`
+	Checked time.Time `json:"checked"`
+	Due     time.Time `json:"due"`
+	// Note says why nothing is known of the stack's services.
+	Note     string    `json:"note,omitempty"`
+	Services []Service `json:"services,omitempty"`
+	// Notified are the digests an event was published for.
+	Notified []string `json:"notified,omitempty"`
+}
+
+// Count is how many services have an update.
+func (r Result) Count() (n int) {
+	for _, s := range r.Services {
+		if s.State == Available {
+			n++
+		}
+	}
+	return n
+}
+
+type state struct {
+	Off    bool              `json:"off,omitempty"`
+	Stacks map[string]Result `json:"stacks,omitempty"`
+}
+
+type failure struct {
+	count int
+	until time.Time
+}
+
+// Checker keeps and renews the results.
+type Checker struct {
+	path   string
+	source Source
+	// Publish, when set, is told once of each new digest of a stack.
+	Publish func(ctx context.Context, stack Stack, digest string) error
+
+	now    func() time.Time
+	random func(time.Duration) time.Duration
+
+	work sync.Mutex // one stack is checked at a time
+	mu   sync.Mutex // guards what follows
+	st   state
+	err  error
+	// failed holds the registries that are not answering, by host and registry.
+	failed map[string]failure
+}
+
+// Open reads the results saved at path.
+func Open(path string, source Source) *Checker {
+	c := &Checker{path: path, source: source, now: time.Now, failed: map[string]failure{},
+		random: func(d time.Duration) time.Duration { return rand.N(d) }}
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+	case err != nil || json.Unmarshal(data, &c.st) != nil:
+		c.st, c.err = state{}, ErrState
+		log.Printf("update checks are off: %v", ErrState)
+	}
+	if c.st.Stacks == nil {
+		c.st.Stacks = map[string]Result{}
+	}
+	return c
+}
+
+// Enabled reports whether checks run in the background, and Err why nothing is
+// known at all.
+func (c *Checker) Enabled() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err == nil && !c.st.Off
+}
+
+func (c *Checker) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
+// SetEnabled turns the background checks on or off. Off forgets the results,
+// which would otherwise go stale on the pages.
+func (c *Checker) SetEnabled(on bool) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	c.st.Off = !on
+	if !on {
+		for name, r := range c.st.Stacks {
+			c.st.Stacks[name] = Result{Created: r.Created, Host: r.Host, Notified: r.Notified}
+		}
+	}
+	return c.save()
+}
+
+// Result is the last check of the stack, if it still says something of the
+// deploy it runs now.
+func (c *Checker) Result(s Stack) (Result, bool) {
+	c.mu.Lock()
+	r, ok := c.st.Stacks[s.Name]
+	c.mu.Unlock()
+	if !ok || r.Checked.IsZero() || !r.Created.Equal(s.Created) || r.Host != s.Host {
+		return Result{}, false
+	}
+	if d, err := c.source.Deploy(s); err != nil || d.ID != r.Deploy {
+		return Result{}, false
+	}
+	return r, true
+}
+
+// Run checks what is due, every minute until ctx ends.
+func (c *Checker) Run(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			c.Pass(ctx)
+		}
+	}
+}
+
+// Pass checks the stacks that are due, one after the other.
+func (c *Checker) Pass(ctx context.Context) {
+	if !c.Enabled() {
+		return
+	}
+	stacks, err := c.source.Stacks()
+	if err != nil {
+		return // what is not listed is not known to be gone
+	}
+	c.prune(stacks)
+	for _, s := range stacks {
+		if ctx.Err() != nil || !c.Enabled() {
+			return
+		}
+		if !c.due(s) {
+			continue
+		}
+		c.work.Lock()
+		err := c.check(ctx, s, false)
+		c.work.Unlock()
+		if err != nil {
+			log.Printf("update check of %s: %v", s.Name, err)
+		}
+	}
+}
+
+// Check checks one stack now, whatever is due or backing off.
+func (c *Checker) Check(ctx context.Context, s Stack) error {
+	c.work.Lock()
+	defer c.work.Unlock()
+	return c.check(ctx, s, true)
+}
+
+func (c *Checker) prune(stacks []Stack) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	present := map[string]bool{}
+	for _, s := range stacks {
+		present[s.Name] = true
+	}
+	before := len(c.st.Stacks)
+	for name := range c.st.Stacks {
+		if !present[name] {
+			delete(c.st.Stacks, name)
+		}
+	}
+	if len(c.st.Stacks) != before {
+		if err := c.save(); err != nil {
+			log.Printf("update checks: %v", err)
+		}
+	}
+}
+
+// due says whether s is to be checked, and sets when a stack new to Brine is.
+func (c *Checker) due(s Stack) bool {
+	now := c.now()
+	c.mu.Lock()
+	r, ok := c.st.Stacks[s.Name]
+	if !ok || !r.Created.Equal(s.Created) || r.Host != s.Host {
+		c.st.Stacks[s.Name] = Result{Created: s.Created, Host: s.Host, Due: now.Add(c.random(firstSpread))}
+		c.mu.Unlock()
+		return false
+	}
+	c.mu.Unlock()
+	if !now.Before(r.Due) {
+		return true
+	}
+	// A deploy since the last check is looked at without waiting.
+	if r.Checked.IsZero() {
+		return false
+	}
+	d, err := c.source.Deploy(s)
+	return err == nil && d.ID != r.Deploy
+}
+
+func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
+	c.mu.Lock()
+	if c.err != nil {
+		c.mu.Unlock()
+		return c.err
+	}
+	old := c.st.Stacks[s.Name]
+	c.mu.Unlock()
+	if !old.Created.Equal(s.Created) || old.Host != s.Host {
+		old = Result{}
+	}
+	d, err := c.source.Deploy(s)
+	if err != nil {
+		return c.keep(s, Result{Due: c.now().Add(Interval)})
+	}
+	now := c.now()
+	r := Result{Created: s.Created, Host: s.Host, Deploy: d.ID, Checked: now, Due: now.Add(Interval + c.random(Spread)), Notified: old.Notified}
+	before := map[string]Service{}
+	for _, service := range old.Services {
+		before[service.Service] = service
+	}
+	for _, image := range d.Images {
+		was := before[image.Service]
+		if was.Image != image.Reference {
+			was = Service{}
+		}
+		next := Service{Service: image.Service, Image: image.Reference}
+		key := d.Host + " " + registry(image.Reference)
+		c.mu.Lock()
+		failed := c.failed[key]
+		c.mu.Unlock()
+		switch {
+		case strings.Contains(image.Reference, "@"):
+			next.State, next.Reason = CannotTell, reasons[agentapi.UpdateReason_UPDATE_REASON_PINNED]
+		case image.Never:
+			next.State, next.Reason = CannotTell, "the service is set to never pull"
+		case !asked && now.Before(failed.until):
+			// The registry is left alone, and what was known of it stays.
+			next = was
+			if next.State == "" {
+				next = Service{Service: image.Service, Image: image.Reference, State: CannotTell, Reason: reasons[agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER]}
+			}
+			if failed.until.Before(r.Due) {
+				r.Due = failed.until
+			}
+		default:
+			request := &agentapi.CheckImageUpdateRequest{Stack: s.Name, Service: image.Service, Reference: image.Reference}
+			if was.State == Available || was.State == Current {
+				request.KnownDigest, request.KnownImageId = was.Digest, was.ImageID
+			}
+			ask, cancel := context.WithTimeout(ctx, askTimeout)
+			answer, err := c.source.Ask(ask, d.Host, request)
+			cancel()
+			if ctx.Err() != nil {
+				return ctx.Err() // a stopping Brine learns nothing
+			}
+			if errors.Is(err, ErrUnsupported) {
+				r.Note, r.Services = "The host's agent cannot check for updates. It is older, or may not deploy.", nil
+				return c.keep(s, r)
+			}
+			if err != nil {
+				r.Note, r.Services, r.Due = "The host could not be asked.", nil, now.Add(retrySoon)
+				return c.keep(s, r)
+			}
+			c.noteRegistry(key, answer.GetReason())
+			next.Digest, next.ImageID = answer.GetDigest(), answer.GetImageId()
+			switch answer.GetState() {
+			case agentapi.UpdateState_UPDATE_STATE_UNCHANGED:
+				next = was
+			case agentapi.UpdateState_UPDATE_STATE_CURRENT:
+				next.State = Current
+			case agentapi.UpdateState_UPDATE_STATE_AVAILABLE:
+				next.State, next.Since = Available, &now
+				if was.State == Available && was.Digest == next.Digest {
+					next.Since = was.Since
+				}
+			case agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING:
+				next.State = NotRunning
+			default:
+				next.State, next.Reason = CannotTell, reasons[answer.GetReason()]
+				if next.Reason == "" {
+					next.Reason = "the host gave no clear answer"
+				}
+			}
+		}
+		r.Services = append(r.Services, next)
+	}
+	c.publish(ctx, s, &r)
+	return c.keep(s, r)
+}
+
+var reasons = map[agentapi.UpdateReason]string{
+	agentapi.UpdateReason_UPDATE_REASON_PINNED:         "pinned to a digest",
+	agentapi.UpdateReason_UPDATE_REASON_LOCAL_IMAGE:    "the image was built or loaded on the host",
+	agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED: "the registry needs a login",
+	agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND:      "the registry does not have this tag",
+	agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED:   "the registry's rate limit is reached",
+	agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER:      "the registry did not answer",
+	agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM:    "the registry has no image for this platform",
+	agentapi.UpdateReason_UPDATE_REASON_ENGINE:         "the engine could not say where the image came from",
+}
+
+func registry(ref string) string {
+	named, err := reference.ParseNormalizedNamed(ref)
+	if err != nil {
+		return ""
+	}
+	return reference.Domain(named)
+}
+
+func (c *Checker) noteRegistry(key string, reason agentapi.UpdateReason) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if reason != agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER && reason != agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED {
+		delete(c.failed, key)
+		return
+	}
+	f := c.failed[key]
+	// Several services of one pass are one failure.
+	if c.now().Before(f.until) {
+		return
+	}
+	f.until = c.now().Add(min(backoff<<min(f.count, 10), maxBackoff))
+	f.count++
+	c.failed[key] = f
+}
+
+func (c *Checker) publish(ctx context.Context, s Stack, r *Result) {
+	if c.Publish == nil {
+		return
+	}
+	for _, service := range r.Services {
+		if service.State != Available || service.Digest == "" || slices.Contains(r.Notified, service.Digest) {
+			continue
+		}
+		if err := c.Publish(ctx, s, service.Digest); err != nil {
+			log.Printf("update event of %s: %v", s.Name, err)
+			continue
+		}
+		r.Notified = append(r.Notified, service.Digest)
+		r.Notified = r.Notified[max(0, len(r.Notified)-maxNotified):]
+	}
+}
+
+func (c *Checker) keep(s Stack, r Result) error {
+	r.Created, r.Host = s.Created, s.Host
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.err != nil {
+		return c.err
+	}
+	c.st.Stacks[s.Name] = r
+	return c.save()
+}
+
+// save replaces the file; c.mu is held.
+func (c *Checker) save() error {
+	data, err := json.Marshal(c.st)
+	if err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(filepath.Dir(c.path), ".update-checks-*")
+	if err != nil {
+		return fmt.Errorf("save update checks: %w", err)
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	err = errors.Join(err, f.Sync(), f.Close())
+	if err == nil {
+		err = os.Rename(f.Name(), c.path)
+	}
+	if err != nil {
+		return fmt.Errorf("save update checks: %w", err)
+	}
+	return nil
+}
