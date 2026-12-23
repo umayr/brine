@@ -42,6 +42,9 @@ config {
 - The service is stopped while the command runs; `saveWhile = "running"` keeps it
   running, as a database dump needs.
 - Without `restore` the service is saved but cannot be restored.
+- Commands get `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,
+  `DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE`, and join the stack network.
+  Exit 0 means success.
 - Keep the checksum. `tar -tf` misses some truncations, so a restore could delete
   the data and bring back only part. An archive without its `.sha256` is not
   restored. Delete leftover `.tmp` files after a failed save.
