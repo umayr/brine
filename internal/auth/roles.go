@@ -1,0 +1,206 @@
+package auth
+
+import (
+	"context"
+	"net/http"
+	"path"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+)
+
+// Role is what an account may do. Each role may do what the ones below it may.
+type Role int
+
+const (
+	RoleViewer   Role = iota + 1 // sees what is running
+	RoleDeployer                 // runs what owners already wrote
+	RoleOwner                    // everything
+)
+
+var roleNames = map[Role]string{RoleViewer: "viewer", RoleDeployer: "deployer", RoleOwner: "owner"}
+
+func (r Role) String() string { return roleNames[r] }
+
+// ParseRole reads a role's name.
+func ParseRole(name string) (Role, bool) {
+	for role, n := range roleNames {
+		if n == name {
+			return role, true
+		}
+	}
+	return 0, false
+}
+
+// logsRole is who reads logs: containers' logs, deploy history and output, and
+// Activity.
+const logsRole = RoleViewer
+
+// routeRoles is the lowest role for each route that is not the owner's, keyed
+// "METHOD pattern" without a trailing slash. A route that is not here is the
+// owner's. A change to who may do what is made here and nowhere else.
+var routeRoles = map[string]Role{
+	"POST /logout": RoleViewer,
+
+	// What is running.
+	"GET /":                                         RoleViewer,
+	"GET /attention":                                RoleViewer,
+	"GET /containers":                               RoleViewer,
+	"GET /containers/{id}":                          RoleViewer,
+	"GET /hosts":                                    RoleViewer,
+	"GET /hosts/{id}":                               RoleViewer,
+	"GET /hosts/{id}/containers/{cid}":              RoleViewer,
+	"GET /images":                                   RoleViewer,
+	"GET /resources":                                RoleViewer,
+	"GET /settings":                                 RoleViewer, // Appearance
+	"GET /settings/live-updates":                    RoleViewer,
+	"GET /stacks":                                   RoleViewer,
+	"GET /stacks/{name}":                            RoleViewer,
+	"GET /api/containers":                           RoleViewer,
+	"GET /api/containers/{id}":                      RoleViewer,
+	"GET /api/images":                               RoleViewer,
+	"GET /api/stacks":                               RoleViewer,
+	"GET /api/stacks/{name}/containers":             RoleViewer,
+	"GET /api/stacks/{name}/snapshots":              RoleViewer,
+	"GET /api/stacks/{name}/backup":                 RoleViewer,
+	"GET /web/attention/count":                      RoleViewer,
+	"GET /web/attention/hosts":                      RoleViewer,
+	"GET /web/containers":                           RoleViewer,
+	"GET /web/containers/{id}/metrics":              RoleViewer,
+	"GET /web/dashboard/hosts":                      RoleViewer,
+	"GET /web/host-groups/{host}":                   RoleViewer,
+	"GET /web/hosts/stream":                         RoleViewer,
+	"GET /web/hosts/{host}/containers/{id}/metrics": RoleViewer,
+	"GET /web/hosts/{host}/history":                 RoleViewer,
+	"GET /web/hosts/{host}/summary":                 RoleViewer,
+	"GET /web/images":                               RoleViewer,
+	"GET /web/palette":                              RoleViewer,
+	"GET /web/stacks":                               RoleViewer,
+	"GET /web/stacks/{name}/containers":             RoleViewer,
+	"GET /web/stacks/{name}/volumes":                RoleViewer,
+	"GET /web/stacks/{name}/drift":                  RoleViewer,
+	"GET /web/stacks/{name}/backups":                RoleViewer,
+
+	// Logs.
+	"GET /activity":                              logsRole,
+	"GET /activity/{id}":                         logsRole,
+	"GET /api/containers/{id}/logs":              logsRole,
+	"GET /web/containers/{id}/logs":              logsRole,
+	"GET /web/hosts/{host}/containers/{id}/logs": logsRole,
+	"GET /web/stacks/{name}/host/history":        logsRole,
+	"GET /web/stacks/{name}/host/snapshots":      logsRole,
+	"GET /web/stacks/{name}/host/output":         logsRole,
+	"GET /web/stacks/{name}/host/status":         logsRole,
+
+	// Source and plans: they show values.
+	"GET /api/stacks/{name}":                  RoleDeployer,
+	"GET /api/stacks/{name}/files":            RoleDeployer,
+	"GET /api/stacks/{name}/files/{filename}": RoleDeployer,
+	"GET /api/stacks/{name}/git":              RoleDeployer,
+	"GET /api/stacks/{name}/plan":             RoleDeployer,
+	"GET /api/stacks/{name}/validate":         RoleDeployer,
+	"GET /web/stacks/{name}/download":         RoleDeployer,
+	"GET /web/stacks/{name}/jobs":             RoleDeployer,
+	"POST /web/stacks/{name}/validate":        RoleDeployer,
+
+	// Running what is already written. Some of their fields are the owner's:
+	// see OwnerAct.
+	"POST /api/containers/{id}/start":                RoleDeployer,
+	"POST /api/containers/{id}/stop":                 RoleDeployer,
+	"POST /api/containers/{id}/restart":              RoleDeployer,
+	"POST /api/stacks/{name}/start":                  RoleDeployer,
+	"POST /api/stacks/{name}/stop":                   RoleDeployer,
+	"POST /api/stacks/{name}/restart":                RoleDeployer,
+	"POST /api/stacks/{name}/up":                     RoleDeployer,
+	"POST /api/stacks/{name}/down":                   RoleDeployer,
+	"POST /api/stacks/{name}/job":                    RoleDeployer,
+	"POST /api/stacks/{name}/recover":                RoleDeployer,
+	"POST /api/stacks/{name}/goback":                 RoleDeployer,
+	"POST /api/stacks/{name}/update":                 RoleDeployer,
+	"POST /api/stacks/{name}/update/pull":            RoleDeployer,
+	"POST /api/stacks/{name}/backup":                 RoleDeployer,
+	"POST /api/stacks/{name}/git/pull":               RoleDeployer,
+	"POST /web/containers/{id}/start":                RoleDeployer,
+	"POST /web/containers/{id}/stop":                 RoleDeployer,
+	"POST /web/containers/{id}/restart":              RoleDeployer,
+	"POST /web/hosts/{host}/containers/{id}/start":   RoleDeployer,
+	"POST /web/hosts/{host}/containers/{id}/stop":    RoleDeployer,
+	"POST /web/hosts/{host}/containers/{id}/restart": RoleDeployer,
+	"POST /web/stacks/{name}/backups/run":            RoleDeployer,
+	"POST /web/stacks/{name}/git/pull":               RoleDeployer,
+	"POST /web/stacks/{name}/host/plan":              RoleDeployer,
+	"POST /web/stacks/{name}/host/apply":             RoleDeployer,
+	"POST /web/stacks/{name}/host/update-pull":       RoleDeployer,
+	"POST /web/stacks/{name}/host/cancel":            RoleDeployer,
+	"POST /web/stacks/{name}/host/discard":           RoleDeployer,
+}
+
+// SetRoutes is startup-only: the router whose patterns name the request's route.
+// Without it every route is the owner's.
+func (a *Authenticator) SetRoutes(routes chi.Routes) {
+	if a != nil {
+		a.routes = routes
+	}
+}
+
+// permits reports whether role reaches the route r asks for. The path is read
+// as the router reads it, so a spelling it routes elsewhere is judged as that.
+func (a *Authenticator) permits(r *http.Request, role Role) bool {
+	if role >= RoleOwner {
+		return true
+	}
+	// Signing out is served before and without the router.
+	if r.Method == http.MethodPost && path.Clean(r.URL.Path) == "/logout" {
+		return role >= RoleViewer
+	}
+	if a.routes == nil {
+		return false
+	}
+	routePath := ""
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		routePath = rctx.RoutePath
+	}
+	if routePath == "" {
+		if routePath = r.URL.RawPath; routePath == "" {
+			routePath = r.URL.Path
+		}
+	}
+	match := chi.NewRouteContext()
+	if !a.routes.Match(match, r.Method, routePath) {
+		return false
+	}
+	need, listed := routeRoles[r.Method+" "+strings.TrimSuffix(match.RoutePattern(), "/")]
+	if match.RoutePattern() == "/" {
+		need, listed = routeRoles[r.Method+" /"]
+	}
+	return listed && role >= need
+}
+
+// ContextRole is the role of the signed-in account that ctx's request is from.
+// Work Brine does on its own has none.
+func ContextRole(ctx context.Context) (Role, bool) {
+	info, ok := ctx.Value(ctxKey{}).(requestInfo)
+	if !ok || info.role == 0 {
+		return 0, false
+	}
+	return info.role, true
+}
+
+// RoleOf is the request's role, or 0 when it has no account.
+func RoleOf(r *http.Request) Role {
+	role, _ := ContextRole(r.Context())
+	return role
+}
+
+// OwnerAct is asked where a request a deployer may send asks for something only
+// an owner may do. It reports whether to go on, and records a refusal for the
+// audit log. Work Brine does on its own, which has no account, goes on.
+func OwnerAct(ctx context.Context) bool {
+	if role, ok := ContextRole(ctx); ok && role < RoleOwner {
+		if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+			sink.refuse()
+		}
+		return false
+	}
+	return true
+}

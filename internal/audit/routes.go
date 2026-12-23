@@ -17,9 +17,11 @@ type Rule struct {
 // recorded, as Unmapped.
 var Routes = map[string]Rule{
 	// Authentication and sessions.
-	"POST /login":            {"auth.login", nil},
-	"POST /logout":           {"auth.logout", nil},
-	"POST /settings/general": {"credentials.update", nil},
+	"POST /login":                  {"auth.login", nil},
+	"POST /logout":                 {"auth.logout", nil},
+	"POST /settings/general":       {"credentials.update", nil},
+	"POST /settings/tokens":        {"token.create", nil},
+	"POST /settings/tokens/revoke": {"token.revoke", nil},
 
 	// Backup.
 	"POST /api/backup":          {"backup.run", nil},

@@ -65,7 +65,7 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cp := canonicalPath(r.URL.Path)
 			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath)) {
-				next.ServeHTTP(w, r)
+				serveRead(store, routes, next, w, r)
 				return
 			}
 			started := time.Now()
@@ -94,12 +94,45 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
 				note.fill(&e)
+				if sink.Refused() {
+					// Held to the same limit as a stranger's, so that refusals
+					// cannot push the history out.
+					e.Result, e.Untrusted = ResultRefused, true
+				}
 				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
 			done = true
 		})
 	}
+}
+
+// refusedRead is the action for a read that was refused its token or role.
+const refusedRead = "auth.refused"
+
+// serveRead serves a request that changes nothing, and records it only when its
+// token or role was refused.
+func serveRead(store *Store, routes chi.Routes, next http.Handler, w http.ResponseWriter, r *http.Request) {
+	if store == nil {
+		next.ServeHTTP(w, r)
+		return
+	}
+	started := time.Now()
+	ctx, sink := auth.WithIdentitySink(r.Context())
+	ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
+	next.ServeHTTP(ww, r.WithContext(ctx))
+	if !sink.Refused() {
+		return
+	}
+	// The route's pattern, never the path or query that was asked for.
+	t := resolved{rule: Rule{Action: refusedRead}}
+	rctx := chi.NewRouteContext()
+	if routes != nil && routes.Match(rctx, r.Method, canonicalPath(r.URL.Path)) {
+		t.object, t.stack = rctx.RoutePattern(), rctx.URLParam("name")
+	}
+	e := entryFor(r, sink, t, ww.Status(), started)
+	e.Result, e.Untrusted = ResultRefused, true
+	store.Record(e)
 }
 
 type objectNoteKey struct{}

@@ -1,6 +1,7 @@
-// Package auth provides Brine's single-owner authentication: a login form with
-// server-side sessions, CSRF protection for cookie-authenticated requests, a
-// bearer token for API clients and a read-only key for metrics.
+// Package auth provides Brine's authentication and roles: a login form with
+// server-side sessions, CSRF protection for cookie-authenticated requests, the
+// owner's API token, personal tokens with a role and an end date, and a
+// read-only key for metrics.
 package auth
 
 import (
@@ -12,6 +13,7 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net"
@@ -22,6 +24,8 @@ import (
 	"sync"
 	"time"
 	"unicode"
+
+	"github.com/go-chi/chi/v5"
 )
 
 const (
@@ -51,6 +55,8 @@ type Authenticator struct {
 	tokenHash   []byte
 	metricsHash []byte // nil: no metrics key
 	management  *credentialManagement
+	people      *people    // nil: no personal tokens
+	routes      chi.Routes // see SetRoutes
 
 	noAuth bool
 	secure bool
@@ -72,6 +78,7 @@ type session struct {
 	submission chan struct{}
 	done       chan struct{} // closed under a.mu when the session is revoked
 	user       string
+	role       Role
 	csrf       string
 	expires    time.Time
 }
@@ -113,6 +120,7 @@ type requestInfo struct {
 	method string // "cookie", "bearer", "key" or "none"
 	user   string
 	csrf   string
+	role   Role // 0 for the metrics key
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -168,7 +176,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				http.Error(w, "no-auth requests require a local host and same origin", http.StatusForbidden)
 				return
 			}
-			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "none", user: "dev"})))
+			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "none", user: "dev", role: RoleOwner})))
 			return
 		}
 		if r.URL.RawPath == "" && path.Clean(r.URL.Path) == r.URL.Path && isPublicPath(r.URL.Path) {
@@ -177,19 +185,7 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 		}
 
 		if token := bearerToken(r); token != "" {
-			user, owner, metrics := a.tokenIdentity(token)
-			switch {
-			case owner:
-				next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user})))
-			case !metrics:
-				writeJSONError(w, http.StatusUnauthorized, "invalid API token")
-			// The metrics key reads that one page and nothing else.
-			case r.Method != http.MethodGet || r.URL.Path != "/metrics" || r.URL.RawPath != "" || r.URL.RawQuery != "":
-				noteIdentity(r.Context(), "key", metricsActor)
-				writeJSONError(w, http.StatusForbidden, "the metrics key only reads /metrics")
-			default:
-				next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
-			}
+			a.serveToken(w, r, next, token)
 			return
 		}
 
@@ -200,6 +196,10 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
+			if !a.permits(r, sess.role) {
+				refuseRole(w, r, "cookie", sess.user)
+				return
+			}
 			// Kept nowhere, so that Back after sign-out asks again instead
 			// of redrawing what was on the screen.
 			w.Header().Set("Cache-Control", "no-store")
@@ -207,12 +207,65 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				method: "cookie",
 				user:   sess.user,
 				csrf:   sess.csrf,
+				role:   sess.role,
 			})))
 			return
 		}
 
 		signedOut(w, r)
 	})
+}
+
+// serveToken serves a request that carries a bearer token: the owner's API
+// token, a personal one or the metrics key.
+func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next http.Handler, token string) {
+	user, owner, metrics := a.tokenIdentity(token)
+	switch {
+	case owner:
+		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user, role: RoleOwner})))
+		return
+	// The metrics key reads that one page and nothing else.
+	case metrics:
+		if r.Method != http.MethodGet || r.URL.Path != "/metrics" || r.URL.RawPath != "" || r.URL.RawQuery != "" {
+			noteIdentity(r.Context(), "key", metricsActor)
+			writeJSONError(w, http.StatusForbidden, "the metrics key only reads /metrics")
+			return
+		}
+		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
+		return
+	}
+	name, role, expires, revoked, ok := a.personalToken(token)
+	if !ok {
+		noteRefusal(r.Context())
+		writeJSONError(w, http.StatusUnauthorized, "invalid API token")
+		return
+	}
+	actor := "token:" + name
+	if !a.permits(r, role) {
+		refuseRole(w, r, "bearer", actor)
+		return
+	}
+	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role})
+	// A stream ends with its token. A change that was admitted finishes.
+	if !requiresCSRF(r.Method) {
+		ctx2, cancel := context.WithDeadline(ctx, expires)
+		defer cancel()
+		defer context.AfterFunc(revoked, cancel)()
+		ctx = ctx2
+	}
+	next.ServeHTTP(w, r.WithContext(ctx))
+}
+
+// refuseRole answers an account whose role does not reach the route.
+func refuseRole(w http.ResponseWriter, r *http.Request, method, user string) {
+	noteIdentity(r.Context(), method, user)
+	noteRefusal(r.Context())
+	const why = "your role does not allow this"
+	if wantsJSON(r) {
+		writeJSONError(w, http.StatusForbidden, why)
+		return
+	}
+	http.Error(w, why, http.StatusForbidden)
 }
 
 // signInHeader marks the answer to a page's own fetch as a session that is
@@ -604,7 +657,23 @@ func (a *Authenticator) tokenIdentity(token string) (user string, owner, metrics
 	return a.login.user, subtle.ConstantTimeCompare(got, a.tokenHash) == 1, subtle.ConstantTimeCompare(got, a.metricsHash) == 1
 }
 
+// StartSession signs a person who is not the password's owner in with role.
+func (a *Authenticator) StartSession(user string, role Role) (string, error) {
+	if user == "" || role.String() == "" {
+		return "", errors.New("a session needs a user and a role")
+	}
+	a.mu.Lock()
+	login := a.login
+	a.mu.Unlock()
+	login.user = user
+	return a.newSession(login, role)
+}
+
 func (a *Authenticator) createSession(login loginCredential) (string, error) {
+	return a.newSession(login, RoleOwner)
+}
+
+func (a *Authenticator) newSession(login loginCredential, role Role) (string, error) {
 	idRaw := make([]byte, 32)
 	if _, err := rand.Read(idRaw); err != nil {
 		return "", err
@@ -618,6 +687,7 @@ func (a *Authenticator) createSession(login loginCredential) (string, error) {
 		submission: make(chan struct{}, 1),
 		done:       make(chan struct{}),
 		user:       login.user,
+		role:       role,
 		csrf:       base64.RawURLEncoding.EncodeToString(csrfRaw),
 		expires:    a.now().Add(a.ttl),
 	}
@@ -796,7 +866,28 @@ func noteIdentity(ctx context.Context, method, user string) {
 type IdentitySink struct {
 	mu           sync.Mutex
 	method, user string
+	refused      bool
 	onAdmit      func()
+}
+
+func (s *IdentitySink) refuse() {
+	s.mu.Lock()
+	s.refused = true
+	s.mu.Unlock()
+}
+
+// Refused reports whether a token was not accepted or a role was refused.
+func (s *IdentitySink) Refused() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.refused
+}
+
+// noteRefusal reports that the request's token or role was refused.
+func noteRefusal(ctx context.Context) {
+	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
+		sink.refuse()
+	}
 }
 
 // OnAdmit registers a function called once, when authentication admits the
@@ -837,10 +928,16 @@ func WithIdentitySink(ctx context.Context) (context.Context, *IdentitySink) {
 	return context.WithValue(ctx, sinkKey{}, sink), sink
 }
 
-// IsOwner reports whether the request was authenticated as the owner account:
-// a browser session of the owner or the owner API token. The metrics key and
-// unauthenticated development mode are not owners.
+// IsOwner reports whether the request was authenticated as an owner: a browser
+// session or an API token. The metrics key and unauthenticated development mode
+// are not owners.
 func IsOwner(r *http.Request) bool {
+	return IsAccount(r) && RoleOf(r) == RoleOwner
+}
+
+// IsAccount reports whether the request is a person's or their token's, of any
+// role. What the role reaches was decided by the route.
+func IsAccount(r *http.Request) bool {
 	info, ok := r.Context().Value(ctxKey{}).(requestInfo)
 	return ok && (info.method == "cookie" || info.method == "bearer")
 }
