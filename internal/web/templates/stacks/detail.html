@@ -216,7 +216,7 @@
       <span>saved <span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
       <span id="compose-diagnostic-badge" hidden>{{template "ui/badge" (dict "Tone" "err" "Label" "validation error")}}</span>
       <span class="ui-grow"></span>
-      {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
+      {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
       {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-xs" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
     </div>
     {{range .Files}}

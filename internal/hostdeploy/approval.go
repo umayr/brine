@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"maps"
+	"slices"
 	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
@@ -21,8 +23,8 @@ import (
 const ApprovalExpiry = 7 * 24 * time.Hour
 
 // AutomaticPlanner is Record.PlannedBy of a plan Brine made on its own, for a
-// Git deploy or a trigger. It counts as planned by whoever last changed the
-// stack's source; where that is not recorded, any person may approve it.
+// Git deploy or a trigger. It counts as planned by everyone who changed what it
+// reads since the last approved deploy; anyone else may approve it.
 const AutomaticPlanner = "automatic"
 
 // ErrNeedsApproval is a plan that waits for another person. Nothing was sent
@@ -31,7 +33,7 @@ var ErrNeedsApproval = errors.New("waiting for approval")
 
 var (
 	ErrOwnPlan     = fmt.Errorf("%w: you planned this, so another person has to approve it", ErrNeedsApproval)
-	ErrOwnSource   = fmt.Errorf("%w: you last changed this stack's files, so another person has to approve it", ErrNeedsApproval)
+	ErrOwnSource   = fmt.Errorf("%w: you changed this stack since its last approved deploy, so another person has to approve it", ErrNeedsApproval)
 	ErrTokenCannot = fmt.Errorf("%w: a token cannot approve; a person has to, signed in", ErrNeedsApproval)
 	ErrAutoCannot  = fmt.Errorf("%w: a person has to approve it", ErrNeedsApproval)
 	ErrPlanExpired = fmt.Errorf("%w: this plan waited more than 7 days; plan again", ErrNeedsApproval)
@@ -100,8 +102,18 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 		return "", ErrNoPlanner
 	case rec.PlannedBy == who:
 		return "", ErrOwnPlan
-	case rec.PlannedBy == AutomaticPlanner && rec.SourceBy == who:
-		return "", ErrOwnSource
+	}
+	if rec.PlannedBy == AutomaticPlanner {
+		// Who had changed it at the plan, and who has since.
+		var now []string
+		if s.Changers != nil {
+			if now, err = s.Changers(rec.Stack); err != nil {
+				return "", fmt.Errorf("%w: %w", errApprovalUnread, err)
+			}
+		}
+		if slices.Contains(rec.ChangedBy, who) || slices.Contains(now, who) {
+			return "", ErrOwnSource
+		}
 	}
 	if err := s.stillOfStack(ctx, rec); err != nil {
 		return "", err
@@ -181,7 +193,9 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 	}
 	if last == nil || last.Outcome != OutcomeSucceeded || (last.ApprovedBy == "" && !last.SentAt.Before(set.At)) ||
 		last.EngineID != rec.EngineID || rec.ArchiveDigest == "" || last.ArchiveDigest != rec.ArchiveDigest ||
-		last.BindingsRevision != rec.BindingsRevision || entrypointOf(last) != entrypointOf(rec) {
+		last.BindingsRevision != rec.BindingsRevision || entrypointOf(last) != entrypointOf(rec) ||
+		// Only the job that was the backup when that deploy was sent.
+		jobName(rec) == "" || last.BackupJob != jobName(rec) {
 		return ErrBackupWaits
 	}
 	now, then := maps.Clone(rec.VariableDigests), maps.Clone(last.VariableDigests)
@@ -191,6 +205,28 @@ func (s *Service) backupCurrent(rec *Record, set *store.Approval, perRun string)
 		return ErrBackupWaits
 	}
 	return nil
+}
+
+func jobName(r *Record) string {
+	name, _ := r.Job()
+	return name
+}
+
+// settleChanges ends the record of who changed what, once a deploy that a second
+// person approved has succeeded with all of the stack as it then was: not an
+// earlier version, and not some of its services.
+func (s *Service) settleChanges(r *Record) {
+	if s.ChangesDeployed == nil || r.Outcome != OutcomeSucceeded || r.ApprovedBy == "" || !IsDeploy(r.ActionName()) ||
+		r.GoBack != "" || r.Base != "" || r.ReadAt.IsZero() {
+		return
+	}
+	var request agentapi.DeployRequest
+	if protojson.Unmarshal(r.Request, &request) != nil || len(request.GetServices()) > 0 {
+		return
+	}
+	if err := s.ChangesDeployed(r.Stack, r.ReadAt); err != nil {
+		log.Print("Who changed a stack could not be cleared after its deploy; they stay unable to approve its automatic plans")
+	}
 }
 
 // entrypointOf is the file the request's recipe was read from.
@@ -236,7 +272,7 @@ func samePlan(a, b *Record) bool {
 		}
 		return p.GetDigest()
 	}
-	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && a.SourceBy == b.SourceBy && a.Host == b.Host && a.EngineID == b.EngineID &&
+	return a.PlannedBy == AutomaticPlanner && b.PlannedBy == AutomaticPlanner && slices.Equal(a.ChangedBy, b.ChangedBy) && a.Host == b.Host && a.EngineID == b.EngineID &&
 		a.ActionName() == b.ActionName() && a.ArchiveDigest == b.ArchiveDigest && a.Revision == b.Revision &&
 		a.VariablesDigest == b.VariablesDigest && a.BindingsRevision == b.BindingsRevision && digest(a) != "" && digest(a) == digest(b)
 }

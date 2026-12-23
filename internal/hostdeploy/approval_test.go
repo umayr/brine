@@ -200,6 +200,7 @@ func TestBackupRunsOnlyOnWhatWasApproved(t *testing.T) {
 	f.apply = done()
 	f.deploy.Actions = append(f.deploy.Actions, "job")
 	s, in, set := protect(t, f)
+	s.BackupJob = func(context.Context, string) (string, error) { return "backup", nil }
 	ctx := context.Background()
 	backup := in
 	backup.Action, backup.Job, backup.PerRunVariable = ActionJob, "backup", "RUN"
@@ -297,25 +298,30 @@ func TestChangedFilesRefuseAnApproval(t *testing.T) {
 	wait(t, run)
 }
 
-// An automatic plan counts as planned by whoever last changed the stack's files:
-// editing and then firing a trigger is not two people.
-func TestAutomaticPlanIsNotTheEditorsToApprove(t *testing.T) {
+// An automatic plan counts as planned by everyone who changed what it reads
+// since the last approved deploy: editing and then firing a trigger is not two
+// people, whoever saved after.
+func TestAutomaticPlanIsNotAChangersToApprove(t *testing.T) {
 	person := signedIn(t, auth.RoleOwner) // the local owner
 	for name, c := range map[string]struct {
-		changedBy string
-		want      error
+		atPlan, since []string
+		want          error
 	}{
-		"the approver changed the files": {auth.LocalOwner, ErrOwnSource},
-		"somebody else did":              {"sso:bob", nil},
-		"not recorded":                   {"", nil},
+		"the approver changed it": {[]string{auth.LocalOwner}, nil, ErrOwnSource},
+		"an earlier editor":       {[]string{auth.LocalOwner, "sso:bob"}, nil, ErrOwnSource},
+		"changed after the plan":  {nil, []string{auth.LocalOwner}, ErrOwnSource},
+		"cleared after the plan":  {[]string{auth.LocalOwner}, []string{}, ErrOwnSource},
+		"somebody else did":       {[]string{"sso:bob"}, []string{"sso:bob"}, nil},
+		"nobody is recorded":      {nil, nil, nil},
 	} {
 		f := newFake()
 		f.apply = done()
 		s, in, _ := protect(t, f)
-		s.SourceBy = func(string) (string, error) { return c.changedBy, nil }
+		now := c.atPlan
+		s.Changers = func(string) ([]string, error) { return now, nil }
 		rec := planAs(t, s, context.Background(), in)
-		if rec.PlannedBy != AutomaticPlanner || rec.SourceBy != c.changedBy {
-			t.Fatalf("%s: planned by %q, changed by %q", name, rec.PlannedBy, rec.SourceBy)
+		if c.since != nil || c.atPlan == nil {
+			now = c.since
 		}
 		run, err := s.Apply(person, applyIn(rec, in))
 		if !errors.Is(err, c.want) || (c.want != nil && f.applies != 0) {
@@ -327,11 +333,78 @@ func TestAutomaticPlanIsNotTheEditorsToApprove(t *testing.T) {
 	}
 }
 
-func TestSourceThatCannotBeReadPlansNothing(t *testing.T) {
+// Only an approved deploy that succeeded ends who changed the stack.
+func TestAnApprovedDeployClearsTheChangers(t *testing.T) {
+	person := signedIn(t, auth.RoleOwner)
+	for name, c := range map[string]struct {
+		approval bool
+		outcome  string
+		cleared  int
+	}{
+		"approved":     {true, OutcomeSucceeded, 1},
+		"not approved": {false, OutcomeSucceeded, 0},
+		"failed":       {true, "failed", 0},
+	} {
+		f := newFake()
+		f.apply = done()
+		f.apply.msgs[0].GetResult().Outcome = c.outcome
+		s, in, set := protect(t, f)
+		set.Required, set.At = c.approval, time.Now().Add(-time.Hour)
+		cleared, before := 0, time.Now()
+		s.ChangesDeployed = func(_ string, through time.Time) error {
+			if through.Before(before) || through.After(time.Now()) {
+				t.Errorf("%s: through %v", name, through)
+			}
+			cleared++
+			return nil
+		}
+		rec := planAs(t, s, context.Background(), in)
+		if !c.approval {
+			rec = planAs(t, s, person, in)
+		}
+		run, err := s.Apply(person, applyIn(rec, in))
+		if err != nil {
+			t.Fatal(err)
+		}
+		wait(t, run)
+		if min(cleared, 1) != c.cleared {
+			t.Errorf("%s: cleared %d times", name, cleared)
+		}
+	}
+}
+
+func TestChangersThatCannotBeReadPlanNothing(t *testing.T) {
 	f := newFake()
 	s, in, _ := protect(t, f)
-	s.SourceBy = func(string) (string, error) { return "", errors.New("disk") }
+	s.Changers = func(string) ([]string, error) { return nil, errors.New("disk") }
 	if _, err := s.Plan(context.Background(), in); err == nil {
 		t.Fatal("planned")
+	}
+}
+
+// Only the job that was the backup when the last approved deploy was sent runs
+// with nobody asked.
+func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
+	f := newFake()
+	f.apply = done()
+	f.deploy.Actions = append(f.deploy.Actions, "job")
+	s, in, _ := protect(t, f)
+	configured := "backup"
+	s.BackupJob = func(context.Context, string) (string, error) { return configured, nil }
+	person := signedIn(t, auth.RoleOwner)
+	rec := planAs(t, s, context.Background(), in)
+	run, err := s.Apply(person, applyIn(rec, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+
+	configured = "drop-database"
+	job := in
+	job.Action, job.Job, job.PerRunVariable = ActionJob, "drop-database", "RUN"
+	job.Variables = map[string]string{"BRINE_VAR_A": "1", "RUN": "one"}
+	f.apply = done()
+	if out, err := s.Automate(context.Background(), job, nil); !errors.Is(err, ErrBackupWaits) || out.Sent {
+		t.Fatalf("another job ran with no second person: %v", err)
 	}
 }

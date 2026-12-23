@@ -93,7 +93,9 @@ var routeRoles = map[string]Role{
 	"GET /web/stacks/{name}/host/output":         logsRole,
 	"GET /web/stacks/{name}/host/status":         logsRole,
 
-	// Source and plans: they show values.
+	// Source and plans: they show values. No route a deployer reaches evaluates
+	// text sent with it, which reads every variable and can reach the network:
+	// those are not here, so each is the owner's before its handler runs.
 	"GET /api/stacks/{name}":                  RoleDeployer,
 	"GET /api/stacks/{name}/files":            RoleDeployer,
 	"GET /api/stacks/{name}/files/{filename}": RoleDeployer,
@@ -102,7 +104,7 @@ var routeRoles = map[string]Role{
 	"GET /api/stacks/{name}/validate":         RoleDeployer,
 	"GET /web/stacks/{name}/download":         RoleDeployer,
 	"GET /web/stacks/{name}/jobs":             RoleDeployer,
-	"POST /web/stacks/{name}/validate":        RoleDeployer,
+	"POST /web/stacks/{name}/validate/saved":  RoleDeployer,
 
 	// Running what is already written. Some of their fields are the owner's:
 	// see OwnerAct.

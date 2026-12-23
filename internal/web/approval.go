@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"net/http"
@@ -22,8 +23,13 @@ type approvalView struct {
 	// PlannedBy is who made the plan, in words.
 	PlannedBy string
 	Planned   time.Time
-	// ChangedBy is who last changed the files of an automatic plan, in words.
+	// ChangedBy is who changed what an automatic plan reads, in words.
 	ChangedBy string
+	// Git says the stack's commits have authors nobody here checks.
+	Git bool
+	// Backup is the job that may run without a second person once this is
+	// deployed.
+	Backup string
 	// Why says why this account cannot approve it, and is empty when it can.
 	Why string
 }
@@ -53,7 +59,15 @@ func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *appro
 	}
 	v := &approvalView{PlannedBy: personName(rec.PlannedBy), Planned: rec.CreatedAt}
 	if rec.PlannedBy == hostdeploy.AutomaticPlanner {
-		v.ChangedBy = personName(rec.SourceBy)
+		names := make([]string, len(rec.ChangedBy))
+		for i, who := range rec.ChangedBy {
+			names[i] = personName(who)
+		}
+		v.ChangedBy, v.Git = cmp.Or(strings.Join(names, ", "), "not recorded"), stack.Git != nil
+	}
+	if hostdeploy.IsDeploy(rec.ActionName()) && h.hostDeploy.BackupJob != nil {
+		// Unread, no job is allowed by this deploy.
+		v.Backup, _ = h.hostDeploy.BackupJob(ctx, rec.Stack)
 	}
 	if err != nil {
 		v.Why = approvalWhy(err)

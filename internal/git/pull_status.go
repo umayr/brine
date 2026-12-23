@@ -18,7 +18,7 @@ type PullRunner interface {
 // PullStatusStore persists the latest manual pull observation.
 type PullStatusStore interface {
 	UpdateGitStatus(name, commit, syncErr string, syncTime time.Time) error
-	SetSourceBy(name, by string) error
+	RecordChange(name, by string) error
 }
 
 // PullAndRecord runs a manual pull and records its outcome on a best-effort
@@ -34,9 +34,9 @@ func PullAndRecord(ctx context.Context, runner PullRunner, status PullStatusStor
 		return false, "", err
 	}
 	if changed {
-		// Whoever wrote the commits is not known: the record is of the person who
-		// pulled them, and of nobody when Brine did.
-		if err := status.SetSourceBy(name, auth.By(ctx)); err != nil {
+		// Whoever wrote the commits is not known: the person who pulled them is
+		// recorded, and a pull by Brine adds and removes nobody.
+		if err := status.RecordChange(name, auth.By(ctx)); err != nil {
 			log.Print("Who last changed a stack's files could not be saved after a pull")
 		}
 	}

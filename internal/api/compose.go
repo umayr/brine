@@ -169,7 +169,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		writeError(w, status, err.Error())
 		return
 	}
-	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")
 		return
 	}

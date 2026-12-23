@@ -161,7 +161,7 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		refuse(err.Error())
 		return
 	}
-	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
 		refuse("The stack was created, but who made it could not be saved.")
 		return
 	}

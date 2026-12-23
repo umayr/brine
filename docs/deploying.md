@@ -106,33 +106,37 @@ deploy**.
 - A token may plan, never approve. `POST /up` answers `waiting_for_approval`
   and leaves the plan.
 - Git auto-deploy and triggers plan and wait, one plan per commit, and never
-  replace a person's waiting plan. Such a plan counts as planned by whoever
-  last changed the stack's files (a save, delete, restore, import or pull), so
-  editing and then firing a trigger is not two people. Where that is not
-  recorded, any deployer or owner approves, and the review says so. The plan
-  shows on the stack and in Needs attention, and `deploy.waiting_for_approval`
-  is [sent](webhooks.md).
+  replace a person's waiting plan. The plan shows on the stack and in Needs
+  attention, and `deploy.waiting_for_approval` is [sent](webhooks.md).
+- Such a plan can be approved by anyone who has not changed what it reads since
+  the last deploy that was approved and succeeded: the stack's files, its
+  variables, the global variables (they count on every stack), secret bindings,
+  target or backup job, or a pull they asked for. So editing and then firing a
+  trigger is not two people. A pull that Brine makes adds and removes nobody.
+  A deploy of an earlier version or of some services ends nothing. The review
+  names who changed it; if that cannot be read, nothing is approved.
 - What is applied is exactly what was reviewed. A file, variable or secret
   binding changed since, or a changed host, means planning again. A secret's
   value changing at its provider does not. A plan expires after 7 days.
 - A scheduled or asked-for backup runs only while the stack's files, variables
   and secret bindings are those of its last deploy, and that deploy succeeded and was
-  approved (or was sent before the setting was turned on). Otherwise it is
-  skipped and says so.
+  approved (or was sent before the setting was turned on), and the job is the
+  one that was the backup job when that deploy was sent. Otherwise it is skipped
+  and says so.
 - Turning it off asks for what making a token asks. The stack says who turned it
   off and when, and a plan that was waiting cannot be applied.
 
 It does not protect against:
 
-- Stop, start, restart and container actions, which stay free. A restart reads
-  secret files that may have changed, and planning a deploy already writes them
-  to the host.
+- Stop, start, restart and container actions, which stay free. A restart or
+  start evaluates the current recipe and its secret bindings again and writes
+  its secret files: a changed binding or secret reaches running containers on
+  one person's say. Planning a deploy already writes them to the host.
 - An owner turning it off, or anyone who controls Brine's machine or the host.
 - Who wrote the change. It checks who planned, and for an automatic plan who
-  changed the files **last**: someone can edit files and have another person
-  plan them, or edit after them.
-- A Git commit's author, which Brine does not know. A commit that Brine pulls on
-  its own leaves no one recorded; a pull by a person records that person.
+  changed things in Brine.
+- A Git commit's author, which is not checked: someone who pushes a commit and
+  changes nothing in Brine can approve the plan of it. The review says so.
 - One human with both the local password and a provider account.
 
 ## Update images

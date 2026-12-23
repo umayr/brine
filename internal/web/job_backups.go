@@ -378,6 +378,11 @@ func (h *Handler) saveStackBackup(w http.ResponseWriter, r *http.Request) {
 		refuse(http.StatusForbidden, "This stack cannot run a backup job on its target now.")
 		return
 	}
+	made, ok := h.changing(w, r, stack.Name)
+	if !ok {
+		return
+	}
+	defer made()
 	switch _, _, err := h.webhooks.SaveTrigger(r.Context(), t); {
 	case errors.Is(err, webhooks.ErrInvalid):
 		refuse(http.StatusBadRequest, "Check the job name, the time, the IANA time zone and the limit.")
@@ -398,6 +403,11 @@ func (h *Handler) removeStackBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
+	made, ok := h.changing(w, r, stack.Name)
+	if !ok {
+		return
+	}
+	defer made()
 	t, err := h.webhooks.BackupTrigger(r.Context(), webhooks.StackID(stack.Name, stack.CreatedAt))
 	if err == nil && t != nil {
 		err = h.webhooks.DeleteTrigger(r.Context(), t.ID, t.Version)

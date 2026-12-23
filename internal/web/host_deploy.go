@@ -47,13 +47,8 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 			}
 			return st.Approval, nil
 		}
-		svc.SourceBy = func(stack string) (string, error) {
-			st, err := h.store.Get(stack)
-			if err != nil {
-				return "", err
-			}
-			return st.SourceBy, nil
-		}
+		svc.Changers = func(stack string) ([]string, error) { return h.store.Changers(stack) }
+		svc.ChangesDeployed = func(stack string, through time.Time) error { return h.store.ChangesDeployed(stack, through) }
 	}
 	if svc != nil && svc.Current == nil {
 		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
@@ -1883,6 +1878,11 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
 	defer cancel()
+	made, ok := h.changing(w, r, stack.Name)
+	if !ok {
+		return
+	}
+	defer made()
 	// The checks and the change happen while no request can start on the stack.
 	why, paused := "", false
 	var err error

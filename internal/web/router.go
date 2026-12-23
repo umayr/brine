@@ -155,6 +155,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/compose/stacks", h.composeCreate)
 			r.Put("/stacks/{name}", h.stackUpdate)
 			r.Post("/stacks/{name}/validate", h.stackValidate)
+			r.Post("/stacks/{name}/validate/saved", h.stackValidateSaved)
 			r.Post("/stacks/{name}/fmt", h.stackFmt)
 			r.Get("/stacks/{name}/history", h.stackHistory)
 			r.Post("/stacks/{name}/history/review", h.stackSourceReview)

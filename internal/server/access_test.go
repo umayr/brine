@@ -125,11 +125,13 @@ func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
 		`x = read("https://` + ln.Addr().String() + `/internal-admin").text` + "\n",
 		"",
 	}
-	for _, path := range []string{"/web/stacks/web/validate", "/web/stacks/web/validate?pkl_content=x"} {
+	for _, path := range []string{"/web/stacks/web/validate", "/web/stacks/web/validate?pkl_content=x", "/web/stacks/web/validate?live=1"} {
 		for _, draft := range drafts {
-			w := f.send(f.submit(deployer, path, url.Values{"pkl_content": {draft}, "active_file": {"compose.pkl"}}))
-			if w.Code != http.StatusForbidden {
-				t.Errorf("a deployer's draft %.40q: %d %.200s", draft, w.Code, w.Body.String())
+			for _, live := range []string{"", "1"} {
+				w := f.send(f.submit(deployer, path, url.Values{"live": {live}, "pkl_content": {draft}, "active_file": {"compose.pkl"}}))
+				if w.Code != http.StatusForbidden {
+					t.Errorf("a deployer's draft %.40q, live %q: %d %.200s", draft, live, w.Code, w.Body.String())
+				}
 			}
 		}
 	}
@@ -137,7 +139,7 @@ func TestDeployerCannotEvaluateTheirOwnPkl(t *testing.T) {
 		t.Errorf("a deployer's draft made Brine open %d connection(s)", n)
 	}
 	// The saved recipe is what validate is for.
-	if w := f.send(f.submit(deployer, "/web/stacks/web/validate", url.Values{})); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Saved entrypoint") {
+	if w := f.send(f.submit(deployer, "/web/stacks/web/validate/saved", url.Values{"live": {"1"}, "pkl_content": {drafts[0]}})); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Saved entrypoint") {
 		t.Errorf("a deployer's saved entrypoint: %d %.300s", w.Code, w.Body.String())
 	}
 	// An owner's draft is still evaluated.

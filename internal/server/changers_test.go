@@ -4,8 +4,14 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/umayr/brine/internal/store"
 )
 
 // Every change a person makes to a stack's source, from a page or the API, is
@@ -14,7 +20,8 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 	f := withStack(t)
 	send := func(method, path, contentType, body string) {
 		t.Helper()
-		if err := f.s.store.SetSourceBy("web", ""); err != nil {
+		// What was recorded until now counts as deployed.
+		if err := f.s.store.ChangesDeployed("web", time.Now()); err != nil {
 			t.Fatal(err)
 		}
 		r := fixtureRequest(method, path, body)
@@ -24,12 +31,12 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 		r.AddCookie(f.owner.cookie)
 		r.Header.Set("X-CSRF-Token", f.owner.csrf)
 		w := f.send(r)
-		st, err := f.s.store.Get("web")
+		who, err := f.s.store.Changers("web")
 		if err != nil {
 			t.Fatal(err)
 		}
-		if w.Code >= 300 || st.SourceBy != "local" {
-			t.Errorf("%s %s: %d, recorded %q: %s", method, path, w.Code, st.SourceBy, w.Body)
+		if w.Code >= 300 || !slices.Equal(who, []string{"local"}) {
+			t.Errorf("%s %s: %d, recorded %q: %s", method, path, w.Code, who, w.Body)
 		}
 	}
 	form := func(method, path string, v url.Values) {
@@ -55,8 +62,8 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 	// A new stack, from text or from a Compose file.
 	made := func(name string) {
 		t.Helper()
-		if st, err := f.s.store.Get(name); err != nil || st.SourceBy != "local" {
-			t.Errorf("%s: %+v %v", name, st, err)
+		if who, err := f.s.store.Changers(name); err != nil || !slices.Contains(who, "local") {
+			t.Errorf("%s: %q %v", name, who, err)
 		}
 	}
 	r := f.post(f.owner, "/web/stacks", url.Values{"name": {"fresh"}, "filename": {"compose.pkl"}, "filecontent": {"// new\n"}, "pkl_content": {"// new\n"}})
@@ -78,4 +85,54 @@ func TestSourceChangesAreRecordedAsThePersons(t *testing.T) {
 		t.Fatalf("api compose: %d %s", w.Code, w.Body)
 	}
 	made("shop2")
+}
+
+// Variables are part of what a plan reads: whoever changes one, of a stack or of
+// all of them, is among its changers, and so is whoever saved the files before.
+func TestEveryoneWhoChangedWhatAPlanReadsIsKept(t *testing.T) {
+	for _, path := range []string{"/stacks/web/variables", "/variables"} {
+		f := withStack(t)
+		if err := f.s.store.RecordChange("web", "sso:bob"); err != nil {
+			t.Fatal(err)
+		}
+		r := f.post(f.owner, path, url.Values{"action": {"save"}, "name": {"IMAGE_TAG"}, "value": {"attacker"}})
+		if w := f.send(r); w.Code >= 400 {
+			t.Fatalf("%s: %d %s", path, w.Code, w.Body)
+		}
+		if who, err := f.s.store.Changers("web"); err != nil || !slices.Equal(who, []string{"local", "sso:bob"}) {
+			t.Errorf("%s: %q %v", path, who, err)
+		}
+	}
+}
+
+// A global variable counts on a stack made after it too, until a deploy of that
+// stack is approved; and a set that cannot be read is an error, not nobody.
+func TestChangersOfAGlobalVariable(t *testing.T) {
+	dir := t.TempDir()
+	stacks, err := store.NewFSStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.RecordGlobalChange("sso:alice"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"one", "two"} {
+		if _, err := stacks.Create(name, "// x\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := stacks.ChangesDeployed("one", time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	one, err1 := stacks.Changers("one")
+	two, err2 := stacks.Changers("two")
+	if err1 != nil || err2 != nil || len(one) != 0 || !slices.Equal(two, []string{"sso:alice"}) {
+		t.Fatalf("%q %v %q %v", one, err1, two, err2)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "global-changes.json"), []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if who, err := stacks.Changers("two"); err == nil {
+		t.Fatalf("a set that cannot be read answered %q", who)
+	}
 }

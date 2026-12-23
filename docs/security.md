@@ -19,8 +19,9 @@ route it does not list is the owner's.
 
 Teardown, deleting, restoring or accepting data, skipping a save, taking over
 and an emergency stop are the owner's, though they travel on a deployer's routes.
-So is checking a draft that has not been saved: evaluating Pkl reads the stack's
-and global variables and can reach the network. Below deployer, containers carry
+So is every check, format or conversion of text sent with the request, the check
+while typing included: evaluating Pkl reads the stack's and global variables and
+can reach the network. A deployer validates what is saved. Below deployer, containers carry
 label names without their values; mounts are shown to every role.
 An owner can also make a stack [need a second
 person](deploying.md#needs-a-second-person).

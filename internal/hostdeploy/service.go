@@ -214,8 +214,12 @@ type Service struct {
 	Journal Journal
 	// Approval is the stack's Needs a second person setting.
 	Approval func(stack string) (*store.Approval, error)
-	// SourceBy is who last changed the stack's source, "" when not recorded.
-	SourceBy func(stack string) (string, error)
+	// Changers is everyone who changed what a plan of the stack reads since the
+	// last approved deploy, and ChangesDeployed ends that once one succeeded.
+	Changers        func(stack string) ([]string, error)
+	ChangesDeployed func(stack string, through time.Time) error
+	// BackupJob is the job of the stack's backup schedule, "" without one.
+	BackupJob func(ctx context.Context, stack string) (string, error)
 	// Current is the stack's source and entrypoint as they are now.
 	Current func(ctx context.Context, stack string) (Source, string, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -596,6 +600,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		return nil, err
 	}
 	defer unlock()
+	// Before anything of the stack is read.
+	readAt := time.Now().UTC()
 	born, err := s.known(in.Stack)
 	if err != nil {
 		return nil, err
@@ -784,9 +790,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	// Read after the files were, so that whoever changed what was sent is not
 	// missed.
-	var sourceBy string
-	if s.SourceBy != nil {
-		if sourceBy, err = s.SourceBy(in.Stack); err != nil {
+	var changedBy []string
+	if s.Changers != nil {
+		if changedBy, err = s.Changers(in.Stack); err != nil {
 			return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
 		}
 	}
@@ -800,7 +806,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, SourceBy: sourceBy, BindingsRevision: bindings, Action: action, Fallback: fallback,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ChangedBy: changedBy, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
@@ -1428,6 +1434,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 		return err
 	}
 	s.settleSecrets(r)
+	s.settleChanges(r)
 	return nil
 }
 
@@ -1559,6 +1566,12 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	rec.State = StateSending
 	rec.Actor = in.Actor
 	rec.ApprovedBy = approver
+	if s.BackupJob != nil && IsDeploy(rec.ActionName()) {
+		// A job that cannot be read is none: a backup then waits for a person.
+		if rec.BackupJob, err = s.BackupJob(ctx, rec.Stack); err != nil {
+			rec.BackupJob = ""
+		}
+	}
 	sent := time.Now().UTC()
 	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {

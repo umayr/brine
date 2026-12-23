@@ -98,6 +98,7 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/host/discard":            {"stack.host_discard", []string{"name"}},
 	"PUT /web/stacks/{name}":                          {"stack.update", []string{"name"}},
 	"POST /web/stacks/{name}/validate":                {"stack.validate", []string{"name"}},
+	"POST /web/stacks/{name}/validate/saved":          {"stack.validate", []string{"name"}},
 	"POST /web/stacks/{name}/fmt":                     {"stack.format", []string{"name"}},
 	"POST /web/stacks/{name}/history/review":          {"stack.restore.review", []string{"name"}},
 	"POST /web/stacks/{name}/history/confirm":         {"stack.restore.confirm", []string{"name"}},

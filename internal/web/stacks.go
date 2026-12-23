@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log"
 	"maps"
 	"net/http"
 	"net/url"
@@ -601,7 +602,7 @@ func (h *Handler) stackCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
+	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
 		state := "Stack not created"
 		if h.store.Delete(name) != nil {
 			state = "Stack created"
@@ -661,9 +662,11 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.refuseStaleSave(w, r, name, opened, pkl) {
 		return
 	}
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	if filename != "" {
 		if err := h.editorWriteFile(name, filename, pkl); err != nil {
 			h.renderAlert(w, "error", err.Error())
@@ -703,37 +706,52 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	content, submitted := r.Form["pkl_content"]
-	if submitted {
-		// Evaluating text reads the stack's and every global variable and can
-		// reach the network, so checking a draft is as much an owner's act as
-		// saving it.
-		if !auth.OwnerAct(r.Context()) {
-			http.Error(w, "Only an owner may validate a draft", http.StatusForbidden)
-			return
-		}
-		if isNestedModule(r.FormValue("active_file")) {
-			h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
-			return
-		}
-		if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(path.Base(f)) {
-			h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
-			return
-		}
-		path := stack.PklPath
-		if filename := r.FormValue("active_file"); filename != "" {
-			if _, err := h.store.ReadFile(name, filename); err != nil {
-				h.renderAlert(w, "error", err.Error())
-				return
-			}
-			path = filepath.Join(filepath.Dir(stack.PklPath), filename)
-		}
-		if err := h.validateCopy(r.Context(), path, &content[0], release); err != nil {
-			h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(path), true)
-			return
-		}
-		h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
+	if !submitted {
+		h.validateSaved(w, r, stack, release)
 		return
 	}
+	if isNestedModule(r.FormValue("active_file")) {
+		h.renderAlert(w, "warning", "Nested module drafts cannot be validated directly. Save the module, then validate the saved entrypoint.")
+		return
+	}
+	if f := r.FormValue("active_file"); f != "" && !store.IsPklFile(path.Base(f)) {
+		h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
+		return
+	}
+	path := stack.PklPath
+	if filename := r.FormValue("active_file"); filename != "" {
+		if _, err := h.store.ReadFile(name, filename); err != nil {
+			h.renderAlert(w, "error", err.Error())
+			return
+		}
+		path = filepath.Join(filepath.Dir(stack.PklPath), filename)
+	}
+	if err := h.validateCopy(r.Context(), path, &content[0], release); err != nil {
+		h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(path), true)
+		return
+	}
+	h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
+}
+
+// stackValidateSaved checks what is saved, and reads nothing the request
+// carries: it is the check of those who may not send text to be evaluated.
+func (h *Handler) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	release := sync.OnceFunc(unlock)
+	defer release()
+	stack, err := h.store.Get(name)
+	if err != nil {
+		h.renderAlert(w, "error", "Stack not found")
+		return
+	}
+	h.validateSaved(w, r, stack, release)
+}
+
+func (h *Handler) validateSaved(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
 	if err := h.validateCopy(r.Context(), stack.PklPath, nil, release); err != nil {
 		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
 		return
@@ -935,9 +953,11 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "Filename is required")
 		return
 	}
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	if err := h.store.WriteFile(name, filename, ""); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -965,9 +985,11 @@ func (h *Handler) stackFileUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.refuseStaleSave(w, r, name, filename, content) {
 		return
 	}
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	if err := h.store.WriteFile(name, filename, content); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -990,9 +1012,11 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	if err := h.store.DeleteFile(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -1015,9 +1039,11 @@ func (h *Handler) stackSetEntrypoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	filename := r.FormValue("filename")
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	if err := h.store.SetEntrypoint(name, filename); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -1080,9 +1106,11 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", gitpkg.CreateFailure(err))
 		return
 	}
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	w.Header().Set("HX-Redirect", "/stacks/"+name)
 	w.WriteHeader(http.StatusOK)
 }
@@ -1153,8 +1181,12 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
 	src.PollInterval = r.FormValue("git_poll_interval")
 
-	if (src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder) && !h.recordSourceBy(w, r, name) {
-		return
+	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder {
+		made, ok := h.changing(w, r, name)
+		if !ok {
+			return
+		}
+		defer made()
 	}
 	if err := h.store.UpdateGitSource(name, &src); err != nil {
 		h.renderAlert(w, "error", err.Error())
@@ -1295,9 +1327,11 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	if filename == "" {
 		filename = path.Base(strings.ReplaceAll(header.Filename, "\\", "/"))
 	}
-	if !h.recordSourceBy(w, r, name) {
+	made, ok := h.changing(w, r, name)
+	if !ok {
 		return
 	}
+	defer made()
 	if err := files.WriteFileBytes(name, filename, data); err != nil {
 		h.renderAlert(w, "error", err.Error())
 		return
@@ -1363,12 +1397,25 @@ func (h *Handler) stackFileDownload(w http.ResponseWriter, r *http.Request) {
 	httpx.ServeAttachment(w, path.Base(filename), data)
 }
 
-// recordSourceBy records the person as who last changed the stack's source,
-// before the change. Without that nothing is written.
-func (h *Handler) recordSourceBy(w http.ResponseWriter, r *http.Request, name string) bool {
-	if err := h.store.SetSourceBy(name, auth.By(r.Context())); err != nil {
-		h.renderAlert(w, "error", "Who is changing the stack could not be saved, so nothing was changed")
-		return false
+// changing records the person as one who changed what a plan of the stack reads,
+// every stack's when name is "". It is called before the change, which is not
+// made when that fails, and what it returns once the change is made, so that a
+// plan which read what was there before does not count it as deployed.
+func (h *Handler) changing(w http.ResponseWriter, r *http.Request, name string) (made func(), ok bool) {
+	by := auth.By(r.Context())
+	record := func() error {
+		if name == "" {
+			return h.store.RecordGlobalChange(by)
+		}
+		return h.store.RecordChange(name, by)
 	}
-	return true
+	if err := record(); err != nil {
+		h.renderAlert(w, "error", "Who is changing the stack could not be saved, so nothing was changed")
+		return nil, false
+	}
+	return func() {
+		if err := record(); err != nil {
+			log.Print("Who changed a stack could not be saved again after the change")
+		}
+	}, true
 }

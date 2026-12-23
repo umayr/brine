@@ -69,7 +69,7 @@ type SourceUpdate struct {
 	AutoCheckpoint    *bool // When SetAutoCheckpoint is true, nil means inherit.
 	Entrypoint        string
 	Files             map[string][]byte
-	// By becomes Stack.SourceBy when Files rewrite the source.
+	// By joins Stack.ChangedBy when Files rewrite the source.
 	By string
 } // nil Files: retain only, do not rewrite source.
 type SourceChange func(SourceView) (SourceUpdate, error)

@@ -53,10 +53,10 @@ type Stack struct {
 	// Approval is the stack's Needs a second person setting, nil when it was
 	// never set.
 	Approval *Approval `json:"approval,omitempty"`
-	// SourceBy is who last changed the stack's source, as auth.Who names them.
-	// Empty means not recorded: an automatic pull, or a change made before it
-	// was.
-	SourceBy string `json:"source_by,omitempty"`
+	// ChangedBy is who changed what a plan of the stack reads, as auth.Who
+	// names them, and when each last did. See Changers.
+	ChangedBy      map[string]time.Time `json:"changed_by,omitempty"`
+	ChangedThrough time.Time            `json:"changed_through,omitzero"`
 }
 
 // Approval is who last turned Needs a second person on or off, and when. It is
@@ -137,9 +137,13 @@ type StackStore interface {
 	// stack's plans, and records that by did so.
 	SetApproval(name string, required bool, by string) error
 
-	// SetSourceBy sets Stack.SourceBy. A caller sets it before it writes the
-	// source, so that no plan reads new files under the old name.
-	SetSourceBy(name, by string) error
+	// RecordChange and RecordGlobalChange record who changed what a plan
+	// reads, Changers answers who did since the last approved deploy, and
+	// ChangesDeployed ends that for what such a deploy read.
+	RecordChange(name, by string) error
+	RecordGlobalChange(by string) error
+	Changers(name string) ([]string, error)
+	ChangesDeployed(name string, through time.Time) error
 
 	// Git-backed stack methods
 

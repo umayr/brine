@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"net"
 	"path/filepath"
 	"time"
@@ -81,12 +82,21 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 			}
 			return st.Approval, nil
 		}
-		s.deploys.SourceBy = func(stack string) (string, error) {
+		s.deploys.Changers = s.store.Changers
+		s.deploys.ChangesDeployed = s.store.ChangesDeployed
+		s.deploys.BackupJob = func(ctx context.Context, stack string) (string, error) {
+			if s.webhooks == nil {
+				return "", nil
+			}
 			st, err := s.store.Get(stack)
 			if err != nil {
 				return "", err
 			}
-			return st.SourceBy, nil
+			t, err := s.webhooks.BackupTrigger(ctx, webhookStackID(st))
+			if err != nil || t == nil {
+				return "", err
+			}
+			return t.Job, nil
 		}
 		s.deploys.Journal = webhookDeployJournal{s}
 		s.deploys.OnWaiting = s.publishWaiting

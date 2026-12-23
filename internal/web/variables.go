@@ -182,6 +182,12 @@ func (h *Handler) variablesSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	authority := h.variableAuthority(r)
+	// A global variable, with no stack named, is every stack's.
+	made, ok := h.changing(w, r, stack)
+	if !ok {
+		return
+	}
+	defer made()
 	if err := h.agent.Dill().Variables.SetContext(r.Context(), stack, name, r.PostForm.Get("value"), action == "delete", authority); err != nil {
 		if r.Context().Err() != nil {
 			http.Error(w, "Save cancelled", http.StatusRequestTimeout)

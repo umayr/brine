@@ -101,8 +101,12 @@ type Record struct {
 	// AutomaticPlanner.
 	PlannedBy  string `json:"planned_by,omitempty"`
 	ApprovedBy string `json:"approved_by,omitempty"`
-	// SourceBy is the stack's store.Stack.SourceBy when this was planned.
-	SourceBy string `json:"source_by,omitempty"`
+	// ChangedBy is who had changed what the plan reads since the last approved
+	// deploy, and ReadAt when planning began to read it.
+	ChangedBy []string  `json:"changed_by,omitempty"`
+	ReadAt    time.Time `json:"read_at,omitzero"`
+	// BackupJob is the stack's backup job when this deploy was sent.
+	BackupJob string `json:"backup_job,omitempty"`
 	// BindingsRevision is the revision of the stack\'s secret bindings at the
 	// plan.
 	BindingsRevision int64 `json:"bindings_revision,omitempty"`

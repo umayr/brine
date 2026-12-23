@@ -248,8 +248,8 @@ func TestFSStoreSourceRestoreReplacesTreeAndAppendsHistory(t *testing.T) {
 	if want := filepath.Join(dir, snapshot.Entrypoint); stack.PklPath != want {
 		t.Fatalf("restored entrypoint path = %q, want %q", stack.PklPath, want)
 	}
-	if stack.SourceBy != "sso:bob" {
-		t.Fatalf("restored by %q", stack.SourceBy)
+	if _, ok := stack.ChangedBy["sso:bob"]; !ok {
+		t.Fatalf("restored by %v", stack.ChangedBy)
 	}
 	sourceTestAbsent(t, filepath.Join(dir, "draft.pkl"))
 	sourceTestAbsent(t, filepath.Join(dir, "draft"))
