@@ -113,6 +113,15 @@ class Answers(unittest.TestCase):
             answer = harness.Stack(None, brine, "s", None).op()
         self.assertEqual((answer["outcome"], brine.api.call_count), ("success", 2))
 
+    def test_a_snapshot_list_from_a_host_that_is_not_ready_is_asked_again(self):
+        not_ready = (503, '{"error":"the snapshots are unavailable (host_not_ready: try again)."}')
+        brine = types.SimpleNamespace(api=mock.Mock(side_effect=[not_ready, (200, '[{"id":"a"}]')]))
+        with mock.patch("time.sleep"):
+            self.assertEqual(harness.Stack(None, brine, "s", None).snapshots(), [{"id": "a"}])
+        brine = types.SimpleNamespace(api=mock.Mock(side_effect=[(503, '{"error":"no"}')]))
+        with self.assertRaises(harness.Failure):
+            harness.Stack(None, brine, "s", None).snapshots()
+
     def test_a_failed_command_has_no_answer(self):
         engine = harness.Engine("docker", ["docker"], "", Runner(("inspect", 1, "Error: no such object")))
         self.assertEqual(engine.run("inspect", "x", check=False), "")

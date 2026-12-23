@@ -561,7 +561,10 @@ class Stack:
         return page_text(self.brine.get(f"/web/stacks/{self.name}/host/history"))
 
     def snapshots(self):
-        status, body = self.brine.api("GET", f"/api/stacks/{self.name}/snapshots")
+        def answered():
+            status, body = self.brine.api("GET", f"/api/stacks/{self.name}/snapshots")
+            return None if re.search(r"\(host_not_(ready|deployable)", body) else (status, body)  # as op does
+        status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to list snapshots")
         ensure(status == 200, "listed the snapshots", (status, body))
         return json.loads(body)
 
