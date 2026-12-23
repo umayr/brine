@@ -64,7 +64,9 @@ stack. If variables changed since the review, nothing is sent; plan again.
 
 **Checks** show what Dill tested on the target, such as a free port or an
 existing bind source, or that no running Compose copy of a service writes to the
-same data. A failed check disables Apply; an unknown one only warns.
+same data. A failed check disables Apply; an unknown one only warns. A volume
+that a Compose service of another name is writing to is a warning: it may be the
+same service renamed, so stop it unless both are meant to share the volume.
 An agent without checks shows **not checked**. An automatic deploy declined for a
 check records `check_failed` and is not retried.
 

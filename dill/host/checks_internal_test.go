@@ -224,16 +224,19 @@ func TestDataChecks(t *testing.T) {
 		changes []Change
 		mount   orchestrator.ComposeMount
 		fails   string
+		status  CheckStatus
 	}{
-		"same volume":                {starts, running("db", "volume", "old_data", "/engine/old_data", false), "old_data"},
-		"same folder":                {starts, running("db", "bind", "", "/srv/old/conf", false), "/srv/old/conf"},
-		"folder of a virtual engine": {starts, running("db", "bind", "", "/host_mnt/srv/old/conf", false), "/srv/old/conf"},
-		"another volume":             {starts, running("db", "volume", "other_data", "", false), ""},
-		"another folder":             {starts, running("db", "bind", "", "/srv/copy/conf", false), ""},
-		"another service":            {starts, running("backup", "volume", "old_data", "", false), ""},
-		"only read there":            {starts, running("db", "volume", "old_data", "", true), ""},
-		"system file":                {starts, running("db", "bind", "", "/etc/localtime", false), ""},
-		"nothing started":            {[]Change{{Verb: VerbNone, Resource: starts[0].Resource}}, running("db", "volume", "old_data", "", false), ""},
+		"same volume":                {starts, running("db", "volume", "old_data", "/engine/old_data", false), "old_data", CheckFail},
+		"same folder":                {starts, running("db", "bind", "", "/srv/old/conf", false), "/srv/old/conf", CheckFail},
+		"folder of a virtual engine": {starts, running("db", "bind", "", "/host_mnt/srv/old/conf", false), "/srv/old/conf", CheckFail},
+		"another volume":             {starts, running("db", "volume", "other_data", "", false), "", ""},
+		"another folder":             {starts, running("db", "bind", "", "/srv/copy/conf", false), "", ""},
+		"renamed service, volume":    {starts, running("database", "volume", "old_data", "", false), "old_data", CheckUnknown},
+		"renamed, only read there":   {starts, running("database", "volume", "old_data", "", true), "", ""},
+		"folder of another service":  {starts, running("database", "bind", "", "/srv/old/conf", false), "", ""},
+		"only read there":            {starts, running("db", "volume", "old_data", "", true), "", ""},
+		"system file":                {starts, running("db", "bind", "", "/etc/localtime", false), "", ""},
+		"nothing started":            {[]Change{{Verb: VerbNone, Resource: starts[0].Resource}}, running("db", "volume", "old_data", "", false), "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			got := dataChecks(cfg, "new", test.changes, []orchestrator.ComposeMount{test.mount})
@@ -243,7 +246,7 @@ func TestDataChecks(t *testing.T) {
 				}
 				return
 			}
-			if len(got) != 1 || got[0].ID != CheckData || got[0].Status != CheckFail || got[0].Resource.Name != test.fails {
+			if len(got) != 1 || got[0].ID != CheckData || got[0].Status != test.status || got[0].Resource.Name != test.fails {
 				t.Fatalf("checks = %#v, want one failure of %s", got, test.fails)
 			}
 		})

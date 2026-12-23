@@ -129,3 +129,36 @@ func TestCutoverReadsAreReadOnlyAndDecode(t *testing.T) {
 		})
 	}
 }
+
+// Podman's containers are read one at a time: one that went is left out, and any
+// other failure fails the read.
+func TestPodmanComposeMountsOfAGoneContainer(t *testing.T) {
+	for name, test := range map[string]struct {
+		status int
+		fails  bool
+	}{"gone": {404, false}, "unreadable": {500, true}} {
+		t.Run(name, func(t *testing.T) {
+			adapters, _ := cutoverAdapters(t, func(path string) (int, string) {
+				switch {
+				case strings.HasSuffix(path, "/containers/json"):
+					return 200, `[{"Id":"gone","Names":["old-1"],"Labels":{"com.docker.compose.project":"shop"},"State":"running"},
+{"Id":"abc","Names":["shop-web-1"],"Labels":{"com.docker.compose.project":"shop"},"State":"running"}]`
+				case strings.HasSuffix(path, "/containers/abc/json"):
+					return 200, `{"Id":"abc","Mounts":[{"Type":"volume","Name":"shop_data","RW":true}]}`
+				}
+				return test.status, `{"cause":"no such container","message":"no such container","response":` + strconv.Itoa(test.status) + `}`
+			})
+			mounts, err := adapters["podman"].ListComposeMounts(context.Background())
+			if test.fails {
+				if err == nil {
+					t.Fatalf("mounts: %+v, want an error", mounts)
+				}
+				return
+			}
+			want := []ComposeMount{{Container: "shop-web-1", Project: "shop", Type: "volume", Name: "shop_data"}}
+			if err != nil || !reflect.DeepEqual(mounts, want) {
+				t.Fatalf("mounts: %+v %v", mounts, err)
+			}
+		})
+	}
+}
