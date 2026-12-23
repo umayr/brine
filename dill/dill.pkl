@@ -261,7 +261,12 @@ class LifecycleHooks {
 
 class Job {
   image: ImageReference
-  /// Executable followed by its arguments. The executable must not be blank.
+  /// Executable followed by its arguments; replaces the image entrypoint. The
+  /// image command is then not used.
+  entrypoint: List<Arg>(!isEmpty, !first.isEmpty)?
+  /// Arguments passed to the entrypoint; replaces the image command. With no
+  /// `entrypoint` of its own the image's runs them, and on an image that has
+  /// none the first is the executable. It must not be blank.
   command: List<Arg>(!isEmpty, !first.isBlank)
   user: ProcessUser?
 
@@ -322,7 +327,8 @@ class SnapshotKeep {
 /// attached to the stack network. Exit 0 means saved.
 class ContainerSnapshot {
   image: ImageReference
-  /// Executable followed by its arguments. The executable must not be blank.
+  /// Appended to the image's entrypoint, so on an image with none the first is
+  /// the executable. It must not be blank.
   save: List<Arg>(!isEmpty, !first.isBlank)
   /// Puts back the snapshot `DILL_SNAPSHOT_ID` names, run like `save` with
   /// `DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without

@@ -182,7 +182,8 @@ See [data](data.md).
 
 | Property | Default | Meaning |
 |---|---|---|
-| `image`, `command` | required | Command is the entrypoint and arguments |
+| `image`, `command` | required | `command` is appended to the image's entrypoint; on an image with none its first item is the executable |
+| `entrypoint` | image | Non-empty List that replaces the image entrypoint; `command` is then its arguments |
 | `user`, `environment`, `capDrop`, `noNewPrivileges`, `pullPolicy`, `secrets`, `mounts` | as a service | |
 | `dependsOn` | none | Services that must run first |
 | `afterJobs` | none | Jobs that must finish first |
@@ -195,7 +196,7 @@ See [data](data.md).
 
 | Property | Default | Meaning |
 |---|---|---|
-| `image`, `save` | required | Image and command that saves |
+| `image`, `save` | required | Image, and the command that saves, appended to its entrypoint |
 | `restore` | none | Command that puts a snapshot back |
 | `remove` | none | Command that deletes a stored copy |
 | `keep` | required | `count` (≥ 1), `age` (whole seconds) or both |
