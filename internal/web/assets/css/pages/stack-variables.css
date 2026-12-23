@@ -6,6 +6,11 @@
 .variables-name { display: grid; min-width: 0; gap: var(--space-1-5); overflow-wrap: anywhere; }
 .variables-name code { font-size: var(--font-size-sm); overflow-wrap: anywhere; }
 .variables-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-1); }
+.variables-typed { grid-column: 1 / -1; min-width: 0; }
+.variables-typed > summary { width: fit-content; }
+.variables-typed > form { margin-top: var(--space-3); max-width: 40rem; }
+.variables-typed p { margin: 0; }
+.variables-masked { -webkit-text-security: disc; }
 .variables-empty { padding: var(--space-5) var(--space-6); border-top: var(--border-width) solid var(--line-default); font-size: var(--font-size-sm); }
 .variables-empty p + p { margin-top: var(--space-1); }
 .variables-add-form { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(12rem, 1.4fr) auto; align-items: start; gap: var(--space-4); padding: var(--space-5) var(--space-6) var(--space-6); border-top: var(--border-width) solid var(--line-default); }

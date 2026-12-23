@@ -853,7 +853,7 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 // does not tell an operator what to do.
 var refusalSentences = map[string]string{
 	"secret_files_unsupported": "Secret files need a rootful engine without user-namespace remapping; this engine is rootless or remapped.",
-	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Bind each secret in the stack's Secrets panel to a provider connection Brine can reach, or fix each file named on the host as its status says, then plan again.",
+	"secret_file_unavailable":  "A secret file this stack needs cannot be used on the host. Give each secret a source in the stack's Secrets panel, a provider binding or a typed value, or fix each file named on the host as its status says, then plan again.",
 	"secret_file_external":     "A secret file on the host was not written by Dill, so Dill will not replace it. Move or delete that file on the host, then plan again.",
 	"secret_unavailable":       "The recipe needs secret configuration or a secret source that is not available on the host.",
 	"update_interrupted":       "An update of this stack was interrupted before it could put the previous containers back or remove them. Recover it by choosing which containers to keep.",

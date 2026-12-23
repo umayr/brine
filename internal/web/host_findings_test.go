@@ -95,7 +95,7 @@ func TestHostRefusalNamesTheSecretFiles(t *testing.T) {
 	}}
 	body := r.post("/web/stacks/web/host/plan", url.Values{}).Body.String()
 	if !strings.Contains(body, "Reason reported: secret_file_unavailable. Secret files the host cannot use: api-token (owner_mismatch), db-password (missing)") ||
-		!strings.Contains(body, "provider connection Brine can reach, or fix each file named on the host as its status says") {
+		!strings.Contains(body, "a provider binding or a typed value, or fix each file named on the host as its status says") {
 		t.Fatalf("refusal: %s", body)
 	}
 	// The API says the same words.

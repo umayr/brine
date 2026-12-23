@@ -92,7 +92,7 @@ func TestDriftSaysWhenTheSourceChanged(t *testing.T) {
 func TestDriftUnknownSaysWhy(t *testing.T) {
 	r := deployedRig(t)
 	r.host.refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}
-	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "drift unknown") || !strings.Contains(body, "Bind each secret") {
+	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unknown"`) || !strings.Contains(body, "drift unknown") || !strings.Contains(body, "Give each secret a source") {
 		t.Errorf("refused: %s", body)
 	}
 	r.host.refusal = nil
