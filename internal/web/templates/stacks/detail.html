@@ -188,6 +188,7 @@
   </div>
 
   <section id="panel-Compose" role="tabpanel" aria-labelledby="tab-Compose" tabindex="0" class="stack-section">
+    <div id="stack-source" class="stack-contents">
     <div class="ui-filebar">
       {{range .Files}}<button type="button" class="pk-tab" data-file="{{.}}" aria-pressed="false" onclick="pkSwitchTab(this)">{{.}}</button>{{end}}
       {{if .GitRevision}}<span>{{.GitRevision}}</span><span aria-hidden="true">·</span>{{end}}
@@ -200,6 +201,7 @@
     {{range .Files}}
     <pre class="pk-panel ui-code language-pkl"{{if ne . $.ActiveFile}} hidden{{end}} data-file="{{.}}"><code class="language-pkl">{{index $.FileContents .}}</code></pre>
     {{end}}
+    </div>
     <div id="compose-diagnostic" class="stack-diagnostic" role="status" aria-live="polite"></div>
 
     {{if .Stack.Git}}
@@ -209,7 +211,7 @@
           {{icon "git-branch"}}
           <h2 class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source {{icon "chevron-down"}}</button></h2>
           {{if .Stack.Git.ReadOnly}}<span class="ui-status ui-status-warning ui-status-sm">read-only</span>{{end}}
-          {{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-status ui-status-info ui-status-sm">auto-deploy on</span>{{else}}<span class="ui-status ui-status-info ui-status-sm">auto-deploy paused</span>{{end}}{{end}}
+          <span id="git-flags" class="stack-contents">{{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-status ui-status-info ui-status-sm">auto-deploy on</span>{{else}}<span class="ui-status ui-status-info ui-status-sm">auto-deploy paused</span>{{end}}{{end}}</span>
         </div>
         <div id="git-source-actions"><div class="git-source-actions">
           <button class="ui-button ui-button-ghost ui-button-xs"
@@ -238,15 +240,15 @@
           {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
           {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
           {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><div class="ui-field-caption">Last auto-deploy</div><div class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</div></div>{{end}}
-          <div id="git-state-values" class="stack-contents" hx-get="/stacks/{{$name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-select-oob="#git-commit-slot" hx-swap="outerHTML">
+          <div id="git-state-values" class="stack-contents">
             <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
             <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
             {{if .GitUnpushed}}<div class="ui-notice ui-notice-warning ui-notice-sm" style="grid-column: 1 / -1" role="status" data-git-unpushed>{{.GitUnpushed}}</div>{{end}}
-          </div>
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
           {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono"><span class="relative-time"><time data-relative datetime="{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></div></div>{{end}}
+          </div>
         </div>
-        {{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}
+        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}</div>
         <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>
 
         <div class="stack-pad stack-rule">
@@ -730,10 +732,13 @@ Prism.languages.pkl = {
   operator: /=|->|\.\.\./
 };
 // One span per line so the code block can number lines and mark a diagnostic line.
-document.querySelectorAll('pre.pk-panel > code').forEach(code => {
-  const lines = code.textContent.replace(/\n$/, '').split('\n');
-  code.innerHTML = lines.map(line => '<span class="ui-code-line">' + (Prism.highlight(line, Prism.languages.pkl, 'pkl') || ' ') + '</span>').join('');
-});
+function highlightSource() {
+  document.querySelectorAll('pre.pk-panel > code').forEach(code => {
+    const lines = code.textContent.replace(/\n$/, '').split('\n');
+    code.innerHTML = lines.map(line => '<span class="ui-code-line">' + (Prism.highlight(line, Prism.languages.pkl, 'pkl') || ' ') + '</span>').join('');
+  });
+}
+highlightSource();
 </script>
 <script>
 // Container actions in this stack run through Dill and can take a while. Report

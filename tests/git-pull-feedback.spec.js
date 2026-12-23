@@ -97,3 +97,23 @@ test('Git settings have labelled inputs', async ({ page }, testInfo) => {
   await expect(page.getByRole('textbox', { name: 'Branch', exact: true })).toBeFocused();
   for (const name of ['Branch', 'Folder', 'Poll interval']) await expect(page.getByRole('textbox', { name, exact: true })).toBeVisible();
 });
+
+test('after a pull the files and the header are read again', async ({ page }) => {
+  await page.route('**/web/stacks/media/git/pull', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Pulled (synthetic)</div>' }));
+  const url = new URL('/stacks/media', base).href;
+  await page.goto(url);
+  // What the server draws after the pull.
+  await page.route(url, async route => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace('class="language-pkl">', 'class="language-pkl">// pulled\n')
+      .replace('All activity for this stack', 'All activity for this stack, read again');
+    return route.fulfill({ response, body });
+  });
+  await page.getByRole('button', { name: 'Pull latest' }).click();
+  const code = page.locator('.pk-panel:visible');
+  await expect(code).toContainText('// pulled');
+  await expect(code.locator('.ui-code-line').first()).toContainText('// pulled');
+  await expect(page.locator('#stack-statusline')).toContainText('read again');
+  await expect(page.locator('#git-result')).toContainText('Pulled (synthetic)');
+});

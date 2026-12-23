@@ -119,11 +119,12 @@
     keepCurrent();
   }
 
-  // The page was drawn before an apply: read it again and put in
+  // The page was drawn before an apply or a Git change: read it again and put in
   // the parts that change can have moved. A read that fails leaves them as they
   // are.
   function keepCurrent() {
     const status = ['#stack-statusline', '#tab-count-containers'];
+    const source = [...status, '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
     const wanted = new Set();
     let reading = false;
     async function read() {
@@ -145,13 +146,21 @@
     function replace(part, next) {
       const old = document.querySelector(part);
       if (!old || !next) return;
+      const file = old.querySelector('.pk-tab[aria-pressed="true"]')?.dataset.file;
       const focused = old.contains(document.activeElement) ? document.activeElement.id : '';
       old.replaceWith(next);
       window.htmx?.process(next);
       window.brineFormatTimes?.(next);
+      if (part === '#stack-source') {
+        const tabs = [...next.querySelectorAll('.pk-tab')];
+        const shown = tabs.find(item => item.dataset.file === file) || tabs.find(item => !next.querySelector(`.pk-panel[data-file="${CSS.escape(item.dataset.file)}"]`)?.hidden);
+        window.highlightSource?.();
+        if (shown) window.pkSwitchTab?.(shown);
+      }
       if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
     }
     const want = parts => { parts.forEach(part => wanted.add(part)); read(); };
+    document.body.addEventListener('git-refresh', () => want(source));
     document.body.addEventListener('brine:stack-changed', () => want(status));
     // A record that goes on reading itself replaces itself when it changes.
     document.addEventListener('htmx:afterSwap', event => {
