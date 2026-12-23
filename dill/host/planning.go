@@ -32,8 +32,9 @@ const redactedValue = "[redacted]"
 // and may never be pulled, and a stack a broker manages. A manual job that has
 // not succeeded is not refused here.
 //
-// Changes lists the declared networks and volumes, the images Apply would pull,
-// the containers, and on a whole-stack Up without Prune the containers kept of
+// Changes lists the declared networks and volumes, the stack's own network and
+// the plain volumes that creating a container creates with it, the images Apply
+// would pull, the containers, and on a whole-stack Up without Prune the containers kept of
 // services the recipe no longer has. Two plans of the same state list the same
 // changes in the same order. An image that always pulls is compared as it is
 // here now, so a service with [VerbNone] is recreated if Apply pulls a newer
@@ -447,6 +448,9 @@ type observed struct {
 	pulls []Change
 	kept  []Change
 	ship  []Change // files and folders ShipBinds puts into BindRoot
+	// makes are the stack's own network and the plain named volumes that are
+	// created with the containers.
+	makes []Change
 	// images are what the recipe runs and created the local image of each
 	// service a container is created for.
 	images  []PlanImage
@@ -508,6 +512,9 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 		return out, err
 	}
 	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
+		return out, err
+	}
+	if out.makes, err = makes(ctx, engine, cfg, stack, p); err != nil {
 		return out, err
 	}
 	if len(request.Services) == 0 && !request.Prune {
@@ -623,6 +630,68 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 		slices.Sort(change.Jobs)
 		change.Jobs = slices.Compact(change.Jobs)
 		out = append(out, change)
+	}
+	return out, nil
+}
+
+// makes lists what creating the plan's containers creates with them: the
+// stack's own network, and each plain named volume a created service mounts,
+// when it is not there yet. A plan that creates no
+// container lists none, and neither does one for what exists. What cannot be
+// read is an error, never taken as missing.
+func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]Change, error) {
+	reader, ok := orchestrator.Unwrap(engine).(interface {
+		InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
+		InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
+	})
+	if !ok {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+	var creating []string
+	for _, change := range p.Changes {
+		if change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate {
+			creating = append(creating, change.Service)
+		}
+	}
+	if len(creating) == 0 {
+		return nil, nil
+	}
+	slices.Sort(creating)
+	var out []Change
+	listed := func(kind ResourceKind, name string) bool {
+		return slices.ContainsFunc(out, func(c Change) bool { return c.Resource.Kind == kind && c.Resource.Name == name }) ||
+			kind == Network && slices.ContainsFunc(p.Networks, func(n plan.NetworkAction) bool { return n.Name == name }) ||
+			kind == Volume && slices.ContainsFunc(p.Volumes, func(v plan.VolumeAction) bool { return v.Name == name })
+	}
+	if !listed(Network, stack) {
+		found, err := reader.InspectNetwork(ctx, stack)
+		if err != nil {
+			return nil, err
+		}
+		if found == nil {
+			out = append(out, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbCreate})
+		}
+	}
+	for _, service := range creating {
+		volumes, err := cfg.Services[service].NormalizedVolumes()
+		if err != nil {
+			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "the volumes of service " + service + " cannot be read"}
+		}
+		for _, v := range volumes {
+			name := v.EngineName(stack)
+			// One with settings of its own is listed by the comparison, and an
+			// external one is never created.
+			if v.Type != "volume" || v.Declaration != nil || v.External || name == "" || listed(Volume, name) {
+				continue
+			}
+			found, err := reader.InspectVolume(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if found == nil {
+				out = append(out, Change{Resource: Resource{Kind: Volume, Name: name}, Verb: VerbCreate})
+			}
+		}
 	}
 	return out, nil
 }
@@ -764,6 +833,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 	for _, volume := range p.Volumes {
 		declared(Volume, volume.Name, volume.Action)
 	}
+	out = append(out, found.makes...)
 	out = append(out, found.ship...)
 	out = append(out, found.pulls...)
 	for i, change := range p.Changes {
