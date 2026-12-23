@@ -59,9 +59,9 @@ var (
 	ErrNotReviewed        = errors.New("the request was already sent or no longer exists")
 	// ErrActionUnavailable means the host does not list the action, so Brine does not offer it.
 	ErrActionUnavailable = errors.New("this host does not offer that action")
-	// ErrConfirmStack refuses a teardown whose typed stack name is not the
-	// stack's exact name. It is checked here, on the server, for every caller.
-	ErrConfirmStack = errors.New("a teardown needs the stack's exact name typed to confirm it")
+	// ErrConfirmStack refuses a teardown, restore or other change of data without
+	// the stack's exact name typed. It is checked here, on the server, for every caller.
+	ErrConfirmStack = errors.New("the stack's exact name must be typed to confirm this")
 	// ErrServices refuses services on an action that takes the whole stack.
 	ErrServices = errors.New("only start, stop and restart can be limited to services")
 	// ErrStackGone refuses a plan or an apply of a stack Brine no longer has.
