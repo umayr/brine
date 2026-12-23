@@ -262,6 +262,15 @@ def operation(status, body):
     return answer
 
 
+def applied(status, body, sent):
+    """what a reviewed apply answered. Only a request that was sent and ended as
+    succeeded counts: a refusal, a decline and a stream that stopped do not."""
+    lines = body.strip().splitlines()
+    ok = status == 200 and sent == "sent" and bool(lines) and lines[-1].startswith("[brine] result outcome=succeeded ")
+    return {"outcome": "success" if ok else "not-success", "status": status, "sent": sent,
+            "raw": " | ".join(lines[-6:])[-800:]}
+
+
 class Brine:
     """one Brine server in a container, with its own data volume"""
 
@@ -515,12 +524,23 @@ class Stack:
         if confirm:
             form["confirm"] = self.name
         status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
-        self.applied = {"status": status, "sent": headers.get("X-Brine-Host-Apply") if headers else None,
-                        "raw": " | ".join(body.strip().splitlines()[-6:])[-800:]}
+        self.applied = applied(status, body, headers.get("X-Brine-Host-Apply") if headers else None)
         return self.applied
 
     def review(self, confirm=True, extra=None, **form):
         return self.apply(self.plan(**form), confirm, **(extra or {}))
+
+    def reviewed(self, confirm=True, extra=None, **form):
+        """a reviewed apply that has to succeed: what follows it is not waited for otherwise"""
+        answer = self.review(confirm, extra, **form)
+        ensure(answer["outcome"] == "success", f"the reviewed apply of {self.name} succeeded", answer)
+        return answer
+
+    def refused(self, plan, what, confirm=True, **extra):
+        """an apply that lacks a confirmation: nothing may be sent"""
+        answer = self.apply(plan, confirm, **extra)
+        ensure(answer["sent"] != "sent" and answer["outcome"] != "success", f"an apply without the {what} is not sent", answer)
+        return answer
 
     def page(self):
         return self.brine.get(f"/stacks/{self.name}")

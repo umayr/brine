@@ -152,9 +152,9 @@ def goback(case):
     restore = html.unescape(offer.group(1))
     plan = s.plan(goback=first["request"], restore=restore)
     ensure("Restore app from the snapshot" in plan["text"], "the ticked review says data is restored", plan["text"][:600])
-    s.apply(plan, confirm=False)
+    s.refused(plan, "stack's name", confirm=False)
     ensure(s.on(2) and s.checksums() == at_second, "it needs the stack's name", s.service())
-    s.review(goback=first["request"], restore=restore)
+    s.reviewed(goback=first["request"], restore=restore)
     s.expect(1)
     wait_for(lambda: s.checksums() == at_first, 60, "the first data to be back")
 
@@ -182,7 +182,7 @@ def snapshot(case):
 
     safety = [x for x in s.snapshots() if x.get("kind") == "safety" and x["state"] == "saved"]
     ensure(safety, "a safety copy is listed", s.snapshots())
-    s.review(restore=f"app:{safety[0]['id']}")
+    s.reviewed(restore=f"app:{safety[0]['id']}")
     s.expect(2)
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone")
 
@@ -277,16 +277,16 @@ def broken_restore(s, saved, mark):
 def restore_safety(s):
     found = re.search(r"data-unknown-safety\b[^>]*?hx-vals='([^']+)'", s.page())
     ensure(found, "the safety copy way names a snapshot")
-    s.review(**json.loads(html.unescape(found.group(1))))
+    s.reviewed(**json.loads(html.unescape(found.group(1))))
 
 
 def accept_data(s, **extra):
     """run on the partial data; returns its checksums"""
     partial = s.checksums()
     plan = s.plan(accept="app")
-    s.apply(plan, confirm=False, **extra)
+    s.refused(plan, "stack's name", confirm=False, **extra)
     ensure(not s.running(), "accepting needs the stack's name", s.service())
-    s.review(accept="app", extra=extra)
+    s.reviewed(accept="app", extra=extra)
     wait_for(s.running, 90, "the service to run on the accepted data")
     ensure(s.checksums() == partial, "accepting keeps the data as it is")
 
@@ -303,7 +303,7 @@ def failed_restore(case):
     _, s, first, saved = with_snapshot(case)
 
     broken_restore(s, saved, "retry")
-    s.review(restore=f"app:{saved}")
+    s.reviewed(restore=f"app:{saved}")
     s.expect(1)
     ensure(s.checksums() == first and s.offers() == [], "retry restores the snapshot", s.offers())
 
@@ -338,7 +338,7 @@ def killed_restore(case):
 
     # The orphaned command may still be running.
     wait_for(lambda: s.in_volume("ctl", "cat /d/slow-ended 2>/dev/null || true"), 90, "the orphaned restore command to end")
-    s.review(restore=f"app:{saved}")
+    s.reviewed(restore=f"app:{saved}")
     s.expect(1, 120)
     ensure(s.checksums() == first and s.offers() == [], "retry restores the snapshot", s.offers())
 
@@ -365,9 +365,9 @@ def remade(case):
     make_again()
     plan = s.plan()
     ensure('name="take_over"' in plan["html"], "the review asks to take over the old data", plan["text"][:600])
-    s.apply(plan)
+    s.refused(plan, "take-over")
     ensure(not s.running(), "without taking over nothing starts", s.service())
-    s.review(extra={"take_over": "on"})
+    s.reviewed(extra={"take_over": "on"})
     s.expect(1)
     ensure(s.checksums() == data, "the new stack runs on the old data unchanged")
 
@@ -549,7 +549,7 @@ def paired(case):
     host.runner.run("start", host.agent)
     wait_for(host.connected, 120, "the agent to reconnect", every=2)
     safety = [x for x in s.snapshots() if x.get("kind") == "safety" and x["state"] == "saved"]
-    s.review(restore=f"app:{safety[0]['id']}")
+    s.reviewed(restore=f"app:{safety[0]['id']}")
     s.expect(2)
     wait_for(lambda: s.checksums() == after, 60, "the restore to be undone on the paired host")
 
