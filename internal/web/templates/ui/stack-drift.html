@@ -3,6 +3,8 @@
 {{- else if .Running}}<span class="ui-statusline-sep" aria-hidden="true">·</span>
   {{- if eq .Running "changed"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "changed outside Brine")}}
   {{- else if eq .Running "matches"}}<span class="stack-drift-matches">matches the last deploy</span>
+  {{- else if eq .Running "rolledback"}}<span class="stack-drift-quiet">the last update was rolled back</span>
+  {{- else if eq .Running "pulled"}}<span class="stack-drift-quiet">a newer image was pulled and is not deployed</span>
   {{- else if eq .Running "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "drift unknown")}}
   {{- else if .Short}}<span class="stack-drift-quiet">not compared · {{.Short}}</span>
   {{- else}}<span class="stack-drift-quiet">not compared with the last deploy</span>{{end}}

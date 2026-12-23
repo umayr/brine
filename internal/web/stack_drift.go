@@ -23,7 +23,8 @@ type driftView struct {
 	Stack string
 	// Pending is the page's first render, before anything is checked.
 	Pending bool
-	// Running is matches, changed (outside Brine), unknown (the host or the
+	// Running is matches, rolledback, pulled (see outsideBrine), changed
+	// (outside Brine), unknown (the host or the
 	// check failed) or unchecked (the deploy cannot be planned again). Empty
 	// when there is no deploy to compare with.
 	Running string
@@ -211,9 +212,9 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 		n := h.hostMessage(err)
 		v.Running, v.Why = "unknown", strings.TrimSuffix(n.Title, ".")+". "+n.Text
 	default:
-		changes := hostdeploy.Drifted(plan)
+		changes, explained := h.outsideBrine(st.Name, rec, hostdeploy.Drifted(plan))
 		if len(changes) == 0 {
-			v.Running = "matches"
+			v.Running = explained
 			break
 		}
 		v.Running = "changed"
@@ -226,6 +227,38 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 		}
 	}
 	return v
+}
+
+// outsideBrine takes from changes the image tags that Brine's own updates moved
+// since the deploy. explained says what the running stack is when nothing is
+// left: it matches, or the last update was rolled back, or a newer image was
+// pulled and not deployed.
+func (h *Handler) outsideBrine(stack string, last *hostdeploy.Record, changes []*agentapi.PlannedChange) (rest []*agentapi.PlannedChange, explained string) {
+	explained = "matches"
+	if len(changes) == 0 {
+		return nil, explained
+	}
+	recs, err := h.ownRecords(stack)
+	if err != nil {
+		return changes, explained
+	}
+	var later []*hostdeploy.Record
+	for _, rec := range recs {
+		if rec.Host == last.Host && rec.RequestID != last.RequestID && rec.CreatedAt.After(last.CreatedAt) {
+			later = append(later, rec)
+		}
+	}
+	for _, c := range changes {
+		switch moved, rolledBack := hostdeploy.MovedByUpdate(last, later, c); {
+		case !moved:
+			rest = append(rest, c)
+		case rolledBack:
+			explained = "rolledback"
+		case explained == "matches":
+			explained = "pulled"
+		}
+	}
+	return rest, explained
 }
 
 // driftChange names a planned change: the resource, the verb and the fields

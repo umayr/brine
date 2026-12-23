@@ -6,6 +6,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -95,6 +97,52 @@ func Drifted(plan *agentapi.DeployPlan) []*agentapi.PlannedChange {
 		case "none", "keep", "pull":
 		default:
 			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// MovedByUpdate reports whether change is no more than an image tag that an
+// update of Brine's moved: the container still runs what the deploy last ran it
+// with, and its tag now names an image that one of the later updates pulled.
+// rolledBack says that update was rolled back. Anything else, or anything that
+// was not recorded, is a change made outside Brine.
+func MovedByUpdate(last *Record, later []*Record, change *agentapi.PlannedChange) (moved, rolledBack bool) {
+	res, fields := change.GetResource(), change.GetFields()
+	if res.GetKind() != "container" || res.GetService() == "" || change.GetVerb() != "recreate" || len(fields) != 1 || fields[0].GetName() != "image_id" {
+		return false, false
+	}
+	// The plan shows the first characters of an ID; a recorded one is whole.
+	named := func(ids []string, short string) bool {
+		return short != "" && slices.ContainsFunc(ids, func(id string) bool {
+			return strings.HasPrefix(strings.TrimPrefix(id, "sha256:"), strings.TrimPrefix(short, "sha256:"))
+		})
+	}
+	if !named(serviceImages(last, res.GetService()), fields[0].GetBefore()) {
+		return false, false
+	}
+	for _, rec := range later {
+		if rec.ActionName() == ActionUpdate && named(serviceImages(rec, res.GetService()), fields[0].GetAfter()) {
+			moved, rolledBack = true, rolledBack || rec.RollbackState() == RolledBack
+		}
+	}
+	return moved, rolledBack
+}
+
+// serviceImages are the image IDs a record names for a service: what its plan
+// found under the tag and what its containers were made from.
+func serviceImages(r *Record, service string) []string {
+	var out []string
+	if plan, err := PlanOf(r); err == nil {
+		for _, image := range plan.GetImages().GetItems() {
+			if slices.Contains(image.GetServices(), service) && image.GetId() != "" {
+				out = append(out, image.GetId())
+			}
+		}
+	}
+	for _, res := range ResultOf(r).GetResources() {
+		if res.GetResource().GetKind() == "container" && res.GetResource().GetService() == service && res.GetImageId() != "" {
+			out = append(out, res.GetImageId())
 		}
 	}
 	return out
