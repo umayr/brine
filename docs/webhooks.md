@@ -95,9 +95,10 @@ The forge must reach Brine, and the stack's Git URL must use the host name the
 forge sends. Requests are authenticated by `X-Hub-Signature-256` (or
 `X-Forgejo-Signature` / `X-Gitea-Signature`), up to 10 MiB. A delivery ID seen
 before does nothing while it is kept; ping, other events, branches and
-repositories answer `200`. One push can wait behind a running one; more get `409`
-and the next poll finds them. These signatures carry no timestamp, so a replay can
-only start a pass Brine would run anyway.
+repositories answer `200`. One push can wait behind a running one; more get
+`409`. A push that gets `409`, or finds the stack busy, is pulled within 30
+seconds, and again until the stack is free. These signatures carry no timestamp,
+so a replay can only start a pass Brine would run anyway.
 
 ## Outgoing events
 
