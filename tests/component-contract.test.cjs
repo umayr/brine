@@ -545,3 +545,11 @@ test('a script that finds the session gone goes to sign-in and back', async () =
   assert.equal(await run(answer('/login?next=%2Fx', false, true)), back);
   assert.equal(await run(answer('/api/webhooks/', false, false)), '');
 });
+
+test('Down and Teardown have icons of their own', () => {
+  const page = read('internal/web/templates/stacks/detail.html');
+  const icons = label => new Set([...page.matchAll(new RegExp(`\\{\\{icon "([a-z0-9-]+)"\\}\\}<span>${label}</span>`, 'g'))].map(m => m[1]));
+  const down = icons('Down');
+  assert.equal(down.size, 1);
+  for (const icon of icons('Teardown')) assert.ok(!down.has(icon), icon);
+});
