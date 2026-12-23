@@ -1316,7 +1316,7 @@ func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	run := h.hostDeploy.Follow(chi.URLParam(r, "name"), r.URL.Query().Get("request"))
 	if run == nil {
-		fmt.Fprintln(w, "[brine] not-running")
+		fmt.Fprintln(w, "This request is no longer running.")
 		return
 	}
 	from := 0
@@ -1324,7 +1324,8 @@ func (h *Handler) hostOutput(w http.ResponseWriter, r *http.Request) {
 	streamRun(w, r, run, from)
 }
 
-// streamRun writes the run's output as lines and ends with a marker line. The
+// streamRun writes the run's progress as lines. The result is left to the
+// record, which the page reads when the stream ends. The
 // browser going away stops the stream, never the operation.
 func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from int) {
 	flusher, _ := w.(http.Flusher)
@@ -1335,10 +1336,16 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 	}
 	w.WriteHeader(http.StatusOK)
 	flush()
-	for {
+	var shown progress
+	// A reader that joins late is not shown what it has seen, but the errors
+	// among it are still held.
+	skip := from
+	for from = 0; ; {
 		p := run.Wait(r.Context(), from)
-		for _, e := range p.Events {
-			fmt.Fprintln(w, eventLine(e))
+		for i, e := range p.Events {
+			if line := shown.line(e); line != "" && p.Next-len(p.Events)+i >= skip {
+				fmt.Fprintln(w, line)
+			}
 		}
 		from = p.Next
 		flush()
@@ -1348,31 +1355,19 @@ func streamRun(w http.ResponseWriter, r *http.Request, run *hostdeploy.Run, from
 		if !p.Done {
 			continue
 		}
+		for _, line := range shown.unsaid(p.Result) {
+			fmt.Fprintln(w, line)
+		}
 		switch {
 		case p.Result != nil:
-			fmt.Fprintf(w, "[brine] result outcome=%s reason=%s\n", p.Result.GetOutcome(), p.Result.GetReason())
 		case p.Refusal != nil:
-			fmt.Fprintf(w, "[brine] refused reason=%s\n", p.Refusal.GetReason())
+			fmt.Fprintf(w, "The host refused the request. Reason reported: %s\n", p.Refusal.GetReason())
 		default:
-			fmt.Fprintln(w, "[brine] no-result")
+			fmt.Fprintln(w, "The host sent no result.")
 		}
 		flush()
 		return
 	}
-}
-
-func eventLine(e *agentapi.DeployEvent) string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%d %s", e.GetSeq(), e.GetKind())
-	if r := e.GetResource(); r != nil {
-		fmt.Fprintf(&b, " %s/%s", r.GetKind(), r.GetName())
-	}
-	for _, s := range []string{e.GetVerb(), e.GetReason(), e.GetDetail()} {
-		if s != "" {
-			b.WriteString(" " + strings.ReplaceAll(s, "\n", " "))
-		}
-	}
-	return b.String()
 }
 
 // ---------------------------------------------------------------- record

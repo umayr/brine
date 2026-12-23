@@ -406,7 +406,7 @@ func TestHostStackPlansAppliesAndReadsStatus(t *testing.T) {
 
 	w = r.post("/web/stacks/web/host/apply", url.Values{"request": {id}})
 	body := w.Body.String()
-	if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || !strings.Contains(body, "resource_started container/web-app") || !strings.Contains(body, "[brine] result outcome=succeeded") {
+	if w.Code != 200 || w.Header().Get("X-Brine-Host-Apply") != "sent" || body != "Creating container web-app\n" {
 		t.Fatalf("apply: %d %q", w.Code, body)
 	}
 	// The same request is not sent again.
