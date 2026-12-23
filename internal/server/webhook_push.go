@@ -121,6 +121,10 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 func (g *gitAutoDeployer) runNow(ctx context.Context, name string) (web.GitAutoDeployResult, error) {
 	for {
 		g.mu.Lock()
+		if g.stopped {
+			g.mu.Unlock()
+			return web.GitAutoDeployResult{}, web.ErrGitStackBusy
+		}
 		busy := g.running[name]
 		if busy == nil {
 			g.running[name] = make(chan struct{})

@@ -48,6 +48,8 @@ type gitAutoDeployer struct {
 	logged  map[string]string
 	running map[string]chan struct{} // closed when the pass ends
 	workers sync.WaitGroup
+	// stopped is set before workers is waited for; no pass is added after.
+	stopped bool
 }
 
 type gitAutoDeployWeb interface {
@@ -65,7 +67,12 @@ func newGitAutoDeployer(w *web.Handler, stacks store.StackStore) *gitAutoDeploye
 
 // run polls until ctx ends, then waits for passes in flight.
 func (g *gitAutoDeployer) run(ctx context.Context) {
-	defer g.workers.Wait()
+	defer func() {
+		g.mu.Lock()
+		g.stopped = true
+		g.mu.Unlock()
+		g.workers.Wait()
+	}()
 	ticker := time.NewTicker(gitAutoDeployTick)
 	defer ticker.Stop()
 	for {
