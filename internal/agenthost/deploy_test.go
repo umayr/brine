@@ -280,6 +280,40 @@ func TestDescribeLogsWhyDeployingIsNotOffered(t *testing.T) {
 	}
 }
 
+// A caller that leaves while Dill asks the engine says nothing about the engine:
+// nothing is logged, and deploying is not noted as no longer offered.
+func TestDescribeOfACallerThatLeftIsNotAFailure(t *testing.T) {
+	_, _, service := connect(t)
+	var lines []string
+	service.Logf = func(format string, args ...any) { lines = append(lines, fmt.Sprintf(format, args...)) }
+	fake := newFakeDeployer()
+	service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: t.TempDir()})
+	var out agentapi.DescribeResponse
+	service.describeDeploy(t.Context(), &out)
+	if out.GetDeploy() == nil {
+		t.Fatal("deploying is not offered to begin with")
+	}
+	for _, reason := range []host.Reason{host.ReasonCancelled, host.ReasonTimeout} {
+		left, cancel := context.WithCancel(t.Context())
+		cancel()
+		fake.infoErr = &host.Error{Reason: reason, Detail: "cancelled"}
+		service.describeDeploy(left, &agentapi.DescribeResponse{})
+	}
+	// Had the failure been noted, this answer would be logged as "offered again".
+	fake.infoErr = nil
+	out = agentapi.DescribeResponse{}
+	service.describeDeploy(t.Context(), &out)
+	if len(lines) != 0 || out.GetDeploy() == nil {
+		t.Fatalf("%q %v", lines, out.GetDeploy())
+	}
+	// Dill's own failure, with the caller still there, is noted as before.
+	fake.infoErr = &host.Error{Reason: host.ReasonCancelled}
+	service.describeDeploy(t.Context(), &agentapi.DescribeResponse{})
+	if len(lines) != 1 || !strings.Contains(lines[0], "not offered for now") {
+		t.Fatalf("%q", lines)
+	}
+}
+
 func TestOurEngineIDIsDills(t *testing.T) {
 	for _, c := range []struct {
 		kind      host.EngineKind
