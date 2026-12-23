@@ -29,7 +29,7 @@ an SSH private key **without a passphrase** plus the server's host key (from
   overwrite an untracked or ignored file is refused.
 - **Commit and push** commits changed and deleted tracked files and files made in
   the editor, listed first; other untracked and ignored files are left out. It
-  commits nothing if the list holds a secret-looking name (`.env`, `*.env`,
+  commits nothing if the list holds a secret-looking name (`.env`, `.env.*`, `*.env`,
   `*.pem`, `*.key`, keystores, SSH private keys, `.htpasswd`, `.netrc`) or the
   remote refuses. It also pushes commits not yet pushed. If a push result is
   unknown, the checkout keeps the commit.
