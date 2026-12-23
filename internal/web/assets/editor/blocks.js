@@ -58,7 +58,12 @@ export function bindBlockMenu(insert, root = document) {
     }
   });
   const outside = event => {
-    if (!menu.hidden && !menu.contains(event.target) && !button.contains(event.target)) close();
+    const { target, type } = event;
+    if (menu.hidden || menu.contains(target) || button.contains(target)) return;
+    // Safari gives a clicked button no focus: it goes to what the list sits in,
+    // which is not leaving the list.
+    if (type === 'focusin' && target.contains(menu)) return;
+    close();
   };
   root.addEventListener('pointerdown', outside);
   root.addEventListener('focusin', outside);

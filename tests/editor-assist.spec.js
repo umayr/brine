@@ -304,3 +304,13 @@ test('New stack has suggestions and quick checks in its Pkl files, and sends no 
   await page.waitForTimeout(1500);
   expect(posted).toEqual([]);
 });
+
+test('a block is inserted although the browser gives the clicked row no focus', async ({ page }) => {
+  await page.route('**/api/recipes/*', route => route.fulfill({ json: { body: '// fixture block' } }));
+  await open(page);
+  await page.getByRole('button', { name: 'Insert block' }).click();
+  // As Safari does on a click: focus moves to the page around the list.
+  await page.evaluate(() => document.querySelector('main').focus());
+  await page.getByRole('button', { name: 'Insert PostgreSQL Database at cursor' }).click();
+  await expect(page.locator('.cm-content')).toContainText('// fixture block');
+});
