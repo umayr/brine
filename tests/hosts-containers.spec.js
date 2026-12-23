@@ -225,10 +225,14 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   await expect(row('grafana').getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
   await expect(row('loki').getByRole('button', { name: 'Start', exact: true })).toHaveAttribute('aria-disabled', 'true');
   await expect(row('loki')).toContainText(managedText);
-  await expect(row('brine-agent').getByRole('button', { name: 'Stop', exact: true })).toBeVisible();
-  // The agent refuses to stop itself, and the page says so.
-  await row('brine-agent').getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(page.locator('#host-action-notice')).toContainText("This is the host's Brine agent; it can't stop or restart itself.");
+  // The agent refuses to stop itself, so the button is off and says why.
+  const own = row('brine-agent').getByRole('button', { name: 'Stop', exact: true });
+  await expect(own).toHaveAttribute('aria-disabled', 'true');
+  await expect(own).toHaveAttribute('title', "This is the host's Brine agent; it can't stop or restart itself.");
+  // A forged request still reaches the agent, which refuses it.
+  const href = await row('brine-agent').getByRole('link', { name: 'brine-agent', exact: true }).getAttribute('href');
+  const forced = await context.request.post(new URL(href.replace('/hosts/', '/web/hosts/') + '/stop', page.url()).href, { headers: { 'X-CSRF-Token': await csrf(page) } });
+  expect(await forced.text()).toContain("it can't stop or restart itself");
   await expect(row('brine-agent')).toContainText('Running');
   await snap(page, 'list-managed-dark-1440');
   await row('tempo').getByRole('button', { name: 'Emergency stop', exact: true }).click();

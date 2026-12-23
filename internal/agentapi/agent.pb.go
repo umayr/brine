@@ -1027,7 +1027,10 @@ type Container struct {
 	HealthConfigured *bool   `protobuf:"varint,10,opt,name=health_configured,json=healthConfigured,proto3,oneof" json:"health_configured,omitempty"`
 	RestartCount     *uint64 `protobuf:"varint,11,opt,name=restart_count,json=restartCount,proto3,oneof" json:"restart_count,omitempty"`
 	// created_at is unset when the engine did not report it.
-	CreatedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	CreatedAt *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	// self is the agent's own container, which it refuses to stop or restart.
+	// An older agent does not say.
+	Self          bool `protobuf:"varint,13,opt,name=self,proto3" json:"self,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1144,6 +1147,13 @@ func (x *Container) GetCreatedAt() *timestamppb.Timestamp {
 		return x.CreatedAt
 	}
 	return nil
+}
+
+func (x *Container) GetSelf() bool {
+	if x != nil {
+		return x.Self
+	}
+	return false
 }
 
 type InspectContainerRequest struct {
@@ -7528,7 +7538,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
-	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\x94\x04\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xa8\x04\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -7543,7 +7553,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	" \x01(\bH\x01R\x10healthConfigured\x88\x01\x01\x12(\n" +
 	"\rrestart_count\x18\v \x01(\x04H\x02R\frestartCount\x88\x01\x01\x129\n" +
 	"\n" +
-	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x1a9\n" +
+	"created_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\x12\x12\n" +
+	"\x04self\x18\r \x01(\bR\x04self\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +

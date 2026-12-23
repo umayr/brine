@@ -26,6 +26,9 @@ type ContainerInfo struct {
 	Created      time.Time           `json:"-"` // zero when unavailable
 	// ImageID is the full ID of the image the container was made from.
 	ImageID string `json:"-"`
+	// Self is set for a paired host's own agent, which cannot stop or restart
+	// itself.
+	Self bool `json:"-"`
 }
 
 type NetworkAttachment struct {

@@ -235,6 +235,9 @@ message Container {
   optional uint64 restart_count = 11;
   // created_at is unset when the engine did not report it.
   google.protobuf.Timestamp created_at = 12;
+  // self is the agent's own container, which it refuses to stop or restart.
+  // An older agent does not say.
+  bool self = 13;
 }
 
 message InspectContainerRequest {

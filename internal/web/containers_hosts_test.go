@@ -497,6 +497,18 @@ func TestTheAgentsOwnContainerIsNotStoppedFromHere(t *testing.T) {
 	if len(eng.Changes()) != 0 {
 		t.Errorf("changes: %v", eng.Changes())
 	}
+	// Neither is offered for it, and both are for another container.
+	body := rig.get("/web/host-groups/" + id).Body.String()
+	base := "/web/hosts/" + id + "/containers/"
+	for _, verb := range []string{"/stop", "/restart"} {
+		if strings.Contains(body, base+self+verb) || !strings.Contains(body, base+hosttest.ContainerID("web")+verb) {
+			t.Errorf("%s offered wrongly", verb)
+		}
+	}
+	detail := rig.get("/hosts/" + id + "/containers/" + self).Body.String()
+	if strings.Contains(detail, base+self+"/stop") || strings.Contains(detail, base+self+"/restart") {
+		t.Error("its page offers Stop or Restart")
+	}
 }
 
 func TestAChangeThatRunsLongerThanTheReadDeadlineStillSucceeds(t *testing.T) {

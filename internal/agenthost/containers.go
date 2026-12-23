@@ -32,9 +32,16 @@ func (s *Service) ListContainers(ctx context.Context, _ *agentapi.ListContainers
 	engine.AttachRestartCounts(ctx, s.Engine, containers)
 	out := &agentapi.ListContainersResponse{ObservedAt: observed, EngineId: id}
 	for _, c := range containers {
-		out.Containers = append(out.Containers, containerMessage(c))
+		out.Containers = append(out.Containers, s.ownMarked(containerMessage(c)))
 	}
 	return fit(out)
+}
+
+// ownMarked says of the agent's own container that it is, so that Brine does not
+// offer what the agent refuses.
+func (s *Service) ownMarked(c *agentapi.Container) *agentapi.Container {
+	c.Self = s.Self != "" && c.Id == s.Self
+	return c
 }
 
 func containerMessage(c engine.ContainerInfo) *agentapi.Container {
@@ -61,7 +68,7 @@ func (s *Service) InspectContainer(ctx context.Context, request *agentapi.Inspec
 	restarts := []engine.ContainerInfo{info}
 	engine.AttachRestartCounts(ctx, s.Engine, restarts)
 	out := &agentapi.InspectContainerResponse{
-		ObservedAt: observed, Container: containerMessage(restarts[0]), ImageId: detail.ImageID,
+		ObservedAt: observed, Container: s.ownMarked(containerMessage(restarts[0])), ImageId: detail.ImageID,
 		Command: detail.Command, EnvironmentNames: detail.EnvironmentNames,
 	}
 	if info.Networks != nil {
