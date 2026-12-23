@@ -31,7 +31,7 @@ func (s *Service) ListImages(ctx context.Context, _ *agentapi.ListImagesRequest)
 	out := &agentapi.ListImagesResponse{ObservedAt: observed}
 	for _, image := range images {
 		tags := slices.DeleteFunc(slices.Clone(image.Tags), func(tag string) bool { return tag == "<none>:<none>" })
-		message := &agentapi.Image{Id: image.FullID, Tags: tags, SizeBytes: image.Size}
+		message := &agentapi.Image{Id: image.FullID, Tags: tags, SizeBytes: image.Size, Version: image.Version}
 		if image.Created.Unix() > 0 {
 			message.CreatedAt = timestamp(image.Created)
 		}

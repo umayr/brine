@@ -1,0 +1,50 @@
+package web
+
+import (
+	"reflect"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+func deployedAs(t *testing.T, at time.Duration, revision string, vars map[string]string, versions map[string]string, images ...*agentapi.PlannedImage) *hostdeploy.Record {
+	t.Helper()
+	plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: images}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &hostdeploy.Record{Stack: "web", CreatedAt: attentionNow.Add(at), State: hostdeploy.StateRecorded, Outcome: hostdeploy.OutcomeSucceeded,
+		Source: "git", Revision: revision, VariableDigests: vars, Versions: versions, Plan: plan}
+}
+
+// A request's row says what differs from the deploy before it: images by
+// service, the commit and the names of the variables, never their values.
+func TestHistorySaysWhatChanged(t *testing.T) {
+	image := func(service, ref, id string) *agentapi.PlannedImage {
+		return &agentapi.PlannedImage{Reference: ref, Id: id, Services: []string{service}}
+	}
+	first := deployedAs(t, -3*time.Hour, "1111111aaaa", map[string]string{"TOKEN": "d1", "OLD": "d2"}, map[string]string{"aaaaaaaaaaaa": "1.0"},
+		image("app", "app:latest", "sha256:aaaaaaaaaaaa1111"), image("db", "postgres:16", "sha256:cccccccccccc1111"))
+	second := deployedAs(t, -2*time.Hour, "2222222bbbb", map[string]string{"TOKEN": "d9"}, map[string]string{"bbbbbbbbbbbb": "1.1"},
+		image("app", "app:latest", "sha256:bbbbbbbbbbbb1111"), image("db", "postgres:17", "sha256:dddddddddddd1111"))
+	records := []*hostdeploy.Record{second, first}
+
+	if got, want := changesOf(first, records), []string{"Commit 1111111", "app: app:latest", "db: postgres:16"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("first: %q, want %q", got, want)
+	}
+	want := []string{"Commit 1111111 → 2222222", "app: app:latest, image 1.0 → 1.1", "db: postgres:16 → postgres:17", "Variables changed: OLD, TOKEN"}
+	if got := changesOf(second, records); !reflect.DeepEqual(got, want) {
+		t.Errorf("second: %q, want %q", got, want)
+	}
+	if got := goBackName(first, records); got != "commit 1111111" {
+		t.Errorf("go back: %q", got)
+	}
+	first.Revision, second.Revision = "", ""
+	if got := goBackName(first, records); got != "app:latest 1.0, postgres:16" {
+		t.Errorf("go back without a commit: %q", got)
+	}
+}

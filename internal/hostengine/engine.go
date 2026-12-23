@@ -349,7 +349,7 @@ func (e *Engine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 		if tags == nil {
 			tags = []string{}
 		}
-		out = append(out, engine.ImageInfo{ID: short, FullID: image.GetId(), Tags: tags, Size: image.GetSizeBytes(), Created: at(image.GetCreatedAt())})
+		out = append(out, engine.ImageInfo{ID: short, FullID: image.GetId(), Tags: tags, Size: image.GetSizeBytes(), Created: at(image.GetCreatedAt()), Version: image.GetVersion()})
 	}
 	return out, nil
 }

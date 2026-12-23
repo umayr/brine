@@ -50,6 +50,8 @@ type ImageInfo struct {
 	Tags    []string  `json:"tags"`
 	Size    int64     `json:"size"`
 	Created time.Time `json:"created"`
+	// Version is the image's org.opencontainers.image.version label, or empty.
+	Version string `json:"version,omitempty"`
 }
 
 // Engine defines the interface brine uses to interact with a container runtime.

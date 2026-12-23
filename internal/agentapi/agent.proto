@@ -337,6 +337,9 @@ message Image {
   repeated string tags = 2;
   int64 size_bytes = 3;
   google.protobuf.Timestamp created_at = 4;
+  // version is what the image's own org.opencontainers.image.version label
+  // says, or empty. An older agent does not say.
+  string version = 5;
 }
 
 message PullImageRequest {

@@ -782,6 +782,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	} else {
 		rec.Source, rec.Revision = "", ""
 	}
+	if !in.Transient {
+		rec.Versions = imageVersions(ctx, client, plan)
+	}
 	noteRecord(ctx, rec)
 	if in.Transient {
 		return rec, nil

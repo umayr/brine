@@ -135,3 +135,8 @@ newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
+
+A deploy also says who started it and what it changed against the deploy before
+it: each service's image, the Git commit or that files changed, and the names of
+changed variables. A version number is shown where the image has an
+`org.opencontainers.image.version` label.

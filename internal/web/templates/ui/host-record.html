@@ -6,9 +6,11 @@
     <span class="ui-cell-sub stack-break">{{.Action}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
     <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
     <span class="ui-cell-sub">{{.HostName}}</span>
+    {{with .Actor}}<span class="ui-cell-sub stack-break" data-host-actor>by {{.}}</span>{{end}}
     <span class="ui-grow"></span>
     <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
   </div>
+  {{if .Changes}}<ul class="stack-help stack-break" data-host-changes>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{if .Unavailable}}<p class="ui-notice ui-notice-warning" role="status">Status unavailable just now: {{.Unavailable}} What is shown is the last answer Brine saved.</p>{{end}}
   {{if .Cancelling}}<p class="ui-notice ui-notice-info" role="status">Cancel was requested. The host may still be running; this page keeps reading its record.</p>{{end}}
   {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
@@ -27,7 +29,7 @@
   </tbody></table>{{end}}
   {{if .GoBackMissing}}<p class="stack-help stack-break" data-host-no-go-back>Cannot go back to this version: {{.GoBackMissing}}.</p>{{end}}
   <div class="ui-actions">
-    {{if .CanGoBack}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-plan-button data-host-go-back-button aria-label="Go back to this version, request {{printf "%.8s" .RequestID}}" hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","goback":"{{.RequestID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Go back to this version</span></button>{{end}}
+    {{if .CanGoBack}}<button type="button" class="ui-button ui-button-outline ui-button-sm" data-host-plan-button data-host-go-back-button aria-label="Go back to {{.GoBackName}}, request {{printf "%.8s" .RequestID}}" hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","goback":"{{.RequestID}}"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span class="stack-break">Go back to {{.GoBackName}}</span></button>{{end}}
     {{if .CanCancel}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/cancel" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML">Cancel</button>{{end}}
     {{if .CanFence}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/fence" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML" hx-confirm="Make the host refuse this request ID from now on? Do this only if the host has no record of it. If it was already running, nothing changes.">It never arrived</button>{{end}}
     {{if .CanAcknowledge}}<button type="button" class="ui-button ui-button-primary ui-button-sm" hx-post="/web/stacks/{{.Stack}}/host/acknowledge" hx-vals='{"request":"{{.RequestID}}"}' hx-target="closest [data-host-record]" hx-swap="outerHTML" hx-confirm="{{if .ConfirmStopped}}Confirm that the command is no longer running on {{.HostName}}. A leftover one may be stopped by the next deploy. The outcome stays unknown, and this accepts no data.{{else}}Confirm that you inspected {{.HostName}} and its engine. The outcome stays unknown; the stack can be deployed again.{{end}}">{{if .ConfirmStopped}}The command is no longer running{{else}}I inspected the host{{end}}</button>{{end}}

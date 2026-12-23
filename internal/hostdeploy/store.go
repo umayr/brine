@@ -126,6 +126,9 @@ type Record struct {
 	// VariableDigests is the same digest of each variable alone, so that the
 	// names of those that changed since can be said.
 	VariableDigests map[string]string `json:"variable_digests,omitempty"`
+	// Versions are the versions the plan's images say they are, by the first 12
+	// characters of their ID. Records made before it was kept have none.
+	Versions map[string]string `json:"versions,omitempty"`
 	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
 	Plan json.RawMessage `json:"plan"`
 

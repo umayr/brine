@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -346,9 +347,18 @@ func (e *DockerEngine) ListImages(ctx context.Context) ([]ImageInfo, error) {
 			Tags:    img.RepoTags,
 			Size:    img.Size,
 			Created: time.Unix(img.Created, 0),
+			Version: imageVersion(img.Labels["org.opencontainers.image.version"]),
 		})
 	}
 	return out, nil
+}
+
+// imageVersion keeps a label to what can be shown as a version.
+func imageVersion(label string) string {
+	if len(label) > 64 || strings.ContainsFunc(label, unicode.IsControl) {
+		return ""
+	}
+	return label
 }
 
 func (e *DockerEngine) PullImage(ctx context.Context, ref string) (io.ReadCloser, error) {

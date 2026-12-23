@@ -71,7 +71,8 @@ API: `POST /api/stacks/{name}/recover` with `{"choice":"previous"}` or
 
 On **History**, this deploys an earlier successful deploy again: the files the
 host kept, run with the image IDs its containers had. Nothing is pulled. It is
-reviewed like a deploy, with rollback on.
+reviewed like a deploy, with rollback on. The button says what it goes back to:
+the commit, the images that differ from what runs, or the time.
 
 - Restores containers and configuration, **not data**. What the newer version
   wrote stays, and the old one may not read it.
