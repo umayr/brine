@@ -38,6 +38,8 @@ type Runner struct {
 	Destination string
 	Keep        int
 	Source      Source
+	// Done, when set, hears how each snapshot that was tried ended.
+	Done func(Record)
 }
 
 // Run takes one snapshot and applies retention only after it succeeded. The
@@ -48,6 +50,9 @@ func (r Runner) Run(ctx context.Context, trigger string) (Record, error) {
 	if err != nil {
 		record.At, record.Reason = time.Now().UTC(), err.Error()
 		log.Printf("backup failed (%s): %s", trigger, record.Reason)
+		if !errors.Is(err, ErrBusy) {
+			r.done(record)
+		}
 		return record, err
 	}
 	defer lock.Close()
@@ -73,7 +78,14 @@ func (r Runner) Run(ctx context.Context, trigger string) (Record, error) {
 	if err := appendHistory(destination, record); err != nil {
 		log.Printf("backup outcome could not be recorded in the history file")
 	}
+	r.done(record)
 	return record, nil
+}
+
+func (r Runner) done(record Record) {
+	if r.Done != nil {
+		r.Done(record)
+	}
 }
 
 // History returns recorded outcomes, oldest first.

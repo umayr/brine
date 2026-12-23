@@ -279,7 +279,7 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--session-ttl` | `12h` | Login lifetime |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
-| `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md) and schedules |
+| `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md), schedules and [alerts](docs/alerts.md) |
 | `--webhooks-max-pending` | `10000` | Pending deliveries, 1–100000 |
 | `--webhooks-retention` | `168h` | History kept, 24h–2160h |
 | `--webhooks-allow-private-cidr` | none | Private receiver subnet; repeatable |

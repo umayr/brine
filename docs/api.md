@@ -113,3 +113,4 @@ Owner only; the metrics key gets `403`.
 | `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |
 | `GET /api/webhooks/requests?unresolved=1` | [Unresolved requests](webhooks.md#unknown-and-unresolved-requests) |
+| `GET /api/alerts` | [Alert destinations](alerts.md), without keys |

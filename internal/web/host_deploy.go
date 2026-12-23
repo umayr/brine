@@ -1429,6 +1429,15 @@ func (h *Handler) HostRunActive(stack, id string) bool {
 // HostName returns the display name of a paired host.
 func (h *Handler) HostName(id string) string { return h.hostName(id) }
 
+// PairedHost is a paired host's name, and whether it is still paired.
+func (h *Handler) PairedHost(id string) (string, bool) {
+	if h.hosts == nil {
+		return "", false
+	}
+	host, ok := h.hosts.dir.Get(id)
+	return host.Name, ok
+}
+
 // AutomateHostDeploy plans a deploy of a stack to its host for automation, with
 // the same inputs the review page uses, and applies it when apply is set.
 // Nothing is sent until before returns nil. confirm is the stack name a person
