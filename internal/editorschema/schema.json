@@ -44,6 +44,19 @@
         }
       }
     },
+    "FolderOwner": {
+      "doc": "The user and group that own a folder Dill creates, as numbers.",
+      "props": {
+        "uid": {
+          "type": "Int",
+          "doc": "User ID."
+        },
+        "gid": {
+          "type": "Int",
+          "doc": "Group ID."
+        }
+      }
+    },
     "BindMount": {
       "doc": "Bind-mounts a host path.",
       "props": {
@@ -71,6 +84,10 @@
         "expect": {
           "type": "StorageMarker?",
           "doc": "Refuse to create a container unless this marker file is at the root of the\nsource, as proof that the right storage is mounted there. Needs an absolute\n`source`."
+        },
+        "owner": {
+          "type": "FolderOwner?",
+          "doc": "Who owns the folder when Dill creates it: an empty folder of a relative\n`source`, made on a host that the project is shipped to. Without it the\nfolder belongs to root. A folder that is there already is never changed."
         }
       }
     },
@@ -128,7 +145,7 @@
       "doc": "Runs a command directly in the container, without a shell.",
       "props": {
         "argv": {
-          "type": "Listing<Arg>",
+          "type": "Args",
           "doc": "Executable followed by its arguments. The executable must not be empty."
         }
       }
@@ -254,9 +271,13 @@
           "type": "ImageReference",
           "doc": "Image the job runs, such as `alpine:3`."
         },
+        "entrypoint": {
+          "type": "Args?",
+          "doc": "Executable followed by its arguments; replaces the image entrypoint. The\nimage command is then not used."
+        },
         "command": {
-          "type": "List<Arg>",
-          "doc": "Executable followed by its arguments. The executable must not be blank."
+          "type": "Args",
+          "doc": "Arguments passed to the entrypoint; replaces the image command. With no\n`entrypoint` of its own the image's runs them, and on an image that has\nnone the first is the executable. It must not be blank."
         },
         "user": {
           "type": "ProcessUser?",
@@ -337,15 +358,15 @@
           "doc": "Image the snapshot commands run in."
         },
         "save": {
-          "type": "List<Arg>",
-          "doc": "Executable followed by its arguments. The executable must not be blank."
+          "type": "Args",
+          "doc": "Appended to the image's entrypoint, so on an image with none the first is\nthe executable. It must not be blank."
         },
         "restore": {
-          "type": "List<Arg>?",
+          "type": "Args?",
           "doc": "Puts back the snapshot `DILL_SNAPSHOT_ID` names, run like `save` with\n`DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without\nit the service cannot be restored."
         },
         "remove": {
-          "type": "List<Arg>?",
+          "type": "Args?",
           "doc": "Deletes the stored copy `DILL_SNAPSHOT_ID` names, run like `save` with\n`DILL_SNAPSHOT_OPERATION=remove`, while the service runs on. It runs only\nfor an expired snapshot, when the request asks. The service's own volumes\nand binds are mounted read-only, so copies kept there cannot be removed.\n\nExit 0 only when nothing is left of that ID, also when it was already gone\nor half removed; any other status when that cannot be told. It never\ntouches another ID. Give a mount that holds copies `expect`, so that\nstorage that is not mounted does not pass for copies already gone. Only\nsnapshots saved with the mounts and environment the block has now are\nremoved."
         },
         "user": {
@@ -618,11 +639,11 @@
           "doc": "Services this service waits for. Each service may appear once."
         },
         "entrypoint": {
-          "type": "List<Arg>?",
+          "type": "Args?",
           "doc": "Executable followed by its arguments; replaces the image entrypoint."
         },
         "command": {
-          "type": "List<Arg>?",
+          "type": "Args?",
           "doc": "Arguments passed to the entrypoint; replaces the image command."
         },
         "hostname": {
@@ -844,6 +865,7 @@
     "EnvName": "String",
     "LabelKey": "String",
     "Arg": "String",
+    "Args": "Listing<Arg>|List<Arg>",
     "SecretName": "String",
     "SecretTarget": "AbsolutePath",
     "PosixId": "Int",
