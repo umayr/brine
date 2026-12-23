@@ -32,19 +32,27 @@ func recordAction(rec *hostdeploy.Record) string {
 // lastHostAttempt is the newest deploy record of host for the stack that did not
 // end cleanly, or nil when there is none or the records cannot be read. A
 // request still waiting for Dill's answer counts: its outcome is not known yet.
+// A failure is named only while nothing later has succeeded.
 func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 	recs, err := h.ownRecords(stack)
 	if err != nil {
 		return nil
 	}
 	var newest *lastAttempt
+	var succeeded time.Time
 	for _, rec := range recs {
-		if rec.Host != host || rec.State == hostdeploy.StateReviewed || rec.Outcome == hostdeploy.OutcomeSucceeded {
+		if rec.Host != host || rec.State == hostdeploy.StateReviewed {
 			continue
 		}
 		started := rec.CreatedAt
 		if rec.SentAt != nil {
 			started = *rec.SentAt
+		}
+		if rec.Outcome == hostdeploy.OutcomeSucceeded && !rec.Fenced {
+			if started.After(succeeded) {
+				succeeded = started
+			}
+			continue
 		}
 		row := &lastAttempt{Action: recordAction(rec), started: started}
 		switch {
@@ -62,6 +70,9 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 		if newest == nil || row.started.After(newest.started) {
 			newest = row
 		}
+	}
+	if newest != nil && newest.Tone == "err" && succeeded.After(newest.started) {
+		return nil
 	}
 	return newest
 }
