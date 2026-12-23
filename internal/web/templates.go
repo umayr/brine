@@ -44,6 +44,7 @@ var funcMap = template.FuncMap{
 	"restartCount":      restartCount,
 	"toJSON":            toJSON,
 	"imageName":         imageName,
+	"imageRef":          splitImageRef,
 	"hostsNotAnswering": hostsNotAnswering,
 	"dillSchema":        func() string { return pkl.SchemaURI },
 	// gitDiverged is whether a stack's last pull was refused for a reason that
@@ -52,6 +53,20 @@ var funcMap = template.FuncMap{
 		return syncError == gitpkg.ErrDiverged.Error() || syncError == gitpkg.ErrBranchChanged.Error() ||
 			strings.HasPrefix(syncError, gitpkg.ErrEditsOverlap.Error())
 	},
+}
+
+// imageRef is an image reference cut for showing: Head ends twelve characters
+// into a digest, Rest is what the page folds away. The two are the reference.
+type imageRef struct{ Head, Rest string }
+
+func splitImageRef(ref string) imageRef {
+	const prefix = "sha256:"
+	if i := strings.Index(ref, prefix); i >= 0 {
+		if cut := i + len(prefix) + 12; cut < len(ref) {
+			return imageRef{ref[:cut], ref[cut:]}
+		}
+	}
+	return imageRef{ref, ""}
 }
 
 // imageName is what an image is called in a list: its first tag, else its ID.

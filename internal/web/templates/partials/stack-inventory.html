@@ -90,7 +90,7 @@
           {{else}}
           {{if .Reason}}<p class="stacks-note">{{.Reason}}</p>{{end}}
           <table class="ui-mini-table" aria-label="Containers of {{.Name}}"><tbody>
-            {{range .Containers}}<tr><td>{{.Name}}</td><td>{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td><td class="ui-cell-muted">{{.Status}}</td><td class="ui-cell-muted">{{.Image}}</td><td class="ui-cell-muted">{{range .Ports}}{{.}} {{end}}</td></tr>{{end}}
+            {{range .Containers}}<tr><td>{{.Name}}</td><td>{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td><td class="ui-cell-muted">{{.Status}}</td><td class="ui-cell-muted">{{template "ui/image-ref" .Image}}</td><td class="ui-cell-muted">{{range .Ports}}{{.}} {{end}}</td></tr>{{end}}
           </tbody></table>
           {{end}}
         </div></td>

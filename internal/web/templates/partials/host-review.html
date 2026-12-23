@@ -101,7 +101,7 @@
         <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if .Service}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}{{if .External}}<span class="ui-cell-sub">external</span>{{end}}{{if .Detail}}<span class="ui-cell-sub" data-host-change-note>{{.Detail}}</span>{{end}}
       </div>
       {{with .Container}}<div class="ui-diff-body"><div class="ui-meta" data-host-container>
-        <span><span class="ui-meta-l">Image</span><span class="stack-mono stack-break">{{if .Image}}{{.Image}}{{else}}not reported{{end}}</span></span>
+        <span><span class="ui-meta-l">Image</span><span class="stack-mono stack-break">{{if .Image}}{{template "ui/image-ref" .Image}}{{else}}not reported{{end}}</span></span>
         <span><span class="ui-meta-l">ID</span><span class="stack-mono" title="{{.ID}}">{{printf "%.12s" .ID}}</span></span>
         <span><span class="ui-meta-l">Created</span>{{if .Created.IsZero}}not reported{{else}}<span class="relative-time"><time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>
       </div></div>{{end}}

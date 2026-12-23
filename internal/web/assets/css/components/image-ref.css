@@ -1,0 +1,8 @@
+/* Image references wrap inside their column. A digest's tail takes no room until
+   the reference is hovered or focused, and stays in the text for copying. */
+.ui-image-ref { display: inline-block; max-width: 100%; min-width: 14ch; overflow-wrap: anywhere; vertical-align: top; }
+.ui-image-ref[tabindex] { user-select: all; }
+.ui-image-ref-rest { font-size: 0; }
+.ui-image-ref[tabindex]::after { content: "…"; }
+.ui-image-ref[tabindex]:is(:hover, :focus) .ui-image-ref-rest { font-size: inherit; }
+.ui-image-ref[tabindex]:is(:hover, :focus)::after { content: none; }

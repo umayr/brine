@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -32,7 +33,8 @@ func managed(c engine.ContainerInfo, stack, service string) engine.ContainerInfo
 func localContainers() []engine.ContainerInfo {
 	return []engine.ContainerInfo{
 		ctr("local-proxy", "caddy:2", "running", "Up 3 hours", "443/tcp"),
-		ctr("local-cron", "alpine:3.20", "exited", "Exited (0) 2 hours ago"),
+		// Pinned by digest under a long name, as the pages must still fit.
+		ctr("local-cron", "ghcr.io/example/scheduled-backup-runner:3.20.1@sha256:"+strings.Repeat("0123456789abcdef", 4), "exited", "Exited (0) 2 hours ago"),
 	}
 }
 

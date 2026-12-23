@@ -8,6 +8,7 @@
 @import "./components/field.css" layer(components);
 @import "./components/panel.css" layer(components);
 @import "./components/time.css" layer(components);
+@import "./components/image-ref.css" layer(components);
 @import "./components/button.css" layer(components);
 @import "./components/icon.css" layer(components);
 @import "./components/badge.css" layer(components);
