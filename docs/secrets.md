@@ -3,8 +3,7 @@
 Brine can write the files that ordinary Dill deployments read as secrets. It
 implements the `dill.secrets/1` contract.
 
-> **Requires Dill 0.24.0 or later**, which the Brine image bundles. Remote
-> hosts need an agent of that version too. With an older Dill, stacks without
+> With a paired host whose agent cannot take secret files, stacks without
 > bindings behave as before and a bound stack's operations fail closed.
 
 ## Operator model
@@ -64,9 +63,8 @@ operation on each target that received it.
   agent's pinned connection before it asks for the plan or sends the request.
 - **Start and restart**, on this machine or a paired host, take owners and modes
   from the project sent with them, as a deploy does.
-- **Startup** rewrites the files Brine had written for local stacks. It skips
-  protected stacks and never starts containers. Remote hosts are rewritten at
-  their next operation.
+- **Startup** rewrites the files Brine had written for local stacks. It never
+  starts containers. Remote hosts are rewritten at their next operation.
 
 Brine stores references, names, owners and modes in
 `<data-dir>/managed-secrets/`, never values.
@@ -99,9 +97,6 @@ which Brine records for every stack when the host has the `secrets` grant. When
 Brine cannot name a file, for instance with an older agent, run
 `dill secrets status` on the target. The Secrets panel shows remote file status
 as unknown.
-
-Prepared updates carry only images, so Brine refuses to prepare one for a stack
-with bindings. Deploy the reviewed configuration instead.
 
 ## Rotate a value
 
