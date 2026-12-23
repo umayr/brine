@@ -16,6 +16,7 @@ type cutoverReader interface {
 	InspectVolume(context.Context, string) (*VolumeInfo, error)
 	InspectNetwork(context.Context, string) (*NetworkInfo, error)
 	ListPublishedPorts(context.Context) ([]PublishedPort, error)
+	ListComposeMounts(context.Context) ([]ComposeMount, error)
 }
 
 func cutoverAdapters(t *testing.T, routes func(path string) (int, string)) (map[string]cutoverReader, *[]string) {
@@ -48,7 +49,9 @@ func TestCutoverReadsAreReadOnlyAndDecode(t *testing.T) {
 			return 200, `[
 {"Id":"abc","Names":["/shop-web-1"],"Labels":{"com.docker.compose.project":"shop"},"State":"running",
  "Ports":[{"IP":"0.0.0.0","PrivatePort":80,"PublicPort":8080,"Type":"tcp"},{"PrivatePort":9000,"Type":"tcp"}],
- "Command":"","Created":0,"Image":"x","ImageID":"y","Mounts":[],"Status":"Up",
+ "Command":"","Created":0,"Image":"x","ImageID":"y","Status":"Up",
+ "Mounts":[{"Type":"volume","Name":"shop_data","Source":"/var/lib/docker/volumes/shop_data/_data","Destination":"/data","RW":true},
+  {"Type":"bind","Source":"/srv/shop","Destination":"/conf","RW":false}],
  "HostConfig":{},"NetworkSettings":{"Networks":{}}}]`
 		}
 		return 404, `{"cause":"no such object","message":"no such object","response":404}`
@@ -60,6 +63,12 @@ func TestCutoverReadsAreReadOnlyAndDecode(t *testing.T) {
 			wrapped := func(path string) (int, string) {
 				if name == "podman" && strings.HasSuffix(path, "/containers/json") {
 					return 200, podmanContainers
+				}
+				// Podman's list gives no sources, so each container is read.
+				if name == "podman" && strings.HasSuffix(path, "/containers/abc/json") {
+					return 200, `{"Id":"abc","Name":"shop-web-1","Mounts":[
+{"Type":"volume","Name":"shop_data","Source":"/var/lib/docker/volumes/shop_data/_data","Destination":"/data","RW":true},
+{"Type":"bind","Source":"/srv/shop","Destination":"/conf","RW":false}]}`
 				}
 				return routes(path)
 			}
@@ -100,6 +109,14 @@ func TestCutoverReadsAreReadOnlyAndDecode(t *testing.T) {
 			}
 			if !reflect.DeepEqual(got, wantPorts) {
 				t.Fatalf("ports %v, want %v", got, wantPorts)
+			}
+			mounts, err := e.ListComposeMounts(ctx)
+			wantMounts := []ComposeMount{
+				{Container: "shop-web-1", Project: "shop", Type: "volume", Name: "shop_data", Source: "/var/lib/docker/volumes/shop_data/_data"},
+				{Container: "shop-web-1", Project: "shop", Type: "bind", Source: "/srv/shop", ReadOnly: true},
+			}
+			if err != nil || !reflect.DeepEqual(mounts, wantMounts) {
+				t.Fatalf("mounts: %+v %v", mounts, err)
 			}
 			if len(*requests) == 0 {
 				t.Fatal("no requests recorded")

@@ -206,3 +206,46 @@ func TestCheckFailureNamesWhatFailed(t *testing.T) {
 		t.Fatal(failure.Reason, failure.Detail, failure.Checks)
 	}
 }
+
+func TestDataChecks(t *testing.T) {
+	cfg := &config.DillConfig{
+		Volumes: map[string]config.VolumeDeclaration{"data": {Ownership: config.VolumeExternal, Name: "old_data"}},
+		Services: map[string]*config.Service{"db": {Mounts: []json.RawMessage{
+			json.RawMessage(`{"type":"volume","volume":"data","target":"/var/lib/data"}`),
+			json.RawMessage(`{"type":"bind","source":"/srv/old/conf","target":"/conf"}`),
+			json.RawMessage(`{"type":"bind","source":"/etc/localtime","target":"/etc/localtime"}`),
+		}}},
+	}
+	starts := []Change{{Verb: VerbCreate, Resource: Resource{Kind: Container, Name: "new-db", Service: "db"}}}
+	running := func(service, kind, name, source string, readOnly bool) orchestrator.ComposeMount {
+		return orchestrator.ComposeMount{Container: "old-db-1", Project: "old", Service: service, Type: kind, Name: name, Source: source, ReadOnly: readOnly}
+	}
+	for name, test := range map[string]struct {
+		changes []Change
+		mount   orchestrator.ComposeMount
+		fails   string
+	}{
+		"same volume":                {starts, running("db", "volume", "old_data", "/engine/old_data", false), "old_data"},
+		"same folder":                {starts, running("db", "bind", "", "/srv/old/conf", false), "/srv/old/conf"},
+		"folder of a virtual engine": {starts, running("db", "bind", "", "/host_mnt/srv/old/conf", false), "/srv/old/conf"},
+		"another volume":             {starts, running("db", "volume", "other_data", "", false), ""},
+		"another folder":             {starts, running("db", "bind", "", "/srv/copy/conf", false), ""},
+		"another service":            {starts, running("backup", "volume", "old_data", "", false), ""},
+		"only read there":            {starts, running("db", "volume", "old_data", "", true), ""},
+		"system file":                {starts, running("db", "bind", "", "/etc/localtime", false), ""},
+		"nothing started":            {[]Change{{Verb: VerbNone, Resource: starts[0].Resource}}, running("db", "volume", "old_data", "", false), ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := dataChecks(cfg, "new", test.changes, []orchestrator.ComposeMount{test.mount})
+			if test.fails == "" {
+				if len(got) != 0 {
+					t.Fatalf("checks = %#v, want none", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].ID != CheckData || got[0].Status != CheckFail || got[0].Resource.Name != test.fails {
+				t.Fatalf("checks = %#v, want one failure of %s", got, test.fails)
+			}
+		})
+	}
+}

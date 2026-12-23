@@ -36,6 +36,55 @@ type PublishedPort struct {
 	Protocol  string
 }
 
+// ComposeMount is a volume or bind mount of a running Compose container. Name
+// is the volume's and Source the bind's.
+type ComposeMount struct {
+	Container, Project, Service string
+	Type, Name, Source          string
+	ReadOnly                    bool
+}
+
+// ListComposeMounts lists the mounts of the running containers that carry a
+// Compose project label. Read-only.
+func (d *DockerEngine) ListComposeMounts(ctx context.Context) ([]ComposeMount, error) {
+	cs, err := d.cli.ContainerList(ctx, container.ListOptions{Filters: filters.NewArgs(filters.Arg("label", composeProjectLabel))})
+	if err != nil {
+		return nil, err
+	}
+	var out []ComposeMount
+	for _, c := range cs {
+		of := projectContainer(c.ID, c.Names, c.Labels, c.State)
+		for _, m := range c.Mounts {
+			out = append(out, ComposeMount{Container: of.Name, Project: c.Labels[composeProjectLabel], Service: of.Service,
+				Type: string(m.Type), Name: m.Name, Source: m.Source, ReadOnly: !m.RW})
+		}
+	}
+	return out, nil
+}
+
+// ListComposeMounts lists the mounts of the running containers that carry a
+// Compose project label. Read-only.
+func (p *PodmanEngine) ListComposeMounts(ctx context.Context) ([]ComposeMount, error) {
+	list, err := containers.List(p.operationContext(ctx), &containers.ListOptions{Filters: map[string][]string{"label": {composeProjectLabel}}})
+	if err != nil {
+		return nil, err
+	}
+	var out []ComposeMount
+	for _, c := range list {
+		// The list gives only where a container's mounts are.
+		data, err := containers.Inspect(p.operationContext(ctx), c.ID, nil)
+		if err != nil {
+			return nil, err
+		}
+		of := projectContainer(c.ID, c.Names, c.Labels, c.State)
+		for _, m := range data.Mounts {
+			out = append(out, ComposeMount{Container: of.Name, Project: c.Labels[composeProjectLabel], Service: of.Service,
+				Type: m.Type, Name: m.Name, Source: m.Source, ReadOnly: !m.RW})
+		}
+	}
+	return out, nil
+}
+
 // ProjectContainer is one container of a Compose project, running or not.
 type ProjectContainer struct {
 	Name, Service string
