@@ -60,7 +60,8 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		Counts          chipCounts
 		// Unreadable are the stacks whose data cannot be read.
 		Unreadable []store.UnreadableStack
-	}{LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
+		may
+	}{may: mayOf(r), LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
 	if data.Unreadable, err = h.unreadableStacks(); err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
@@ -203,6 +204,11 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		activeFile = "compose.pkl"
 	}
 
+	// A viewer is given no source, and only an owner variables or Git changes.
+	role := mayOf(r)
+	if !role.CanRun() {
+		files, activeFile = nil, ""
+	}
 	fileContents := make(map[string]string, len(files))
 	for _, f := range files {
 		content, err := h.store.ReadFile(name, f)
@@ -231,8 +237,10 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		}
 		if err != nil {
 			gitState = "Unavailable"
-			gitStateDetail = err.Error()
-		} else {
+			if role.CanOwn() {
+				gitStateDetail = err.Error()
+			}
+		} else if role.CanOwn() {
 			files, commits, err := h.git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
 			gitCanCommit = err == nil && len(files)+commits > 0 && !stack.Git.ReadOnly
 			gitUnpushed = unpushed(len(files), commits, err)
@@ -260,7 +268,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	detail := &stackDetailData{
 		State:            state,
 		LastAttempt:      last,
-		Owner:            auth.IsOwner(r),
+		Owner:            auth.IsAccount(r),
 		Deployed:         deployed,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,
@@ -274,14 +282,23 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		ActiveFile:       activeFile,
 		FileContents:     fileContents,
 		EngineAlignment:  h.engineAlignmentFor(stack, fileContents),
-		Variables:        h.stackVariables(name, variableError),
-		ManagedSecrets:   h.usesManagedSecrets(name),
+	}
+	if role.CanOwn() {
+		detail.Variables = h.stackVariables(name, variableError)
+		detail.ManagedSecrets = h.usesManagedSecrets(name)
 	}
 	h.addHostTarget(r.Context(), detail, stack)
 	detail.Console = h.consoleShown(r, stack.Host)
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
-	// Drift is a plan on the stack's host, which only the owner may ask for.
-	detail.Drift = detail.HostDeploy && auth.IsOwner(r) && auth.CookieAuthenticated(r)
+	// Drift is a plan on the stack's host, which needs a signed-in account.
+	detail.Drift = detail.HostDeploy && auth.IsAccount(r) && auth.CookieAuthenticated(r)
+	if !role.CanRun() {
+		detail.HostCanUpdate, detail.HostCanStart, detail.HostCanStop, detail.HostCanRestart, detail.HostCanDown = false, false, false, false, false
+		detail.HostCanRunJob, detail.HostCanRecover, detail.HostNoUpdate = false, false, ""
+	}
+	if !role.CanOwn() {
+		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
+	}
 	h.render(w, r, "stacks/detail.html", detail)
 }
 
@@ -741,7 +758,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		summary := summarizeStack(name, all[name], true)
-		h.renderPartial(w, r, "stack-containers", stackContainersView{Host: stack.Host, Name: name, Console: h.consoleShown(r, stack.Host), Summary: summary, Rows: problemViewsFirst(summary.Containers)})
+		h.renderPartial(w, r, "stack-containers", stackContainersView{may: mayOf(r), Host: stack.Host, Name: name, Console: h.consoleShown(r, stack.Host), Summary: summary, Rows: problemViewsFirst(summary.Containers)})
 		return
 	}
 	if h.localDeploys && h.hostDeploy != nil {
@@ -781,7 +798,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 // renderLocalContainers renders the Containers tab of a stack on this machine.
 func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, name string, containers []engine.ContainerInfo) {
 	summary := summarizeStack(name, containers, true)
-	view := stackContainersView{Name: name, Console: h.consoleShown(r, ""), Summary: summary, Rows: problemViewsFirst(summary.Containers)}
+	view := stackContainersView{may: mayOf(r), Name: name, Console: h.consoleShown(r, ""), Summary: summary, Rows: problemViewsFirst(summary.Containers)}
 	if len(containers) > groupedContainersThreshold {
 		view.Large = true
 		view.Groups = groupByService(summary.Containers)
@@ -801,6 +818,7 @@ type stackContainersView struct {
 	Rows    []containerView
 	Groups  []containerGroup
 	Large   bool
+	may
 }
 
 // labelServices copies the engine's dill.service labels onto Dill's container list so

@@ -4,7 +4,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "appearance"}}<div class="ui-settings-body">
+<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" "appearance"}}{{else}}{{template "ui/settings-nav-reader" "appearance"}}{{end}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Appearance</h2>
   <p class="set-lead">Changes apply immediately and stay in this browser. No server settings are changed.</p>
   <noscript><div class="ui-notice ui-notice-info">Appearance controls require JavaScript. No server settings are changed by this page.</div></noscript>
@@ -68,7 +68,7 @@
     <h3 id="preview-heading" class="ui-section-title">Preview</h3>
     <p class="set-lead">Your accent beside fixed status symbols. These labels are examples, not live observations.</p>
     <div class="appearance-preview">
-      <a href="/stacks/new" class="ui-button ui-button-primary">{{icon "plus"}}<span>New stack</span></a>
+      {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary">{{icon "plus"}}<span>New stack</span></a>{{end}}
       <a href="/stacks" class="set-link">View stacks <span aria-hidden="true">↗</span></a>
       <span class="appearance-statuses">
         {{template "ui/badge" (dict "Tone" "ok" "Label" "Ready")}}

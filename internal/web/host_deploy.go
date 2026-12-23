@@ -169,9 +169,10 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 	h.renderPartial(w, r, "stack-jobs", data)
 }
 
-// hostAccess lets only the owner in. Changes also need the browser session that
-// passed the CSRF check; the same people who may run a deploy here may run it on
-// the stack's host, and members and scoped keys never reach these pages.
+// hostAccess lets only a signed-in account in, whose role the route already
+// checked. Changes also need the browser session that passed the CSRF check; the
+// same people who may run a deploy here may run it on the stack's host, and the
+// metrics key never reaches these pages.
 func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !h.hostDeployOn() && !h.localDeployOn() {
@@ -182,7 +183,7 @@ func (h *Handler) hostAccess(w http.ResponseWriter, r *http.Request, write bool)
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 		return nil, false
 	}
-	if !auth.IsOwner(r) || (write && !auth.CookieAuthenticated(r)) {
+	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
 		http.Error(w, "Only the owner, signed in with a browser session, can use host deploys", http.StatusForbidden)
 		return nil, false
 	}
@@ -254,6 +255,8 @@ type hostReviewData struct {
 	Quiet       int
 	Hooks       []hostHook
 	TakeOver    bool
+	// OwnerOnly leaves out what only an owner may choose.
+	OwnerOnly bool
 	// What a take-over is about: resources on the host, volumes that hold
 	// existing data, or volumes that could not be read.
 	TakeOverResources bool
@@ -428,6 +431,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Source: rec.Source, Revision: rec.Revision, Digest: rec.ArchiveDigest, TakeOver: rec.TakeOver, CSRF: csrf,
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
+	d.OwnerOnly = !mayOfContext(ctx).CanOwn()
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
@@ -873,7 +877,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
 		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
 		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
-		errors.Is(err, hostdeploy.ErrRemoveServicesRequest):
+		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1277,6 +1281,15 @@ func (h *Handler) hostStatus(w http.ResponseWriter, r *http.Request) {
 	h.writeRecord(w, r, rec, err)
 }
 
+// limit takes from a record what the account may not do with it: cancelling and
+// going back are a deployer's, and settling an unknown outcome is an owner's.
+func (v *hostRecordView) limit(m may) {
+	v.CanCancel = v.CanCancel && m.CanRun()
+	v.CanGoBack = v.CanGoBack && m.CanRun()
+	v.CanFence = v.CanFence && m.CanOwn()
+	v.CanAcknowledge = v.CanAcknowledge && m.CanOwn()
+}
+
 func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostdeploy.Record, err error) {
 	if rec == nil {
 		if errors.Is(err, hostdeploy.ErrNotFound) {
@@ -1287,6 +1300,7 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		return
 	}
 	v := h.recordView(rec, h.csrf(r))
+	v.limit(mayOf(r))
 	if err != nil {
 		n := h.hostMessage(err)
 		v.Unavailable = n.Title + ". " + n.Text
@@ -1382,6 +1396,12 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		data.Rows = append(data.Rows, v)
 	}
 	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
+	for _, v := range data.Rows {
+		v.limit(mayOf(r))
+	}
+	if data.Blocking != nil {
+		data.Blocking.limit(mayOf(r))
+	}
 	h.renderPartial(w, r, "host-history", data)
 }
 
@@ -1862,7 +1882,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}
 	d.GitAutoDeploys = h.GitAutoDeploys(stack)
-	d.DataUnknown = h.unknownData(stack, nil, nil, nil)
+	d.DataUnknown = readOnly(h.unknownData(stack, nil, nil, nil), mayOfContext(ctx))
 	d.Earlier = h.earlierVersionOf(ctx, stack, id)
 	d.GitAutoStatus = h.gitAutoStatusFor(stack)
 	d.HostName = h.hostName(id)

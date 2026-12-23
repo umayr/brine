@@ -19,6 +19,7 @@ type pageData struct {
 	// HostsLabel and HostsPath name the Hosts navigation entry (see hosts.go).
 	HostsLabel string
 	HostsPath  string
+	may
 }
 
 type runtimePageData interface {

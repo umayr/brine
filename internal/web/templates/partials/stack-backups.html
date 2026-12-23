@@ -10,7 +10,7 @@
       </div>
       <div class="ui-actions">
         <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-get="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">Refresh</button>
-        {{if .Schedule}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
+        {{if and .Schedule .CanRun}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-backup-now hx-post="/web/stacks/{{.Stack}}/backups/run" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-disabled-elt="this">Back up now</button>{{end}}
       </div>
     </div>
     {{if .Schedule}}
@@ -22,12 +22,13 @@
         <span><span class="ui-meta-l">Backup ID</span><span class="stack-mono stack-break">{{if .BackupID}}{{.BackupID}}{{else}}none: it did not start{{end}}</span></span>
       </div>
       {{if $.Why}}<p class="stack-help">{{$.Why}}</p>{{end}}
-      {{if $.BlockedByUnsure}}<p class="stack-help">An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}
+      {{if and $.BlockedByUnsure $.CanOwn}}<p class="stack-help">An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}
       {{else}}<p class="stack-help">No run is recorded.</p>{{end}}
       {{if .ConcernKind}}<p class="ui-notice ui-notice-{{if eq .ConcernTone "err"}}error{{else}}warning{{end}}" role="status" data-backup-attention><span><strong>{{.ConcernKind}}.</strong> {{.ConcernReason}}</span></p>{{end}}
     </div>
     {{end}}
   </section>
+  {{if .CanOwn}}
   <section class="ui-panel variables-panel" aria-labelledby="backup-schedule-title">
     <div class="variables-panel-header"><div><h2 id="backup-schedule-title" class="stack-panel-title">Schedule</h2><p class="stack-help">Name one of the stack's manual jobs. Brine only knows whether it succeeded, not where or how data is kept: the job must write to a temporary name and rename it, and delete its own old backups. The job reads <code>BRINE_BACKUP_ID</code>.</p></div></div>
     <form class="variables-add-form" hx-post="/web/stacks/{{.Stack}}/backups" hx-target="closest [data-stack-backups]" hx-swap="innerHTML">
@@ -41,4 +42,5 @@
     </form>
     <div class="variables-panel-footer stack-help">A run may start up to an hour late. One that does not run is recorded with the reason. A run with an unknown outcome is never sent again.</div>
   </section>
+  {{end}}
   {{end}}

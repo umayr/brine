@@ -14,7 +14,7 @@
       <p>{{if .Removable}}Delete removes its folder in Brine, with the files in it. Anything it deployed keeps running, and a request it sent may still be unfinished.{{else}}It cannot be deleted while its folder cannot be reached. Check Brine's data folder and reload.{{end}}</p>
     </div>
   </div>
-  {{if .Removable}}<div class="ui-actions" role="group" aria-label="Stack actions"><button type="button" id="unreadable-delete" class="ui-button ui-button-outline ui-button-danger">{{icon "trash-2"}}<span>Delete</span></button></div>
+  {{if and .Removable .CanOwn}}<div class="ui-actions" role="group" aria-label="Stack actions"><button type="button" id="unreadable-delete" class="ui-button ui-button-outline ui-button-danger">{{icon "trash-2"}}<span>Delete</span></button></div>
   <div id="stack-delete-result" role="status"></div>
   <script>
   document.getElementById('unreadable-delete')?.addEventListener('click', event => {

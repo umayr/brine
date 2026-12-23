@@ -700,10 +700,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
-			if h.webhooks != nil && auth.IsOwner(r) && !in.StacksUnavailable {
+			if h.webhooks != nil && auth.IsAccount(r) && !in.StacksUnavailable {
 				in.StackBackups, in.StackBackupsUnavailable = h.readStackBackups(r.Context(), snap.Stacks)
 			}
-			if h.webhooks != nil && auth.IsOwner(r) {
+			if h.webhooks != nil && auth.IsAccount(r) {
 				in.Triggers, err = h.webhooks.Triggers(r.Context())
 				in.TriggersUnavailable = err != nil
 				in.Automation = h.webhooks.Health()
@@ -718,7 +718,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			in.Backups = nil
 		}
 	}
-	if h.audit != nil && auth.IsOwner(r) {
+	if h.audit != nil && auth.IsAccount(r) {
 		st := h.audit.Status()
 		in.Audit = &st
 	}
@@ -747,6 +747,14 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 
 	snap.Input = in
 	snap.Items = buildAttention(in)
+	if !mayOf(r).CanOwn() {
+		// The item stays; the page it would open is the owner's.
+		for i := range snap.Items {
+			if ownerPage(snap.Items[i].Href) {
+				snap.Items[i].Href, snap.Items[i].Action = "", ""
+			}
+		}
+	}
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
 	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap

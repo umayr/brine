@@ -325,6 +325,9 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	if err != nil {
 		return nil, fmt.Errorf("resolve credentials: %w", err)
 	}
+	if err := authn.EnablePeople(cfg.DataDir); err != nil {
+		log.Printf("personal API tokens are not accepted: %v", err)
+	}
 	if path != "" {
 		log.Printf("auth enabled: using credentials from %s", path)
 	} else {

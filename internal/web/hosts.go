@@ -103,13 +103,13 @@ func (h *Handler) hostsReadAllowed(w http.ResponseWriter, r *http.Request) bool 
 	return hostsOwner(w, r)
 }
 
-// hostsOwner lets only the owner in.
+// hostsOwner lets only a signed-in account in; the role table says which.
 func hostsOwner(w http.ResponseWriter, r *http.Request) bool {
 	if !auth.Authenticated(r) {
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 		return false
 	}
-	if !auth.IsOwner(r) {
+	if !auth.IsAccount(r) {
 		http.Error(w, "Only the owner can open Hosts", http.StatusForbidden)
 		return false
 	}

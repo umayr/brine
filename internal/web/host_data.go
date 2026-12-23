@@ -179,6 +179,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 	d := hostDataReview{Wait: shortDuration(rec.SnapshotWait()), SkipList: strings.Join(rec.Skips(), ","),
 		RestoreList: restoreList(rec.Restores()), Restoring: len(rec.Restores()) > 0, Accepting: rec.Accepts(),
 		AcceptList: strings.Join(rec.Accepts(), ","), Skipped: rec.Skips(), ConfirmByName: rec.ConfirmedByName(), Unrecorded: rec.Unrecorded}
+	ownerOnly := !mayOfContext(ctx).CanOwn()
 	d.removalReview(rec, plan)
 	for _, service := range d.Accepting {
 		if slices.Contains(d.Skipped, service) {
@@ -201,7 +202,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 			step.Created = s.GetCreated().AsTime()
 		}
 		// Skipping is offered for a save that would run.
-		step.CanSkip = step.Action == "save"
+		step.CanSkip = step.Action == "save" && !ownerOnly
 		d.Steps = append(d.Steps, step)
 	}
 	stopped := map[string]bool{}
@@ -215,6 +216,7 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 				continue
 			}
 			if i := slices.IndexFunc(views, func(v unknownView) bool { return v.Service == u.GetService() }); i >= 0 {
+				views[i].ReadOnly = ownerOnly
 				d.Unknown = append(d.Unknown, views[i])
 			}
 		}
@@ -228,6 +230,9 @@ func (h *Handler) dataReview(ctx context.Context, rec *hostdeploy.Record, plan *
 			log.Printf("host deploy: stack %q: the saved data a go back could restore was not read: %v", rec.Stack, err)
 		}
 		d.Offers, d.OffersUnread = offers, err != nil
+		if ownerOnly {
+			d.Offers, d.OffersUnread = nil, false
+		}
 	}
 	return d
 }
@@ -371,6 +376,16 @@ type unknownView struct {
 	// Gone names the snapshots that cannot be restored because the host no
 	// longer has their image.
 	Gone []string
+	// ReadOnly offers no way on: choosing one is the owner's.
+	ReadOnly bool
+}
+
+// readOnly takes the ways on from an account that is not an owner.
+func readOnly(views []unknownView, m may) []unknownView {
+	for i := range views {
+		views[i].ReadOnly = !m.CanOwn()
+	}
+	return views
 }
 
 // wayOn is the plan request that adds one service's choice to restores and
@@ -548,7 +563,7 @@ func (h *Handler) hostSnapshots(w http.ResponseWriter, r *http.Request) {
 			// offered only when the image was read as there.
 			row.Unchecked = row.Expired && images == nil
 		}
-		row.CanRestore = restores && readable && hostdeploy.Restorable(x) && !row.Gone && !row.Unchecked
+		row.CanRestore = mayOf(r).CanOwn() && restores && readable && hostdeploy.Restorable(x) && !row.Gone && !row.Unchecked
 		if x.GetCreated() != nil {
 			row.Created = x.GetCreated().AsTime()
 		}

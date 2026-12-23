@@ -117,7 +117,12 @@ func (h *Handler) stackDrift(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	h.renderPartial(w, r, "stack-drift", h.drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1"))
+	view := h.drift(r.Context(), stack, host, r.URL.Query().Get("fresh") == "1")
+	if !mayOf(r).CanRun() {
+		// What a plan would change, and why it failed, can quote the source.
+		view.Changes, view.More, view.Why = nil, 0, ""
+	}
+	h.renderPartial(w, r, "stack-drift", view)
 }
 
 func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh bool) driftView {

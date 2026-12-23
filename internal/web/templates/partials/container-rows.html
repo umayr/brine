@@ -1,4 +1,4 @@
-{{range .}}{{$k := containerClass .}}
+{{$run := canRun .}}{{$own := canOwn .}}{{range .}}{{$k := containerClass .}}
 <tr class="ui-row" id="container-{{.ID}}" data-row data-href="/containers/{{.ID}}" data-inventory-row data-name="{{.Name}}" data-group="{{$k.Group}}">
   <td class="ui-cell-name"><a id="container-name-{{.ID}}" href="/containers/{{.ID}}">{{.Name}}</a></td>
   <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</td>
@@ -11,7 +11,9 @@
   <td data-col="health" class="ui-cell-muted" data-l="Health">{{containerHealth .}}</td>
   <td class="ui-cell-right ui-cell-act">
     <span class="ui-row-actions inv-actions">
+      {{if $run}}
       {{if eq .State "running"}}
+      {{if or $own (not .Stack)}}
       <button type="button" class="ui-button ui-button-ghost ui-button-xs"
         data-container-action hx-disabled-elt="this" aria-describedby="container-name-{{.ID}}"
         hx-post="/web/containers/{{.ID}}/stop"{{if .Stack}}
@@ -19,6 +21,7 @@
         hx-target="#container-{{.ID}}"
         hx-swap="outerHTML"
       >{{if .Stack}}Emergency stop{{else}}Stop{{end}}</button>
+      {{end}}
       <button type="button" class="ui-button ui-button-ghost ui-button-xs"
         data-container-action hx-disabled-elt="this" aria-describedby="container-name-{{.ID}}"
         hx-post="/web/containers/{{.ID}}/restart"
@@ -32,6 +35,7 @@
         hx-target="#container-{{.ID}}"
         hx-swap="outerHTML"
       >Start</button>
+      {{end}}
       {{end}}
       <a href="/containers/{{.ID}}" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
     </span>

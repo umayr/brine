@@ -55,7 +55,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
-	h.renderPartial(w, r, "container-rows", problemsFirst(containers))
+	h.renderPartial(w, r, "container-rows", containerRowsFor(problemsFirst(containers), mayOf(r)))
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action
@@ -64,6 +64,10 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) managedContainerAction(w http.ResponseWriter, r *http.Request, id, action string) bool {
 	if action == "stop" && r.PostFormValue("emergency") == "1" {
 		audit.NoteOption(r.Context(), "emergency")
+		if !auth.OwnerAct(r.Context()) {
+			http.Error(w, "Only an owner may make an emergency stop", http.StatusForbidden)
+			return true
+		}
 		if c, err := h.agent.Engine().InspectContainer(r.Context(), id); err == nil && c != nil && engine.DillAssociated(c) {
 			slog.Warn("emergency stop of Dill-managed container bypasses Dill", "container", c.ID, "stack", c.Labels["dill.stack"], "service", c.Labels["dill.service"], "actor", auth.Identity(r))
 		}
@@ -169,7 +173,7 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 	// Render a single row as a slice of one
 	row := []engine.ContainerInfo{*c}
 	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), row)
-	h.renderPartial(w, r, "container-rows", row)
+	h.renderPartial(w, r, "container-rows", containerRowsFor(row, mayOf(r)))
 }
 
 // containerLogsSSE streams container logs as Server-Sent Events.

@@ -237,11 +237,13 @@ type backupPanel struct {
 	ConcernReason   string
 	ConcernTone     string
 	BlockedByUnsure bool
+	may
 }
 
 const backupsOff = "Scheduled backups use Brine's schedules, which need webhooks to be enabled in the server configuration."
 
-// backupAccess admits the owner, and for a change only the signed-in browser
+// backupAccess admits a signed-in account, whose role the route already
+// checked, and for a change only the browser
 // session that passed the CSRF check, as schedules and jobs do.
 func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write bool) (*store.Stack, bool) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -249,7 +251,7 @@ func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write boo
 		http.Error(w, "Authentication is required", http.StatusUnauthorized)
 		return nil, false
 	}
-	if !auth.IsOwner(r) || (write && !auth.CookieAuthenticated(r)) {
+	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
 		http.Error(w, "Only the owner, signed in with a browser session, can manage backups", http.StatusForbidden)
 		return nil, false
 	}
@@ -266,13 +268,13 @@ func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write boo
 }
 
 func (h *Handler) renderBackups(w http.ResponseWriter, r *http.Request, stack *store.Stack, code int, notice, problem string) {
-	p := backupPanel{Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
+	p := backupPanel{may: mayOf(r), Stack: stack.Name, Notice: notice, Error: problem, Zone: "UTC", At: "03:00", MaxAge: webhooks.DefaultBackupMaxAgeHours}
 	if h.webhooks == nil {
 		p.Off = backupsOff
 	} else if b, err := h.readStackBackup(r.Context(), stack); err != nil {
 		p.Off = "The backup schedule and its records cannot be read, so nothing is known about backups."
 	} else {
-		if h.hostDeploy != nil {
+		if h.hostDeploy != nil && p.CanOwn() {
 			p.Jobs = h.knownJobs(stack.Name)
 		}
 		if b != nil {

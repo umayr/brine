@@ -81,6 +81,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Authentication guards every route except the login page, static assets,
 	// and the health endpoint.
 	r.Use(authn.Middleware)
+	// The role table is read against the router's own patterns.
+	authn.SetRoutes(r)
 
 	// Login is public; logout requires authentication and CSRF for sessions.
 	r.Get("/login", authn.HandleLogin)

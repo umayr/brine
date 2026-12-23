@@ -33,7 +33,7 @@
         <td data-col="created" class="ui-cell-muted" data-l="created">?</td>
         <td class="ui-cell-act ui-cell-right">
           <div class="ui-row-actions">
-            {{if .Removable}}<button type="button" id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="deleteUnreadableStack('{{.Name}}')">{{icon "trash-2"}}Delete</button>{{end}}
+            {{if and .Removable $.CanOwn}}<button type="button" id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="deleteUnreadableStack('{{.Name}}')">{{icon "trash-2"}}Delete</button>{{end}}
           </div>
         </td>
       </tr>
@@ -55,12 +55,16 @@
         <td data-col="created" class="ui-cell-muted" data-l="created">{{template "stack-time" .CreatedAt}}</td>
         <td class="ui-cell-act ui-cell-right">
           <div class="ui-row-actions">
+            {{if $.CanRun}}
             {{if .Host}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys to {{.HostName}}: plan and review on the stack page">{{icon "file-diff"}}Review</a>
             {{else if $.LocalDeploys}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="Deploys through Brine's own agent: plan and review on the stack page">{{icon "file-diff"}}Review</a>
             {{else}}<a id="stack-inventory-deploy-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}" class="ui-button ui-button-ghost ui-button-xs" title="{{$.LocalDeploysOff}}. The stack page says why and what still works">{{icon "file-diff"}}Review</a>
             {{end}}
+            {{end}}
+            {{if $.CanOwn}}
             {{if not (and .Git .Git.ReadOnly)}}<a id="stack-inventory-edit-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}/edit" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}Edit</a>{{end}}
             {{if .Host}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" title="Remove this stack from Brine only when its host shows none of its containers. Nothing on the host is changed." onclick="withStackVolumes('{{.Name}}', volumes => confirmAction('Delete stack', 'Remove {{.Name}} from Brine? Brine deletes it only if its host shows none of its containers; nothing on the host is changed, and its volumes, files and secrets stay. ' + volumes, () => deleteStack('{{.Name}}', false)))">{{icon "trash-2"}}Delete</button>{{else}}<button id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="withStackVolumes('{{.Name}}', volumes => confirmAction('Delete stack', 'Remove {{.Name}} from Brine? ' + volumes, (remove) => deleteStack('{{.Name}}', remove), {checkbox: 'Stop and remove its containers first', checked: true}))">{{icon "trash-2"}}Delete</button>{{end}}
+            {{end}}
           </div>
         </td>
       </tr>
@@ -99,6 +103,6 @@
 <p class="ui-table-foot" data-stack-summary>{{.Counts.All}} stack{{if ne .Counts.All 1}}s{{end}}</p>
 {{else if not .Unreadable}}
 <div data-stack-empty>
-  {{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}
+  {{if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet")}}{{end}}
 </div>
 {{end}}

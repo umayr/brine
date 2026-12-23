@@ -26,6 +26,7 @@
     </div>
 {{else}}
     <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
+      {{if .CanRun}}
       <button type="button" class="ui-button ui-button-primary ui-button-sm"
         data-detail-action data-detail-start hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/start?view=state"
@@ -33,6 +34,7 @@
         hx-swap="innerHTML"{{if eq .Container.State "running"}}
         aria-disabled="true" aria-describedby="detail-start-why" title="It is already running"{{end}}
       >{{icon "play"}}<span>Start</span></button><span id="detail-start-why" class="sr-only">It is already running</span>
+      {{if or .CanOwn (not .Container.Stack)}}
       <button type="button" class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
@@ -40,12 +42,14 @@
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>
+      {{end}}
       <button type="button" class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/restart?view=state"
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{icon "rotate-ccw"}}<span>Restart</span></button>
+      {{end}}
       {{if and .ConsoleAvailable .CSRF}}
       <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
       {{end}}

@@ -7,7 +7,7 @@
   <div class="ui-head">
     <h1 class="ui-head-title" id="stack-inventory-heading">Stacks<span class="ui-head-count" data-stack-count></span></h1>
     <span class="ui-head-spacer"></span>
-    <a href="/stacks/new" class="ui-button ui-button-primary" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>
+    {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </div>
   <div class="ui-toolbar" data-stack-toolbar hidden>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter stacks</span><input type="text" data-filter placeholder="Filter stacks" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>

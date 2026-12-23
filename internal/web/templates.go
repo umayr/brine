@@ -27,6 +27,8 @@ type templateSet struct {
 }
 
 var funcMap = template.FuncMap{
+	"canRun":            canRun,
+	"canOwn":            canOwn,
 	"dict":              dict,
 	"crumbs":            crumbs,
 	"icon":              icon,
@@ -248,6 +250,9 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 	}
 	if page, ok := data.(hostsPageData); ok {
 		page.setHosts()
+	}
+	if page, ok := data.(interface{ setMay(may) }); ok {
+		page.setMay(mayOf(r))
 	}
 	if page, ok := data.(authPageData); ok && h.auth != nil {
 		page.setAuth(h.auth.CSRFFor(r), h.auth.User(r), h.auth.Enabled())

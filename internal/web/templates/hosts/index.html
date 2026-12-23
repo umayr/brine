@@ -9,7 +9,7 @@
     <h1 id="hosts-heading" class="ui-head-title" tabindex="-1">{{.HostsLabel}}<span class="ui-head-count">{{len .Hosts}}</span></h1>
     <span class="ui-head-spacer"></span>
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
-    {{if and .CSRF (not .PairingOff)}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
+    {{if and .CSRF .CanOwn (not .PairingOff)}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
   </header>
 
   <p class="hosts-live" data-hosts-live role="status"></p>
@@ -22,6 +22,6 @@
   {{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}
   {{end}}
 </div>
-{{if and .CSRF (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}
+{{if and .CSRF .CanOwn (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}
 <script src="/static/hosts.js" defer></script>
 {{end}}

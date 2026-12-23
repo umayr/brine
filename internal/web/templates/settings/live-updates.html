@@ -3,7 +3,7 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
-<div class="ui-settings">{{template "ui/settings-nav" "live-updates"}}<div class="ui-settings-body">
+<div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" "live-updates"}}{{else}}{{template "ui/settings-nav-reader" "live-updates"}}{{end}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Live updates</h2>
   <p class="set-lead">Choose how often Brine reads the stack list and a stack's containers while you view them. Saved in this browser.</p>
   <noscript><div class="ui-notice ui-notice-info">Live update preferences require JavaScript.</div></noscript>
