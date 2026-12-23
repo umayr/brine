@@ -1,0 +1,62 @@
+package auth
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// A request whose session is gone leads to sign-in and back to the page,
+// whatever asked, and nothing behind the check runs.
+func TestSignedOutLeadsBack(t *testing.T) {
+	a, err := New(Config{User: "admin", Password: "correct-horse-battery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := a.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Fatal("reached the handler") }))
+	const page = "http://brine.test/stacks/web?tab=variables"
+	const back = "/login?next=%2Fstacks%2Fweb%3Ftab%3Dvariables&signedout=1"
+	for _, c := range []struct {
+		name, method, path string
+		headers            map[string]string
+		status             int
+		where, marker      string
+	}{
+		{"navigation", "GET", "/stacks/web?tab=variables", nil, 302, back, ""},
+		{"htmx", "POST", "/web/stacks/web/host/plan", map[string]string{"HX-Request": "true", "HX-Current-URL": page}, 401, back, ""},
+		{"form", "POST", "/stacks/web/variables", map[string]string{"Referer": page, "Accept": "text/html", "Content-Type": "application/x-www-form-urlencoded", "Sec-Fetch-Mode": "navigate"}, 303, back, ""},
+		{"form elsewhere's referrer stays a path", "POST", "/variables", map[string]string{"Referer": "https://evil.test//x", "Accept": "text/html", "Content-Type": "application/x-www-form-urlencoded"}, 303, "/login?signedout=1", ""},
+		{"script's JSON", "GET", "/api/webhooks/", nil, 401, "", "1"},
+		{"script's page read", "GET", "/web/attention/count", map[string]string{"Sec-Fetch-Mode": "cors", "Accept": "text/html"}, 401, "", "1"},
+		{"script's form", "POST", "/web/stacks/web/host/apply", map[string]string{"Sec-Fetch-Mode": "cors", "Content-Type": "application/x-www-form-urlencoded"}, 401, "", "1"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			r := httptest.NewRequest(c.method, c.path, nil)
+			r.AddCookie(&http.Cookie{Name: SessionCookie, Value: "expired"})
+			for k, v := range c.headers {
+				r.Header.Set(k, v)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			where := w.Header().Get("Location") + w.Header().Get("HX-Redirect")
+			if w.Code != c.status || where != c.where || w.Header().Get("Brine-Sign-In") != c.marker {
+				t.Fatalf("%d, %q, %q; %s", w.Code, where, w.Header().Get("Brine-Sign-In"), w.Body)
+			}
+		})
+	}
+	// The sign-in page says what became of typed values, and keeps the way back
+	// after a wrong password.
+	w := httptest.NewRecorder()
+	a.HandleLogin(w, httptest.NewRequest("GET", back, nil))
+	if body := w.Body.String(); !strings.Contains(body, "was not saved") || !strings.Contains(body, `value="/stacks/web?tab=variables"`) {
+		t.Fatal(body)
+	}
+	form := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=wrong&next=%2Fsettings"))
+	form.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w = httptest.NewRecorder()
+	a.HandleLogin(w, form)
+	if !strings.Contains(w.Body.String(), `name="next" value="/settings"`) {
+		t.Fatal(w.Body)
+	}
+}

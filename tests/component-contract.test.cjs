@@ -529,3 +529,19 @@ test('templates, Go fragments and JS use no Tailwind utility classes', () => {
     }
   }
 });
+
+test('a script that finds the session gone goes to sign-in and back', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../internal/web/static/ui.js'), 'utf8');
+  const run = async response => {
+    let went = '';
+    const window = { URL, fetch: async () => response, location: { pathname: '/stacks/web', search: '?tab=history', hash: '#a', assign: to => { went = to; } } };
+    require('node:vm').runInNewContext(source, { window, URL, module: {} });
+    await window.fetch('/x');
+    return went;
+  };
+  const back = '/login?signedout=1&next=' + encodeURIComponent('/stacks/web?tab=history#a');
+  const answer = (url, marked, redirected) => ({ url: 'http://brine.test' + url, redirected, headers: { get: () => (marked ? '1' : null) } });
+  assert.equal(await run(answer('/api/webhooks/', true, false)), back);
+  assert.equal(await run(answer('/login?next=%2Fx', false, true)), back);
+  assert.equal(await run(answer('/api/webhooks/', false, false)), '');
+});

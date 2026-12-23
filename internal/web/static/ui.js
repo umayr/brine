@@ -1,4 +1,20 @@
 // Helpers shared by the server-rendered pages and their regression tests.
+
+// A page whose script finds the session gone goes to sign-in and comes back.
+// htmx requests and forms are redirected by the server itself.
+(function (root) {
+  if (!root.fetch || !root.location) return;
+  const send = root.fetch.bind(root);
+  root.fetch = async (input, init) => {
+    const response = await send(input, init);
+    const followed = response.redirected && new URL(response.url).pathname === '/login';
+    if (followed || response.headers?.get('Brine-Sign-In')) {
+      const { pathname, search, hash } = root.location;
+      root.location.assign('/login?signedout=1&next=' + encodeURIComponent(pathname + search + hash));
+    }
+    return response;
+  };
+})(typeof window === 'undefined' ? globalThis : window);
 (function (root) {
   function createStreamStatus() {
     let tail = '';

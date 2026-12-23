@@ -208,22 +208,67 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
-		if r.Header.Get("HX-Request") == "true" {
-			w.Header().Set("HX-Redirect", "/login")
-			w.WriteHeader(http.StatusUnauthorized)
-			return
-		}
-		if wantsJSON(r) {
-			writeJSONError(w, http.StatusUnauthorized, "authentication required")
-			return
-		}
-		if r.Method == http.MethodGet || r.Method == http.MethodHead {
-			next := r.URL.RequestURI()
-			http.Redirect(w, r, "/login?next="+url.QueryEscape(next), http.StatusFound)
-			return
-		}
-		http.Error(w, "authentication required", http.StatusUnauthorized)
+		signedOut(w, r)
 	})
+}
+
+// signInHeader marks the answer to a page's own fetch as a session that is
+// gone, so that the page goes to sign-in.
+const signInHeader = "Brine-Sign-In"
+
+// signedOut answers a request without a session so that the person reaches
+// sign-in and then the page they were on, whatever asked: a navigation, htmx, a
+// form or a script's fetch. Nothing was changed.
+func signedOut(w http.ResponseWriter, r *http.Request) {
+	// A browser names its mode on HTTPS and on localhost only; elsewhere a
+	// script's fetch follows the redirect and the page sees where it went.
+	mode := r.Header.Get("Sec-Fetch-Mode")
+	fetched := mode != "" && mode != "navigate"
+	read := r.Method == http.MethodGet || r.Method == http.MethodHead
+	// Only a browser that had a session, or that sends something, was signed
+	// out; a first visit was not.
+	_, cookieErr := r.Cookie(SessionCookie)
+	login := func(page string) string {
+		q := url.Values{}
+		if next := safeNext(page); next != "/" {
+			q.Set("next", next)
+		}
+		if cookieErr == nil || !read {
+			q.Set("signedout", "1")
+		}
+		if len(q) == 0 {
+			return "/login"
+		}
+		return "/login?" + q.Encode()
+	}
+	switch {
+	case r.Header.Get("HX-Request") == "true":
+		w.Header().Set("HX-Redirect", login(pageOf(r.Header.Get("HX-Current-URL"))))
+		w.WriteHeader(http.StatusUnauthorized)
+	case wantsJSON(r):
+		w.Header().Set(signInHeader, "1")
+		writeJSONError(w, http.StatusUnauthorized, "authentication required")
+	case read && !fetched:
+		http.Redirect(w, r, login(r.URL.RequestURI()), http.StatusFound)
+	case !fetched && isFormContentType(r) && strings.Contains(r.Header.Get("Accept"), "text/html"):
+		http.Redirect(w, r, login(pageOf(r.Referer())), http.StatusSeeOther)
+	default:
+		w.Header().Set(signInHeader, "1")
+		http.Error(w, "authentication required", http.StatusUnauthorized)
+	}
+}
+
+// pageOf is the path, query and fragment of a page's address.
+func pageOf(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	page := u.RequestURI()
+	if u.Fragment != "" {
+		page += "#" + u.EscapedFragment()
+	}
+	return page
 }
 
 // localDevRequest limits browser access in no-auth mode. Loopback binding alone
@@ -505,12 +550,19 @@ func (a *Authenticator) ClearSessionCookie(w http.ResponseWriter) {
 }
 
 func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errMsg string, status int) {
+	// A refused sign-in posts where it was going; keep it for the next try.
+	next := r.URL.Query().Get("next")
+	if next == "" && r.Method == http.MethodPost {
+		next = r.PostFormValue("next")
+	}
 	data := struct {
-		Error string
-		Next  string
+		Error     string
+		Next      string
+		SignedOut bool
 	}{
-		Error: errMsg,
-		Next:  safeNext(r.URL.Query().Get("next")),
+		Error:     errMsg,
+		Next:      safeNext(next),
+		SignedOut: r.URL.Query().Get("signedout") == "1",
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -810,7 +862,7 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
   <main class="login-card">
     <div class="login-brand"><span class="login-dot" aria-hidden="true">B</span><span>Brine / Control plane</span></div>
     <h1>Welcome back.</h1>
-    <p class="login-intro">Sign in to manage your self-hosted services.</p>
+    {{if .SignedOut}}<p class="login-intro" role="status">You were signed out. Sign in to go back; anything you had typed there was not saved.</p>{{else}}<p class="login-intro">Sign in to manage your self-hosted services.</p>{{end}}
     <form method="post" action="/login">
     {{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
     <input type="hidden" name="next" value="{{.Next}}">

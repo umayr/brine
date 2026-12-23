@@ -134,10 +134,8 @@
         signal: flight.signal,
         body: JSON.stringify(payload),
       });
-      if (response.status === 401) {
-        location.assign(login);
-        return;
-      }
+      // ui.js is already on the way to sign-in.
+      if (response.status === 401) return;
       const result = await response.json();
       if (flight.signal.aborted) return;
       if (!response.ok) {
