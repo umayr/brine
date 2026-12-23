@@ -160,7 +160,8 @@ older `dill` ignores the marker and does not wait.
   makes it, unless the container has started again since. A file that was put
   there and is no longer in the project is removed, and its services restarted,
   when it is inside a bound folder and unchanged since; otherwise it stays and
-  the review says why. A file
+  the review says why. A deploy of only some services does this only for their
+  folders. A file
   on the host that differs and that the deploy did not write, or was edited
   since, refuses the deploy with `bind_conflict` and changes nothing: the
   message names the paths, relative to the stack's folder; move or delete them.

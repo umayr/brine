@@ -485,7 +485,9 @@
 // shipped and is no longer in the project is removed, with [VerbRemove] and a
 // restart of its services, only when it is inside a folder a service binds and
 // is still as Dill wrote it; otherwise it stays, and Plan names it with
-// [VerbKeep] and why. Dill removes nothing else and never moves data. Down,
+// [VerbKeep] and why. An Up with Services does that only for the files in the
+// folders of the services it deploys, and says nothing of the others. Dill
+// removes nothing else and never moves data. Down,
 // Stop, Start, Restart and Teardown do not ship.
 //
 // Jobs' relative binds are shipped too: all of them for an Up of the whole

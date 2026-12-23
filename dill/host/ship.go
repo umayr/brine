@@ -418,6 +418,13 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 	if len(conflicts) > 0 {
 		return nil, conflict(conflicts)
 	}
+	// What the whole recipe binds, chosen or not.
+	whole := *ev
+	whole.request.Services = nil
+	bound, err := bindSources(&whole)
+	if err != nil {
+		return nil, err
+	}
 	for _, rel := range slices.Sorted(maps.Keys(ledger.Files)) {
 		if files[rel] != nil || !filepath.IsLocal(rel) {
 			continue
@@ -425,7 +432,11 @@ func (h *Host) shipping(ev *evaluated) (*shipPlan, error) {
 		if _, err := plain(upload, rel); !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, errWrongKind) {
 			continue
 		}
-		if f, ok := h.gone(target, ledger, sources, rel); ok {
+		// An Up of only some services speaks of their folders alone.
+		if len(ev.request.Services) > 0 && !slices.ContainsFunc(sources, func(s bindSource) bool { return covers(s.rel, rel) }) {
+			continue
+		}
+		if f, ok := h.gone(target, ledger, sources, bound, rel); ok {
 			plan.gone = append(plan.gone, f)
 		}
 	}
@@ -466,20 +477,20 @@ func addService(f *shipFolder, rel, service string) *shipFolder {
 // as Dill wrote it, and inside a folder the recipe binds. Anything else is only
 // named. ok is false for a file that is not there any more, which needs no
 // word.
-func (h *Host) gone(target *os.Root, ledger bindLedger, sources []bindSource, rel string) (f shipFile, ok bool) {
+func (h *Host) gone(target *os.Root, ledger bindLedger, sources, bound []bindSource, rel string) (f shipFile, ok bool) {
 	f = shipFile{rel: rel, stack: ledger.Stack, verb: VerbKeep}
 	if _, err := plain(target, rel); errors.Is(err, fs.ErrNotExist) || errors.Is(err, errWrongKind) {
 		return f, false
+	}
+	// Bound by name, by any workload: it cannot do without the file.
+	if slices.ContainsFunc(bound, func(s bindSource) bool { return s.rel == rel }) {
+		f.note = "gone from the project, but the recipe still binds it, so it stays on the host"
+		return f, true
 	}
 	inside := false
 	for _, source := range sources {
 		if !covers(source.rel, rel) {
 			continue
-		}
-		if source.rel == rel {
-			// The file is bound by name: the service cannot do without it.
-			f.note = "gone from the project, but the recipe still binds it, so it stays on the host"
-			return f, true
 		}
 		inside = true
 		if source.service != "" && !slices.Contains(f.services, source.service) {

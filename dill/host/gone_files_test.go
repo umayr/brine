@@ -3,8 +3,10 @@
 package host_test
 
 import (
+	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"testing"
@@ -88,5 +90,47 @@ func TestFilesGoneFromTheProject(t *testing.T) {
 		if c.Verb == host.VerbRemove {
 			t.Fatal(c)
 		}
+	}
+}
+
+const twoFoldersRecipe = `amends "../dill.pkl"
+config { engine = "docker"; services {
+  ["web"] { image = "busybox"
+    mounts { new BindMount { source = "./web"; target = "/etc/web" } } }
+  ["worker"] { image = "busybox"
+    mounts {
+      new BindMount { source = "./worker"; target = "/etc/worker" }
+      new BindMount { source = "./web/shared.conf"; target = "/etc/shared.conf" }
+    } }
+} }
+`
+
+// An Up of some services says nothing of a file it has no say over.
+func TestFilesGoneFromTheProjectOfAChosenService(t *testing.T) {
+	r := newUpRig(t, twoFoldersRecipe, map[string]string{
+		"app/web/keep.conf": "k", "app/web/old.conf": "o", "app/web/shared.conf": "s",
+		"app/worker/keep.conf": "k", "app/worker/old.conf": "o",
+	})
+	r.up()
+	for _, name := range []string{"web/old.conf", "web/shared.conf", "worker/old.conf"} {
+		if err := os.Remove(filepath.Join(r.root, "app", name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	request := r.request()
+	request.Services = []string{"web"}
+	plan, err := r.h.Plan(context.Background(), request)
+	if err != nil {
+		t.Fatal(err, detailOf(err))
+	}
+	gone := map[string]host.Verb{}
+	for _, c := range plan.Changes {
+		if c.Resource.Kind == host.File && c.Verb != host.VerbNone {
+			gone[filepath.Base(filepath.Dir(c.Resource.Name))+"/"+filepath.Base(c.Resource.Name)] = c.Verb
+		}
+	}
+	// The shared file stays: the other service binds it by name.
+	if want := (map[string]host.Verb{"web/old.conf": host.VerbRemove, "web/shared.conf": host.VerbKeep}); !maps.Equal(gone, want) {
+		t.Fatal(gone)
 	}
 }
