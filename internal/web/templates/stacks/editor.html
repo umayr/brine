@@ -20,7 +20,7 @@
     <div>To go back, take the stack down and deploy it from Compose again. More in <a href="https://github.com/umayr/brine/blob/main/dill/docs/move-from-compose.md" rel="noreferrer noopener" target="_blank">Move a Compose stack to Dill</a>.</div>
   </div>
 </div>{{end}}
-{{if .ComposeVariables}}<p class="ui-notice ui-notice-info nf-compose-note" role="status">The recipe reads these variables. Set them on the <a href="/stacks/{{.Stack.Name}}/variables">Variables tab</a> before you plan: {{range $i, $v := .ComposeVariables}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</p>{{end}}
+{{if .ComposeVariables}}<div class="ui-notice ui-notice-info nf-compose-note" role="status"><div>The recipe reads these variables. Set them on the <a href="/stacks/{{.Stack.Name}}/variables">Variables tab</a> before you plan: {{range $i, $v := .ComposeVariables}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</div></div>{{end}}
 <div class="nf-layout{{if .ReadOnlyStack}} nf-layout-single{{end}}">
 
   <div class="nf-editor">

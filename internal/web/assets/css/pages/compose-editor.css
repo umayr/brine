@@ -33,6 +33,10 @@
 .nf-result .ui-notice { margin: 0; white-space: normal; }
 .nf-result .ui-notice pre { margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .nf-poll { width: 8rem; }
+/* Four sources do not fit one row on a narrow screen. */
+#source-selector .ui-seg { flex-wrap: wrap; }
+#source-selector .ui-seg button { white-space: nowrap; }
+#compose-source .ui-form > label, #compose-source .ui-form-label { align-self: start; padding-top: var(--space-1-5); }
 .nf-compose-input { font-size: var(--font-size-sm); white-space: pre; }
 .nf-choice { justify-content: flex-start; align-items: baseline; flex-wrap: wrap; cursor: pointer; }
 .nf-choice .ui-label-hint { flex-basis: 100%; margin-left: calc(var(--space-4) + var(--space-2)); }

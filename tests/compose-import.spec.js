@@ -1,0 +1,109 @@
+const { test, expect } = require('@playwright/test');
+
+// The fixture that stores the stacks it is asked to create.
+const base = process.env.BRINE_RECIPES_BASE_URL;
+
+const compose = `services:
+  web:
+    image: ghcr.io/example/shop:\${SHOP_VERSION:-1.4}
+    ports: ["8080:80"]
+    environment:
+      API_TOKEN: \${API_TOKEN}
+    volumes:
+      - /srv/shop/uploads:/uploads
+    depends_on:
+      db: {condition: service_healthy}
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: synthetic-password
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready"]
+volumes:
+  dbdata:
+`;
+const refused = compose.replace('/srv/shop/uploads', './uploads');
+
+for (const [label, width, running] of [['a new stack', 1280, false], ['a stack Compose runs', 320, true]]) {
+  test(`a stack is created from a Compose file: ${label}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const name = running ? 'compose-moved' : 'compose-new';
+    let creations = 0;
+    page.on('request', r => { if (r.method() === 'POST' && new URL(r.url()).pathname === '/web/stacks') creations++; });
+
+    await page.goto(new URL('/stacks/new', base).href);
+    await page.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'From Compose' }).click();
+    const form = page.locator('#compose-source');
+    const result = page.locator('#compose-result');
+    await form.getByLabel('Stack name').fill(name);
+    const file = form.getByRole('textbox', { name: 'Compose file' });
+    if (running) {
+      await page.getByLabel('Or choose a file').setInputFiles({ name: 'compose.yaml', mimeType: 'text/yaml', buffer: Buffer.from(refused) });
+      await expect(file).toHaveValue(refused);
+    } else {
+      await file.fill(refused);
+    }
+
+    // The choice is made with the keyboard; the project is asked only if it runs.
+    const project = form.getByRole('textbox', { name: 'Project name' });
+    await expect(project).toBeHidden();
+    await form.getByRole('radio', { name: /No, this is a new stack/ }).focus();
+    await page.keyboard.press('Space');
+    if (running) {
+      await page.keyboard.press('ArrowDown');
+      await expect(form.getByRole('radio', { name: /Yes, under Compose or Portainer/ })).toBeChecked();
+      await project.fill('oldshop');
+    } else {
+      await expect(project).toBeHidden();
+    }
+
+    const convert = form.getByRole('button', { name: 'Convert' });
+    await convert.press('Enter');
+    await expect(result.getByRole('alert')).toContainText('1 problem in the Compose file');
+    await expect(result.getByRole('alert')).toContainText('Line 8 · service web · volumes');
+    await expect(result.getByRole('alert')).toContainText('Write the full path on the target');
+    await expect(file).toHaveValue(refused);
+    expect(await fits()).toBe(true);
+
+    await file.fill(compose);
+    await expect(result).toBeEmpty();
+    await convert.click();
+    const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
+    await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 14 of the Compose file)');
+    await expect(notes).toContainText('API_TOKEN, SHOP_VERSION (has a default)');
+    await expect(notes).not.toContainText('synthetic-password');
+    if (running) {
+      await expect(notes).toContainText('with the data as it is: oldshop_dbdata');
+    } else {
+      await expect(notes).toContainText('Volumes are new and empty');
+    }
+    const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
+    await expect(editor).toBeVisible();
+    await expect(editor).toContainText(`name = "${name}"`);
+    expect(await fits()).toBe(true);
+    expect(creations).toBe(0);
+
+    // What is changed in the editor is what is saved.
+    await editor.press('ControlOrMeta+Home');
+    await editor.press('Enter');
+    await editor.press('ControlOrMeta+Home');
+    await page.keyboard.type('// Reviewed in the browser');
+    await result.getByRole('button', { name: 'Create stack' }).click();
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}/edit\\?${running ? 'compose=oldshop&' : ''}var=API_TOKEN&var=SHOP_VERSION$`));
+    await expect(page.getByRole('textbox', { name: /compose\.pkl/ })).toContainText('// Reviewed in the browser');
+    await expect(page.getByRole('status').filter({ hasText: 'reads these variables' })).toContainText('API_TOKEN, SHOP_VERSION');
+    const next = page.getByRole('status').filter({ hasText: 'Next: move from Compose' });
+    if (running) {
+      await expect(next).toContainText('project oldshop');
+      await expect(next).toContainText('Keep the volumes');
+      await expect(next.getByRole('link', { name: 'stack page' })).toHaveAttribute('href', `/stacks/${name}`);
+    } else {
+      await expect(next).toHaveCount(0);
+    }
+    expect(await fits()).toBe(true);
+    expect(creations).toBe(1);
+  });
+}
