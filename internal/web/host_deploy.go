@@ -350,6 +350,9 @@ type hostRecordView struct {
 	Actor                      string
 	CreatedAt, UpdatedAt       time.Time
 	Resources                  []hostResourceRow
+	// Output is what failed jobs and unready containers last wrote. It is set
+	// only when one request is opened, and is stored nowhere.
+	Output []hostdeploy.Output
 	// Checks and Detail are what Dill declined the request with.
 	Checks                    []hostCheck
 	Detail                    string
@@ -1291,6 +1294,9 @@ func (h *Handler) writeRecord(w http.ResponseWriter, r *http.Request, rec *hostd
 		n := h.hostMessage(err)
 		v.Unavailable = n.Title + ". " + n.Text
 	}
+	if !rec.Unresolved() {
+		v.Output = h.FailedOutput(r.Context(), rec)
+	}
 	h.renderPartial(w, r, "host-record", v)
 }
 
@@ -1980,4 +1986,13 @@ func (h *Handler) hostStackSummary(ctx context.Context, stack *store.Stack) Stac
 		return summarizeStack(stack.Name, nil, false)
 	}
 	return summarizeStack(stack.Name, all[stack.Name], true)
+}
+
+// FailedOutput reads the last lines of what failed in rec, for the owner who is
+// looking now.
+func (h *Handler) FailedOutput(ctx context.Context, rec *hostdeploy.Record) []hostdeploy.Output {
+	if h.hostDeploy == nil {
+		return nil
+	}
+	return h.hostDeploy.Output(ctx, rec)
 }

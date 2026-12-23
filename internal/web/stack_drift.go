@@ -232,7 +232,7 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 }
 
 // outsideBrine takes from changes those that Brine's own records explain: an
-// image tag one of its updates moved, a secret file of a stack whose files it
+// image tag that moved, a secret file of a stack whose files it
 // writes, and a service that only follows one of these. explained says what the
 // running stack is when nothing is left: it matches, it runs what a restore put
 // back, the last update was rolled back, a newer image was pulled and not
@@ -264,7 +264,7 @@ func (h *Handler) outsideBrine(stack string, last *hostdeploy.Record, changes []
 	managed := h.hostDeploy.WritesSecretFiles(stack, last.Host)
 	ours := map[string]bool{}
 	for _, c := range changes {
-		moved, rolledBack := hostdeploy.MovedByUpdate(last, later, c)
+		moved, rolledBack := hostdeploy.TagMoved(last, later, c)
 		switch {
 		case moved && rolledBack:
 			say("rolledback")

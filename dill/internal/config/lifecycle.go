@@ -11,8 +11,10 @@ import (
 
 // Job is the restricted, one-shot workload specification.
 type Job struct {
-	Image       string            `json:"image"`
-	Command     []string          `json:"command"`
+	Image   string   `json:"image"`
+	Command []string `json:"command"`
+	// Omitted when unset, so job and down-hook digests stay stable.
+	Entrypoint  []string          `json:"entrypoint,omitempty"`
 	Environment map[string]string `json:"environment"`
 	// NoVolumes is never set. Jobs once encoded "volumes": null, and the
 	// down-hooks digest covers that encoding, so it stays.
@@ -253,6 +255,10 @@ func validateLifecycle(cfg *DillConfig) error {
 		}
 		if strings.TrimSpace(j.Image) == "" || len(j.Command) == 0 || strings.TrimSpace(j.Command[0]) == "" {
 			return fmt.Errorf("job %q requires image and command", name)
+		}
+		if j.Entrypoint != nil && (len(j.Entrypoint) == 0 || j.Entrypoint[0] == "" ||
+			slices.ContainsFunc(j.Entrypoint, func(a string) bool { return strings.IndexByte(a, 0) >= 0 })) {
+			return fmt.Errorf("job %q: entrypoint requires a non-empty executable", name)
 		}
 		if j.NoVolumes != nil {
 			return fmt.Errorf("job %q: volumes are unsupported; use mounts", name)

@@ -207,6 +207,15 @@ func (h hostStacks) run(r *http.Request, stack, actor string, automate func(ctx 
 	}
 	if out.Record != nil {
 		run.RequestID = out.Record.RequestID
+		for _, o := range h.s.web.FailedOutput(r.Context(), out.Record) {
+			run.Output = append(run.Output, o.Of()+" failed: "+o.Detail)
+			if o.Unavailable {
+				run.Output = append(run.Output, o.Of()+": its output could not be read")
+			}
+			for _, line := range o.Lines {
+				run.Output = append(run.Output, o.Of()+" | "+line)
+			}
+		}
 	}
 	_, run.Outcome, _, run.Reason = hostOutcome(out)
 	if run.Outcome == "unavailable" { // declined by the host: nothing ran
