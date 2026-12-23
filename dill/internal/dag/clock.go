@@ -39,8 +39,9 @@ func PullLimit(ctx context.Context, limit time.Duration) time.Duration {
 // Clock that ctx is under, which stands still meanwhile.
 func Pull(ctx context.Context, engine orchestrator.Engine, image string, w io.Writer) error {
 	var limit time.Duration
+	caller := ctx
 	if c, ok := ctx.Value(clockKey{}).(*Clock); ok {
-		limit = c.limit
+		limit, caller = c.limit, c.Context
 		defer c.Pause()()
 	}
 	limit = PullLimit(ctx, limit)
@@ -49,6 +50,11 @@ func Pull(ctx context.Context, engine orchestrator.Engine, image string, w io.Wr
 	err := engine.PullImage(bounded, image, w)
 	if err != nil && ctx.Err() == nil && bounded.Err() != nil {
 		return fmt.Errorf("the pull did not finish within %s: %w", limit, err)
+	}
+	if err == nil {
+		// A clock learns of its caller's cancel a moment late, and one made
+		// during the pull must not be lost.
+		err = caller.Err()
 	}
 	return err
 }
