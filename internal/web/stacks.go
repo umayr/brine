@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"path"
 	"path/filepath"
-	"strconv"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -260,6 +260,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	detail := &stackDetailData{
 		State:            state,
 		LastAttempt:      last,
+		Owner:            auth.IsOwner(r),
 		Deployed:         deployed,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,

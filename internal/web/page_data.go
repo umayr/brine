@@ -75,6 +75,8 @@ type stackNewData struct {
 }
 
 type stackDetailData struct {
+	// Owner is set for the signed-in owner, who alone is given deploy history.
+	Owner bool
 	pageData
 	CheckpointNotice string
 	Variables        stackVariablesData
