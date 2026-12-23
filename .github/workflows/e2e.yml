@@ -1,11 +1,9 @@
 name: End to end
 
-# Decides whether what is on `next` can be released. It is not a required check.
-# See tests/e2e/README.md.
+# Runs before a release (full.yml) or by hand. See tests/e2e/README.md.
 on:
-  push:
-    branches: [next]
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read

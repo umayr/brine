@@ -4,6 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_call:
+
+# A new push to a pull request replaces the run of the one before.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -13,14 +19,11 @@ env:
   GOFLAGS: -tags=containers_image_openpgp,exclude_graphdriver_devicemapper,exclude_graphdriver_btrfs
 
 jobs:
-  test:
-    name: Build and test
+  checks:
+    name: Static checks and SDK
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
-        with:
-          # A test compares internal/pkl's published schema with the release tags.
-          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
@@ -48,12 +51,6 @@ jobs:
           npm ci
           npm test
           node scripts/check-process.mjs "$RUNNER_TEMP/brine-sdk-check"
-      - name: Browser regression tests
-        run: |
-          npx playwright install --with-deps chromium
-          fixture=$(sudo mktemp -d /brine-browser-creds.XXXXXXXX)
-          sudo chown "$(id -u):$(id -g)" "$fixture"
-          BRINE_CREDENTIAL_FIXTURE_DIR="$fixture" npm run test:ui
       - name: Check formatting
         run: |
           unformatted=$(gofmt -l .)
@@ -105,15 +102,75 @@ jobs:
           fi
       - name: Build
         run: go build ./...
+
+  browser:
+    name: Browser tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Build web assets
+        run: |
+          npm ci
+          npm run build:web
+      - name: Browser regression tests
+        run: |
+          npx playwright install --with-deps chromium
+          fixture=$(sudo mktemp -d /brine-browser-creds.XXXXXXXX)
+          sudo chown "$(id -u):$(id -g)" "$fixture"
+          BRINE_CREDENTIAL_FIXTURE_DIR="$fixture" npm run test:ui
+
+  go:
+    name: Go tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A test compares internal/pkl's published schema with the release tags.
+          fetch-depth: 0
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Build web assets
+        run: |
+          npm ci
+          npm run build:web
       - name: Test
         # Dill's own tests run in dill.yml. Credential fixtures require ACL-free
         # canonical ancestry, not runner HOME.
         run: bash scripts/ci-test-go.sh
 
+  # The check main requires. It fails unless every job above passed.
+  test:
+    name: Build and test
+    if: always()
+    needs: [checks, browser, go]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check the results
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+
   docker:
     name: Docker image
     runs-on: ubuntu-26.04
-    needs: test
+    # Before a release only (full.yml). A skipped check does not hold up a pull request.
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
