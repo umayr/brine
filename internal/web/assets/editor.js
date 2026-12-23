@@ -22,12 +22,18 @@ import { isMac, suggestions, suggestKey } from './editor/complete.js';
 import { fragment, schemaState } from './editor/state.js';
 import { fromDill, nextProblem, problemPanel, problemState, problems, setDill } from './editor/problems.js';
 import { help, helpPanel, toggleHelp } from './editor/help.js';
+import { serverCheck, stopCheck } from './editor/server.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
 // Put Dill's located messages in the problem list; none clears them.
 export function setEditorDiagnostics(view, found) {
   if (view.state.field(problemState, false)) view.dispatch({ effects: setDill.of(fromDill(view.state, found)) });
+}
+
+// Stop Dill's check by itself: something else is about to answer for this text.
+export function stopEditorCheck(view) {
+  view.dispatch({ effects: stopCheck.of(null) });
 }
 
 function snippetPlugin(snippets) {
@@ -173,7 +179,8 @@ export function createBrinePklEditor(textarea, options = {}) {
         highlightSelectionMatches(),
         // A plain file has no help; a read-only one has problems and no suggestions.
         options.plain ? [] : [schemaState, fragment.of(!!options.fragment), help, problems({ readOnly: !!options.readOnly }),
-          options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema })],
+          options.readOnly ? [] : suggestions({ variables: options.variables || [], snippets, schema: options.schema }),
+          options.check && !options.readOnly ? serverCheck(options.check) : []],
         EditorState.readOnly.of(!!options.readOnly),
         keymap.of([
           { key: 'Tab', run: indentMore },

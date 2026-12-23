@@ -159,7 +159,7 @@ createBrinePklEditor(document.getElementById('pkl-readonly'), {
 {{end}}
 
 {{if not (or .BinaryFile .ReadOnlyFile)}}<script type="module">
-import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics } from '/static/vendor/editor.js';
+import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics, stopEditorCheck } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
@@ -168,13 +168,15 @@ const view = createBrinePklEditor(ta, {
   plain: {{.PlainFile}},
   variables: {{toJSON .VariableNames}},
   schema: '{{dillSchema}}',
+  // Dill's check while typing: the entrypoint only, which is what it evaluates.
+  {{if and (not .NestedFile) (not .PlainFile) (eq .ActiveFile .Stack.Entrypoint)}}check: { url: '/web/stacks/{{.Stack.Name}}/validate', file: '{{.ActiveFile}}' },{{end}}
 });
 bindBlockMenu(slug => insertSnippet(slug));
 window._pklView = view;
 // Dill's reported lines for the validated draft: marked in the editor and
 // reachable from the list in the result area. Any edit clears the marks.
 window._pklDiagnostics = {
-  clear: () => setEditorDiagnostics(view, []),
+  clear: () => { stopEditorCheck(view); setEditorDiagnostics(view, []); },
   // What Dill located moves to the list under the editor, which holds every
   // problem; its own report stays where it is.
   take: result => {

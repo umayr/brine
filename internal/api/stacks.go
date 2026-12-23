@@ -14,6 +14,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -730,13 +731,21 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer unlock()
+	// The lock is held to read and copy the files, not while they are evaluated.
+	release := sync.OnceFunc(unlock)
+	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
 		writeStackLookupError(w, name, err)
 		return
 	}
-	if err := h.agent.Dill().Validate(r.Context(), stack.PklPath); err != nil {
+	copied, err := h.agent.Dill().Copy(stack.PklPath)
+	release()
+	if err == nil {
+		defer copied.Close()
+		err = copied.Validate(r.Context(), nil)
+	}
+	if err != nil {
 		writeJSON(w, http.StatusOK, map[string]any{"valid": false, "error": err.Error()})
 		return
 	}

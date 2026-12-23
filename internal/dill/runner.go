@@ -27,6 +27,8 @@ type Runner struct {
 	InProcess *host.ValidateOptions
 
 	Coordinator secretbindings.Coordinator
+
+	live turns
 }
 
 // ErrStackUnresolved refuses a recipe that cannot be matched to one stack or read.
@@ -57,7 +59,9 @@ func (r *Runner) checkSource(path string) error {
 }
 
 // Validate checks the .pkl file with Dill's host package. It returns nil, an
-// *EvaluatorError, or an error with Dill's message.
+// *EvaluatorError, or an error with Dill's message. It works on a private copy
+// of the file's folder, as [Runner.Copy] does; a caller that holds the stack's
+// lock takes the copy itself and releases the lock before checking it.
 func (r *Runner) Validate(ctx context.Context, pklPath string) error {
 	return r.validate(ctx, pklPath, nil)
 }
@@ -69,14 +73,12 @@ func (r *Runner) ValidateContent(ctx context.Context, pklPath, content string) e
 }
 
 func (r *Runner) validate(ctx context.Context, pklPath string, content *string) error {
-	if err := r.checkSource(pklPath); err != nil {
+	c, err := r.Copy(pklPath)
+	if err != nil {
 		return err
 	}
-	if r.InProcess == nil {
-		return errNoHostPackage
-	}
-	_, err := r.validateInProcess(ctx, pklPath, content)
-	return err
+	defer c.Close()
+	return c.Validate(ctx, content)
 }
 
 // Jobs evaluates the .pkl file and returns the names of its jobs. An error means

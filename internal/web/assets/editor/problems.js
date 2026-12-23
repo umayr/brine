@@ -133,12 +133,33 @@ export function problemPanel(view, host, keys) {
   const status = host.appendChild(element('div', 'ed-status'));
   const count = status.appendChild(element('p', 'ed-count'));
   count.setAttribute('role', 'status');
+  // What Dill's check is doing. Only its answers are read out.
+  const checking = status.appendChild(element('p', 'ed-checking'));
+  checking.hidden = true;
+  checking.append(element('span', 'ui-spinner ui-spinner-xs'), 'Checking with Dill…');
+  checking.firstChild.setAttribute('aria-hidden', 'true');
+  const dill = status.appendChild(element('p', 'ed-dill'));
+  dill.setAttribute('role', 'status');
   status.append(keys);
   const list = host.appendChild(element('ol', 'ed-problems'));
   list.setAttribute('aria-label', 'Problems');
   list.hidden = true;
-  panels.set(view, { count, list, shown: '' });
+  panels.set(view, { count, list, checking, dill, shown: '' });
   render(view);
+}
+
+// The line that says where Dill's check stands; retry adds a way to ask again.
+export function dillLine(view, text, { checking = false, retry } = {}) {
+  const panel = panels.get(view);
+  if (!panel) return;
+  panel.checking.hidden = !checking;
+  if (panel.dill.textContent === text && !retry) return;
+  panel.dill.textContent = text;
+  if (!retry) return;
+  const button = element('button', 'ui-button ui-button-xs ui-button-ghost', 'Try again');
+  button.type = 'button';
+  button.addEventListener('click', retry);
+  panel.dill.append(' ', button);
 }
 
 function render(view) {

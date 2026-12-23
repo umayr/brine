@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/audit"
@@ -636,7 +637,9 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	if !admitted {
 		return
 	}
-	defer unlock()
+	// The lock is held to read and copy the files, not while they are evaluated.
+	release := sync.OnceFunc(unlock)
+	defer release()
 	stack, err := h.store.Get(name)
 	if err != nil {
 		h.renderAlert(w, "error", "Stack not found")
@@ -644,6 +647,10 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := r.ParseForm(); err != nil {
 		h.renderAlert(w, "error", "Invalid form data")
+		return
+	}
+	if r.PostFormValue("live") == "1" {
+		h.stackLiveCheck(w, r, stack, release)
 		return
 	}
 	content, submitted := r.Form["pkl_content"]
@@ -664,18 +671,30 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 			}
 			path = filepath.Join(filepath.Dir(stack.PklPath), filename)
 		}
-		if err := h.agent.Dill().ValidateContent(r.Context(), path, content[0]); err != nil {
+		if err := h.validateCopy(r.Context(), path, &content[0], release); err != nil {
 			h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(path), true)
 			return
 		}
 		h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
 		return
 	}
-	if err := h.agent.Dill().Validate(r.Context(), stack.PklPath); err != nil {
+	if err := h.validateCopy(r.Context(), stack.PklPath, nil, release); err != nil {
 		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
 		return
 	}
 	h.renderAlert(w, "success", "Saved entrypoint validated.")
+}
+
+// validateCopy checks a private copy of the file's folder, releasing the
+// stack's lock once it is made.
+func (h *Handler) validateCopy(ctx context.Context, path string, text *string, release func()) error {
+	copied, err := h.agent.Dill().Copy(path)
+	release()
+	if err != nil {
+		return err
+	}
+	defer copied.Close()
+	return copied.Validate(ctx, text)
 }
 
 func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
