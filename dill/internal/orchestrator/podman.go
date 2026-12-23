@@ -38,6 +38,21 @@ func podmanNotFound(err error) bool {
 	return errors.As(err, &apiErr) && apiErr.Code() == http.StatusNotFound
 }
 
+// podmanVolumeListTries bounds how often a volume list is read again.
+const podmanVolumeListTries = 10
+
+// listVolumes reads Podman's volumes. Podman fails the whole list, with "no such
+// volume", when any volume is removed while it reads them, so it is read again.
+func (p *PodmanEngine) listVolumes(ctx context.Context, opts *podmanvolumes.ListOptions) ([]*entitiesTypes.VolumeListReport, error) {
+	for try := 1; ; try++ {
+		list, err := podmanvolumes.List(p.operationContext(ctx), opts)
+		var apiErr *errorhandling.ErrorModel
+		if err == nil || try == podmanVolumeListTries || !errors.As(err, &apiErr) || apiErr.Because != define.ErrNoSuchVolume.Error() {
+			return list, err
+		}
+	}
+}
+
 type PodmanEngine struct {
 	conn      context.Context
 	socket    string
@@ -1157,7 +1172,7 @@ func (p *PodmanEngine) CreateSnapshotMarker(ctx context.Context, name string, la
 
 // ListSnapshotMarkers lists the volumes of a stack's markers.
 func (p *PodmanEngine) ListSnapshotMarkers(ctx context.Context, stack string) ([]VolumeInfo, error) {
-	reports, err := podmanvolumes.List(p.operationContext(ctx), new(podmanvolumes.ListOptions).WithFilters(map[string][]string{
+	reports, err := p.listVolumes(ctx, new(podmanvolumes.ListOptions).WithFilters(map[string][]string{
 		"label": {JobStackLabel + "=" + stack},
 	}))
 	if err != nil {
@@ -1190,7 +1205,7 @@ func (p *PodmanEngine) ListStackVolumes(ctx context.Context, stackName string) (
 	opts := new(podmanvolumes.ListOptions).WithFilters(map[string][]string{
 		"label": {"dill.stack=" + stackName, "dill.managed=true"},
 	})
-	reports, err := podmanvolumes.List(p.operationContext(ctx), opts)
+	reports, err := p.listVolumes(ctx, opts)
 	if err != nil {
 		return nil, err
 	}

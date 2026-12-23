@@ -156,7 +156,7 @@ func (d *DockerEngine) EnsureStateMarker(ctx context.Context, m StateMarker) err
 }
 
 func (p *PodmanEngine) StateMarkers(ctx context.Context) ([]StateMarker, error) {
-	reports, err := podmanvolumes.List(p.operationContext(ctx), new(podmanvolumes.ListOptions).WithFilters(map[string][]string{"label": {StateMarkerLabel}}))
+	reports, err := p.listVolumes(ctx, new(podmanvolumes.ListOptions).WithFilters(map[string][]string{"label": {StateMarkerLabel}}))
 	if err != nil {
 		return nil, err
 	}
