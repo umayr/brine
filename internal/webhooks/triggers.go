@@ -22,7 +22,11 @@ var (
 	ErrHostStack = fmt.Errorf("%w: the stack deploys to another target than this trigger's", ErrUnsupported)
 )
 
-var Actions = []string{"plan", "git-sync", ActionGitPush, "deploy", "start", "stop", "restart"}
+// ActionUpdate pulls newer images and then deploys; "deploy" runs what the
+// engine already has.
+const ActionUpdate = "update"
+
+var Actions = []string{"plan", "git-sync", ActionGitPush, "deploy", ActionUpdate, "start", "stop", "restart"}
 
 type Trigger struct {
 	Schedule          *DailySchedule `json:"schedule,omitempty"`

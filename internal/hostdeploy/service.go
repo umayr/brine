@@ -374,6 +374,8 @@ type PlanInput struct {
 	unrecorded []Unrecorded
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
+	// SkipUnchanged makes Automate send nothing when the plan changes nothing.
+	SkipUnchanged bool
 }
 
 // scoped reports whether the input names services.
@@ -781,6 +783,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		}
 	} else {
 		rec.Source, rec.Revision = "", ""
+	}
+	if !in.Transient {
+		rec.Versions = imageVersions(ctx, client, plan)
 	}
 	noteRecord(ctx, rec)
 	if in.Transient {

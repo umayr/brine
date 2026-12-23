@@ -77,6 +77,9 @@ type stackNewData struct {
 type stackDetailData struct {
 	// Owner is set for the signed-in owner, who alone is given deploy history.
 	Owner bool
+	// SourceHistory is whether retained revisions are on, so that Restore has
+	// something to do.
+	SourceHistory bool
 	pageData
 	CheckpointNotice string
 	Variables        stackVariablesData

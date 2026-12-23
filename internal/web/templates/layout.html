@@ -271,8 +271,9 @@
         return;
       }
       const answer = opts.name ? typed.value : opts.checkbox ? cb.checked : false;
+      const ticked = !!opts.checkbox && cb.checked;
       document.getElementById('confirm-modal').close();
-      onConfirm(answer);
+      onConfirm(answer, ticked);
     };
     typed.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); btn.click(); } };
     document.getElementById('confirm-modal').showModal();
@@ -298,9 +299,9 @@
     if (askingVolumes) return;
     askingVolumes = true;
     fetch(`/web/stacks/${name}/volumes`, { signal: AbortSignal.timeout(15000) })
-      .then(res => res.ok && !res.redirected ? res.text() : Promise.reject())
-      .catch(() => 'Which volumes stay is unknown.')
-      .then(note => { askingVolumes = false; ask(note); });
+      .then(async res => res.ok && !res.redirected ? [await res.text(), res.headers.has('X-Brine-Secret-Files')] : Promise.reject())
+      .catch(() => ['Which volumes stay is unknown.', false])
+      .then(([note, secrets]) => { askingVolumes = false; ask('\n' + note, secrets); });
   }
 
   document.addEventListener('htmx:responseError', (e) => {

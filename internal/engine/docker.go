@@ -15,6 +15,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
@@ -102,7 +103,29 @@ func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, err
 		out = append(out, toContainerInfo(c))
 	}
 	e.fillHealth(ctx, out)
+	e.settleStates(ctx, out)
 	return out, nil
+}
+
+// settleStates reads the restart count of each container that has only just
+// started, which the list does not carry, and marks the ones between restarts.
+func (e *DockerEngine) settleStates(ctx context.Context, out []ContainerInfo) {
+	var recent []ContainerInfo
+	for _, c := range out {
+		if c.State == "running" && startedRecently(c.Status) {
+			recent = append(recent, c)
+		}
+	}
+	if len(recent) == 0 {
+		return
+	}
+	counts := e.ReadRestartCounts(ctx, recent)
+	for i := range out {
+		if n, ok := counts[out[i].ID]; ok {
+			out[i].RestartCount = &n
+			SettleState(&out[i])
+		}
+	}
 }
 
 // fillHealth fills in the health of running containers the list's Status
@@ -245,6 +268,10 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 		}
 		sort.SliceStable(info.Mounts, func(i, j int) bool { return info.Mounts[i].Destination < info.Mounts[j].Destination })
 	}
+	if started, err := time.Parse(time.RFC3339Nano, resp.State.StartedAt); err == nil &&
+		info.State == "running" && resp.RestartCount > 0 && time.Since(started) < steadyAfter {
+		info.State, info.Status = "restarting", "restarting"
+	}
 	configured := resp.Config.Healthcheck != nil && len(resp.Config.Healthcheck.Test) > 0 && resp.Config.Healthcheck.Test[0] != "NONE"
 	info.HealthConfigured = &configured
 	if resp.State.Health != nil {
@@ -320,9 +347,18 @@ func (e *DockerEngine) ListImages(ctx context.Context) ([]ImageInfo, error) {
 			Tags:    img.RepoTags,
 			Size:    img.Size,
 			Created: time.Unix(img.Created, 0),
+			Version: imageVersion(img.Labels["org.opencontainers.image.version"]),
 		})
 	}
 	return out, nil
+}
+
+// imageVersion keeps a label to what can be shown as a version.
+func imageVersion(label string) string {
+	if len(label) > 64 || strings.ContainsFunc(label, unicode.IsControl) {
+		return ""
+	}
+	return label
 }
 
 func (e *DockerEngine) PullImage(ctx context.Context, ref string) (io.ReadCloser, error) {

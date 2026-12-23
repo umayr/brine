@@ -261,6 +261,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		State:            state,
 		LastAttempt:      last,
 		Owner:            auth.IsOwner(r),
+		SourceHistory:    h.sourceHistory != nil,
 		Deployed:         deployed,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,

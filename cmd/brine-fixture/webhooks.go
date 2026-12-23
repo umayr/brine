@@ -29,7 +29,8 @@ func (d fixtureHookDispatcher) ActivityNames() (map[string]string, string, error
 	if err != nil {
 		return nil, "", err
 	}
-	return map[string]string{webhooks.StackID(st.Name, st.CreatedAt): st.Name}, "fixture-local", nil
+	// The options bind "fixture-homepage", so it names the stack too.
+	return map[string]string{webhooks.StackID(st.Name, st.CreatedAt): st.Name, "fixture-homepage": st.Name}, "fixture-local", nil
 }
 
 func (fixtureHookDispatcher) BackupTargetID(*store.Stack) string { return "fixture-local" }

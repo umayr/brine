@@ -17,10 +17,16 @@ leave the time blank (a signed webhook) or set **Local time** and an IANA **Time
 zone** (a schedule, which has no URL or secret). Each trigger grants that one
 action on that stack and target; to change its kind, make a new one. An optional
 **End date** makes it refuse afterwards and show in Needs attention. Disabling,
-deleting and rotating take effect at once.
+deleting and rotating take effect at once. Deleting a stack deletes its
+triggers; one left over from a stack that is gone says **stack deleted**, runs
+nothing and can only be deleted.
 
-Actions: **plan**, **deploy**, **start**, **stop**, **restart**, **git-sync**
-(Git stacks) and **git push**. Down and teardown are never offered. Stop, start
+Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
+**git-sync** (Git stacks) and **git push**. **Deploy** runs the images the
+engine has, pulling only missing ones (or all with `pullPolicy = "always"`).
+**Update** fetches newer images first, then deploys as a reviewed update does:
+data is saved before it is replaced, and the stack's rollback setting applies.
+It sends nothing when nothing is newer, and cannot use a registry login. Down and teardown are never offered. Stop, start
 and restart need a target that lists them.
 
 - A trigger runs only on the target it was made for. If the stack moved, it is

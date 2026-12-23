@@ -53,7 +53,7 @@
     {{if .HostCanDown}}<button id="host-down-button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button data-palette-action="Down" title="Removes this stack's containers on {{.HostName}} and runs its down jobs. Keeps images, volumes, networks and files. You review it first."
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "arrow-down-to-line"}}<span>Down</span></button>{{end}}
     {{if .HostCanRunJob}}<button type="button" id="host-job-button" class="ui-button ui-button-outline" data-stack-action data-palette-action="Run job" aria-expanded="false" aria-controls="host-job-form" title="Run one of this stack's jobs on {{.HostName}}, reviewed before anything is sent"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "terminal"}}<span>Run job</span></button>{{end}}
-    <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
+    {{if $.SourceHistory}}<button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>{{end}}
     <span class="ui-grow"></span>
     {{if .HostCanTeardown}}<div class="ui-actions-danger">
       <button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .EngineAlignment.Blocked}}{{$engineReason}}; Dill's teardown is refused on a mismatched engine, as locally{{else}}Removes this stack's containers, images and networks on {{.HostName}}. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run.{{end}}"
@@ -82,9 +82,9 @@
         </div>
       </dialog>
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
-        onclick="withStackVolumes('{{$name}}', volumes => confirmStackName('Forget this stack', 'Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}} ' + volumes, '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed, true), 'Forget'))">{{icon "x"}}<span>Forget this stack</span></button>
+        onclick="withStackVolumes('{{$name}}', volumes => confirmStackName('Forget this stack', 'Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}}' + volumes.replace('; Teardown removes them', ''), '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed, true), 'Forget'))">{{icon "x"}}<span>Forget this stack</span></button>
       {{else}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name."
-        onclick="withStackVolumes('{{$name}}', volumes => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed; its volumes, files and secrets stay. ' + volumes, '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed), 'Delete'))">{{icon "x"}}<span>Delete</span></button>{{end}}
+        onclick="withStackVolumes('{{$name}}', (volumes, secrets) => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed.' + volumes, '{{$name}}', (confirmed, drop) => deleteStack('{{$name}}', false, confirmed, false, drop), 'Delete', secrets))">{{icon "x"}}<span>Delete</span></button>{{end}}
     </div>
   </div>
   <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}{{.HostNoUpdate}}Update, start, stop, restart, down and teardown are offered when the host lists them, and each is reviewed before it is sent.</span></p>
@@ -104,14 +104,14 @@
     {{if .HostCanDown}}<button id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Removes this stack's containers on this machine and runs its down jobs. Keeps images, volumes, networks and files. You review it first."
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "arrow-down-to-line"}}<span>Down</span></button>{{end}}
     {{if .HostCanRunJob}}<button type="button" id="host-job-button" class="ui-button ui-button-ghost" data-stack-action data-palette-action="Run job" aria-expanded="false" aria-controls="host-job-form" title="Run one of this stack's jobs on this machine, reviewed before anything is sent"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "terminal"}}<span>Run job</span></button>{{end}}
-    <button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>
+    {{if $.SourceHistory}}<button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span></button>{{end}}
     <span class="ui-grow"></span>
     <div class="ui-actions-danger">
       {{if .HostCanTeardown}}<button id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine, as before{{else}}Removes this stack's containers, images and networks on this machine. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run.{{end}}"
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
-        onclick="withStackVolumes('{{$name}}', volumes => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on this machine.{{end}} ' + volumes, '{{$name}}', confirmed => deleteStack('{{$name}}', true, confirmed), 'Delete'))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
+        onclick="withStackVolumes('{{$name}}', (volumes, secrets) => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on this machine.{{end}}' + volumes, '{{$name}}', (confirmed, drop) => deleteStack('{{$name}}', true, confirmed, false, drop), 'Delete', secrets))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span></button>
     </div>
   </div>
   {{end}}
@@ -475,7 +475,7 @@ function reportGitSettingsUnconfirmed() {
   document.getElementById('git-settings-result').textContent = 'Git settings save could not be confirmed. Check the saved settings in another tab before retrying.';
 }
 
-async function deleteStack(name, removeContainers, confirmed, forget) {
+async function deleteStack(name, removeContainers, confirmed, forget, removeSecrets) {
   const button = document.getElementById('stack-delete-button');
   if (button.disabled) return;
   const result = document.getElementById('stack-delete-result');
@@ -489,7 +489,7 @@ async function deleteStack(name, removeContainers, confirmed, forget) {
     const res = await fetch(`/api/stacks/${name}`, {
       method: 'DELETE',
       headers: brineHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '', ...(forget && { forget: true }) }),
+      body: JSON.stringify({ remove_containers: !!removeContainers, confirm: confirmed || '', ...(forget && { forget: true }), ...(removeSecrets && { remove_secret_files: true }) }),
     });
     if (res.status === 204 && !res.redirected) {
       deleted = true;
@@ -517,8 +517,8 @@ async function deleteStack(name, removeContainers, confirmed, forget) {
   }
 }
 
-function confirmStackName(title, message, name, onConfirm, confirmLabel) {
-  confirmAction(title, message, onConfirm, {name, confirmLabel});
+function confirmStackName(title, message, name, onConfirm, confirmLabel, secrets) {
+  confirmAction(title, message, onConfirm, {name, confirmLabel, checkbox: secrets && 'Also delete the secret files Brine wrote there', checked: false});
 }
 
 // The dialog lists what would be committed; the push is bound to that list by

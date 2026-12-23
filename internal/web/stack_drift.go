@@ -31,8 +31,8 @@ type driftView struct {
 	Running string
 	Changes []string
 	More    int
-	// Why says why Running is unknown or unchecked; Short says it in a few
-	// words beside "not compared", for a deploy running or without an answer.
+	// Why says why Running is unknown. Short says why it is unchecked, in a few
+	// words beside "not compared".
 	Why   string
 	Short string
 	// Source is same, changed or unknown, and What says what changed.
@@ -198,7 +198,7 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	// The running stack: Dill's plan of the last deploy's files. Brine stopped
 	// it since, so what Dill would start again is no drift.
 	if stopped {
-		v.Running, v.Why = "unchecked", "It was stopped through Brine after the last deploy."
+		v.Running, v.Short = "unchecked", "stopped through Brine"
 		return v
 	}
 	if varsErr != nil {
@@ -209,7 +209,7 @@ func (h *Handler) checkDrift(ctx context.Context, st *store.Stack, rec *hostdepl
 	var unchecked *hostdeploy.NotCheckedError
 	switch {
 	case errors.As(err, &unchecked):
-		v.Running, v.Why = "unchecked", unchecked.Why
+		v.Running, v.Short = "unchecked", unchecked.Why
 	case err != nil:
 		n := h.hostMessage(err)
 		v.Running, v.Why = "unknown", strings.TrimSuffix(n.Title, ".")+". "+n.Text

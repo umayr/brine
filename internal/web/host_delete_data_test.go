@@ -129,7 +129,9 @@ func TestDeletingAStackSaysWhichVolumesStay(t *testing.T) {
 		if w.Code != 200 {
 			t.Fatalf("note: %d %s", w.Code, w.Body.String())
 		}
-		return w.Body.String()
+		// The first line is about volumes; the rest of what stays follows.
+		first, _, _ := strings.Cut(w.Body.String(), "\n")
+		return first
 	}
 	if got := note(); got != "No volumes of this stack are on edge." {
 		t.Errorf("none: %q", got)

@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -29,6 +30,7 @@ import (
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Deploying a stack to a paired host. The stack's target is the host named in
@@ -131,6 +133,19 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// The dialog offers to remove the files Brine wrote, when there are any.
+	if host != "" && h.hostDeploy != nil {
+		if n, err := h.hostDeploy.SecretFilesWritten(stack.Name, host); err == nil && n > 0 {
+			w.Header().Set("X-Brine-Secret-Files", strconv.Itoa(n))
+		}
+	}
+	// Said before the delete it goes with, a line for each.
+	defer h.triggerNote(r.Context(), w, stack)
+	if host != "" {
+		defer fmt.Fprintf(w, "\nSecret files and uploaded project files stay on %s."+
+			"\nImages left there stay; Teardown removes them."+
+			"\nSaved data stays where the recipe's save put it.", on)
+	}
 	switch {
 	case host == "":
 		fmt.Fprint(w, "Which volumes stay is unknown.")
@@ -141,6 +156,29 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	default:
 		fmt.Fprintf(w, "These volumes stay on %s: %s.", on, strings.Join(names, ", "))
 	}
+}
+
+// triggerNote adds what deleting the stack does to its schedules and triggers,
+// when it has any or they cannot be read.
+func (h *Handler) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
+	if h.webhooks == nil {
+		return
+	}
+	triggers, err := h.webhooks.Triggers(ctx)
+	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
+		fmt.Fprint(w, "\nIts schedules and triggers are deleted too.")
+	}
+}
+
+// RemoveSecretFiles removes the secret files Brine wrote for stack on its
+// host, for a delete that asked to.
+func (h *Handler) RemoveSecretFiles(ctx context.Context, stack *store.Stack) error {
+	host, ok := h.deployHost(stack)
+	if !ok || h.hostDeploy == nil {
+		return errors.New("the stack's host cannot be asked")
+	}
+	return h.hostDeploy.RemoveSecretFiles(ctx, stack.Name, host)
 }
 
 type stackJobsData struct {
@@ -369,6 +407,10 @@ type hostRecordView struct {
 	Note string
 	// Unavailable is set when Dill could not be asked just now.
 	Unavailable string
+	// Changes is what the deploy changed; GoBackName what going back to it goes
+	// to.
+	Changes    []string
+	GoBackName string
 	// CanGoBack offers this deploy's version again; GoBackMissing says why an
 	// earlier successful one cannot be.
 	CanGoBack     bool
@@ -457,7 +499,11 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
-			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
+			before, after := f.GetBefore(), f.GetAfter()
+			if f.GetName() == "image_id" {
+				before, after = withVersion(rec, before), withVersion(rec, after)
+			}
+			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: before, After: after, Redacted: f.GetRedacted()})
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
@@ -562,6 +608,11 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		NoRollback: rec.NoRollback,
 	}
 	v.Job, v.Retry = rec.Job()
+	// Records that cannot be read leave the change unsaid.
+	if records, err := h.ownRecords(rec.Stack); err == nil {
+		v.Changes = changesOf(rec, records)
+		v.GoBackName = goBackName(rec, records)
+	}
 	if rec.GoBack != "" {
 		v.Action = capitalize(recordAction(rec))
 	}
@@ -1986,6 +2037,12 @@ func (h *Handler) hostStackSummary(ctx context.Context, stack *store.Stack) Stac
 		return summarizeStack(stack.Name, nil, false)
 	}
 	return summarizeStack(stack.Name, all[stack.Name], true)
+}
+
+// EngineKind is "docker" of the engine ID "docker:…".
+func (d *hostReviewData) EngineKind() string {
+	kind, _, _ := strings.Cut(d.Engine, ":")
+	return kind
 }
 
 // FailedOutput reads the last lines of what failed in rec, for the owner who is

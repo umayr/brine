@@ -145,7 +145,9 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 	p.CSRF = h.auth.CSRFFor(r)
 	switch {
 	case h.sourceHistory == nil:
-		p.Message = "Source revisions are not enabled. Restore requires a private source archive; a deployment receipt alone cannot restore files."
+		// Off by default, and then there is nothing to show or restore.
+		w.Header().Set("Cache-Control", "no-store")
+		return
 	case st.Git != nil:
 		p.Message = "Git manages this source. Review a revert in the upstream repository; Restore cannot overwrite a checkout."
 	case !h.sourceEligible(r, st):

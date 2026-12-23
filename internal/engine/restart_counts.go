@@ -59,7 +59,9 @@ func (g *LifecycleGuard) ReadRestartCounts(ctx context.Context, containers []Con
 }
 
 func restarting(c ContainerInfo) bool {
-	return c.State == "restarting" || strings.HasPrefix(c.Status, "Restarting")
+	// One that has only just started may have restarted since it was last
+	// counted.
+	return c.State == "restarting" || strings.HasPrefix(c.Status, "Restarting") || c.State == "running" && startedRecently(c.Status)
 }
 
 // ReadRestartCounts serves fresh counts from a short cache, always refreshes

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -74,6 +75,8 @@ type activityRecord struct {
 	Outcome, Label, Note string
 	Fields               []activityField
 	Links                []activityLink
+	// run names the deploy the record is about, by stack and request.
+	run string
 }
 
 func (a activityRecord) Tone() string { return outcomeTone(a.Outcome) }
@@ -108,6 +111,21 @@ func addField(fs *[]activityField, label, value string) {
 	}
 }
 
+// ScheduleActor begins the actor of what a schedule started.
+const ScheduleActor = "schedule: "
+
+// oncePerRun leaves out a trigger's request whose deploy has a record of its
+// own here.
+func oncePerRun(records []activityRecord) []activityRecord {
+	sent := map[string]bool{}
+	for _, r := range records {
+		if r.Kind == srcDeploys {
+			sent[r.run] = true
+		}
+	}
+	return slices.DeleteFunc(records, func(r activityRecord) bool { return r.Kind == srcWebhooks && r.run != "" && sent[r.run] })
+}
+
 // deployRecords adapts deploy records kept for paired hosts and Brine's own
 // agent. A reviewed record was never sent, so it is not activity. Dill's outcome
 // and reason are shown as reported; a running or unanswered send older than
@@ -129,9 +147,12 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		if rec.Action == hostdeploy.ActionJob {
 			rec.RecordKind = "Host job"
 		}
+		rec.run = r.Stack + "\x00" + r.RequestID
 		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>",
-		// "git: <commit>".
+		// "schedule: <trigger>", "git: <commit>".
 		switch {
+		case strings.HasPrefix(r.Actor, ScheduleActor):
+			rec.Source, rec.RecordKind = "Schedule", "Host deploy (schedule)"
 		case strings.HasPrefix(r.Actor, "webhook: "):
 			rec.Source, rec.RecordKind = "Webhook", "Host deploy (webhook)"
 		case strings.HasPrefix(r.Actor, GitAutoDeployActor):
@@ -269,6 +290,12 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			ID: hashID("w", r.ID), Kind: srcWebhooks, RecordKind: "Webhook request",
 			When: r.CreatedAt, Finished: r.UpdatedAt, Action: b.Action, Stack: stack,
 			Target: target, Source: "Webhook", Actor: "webhook: " + b.Name,
+		}
+		if b.Schedule != nil {
+			rec.RecordKind, rec.Source, rec.Actor = "Scheduled run", "Schedule", ScheduleActor+b.Name
+		}
+		if r.Deploy != nil {
+			rec.run = r.Deploy.Stack + "\x00" + r.Deploy.ID
 		}
 		switch r.Status {
 		case "accepted":

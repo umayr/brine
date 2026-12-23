@@ -120,7 +120,7 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 | a secret file changed since the last deploy | Only secret files differ, in a stack where Brine writes at least one; Dill does not say which changed, or by whom |
 | changed outside Brine | Something else would change; resources and fields are named |
 | drift unknown | Host unreachable or check refused |
-| not compared | Variables or engine changed, files gone, a request is open, or after a stop |
+| not compared · why | Variables or engine changed, files gone, a request is open, or after a stop |
 | source changed since the last deploy | What you would send now differs |
 
 It is checked when the page opens, under Live Updates (at most every 30
@@ -141,3 +141,8 @@ newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
+
+A deploy also says who started it and what it changed against the deploy before
+it: each service's image, the Git commit or that files changed, and the names of
+changed variables. A version number is shown where the image has an
+`org.opencontainers.image.version` label.

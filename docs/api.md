@@ -79,7 +79,9 @@ POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
 
 `DELETE /api/stacks/{name}`. On this machine **containers keep running** unless
 you send `{"remove_containers": true}`; add `"confirm":"<stack name>"` to allow
-removal by label when the project cannot be used (answers `200`, not `204`). On a
+removal by label when the project cannot be used (answers `200`, not `204`).
+`"remove_secret_files": true` also removes the secret files Brine wrote, or
+answers `502` and keeps the stack. On a
 paired host it deletes only Brine's record, or answers `409` with the reason. An
 invalid body is `400` and changes nothing.
 
