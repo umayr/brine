@@ -1,7 +1,7 @@
 import { Compartment, EditorState, RangeSet, StateEffect, StateField } from '@codemirror/state';
 import { defaultKeymap, history, historyKeymap, indentLess, indentMore } from '@codemirror/commands';
 import { autocompletion, closeBrackets, closeBracketsKeymap, completionKeymap } from '@codemirror/autocomplete';
-import { bracketMatching, HighlightStyle, foldGutter, foldKeymap, indentOnInput, syntaxHighlighting } from '@codemirror/language';
+import { bracketMatching, foldGutter, foldKeymap, indentUnit } from '@codemirror/language';
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search';
 import {
   EditorView,
@@ -19,18 +19,7 @@ import {
   lineNumbers,
   rectangularSelection,
 } from '@codemirror/view';
-import { pkl } from 'codemirror-lang-pkl';
-import { tags } from '@lezer/highlight';
-
-const brineHighlight = HighlightStyle.define([
-  { tag: tags.comment, color: 'var(--code-comment)' },
-  { tag: [tags.keyword, tags.operator], color: 'var(--code-keyword)' },
-  { tag: tags.string, color: 'var(--code-string)' },
-  { tag: [tags.number, tags.bool, tags.null], color: 'var(--code-number)' },
-  { tag: [tags.typeName, tags.className], color: 'var(--code-type)' },
-  { tag: tags.annotation, color: 'var(--code-annotation)' },
-  { tag: tags.punctuation, color: 'var(--code-punctuation)' },
-]);
+import { pkl } from './editor/language.js';
 
 // Dill validation diagnostics: 1-based line numbers shown as a line highlight
 // and a gutter marker. They describe the draft that was validated, so any edit
@@ -260,8 +249,8 @@ export function createBrinePklEditor(textarea, options = {}) {
         drawSelection(),
         dropCursor(),
         EditorState.allowMultipleSelections.of(true),
-        indentOnInput(),
-        syntaxHighlighting(brineHighlight),
+        indentUnit.of('  '),
+        EditorState.tabSize.of(2),
         bracketMatching(),
         closeBrackets(),
         rectangularSelection(),
@@ -281,7 +270,7 @@ export function createBrinePklEditor(textarea, options = {}) {
           ...foldKeymap,
           ...completionKeymap,
         ]),
-        pkl(),
+        options.plain ? [] : pkl(),
         colorTheme.of(EditorView.theme({}, { dark: document.documentElement.dataset.theme === 'dark' })),
         ViewPlugin.fromClass(class {
           constructor(view) {

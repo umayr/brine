@@ -3,7 +3,7 @@
   "private": true,
   "scripts": {
     "build:web": "npm run build:icons && npm run build:css && npm run build:js && npm run copy:vendor",
-    "test:components": "node --test tests/component-contract.test.cjs",
+    "test:components": "node --test tests/component-contract.test.cjs tests/editor-*.test.mjs",
     "test:ui": "npm run test:components && node --test tests/playwright-config.test.cjs && playwright test",
     "build:css": "esbuild ./internal/web/assets/css/index.css --bundle --minify --target=chrome111 --outfile=./internal/web/static/vendor/brine.css",
     "build:js": "esbuild ./internal/web/assets/editor.js ./internal/web/assets/container-console.js --bundle --format=esm --target=es2020 --outdir=./internal/web/static/vendor --minify && esbuild ./internal/web/assets/js/app.js --bundle --format=esm --target=es2020 --outfile=./internal/web/static/vendor/app.js --minify",
@@ -19,7 +19,6 @@
     "@codemirror/view": "^6.38.8",
     "@lezer/highlight": "^1.2.5",
     "@xterm/xterm": "6.0.0",
-    "codemirror-lang-pkl": "^0.1.0",
     "htmx.org": "^1.9.12",
     "prismjs": "^1.30.0"
   },

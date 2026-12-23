@@ -181,6 +181,7 @@ const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
   minHeight: 'var(--editor-edit-min-height)',
   snippets: {{toJSON .SnippetCompletions}},
+  plain: {{.PlainFile}},
 });
 window._pklView = view;
 // Dill's reported lines for the validated draft: marked in the editor and
