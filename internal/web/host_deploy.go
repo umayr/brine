@@ -1310,6 +1310,10 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		if rec.State == hostdeploy.StateReviewed {
 			continue
 		}
+		// The heading names a host only while every request below went to it.
+		if rec.Host != host {
+			data.HostName = ""
+		}
 		if rec.Unresolved() && data.Blocking == nil {
 			// Whoever opens the page first asks the host what became of it, so a
 			// request that is running is not shown as unanswered.
