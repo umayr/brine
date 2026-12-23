@@ -10,6 +10,10 @@ Brine is a self-hosted web UI and REST API. You write a stack in
 YAML. You see what a deploy will change before it runs, and Brine tells you what
 really happened after.
 
+> **Brine is experimental.** It is under heavy development and one release may
+> break what the last one did. Try it on something you can afford to lose, and
+> keep your own backups.
+
 ## Why Brine
 
 Most of us run our services the same way: a folder of YAML files, `compose up`,
