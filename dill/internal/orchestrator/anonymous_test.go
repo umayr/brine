@@ -70,3 +70,38 @@ func TestDockerUnlabelledVolumeNeedsNoImageDeclaration(t *testing.T) {
 		t.Fatal(live.VolumesUnread, live.AnonymousVolumes)
 	}
 }
+
+// Docker makes a bind rslave by itself inside its data root and around it.
+func TestDockerAddedPropagation(t *testing.T) {
+	bind := func(source, target string) map[string]any {
+		return map[string]any{"Type": "bind", "Source": source, "Destination": target, "Propagation": "rslave"}
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var reply any
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/containers/app/json"):
+			reply = map[string]any{"Id": "1", "Config": map[string]any{}, "HostConfig": map[string]any{}, "NetworkSettings": map[string]any{},
+				"Mounts": []map[string]any{bind("/var/lib/docker/volumes/v/_data", "/inside"), bind("/var", "/around"), bind("/srv", "/apart")}}
+		case strings.HasSuffix(r.URL.Path, "/info"):
+			reply = map[string]any{"DockerRootDir": "/var/lib/docker"}
+		default:
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(reply)
+	}))
+	defer server.Close()
+	cli, err := client.NewClientWithOpts(client.WithHost(server.URL), client.WithVersion("1.45"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cli.Close()
+	live, err := (&DockerEngine{cli: cli}).InspectConfig(context.Background(), "app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(live.AddedPropagation) != 2 || !live.AddedPropagation["/inside"] || !live.AddedPropagation["/around"] {
+		t.Fatal(live.AddedPropagation)
+	}
+}

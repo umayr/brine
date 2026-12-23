@@ -71,3 +71,29 @@ func TestUnsetPropagationAndHostnameAreNotDrift(t *testing.T) {
 		t.Errorf("removed propagation not detected: %+v, %v", diffs, err)
 	}
 }
+
+// What the engine added by itself is not drift; what the recipe asks still is.
+func TestEngineAddedPropagationIsNotDrift(t *testing.T) {
+	for _, c := range []struct {
+		asked string
+		added bool
+		drift bool
+	}{
+		{"", true, false},
+		{"", false, true},
+		{"rprivate", true, true},
+		{"rshared", true, true},
+		{"rslave", true, false},
+	} {
+		svc := propagationFixture(c.asked)
+		live := matchingPropagation(t, svc, "rslave")
+		live.AddedPropagation = map[string]bool{"/data": c.added}
+		diffs, err := diffConfigs("app", svc, live, "", "stack")
+		if err != nil || (len(diffs) != 0) != c.drift {
+			t.Errorf("asked %q, added %v: %v, %v", c.asked, c.added, diffs, err)
+		}
+		if live.Volumes[0].Propagation != "rslave" {
+			t.Fatal("the reported mount was changed")
+		}
+	}
+}
