@@ -117,6 +117,13 @@
 
     fromURL();
     keepCurrent();
+    // Reviewing and replacing the checkout remove or disable the button that had
+    // the focus; the answer takes it.
+    document.addEventListener('htmx:afterSettle', event => {
+      const result = document.getElementById('git-result');
+      if (event.detail.target?.id !== 'git-result' || !event.detail.requestConfig?.path?.includes('/git/remote')) return;
+      if (document.activeElement === document.body) result.focus({ preventScroll: true });
+    });
   }
 
   // The page was drawn before an apply or a Git change: read it again and put in

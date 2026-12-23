@@ -249,7 +249,7 @@
           </div>
         </div>
         <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}</div>
-        <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>
+        <div id="git-result" class="stack-pad" role="status" aria-live="polite" tabindex="-1"></div>
 
         <div class="stack-pad stack-rule">
           <details class="stack-settings">
