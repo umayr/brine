@@ -35,5 +35,7 @@ test('the Recipes page shows ready-made stacks and building blocks', async ({ pa
   await page.goto(new URL('/recipes', base).href);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Recipes');
   await expect(page.getByRole('table', { name: 'Ready-made stacks' }).getByRole('link')).toHaveCount(3);
-  await expect(page.getByRole('table', { name: 'Building blocks', exact: true })).toBeVisible();
+  const blocks = page.getByRole('table', { name: 'Building blocks', exact: true });
+  await expect(blocks).toBeVisible();
+  await expect(blocks.locator('time[data-relative]').first()).toHaveAttribute('title', /UTC|\d/);
 });

@@ -31,7 +31,7 @@
       <td class="ui-cell-name ui-mono">{{.Name}}</td>
       <td data-l="">{{template "ui/badge" (dict "Tone" "neutral" "Label" .Category "Plain" true)}}</td>
       <td class="ui-cell-muted" data-l="">{{.Description}}</td>
-      <td class="ui-cell-muted ui-mono" data-l="Updated">{{.UpdatedAt.Format "2006-01-02 15:04"}}</td>
+      <td class="ui-cell-muted ui-mono" data-l="Updated"><span class="relative-time"><time data-relative datetime="{{.UpdatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
       <td class="ui-cell-right ui-cell-act">
         <a href="/recipes/{{.Slug}}/edit" aria-label="Edit {{.Name}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}<span>Edit</span></a>
         <button type="button" class="ui-button ui-button-ghost ui-button-xs lib-danger" aria-label="Delete {{.Name}}"

@@ -244,7 +244,7 @@
             {{if .GitUnpushed}}<div class="ui-notice ui-notice-warning ui-notice-sm" style="grid-column: 1 / -1" role="status" data-git-unpushed>{{.GitUnpushed}}</div>{{end}}
           </div>
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
-          {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div></div>{{end}}
+          {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono"><span class="relative-time"><time data-relative datetime="{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></div></div>{{end}}
         </div>
         {{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}
         <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>

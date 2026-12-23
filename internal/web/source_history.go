@@ -91,6 +91,7 @@ type revisionRow struct {
 	Number, From, Count int
 	ID, Actor, When     string
 	Deployed            bool
+	ISO                 string
 }
 type sourceDiff struct {
 	Path, Change, Unavailable string
@@ -203,7 +204,7 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 				p.Message = "Retained revision history could not be verified. No restore is available."
 				break
 			}
-			p.Rows = append(p.Rows, revisionRow{i + 1, slices.Index(view.Revisions, row.RestoredFrom) + 1, len(row.Files), view.Revisions[i], row.Actor, row.Created.UTC().Format("2006-01-02 15:04:05 UTC"), deployed.ID != "" && deployed.ID == view.Revisions[i]})
+			p.Rows = append(p.Rows, revisionRow{i + 1, slices.Index(view.Revisions, row.RestoredFrom) + 1, len(row.Files), view.Revisions[i], row.Actor, row.Created.UTC().Format("2006-01-02 15:04:05 UTC"), deployed.ID != "" && deployed.ID == view.Revisions[i], row.Created.UTC().Format(time.RFC3339)})
 		}
 	}
 	if r.Context().Err() != nil {
