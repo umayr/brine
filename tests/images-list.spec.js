@@ -32,6 +32,12 @@ for (const colorScheme of ['light', 'dark']) {
     await expect(card.getByRole('button', { name: 'Remove' })).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole('button', { name: 'Pull image' })).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    // A long image reference wraps inside its card.
+    expect(await card.locator('td.ui-cell-name').evaluate(cell => {
+      cell.textContent = 'localhost/dill-snapshot/' + 'a'.repeat(64);
+      const main = document.querySelector('main');
+      return main.scrollWidth <= main.clientWidth;
+    })).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('images-mobile.png'), fullPage: true });
   });
 }
