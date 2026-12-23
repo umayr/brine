@@ -164,11 +164,8 @@ func without(n, target *yaml.Node) *yaml.Node {
 // advice says what to do instead of what a problem found. value is what the
 // Compose key holds.
 func advice(p *Problem, value *yaml.Node) string {
-	if strings.Contains(p.Message, "aliases and anchors") || strings.Contains(p.Message, "merges") {
-		return "Write the settings out in each place instead of using &, * or <<."
-	}
-	if strings.HasPrefix(p.Field, "x-") {
-		return "Remove the x- block and write its settings where they are used."
+	if strings.Contains(p.Message, "interpolation") && p.Field != "volumes" && p.Field != "ports" {
+		return "Write the value out in the file. A variable cannot be read here."
 	}
 	unknown := strings.HasPrefix(p.Message, "unsupported ") && strings.HasSuffix(p.Message, " field")
 	switch p.Field {
@@ -183,7 +180,7 @@ func advice(p *Problem, value *yaml.Node) string {
 	case "deploy":
 		return "Remove it. Set limits with mem_limit and cpus."
 	case "ports":
-		return `Write each port as "HOST:CONTAINER", such as "8080:80".`
+		return `Write each port as "HOST:CONTAINER", such as "8080:80". A variable may stand for a whole number or address.`
 	case "volumes":
 		if unknown {
 			break
@@ -231,10 +228,10 @@ func mountAdvice(at, value *yaml.Node) string {
 	}
 	host, _, pair := strings.Cut(source, ":")
 	switch {
-	case strings.HasPrefix(host, ".") || strings.HasPrefix(host, "~"):
+	case strings.HasPrefix(host, "~") || strings.HasPrefix(host, "."):
 		return "Write the full path on the target, such as /srv/app/data."
 	case strings.Contains(source, "$"):
-		return "Write the full path. Variables are not filled in for mounts."
+		return "Start the source with / or ./ or make the whole path one variable. The part in the container is written out."
 	case source != "" && !pair && strings.HasPrefix(source, "/"):
 		return "Name the volume and declare it under the top-level volumes."
 	}

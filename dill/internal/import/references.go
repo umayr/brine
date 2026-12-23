@@ -21,6 +21,8 @@ func checkReferences(c *collector, services map[string]service) {
 					return "depends_on", problem(e.node, "depends_on names the service itself")
 				case !ok && !e.policy.Optional:
 					return "depends_on", problem(e.node, "depends_on names a service that is not declared in this file")
+				case ok && e.condition == config.Healthy && target.health != nil && target.health.disabled:
+					return "depends_on", problem(e.node, "service_healthy needs a health check, and the other service turns its own off")
 				case ok && e.condition == config.Completed && target.fields.restart != "" && target.fields.restart != "no":
 					return "depends_on", problem(e.node, "service_completed_successfully needs a prerequisite with restart \"no\": Dill cannot express a job that restarts")
 				}

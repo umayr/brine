@@ -21,6 +21,8 @@ type Result struct {
 	Notes []string
 	// Volumes are the engine names of the volumes pinned with PinVolumes.
 	Volumes []string
+	// Folders are the relative sources the recipe binds, such as "./data".
+	Folders []string
 	// Project is the Compose project name used to pin them.
 	Project string
 }
@@ -134,6 +136,12 @@ func findVariables(services map[string]service) []Variable {
 		for _, v := range s.env {
 			values = append(values, v)
 		}
+		values = append(values, s.ports...)
+		for _, m := range s.mounts {
+			if m.variable {
+				values = append(values, m.source)
+			}
+		}
 		for _, v := range s.fields.labels {
 			values = append(values, v)
 		}
@@ -171,6 +179,19 @@ func comments(pkl []byte) []string {
 		joined = comment && !strings.HasSuffix(text, ".")
 	}
 	return out
+}
+
+func relativeFolders(services map[string]service) []string {
+	var out []string
+	for _, s := range services {
+		for _, m := range s.mounts {
+			if m.relative {
+				out = append(out, m.source)
+			}
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
 }
 
 func pinnedNames(pinned map[string]pinNote, declarations map[string]config.VolumeDeclaration) []string {

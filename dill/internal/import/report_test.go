@@ -124,11 +124,7 @@ volumes:
 		{6, "web", "env_file", "environment"},
 		{8, "web", "ports", "HOST:CONTAINER"},
 		{10, "web", "ports", "HOST:CONTAINER"},
-		{12, "web", "volumes", "full path on the target"},
-		{13, "web", "volumes", "Variables are not filled in"},
 		{14, "web", "volumes", "declare it under"},
-		{16, "web", "environment", "quotes"},
-		{17, "web", "environment", "quotes"},
 		{18, "web", "deploy", "mem_limit"},
 		{21, "db", "profiles", "Remove it"},
 		{23, "db", "depends_on", "condition"},
@@ -145,15 +141,6 @@ volumes:
 	}
 	if strings.Contains(err.Error(), "12345") {
 		t.Errorf("a value is in the problems: %v", err)
-	}
-}
-
-func TestConvertReportsEveryAlias(t *testing.T) {
-	const input = "x-a: &a {driver: none}\nservices:\n  one: {image: a, logging: *a}\n  two: {image: b, logging: *a}\n"
-	_, err := ConvertReport(strings.NewReader(input), "./dill.pkl", Options{})
-	var problems Problems
-	if !errors.As(err, &problems) || len(problems) != 4 {
-		t.Fatalf("got %v", err)
 	}
 }
 

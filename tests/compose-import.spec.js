@@ -24,7 +24,7 @@ const compose = `services:
 volumes:
   dbdata:
 `;
-const refused = compose.replace('/srv/shop/uploads', './uploads');
+const refused = compose.replace('/srv/shop/uploads', '~/uploads');
 
 for (const [label, width, running] of [['a new stack', 1280, false], ['a stack Compose runs', 320, true]]) {
   test(`a stack is created from a Compose file: ${label}`, async ({ page }) => {
