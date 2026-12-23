@@ -406,6 +406,7 @@ test('container log EventSource reports and closes terminal states', () => {
       'log-status': {},
       'log-filter': { value: '' },
       'log-retention': {},
+      'log-empty': {},
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];

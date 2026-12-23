@@ -180,6 +180,7 @@
       </div>
     </header>
     <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
+    <p id="log-empty" class="cd-log-note" role="status" hidden></p>
     <div id="log-container" class="cd-log-body" aria-label="Container logs for {{.Container.Name}}" role="region" tabindex="0"></div>
   </section>
 </div>
@@ -189,6 +190,13 @@ function clearLogs() {
   logContainer.replaceChildren();
   logByteCount = 0;
   logRetention.hidden = true;
+  noLines('');
+}
+// A blank box says nothing: once a stream has answered without a line, say so.
+function noLines(text) {
+  const empty = document.getElementById('log-empty');
+  empty.textContent = text;
+  empty.hidden = !text || logContainer.childElementCount > 0;
 }
 const logContainer = document.getElementById('log-container');
 const followToggle = document.getElementById('follow-toggle');
@@ -207,6 +215,7 @@ function setLogStatus(text, cls) {
 
 function appendLog(html) {
   logContainer.insertAdjacentHTML('beforeend', html);
+  document.getElementById('log-empty').hidden = true;
   const line = logContainer.lastElementChild;
   if (!line) return;
   const size = logEncoder.encode(line.textContent).length;
@@ -230,6 +239,7 @@ function closeLogs() {
 
 function connectLogs() {
   closeLogs();
+  noLines('');
   const follow = followToggle.checked;
   setLogStatus(follow ? 'connecting' : 'loading snapshot', 'ui-status-queued');
   const tail = encodeURIComponent(tailSelect.value || '100');
@@ -241,16 +251,27 @@ function connectLogs() {
     setLogStatus(status, cls);
   };
   source.onopen = () => {
-    if (logSource === source && follow) setLogStatus('live', 'ui-status-running');
+    if (logSource !== source || !follow) return;
+    setLogStatus('live', 'ui-status-running');
+    noLines('No log lines yet.');
   };
   source.onmessage = event => {
     if (logSource === source) appendLog(event.data);
   };
-  source.addEventListener('done', () => finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'ui-status-neutral'));
-  source.addEventListener('stream-error', () => finish('stream failed — reload to retry', 'ui-status-error'));
+  source.addEventListener('done', () => {
+    if (logSource === source) noLines('The engine sent no log lines.');
+    finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'ui-status-neutral');
+  });
+  source.addEventListener('stream-error', () => {
+    if (logSource === source) noLines('');
+    finish('stream failed — reload to retry', 'ui-status-error');
+  });
   // Native EventSource retries from the beginning of the tail. Stop instead of
   // duplicating old entries or implying the stream is gap-free.
-  source.onerror = () => finish('disconnected — reload to try again', 'ui-status-warning');
+  source.onerror = () => {
+    if (logSource === source) noLines('');
+    finish('disconnected — reload to try again', 'ui-status-warning');
+  };
 }
 
 function restartLogs() {
