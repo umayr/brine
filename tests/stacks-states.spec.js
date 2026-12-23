@@ -133,3 +133,19 @@ test('the stack list does not poll under a dialog, so closing it returns focus',
   await expect(del).toBeFocused();
   await expect.poll(() => requests, { timeout: 8000 }).toBeGreaterThan(before);
 });
+
+test('the stack list follows Live Updates: its interval, and no polling when off', async ({ page }) => {
+  let requests = 0;
+  page.on('request', r => { if (r.url().endsWith('/web/stacks')) requests++; });
+  await page.addInitScript(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })));
+  await page.goto(new URL('/stacks', baseURL).href);
+  await expect(page.locator('#stack-inventory tbody tr').first()).toBeVisible();
+  await page.waitForTimeout(5500);
+  expect(requests).toBe(1);
+  await page.locator('#stack-refresh').click();
+  await expect.poll(() => requests).toBe(2);
+  await page.evaluate(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: true, interval: 10 })));
+  await page.waitForTimeout(6000);
+  expect(requests).toBe(2);
+  await expect.poll(() => requests, { timeout: 10000 }).toBe(3);
+});

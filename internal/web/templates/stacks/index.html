@@ -43,11 +43,21 @@
 <script src="/static/stack-list.js" defer></script>
 
 <script>
-// No poll while the tab is hidden or a dialog is being read: it would also take
-// the focus that closing the dialog gives back.
+// The list follows Live Updates. No poll either while the tab is hidden or a
+// dialog is being read: it would also take the focus that closing the dialog
+// gives back. Every offered interval is a multiple of the trigger's 5s.
+let stacksReadAt = 0;
 function stackPollAllowed() {
-  return !document.hidden && !document.querySelector('dialog[open]');
+  if (document.hidden || document.querySelector('dialog[open]')) return false;
+  let prefs = null;
+  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) {}
+  if (prefs?.enabled === false) return false;
+  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
+  return Date.now() - stacksReadAt >= interval * 1000 - 1000;
 }
+document.getElementById('stack-inventory').addEventListener('htmx:beforeRequest', event => {
+  if (event.detail.elt === event.currentTarget) stacksReadAt = Date.now();
+});
 
 const stackActions = new Map();
 const stackButtonMarkup = new WeakMap();

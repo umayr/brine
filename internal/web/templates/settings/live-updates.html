@@ -5,7 +5,7 @@
 <div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
 <div class="ui-settings">{{template "ui/settings-nav" "live-updates"}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Live updates</h2>
-  <p class="set-lead">Choose how often Brine reads the container inventory while you view a stack. Saved in this browser.</p>
+  <p class="set-lead">Choose how often Brine reads the stack list and a stack's containers while you view them. Saved in this browser.</p>
   <noscript><div class="ui-notice ui-notice-info">Live update preferences require JavaScript.</div></noscript>
   <div class="ui-field-row">
     <div><label id="auto-refresh-label" for="auto-refresh" class="ui-field-row-label">Auto-refresh</label><div class="ui-field-row-desc">Refresh the visible inventory automatically.</div></div>
@@ -15,7 +15,7 @@
     <div><label for="refresh-interval" class="ui-field-row-label">Refresh interval</label><div class="ui-field-row-desc">Paused while the tab is hidden or a dialog is open.</div></div>
     <select id="refresh-interval" class="ui-select set-interval"><option value="5">5 seconds</option><option value="10">10 seconds</option><option value="30">30 seconds</option><option value="60">60 seconds</option></select>
   </div>
-  <p class="set-note">Only the open Containers tab refreshes. Use Refresh at any time for a new reading. This preference does not change your stacks or other browsers.</p>
+  <p class="set-note">Only the stack list and the open Containers tab refresh. Use Refresh at any time for a new reading. This preference does not change your stacks or other browsers.</p>
   <div class="set-actions"><button id="reset-live-updates" class="ui-button ui-button-outline ui-button-sm" type="button">Reset live updates</button></div>
   <p id="refresh-feedback" class="set-note" role="status">Changes apply immediately in this browser.</p>
 </div></div>
