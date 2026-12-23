@@ -76,28 +76,29 @@ class Answers(unittest.TestCase):
             self.assertNotEqual(harness.operation(status, body)["outcome"], "success", (status, body))
 
     def test_only_a_sent_and_succeeded_apply_counts(self):
-        done = "1 started\n[brine] result outcome=succeeded reason="
-        self.assertEqual(harness.applied(200, done, "sent")["outcome"], "success")
-        for status, body, sent in [(409, "Not done. Nothing was sent.", "not-sent"), (200, done, None), (409, done, "sent"),
-                                   (200, "[brine] result outcome=declined reason=engine_unavailable", "sent"),
-                                   (200, "[brine] refused reason=stale", "sent"), (200, "[brine] no-result", "sent"),
-                                   (200, "1 started", "sent"), (200, "", "sent"), (0, "refused", None)]:
-            self.assertNotEqual(harness.applied(status, body, sent)["outcome"], "success", (status, body, sent))
+        done = ("Created container a\n", "sent", "Succeeded Deploy 0a1b2c3d this machine")
+        self.assertEqual(harness.applied(200, *done)["outcome"], "success")
+        for status, body, sent, record in [(409, "Not done. Nothing was sent.", "not-sent", ""), (200, done[0], None, done[2]),
+                                           (409, *done), (200, done[0], "sent", "Declined Deploy 0a1b2c3d"),
+                                           (200, done[0], "sent", "Failed Deploy 0a1b2c3d container a Succeeded"),
+                                           (200, "Succeeded", "sent", ""), (200, "", "sent", "Unknown"), (0, "refused", None, "")]:
+            self.assertNotEqual(harness.applied(status, body, sent, record)["outcome"], "success", (status, body, sent, record))
 
     def test_a_reviewed_apply_that_is_declined_fails_the_case(self):
-        declined = (200, "[brine] result outcome=declined reason=engine_unavailable", {"X-Brine-Host-Apply": "sent"})
+        declined = (200, "", {"X-Brine-Host-Apply": "sent"})
         review = (200, '<input name="request" value="r1">', {})
-        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[review, declined]))
+        record = "<b>Declined</b> Deploy <p>engine_unavailable</p>"
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[review, declined]), get=mock.Mock(return_value=record))
         with self.assertRaises(harness.Failure) as raised:
             harness.Stack(None, brine, "s", None).reviewed(restore="app:1")
         self.assertIn("engine_unavailable", str(raised.exception))
 
     def test_an_apply_to_a_host_that_is_not_ready_is_sent_again(self):
         not_ready = (409, harness.NOT_READY + ". Nothing was sent; try again.", {"X-Brine-Host-Apply": "not-sent"})
-        done = (200, "[brine] result outcome=succeeded reason=", {"X-Brine-Host-Apply": "sent"})
+        done = (200, "", {"X-Brine-Host-Apply": "sent"})
         unconfirmed = (409, "Not done. Type the stack's name. Nothing was sent.", {"X-Brine-Host-Apply": "not-sent"})
         plan = {"request": "r1", "text": ""}
-        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[not_ready, done]))
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[not_ready, done]), get=mock.Mock(return_value="<b>Succeeded</b> Deploy"))
         with mock.patch("time.sleep"):
             answer = harness.Stack(None, brine, "s", None).apply(plan)
         self.assertEqual((answer["outcome"], brine.post.call_count), ("success", 2))
