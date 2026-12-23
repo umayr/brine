@@ -1,0 +1,24 @@
+name: Full checks
+
+# Everything, on real Docker and Podman too. A release runs it before it
+# publishes anything; run it by hand on main before tagging.
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+  dill:
+    name: Dill
+    uses: ./.github/workflows/dill.yml
+  agent:
+    name: Agent
+    uses: ./.github/workflows/released-pair.yml
+  e2e:
+    name: End to end
+    uses: ./.github/workflows/e2e.yml

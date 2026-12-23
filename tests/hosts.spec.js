@@ -234,7 +234,7 @@ test.describe('add host', () => {
     const dialog = page.locator('#host-dialog');
     await expect(dialog.getByLabel('Read-only')).toBeChecked();
     await expect(dialog.locator('[data-deploy-warning]')).toBeHidden();
-    await dialog.getByLabel('Deploy').check();
+    await dialog.getByRole('radio', { name: 'Deploy' }).check();
     await expect(dialog.locator('[data-deploy-warning]')).toContainText('close to root on that host');
     await expect(dialog.getByLabel('Container engine on the host')).toHaveValue('docker');
     // The fixture is served from 127.0.0.1, which another host cannot reach.
@@ -255,7 +255,7 @@ test.describe('add host', () => {
     const box = dialog.getByLabel('Allow consoles');
     await expect(box).toBeDisabled();
     await expect(box).not.toBeChecked();
-    await dialog.getByLabel('Deploy').check();
+    await dialog.getByRole('radio', { name: 'Deploy' }).check();
     await expect(box).toBeEnabled();
     await box.check();
     await dialog.getByLabel('Container engine on the host').selectOption('podman');
@@ -325,7 +325,7 @@ test.describe('add host', () => {
     await expect(dialog).toContainText('running agent on the host is replaced');
     await expect(dialog.locator('input[name=replace]')).toHaveValue('1');
     await expect(dialog.getByLabel('Name')).toHaveValue('node-b');
-    await expect(dialog.getByLabel('Deploy')).toBeChecked();
+    await expect(dialog.getByRole('radio', { name: 'Deploy' })).toBeChecked();
     await context.close();
   });
 });
@@ -444,7 +444,7 @@ test.describe('the dialog reports what it has seen', () => {
       await page.getByRole('button', { name: 'Edit' }).click();
       const dialog = page.locator('#host-dialog');
       await dialog.getByLabel('Name').fill(name);
-      await dialog.getByLabel(access === 'deploy' ? 'Deploy' : 'Read-only').check();
+      await dialog.getByRole('radio', { name: access === 'deploy' ? 'Deploy' : 'Read-only' }).check();
       await dialog.locator('#host-brine-url').fill('https://brine.example.test');
       await dialog.getByRole('button', { name: 'Create command' }).click();
       await expect(waiting(page)).toContainText('Waiting for the command to be run');

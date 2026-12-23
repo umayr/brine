@@ -5,6 +5,12 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  workflow_call:
+
+# A new push to a pull request replaces the run of the one before.
+concurrency:
+  group: dill-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -16,7 +22,9 @@ env:
 jobs:
   # Formatting, vet, the vulnerability check and the build cover Dill in
   # "Build and test" (ci.yml). What only Dill needs runs here, when Dill
-  # or the agent code changed. "Dill" below reports the result in every case.
+  # or the agent code changed. The jobs on macOS and on real engines run only
+  # before a release (full.yml) or by hand. "Dill" below reports the result in
+  # every case.
   changes:
     name: Dill changes
     runs-on: ubuntu-latest
@@ -45,7 +53,7 @@ jobs:
   macos-offline:
     name: Dill offline build and tests / macOS
     needs: changes
-    if: needs.changes.outputs.dill == 'true'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,7 +78,7 @@ jobs:
   integration-docker:
     name: Dill integration / Docker
     needs: changes
-    if: needs.changes.outputs.dill == 'true'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -113,7 +121,7 @@ jobs:
   integration-podman:
     name: Dill integration / Podman
     needs: changes
-    if: needs.changes.outputs.dill == 'true'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     # Keep the verified rootless baseline explicit. Ubuntu 26.04 / Podman 5.7
     # currently fails network-process cleanup with permission denied, including
     # direct podman rm. Do not suppress lifecycle errors to accommodate it.
@@ -166,7 +174,7 @@ jobs:
   realstack-docker:
     name: Dill real stacks / Docker
     needs: changes
-    if: needs.changes.outputs.dill == 'true'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -189,7 +197,7 @@ jobs:
   realstack-podman:
     name: Dill real stacks / Podman
     needs: changes
-    if: needs.changes.outputs.dill == 'true'
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag'
     # The same rootless baseline as the Podman integration job.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -242,7 +250,7 @@ jobs:
         run: make validate
 
   # The one check to require. It fails unless every job above passed, or was
-  # skipped because nothing it covers changed.
+  # skipped as it should be.
   dill:
     name: Dill
     if: always()
@@ -252,9 +260,12 @@ jobs:
       - name: Check the results
         env:
           NEEDS: ${{ toJSON(needs) }}
+          FULL: ${{ github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
-          jq -e '
-            {"true": "success", "false": "skipped"}[.changes.outputs.dill // ""] as $want
-            | .changes.result == "success" and $want != null
-              and all(del(.changes)[]; .result == $want)' <<< "$NEEDS"
+          jq -e --argjson full "$FULL" '
+            def want($run): if $run then "success" else "skipped" end;
+            .changes as $c
+            | $c.result == "success" and ($c.outputs.dill | IN("true", "false"))
+              and all(.test, .schema; .result == want($c.outputs.dill == "true"))
+              and all(del(.changes, .test, .schema)[]; .result == want($full))' <<< "$NEEDS"
