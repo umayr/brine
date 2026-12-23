@@ -94,6 +94,11 @@
         <span class="ui-label-text" id="modal-checkbox-label"></span>
       </label>
     </div>
+    <div id="modal-name-wrap" class="ui-field ui-dialog-field" hidden>
+      <label class="ui-label" for="modal-name"><span class="ui-label-text" id="modal-name-label"></span></label>
+      <input type="text" id="modal-name" class="ui-input ui-mono" autocomplete="off" spellcheck="false" aria-describedby="modal-name-error">
+      <p id="modal-name-error" role="alert"></p>
+    </div>
     <div class="ui-dialog-actions">
       <button class="ui-button ui-button-ghost ui-button-sm" onclick="document.getElementById('confirm-modal').close()">Cancel</button>
       <button class="ui-button ui-button-danger ui-button-sm" id="modal-confirm-btn">Confirm</button>
@@ -249,13 +254,29 @@
     } else {
       wrap.hidden = true;
     }
+    // With opts.name the action runs only once that name is typed, and is
+    // given it.
+    const typed = document.getElementById('modal-name');
+    const mismatch = document.getElementById('modal-name-error');
+    document.getElementById('modal-name-wrap').hidden = !opts.name;
+    document.getElementById('modal-name-label').textContent = opts.name ? `Type ${opts.name} to continue` : '';
+    typed.value = '';
+    mismatch.textContent = '';
     const btn = document.getElementById('modal-confirm-btn');
+    btn.textContent = opts.confirmLabel || 'Confirm';
     btn.onclick = () => {
-      const checked = opts.checkbox ? cb.checked : false;
+      if (opts.name && typed.value !== opts.name) {
+        mismatch.textContent = 'That is not the stack name. Nothing was changed.';
+        typed.focus();
+        return;
+      }
+      const answer = opts.name ? typed.value : opts.checkbox ? cb.checked : false;
       document.getElementById('confirm-modal').close();
-      onConfirm(checked);
+      onConfirm(answer);
     };
+    typed.onkeydown = event => { if (event.key === 'Enter') { event.preventDefault(); btn.click(); } };
     document.getElementById('confirm-modal').showModal();
+    if (opts.name) typed.focus();
   }
 
   // A form button that deletes asks first, then submits as it was pressed.

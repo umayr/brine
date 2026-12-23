@@ -79,11 +79,18 @@ function updateStackActions() {
   });
 }
 document.getElementById('stack-inventory').addEventListener('htmx:afterSwap', updateStackActions);
+// A stack page sends its reader here after deleting the stack.
+document.addEventListener('DOMContentLoaded', () => {
+  const gone = sessionStorage.getItem('brine-stack-gone');
+  if (!gone) return;
+  sessionStorage.removeItem('brine-stack-gone');
+  document.getElementById('main-content').focus();
+  showToast(gone, 'success');
+});
 
 function deleteUnreadableStack(name) {
-  const typed = window.prompt(`Delete stack\n\nDelete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running, and a request it sent may still be unfinished.\n\nType "${name}" to continue.`);
-  if (typed === name) deleteStack(name, false, typed);
-  else if (typed !== null) showToast('Confirmation did not match the stack name', 'warning');
+  confirmAction('Delete stack', `Delete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running, and a request it sent may still be unfinished.`,
+    typed => deleteStack(name, false, typed), {name, confirmLabel: 'Delete'});
 }
 
 async function deleteStack(name, removeContainers, confirmed) {
@@ -107,6 +114,8 @@ async function deleteStack(name, removeContainers, confirmed) {
     htmx.trigger(inventory, 'htmx:abort');
     inventory.innerHTML = '<div class="stacks-state"><span role="status">Loading stacks…</span></div>';
     htmx.trigger(inventory, 'refresh-stacks');
+    // The row that had the focus is gone.
+    document.getElementById('main-content').focus();
     showToast(removeContainers ? 'Stack and containers removed' : 'Stack deleted', 'success');
   } catch {
     showToast('Delete failed', 'error');

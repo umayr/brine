@@ -3,6 +3,13 @@ const { test, expect } = require('@playwright/test');
 // the agent's Plan and no Deploy button.
 const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 
+// The delete question: type the name, then press its button.
+async function typeName(page, name) {
+  const dialog = page.locator('#confirm-modal');
+  await dialog.getByRole('textbox').fill(name);
+  await dialog.locator('#modal-confirm-btn').click();
+}
+
 test('with local deploys on, Delete sends the typed name and leaves the page', async ({ page }) => {
   const errors = [];
   page.on('pageerror', err => errors.push(err.message));
@@ -21,13 +28,12 @@ test('with local deploys on, Delete sends the typed name and leaves the page', a
   await expect(plan).toBeVisible();
   const remove = page.getByRole('button', { name: 'Delete', exact: true });
 
-  page.once('dialog', dialog => dialog.accept('not-the-stack'));
   await remove.click();
-  await expect(page.getByText('Confirmation did not match the stack name')).toBeVisible();
+  await typeName(page, 'not-the-stack');
+  await expect(page.getByText('That is not the stack name. Nothing was changed.')).toBeVisible();
   expect(posts).toBe(0);
 
-  page.once('dialog', dialog => dialog.accept('observability'));
-  await remove.click();
+  await typeName(page, 'observability');
   const status = page.locator('#stack-delete-result');
   await expect(status).toHaveText('Deleting stack…');
   // Every stack action is held while the delete runs, the agent's Plan too.

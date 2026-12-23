@@ -39,8 +39,9 @@ test('an unconfirmed deletion holds the stack actions while it is pending, then 
  await page.route('**/api/stacks/media',r=>{del=r});
  await page.goto(base+'/stacks/media');
  await expect(plan).toBeEnabled();
- page.once('dialog',dialog=>dialog.accept('media'));
  await page.locator('#stack-delete-button').click();
+ await page.locator('#confirm-modal').getByRole('textbox').fill('media');
+ await page.locator('#modal-confirm-btn').click();
  await expect.poll(()=>Boolean(del)).toBe(true);
  await expect(plan).toBeDisabled();
  await expect(plan).toHaveAttribute('aria-describedby','stack-busy-reason');
