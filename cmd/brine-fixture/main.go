@@ -184,7 +184,7 @@ func main() {
 			// Git credentials and alert destinations go to temporary folders of the fixture.
 			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
-			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
+			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An
 			// update's pull reaches the synthetic agent, which fetches nothing.
 			planOnly := r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/stacks/") && (strings.HasSuffix(r.URL.Path, "/host/plan") || strings.HasSuffix(r.URL.Path, "/host/update-pull"))
