@@ -2,719 +2,250 @@
 
 [![CI](https://github.com/umayr/brine/actions/workflows/ci.yml/badge.svg)](https://github.com/umayr/brine/actions/workflows/ci.yml)
 
-Brine is a small, self-hosted web control plane for [Dill](dill/README.md).
-It gives Dill a UI, a REST API, a Pkl editor, and Git-backed stacks without turning
-your homelab into a Kubernetes cluster.
+Brine is a self-hosted web UI and REST API for running container stacks on one
+machine or several, on Docker or Podman. Stacks are written in Pkl and deployed
+by [Dill](dill/README.md), Brine's engine. Dill also works without Brine.
+Both live in this repository and share one version.
 
-See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
-See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
-Dill contracts, and phases. Planned capabilities are explicitly separate from the
-features documented below; open issues track remaining acceptance.
+## What you can do
 
-Dill remains the source of truth for configuration and lifecycle. Brine stores stack
-files and renders the UI. Both are in this repository and share one version;
-Dill also works without Brine, as the `dill` program of each release. Plans,
-deploys and other lifecycle actions go through Brine's agent, on this machine or a
-paired host, which runs the Dill library;
-Brine talks to the container engine directly for container and image views.
+- Write a stack in the editor, or clone it from Git, and [review a plan before anything changes](docs/deploying.md).
+- Update images, roll back a failed deploy, [go back](docs/going-back.md) to an earlier one.
+- Save a service's data before an update and [restore it](docs/snapshots.md); [back up a stack daily](docs/stack-backups.md).
+- Deploy to [other hosts](docs/hosts.md) through an agent that needs no open port.
+- [Deploy on push](docs/git.md), schedule actions and send [webhooks](docs/webhooks.md).
+- Read [containers, logs, images, networks and volumes](docs/containers.md), and open a console.
+- Write [secrets](docs/secrets.md) from Vault or Infisical to the target.
+- Scrape [Prometheus metrics](docs/metrics.md), read the [audit log](docs/audit-log.md).
 
-## Features
-
-- **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart and tear down [stacks](#stacks).
-- **Update**: pull newer images and review the change before recreating, on this machine and on paired hosts: [updating a stack](#updating-a-stack).
-- **Snapshots and restore**: save a service's data before an update and put it back after a review: [snapshots and restore](docs/snapshots.md).
-- **Scheduled backups**: run a stack's manual job daily as its backup; needs `--webhooks-enabled`: [scheduled stack backups](docs/stack-backups.md).
-- **Pkl editor**: CodeMirror with highlighting, snippets, validate and format for [stacks](#stacks).
-- **Stack workspace**: Compose, Containers, Variables and History, with a reviewed Plan: [deploying a stack](docs/hosts.md#deploy-a-stack-to-a-host).
-- **Source restore**: restore an earlier revision of a stack's files without deploying: [source history](docs/source-history.md).
-- **Self-backup**: opt-in verified snapshots of Brine's own state: [control-plane recovery](docs/control-plane-recovery.md).
-- **Multi-file stacks**: pick the entrypoint and add more `.pkl` files to [a stack](#stacks).
-- **Git-backed stacks**: clone, pull, push and auto-deploy a repository or folder: [Git auto-deploy](docs/hosts.md#git-auto-deploy).
-- **Containers**: list, inspect, control, read logs and open a console: [containers](docs/containers.md#containers).
-- **Networks & volumes**: a read-only inventory: [networks and volumes](docs/containers.md#networks-and-volumes).
-- **Images**: list, pull and remove: [images](docs/containers.md#images).
-- **Recipes**: ready-made stacks and Pkl building blocks: [recipes](docs/recipes.md).
-- **Appearance and Live Updates**: per-browser settings: [appearance](docs/containers.md#appearance-and-live-updates).
-- **Managed secrets**: Vault KV v2 and Infisical references written as Dill secret files: [secrets](docs/secrets.md).
-- **Auth**: one owner login, an API token for scripts and a metrics key: [security](docs/security.md).
-- **Engine alignment**: refuses lifecycle actions when a [stack](#stacks) declares another engine than the connected one.
-
-### Updating a stack
-
-**Update** on the stack page is owner-only and has two steps.
-
-1. **Pull.** Brine asks the stack's host which images an update uses and lists them. **Pull images** pulls each one on that host, through its agent, showing progress. For a registry other than Docker Hub you can give a username and password or token; they are used for that registry's pulls only and are never stored, logged or audited.
-2. **Review and apply.** The plan is made with pull policy `never`, so it shows the old and new image ID of every container that will be recreated, and applying it pulls nothing. If a tag has moved on the host since the review, Dill refuses the review and you update again. If nothing would change, the page says the stack is already up to date.
-
-A pull that fails, or cannot be confirmed, stops the update before the plan and names the image; a refusal that is clearly a missing or wrong login says that a login is needed. Pulled images stay on the host when an update is cancelled or abandoned. A success is a deploy: it advances the deployed revision.
-
-- A service with `pullPolicy = "never"` is not pulled for. A digest-pinned image stays at its digest.
-- Update reads the images, their pull policy and platform from the host's plan, so it is offered only for an agent that reports them.
-- A service that sets `platform` is pulled for that platform. An agent that cannot do that is not asked to: nothing is pulled beforehand, the review says so, the images are pulled as it is applied, and the plan cannot show newer images. Pulling at apply applies to every service, so such a stack that also has a service set to `pullPolicy = "never"` cannot be updated: Update names both and does nothing. Such an apply has no registry login, so an update that would need one there is refused before anything is pulled: pull the images on the host first, then Deploy.
-- A job with `pullPolicy = "always"` is pulled again by Dill when its hook runs. The review does not show a job's image change.
-
-Over the API, `POST /api/stacks/{name}/update/pull` (optional body `{"credentials":[{"registry":"…","username":"…","password":"…"}]}`, accepted only from a signed-in browser session with its CSRF header) pulls and answers `request_id`, `up_to_date`, `pulled`, `images`, `not_pulled`, `platform` and `plan`. `POST /api/stacks/{name}/update` with `{"request":"…"}` applies it. A plan that would take over a stack Brine did not deploy, or use volumes an earlier stack of the name left, is refused until you [confirm it by naming the volumes](docs/hosts.md#confirm-a-take-over-over-the-api), or review it on the page.
-
-### Preflight checks
-
-A deploy review shows what Dill checked on the host, such as whether a published port is free or a bind source exists. Failures come first, each with what to fix. A failed check disables **Deploy**, and Dill declines at apply anyway; an unknown result only warns. An agent that does not report checks shows **not checked**. The API returns the checks of a declined run, and a Git auto-deploy or webhook that Dill declines for one records `check_failed` and is not retried.
-
-### Going back to an earlier version
-
-On a stack's history, **Go back to this version** deploys an earlier successful deploy again: the files the host kept of it, run with the image IDs its containers had. Nothing is pulled, and it is reviewed like any deploy, with rollback on by default where the agent supports it. It restores containers and configuration, **not data**; variables and secrets are the current ones (the review names the variables that changed since), and hook jobs run again. The workspace or Git source is not changed, so the stack page says which version runs and whether the source differs. A Git stack with auto-deploy would deploy the new version again on its next change; the review offers to pause it.
-
-It is offered only when Brine has the deploy's image IDs, the host still has its files, the engine is the same and the agent can run recorded images. Otherwise the history says what is missing, and if the host no longer has an image, Dill's refusal is shown.
-
-The agent keeps the images a deploy replaces, tagged under `localhost/dill-kept/`: two per service by default, set with `--keep-images` on `brine agent` (paired hosts) or on the Brine server (this machine); `0` keeps none. The image each saved snapshot was taken with is kept too, under `localhost/dill-snapshot/`, whatever `--keep-images` says, until the snapshot expires or its save fails. The Images pages mark them **Kept for going back** or **Kept for a snapshot** and offer no Remove; `DELETE /api/images/{id}` refuses one unless it carries `kept=true`.
-
-Over the API, `POST /api/stacks/{name}/goback` takes `{"request":"…"}`, the request ID an earlier deploy answered with, with the same role as a deploy. It plans and applies in one call, rolls back if it fails where the agent can, and pauses Git auto-deploy first unless the body has `"pause_auto_deploy": false`. The answer names the variables that changed since that deploy, without values.
-
-### Rollback and recovery
-
-A deploy or update review has **Put the old containers back if this fails**, on by default when the host's agent supports it. A failed or cancelled run whose containers are back says so, is never shown as a success and does not advance the deployed revision. **Data is not restored.** An update that was killed part way leaves containers set aside; the stack page and Attention then offer **Recover**, keeping either the previous or the current containers. See [docs/hosts.md](docs/hosts.md#rollback-and-recovery).
-
-Over the API, `POST /api/stacks/{name}/up` and `/update/pull` take `"rollback": true` and `"remove_snapshots": true` ([delete expired snapshots](docs/snapshots.md#deleting-expired-snapshots)), both off when omitted, and `POST /api/stacks/{name}/recover` takes `{"choice":"previous"}` or `{"choice":"current"}`, with the same role as a deploy.
-
-Git auto-deploy, incoming triggers and schedules follow each stack's **Put the old containers back if an automatic deploy fails** setting, which the owner can also set with `PUT /api/stacks/{name}/auto-rollback` and `{"auto_rollback":true}`. It is on for new stacks and off for existing ones. When it is on and the host or Dill cannot roll back, nothing is deployed. See [docs/hosts.md](docs/hosts.md#automatic-deploys).
-
-## Configuration variables
-
-For local stacks, use **More → Variables** for values common to
-stacks. Each stack page shows inherited values and lets you add stack-specific
-values. Stack values win over shared values with the same name. These are **non-secret configuration**:
-values are stored on disk and can appear in Pkl output, plans, diagnostics, and
-container inspection. Do not store credentials or other sensitive values here.
-
-Names are uppercase letters, digits, and underscores, beginning with a letter.
-Enter the short name `APP_DOMAIN` in the UI, and read the namespaced value in Pkl:
-
-```pkl
-local domain = read("env:BRINE_VAR_APP_DOMAIN")
-local logLevel = read?("env:BRINE_VAR_LOG_LEVEL") ?? "info"
-// Example use: ["PUBLIC_URL"] = "https://\(domain)"
-```
-
-Legacy invocations receive variables only in the stack-scoped Dill process, not
-Brine's own environment.
-a later variable change invalidates the reviewed inputs. Secret references in
-Variables are separate from these configuration values and never become
-`BRINE_VAR_` secret material. Saving
-or deleting a variable does not redeploy: the next operation uses the current
-values. A change between plan and deploy can change the outcome; re-plan after
-any variable change. Global variables are visible to every legacy stack; they are
-not an isolation or authorization mechanism. Back up the private Brine data
-directory if these settings must be retained. One Brine process must own a data
-directory; cross-process variable writes are not coordinated.
-
-For operator-managed backups of private Brine state and an isolated restore drill, see [Control-plane backup and recovery](docs/control-plane-recovery.md). This does not cover application data.
+One owner account. No other users or roles.
 
 ## Requirements
 
-- Go 1.26+ to build from source
-- Node.js 22+ and npm to build the web assets (`make build` does this for you)
-- Nothing else for deploying: stacks on this machine deploy through Brine's own
-  agent, which uses the Dill library built into Brine. Deploying needs
-  a local Unix engine socket (`unix://…`); with another engine address the agent
-  only reads, and Brine logs why. The image also bundles the `dill` program, for
-  a person to run by hand.
-- Pkl (Dill can download it with checksum verification, or set `DILL_PKL_PATH`)
-- Docker or Podman with an accessible socket
-- `git` for Git-backed stacks
+- Docker or Podman. Deploying needs a local `unix://` engine socket; with any
+  other address Brine only reads, and logs why.
+- Pkl and `git`, both in the container image. The image also holds the `dill`
+  program.
+- To build from source: Go 1.26+, Node.js 22+ and npm.
 
-## Quick start
-
-```sh
-make build
-./bin/brine
-```
-
-On first start Brine generates the owner's password and an API token and prints
-them once. Save them. `~/.brine/credentials.json` (mode `0600`) holds only
-their hashes. Change the password and token in **Settings → General**.
-
-Open <http://localhost:8080> and sign in. To set credentials explicitly:
-
-```sh
-BRINE_AUTH_PASSWORD='choose-something' ./bin/brine
-```
-
-### Forgotten password
-
-On the machine Brine runs on, stop Brine, run the reset as the account that runs
-it, and start Brine again:
-
-```sh
-brine --reset-owner-password --data-dir ~/.brine
-```
-
-It prints a new password once, keeps the username and API token, and revokes the
-metrics key. For the systemd and Docker installs below:
-
-```sh
-sudo systemctl stop brine
-sudo -u brine brine --reset-owner-password --data-dir /var/lib/brine
-sudo systemctl start brine
-```
-
-```sh
-docker stop brine
-docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine brine --reset-owner-password --data-dir /var/lib/brine
-docker start brine
-```
-
-A password set by `--auth-password` or `BRINE_AUTH_PASSWORD` is changed there
-instead.
+**Access to the engine socket is root access to the host.** Read the
+[security model](docs/security.md) before exposing Brine.
 
 ## Docker
 
-Tagged builds are published to `ghcr.io/umayr/brine` for Linux amd64 and
-arm64. Use the tag or digest from the [GitHub release](https://github.com/umayr/brine/releases)
-rather than a floating `latest` tag. Paired hosts run the agent from the same
-image, so a new Brine image updates them too; see [hosts](docs/hosts.md).
-
-The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** removes the stack's containers and runs its down jobs. It keeps images, volumes, networks and files. **Teardown** removes containers, images and the stack's own networks, keeps volumes and files, and does not run down jobs. Its review on the stack page also offers **Also delete this stack's data**, off by default, which [deletes the volumes it names](docs/hosts.md#deleting-a-stacks-data) for good. The API has no such option. Inspect the target before retrying; see the [cleanup recovery runbook](docs/control-plane-recovery.md#if-down-or-teardown-fails).
+Use a version tag or digest from the
+[releases](https://github.com/umayr/brine/releases), not `latest`. Images are
+`ghcr.io/umayr/brine`, for amd64 and arm64.
 
 ```sh
-docker build -t brine .
 sudo install -d -m 0700 /var/lib/brine
 docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  -e BRINE_AUTH_PASSWORD='choose-something' \
-  brine --bind 0.0.0.0 --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.32.0 --bind 0.0.0.0 --data-dir /var/lib/brine
+docker logs brine   # the generated password and API token, printed once
 ```
 
-`/var/lib/brine` is Brine's data folder. It is a folder of the host, mounted **at
-the same path inside and outside**, and `--data-dir` names it: stacks keep their
-relative bind mounts and delivered files under it, and the engine looks for them
-at that path on the host. With a named volume, or two different paths, the review
-of such a stack fails and nothing is changed.
+- **Mount the data folder at the same path inside and outside**, and name it
+  with `--data-dir`. Stacks keep relative bind mounts and delivered files under
+  it, and the engine looks for them at that path on the host. With a named
+  volume or two different paths, the review of such a stack fails.
+- The same goes for `/var/lib/dill/secrets`, which holds
+  [secret files](docs/secrets.md).
+- `--bind 0.0.0.0` is needed inside the container. Publish only to loopback, or
+  put a TLS proxy in front and add `--secure-cookies`.
+- `--stop-timeout 200` (Compose: `stop_grace_period: 200s`) lets running deploys
+  finish: Brine waits up to about 3 minutes. A deploy cut off is **unknown**.
+- The health check runs `brine healthcheck` and follows `--port` and `--bind`.
+  It reads a file in `/tmp`, so with `--read-only` add `--tmpfs /tmp`. Podman
+  runs health checks only from Docker-format images.
+
+To build your own image: `docker build -t brine .` (build args `VERSION` and
+`PKL_VERSION`). Without a release version in `VERSION`, also set
+`--agent-image` to pair other hosts.
 
 ### Unraid
 
-`/` and `/var/lib` are in RAM on Unraid, so a reboot loses what is there. Use a
-folder on the pool, at the same path inside and outside: in the command above,
-`/mnt/cache/appdata/brine` for `/var/lib/brine` (mount and `--data-dir`), and a
-folder such as `/mnt/cache/appdata/brine-secrets` for `/var/lib/dill/secrets`
-(mount and `--secrets-dir`). In a paired host's command, move `/var/lib/brine-agent`
-likewise and add `--state-dir <folder>`; its secrets are in `deploy` inside that
-folder (`--deploy-dir` moves them). Appdata Backup stops containers while it runs.
+`/` and `/var/lib` are in RAM, so a reboot loses them. Use folders on the pool,
+at the same path inside and outside: for example `/mnt/cache/appdata/brine`
+(mount and `--data-dir`) and `/mnt/cache/appdata/brine-secrets` (mount and
+`--secrets-dir`). In a paired host's command, move `/var/lib/brine-agent` the
+same way and add `--state-dir <folder>`; its secrets are in `deploy` inside it.
+Appdata Backup stops containers while it runs.
 
-The container must bind its internal interface; publish only to host loopback.
-`/var/lib/dill/secrets` holds the [secret files](docs/secrets.md) of your stacks,
-and has to be the same path inside and outside.
-`--stop-timeout 200` gives Brine time to finish deploys its own agent is running
-when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200s`.
-A password or token you don't set is generated and printed once, at first start:
-`docker logs brine`.
-The image's health check (`brine healthcheck`) asks `/api/health` at the address
-Brine wrote to `BRINE_HEALTHCHECK_ADDRESS_FILE` when it started listening, so it
-follows `--port` and `--bind`. The file is in `/tmp`: with `--read-only`, give the
-container a writable `/tmp` (`--tmpfs /tmp`), or it reports unhealthy while Brine
-serves. Podman runs it only from a Docker-format image; an OCI-format image has no
-health check.
+## Podman
 
-For Podman, mount its socket and override the engine flags. Podman starts containers
-at boot only when they have `--restart always` and its `podman-restart` service is
-enabled (`systemctl --user enable podman-restart` when rootless, which also needs
-`loginctl enable-linger`):
+Containers start at boot only with `--restart always` and the `podman-restart`
+service enabled.
+
+Rootless:
 
 ```sh
-# Rootless: the folder is your user's.
+systemctl --user enable --now podman.socket podman-restart.service
+loginctl enable-linger
 sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine
 podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
-  -v /run/user/1000/podman/podman.sock:/run/podman/podman.sock \
+  -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
-  -e BRINE_AUTH_PASSWORD='choose-something' \
-  brine --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.32.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
-For rootful Podman, make the folder without `-o`, run with `sudo podman`, mount
-`/run/podman/podman.sock` and add
-`-v /var/lib/dill/secrets:/var/lib/dill/secrets`, after making that folder.
+Rootful: enable `podman.socket` and `podman-restart.service` without `--user`,
+create the folder without `-o`, run with `sudo podman`, mount
+`/run/podman/podman.sock`, and create and mount `/var/lib/dill/secrets` too.
 
-Build args: `PKL_VERSION` (default `0.31.1`; the download must match the digest
-in `dill/internal/loader/pkl-toolchain.json`), `VERSION` (the version string of
-both programs).
-
-To connect other hosts with their own agent, see [connecting other hosts](docs/hosts.md).
-
-The container runs as root because it needs the Docker socket. Treat access to the
-socket as root access to the host.
+Rootless Podman cannot use [secret files](docs/secrets.md).
 
 ## systemd
+
+Releases hold no `brine` binary, so build it: `make build`. You also need Pkl.
 
 ```sh
 sudo useradd --system --home /var/lib/brine --shell /usr/sbin/nologin brine
 sudo usermod -aG docker brine
-
-sudo install -m 0755 bin/brine /usr/local/bin/brine
-sudo install -m 0755 bin/dill  /usr/local/bin/dill
-sudo install -m 0755 /path/to/pkl  /usr/local/bin/pkl
-
-sudo install -m 0644 packaging/brine.service /etc/systemd/system/brine.service
+sudo install -m 0755 bin/brine bin/dill /path/to/pkl /usr/local/bin/
+sudo install -m 0644 packaging/brine.service /etc/systemd/system/
 sudo install -d -m 0750 /etc/brine
 sudo install -m 0600 packaging/brine.env.example /etc/brine/brine.env
 sudo editor /etc/brine/brine.env   # set BRINE_AUTH_PASSWORD
-
 sudo systemctl daemon-reload
 sudo systemctl enable --now brine
-sudo systemctl status brine
 ```
 
-`StateDirectory=brine` creates `/var/lib/brine` with the right ownership. If you use
-Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
+The unit runs Brine as an ordinary user with data in `/var/lib/brine`. It cannot
+write root-owned secret files, so use the container for stacks with secrets.
+For Podman, edit `User`, `Group`, `ExecStart` and the socket.
 
-## Authentication
+## First login
 
-- Browser sessions use an `HttpOnly`, `SameSite=Lax` cookie. State-changing requests
-  require a CSRF token (the UI adds it automatically).
-- API clients use `Authorization: Bearer <api-token>` and do not need CSRF:
+Open <http://localhost:8080>. On first start Brine prints a generated password
+(user `admin`) and API token **once**; only their hashes are kept, in
+`credentials.json` (mode 0600). Change them in **Settings → General**, or set
+`BRINE_AUTH_PASSWORD` and `BRINE_API_TOKEN`.
 
-  ```sh
-  curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://localhost:8080/api/stacks
-  ```
+**Forgotten password:** stop Brine and reset it as the user that runs it:
 
-- In **Settings → General**, change the username and password, regenerate the
-  API token, or create the metrics key. Each asks for your current password. New
-  passwords need at least 15 characters. A sign-in change signs out all browser
-  sessions and revokes the metrics key; the API token stays. Regenerating stops
-  the old token at once and signs no one out. A new token or key is shown once.
-- The metrics key opens `GET /metrics` and nothing else: see
-  [docs/metrics.md](docs/metrics.md).
-- Flags and environment settings take precedence and lock their individual
-  fields in General. When both password and token are supplied at startup, no
-  credentials file is opened, the account is managed entirely outside the app
-  and there is no metrics key. Without a
-  username override, Brine uses the stored username, or `admin` if none exists.
-- Run only one Brine process per data directory. Brine holds `brine.lock` in it
-  for as long as it runs, and a second Brine started on the same directory
-  refuses with "the data folder is in use by another Brine (pid …)". So do
-  the offline commands: `--reset-owner-password` and
-  `--init-source-history`. Brine v0.15.0 and
-  older take no lock and cannot be detected: stop them before starting this
-  release. If you edit or replace the
-  credentials file outside Brine, restart Brine with the verified file before
-  using General. If an update reports uncertain durability, inspect the private
-  file before restarting; Brine refuses further changes until restart.
-- Sessions live in memory; restarting Brine signs everyone out.
-- Login and General's password confirmations share a 20-attempt budget per
-  client IP in a fixed five-minute window, including successful attempts.
-  Success does not reset the window. Limits are per process
-  and reset on restart. Password checks are globally bounded; overload can return
-  HTTP 503. Brine uses the direct peer address and does not trust forwarded IP
-  headers. Behind a reverse proxy, all clients sharing its address share one login
-  budget and can lock each other out; restrict access at the proxy and apply
-  appropriate per-client rate limits there. Multiple Brine instances do not share
-  limits, so distributed clients and requests spread across instances can multiply
-  the aggregate attempt rate. If the 10,000-address table is full of live entries,
-  new addresses are rejected until an entry expires; live limits are never evicted
-  to admit a newcomer. Expired slots are reclaimed on demand. A distributed
-  flood can therefore deny login to new addresses for as long as the table stays
-  full; enforce network-level abuse controls at the proxy or other network boundary.
-- Brine does not terminate TLS. Put it behind a reverse proxy and add
-  `--secure-cookies` to the `ExecStart` line.
-
-`--no-auth` disables authentication and CSRF. Use it only on localhost during
-development; it is explicitly unsafe on a network. Never publish or proxy a
-no-auth instance, including through a reverse proxy bound to a LAN interface.
-Loopback binding and browser-origin checks are defense in depth, not authentication;
-local processes and non-browser clients can still control it.
-
-## Configuration
-
-| Flag | Environment | Default | Description |
-|---|---|---|---|
-| `--port` | | `8080` | HTTP listen port |
-| `--bind` | | `127.0.0.1` | Literal listen IP; no-auth requires loopback |
-| `--data-dir` | | `~/.brine` | Stack files, recipes, credentials |
-| `--engine` | | `docker` | `docker` or `podman` |
-| `--engine-socket` | | auto | Engine host/socket, e.g. `unix:///var/run/docker.sock` |
-| `--auth-user` | `BRINE_AUTH_USER` | stored or `admin` | Owner username |
-| `--auth-password` | `BRINE_AUTH_PASSWORD` | generated | Owner password |
-| `--api-token` | `BRINE_API_TOKEN` | generated | API bearer token |
-| `--no-auth` | | `false` | Disable sign-in (development only) |
-| `--secure-cookies` | | `false` | Set `Secure` on the session cookie |
-| `--agent-image` | | this release's | Image that paired hosts run |
-
-`brine --help` lists every flag. Those for one feature are described with it:
-[webhooks](docs/webhooks.md) (`--webhooks-enabled`),
-[secrets](docs/secrets.md), [audit log](docs/audit-log.md),
-[source history](docs/source-history.md),
-[backup and restore drill](docs/control-plane-recovery.md),
-and [metrics history](#metrics-history).
-
-## Remote hosts
-
-Other hosts pair with Brine's agent from **Hosts**; see [hosts](docs/hosts.md).
-
-## Trust boundary
-
-Engine socket access grants host-level control. Keep authentication and CSRF enabled. Dill and Pkl run with the server user's filesystem permissions. Do not put credentials in project files or logs. [docs/security.md](docs/security.md) covers who may use each route, how paired hosts are trusted, what a backup holds and how to recover credentials.
-
-## Data directory
-
-Persisted credentials require a canonical, service-owned mode-0700 state directory
-and a regular, service-owned, single-link mode-0600 credential file. Symlinks,
-group/world-writable ancestors (including sticky temporary directories), and ACLs
-that expand or inherit access are rejected rather than silently repaired. macOS
-permits deny-only ACLs; Linux rejects extended access and default POSIX ACLs.
-Provision a private state directory without inherited grants before startup; mode
-bits alone do not neutralize ACLs. Uninspectable ACLs fail closed. File-backed
-credential handling is supported on Linux/macOS; other platforms require explicit
-credentials instead of an insecure filesystem fallback.
-
-```
-~/.brine/
-  brine.lock                # 0600, held while Brine runs; holds its pid
-  credentials.json          # 0600
-  metrics-history.db        # 0600, with --metrics-history-enabled
-  stacks/<name>/
-    compose.pkl             # entrypoint (configurable)
-    meta.json               # stack metadata, git status
-    repo/                   # clone for git-backed stacks
-  recipes/<slug>/
-    body.pkl
-    meta.json
+```sh
+brine --reset-owner-password --data-dir /var/lib/brine
 ```
 
-Stack and recipe paths are validated; newly created directories are `0700` and files `0600`.
-
-### Metrics history
-
-Off by default. With `--metrics-history-enabled`, Brine holds one metrics stream to its own agent and one to each connected paired host that offers metrics, and records a sample a minute into `metrics-history.db` (SQLite) in the data folder, or in `--metrics-history-dir` (an existing folder of its own). `--metrics-history-max-pages` limits the file's size in 4 KiB pages; recording stops at the limit and nothing is deleted. Each host page, **This machine** included, then has 1 h, 24 h and 7 d charts beside Live. A step with nothing recorded (Brine stopped, the host disconnected, history off) reads "not recorded", never zero. Samples come about a minute apart rather than on the minute, so a 1 h step that falls between two samples less than 90 seconds apart reads as the step beside it: a gap shows only where a sample is missing. Live metrics work the same with history on or off.
-
-- **Size.** A week of one host is about 0.85 MB. Settings → Metrics History shows the file and its size.
-- **Clearing.** Brine never deletes history on its own, not even to make room. An owner clears it by hand: Settings → Metrics History → Clear History reviews the samples older than 7 days, 30 days, 90 days, 180 days or 1 year, for one host or all hosts (including hosts no longer paired), with their time range, count and the file's size, and deletes only the reviewed rows after confirmation. The API is `GET /api/metrics-history/clear?host=&older_than_days=` to preview and `POST /api/metrics-history/clear` with `{"host": "", "older_than_days": 90}` to clear (`host` empty means all hosts). Each clear is audited with its scope and count. The file does not shrink; SQLite reuses the freed space for new samples. If the disk fills, `--metrics-history-max-pages` is reached or a write fails, recording stops for the rest of the run, and the host pages and Settings say why. Turning history off keeps the file.
-- **Pairings.** Samples are kept by pairing: a host that is revoked and paired again starts a new history, and its old samples are kept but not shown. Brine's own machine is `local`, which no pairing can be.
-- **Backups.** The file is copied consistently while Brine records. In the data folder it is also copied when a later run has history off; a file in a custom `--metrics-history-dir` is not backed up once history is off.
-- **Restart only.** Turning history on or off, or moving the file, takes effect at the next start.
-
-On first open of an absent recipe library, Brine stages starter recipes privately and publishes them together without replacing an existing library. Existing empty or partial libraries are not repaired, and deleted starters are not restored. Existing recipe directories are left unchanged, including their permissions; unlike earlier versions, startup no longer chmods them. Check their permissions independently; the data directory is still restricted to `0700`. A non-directory or symlink at the library path fails startup.
-
-A seed or publication error stops startup; restart retries if the library remains absent. Failed publication retains the private `.recipes-attempt-*` directory for inspection; inspect the library before retrying if publication was uncertain. Cleanup after success or a known pre-publication failure is best effort and may leave an attempt directory. Atomic publication requires Linux or macOS; on other platforms where Brine builds, an existing library remains usable, but creation fails closed.
-
-Git stack creation uses the configured deploy timeout (five minutes when it is
-non-positive), rather than the ordinary request timeout. A request cancellation
-or deadline before publication stops registration and cleans that attempt's staging
-area; existing stack paths are never replaced. Once publication begins, cancellation
-cannot guarantee rollback. If the response is lost, check the stack name before
-retrying: creation may have succeeded. A process crash can leave a private staging
-directory requiring operator inspection. Git retains the service's existing
-execution environment and authority.
-
-File-backed authentication requires a canonical private data directory on Linux
-or macOS: owned by the server user, mode `0700`, beneath root/server-owned
-ancestors without group/other write permission. Credential files must be regular,
-single-link, server-owned files with mode `0600`; symlinks, hardlinks, unsafe
-parents (including temporary shared directories) and permissive existing state
-are rejected before credentials are read. Brine does not chmod unrelated files
-or automatically repair preexisting unsafe state. Before upgrading an existing
-installation, stop Brine and inspect the exact data directory and credential
-file ownership, modes and link identities; deliberately provision a private
-canonical location rather than blindly chmodding a path that may be a link.
-New image data volumes start private; existing volumes retain their old modes
-and may require operator repair. On other platforms, supply both explicit login
-password and API token; file-backed credential loading fails closed.
-
-## Stacks
-
-Stacks amend the published Dill schema:
-
-```pkl
-amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
-
-config {
-  name = "my-app"
-  engine = "docker"
-  services {
-    ["web"] {
-      image = "nginx:alpine"
-      ports {
-        new Port { target = 80; published = 8080 }
-      }
-    }
-  }
-}
+```sh
+docker stop brine
+docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine \
+  ghcr.io/umayr/brine:v0.32.0 --reset-owner-password --data-dir /var/lib/brine
+docker start brine
 ```
 
-Keep `config.name` equal to the Brine stack name. The starter template syncs it while
-you type, and the server rewrites the placeholder on create if it was left as `my-app`.
+It prints a new password once, keeps the user name and API token, and revokes
+the [metrics key](docs/metrics.md). It takes no other flags. A password set by
+flag or environment is changed there instead.
 
-### Drift
+## First stack
 
-For the owner, a stack's status line says whether it still runs what Brine last deployed. Brine asks the
-stack's host, its own agent included, for Dill's plan of the last successful deploy: the same request and
-the files it used, which the host keeps. Nothing is uploaded, written or saved, and no secret file is
-delivered. Brine never compares the running containers itself.
+1. **Stacks → New stack**: write it here, clone it from Git, or pick a ready-made
+   one ([recipes](docs/recipes.md)).
 
-- **matches the last deploy:** the plan changes nothing. Kept resources and images pulled on every deploy do
-  not count.
-- **running the restored image:** the last deploy was a Restore data, and its service still runs what it put back.
-- **the last update was rolled back**, or **a newer image was pulled and is not deployed:** the only difference
-  is an image tag that an update through Brine moved.
-- **a secret file changed since the last deploy:** the only difference is what the secret files hold, and Brine
-  writes every secret file of the stack. It may be a newer value Brine wrote or an edit on the host: Brine keeps
-  nothing that tells them apart. A deploy takes the file as it is.
-- **changed outside Brine:** the plan would change something that Brine's records do not explain; the line names
-  each resource, the change and the fields, never their values. A changed secret file is one of these when any
-  secret file of the stack comes from elsewhere.
-- **drift unknown:** the host could not be reached, refused or failed the check. The reason, and for a coded
-  refusal what to fix, is shown.
-- **not compared:** the last deploy cannot be planned again: its variables changed (their values are not kept),
-  the host's engine changed, or its files are no longer on the host. It is also not compared while a request on
-  the stack is being planned, applied or has no final answer, and after a stop through Brine.
-- **source changed since the last deploy:** the files, entrypoint or variables a deploy would send now differ
-  from the last deploy's, by digest.
+   ```pkl
+   amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
 
-Nothing is compared before the first successful deploy, while a deploy runs, or after one whose outcome is
-unknown. The check runs when the page opens, again under the Live Updates preference but no more often than
-every 30 seconds (each one is a plan on the host), and with **Check again**. Results are reused for 20 seconds,
-unless a request on the stack was sent since.
+   config {
+     name = "my-app"
+     engine = "docker"
+     services {
+       ["web"] {
+         image = "nginx:alpine"
+         ports { new Port { target = 80; published = 8080 } }
+       }
+     }
+   }
+   ```
 
-### Upgrading existing stacks to Dill 0.20
+   Keep `config.name` equal to the stack's name, and `engine` equal to the
+   target's engine; Brine refuses to plan a mismatch. Change `published` if
+   Brine is on port 8080.
+2. **Plan**, read the review, then **Apply**. See [deploying](docs/deploying.md)
+   and [removing](docs/removing.md).
 
-Dill 0.19 moved to a strictly typed schema with object forms only, and 0.20
-constrains every identifier field. Before running
-existing stacks with the new binary, point their import at
-`package://pkg.ushd.ca/dill@0.32.0#/dill.pkl` and rewrite:
+## Data folder
 
-- `ports = List("8080:80")` → `ports { new Port { target = 80; published = 8080 } }`
-  (`protocol` and `hostIp` are fields of `Port`).
-- Service `volumes = List(...)` → `mounts { ... }`. Named volumes become
-  `new VolumeMount { volume = "pgdata"; target = "/var/lib/postgresql/data" }` and
-  must be declared in `config { volumes { ["pgdata"] {} } }`. Binds become
-  `new BindMount { source = "/abs" or "./rel"; target = "/x"; readOnly = true }`
-  and tmpfs `new TmpfsMount { target = "/tmp" }`. `Mount`, `externalVolume` and the
-  mount `name` are gone: declare external volumes as
-  `volumes { ["x"] { ownership = "external"; name = "engine-name" } }`.
-- `dependsOn = List("db")` → `dependsOn { new Dependency { service = "db" } }`
-  (default condition `"ready"`).
-- Health check `test` → `new ExecTest { argv { "pg_isready" } }`,
-  `new ShellTest { script = "..." }` or `new NoTest {}`.
-- `networkMode` accepts only `"bridge"`, `"host"` or `"none"`; use `networks`
-  for named networks.
-- Hooks `beforeCreate`, `afterCreate`, `beforeUpdate` and `afterUpdate` are removed:
-  use `beforeUp` / `afterUp` (`UpHook`, with `onChange`) and `beforeDown` /
-  `afterDown` (`DownHook`).
-- A Plan marks a hook whose job is manual (Dill v0.23.0 reports `manual: true`) as
-  a manual hook: the deployment does not run it and needs an earlier successful
-  run, from **Run job** on the stack page or `dill job`.
-- Resource fields are typed: `memLimit = 512.mib`, `cpus = 0.5`,
-  `cpuset { 0; new CpuRange { first = 2; last = 5 } }`, `capAdd { "NET_ADMIN" }`,
-  `devices { new Device { hostPath = "/dev/dri" } }`, `pidsLimit` of -1 or above 0,
-  and `cpuShares` from 2 to 262144. Dangerous capabilities need
-  `--allow-privileged`, like `privileged`.
-- From 0.20: omit `name`, `command` or `entrypoint` instead of setting `""` or
-  `List()`; `containerName` and volume `name` need at least 2 characters;
-  `image` and `user` can't contain whitespace (`user` is `name|uid[:group|gid]`);
-  environment keys can't contain `=`. `TmpfsMount` defaults to `noexec`,
-  `nosuid` and `nodev`; set `noexec = false` where a program runs from tmpfs.
-  New typed fields: `readOnlyRootFilesystem`, `groupAdd`, `platform`,
-  `workingDir`, `extraHosts` and `logging`.
-- From 0.21 (no breaking changes): `capDrop`, `noNewPrivileges`, `pidMode = "host"`
-  (needs `--allow-privileged`), `hostname`, and `propagation` on `BindMount`.
-- From 0.22 (no breaking schema changes): `restartRetries` (with
-  `restart = "on-failure"`), `stopSignal`, `stopGracePeriod`, `ulimits`, `sysctls`,
-  `tty`, `stdinOpen`, `shmSize`, `dns`, `dnsSearch` and `dnsOptions`. `stop` and
-  `down` now use the container's grace period instead of a fixed 10s, and plan
-  diffs never show environment values.
-- From 0.23 (no breaking schema changes): `trigger`, `timeout`, `successExitCodes`
-  and `attempts` on `Job`. Dill keeps each job's last container as its outcome;
-  one left behind by an older Dill needs `dill job NAME --retry`.
+Brine keeps everything in `--data-dir`, which must be private: see
+[data folder rules](docs/security.md#data-folder). [Back it up](docs/control-plane-recovery.md).
 
-Brine does not rewrite existing stack files, recipes, or Git repositories.
-Validate the migrated project and review its plan before deploying. These Pkl
-schema changes do not rename Brine's own REST API fields or Git settings.
+## Flags
 
-Git-backed stacks support branch, subfolder, entrypoint, and read-only settings.
-A repository is reached over `https`, `ssh` or a local path; other Git transports
-(`http`, `git`, `ext::`) are refused.
+`brine --help` prints them. Paired hosts run `brine agent`, with
+[its own flags](docs/hosts.md#agent-flags).
 
-For a private repository, save a credential in **Settings → Git**: a user name
-and token for HTTPS, or an SSH private key (without a passphrase) and the host's
-key, whose fingerprint you confirm. A stack uses the one for its repository's
-host; it is never sent anywhere else, also not after a redirect, and never shown
-again. SSH with a saved key accepts only the saved host key and ignores this
-user's SSH configuration. A URL with a password or token in it is refused.
-Credentials are stored in `<data-dir>/git-credentials.json` (owner only), so a
-backup holds them.
-
-Git auto-deploy pulls on the stack's poll interval, or as soon as a forge sends a
-[Git push webhook](docs/webhooks.md#git-push-from-a-forge), and deploys each new commit
-once, unattended, like a webhook's deploy, for stacks that deploy through an
-agent: a host stack, or a local one, which deploys through Brine's own agent.
-If Brine's own agent did not start, local auto-deploy stays paused: the
-preference and interval are saved, and you pull, review and deploy manually. See
-[docs/hosts.md](docs/hosts.md#git-auto-deploy). Remote HTTPS Git policy is
-separate.
-
-## API
-
-All routes are under `/api` and require authentication (except `/api/health`).
-
-| Method | Path | Description |
+| Flag | Default | Meaning |
 |---|---|---|
-| `GET` | `/api/health` | Liveness check (public) |
-| `GET/POST` | `/api/stacks` | List or create stacks |
-| `POST` | `/api/stacks/git` | Create a stack from a Git repository |
-| `GET/PUT/DELETE` | `/api/stacks/{name}` | Read, update, or delete a stack |
-| `POST` | `/api/stacks/{name}/{up,down,stop,start,restart,teardown}` | Lifecycle |
-| `POST` | `/api/stacks/{name}/update/pull` | Pull an update's images and return the plan to review |
-| `GET/POST` | `/api/stacks/{name}/snapshots`, `/restore-data` | List [saved data](docs/hosts.md#saved-data) and restore one snapshot |
-| `POST` | `/api/stacks/{name}/update` | Apply that plan: `{"request":"<request_id>"}` |
-| `POST` | `/api/stacks/{name}/recover` | Settle an interrupted update: `{"choice":"previous"}` or `"current"` |
-| `POST` | `/api/stacks/{name}/job` | Run one job: `{"job":"name","retry_job":false}` ([docs/hosts.md](docs/hosts.md)) |
-| `GET` | `/api/stacks/{name}/plan` | Desired-vs-live plan |
-| `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
-| `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |
-| `GET/POST` | `/api/stacks/{name}/files` | List or create stack files |
-| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file. A `PUT` here or on the stack may send `If-Match` with the SHA-256 (hex) of the content it was made from, and gets `412` if the file has changed since |
-| `POST` | `/api/stacks/{name}/entrypoint` | Change the entrypoint |
-| `GET/PATCH` | `/api/stacks/{name}/git` | Git settings |
-| `POST` | `/api/stacks/{name}/git/pull` | Pull |
-| `GET` | `/api/stacks/{name}/git/push` | List what a push would commit (`files`, unpushed `commits`, `arrived`, `secrets`, `token`) |
-| `POST` | `/api/stacks/{name}/git/push` | Commit and push that list (non-read-only); `{"token":"…","message":"…"}`, message optional |
-| `GET` | `/api/containers` | All engine containers |
-| `GET` | `/api/containers/{id}` | Inspect |
-| `POST` | `/api/containers/{id}/{start,stop,restart}` | Control |
-| `GET` | `/api/containers/{id}/logs` | SSE log stream |
-| `GET` | `/api/images` | List images |
-| `POST` | `/api/images/pull` | Pull (SSE progress) |
-| `DELETE` | `/api/images/{id}` | Remove |
-| `GET/POST` | `/api/recipes` | List or create building blocks |
-| `GET/PUT/PATCH/DELETE` | `/api/recipes/{slug}` | Manage a building block |
-
-Git push uses `chore: update stack via brine` for an omitted, whitespace-only, or empty object body, or an empty `message`. Otherwise the body must contain exactly one string `message` and fit within 64 KiB. Invalid bodies return `400` before Git runs on an otherwise eligible stack.
-
-The container and image routes act on Brine's own host. Add `?host=<id>`, a paired host's ID from **Hosts**, to act on that host instead; without it the answers are unchanged. Only the owner may name a host, with a browser session or the owner API token. The metrics key is refused (`403`), and an unknown host is `404`.
-- **Reads** wait at most 5 s. A host that doesn't answer in time is `504`, a disconnected one `503`, and an engine that isn't answering `502`.
-- **Changes** go only to a connected host whose agent has deploy access. A read-only host, or one whose access is unknown, is refused with `403`, and a disconnected one with `503`, with nothing sent. The agent's answer decides in the end.
-- A Dill-managed container gets only `POST …/stop?host=<id>&emergency=true`; start, restart and a plain stop are `409`. A change whose result Brine can't confirm is `202` with `"status":"unknown"`. Check the host before retrying; Brine never retries it.
-- Registry credentials go only to the paired host's agent, for that one pull, and are never stored or sent to another host. Changes are recorded in the audit log with the host and object, as on the pages.
-
-`POST /api/containers/{id}/stop?emergency=true` stops a Dill-managed container directly, bypassing Dill, and `DELETE /api/images/{id}?force=true` removes an image even when containers use it (a paired host's agent on Podman refuses that). Both work on this machine and with `?host=`. Only the owner reaches them, by browser session or the owner API token, which is the owner's full credential for automation; the metrics key is refused before the route runs. Each is audited with the actor, `bearer` or `cookie`, the host and the option (`emergency`, `force`). Who may use each route, and which need a browser session, is in [docs/security.md](docs/security.md).
-
-For local stacks, deleting a stack accepts `{"remove_containers": true}` to take the stack down first; an omitted or empty body does not remove containers. The down goes through Brine's own agent, and an optional `"confirm":"exact-stack-name"` lets it run by the stack's labels when its project cannot be used; the answer is then `200` with `{"deleted":…,"containers":"stopped by labels, recipe unreadable"}` instead of `204`. **Teardown** requires `{"confirm":"exact-stack-name"}` matching the URL's stack name. Missing or mismatched confirmation returns `409` without starting Dill. Invalid bodies (including unknown or duplicate keys) return `400` without changing the stack.
+| `--port` | `8080` | HTTP port |
+| `--bind` | `127.0.0.1` | Listen IP (a literal address) |
+| `--data-dir` | `~/.brine` | Brine's state. One Brine per folder |
+| `--engine` | `docker` | `docker` or `podman` |
+| `--engine-socket` | found per engine | e.g. `unix:///var/run/docker.sock` |
+| `--secrets-dir` | `/var/lib/dill/secrets` | Where Dill reads [secret files](docs/secrets.md) |
+| `--secret-providers` | none | Absolute path of the provider policy ([secrets](docs/secrets.md)) |
+| `--keep-images` | `2` | Replaced images kept per service for [going back](docs/going-back.md). `0` keeps none; kept ones stay until a teardown |
+| `--console` | off | [Console](docs/containers.md#console) on this machine |
+| `--agent-image` | this release's | Image that paired hosts run |
+| `--auth-user` (`BRINE_AUTH_USER`) | stored, or `admin` | Owner user name |
+| `--auth-password` (`BRINE_AUTH_PASSWORD`) | generated | Owner password |
+| `--api-token` (`BRINE_API_TOKEN`) | generated | API bearer token |
+| `--secure-cookies` | off | `Secure` session cookie; use behind TLS |
+| `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
+| `--session-ttl` | `12h` | Login lifetime |
+| `--request-timeout` | `30s` | Ordinary requests |
+| `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
+| `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md) and schedules |
+| `--webhooks-max-pending` | `10000` | Pending deliveries, 1–100000 |
+| `--webhooks-retention` | `168h` | History kept, 24h–2160h |
+| `--webhooks-allow-private-cidr` | none | Private receiver subnet; repeatable |
+| `--backup-dir` | off | [Snapshots of Brine](docs/control-plane-recovery.md) |
+| `--backup-interval` | `0` (manual) | At least `1m` |
+| `--backup-keep` | none | Required with `--backup-dir`, at least 1 |
+| `--restore-drill`, `--restore-drill-dir` | | [Check a snapshot](docs/control-plane-recovery.md#restore-drill), then exit |
+| `--audit-dir` | `<data-dir>/audit` | [Audit log](docs/audit-log.md) folder |
+| `--audit-max-bytes` | 4 MiB | 64 KiB to 32 MiB |
+| `--source-history-dir`, `--source-history-key` | off | [Source history](docs/source-history.md) archive and key |
+| `--source-history-max-objects` | `100` | At most 512 |
+| `--source-history-max-bytes` | 256 MiB | At most 512 MiB |
+| `--init-source-history` | | Initialize an empty archive, then exit |
+| `--metrics` | off | `GET /metrics` for [Prometheus](docs/metrics.md) |
+| `--metrics-history-enabled` | off | [Host charts](docs/metrics.md#metrics-history) |
+| `--metrics-history-dir` | data folder | Existing folder for the database |
+| `--metrics-history-max-pages` | no limit | Stop recording at this many 4 KiB pages |
+| `--reset-owner-password` | | New password, then exit (with `--data-dir` only) |
+| `--dev` | off | Serve templates and static files from the repository |
+| `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
 
 ## Development
 
 ```sh
-make run          # build web assets + binary, run with --dev
+make build        # web assets and binaries into bin/
+make run          # build and run with --dev
 make test
 make test-race
 make vet
-
-# Standalone component contracts (no engine or Dill required)
-npm ci
-npm run build:web
-npm run test:components
+npm ci && npx playwright install chromium && npm run test:ui
 ```
 
-### Browser regression harness
+Plain `go` commands need the build tags in the `Makefile`. See
+[UI components](docs/ui-components.md) and
+[Dill tests](docs/dill-integration-tests.md).
 
-The tracked fixture and Playwright suite provide browser regression checks locally
-and in CI. Install dependencies with `npm ci` first.
+Browser tests start their own fixtures on localhost ports 18082–18273. Set
+`BRINE_TEST_PORT_BASE` (default 18000) to run a second copy, and
+`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to use another browser.
+`go run ./cmd/brine-fixture` serves a read-only UI with sample data and no
+engine on <http://127.0.0.1:18082>.
 
-```sh
-npx playwright install chromium
-npm run test:ui
-```
+## More
 
-To use an existing Chromium-compatible browser instead, set
-`PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH` to its executable before running the UI tests.
-The suite runs source/component contracts and browser checks against automatically
-managed disposable fixtures on localhost ports 18082 to 18273 (18082 is the main
-fixture, 18083 tests synthetic sign-in). These ports must be free; existing servers
-are not reused. To run a second copy of the suite at the same time, for example
-from another checkout, give it another base: every port is
-`BRINE_TEST_PORT_BASE` (default 18000) plus a fixed offset, so
-`BRINE_TEST_PORT_BASE=28000 npm run test:ui` uses 28082 to 28273.
-The managed fixtures never use a real Dill or engine. Screenshots are saved
-under `test-results/`; these checks do not run lifecycle actions.
-
-To include the production credential flow, set `BRINE_CREDENTIAL_FIXTURE_DIR`
-to a disposable private directory with the ancestry required by
-[file-backed auth](#data-directory). The test uses a unique child directory and
-localhost port 18085 (offset 85 from the base), without a real engine or Dill.
-
- To use a separately
-started disposable login instance, set `BRINE_VISUAL_BASE_URL` and
-`BRINE_VISUAL_PASSWORD` before running `tests/visual.spec.js`.
-
-For populated UI testing without Docker or Dill, start the read-only fixture
-server from the repository root:
-
-```sh
-go run ./cmd/brine-fixture  # http://127.0.0.1:18082
-# In another terminal:
-BRINE_FIXTURE_BASE_URL=http://127.0.0.1:18082 npx playwright test tests/fixtures.spec.js
-```
-
-The fixture uses temporary data, binds only to localhost, blocks infrastructure
-writes, and never connects to a real engine. Its optional `--auth` mode permits
-only login/logout POSTs using disposable fixture credentials. It provides example
-stacks, containers, images, and logs. It is intended for visual inspection, not
-lifecycle integration tests. The ignored `.local/` directory is not a production runtime dependency.
-
-### Development file reload
-
-Run `--dev` from the repository root to read `internal/web/templates/` and
-`internal/web/static/` from disk on each request. Reload the page to see edits;
-rerun `npm run build:web` after changing frontend sources in `internal/web/assets/`.
-Use only a trusted local source tree: development file serving follows symlinks.
-Without `--dev`, templates and static assets remain embedded in the binary.
-
-The production component layer is Brine-owned, with no Tailwind or DaisyUI dependency.
-Customize the plain CSS variables in `internal/web/static/theme.css` (no stylesheet
-rebuild for variable-only edits).
-Static assets are embedded in release binaries, so shipping theme changes requires
-rebuilding the Go binary. Rebuild web assets after changing
-`internal/web/assets/`. See
-[the component and theme contract](docs/ui-components.md) for classes, palettes,
-status semantics, editor variables and checks.
-
-Layout:
-
-```
-cmd/brine            CLI entrypoint and flags
-internal/agent       Local (and future remote) agent abstraction
-internal/api         REST handlers
-internal/auth        Sessions, CSRF, bearer token, credentials
-internal/dill        Validation, formatting and source checks with the Dill library
-internal/engine      Docker-compatible engine adapter
-internal/git         git CLI wrapper
-internal/httpx       Request timeouts and detached command contexts
-internal/pkl         Pkl source helpers (engine/name detection)
-internal/store       Filesystem stack and recipe stores
-internal/web         HTMX handlers, templates, embedded assets
-dill                 Dill: schema, command line and engine work (Brine uses dill/host)
-```
-
-## Limitations
-
-- One local engine per Brine process. Each paired host runs its own agent and engine, and each stack deploys to one target: this machine or one paired host.
-- No container stats where the engine reports none (Podman without cgroups), and no prune. The console refuses privileged containers, ones sharing a host namespace and ones that mount the engine socket.
-- Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
-- Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
-- One owner. There are no other accounts or roles.
-- Known limits that a homelab owner can hit, with what to do: [known limits](docs/known-limits.md).
-
-### Git trust boundary
-
-Git operations run as the Brine service user, with its filesystem, network,
-credentials and environment. Brine suppresses client hooks discovered through
-`core.hooksPath`, including template-installed and intentionally configured
-operator hooks; server-side hooks are not suppressed. This is not Git sandboxing:
-Git configuration (including repository-local and operator configuration),
-filesystem-monitor hooks configured via `core.fsmonitor`, credential and remote
-helpers, SSH commands, filters selected by repository attributes, and transport
-URLs can still execute programs or access and disclose data available to the service. Clone URLs may address local paths
-or network services. Git output and errors can reach API/UI clients and sync
-status. Only use trusted Git sources, repository metadata, configuration and
-service credentials; do not expose Git operations to untrusted users. Isolation
-of Git execution and network/credential access is required for hostile sources.
+- [Documentation index](docs/README.md)
+- [REST API](docs/api.md)
+- [Known limits](docs/known-limits.md)
+- [Roadmap](ROADMAP.md)
