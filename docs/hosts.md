@@ -130,7 +130,7 @@ run by hand on the host use the agent's folder. An agent whose access changes
 from deploy to read-only keeps it open, and its marker, until it restarts; it
 still refuses every deploy call.
 
-From Dill v0.26.0, a `dill` run by hand where that marker exists takes the
+A `dill` run by hand where that marker exists takes the
 agent's stack lock and waits while the agent deploys the same stack. **Run it on
 the engine's host as the user who owns the agent's `--deploy-dir`**, usually
 root. Otherwise it refuses and says why: for example as a non-root user in the
@@ -166,10 +166,10 @@ older `dill` ignores the marker and does not wait.
   since, refuses the deploy with `bind_conflict` and changes nothing: the
   message names the paths, relative to the stack's folder; move or delete them.
   A stack that an older agent deployed has its binds in an old upload's folder:
-  its first deploy is refused with `data_left_behind` (an agent before Dill
-  v0.29.0 says `invalid_config`) naming both paths if data is there; move the data
+  its first deploy is refused with `data_left_behind` (an older agent
+  says `invalid_config`) naming both paths if data is there; move the data
   into the stack's folder first. A recipe whose secret configuration or source is
-  unavailable is refused with `secret_unavailable`, with a fixed message. Needs Dill v0.28.0 or later (v0.28.1 for the checks on a bind that moves, v0.29.0 for the `data_left_behind` and `secret_unavailable` codes, which Brine bundles). Brine uploads every
+  unavailable is refused with `secret_unavailable`, with a fixed message. Brine uploads every
   file as mode 0644, so a shipped file is 0644 (never writable by group or
   others) and a bound script loses its executable bit, as it did before: run it
   through its interpreter, or keep it outside the project.
@@ -545,7 +545,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   finished; an exit that is not known stays **unknown** and blocks the stack
   until someone inspects the host and acknowledges it. It is sent without
   services, timeout, pull or recreate options: a job has its own settings.
-  From Dill v0.30.0 a job may declare `mounts` and `secrets` as a service does,
+  A job may declare `mounts` and `secrets` as a service does,
   and a job's relative binds are shipped with the project like a service's.
 - **Job names.** The list is read from the stack's recipe as Brine holds it,
   when you choose **Run job**. A recipe that cannot be evaluated gives no list,
@@ -610,7 +610,7 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
 ### Rollback and recovery
 
 Both are Dill's, work the same on this machine and on a paired host, and need an
-agent that lists the `recover` action (Dill v0.30.0). An older agent ignores the
+agent that lists the `recover` action. An older agent ignores the
 new fields, so Brine never offers or sends it either: its reviews say that the
 old containers are not put back.
 
