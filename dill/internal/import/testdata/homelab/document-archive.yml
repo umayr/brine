@@ -1,0 +1,31 @@
+# Scanned paper, searchable. Settings that differ per house are in archive.env.
+services:
+  archive:
+    image: registry.example/document-archive:2
+    restart: unless-stopped
+    env_file: archive.env
+    environment:
+      DATABASE_HOST: records
+      QUEUE_URL: redis://queue:6379
+    ports: ["8010:8000"]
+    volumes:
+      - index:/app/index
+      - scans:/app/scans
+      - ./inbox:/app/inbox
+      - ./outbox:/app/outbox
+    depends_on: [records, queue]
+  queue:
+    image: registry.example/key-value:7
+    volumes: ["queue-data:/data"]
+  records:
+    image: registry.example/postgres:17
+    environment:
+      POSTGRES_USER: archive
+      POSTGRES_DB: archive
+      POSTGRES_PASSWORD: made-up-records-password
+    volumes: ["records-data:/var/lib/postgresql/data"]
+volumes:
+  index:
+  scans:
+  queue-data:
+  records-data:

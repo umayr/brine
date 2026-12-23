@@ -1,0 +1,6 @@
+services:
+  watcher:
+    image: registry.example/uptime-watcher:2
+    volumes: ["./history:/app/history"]
+    ports: ["3001:3001"]
+    restart: unless-stopped

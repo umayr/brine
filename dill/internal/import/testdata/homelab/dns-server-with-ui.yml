@@ -1,0 +1,13 @@
+services:
+  resolver:
+    image: registry.example/dns-resolver:1
+    restart: unless-stopped
+    volumes:
+      - ./resolver/state:/opt/resolver/state
+      - ./resolver/settings:/opt/resolver/settings
+    ports:
+      - "53:53"
+      - "53:53/udp"
+      - "853:853"
+      - "3002:3000"
+      - "443:443/udp"

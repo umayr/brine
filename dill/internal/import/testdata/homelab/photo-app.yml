@@ -1,0 +1,38 @@
+# Four services. Where the pictures and the database live is set in photos.env
+# and in the variables of the same names.
+name: photos
+services:
+  web:
+    image: registry.example/photo-web:${PHOTOS_TAG:-3}
+    ports: ["2283:2283"]
+    env_file: [photos.env]
+    volumes:
+      - ${LIBRARY_DIR}:/library
+      - ./thumbnails:/thumbnails
+      - /etc/localtime:/etc/localtime:ro
+    depends_on: [index, database]
+    restart: always
+    healthcheck:
+      disable: false
+  faces:
+    image: registry.example/photo-faces:${PHOTOS_TAG:-3}
+    env_file: [photos.env]
+    volumes: ["weights:/weights"]
+    restart: always
+  index:
+    image: registry.example/key-value:7
+    healthcheck:
+      test: key-value-cli ping
+    restart: always
+  database:
+    image: registry.example/postgres-vectors:17
+    shm_size: 128mb
+    environment:
+      POSTGRES_USER: ${PHOTOS_DB_USER}
+      POSTGRES_PASSWORD: ${PHOTOS_DB_PASSWORD}
+      POSTGRES_DB: photos
+    volumes:
+      - ${DATABASE_DIR}:/var/lib/postgresql/data
+    restart: always
+volumes:
+  weights:

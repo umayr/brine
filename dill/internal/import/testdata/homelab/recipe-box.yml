@@ -1,0 +1,32 @@
+services:
+  cookbook:
+    image: registry.example/recipe-box:2.4
+    ports: ["9925:9000"]
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 768M
+    environment:
+      PUID: 1006
+      PGID: 1006
+      OPEN_SIGNUP: "false"
+      DB_HOST: pantry
+      DB_PORT: 5432
+      DB_PASSWORD: made-up-pantry-password
+    volumes: ["uploads:/app/data/"]
+    depends_on:
+      pantry: {condition: service_healthy}
+  pantry:
+    image: registry.example/postgres:17
+    environment:
+      POSTGRES_PASSWORD: made-up-pantry-password
+      POSTGRES_USER: cook
+    healthcheck:
+      test: [CMD, pg_isready]
+      interval: 45s
+      retries: 4
+    volumes: ["pantry-data:/var/lib/postgresql/data"]
+volumes:
+  uploads:
+  pantry-data:

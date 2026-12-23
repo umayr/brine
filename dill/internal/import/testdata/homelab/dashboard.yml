@@ -1,0 +1,12 @@
+services:
+  start-page:
+    image: registry.example/start-page:1
+    ports:
+      - 3000:3000
+    environment:
+      ALLOWED_HOSTS: start.home.test
+      PUID: 1005
+      PGID: 1005
+    volumes:
+      - /srv/start-page:/app/config
+      - /var/run/docker.sock:/var/run/docker.sock:ro
