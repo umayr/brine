@@ -46,6 +46,9 @@ Unknown properties and duplicate keys are errors. Your module may have extra top
 
 ### Process
 
+Argument lists (`entrypoint`, `command`, a health check's `argv`, a snapshot's
+`save`, `restore` and `remove`) are written `List("a", "b")` or `{ "a"; "b" }`.
+
 | Property | Type | Default | Meaning |
 |---|---|---|---|
 | `image` | Image | required | |
