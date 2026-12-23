@@ -200,6 +200,9 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 				writeJSONError(w, http.StatusForbidden, "invalid or missing CSRF token")
 				return
 			}
+			// Kept nowhere, so that Back after sign-out asks again instead
+			// of redrawing what was on the screen.
+			w.Header().Set("Cache-Control", "no-store")
 			next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{
 				method: "cookie",
 				user:   sess.user,

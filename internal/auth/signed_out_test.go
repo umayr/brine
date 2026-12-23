@@ -60,3 +60,24 @@ func TestSignedOutLeadsBack(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 }
+
+// Pages of a session are not kept, so Back after sign-out asks again.
+func TestSessionPagesAreNotStored(t *testing.T) {
+	a, err := New(Config{User: "admin", Password: "correct-horse-battery"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	login := httptest.NewRequest("POST", "/login", strings.NewReader("user=admin&password=correct-horse-battery"))
+	login.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	w := httptest.NewRecorder()
+	a.HandleLogin(w, login)
+	r := httptest.NewRequest("GET", "/stacks", nil)
+	for _, c := range w.Result().Cookies() {
+		r.AddCookie(c)
+	}
+	w = httptest.NewRecorder()
+	a.Middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {})).ServeHTTP(w, r)
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("%d Cache-Control %q", w.Code, got)
+	}
+}
