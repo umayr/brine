@@ -110,6 +110,7 @@ type Publisher interface {
 // producers must distinguish unavailable observations from known empty state.
 var Catalog = []string{
 	"operation.accepted", "operation.started", "operation.completed", "operation.outcome_unknown", "operation.rejected",
+	"deploy.waiting_for_approval",
 	"stack.created", "stack.updated", "stack.deleted", "source.revision_created", "source.restored",
 	"git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown",
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",

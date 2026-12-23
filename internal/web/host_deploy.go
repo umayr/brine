@@ -36,7 +36,28 @@ import (
 // for and Dill's answers; Dill owns the plan and the outcome.
 
 // EnableHostDeploys is startup-only. Without it, stacks cannot be given a host.
-func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) { h.hostDeploy = svc }
+func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
+	if svc != nil && svc.Approval == nil {
+		svc.Approval = func(stack string) (*store.Approval, error) {
+			st, err := h.store.Get(stack)
+			if err != nil {
+				return nil, err
+			}
+			return st.Approval, nil
+		}
+	}
+	if svc != nil && svc.Current == nil {
+		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
+			st, err := h.store.Get(name)
+			if err != nil {
+				return hostdeploy.Source{}, "", err
+			}
+			source, err := h.hostSource(ctx, st)
+			return source, st.EffectiveEntrypoint(), err
+		}
+	}
+	h.hostDeploy = svc
+}
 
 func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
 
@@ -104,6 +125,7 @@ func (h *Handler) mountHostDeploys(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Post("/web/stacks/{name}/host/plan", h.hostPlan)
 		r.Post("/web/stacks/{name}/host/discard", h.hostRecordAction("discard"))
+		r.Get("/web/stacks/{name}/host/review", h.hostWaiting)
 		r.Post("/web/stacks/{name}/host/cancel", h.hostRecordAction("cancel"))
 		r.Post("/web/stacks/{name}/host/acknowledge", h.hostRecordAction("acknowledge"))
 		r.Post("/web/stacks/{name}/host/fence", h.hostRecordAction("fence"))
@@ -255,6 +277,8 @@ type hostReviewData struct {
 	Quiet       int
 	Hooks       []hostHook
 	TakeOver    bool
+	// Approval is set where a second person is needed.
+	Approval *approvalView
 	// OwnerOnly leaves out what only an owner may choose.
 	OwnerOnly bool
 	// What a take-over is about: resources on the host, volumes that hold
@@ -432,6 +456,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	d.OwnerOnly = !mayOfContext(ctx).CanOwn()
+	d.Approval = h.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
@@ -779,6 +804,11 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
 	switch {
+	case errors.Is(err, hostdeploy.ErrNeedsApproval):
+		n.Title = "Waiting for approval"
+		n.Text = approvalWhy(err) + " Nothing was sent."
+	case errors.Is(err, hostdeploy.ErrApprovalOff):
+		n.Text = approvalWhy(err) + " Nothing was sent."
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
 		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
@@ -1558,7 +1588,7 @@ func (h *Handler) AutomateHostBackup(ctx context.Context, name, job, backupID st
 	}
 	vars := map[string]string{backupIDVariable: backupID}
 	maps.Copy(vars, in.Variables)
-	in.Job, in.Variables = job, vars
+	in.Job, in.Variables, in.PerRunVariable = job, vars, backupIDVariable
 	return h.hostDeploy.Automate(ctx, in, before)
 }
 

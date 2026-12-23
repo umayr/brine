@@ -1,7 +1,9 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"log"
 	"time"
 
@@ -74,6 +76,31 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
 			log.Print("Operation journal could not record the outcome of a deploy; inspect the stack's History before retrying")
 		}
+	}
+}
+
+// publishWaiting tells endpoints that a plan was left waiting for a second
+// person. A plan is told of once: the event is named after it.
+func (s *Server) publishWaiting(rec *hostdeploy.Record) {
+	if s.webhooks == nil {
+		return
+	}
+	st, err := s.store.Get(rec.Stack)
+	if err != nil {
+		return
+	}
+	target := webhooks.Resource{ID: hostTargetID(rec.Host), Kind: "host"}
+	if rec.Host == hostdeploy.LocalHost {
+		target = webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Kind: "local"}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	err = s.webhooks.Publish(ctx, webhooks.Event{ID: "approval_" + rec.RequestID, Type: "deploy.waiting_for_approval", SchemaVersion: 1, OccurredAt: rec.CreatedAt,
+		Stack:  webhooks.Resource{ID: webhookStackID(st), Name: st.Name, Kind: "stack"},
+		Source: webhooks.Resource{Kind: cmp.Or(rec.Source, "unknown")}, Target: target,
+		Action: webhookOperationAction(rec.ActionName())})
+	if err != nil && !errors.Is(err, webhooks.ErrConflict) {
+		log.Print("A waiting approval could not be published; the stack shows it")
 	}
 }
 

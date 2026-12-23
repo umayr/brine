@@ -209,6 +209,8 @@ func gitAutoStatus(out web.GitAutoDeployResult, err error, reason func(error) st
 	switch {
 	case errors.Is(err, web.ErrGitAutoDeployOff):
 		return web.GitAutoDeployStatus{}, false
+	case out.Waiting || errors.Is(err, hostdeploy.ErrNeedsApproval):
+		return web.GitAutoDeployStatus{Commit: out.Commit, State: "waiting", At: now}, true
 	case err != nil && !out.Deploy.Sent:
 		return web.GitAutoDeployStatus{Commit: out.Commit, State: "refused", Reason: reason(err), At: now}, true
 	case out.Deploy.Sent:

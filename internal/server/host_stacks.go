@@ -43,6 +43,9 @@ func apiRefusalReason(w *web.Handler, err error) string {
 	if errors.Is(err, hostdeploy.ErrNotReady) || errors.Is(err, hosts.ErrChecking) {
 		return "host_not_ready: try again"
 	}
+	if errors.Is(err, hostdeploy.ErrNeedsApproval) {
+		return "waiting_for_approval"
+	}
 	if errors.Is(err, hostdeploy.ErrOwnerOnly) {
 		return "owner_only"
 	}

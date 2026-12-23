@@ -99,6 +99,8 @@ var Routes = map[string]Rule{
 	"DELETE /web/stacks/{name}/files/{filename}":      {"stack.file.delete", []string{"name", "filename"}},
 	"POST /web/stacks/{name}/entrypoint":              {"stack.entrypoint", []string{"name"}},
 	"PUT /web/stacks/{name}/git":                      {"stack.git.source", []string{"name"}},
+	"POST /web/stacks/{name}/approval/on":             {"stack.approval.on", []string{"name"}},
+	"POST /web/stacks/{name}/approval/off":            {"stack.approval.off", []string{"name"}},
 	"POST /web/stacks/{name}/auto-rollback":           {"stack.auto_rollback.set", []string{"name"}},
 	"POST /web/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
 	"POST /web/stacks/{name}/git/remote":              {"stack.git.remote.review", []string{"name"}},

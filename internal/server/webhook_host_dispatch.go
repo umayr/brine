@@ -380,6 +380,14 @@ func hostRefusalReason(w *web.Handler, err error) string {
 			return "stack_busy"
 		}
 		return "unresolved_request"
+	case errors.Is(err, hostdeploy.ErrNeedsApproval):
+		return "waiting_for_approval"
+	case errors.Is(err, hostdeploy.ErrPlanWaiting):
+		return "plan_waiting"
+	case errors.Is(err, hostdeploy.ErrApprovalOff):
+		return "approval_turned_off"
+	case errors.Is(err, hostdeploy.ErrBackupWaits):
+		return "backup_source_not_approved"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
 		return "review_replaced"
 	case errors.Is(err, hostdeploy.ErrHostBusy):

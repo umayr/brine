@@ -290,6 +290,9 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	h.addHostTarget(r.Context(), detail, stack)
 	detail.Console = h.consoleShown(r, stack.Host)
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
+	detail.Waiting = h.waitingOf(name)
+	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.auth.Person(r) == "" || !h.auth.FreshSignIn(r))
+	detail.OnePerson = !h.auth.OIDCEnabled()
 	// Drift is a plan on the stack's host, which needs a signed-in account.
 	detail.Drift = detail.HostDeploy && auth.IsAccount(r) && auth.CookieAuthenticated(r)
 	if !role.CanRun() {

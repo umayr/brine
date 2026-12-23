@@ -150,6 +150,12 @@ type stackDetailData struct {
 	// AutoRollbackSetting offers the owner the stack's rollback setting for
 	// automatic deploys.
 	AutoRollbackSetting bool
+	// Waiting is set while a plan waits for a second person. ApprovalPassword
+	// asks for one before that setting is turned off, and OnePerson says that
+	// only the local owner can sign in.
+	Waiting          *waitingView
+	ApprovalPassword bool
+	OnePerson        bool
 }
 
 type targetChoice struct {

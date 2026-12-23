@@ -269,6 +269,13 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Deleting would take the setting with it, and the name could be made again
+	// without it.
+	if stack.Approval != nil && stack.Approval.Required {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "This stack needs a second person. Turn that off before deleting it. Nothing was deleted.", "code": "not_deleted"})
+		return
+	}
+
 	if opts.Forget {
 		h.forgetStack(w, r, stack, opts)
 		return

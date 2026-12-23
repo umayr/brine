@@ -1,0 +1,170 @@
+package web
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/store"
+)
+
+// Needs a second person: the owner's setting of a stack, and how a plan that
+// waits for one is shown. Who may apply is hostdeploy's to decide.
+
+// approvalView is what a plan's review says where a second person is needed.
+type approvalView struct {
+	// PlannedBy is who made the plan, in words.
+	PlannedBy string
+	Planned   time.Time
+	// Why says why this account cannot approve it, and is empty when it can.
+	Why string
+}
+
+func personName(who string) string {
+	switch who {
+	case "":
+		return "not recorded"
+	case auth.LocalOwner:
+		return "the local owner"
+	case hostdeploy.AutomaticPlanner:
+		return "an automatic deploy"
+	}
+	return strings.TrimPrefix(who, "sso:")
+}
+
+// approvalOf is nil where rec needs no second person.
+func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
+	stack, err := h.store.Get(rec.Stack)
+	if err != nil || stack.Approval == nil || !rec.NeedsSecondPerson() {
+		return nil
+	}
+	_, err = h.hostDeploy.MayApply(ctx, rec)
+	// With the setting off, only a plan from before has anything to say.
+	if !stack.Approval.Required && err == nil {
+		return nil
+	}
+	v := &approvalView{PlannedBy: personName(rec.PlannedBy), Planned: rec.CreatedAt}
+	if err != nil {
+		v.Why = approvalWhy(err)
+	}
+	return v
+}
+
+// approvalWhy is one of hostdeploy's refusals, as a sentence.
+func approvalWhy(err error) string {
+	return sentence(strings.TrimPrefix(err.Error(), hostdeploy.ErrNeedsApproval.Error()+": ")) + "."
+}
+
+// waitingView is the stack page's word of a plan that waits.
+type waitingView struct {
+	Expired bool
+}
+
+func (h *Handler) waitingOf(stack string) *waitingView {
+	if h.hostDeploy == nil {
+		return nil
+	}
+	rec, err := h.hostDeploy.Waiting(stack)
+	if err != nil || rec == nil {
+		return nil
+	}
+	return &waitingView{Expired: rec.Expired(time.Now())}
+}
+
+// waitingPlan is one of Needs attention's plans that wait.
+type waitingPlan struct {
+	Stack, PlannedBy string
+	At               time.Time
+	Expired          bool
+}
+
+// waitingPlans are the waiting plans of stacks. A person's expired plan is
+// left to its stack's page; an automatic one stays, as nothing else would say
+// that its commit was never deployed.
+func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []waitingPlan) {
+	if h.hostDeploy == nil {
+		return nil
+	}
+	for _, s := range stacks {
+		if s.Approval == nil || !s.Approval.Required {
+			continue
+		}
+		rec, err := h.hostDeploy.Waiting(s.Name)
+		if err != nil {
+			continue // the records' own item says they cannot be read
+		}
+		if rec == nil || (rec.Expired(now) && rec.PlannedBy != hostdeploy.AutomaticPlanner) {
+			continue
+		}
+		out = append(out, waitingPlan{Stack: s.Name, PlannedBy: personName(rec.PlannedBy), At: rec.CreatedAt, Expired: rec.Expired(now)})
+	}
+	return out
+}
+
+// hostWaiting shows the review of the plan that waits, to whoever may apply.
+func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
+	stack, ok := h.hostAccess(w, r, false)
+	if !ok {
+		return
+	}
+	rec, err := h.hostDeploy.Waiting(stack.Name)
+	if err != nil {
+		h.hostNotice(w, r, h.stackMessage(stack, err))
+		return
+	}
+	if rec == nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "No plan is waiting", Text: "It was applied, discarded or replaced. Reload to see the stack as it is."})
+		return
+	}
+	d, err := reviewView(r.Context(), h, rec, h.csrf(r))
+	if err != nil {
+		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It is stored but cannot be read back."})
+		return
+	}
+	d.PauseAutoDeploy = (d.GoBack != "" || d.Data.Restoring) && h.GitAutoDeploys(stack)
+	h.renderPartial(w, r, "host-review", d)
+}
+
+// stackApproval turns Needs a second person on or off. Turning it off asks what
+// making a token asks.
+func (h *Handler) stackApproval(required bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+			http.Error(w, "Only an owner, signed in with a browser session, can change this.", http.StatusForbidden)
+			return
+		}
+		name := chi.URLParam(r, "name")
+		unlock, admitted := h.admitStack(w, r, name)
+		if !admitted {
+			return
+		}
+		defer unlock()
+		r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+		if r.ParseForm() != nil {
+			http.Error(w, "Invalid form data. Nothing was saved.", http.StatusBadRequest)
+			return
+		}
+		if !required {
+			if err := h.auth.Confirm(r, r.PostFormValue("password")); err != nil {
+				http.Error(w, sentence(err.Error())+". Nothing was changed.", tokenStatus(err))
+				return
+			}
+		}
+		if err := h.store.SetApproval(name, required, auth.Identity(r)); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, store.ErrStackNotFound) {
+				status = http.StatusNotFound
+			}
+			http.Error(w, "The setting could not be saved.", status)
+			return
+		}
+		w.Header().Set("HX-Refresh", "true")
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

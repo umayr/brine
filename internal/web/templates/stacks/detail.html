@@ -32,6 +32,8 @@
     {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if or $.EngineAlignment.Blocked (not $.CanRun)}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
     {{if .Drift}}{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}{{end}}
     {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}?tab=history">History</a>{{end}}
+    {{with .Waiting}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span id="stack-waiting" class="ui-badge ui-badge-warn">{{if .Expired}}Approval expired{{else}}Waiting for approval{{end}}</span>{{if and $.HostDeploy $.CanRun}} <a href="?review=waiting" class="ui-deployed-ahead" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>Review</a>{{end}}{{end}}
+    {{with .Stack.Approval}}{{if not .Required}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span id="stack-approval-off">Second person turned off by {{.By}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}{{end}}
     {{if .HostNote}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-status ui-status-warning ui-status-sm" id="stack-host-note" role="status">{{.HostNote}}</span>{{end}}
     <span class="ui-statusline-sep" aria-hidden="true">·</span><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link">All activity for this stack</a>
     {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
@@ -166,6 +168,21 @@
       </form>
       <span class="stack-help">Moving a stack never removes anything. It is refused while the stack has containers on its current target.</span>
       <div id="host-target-result" role="status"></div></dd></div>{{end}}
+    {{$needs := and .Stack.Approval .Stack.Approval.Required}}
+    {{if or .AutoRollbackSetting $needs}}<div id="stack-approval"><dt>Needs a second person</dt><dd>
+      {{if .AutoRollbackSetting}}
+      <form class="stack-host-target" hx-post="/web/stacks/{{$name}}/approval/{{if $needs}}off{{else}}on{{end}}" hx-swap="none" hx-disabled-elt="find button"
+        hx-on::before-request="document.getElementById('approval-result').textContent = ''"
+        hx-on::send-error="document.getElementById('approval-result').textContent = 'Whether the setting was saved is unknown. Reload before relying on it.'"
+        hx-on::response-error="document.getElementById('approval-result').textContent = event.detail.xhr.responseText">
+        <span>{{if $needs}}On, set by {{.Stack.Approval.By}}{{else}}Off{{end}}</span>
+        {{if and $needs .ApprovalPassword}}<label class="sr-only" for="approval-password">Owner password</label><input class="ui-input ui-input-sm" id="approval-password" name="password" type="password" autocomplete="current-password" placeholder="Owner password" required>{{end}}
+        <button type="submit" class="ui-button ui-button-outline ui-button-xs">{{if $needs}}Turn off{{else}}Turn on{{end}}</button>
+      </form>
+      <div id="approval-result" role="alert"></div>
+      {{else}}<span>On</span>{{end}}
+      <span class="stack-help">Nobody applies a plan they made. Stop, start and restart stay free, and a restart reads changed secrets. An owner can turn this off. It checks who planned, not who wrote the change, and the local password and a provider account count as two people.{{if .OnePerson}} Only the local owner can sign in here, so your own plans could never be applied.{{end}}</span>
+    </dd></div>{{end}}
     <div><dt>Container state read</dt><dd>{{if .State.Available}}Brine engine inventory{{else}}Unavailable{{end}}</dd></div>
   </dl>
 

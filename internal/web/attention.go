@@ -150,7 +150,9 @@ type attentionInput struct {
 	// agent included; reviewed requests that were never sent are left out.
 	Deploys            []stackDeploy
 	DeploysUnavailable bool
-	Noted              []stackNoted
+	// Waiting are the plans that wait for a second person.
+	Waiting []waitingPlan
+	Noted   []stackNoted
 	// StackBackups are the stacks' scheduled backup jobs, which are not
 	// Brine's backup of itself (Backups below).
 	StackBackups            []stackBackup
@@ -213,6 +215,15 @@ func buildAttention(in attentionInput) []attentionItem {
 		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(s.Name), Action: "Open"}
 		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
 			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
+		}
+		add(item)
+	}
+
+	for _, w := range in.Waiting {
+		item := attentionItem{Sev: attentionWarn, Title: w.Stack, Kind: "Waiting for approval", Reason: "Planned by " + w.PlannedBy + ". Another person has to approve it.",
+			Href: stackHref(w.Stack) + "?review=waiting", Action: "Review", At: w.At, AtLabel: "planned"}
+		if w.Expired {
+			item.Kind, item.Reason = "Approval expired", "The automatic deploy was not approved in 7 days, so this commit is not deployed. Plan again."
 		}
 		add(item)
 	}
@@ -652,6 +663,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			in.Unreadable, err = h.unreadableStacks()
 		}
 		in.StacksUnavailable = err != nil
+		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
 	}
 	if h.agent != nil {
 		snap.Containers, err = h.agent.Engine().ListContainers(r.Context())

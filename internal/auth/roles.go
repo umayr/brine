@@ -130,6 +130,7 @@ var routeRoles = map[string]Role{
 	"POST /web/stacks/{name}/git/pull":               RoleDeployer,
 	"POST /web/stacks/{name}/host/plan":              RoleDeployer,
 	"POST /web/stacks/{name}/host/apply":             RoleDeployer,
+	"GET /web/stacks/{name}/host/review":             RoleDeployer,
 	"POST /web/stacks/{name}/host/update-pull":       RoleDeployer,
 	"POST /web/stacks/{name}/host/cancel":            RoleDeployer,
 	"POST /web/stacks/{name}/host/discard":           RoleDeployer,
