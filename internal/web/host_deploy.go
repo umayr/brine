@@ -286,6 +286,7 @@ type hostReviewData struct {
 	// says which. HasData warns that storage stays as it is; PauseAutoDeploy
 	// offers to stop Git deploying the new version again.
 	GoBack, GoBackWhat       string
+	GoBackAt                 *time.Time
 	HasData, PauseAutoDeploy bool
 	// Changed names the variables that differ from the deploy gone back to, and
 	// ChangedKnown is false when Brine cannot tell.
@@ -436,6 +437,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
+		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.changedSince(rec)
 	}

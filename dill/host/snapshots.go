@@ -225,7 +225,7 @@ func snapshotSteps(cfg *config.DillConfig, request Request, computed *plan.Plan,
 			}
 			step := SnapshotStep{Service: change.Service, Action: SnapshotRestore, SnapshotID: id,
 				Stops: found.stops[change.Service], SharedWith: found.shared[change.Service],
-				Detail: "It may run for " + core.RestoreTimeout(s.Snapshot).String() + ", which the deployment's time limit does not include."}
+				Detail: "It may run for " + spelled(core.RestoreTimeout(s.Snapshot)) + ", which the deployment's time limit does not include."}
 			if record, ok := found.records[id]; ok {
 				step.Created, step.ImageID = record.Created, record.ImageID
 			}
@@ -663,4 +663,16 @@ func (a *applyRun) tidySnapshots(ctx context.Context, engine orchestrator.Engine
 			a.settled(it, ResourceKept, "expired, still stored")
 		}
 	})
+}
+
+// spelled is d without the units that are zero: "6h", not "6h0m0s".
+func spelled(d time.Duration) string {
+	out := d.String()
+	if strings.HasSuffix(out, "m0s") {
+		out = strings.TrimSuffix(out, "0s")
+	}
+	if strings.HasSuffix(out, "h0m") {
+		out = strings.TrimSuffix(out, "0m")
+	}
+	return out
 }

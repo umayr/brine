@@ -2,6 +2,7 @@ package web
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
 	"time"
@@ -73,5 +74,10 @@ func metricBytes(value *uint64) string {
 	if value == nil {
 		return "Unavailable"
 	}
-	return strconv.FormatUint(*value, 10) + " B"
+	// Readable first, then the number the engine reported.
+	exact := strconv.FormatUint(*value, 10) + " B"
+	if *value < 1024 || *value > math.MaxInt64 {
+		return exact
+	}
+	return formatBytes(int64(*value)) + " (" + exact + ")"
 }

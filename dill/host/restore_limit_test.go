@@ -40,7 +40,7 @@ func TestRestoreIsNotBoundByTheDeploymentsTimeout(t *testing.T) {
 	}
 	named := false
 	for _, step := range plan.Snapshots {
-		named = named || step.Action == host.SnapshotRestore && strings.Contains(step.Detail, "6h0m0s")
+		named = named || step.Action == host.SnapshotRestore && strings.Contains(step.Detail, "for 6h,")
 	}
 	if !named {
 		t.Fatalf("the plan does not say how long the restore may run: %+v", plan.Snapshots)

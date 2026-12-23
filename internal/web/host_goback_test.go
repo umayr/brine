@@ -60,6 +60,11 @@ func TestGoBackToAnEarlierVersion(t *testing.T) {
 					t.Fatalf("review lacks %q: %s", want, review)
 				}
 			}
+			// A version no revision names is told by when it was deployed, as other
+			// times are: relative, with the exact one behind it.
+			if first.Revision == "" && !strings.Contains(review, `Going back to the version deployed <span class="relative-time"><time data-relative`) {
+				t.Fatalf("review gives the raw time: %s", review)
+			}
 			req := r.lastPlanned()
 			if r.host.uploads != uploads || req.GetImages()["web"] != "sha256:old" || req.GetPull() != agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED || !req.GetRollback() || req.GetRecipe().GetSnapshotId() != first.SnapshotID {
 				t.Fatalf("request: %v, %d uploads", req, r.host.uploads-uploads)
