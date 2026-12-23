@@ -277,6 +277,7 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--secure-cookies` | off | `Secure` session cookie; use behind TLS |
 | `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
 | `--session-ttl` | `12h` | Login lifetime |
+| `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
 | `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md) and schedules |
