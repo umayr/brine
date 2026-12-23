@@ -1,6 +1,7 @@
 /* Containers and Images lists: filter toolbar, state chips, column menu, "show more" footer. */
 .inv { min-width: 0; }
 .inv .ui-banner { margin-bottom: var(--space-4); }
+.inv > .ui-notice { margin-bottom: var(--space-4); }
 .inv-table tr[hidden] { display: none; }
 .inv-table tr.ui-row:not([data-href]) { cursor: default; }
 .inv-table td { overflow-wrap: anywhere; }

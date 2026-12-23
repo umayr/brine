@@ -15,6 +15,12 @@ test('local read-only inventory distinguishes attachment and independent engine 
   await expect(page.getByText('An unused candidate is not necessarily safe to remove.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: /prune|remove|delete/i })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  // A volume named by the engine wraps on a phone.
+  const fits = await volumes.locator('th[scope="row"]').first().evaluate(cell => {
+    cell.textContent = 'a'.repeat(64);
+    return document.querySelector('main').scrollWidth <= document.querySelector('main').clientWidth;
+  });
+  expect(fits).toBe(true);
   const reload = page.waitForResponse(r => new URL(r.url()).pathname === '/resources');
   await page.getByRole('link', { name: 'Refresh inventory' }).click();
   const response = await reload;

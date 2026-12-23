@@ -9,7 +9,7 @@
 .lib-table tr.ui-row { cursor: default; }
 .lib-table th[scope="row"] { font-weight: var(--font-weight-medium); text-align: left; color: var(--text-default); }
 @media (max-width: 680px) {
-  .lib-table tr.ui-row > th { display: block; flex: 1 1 100%; padding: 0; border: 0; font-size: var(--font-size-base); }
+  .lib-table tr.ui-row > th { display: block; flex: 1 1 100%; min-width: 0; overflow-wrap: anywhere; padding: 0; border: 0; font-size: var(--font-size-base); }
 }
 .ui-table-cards .ui-cell-act { white-space: nowrap; }
 
