@@ -10,7 +10,9 @@ package secrets
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -232,40 +234,59 @@ func New(cfg Config) (*Registry, error) { return newRegistry(cfg, nil) }
 // testTransport is only for package tests. Public construction always uses
 // verified HTTPS and never allows transport injection.
 func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error) {
-	if cfg.Version != SchemaVersion || len(cfg.Connections) > maxEntries {
-		return nil, ErrInvalidConfig
+	if cfg.Version != SchemaVersion {
+		return nil, &ConfigError{"version must be 1"}
+	}
+	if len(cfg.Connections) > maxEntries {
+		return nil, &ConfigError{"connections takes at most 256 entries"}
 	}
 	client := newHTTPClient(testTransport)
 	r := &Registry{providers: make(map[string]provider, len(cfg.Connections))}
-	for name, connection := range cfg.Connections {
-		if !validName(name) || !exactlyOne(connection.Vault != nil, connection.Infisical != nil, connection.Files != nil) {
-			return nil, ErrInvalidConfig
+	// In order, so that one file is always refused for the same reason.
+	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
+		connection := cfg.Connections[name]
+		if !validName(name) {
+			return nil, &ConfigError{"a name under connections must be letters, digits, _, - or ., not starting with ."}
+		}
+		if !exactlyOne(connection.Vault != nil, connection.Infisical != nil, connection.Files != nil) {
+			return nil, &ConfigError{"connections.<name> must have exactly one of vault, infisical and files"}
 		}
 		switch {
 		case connection.Vault != nil:
 			c := *connection.Vault
 			origin, ok := parseOrigin(c.Endpoint, testTransport != nil)
-			if !ok || !validRelativePath(c.Mount) || !validRelativePath(c.PathPrefix) || !validFileRef(c.TokenFile) {
-				return nil, ErrInvalidConfig
+			if err := firstBroken("connections.<name>.vault.", []rule{
+				{ok, "endpoint", originRule},
+				{validRelativePath(c.Mount), "mount", pathRule},
+				{validRelativePath(c.PathPrefix), "pathPrefix", pathRule},
+				{validFileRef(c.TokenFile), "tokenFile.path", fileRule},
+			}); err != nil {
+				return nil, err
 			}
 			r.providers[name] = vaultProvider{cfg: c, origin: origin, client: client}
 		case connection.Infisical != nil:
 			c := *connection.Infisical
 			origin, ok := parseOrigin(c.Endpoint, testTransport != nil)
-			if !ok || !validName(c.ProjectID) || !validName(c.Environment) || !validFolder(c.Folder) ||
-				!validFileRef(c.ClientIDFile) || !validFileRef(c.ClientSecretFile) {
-				return nil, ErrInvalidConfig
+			if err := firstBroken("connections.<name>.infisical.", []rule{
+				{ok, "endpoint", originRule},
+				{validName(c.ProjectID), "projectId", nameRule},
+				{validName(c.Environment), "environment", nameRule},
+				{validFolder(c.Folder), "folder", "must be / or a folder like /app/web"},
+				{validFileRef(c.ClientIDFile), "clientIdFile.path", fileRule},
+				{validFileRef(c.ClientSecretFile), "clientSecretFile.path", fileRule},
+			}); err != nil {
+				return nil, err
 			}
 			r.providers[name] = infisicalProvider{cfg: c, origin: origin, client: client}
 		case connection.Files != nil:
 			sources := connection.Files.Sources
 			if len(sources) == 0 || len(sources) > maxEntries {
-				return nil, ErrInvalidConfig
+				return nil, &ConfigError{"connections.<name>.files.sources takes 1 to 256 entries"}
 			}
 			p := make(fileProvider, len(sources))
 			for alias, ref := range sources {
 				if !validName(alias) || !validFileRef(ref) {
-					return nil, ErrInvalidConfig
+					return nil, &ConfigError{"connections.<name>.files.sources takes a name and a path that " + fileRule}
 				}
 				p[alias] = ref
 			}
@@ -273,6 +294,34 @@ func newRegistry(cfg Config, testTransport http.RoundTripper) (*Registry, error)
 		}
 	}
 	return r, nil
+}
+
+// ConfigError is the ErrInvalidConfig of New. It names the field and the rule
+// it breaks, never anything the configuration holds.
+type ConfigError struct{ Rule string }
+
+func (e *ConfigError) Error() string     { return ErrInvalidConfig.Error() + ": " + e.Rule }
+func (e *ConfigError) Is(err error) bool { return err == ErrInvalidConfig }
+
+const (
+	originRule = "must be an https:// address with a host and at most a port: no path, query or user"
+	nameRule   = "must be letters, digits, _, - or ., not starting with ."
+	pathRule   = "must be a relative path of names of letters, digits, _, - or ., none starting with ."
+	fileRule   = "must be a clean absolute path"
+)
+
+type rule struct {
+	ok          bool
+	field, says string
+}
+
+func firstBroken(prefix string, rules []rule) error {
+	for _, r := range rules {
+		if !r.ok {
+			return &ConfigError{prefix + r.field + " " + r.says}
+		}
+	}
+	return nil
 }
 
 func (r *Registry) Capabilities(connection string) (Capabilities, error) {

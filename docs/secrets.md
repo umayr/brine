@@ -28,12 +28,99 @@ without a binding is external: Brine never writes, replaces or removes it.
 
 ### Providers
 
-Bindings use the Vault KV v2 and Infisical connections under `providers` in the
-operator policy passed with `--secret-providers <absolute-private-file>`. The file is private, owner-only
-JSON with `version` 1 and `providers` (Vault KV v2, Infisical or allowlisted
-file connections); any other field is refused. Local file sources are not offered
-for bindings, because Dill reads files directly. Providers need authentication, and their credential files
-can only be read on Linux.
+Bindings use the Vault KV v2 and Infisical connections in the operator policy,
+a JSON file passed with `--secret-providers <absolute-path>`. Brine reads it at
+startup and does not start if it is refused; the error names the field or rule.
+The option needs authentication to be on, and credential files can only be read
+on Linux.
+
+For Vault:
+
+```json
+{
+  "version": 1,
+  "providers": {
+    "version": 1,
+    "connections": {
+      "vault": {
+        "vault": {
+          "endpoint": "https://vault.example.internal:8200",
+          "mount": "kv",
+          "pathPrefix": "brine",
+          "tokenFile": { "path": "/etc/brine/providers/vault-token" }
+        }
+      }
+    }
+  }
+}
+```
+
+For Infisical, with a machine identity that uses Universal Auth:
+
+```json
+{
+  "version": 1,
+  "providers": {
+    "version": 1,
+    "connections": {
+      "infisical": {
+        "infisical": {
+          "endpoint": "https://infisical.example.internal",
+          "projectId": "00000000-0000-0000-0000-000000000000",
+          "environment": "prod",
+          "folder": "/brine",
+          "clientIdFile": { "path": "/etc/brine/providers/infisical-client-id" },
+          "clientSecretFile": { "path": "/etc/brine/providers/infisical-client-secret" }
+        }
+      }
+    }
+  }
+}
+```
+
+One file can hold both: put them side by side under `connections`.
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `providers.version` | Both `1` |
+| `connections.<name>` | The connection a binding picks. Letters, digits, `_`, `-` or `.`, not starting with `.`. It holds exactly one of `vault`, `infisical` and `files`; up to 256 connections |
+| `endpoint` | An `https://` address with a host and at most a port: no path, query or user. Plain HTTP is refused, so a Vault `-dev` server without TLS cannot be used |
+| `vault.mount` | The KV version 2 engine's mount |
+| `vault.pathPrefix` | Required. A binding's path is read below it: the example's binding `web/db` is `kv/data/brine/web/db`, which the token must be allowed to read |
+| `vault.tokenFile.path` | A file holding the token |
+| `infisical.projectId`, `infisical.environment` | The project's ID and the environment's slug |
+| `infisical.folder` | `/` or a folder. Bindings can name only this folder or ones below it |
+| `infisical.clientIdFile.path`, `infisical.clientSecretFile.path` | Files holding the machine identity's client ID and client secret |
+
+Any other field is refused. A third kind, `files`
+(`{"sources": {"<name>": {"path": "..."}}}`), cannot be bound to a secret,
+because Dill reads files directly.
+
+**The policy file** has to be a regular file, not a symlink, with no group or
+other permissions, and owned by the user Brine runs as (root in the container
+image).
+
+**Token and client credential files** are read at each use, so a renewed token
+needs no restart. Each needs all of this, or the operation fails with `secret
+acquisition denied`:
+
+- a clean absolute path with no symlink anywhere in it;
+- a regular file with one hard link, mode `0400` or `0600`, owned by root or by
+  the user Brine runs as;
+- every folder above it owned by root or that user, and not writable by group or
+  others (a root-owned sticky folder such as `/tmp` will do);
+- one line of printable ASCII without spaces, up to 8 KiB.
+
+**A private CA:** Brine checks the provider's certificate against the system's
+roots, with no option to skip that. For a certificate from your own CA, put the
+CA's certificate (PEM) where the container can read it and set `SSL_CERT_FILE` to
+it. With everything in one root-owned folder on the host:
+
+```sh
+docker run ... -v /etc/brine/providers:/etc/brine/providers:ro \
+  -e SSL_CERT_FILE=/etc/brine/providers/ca.pem ... \
+  brine ... --secret-providers /etc/brine/providers/policy.json
+```
 
 A managed binding may use any connection in the policy except a local file one.
 

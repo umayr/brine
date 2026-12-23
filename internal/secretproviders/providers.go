@@ -8,19 +8,24 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"syscall"
 
 	"github.com/umayr/brine/internal/secrets"
 )
 
-// ErrUnavailable is returned for any provider policy problem; the reason stays
-// in the operator's configuration, not in the error.
-var ErrUnavailable = errors.New("secret providers unavailable; inspect the operator policy")
+// ErrUnavailable is returned for any provider policy problem. The error names
+// the field or rule that failed, never a value from the file.
+var ErrUnavailable = errors.New("secret providers unavailable")
+
+func refused(rule string) error { return fmt.Errorf("%w: the policy file %s", ErrUnavailable, rule) }
 
 const maxPolicy = 1 << 20
 
@@ -42,31 +47,68 @@ type Providers struct {
 func load(path string) (policy, error) {
 	var p policy
 	if !filepath.IsAbs(path) || filepath.Clean(path) != path {
-		return p, ErrUnavailable
+		return p, refused("needs a clean absolute path")
 	}
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
-	if err != nil {
-		return p, ErrUnavailable
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return p, refused("does not exist")
+	case errors.Is(err, syscall.ELOOP):
+		return p, refused("must not be a symlink")
+	case err != nil:
+		return p, refused("cannot be opened")
 	}
 	defer f.Close()
 	info, err := f.Stat()
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
-		return p, ErrUnavailable
+	if err != nil || !info.Mode().IsRegular() {
+		return p, refused("must be a regular file")
+	}
+	if info.Mode().Perm()&0077 != 0 {
+		return p, refused("must have no group or other permissions (mode 0600 or 0400)")
 	}
 	st, ok := info.Sys().(*syscall.Stat_t)
 	if !ok || int(st.Uid) != os.Geteuid() {
-		return p, ErrUnavailable
+		return p, refused("must be owned by the user Brine runs as")
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, maxPolicy+1))
-	if err != nil || len(raw) > maxPolicy {
-		return p, ErrUnavailable
+	if err != nil {
+		return p, refused("cannot be read")
+	}
+	if len(raw) > maxPolicy {
+		return p, refused("is larger than 1 MiB")
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	if dec.Decode(&p) != nil || dec.More() || p.Version != 1 {
-		return p, ErrUnavailable
+	if err := dec.Decode(&p); err != nil {
+		return p, refused(decodeRule(err))
+	}
+	if dec.More() {
+		return p, refused("has something after its JSON object")
+	}
+	if p.Version != 1 {
+		return p, refused("needs version 1")
 	}
 	return p, nil
+}
+
+// A field's name is shown only when it could not be a pasted credential.
+var plainField = regexp.MustCompile(`^json: unknown field "([A-Za-z]{1,32})"$`)
+
+func decodeRule(err error) string {
+	if field := plainField.FindStringSubmatch(err.Error()); field != nil {
+		return "has an unknown field " + strconv.Quote(field[1])
+	}
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	switch {
+	case errors.As(err, &syntax):
+		return "is not valid JSON at byte " + strconv.FormatInt(syntax.Offset, 10)
+	case errors.As(err, &kind):
+		return "has a value of the wrong type at byte " + strconv.FormatInt(kind.Offset, 10)
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+		return "is not a whole JSON object"
+	}
+	return "has a field that is not in the documented form"
 }
 
 // Open reads the policy file. An empty path means no providers: nil, nil.
@@ -76,10 +118,14 @@ func Open(policyFile string) (*Providers, error) {
 	}
 	p, err := load(policyFile)
 	if err != nil {
-		return nil, ErrUnavailable
+		return nil, err
 	}
 	registry, err := secrets.New(p.Providers)
-	if err != nil {
+	var broken *secrets.ConfigError
+	switch {
+	case errors.As(err, &broken):
+		return nil, fmt.Errorf("%w: in the policy file, providers.%s", ErrUnavailable, broken.Rule)
+	case err != nil:
 		return nil, ErrUnavailable
 	}
 	return &Providers{registry, p.Providers}, nil
