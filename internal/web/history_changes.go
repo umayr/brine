@@ -131,7 +131,8 @@ func withVersion(rec *hostdeploy.Record, id string) string {
 }
 
 // goBackName is what going back to a deploy goes to: its commit, else the
-// images that differ from what runs now, else when it was deployed.
+// images that differ from what runs now, else "this version": the button sits in
+// the deploy's entry, which says when that was.
 func goBackName(rec *hostdeploy.Record, records []*hostdeploy.Record) string {
 	if rec.Revision != "" {
 		return "commit " + shortCommit(rec.Revision)
@@ -154,7 +155,7 @@ func goBackName(rec *hostdeploy.Record, records []*hostdeploy.Record) string {
 		names = append(names, name)
 	}
 	if len(names) == 0 || len(names) > 2 {
-		return "the " + rec.CreatedAt.UTC().Format("2 Jan 15:04 UTC") + " version"
+		return "this version"
 	}
 	return strings.Join(names, ", ")
 }
