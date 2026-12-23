@@ -701,15 +701,6 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	if info.Config.Healthcheck != nil {
 		healthTest = info.Config.Healthcheck.Test
 	}
-	// An undeclared check is inherited from the image. If the image cannot be
-	// inspected the inherited check stays unknown, so the caller sees a difference.
-	var imageHealthTest []string
-	if healthTest != nil {
-		if img, _, err := d.cli.ImageInspectWithRaw(ctx, info.Image); err == nil && img.Config != nil && img.Config.Healthcheck != nil {
-			imageHealthTest = img.Config.Healthcheck.Test
-		}
-	}
-
 	init := info.HostConfig.Init != nil && *info.HostConfig.Init
 
 	res := config.ResourceLimits{
@@ -722,12 +713,22 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		res.PidsLimit = *info.HostConfig.Resources.PidsLimit
 	}
 
-	platform := ""
+	// An undeclared check, user or volume is inherited from the image. If the
+	// image is gone these stay unknown, so the caller sees a difference.
+	platform, imageUser := "", ""
+	var imageHealthTest, imageVolumes []string
 	if info.Image != "" {
 		image, _, err := d.cli.ImageInspectWithRaw(ctx, info.Image)
 		switch {
 		case err == nil:
 			platform = livePlatform(image.Os, image.Architecture, image.Variant, true)
+			if c := image.Config; c != nil {
+				imageUser = c.User
+				imageVolumes = slices.Sorted(maps.Keys(c.Volumes))
+				if healthTest != nil && c.Healthcheck != nil {
+					imageHealthTest = c.Healthcheck.Test
+				}
+			}
 		case !client.IsErrNotFound(err):
 			return nil, err
 		}
@@ -809,6 +810,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		User:             info.Config.User,
 		HealthTest:       healthTest,
 		ImageHealthTest:  imageHealthTest,
+		ImageUser:        imageUser,
+		ImageVolumes:     imageVolumes,
 		Entrypoint:       []string(info.Config.Entrypoint),
 		Command:          []string(info.Config.Cmd),
 		CapAdd:           normalizeCaps(info.HostConfig.CapAdd),
