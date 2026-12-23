@@ -172,7 +172,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		case hostdeploy.RolledBack:
 			rec.Label, rec.Note = rec.Label+", restored", rolledBackNote(r)
 		case hostdeploy.RollbackUncertain:
-			rec.Note = rollbackUncertainNote
+			rec.Note = rollbackUncertainNote(r)
 		}
 		if choice := r.Recover(); choice != "" {
 			rec.Action = recordAction(r)

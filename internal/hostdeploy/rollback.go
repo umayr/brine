@@ -2,6 +2,7 @@ package hostdeploy
 
 import (
 	"errors"
+	"slices"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
@@ -85,6 +86,19 @@ const (
 	// not all be back.
 	RollbackUncertain = "unknown"
 )
+
+// Replaces reports whether the request had containers to put back: its plan
+// replaced or removed one, or Dill says it put one back. A plan that cannot be
+// read may have.
+func (r *Record) Replaces() bool {
+	plan, err := PlanOf(r)
+	if err != nil {
+		return true
+	}
+	return slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
+		return c.GetResource().GetKind() == "container" && (c.GetVerb() == "recreate" || c.GetVerb() == "remove")
+	}) || slices.ContainsFunc(ResultOf(r).GetResources(), func(x *agentapi.ResourceResult) bool { return x.GetState() == "restored" })
+}
 
 // RollbackState is RolledBack or RollbackUncertain for a request with rollback
 // that ended so, and "" for every other, including one that failed before it

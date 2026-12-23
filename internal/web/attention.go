@@ -117,7 +117,7 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 	case hostdeploy.RolledBack:
 		item.Reason = rolledBackNote(r)
 	case hostdeploy.RollbackUncertain:
-		item.Reason = rollbackUncertainNote
+		item.Reason = rollbackUncertainNote(r)
 	}
 	return item, true
 }

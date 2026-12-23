@@ -138,6 +138,8 @@ type Record struct {
 	// RollbackSupported is set for a deploy or update reviewed on a host whose
 	// agent supports rollback, whether or not the request asks for it.
 	RollbackSupported bool `json:"rollback_supported,omitempty"`
+	// RootlessPodman is set when the host's engine was that at the review.
+	RootlessPodman bool `json:"rootless_podman,omitempty"`
 	// RemovalSupported is set for one that could delete expired snapshots, on a
 	// host whose agent supports it, whether or not the request asks for it.
 	RemovalSupported bool `json:"removal_supported,omitempty"`

@@ -754,6 +754,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
 		NotDeployedByBrine: foreign, State: StateReviewed,
 		RollbackSupported: rollbackSupported, RemovalSupported: removalSupported,
+		RootlessPodman:      desc.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN && desc.GetEngine().GetRootless(),
 		DeleteDataSupported: action == ActionTeardown && desc.GetDeploy().GetDeleteVolumes(),
 		Unrecorded:          in.unrecorded,
 		NoRollback:          in.noRollback,

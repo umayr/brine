@@ -621,7 +621,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Label, v.Tone = v.Label+" · previous containers restored", "err"
 		v.Note = rolledBackNote(rec)
 	case hostdeploy.RollbackUncertain:
-		v.Note = rollbackUncertainNote + " The stack stays blocked until someone inspects it and acknowledges."
+		v.Note = rollbackUncertainNote(rec) + " The stack stays blocked until someone inspects it and acknowledges."
 	}
 	if v.RemovalNotes = RemovalNotes(rec); len(v.RemovalNotes) > 0 && rec.Outcome == hostdeploy.OutcomeSucceeded {
 		v.Label, v.Tone = "Succeeded · expired snapshot not deleted", "warn"
@@ -650,7 +650,19 @@ func rolledBackNote(rec *hostdeploy.Record) string {
 	return "The update " + what + " and the previous containers are back. Data is not restored: what the new version wrote stays."
 }
 
-const rollbackUncertainNote = "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers. On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
+// rollbackUncertainNote says what a request with rollback left when its outcome
+// is unknown. There are previous containers to speak of only when it was to
+// replace some.
+func rollbackUncertainNote(rec *hostdeploy.Record) string {
+	if !rec.Replaces() {
+		return "The outcome is unknown: the host cannot tell what happened on the engine. Inspect the containers."
+	}
+	note := "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers."
+	if rec.RootlessPodman {
+		note += " On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
+	}
+	return note
+}
 
 // refusedSecretFiles names the files behind a "secret_file_unavailable"
 // refusal with the status the host reported, such as "db-password (owner_mismatch)".

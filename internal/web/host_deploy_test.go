@@ -79,14 +79,16 @@ type deployHost struct {
 	agentapi.HostServiceClient
 	agentVersion  string
 	uploadRefusal error
-	actions       []string // what Describe lists; "up" only when empty
-	planReqs      []*agentapi.PlanRequest
-	existing      []*agentapi.Container
-	status        *agentapi.RecordAnswer
-	uploads       int
-	applies       int
-	applied       *agentapi.ApplyRequest // the last request Apply was sent
-	verb          string
+	// rootless is a rootless Podman engine.
+	rootless bool
+	actions  []string // what Describe lists; "up" only when empty
+	planReqs []*agentapi.PlanRequest
+	existing []*agentapi.Container
+	status   *agentapi.RecordAnswer
+	uploads  int
+	applies  int
+	applied  *agentapi.ApplyRequest // the last request Apply was sent
+	verb     string
 	// refusal, when set, is the host's answer to Plan.
 	refusal *agentapi.Refusal
 	// unevaluable refuses a plan that carries a recipe, as the host does when it
@@ -218,7 +220,11 @@ func (d *deployHost) Describe(ctx context.Context, _ *agentapi.DescribeRequest, 
 		<-ctx.Done()
 		return nil, status.FromContextError(ctx.Err()).Err()
 	}
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Features: d.features, AgentVersion: d.agentVersion,
+	engine := &agentapi.EngineInfo{Id: "docker:one"}
+	if d.rootless {
+		engine.Kind, engine.Rootless = agentapi.EngineKind_ENGINE_KIND_PODMAN, true
+	}
+	return &agentapi.DescribeResponse{Engine: engine, Features: d.features, AgentVersion: d.agentVersion,
 		Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: d.listed(), PlanImages: !d.noImages, PinnedImages: d.pinned, Snapshots: d.saves, Restore: d.restoring, SnapshotRemoval: d.removal, DeleteVolumes: d.deletes}}, nil
 }
 func (d *deployHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
