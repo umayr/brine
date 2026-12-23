@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -15,118 +13,6 @@ import (
 
 	"github.com/docker/docker/client"
 )
-
-func TestDockerLifecycleNetworkOwnershipAndFailure(t *testing.T) {
-	for _, tc := range []struct {
-		name, labels        string
-		deleteStatus        int
-		wantDelete, wantErr bool
-	}{
-		{"foreign", `{"dill.stack":"stack"}`, 204, false, true},
-		{"owned retained", `{"dill.managed":"true","dill.stack":"stack"}`, 204, false, true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var target string
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodGet {
-					io.WriteString(w, `{"Id":"immutable-network-id","Name":"stack","Labels":`+tc.labels+`}`)
-					return
-				}
-				target = r.URL.Path
-				w.WriteHeader(tc.deleteStatus)
-				if tc.deleteStatus >= 400 {
-					io.WriteString(w, `{"message":"injected"}`)
-				}
-			}))
-			defer server.Close()
-			cli, err := client.NewClientWithOpts(client.WithHost(server.URL), client.WithVersion("1.44"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cli.Close()
-			err = (&DockerEngine{cli: cli}).RemoveNetwork(context.Background(), "stack")
-			if (err != nil) != tc.wantErr {
-				t.Fatalf("err %v", err)
-			}
-			if (target != "") != tc.wantDelete {
-				t.Fatalf("target %q", target)
-			}
-			if tc.name == "owned retained" && !strings.Contains(err.Error(), "retained") {
-				t.Fatalf("missing retained diagnosis: %v", err)
-			}
-		})
-	}
-}
-func TestPodmanLifecycleNetworkOwnershipAndFailure(t *testing.T) {
-	for _, foreign := range []bool{true, false} {
-		t.Run(map[bool]string{true: "foreign", false: "owned retained"}[foreign], func(t *testing.T) {
-			e, conn := newContextTestEngine(t, context.Background())
-			var target string
-			conn.Client.Transport = contextTransport(func(r *http.Request) (*http.Response, error) {
-				if r.Method == http.MethodGet {
-					labels := `{"dill.managed":"true","dill.stack":"stack"}`
-					if foreign {
-						labels = `{}`
-					}
-					return contextResponse(r, 200, `{"id":"network-id","name":"stack","labels":`+labels+`}`), nil
-				}
-				target = r.URL.Path
-				return contextResponse(r, 500, `{"message":"injected","response":500}`), nil
-			})
-			err := e.RemoveNetwork(context.Background(), "stack")
-			if err == nil {
-				t.Fatal("expected error")
-			}
-			if target != "" {
-				t.Fatalf("unexpected network deletion: %s", target)
-			}
-			if !foreign && !strings.Contains(err.Error(), "retained") {
-				t.Fatalf("missing retained diagnosis: %v", err)
-			}
-		})
-	}
-}
-func TestDockerRemoveNetworkAbsentOrInspectError(t *testing.T) {
-	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
-			var deletes int
-			transport := contextTransport(func(r *http.Request) (*http.Response, error) {
-				if r.Method == http.MethodDelete {
-					deletes++
-				}
-				return contextResponse(r, status, fmt.Sprintf(`{"message":"injected","response":%d}`, status)), nil
-			})
-			cli, err := client.NewClientWithOpts(client.WithHost("http://localhost"), client.WithVersion("1.44"), client.WithHTTPClient(&http.Client{Transport: transport}))
-			if err != nil {
-				t.Fatal(err)
-			}
-			defer cli.Close()
-			err = (&DockerEngine{cli: cli}).RemoveNetwork(context.Background(), "stack")
-			if (err != nil) != (status != http.StatusNotFound) || deletes != 0 {
-				t.Fatalf("error=%v deletes=%d", err, deletes)
-			}
-		})
-	}
-}
-
-func TestPodmanRemoveNetworkAbsentOrInspectError(t *testing.T) {
-	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
-			p, conn := newContextTestEngine(t, context.Background())
-			var deletes int
-			conn.Client.Transport = contextTransport(func(r *http.Request) (*http.Response, error) {
-				if r.Method == http.MethodDelete {
-					deletes++
-				}
-				return contextResponse(r, status, fmt.Sprintf(`{"message":"injected","response":%d}`, status)), nil
-			})
-			err := p.RemoveNetwork(context.Background(), "stack")
-			if (err != nil) != (status != http.StatusNotFound) || deletes != 0 {
-				t.Fatalf("error=%v deletes=%d", err, deletes)
-			}
-		})
-	}
-}
 
 func TestAdapterContainerRemovalFailures(t *testing.T) {
 	for _, status := range []int{http.StatusNotFound, http.StatusInternalServerError} {

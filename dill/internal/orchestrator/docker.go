@@ -934,20 +934,6 @@ func (d *DockerEngine) EnsureNetwork(ctx context.Context, name string) error {
 	return nil
 }
 
-func (d *DockerEngine) RemoveNetwork(ctx context.Context, name string) error {
-	live, err := d.cli.NetworkInspect(ctx, name, network.InspectOptions{})
-	if client.IsErrNotFound(err) {
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("inspect network %s: %w", name, err)
-	}
-	if live.Labels["dill.managed"] != "true" || live.Labels["dill.stack"] != name || live.ID == "" {
-		return fmt.Errorf("network %q is not owned by stack %q", name, name)
-	}
-	return fmt.Errorf("network %q retained: Docker resolves deletion targets as names or IDs and cannot guarantee identity-safe removal; remove manually after verifying ownership", name)
-}
-
 func (d *DockerEngine) RemoveImage(ctx context.Context, image string, force bool) error {
 	if force {
 		// Docker's force removes an image that stopped containers use, and

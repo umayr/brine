@@ -43,21 +43,17 @@ func (f *downFake) RemoveService(ctx context.Context, id string) error {
 	f.calls = append(f.calls, "remove:"+id)
 	return f.fail
 }
-func (f *downFake) RemoveNetwork(ctx context.Context, name string) error {
-	f.calls = append(f.calls, "network:"+name)
-	return ctx.Err()
-}
 func TestDownCapturesBeforeMutationAndReportsPartial(t *testing.T) {
 	f := &downFake{bad: true, fail: errors.New("failed")}
 	result, err := core.Down(context.Background(), f, "stack", nil)
 	if err == nil {
 		t.Fatal("expected joined failure")
 	}
-	want := []string{"list", "inspect:a", "inspect:b", "inspect:b", "stop:b-id", "inspect:b", "remove:b-id", "network:stack"}
+	want := []string{"list", "inspect:a", "inspect:b", "inspect:b", "stop:b-id", "inspect:b", "remove:b-id"}
 	if !reflect.DeepEqual(f.calls, want) {
 		t.Fatalf("calls %v", f.calls)
 	}
-	if len(result.Events) != 4 || result.Events[0].Err == nil || result.Events[2].Err == nil {
+	if len(result.Events) != 3 || result.Events[0].Err == nil || result.Events[2].Err == nil {
 		t.Fatalf("events %#v", result.Events)
 	}
 }

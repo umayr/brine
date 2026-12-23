@@ -41,10 +41,6 @@ func (e *preMutationEngine) RemoveVolume(context.Context, string, string, bool) 
 	e.record("remove-volume")
 	return nil
 }
-func (e *preMutationEngine) RemoveNetwork(context.Context, string) error {
-	e.record("remove-network")
-	return nil
-}
 func (e *preMutationEngine) RemoveImage(context.Context, string, bool) error {
 	e.record("remove-image")
 	return nil

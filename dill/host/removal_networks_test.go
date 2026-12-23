@@ -17,12 +17,12 @@ func (*networkStack) ListStackNetworks(context.Context, string) ([]string, error
 	return []string{"app_back", "app_front"}, nil
 }
 
-// A down names the stack network it tries to remove and every declared one it
-// keeps; a stop touches none.
+// A down names every declared network it keeps and no network removal; a stop
+// touches none.
 func TestRemovalPlanNamesKeptNetworks(t *testing.T) {
 	rig := brokerRig(t)
 	for action, want := range map[host.Action][]string{
-		host.Down: {"app remove", "app_back keep", "app_front keep"},
+		host.Down: {"app_back keep", "app_front keep"},
 		host.Stop: nil,
 	} {
 		plan, err := rig.h.RemovalPlan(context.Background(), host.Request{Action: action, Stack: "app"}, &networkStack{})

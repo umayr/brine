@@ -115,7 +115,6 @@ func (e ownerDown) RemoveService(_ context.Context, id string) error {
 	*e.removed = append(*e.removed, id)
 	return nil
 }
-func (ownerDown) RemoveNetwork(context.Context, string) error { return nil }
 
 func TestDownWithoutARecipeRemovesNetworkConsumersFirst(t *testing.T) {
 	var removed []string

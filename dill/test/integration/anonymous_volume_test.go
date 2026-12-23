@@ -223,7 +223,6 @@ func TestAnonymousVolumesSurviveRecreation(t *testing.T) {
 			t.Fatal(err, out)
 		}
 	}
-	// The network is retained on purpose, which down reports as a failure.
 	_, _ = run(job, "down")
 	if len(volumes()) != count {
 		t.Fatal("job volumes left behind", volumes())

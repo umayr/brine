@@ -173,7 +173,7 @@ join named networks and `networkOwner` to share another service's namespace.
 does not inspect target capabilities or state.
 
 `teardown` removes the stack's own networks when no container is attached, and
-never an external one. `down` retains existing stack networks and reports an error.
+never an external one. `down` retains existing stack networks.
 See [lifecycle failures](docs/lifecycle-failures.md).
 
 `rm` and `teardown` prompt before destructive removal; pass

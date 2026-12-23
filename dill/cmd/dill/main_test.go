@@ -334,8 +334,8 @@ func TestTeardownPromptsAndAbortsByDefault(t *testing.T) {
 		if err != nil {
 			t.Fatalf("teardown returned error: %v", err)
 		}
-		if len(fake.removed) != 0 || fake.networkRemoved {
-			t.Fatalf("teardown mutated after negative confirmation: removed=%v network=%v", fake.removed, fake.networkRemoved)
+		if len(fake.removed) != 0 {
+			t.Fatalf("teardown mutated after negative confirmation: removed=%v", fake.removed)
 		}
 		if !strings.Contains(stderr, "Continue?") || !strings.Contains(stderr, "aborted") {
 			t.Fatalf("teardown prompt stderr = %q", stderr)
@@ -538,10 +538,9 @@ func captureCommand(t *testing.T, stdin string, fn func() error) (string, string
 }
 
 type fakeEngine struct {
-	statuses       map[string]*orchestrator.ContainerStatus
-	removed        []string
-	pulled         []string
-	networkRemoved bool
+	statuses map[string]*orchestrator.ContainerStatus
+	removed  []string
+	pulled   []string
 }
 
 func newFakeEngine() *fakeEngine {
@@ -598,11 +597,7 @@ func (f *fakeEngine) ListStack(context.Context, string) ([]string, error) {
 func (f *fakeEngine) ListStacks(context.Context) ([]orchestrator.StackStatus, error) {
 	return []orchestrator.StackStatus{{Name: "app", Engine: "docker", Containers: len(f.statuses)}}, nil
 }
-func (f *fakeEngine) EnsureNetwork(context.Context, string) error { return nil }
-func (f *fakeEngine) RemoveNetwork(context.Context, string) error {
-	f.networkRemoved = true
-	return nil
-}
+func (f *fakeEngine) EnsureNetwork(context.Context, string) error     { return nil }
 func (f *fakeEngine) RemoveImage(context.Context, string, bool) error { return nil }
 func (f *fakeEngine) Close() error                                    { return nil }
 

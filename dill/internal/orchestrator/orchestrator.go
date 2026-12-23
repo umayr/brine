@@ -219,10 +219,6 @@ type Engine interface {
 	// not already exist. Idempotent.
 	EnsureNetwork(ctx context.Context, name string) error
 
-	// RemoveNetwork reports existing networks as retained; absent networks are idempotent.
-	// The engines resolve deletion targets by either name or ID, so deletion is unsafe.
-	RemoveNetwork(ctx context.Context, name string) error
-
 	// RemoveImage removes a local image by name or ID. Removed by name, only
 	// that name goes while other names keep the image; by ID, the image goes
 	// with every name it has. Force lets the call remove a name while others

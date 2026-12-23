@@ -317,10 +317,6 @@ func (e *markedFake) RemoveService(ctx context.Context, name string) error {
 	return e.fakeEngine.RemoveService(ctx, name)
 }
 func (e *markedFake) EnsureNetwork(context.Context, string) error { e.change("network"); return nil }
-func (e *markedFake) RemoveNetwork(context.Context, string) error {
-	e.change("remove network")
-	return nil
-}
 func (e *markedFake) EnsureVolume(context.Context, string, string) error {
 	e.change("volume")
 	return nil

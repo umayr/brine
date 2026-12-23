@@ -603,10 +603,8 @@
 // else is changed and the outcome is unknown.
 //
 // Down of a whole stack also removes the job containers, and with them the
-// outcomes they record, and then asks for the stack's network, as dill down
-// does. Both engines' adapters keep a network they cannot remove by identity,
-// and that is reported as kept, not failed. A Down never removes volumes or
-// images.
+// outcomes they record. It removes no network, volume or image, as dill down
+// does not: the declared networks are listed with [VerbKeep].
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.
 // The beforeDown jobs run first, before anything is stopped, and one that

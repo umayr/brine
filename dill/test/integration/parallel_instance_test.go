@@ -199,11 +199,11 @@ func TestDillParallelInstanceIsolation(t *testing.T) {
 	}
 
 	// Removing B leaves A as it was.
-	// down removes B's containers and, by design, retains the stack network
-	// (Docker and Podman cannot remove it identity-safely) and the volume.
+	// down removes B's containers and, by design, keeps the stack network and
+	// the volume.
 	_, down, err := b.run(bin, "--timeout", testTimeout(), "down")
-	if err == nil || !strings.Contains(down, "retained") {
-		t.Fatalf("B's down: want the retained-network error, got %v\n%s", err, down)
+	if err != nil {
+		t.Fatalf("B's down: %v\n%s", err, down)
 	}
 	if strings.Contains(down, a.stack) {
 		t.Fatalf("B's down names A:\n%s", down)

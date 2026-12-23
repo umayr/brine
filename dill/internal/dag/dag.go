@@ -626,10 +626,9 @@ var errBlockedBySoftFailure = errors.New("required dependency condition failed")
 type DownEngine interface {
 	orchestrator.RemovalEngine
 	ListStack(context.Context, string) ([]string, error)
-	RemoveNetwork(context.Context, string) error
 }
 
-// DownEvent reports an attempted capture, removal, or network operation.
+// DownEvent reports an attempted capture or removal.
 type DownEvent func(phase, name string, err error)
 
 func Down(ctx context.Context, engine DownEngine, stackName string, prog Progress) error {
@@ -720,7 +719,7 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 		}
 		return cleanup()
 	}
-	errs = append(errs, downIntentWithAfter(ctx, engine, intent, order, prog, event, finish))
+	errs = append(errs, removeIntent(ctx, engine, intent, order, prog, event, finish))
 	return errors.Join(errs...)
 }
 
@@ -728,18 +727,6 @@ func DownWithHookEvents(ctx context.Context, engine DownEngine, stackName string
 // It removes no network: its caller, a teardown, removes the stack's own.
 func DownIntent(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress) error {
 	return removeIntent(ctx, engine, intent, order, prog, nil, nil)
-}
-func downIntentWithAfter(ctx context.Context, engine DownEngine, intent *orchestrator.RemovalIntent, order *RemovalOrder, prog Progress, event DownEvent, after func() error) error {
-	errs := []error{removeIntent(ctx, engine, intent, order, prog, event, after)}
-	err := engine.RemoveNetwork(ctx, intent.Stack)
-	if err != nil {
-		err = &orchestrator.ResourceError{Operation: "remove network (resource may be retained)", Resource: intent.Stack, Err: err}
-		errs = append(errs, err)
-	}
-	if event != nil {
-		event("network", intent.Stack, err)
-	}
-	return errors.Join(errs...)
 }
 
 // removeIntent removes the containers of intent, then runs after if all went.

@@ -463,10 +463,8 @@ unresolved. Git auto-deploy, when it is on, follows the stack to its new target.
   stack's containers by their labels, without hooks or dependency order, and the
   review says so before you confirm. A stop or down needs no take-over
   confirmation: the review lists exactly the containers it acts on. Down keeps
-  volumes and images, and the host never removes the stack's network, because
-  the engine cannot guarantee identity-safe removal. The review marks the
-  network **kept** before you confirm, and the record shows it as kept on
-  purpose, not as a failure. A review with nothing to change (no change, no
+  volumes, images and networks, so the review lists no network to remove; only
+  a teardown removes the stack's. A review with nothing to change (no change, no
   hook and nothing to take over) offers no apply, only Discard. The exception is
   a deploy or update after a deploy that did not succeed: applying it starts
   what is stopped and waits until every service is ready.

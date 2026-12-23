@@ -461,8 +461,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		if d.Deploys && ch.Kind == "container" && (ch.Verb == "keep" || ch.Verb == "remove") {
 			d.Gone = append(d.Gone, goneService{Name: cmp.Or(ch.Service, ch.Name), Shares: c.GetServices()})
 		}
-		// keep is retained on purpose; a down never removes a network either. A
-		// recover's kept containers are its choice, and are listed with the rest.
+		// keep is retained on purpose. A down never removes a network either,
+		// though an older host lists the stack's as one to remove. A recover's
+		// kept containers are its choice, and are listed with the rest.
 		if (ch.Verb == "keep" && d.Recover == "") || (d.ActionName == hostdeploy.ActionDown && ch.Verb == "remove" && ch.Kind == "network") {
 			d.Kept = append(d.Kept, ch)
 			continue
