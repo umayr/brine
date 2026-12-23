@@ -392,6 +392,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	if entrypoint == "" {
 		entrypoint = "compose.pkl"
 	}
+	// A read-only repository is only shown, as on the stack page.
+	readOnly := stack.Git != nil && stack.Git.ReadOnly
 	size := len(content)
 	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
 	fileContents := map[string]string{activeFile: content}
@@ -416,7 +418,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NestedFile:         isNestedModule(activeFile),
 		PlainFile:          !store.IsPklFile(path.Base(activeFile)),
 		BinaryFile:         binary,
-		ReadOnlyFile:       gitFile,
+		ReadOnlyFile:       gitFile || readOnly,
+		ReadOnlyStack:      readOnly,
 		FileSize:           size,
 		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),

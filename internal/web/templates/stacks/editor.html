@@ -1,14 +1,14 @@
 {{template "layout.html" .}}
 
-{{define "title"}}Edit {{.Stack.Name}} — Brine{{end}}
+{{define "title"}}{{if .ReadOnlyStack}}Files of{{else}}Edit{{end}} {{.Stack.Name}} — Brine{{end}}
 {{define "header"}}{{end}}
 
 {{define "content"}}
 {{if .CheckpointNotice}}<p class="ui-notice ui-notice-warning" role="status">{{.CheckpointNotice}}</p>{{end}}
-{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) "Edit" ""))}}
+{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) (or (and .ReadOnlyStack "Files") "Edit") ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{.Stack.Name}}</h1></div>
 {{if .NeededSecrets}}<p class="ui-notice ui-notice-info" role="status">This stack needs {{if eq (len .NeededSecrets) 1}}a secret{{else}}secrets{{end}} before you deploy it: {{range $i, $s := .NeededSecrets}}{{if $i}}, {{end}}<span class="ui-mono">{{$s}}</span>{{end}}. {{if .ManagedSecrets}}Bind each one under Secrets on the <a href="/stacks/{{.Stack.Name}}">stack page</a>'s Variables tab, or put the secret file on the host that runs the stack.{{else}}Put the secret file on the host that runs the stack.{{end}}</p>{{end}}
-<div class="nf-layout">
+<div class="nf-layout{{if .ReadOnlyStack}} nf-layout-single{{end}}">
 
   <div class="nf-editor">
     {{if .EngineAlignment.HasWarning}}
@@ -26,7 +26,7 @@
         <a href="/stacks/{{$.Stack.Name}}/edit?file={{. | urlquery}}" class="nf-tab" {{if eq . $.ActiveFile}}aria-current="page"{{end}}>{{if eq . $.Stack.Entrypoint}}<span class="nf-entry" aria-hidden="true"></span>{{end}}{{.}}</a>
         {{end}}
       </div>
-      <button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="document.getElementById('new-file-modal').showModal()" title="Add file" aria-label="Add file">{{icon "plus"}}</button>
+      {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="document.getElementById('new-file-modal').showModal()" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
     </div>
 
     {{if .NestedListWarning}}<p class="ui-notice ui-notice-warning">Nested module list unavailable; root files remain available.</p>{{end}}
@@ -108,7 +108,7 @@
     {{end}}
   </div>
 
-  <aside class="nf-snippets" aria-label="Building blocks">
+  {{if not .ReadOnlyStack}}<aside class="nf-snippets" aria-label="Building blocks">
     <div class="nf-snippets-head">
       <h2 class="ui-section-title">Building blocks</h2>
       <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New building block" aria-label="New building block">{{icon "plus"}}</a>
@@ -136,11 +136,11 @@
       </div>
       {{end}}
     </div>
-  </aside>
+  </aside>{{end}}
 
 </div>
 
-<!-- New file modal -->
+{{if not .ReadOnlyStack}}<!-- New file modal -->
 <dialog id="new-file-modal" class="ui-dialog" aria-labelledby="new-file-modal-title">
   <div class="ui-dialog-panel">
     <h3 id="new-file-modal-title" class="ui-dialog-title">Add file</h3>
@@ -172,7 +172,7 @@
     </form>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
-</dialog>
+</dialog>{{end}}
 
 {{if not (or .BinaryFile .ReadOnlyFile)}}<script type="module">
 import { createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';

@@ -163,7 +163,10 @@ type stackEditorData struct {
 	BinaryFile bool
 	// ReadOnlyFile is a tracked file of a Git stack: shown and downloaded, never
 	// replaced or deleted here.
-	ReadOnlyFile      bool
+	ReadOnlyFile bool
+	// ReadOnlyStack is a stack of a read-only repository: nothing is edited,
+	// added or removed.
+	ReadOnlyStack     bool
 	FileSize          int
 	DownloadURL       string
 	NestedListWarning bool
