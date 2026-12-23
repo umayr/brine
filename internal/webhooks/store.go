@@ -48,6 +48,8 @@ type Service struct {
 	metadataObserve   MetadataObservationFunc
 	sample            func(context.Context) error
 	alertNames        AlertNameFunc
+	alertsLost        atomic.Bool
+	alertPause        time.Time // of the delivery worker alone
 	samplingStatus    atomic.Int32
 	closed            bool
 	closeOnce         sync.Once

@@ -23,16 +23,25 @@ and a private address (ntfy at home) needs `--webhooks-allow-private-cidr`.
 On by default: a deploy failed or its outcome is unknown (a partly failed deploy
 counts as failed), an update was rolled back, a paired host is gone for five
 minutes and is back, a backup failed (a stack's or Brine's own), a snapshot
-save failed, a scheduled run was skipped. Optional: successful deploys.
+save failed, a scheduled run was skipped, an automatic deploy (Git or trigger)
+is waiting for you: refused before anything was sent, with the reason's word as
+the page shows it. Optional: successful deploys.
 
 A message has names and fixed words, never output, variables or secrets, and
 links to the page at the address you used when you saved the destination.
 
 - One failure is told once until it changes or something succeeds.
+- A waiting automatic deploy is told once for each stack and reason, until a
+  deploy succeeds. A reason that passes by itself (stack or host busy, host
+  away or not ready, a failed pull) is told only when it is still there ten
+  minutes later.
 - Alerts that come within 30 seconds are one message.
 - A failed send is tried up to 8 times over about an hour, also across
   restarts. A refusal (most `4xx`) is not tried again. The destination shows the
   last failure here and in Needs attention. It never affects a deploy.
+
+A destination whose saved data cannot be read is skipped and shown here and in
+Needs attention: delete it and add it again.
 
 ## Keys
 

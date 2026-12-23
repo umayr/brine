@@ -173,6 +173,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Made before the webhook worker, which runs passes for push triggers.
 	if s.web != nil && s.git != nil {
 		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
+		s.gitDeployer.tell = s.alertAutoDeploy
 	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err

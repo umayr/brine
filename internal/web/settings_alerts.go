@@ -27,11 +27,10 @@ type alertView struct {
 type alertSettingsData struct {
 	pageData
 	On, BrowserSession, Available bool
+	Lost                          bool
 	Destinations                  []alertView
 	New                           []alertKindView
 }
-
-var alertLabels = map[string]string{webhooks.AlertNtfy: "ntfy", webhooks.AlertPushover: "Pushover", webhooks.AlertDiscord: "Discord", webhooks.AlertSlack: "Slack", webhooks.AlertWebhook: "Webhook"}
 
 // alertChoice is every kind of alert, ticked where chosen has it, or by
 // default when chosen is nil.
@@ -48,9 +47,9 @@ func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 	d := &alertSettingsData{pageData: pageData{Page: "settings"}, On: h.webhooks != nil, BrowserSession: auth.CookieAuthenticated(r), New: alertChoice(nil)}
 	if h.webhooks != nil && auth.IsOwner(r) {
 		list, err := h.webhooks.AlertDestinations(r.Context())
-		d.Available = err == nil
+		d.Available, d.Lost = err == nil, h.webhooks.AlertsLost()
 		for _, a := range list {
-			d.Destinations = append(d.Destinations, alertView{a, alertLabels[a.Kind], alertChoice(a.Kinds)})
+			d.Destinations = append(d.Destinations, alertView{a, webhooks.AlertLabel(a.Kind), alertChoice(a.Kinds)})
 		}
 	}
 	h.render(w, r, "settings/alerts.html", d)
@@ -59,7 +58,7 @@ func (h *Handler) settingsAlerts(w http.ResponseWriter, r *http.Request) {
 // alertFields are the address and key inputs of one kind of new destination.
 func (h *Handler) alertFields(w http.ResponseWriter, r *http.Request) {
 	kind := r.URL.Query().Get("kind")
-	if alertLabels[kind] == "" {
+	if webhooks.AlertLabel(kind) == "" {
 		kind = webhooks.AlertNtfy
 	}
 	h.renderPartial(w, r, "alert-fields", map[string]any{"Kind": kind, "ID": "alert-new", "Saved": false})

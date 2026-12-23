@@ -169,6 +169,7 @@ type attentionInput struct {
 	// Alerts are the alert destinations, for the owner only.
 	Alerts            []webhooks.AlertDestination
 	AlertsUnavailable bool
+	AlertsLost        bool
 
 	// Backups is every recorded snapshot outcome; BackupInterval is the configured
 	// schedule (0: manual only, so nothing can be overdue).
@@ -282,8 +283,13 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 		add(item)
 	}
+	if in.AlertsLost {
+		add(attentionItem{Sev: attentionUnknown, Title: "Alerts", Kind: "An alert was lost", Reason: "An alert could not be recorded or sent. Check Brine's log.", Href: "/settings/alerts", Action: "Open", At: in.Now})
+	}
 	for _, d := range in.Alerts {
-		if d.Error != "" {
+		if d.Broken {
+			add(attentionItem{Sev: attentionUnknown, Title: d.Name, Kind: "Alert destination unreadable", Reason: d.Error, Href: "/settings/alerts", Action: "Open", At: in.Now})
+		} else if d.Error != "" {
 			add(attentionItem{Sev: attentionWarn, Title: d.Name, Kind: "Alerts not delivered", Reason: d.Error, Href: "/settings/alerts", Action: "Open", At: d.FailedAt})
 		}
 	}
@@ -721,6 +727,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				in.Automation = h.webhooks.Health()
 				in.Alerts, err = h.webhooks.AlertDestinations(r.Context())
 				in.AlertsUnavailable = err != nil
+				in.AlertsLost = h.webhooks.AlertsLost()
 			}
 		}
 	}

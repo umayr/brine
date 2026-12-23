@@ -409,6 +409,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "engine_mismatch"
 	case errors.Is(err, hosts.ErrNotConnected):
 		return "host_unavailable"
+	case errors.Is(err, hostdeploy.ErrNotReady), errors.Is(err, hosts.ErrChecking):
+		return "host_not_ready"
 	case errors.Is(err, hostdeploy.ErrNotDeployable):
 		return "host_not_deployable"
 	case errors.Is(err, hostdeploy.ErrActionUnavailable):

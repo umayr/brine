@@ -8,10 +8,14 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -114,4 +118,56 @@ func TestAlertDestinationsAreWriteOnly(t *testing.T) {
 	if w := send(http.MethodPost, "/settings/alerts/"+id+"/delete", "", session(true)); w.Header().Get("HX-Redirect") != "/settings/alerts" || len(list()) != 1 {
 		t.Fatal(w.Code, w.Body.String())
 	}
+}
+
+// Git auto-deploy tells each pass it was refused, or was not.
+func TestGitAutoDeployRefusalIsAnAlert(t *testing.T) {
+	s := webhookServer(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := s.prepareWebhooks(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { cancel(); s.webhooks.Close() })
+	if _, err := s.webhooks.SaveAlertDestination(ctx, webhooks.AlertInput{Kind: webhooks.AlertNtfy, Address: "https://ntfy.example.invalid/a", Kinds: []string{"auto_deploy_waiting"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.store.Create("blog", "x = 1"); err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	answers := []struct {
+		out web.GitAutoDeployResult
+		err error
+	}{{err: web.ErrGitRevision}, {}}
+	g := &gitAutoDeployer{web: &answering{}, now: time.Now, logf: func(string, ...any) {}, reason: func(error) string { return "revision_unavailable" },
+		logged: map[string]string{}, running: map[string]chan struct{}{}}
+	g.tell = func(ctx context.Context, name, reason string) {
+		told = append(told, reason)
+		s.alertAutoDeploy(ctx, name, reason)
+	}
+	for _, a := range answers {
+		g.web = &answering{out: a.out, err: a.err}
+		g.running["blog"] = make(chan struct{})
+		g.workers.Add(1)
+		g.pass(ctx, "blog")
+	}
+	if !slices.Equal(told, []string{"revision_unavailable", ""}) {
+		t.Fatal(told)
+	}
+	list, err := s.webhooks.AlertDestinations(ctx)
+	if err != nil || list[0].Waiting != 1 {
+		t.Fatal(list, err)
+	}
+}
+
+type answering struct {
+	out web.GitAutoDeployResult
+	err error
+}
+
+func (*answering) GitAutoDeploys(*store.Stack) bool                  { return true }
+func (*answering) NoteGitAutoDeploy(string, web.GitAutoDeployStatus) {}
+func (a *answering) AutoDeployGit(context.Context, string) (web.GitAutoDeployResult, error) {
+	return a.out, a.err
 }

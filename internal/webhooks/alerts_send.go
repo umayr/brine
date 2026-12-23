@@ -2,8 +2,8 @@ package webhooks
 
 import (
 	"bytes"
+	"cmp"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -105,6 +105,8 @@ func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		if item.State == "back" {
 			text = "connected again."
 		}
+	case item.Kind == "auto_deploy_waiting":
+		text, link = "an automatic deploy is waiting for you ("+item.State+"). Open the stack.", page
 	case item.Kind == "snapshot_failed":
 		text, link = "a snapshot save failed ("+strings.Join(item.Services, ", ")+"). Open the stack's History.", history
 	case item.Kind == "rollback":
@@ -245,45 +247,75 @@ func (s *Service) sendAlertRequest(ctx context.Context, kind string, secret aler
 
 // TestAlert sends one message now and says why it was not delivered, or "".
 func (s *Service) TestAlert(ctx context.Context, id string) (string, error) {
-	d, secret, sealed, e := s.alertDestination(ctx, id)
+	d, e := s.alertDestination(ctx, id)
 	if e != nil {
 		return "", e
 	}
+	secret, sealed := d.secret, d.sealed
 	m := message(d.Origin, []alertLine{{Kind: "test", Text: "Test from Brine. Alerts reach this destination.", Link: "/settings/alerts"}})
 	result := s.sendAlertRequest(ctx, d.Kind, secret, m)
 	if result.category == "" {
 		if _, e = s.db.ExecContext(ctx, "UPDATE alert_destinations SET attempts=0,next_at=0,error='',failed=0 WHERE id=? AND secret=?", id, sealed); e != nil {
 			return "", errStorage
 		}
+		s.alertsLost.Store(false)
 	}
 	return result.category, nil
 }
 
-// sendAlerts sends at most one message: what waits for the first destination
-// that is due. It reports whether it did anything.
+// runAlerts is sendAlerts for the delivery worker: a failure of the alert
+// tables waits a minute and never holds up the worker's other steps.
+func (s *Service) runAlerts(ctx context.Context) bool {
+	if s.now().Before(s.alertPause) {
+		return false
+	}
+	sent, e := s.sendAlerts(ctx)
+	if e != nil && ctx.Err() == nil {
+		s.alertLost()
+		s.alertPause = s.now().Add(time.Minute)
+		return false
+	}
+	return sent
+}
+
+// sendAlerts sends at most one message: what waits for the destination that
+// has been due longest. It reports whether it did anything.
 func (s *Service) sendAlerts(ctx context.Context) (bool, error) {
 	now := s.now()
-	var id string
-	var attempts int
-	e := s.db.QueryRowContext(ctx, `SELECT d.id,d.attempts FROM alert_destinations d WHERE d.next_at<=? AND (
- EXISTS(SELECT 1 FROM alert_items i WHERE i.destination=d.id AND i.claimed=1) OR
- EXISTS(SELECT 1 FROM alert_items i WHERE i.destination=d.id AND i.due<=?)) ORDER BY d.next_at,d.id LIMIT 1`, encodeTime(now), encodeTime(now.Add(-alertWindow))).Scan(&id, &attempts)
-	if errors.Is(e, sql.ErrNoRows) {
+	all, e := s.destinations(ctx, s.db)
+	if e != nil {
+		return false, e
+	}
+	slices.SortStableFunc(all, func(a, b savedDestination) int { return cmp.Compare(a.nextAt, b.nextAt) })
+	var d savedDestination
+	for _, next := range all {
+		if next.Broken || next.nextAt > encodeTime(now) {
+			continue
+		}
+		// A line whose times are damaged is dropped, so it holds up no other.
+		res, e := s.db.ExecContext(ctx, "DELETE FROM alert_items WHERE destination=? AND (typeof(due)<>'integer' OR typeof(claimed)<>'integer')", next.ID)
+		if e != nil {
+			return false, errStorage
+		}
+		if n, _ := res.RowsAffected(); n > 0 {
+			s.alertLost()
+		}
+		var due int
+		if s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM alert_items WHERE destination=? AND (claimed=1 OR due<=?)", next.ID, encodeTime(now.Add(-alertWindow))).Scan(&due) != nil {
+			return false, errStorage
+		}
+		if due > 0 {
+			d = next
+			break
+		}
+	}
+	if d.ID == "" {
 		return false, nil
 	}
-	if e != nil {
-		return false, errStorage
-	}
+	id, secret, sealed, attempts := d.ID, d.secret, d.sealed, d.attempts
 	// A message being retried keeps its lines; newer ones make the next.
 	if _, e = s.db.ExecContext(ctx, "UPDATE alert_items SET claimed=1 WHERE destination=? AND due<=? AND NOT EXISTS(SELECT 1 FROM alert_items WHERE destination=? AND claimed=1)", id, encodeTime(now), id); e != nil {
 		return false, errStorage
-	}
-	d, secret, sealed, e := s.alertDestination(ctx, id)
-	if errors.Is(e, ErrNotFound) {
-		return true, nil
-	}
-	if e != nil {
-		return false, e
 	}
 	rows, e := s.db.QueryContext(ctx, "SELECT id,body FROM alert_items WHERE destination=? AND claimed=1 ORDER BY id", id)
 	if e != nil {
@@ -295,11 +327,17 @@ func (s *Service) sendAlerts(ctx context.Context) (bool, error) {
 		var row int64
 		var body []byte
 		var item alertItem
-		if rows.Scan(&row, &body) != nil || json.Unmarshal(body, &item) != nil {
+		if rows.Scan(&row, &body) != nil {
 			rows.Close()
 			return false, errStorage
 		}
-		ids, items = append(ids, row), append(items, item)
+		ids = append(ids, row)
+		// A damaged line is dropped with the message.
+		if json.Unmarshal(body, &item) != nil {
+			s.alertLost()
+			continue
+		}
+		items = append(items, item)
 	}
 	e = rows.Err()
 	rows.Close()
@@ -352,6 +390,9 @@ func (s *Service) sendAlerts(ctx context.Context) (bool, error) {
 	}
 	if tx.Commit() != nil {
 		return false, errStorage
+	}
+	if len(lines) > 0 && result.category == "" {
+		s.alertsLost.Store(false)
 	}
 	return true, nil
 }

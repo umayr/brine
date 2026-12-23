@@ -117,7 +117,7 @@ func (s *Service) publishTx(ctx context.Context, tx *sql.Tx, event Event, only s
 		}
 	}
 	if only == "" {
-		return s.alertsTx(ctx, tx, event)
+		s.recordAlerts(ctx, tx, alertChanges(event))
 	}
 	return nil
 }

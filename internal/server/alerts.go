@@ -31,6 +31,36 @@ func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) w
 	return out
 }
 
+// alertAutoDeploy records that Git auto-deploy of a stack was refused for
+// reason before anything was sent, or with no reason that it was not.
+func (s *Server) alertAutoDeploy(ctx context.Context, name, reason string) {
+	if s.webhooks == nil || s.store == nil {
+		return
+	}
+	st, err := s.store.Get(name)
+	if err != nil {
+		return
+	}
+	id := webhookStackID(st)
+	if id == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if reason == "" {
+		err = s.webhooks.AutoDeployPassed(ctx, id)
+	} else {
+		target := webhooks.Resource{ID: (&webhookDispatcher{s: s}).localTargetID(), Kind: "local"}
+		if st.Host != "" {
+			target = webhooks.Resource{ID: hostTargetID(st.Host), Name: s.web.HostName(st.Host), Kind: "host"}
+		}
+		err = s.webhooks.AutoDeployRefused(ctx, webhooks.Resource{ID: id, Name: st.Name, Kind: "stack"}, target, reason)
+	}
+	if err != nil {
+		log.Print("alerts: an automatic deploy's refusal could not be recorded")
+	}
+}
+
 // alertBackup records how a backup of Brine's own state ended.
 func (s *Server) alertBackup(record backup.Record) {
 	if s.webhooks == nil {
