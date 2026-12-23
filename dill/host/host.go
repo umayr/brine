@@ -2,7 +2,6 @@ package host
 
 import (
 	"context"
-	"errors"
 	"path/filepath"
 	"strings"
 	"time"
@@ -11,9 +10,6 @@ import (
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/secretfiles"
 )
-
-// ErrNotImplemented is returned by operations this version does not have yet.
-var ErrNotImplemented = errors.New("dill host: not implemented")
 
 // APIVersion names the contract of this package. It changes when a caller
 // written for the previous version could misread a result.
