@@ -13,6 +13,7 @@
 .login-card :is(input, button, a):focus-visible { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
 .login-error { margin: 0 0 var(--space-3); padding: var(--space-2-5) var(--space-3); border: var(--border-width) solid var(--status-err-line); border-left: var(--border-emphasis) solid var(--status-err); border-radius: var(--radius-control); background: var(--status-err-fill); color: var(--status-err); font-size: var(--font-size-sm); }
 .login-hint { margin: var(--space-5) 0 0; font-size: var(--font-size-xs); color: var(--text-dim); }
+.login-hint .mono { white-space: nowrap; }
 .login-card a { color: var(--accent); }
 .login-card a.login-sso { display: grid; place-items: center; min-height: var(--control-height); padding: var(--space-2) var(--space-3); border-radius: var(--radius-control); background: var(--accent); color: var(--text-on-accent); font-weight: var(--font-weight-medium); text-decoration: none; }
 .login-card a.login-sso:hover { filter: brightness(1.08); }

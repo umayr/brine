@@ -31,3 +31,20 @@ func TestAutomaticPlanSaysWhoChangedTheFiles(t *testing.T) {
 		t.Errorf("a person's plan: %+v", v)
 	}
 }
+
+// What was approved keeps both names: who planned it and who sent it.
+func TestApprovedDeployNamesBothPeople(t *testing.T) {
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handler{store: stacks, hostDeploy: &hostdeploy.Service{}}
+	rec := &hostdeploy.Record{Stack: "web", RequestID: "r1", Actor: "sso:alice", PlannedBy: "sso:bob", ApprovedBy: "sso:alice"}
+	if v := h.recordView(rec, ""); v.PlannedBy != "bob" || v.Actor != "sso:alice" {
+		t.Errorf("%+v", v)
+	}
+	rec.ApprovedBy = ""
+	if v := h.recordView(rec, ""); v.PlannedBy != "" {
+		t.Errorf("without a second person it says %q", v.PlannedBy)
+	}
+}

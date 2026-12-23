@@ -368,8 +368,7 @@ func TestCallbackRefuses(t *testing.T) {
 		"groups oddly typed in the ID token": {reason: "not a list of names", wrong: func(rig *ssoRig) {
 			rig.p.Claims = func(c map[string]any) { c["groups"] = map[string]any{"owners": true} }
 		}},
-		"no matching group": {reason: "no matching group", wrong: func(rig *ssoRig) { rig.p.UserInfo["groups"] = []string{"Owners", "staff"} }},
-		"no code":           {reason: "sent no code", answer: func(_ *ssoRig, _ *browser, q url.Values) { q.Del("code") }},
+		"no code": {reason: "sent no code", answer: func(_ *ssoRig, _ *browser, q url.Values) { q.Del("code") }},
 		"an answer too large": {reason: "did not exchange the code", wrong: func(rig *ssoRig) {
 			rig.p.TokenBody = func(w http.ResponseWriter, _ *http.Request) bool {
 				w.Header().Set("Content-Type", "application/json")
@@ -399,6 +398,24 @@ func TestCallbackRefuses(t *testing.T) {
 			}
 			rig.refused(b, b.finish(q), c.reason)
 		})
+	}
+}
+
+// Someone the provider vouches for is told that a group is missing, not that
+// something broke.
+func TestSignInWithoutAGroupSaysSo(t *testing.T) {
+	rig := newSSORig(t)
+	rig.p.UserInfo["groups"] = []string{"Owners", "staff"}
+	b := rig.browser()
+	w := b.finish(b.begin(""))
+	if w.Header().Get("Location") != "/login?sso=nogroup" || b.cookies[SessionCookie] != "" {
+		t.Fatalf("answered %q %v", w.Header().Get("Location"), b.cookies)
+	}
+	if !strings.Contains(rig.log.String(), "no matching group") {
+		t.Fatal(rig.log.String())
+	}
+	if page := b.get("/login?sso=nogroup").Body.String(); !strings.Contains(page, "in no group that may use Brine") {
+		t.Fatal(page)
 	}
 }
 

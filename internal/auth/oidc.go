@@ -256,6 +256,8 @@ func ssoMessage(code string) (failure, notice string) {
 	switch code {
 	case "failed":
 		return "Sign-in with the provider did not work. Brine's log says why.", ""
+	case "nogroup":
+		return "You are signed in at the provider, but in no group that may use Brine. Ask its owner.", ""
 	case "unreachable":
 		return "The sign-in provider cannot be reached. Try again later.", ""
 	case "waiting":
@@ -458,8 +460,11 @@ func (a *Authenticator) HandleSSOCallback(w http.ResponseWriter, r *http.Request
 	id, handle, err := a.signInPerson(who, p.groups(), granted)
 	if err != nil {
 		page := "failed"
-		if errors.Is(err, refusedWaiting) {
+		switch {
+		case errors.Is(err, refusedWaiting):
 			page = "waiting"
+		case errors.Is(err, refusedNoGroup):
+			page = "nogroup"
 		}
 		outcome(page, handle, err.Error())
 		return

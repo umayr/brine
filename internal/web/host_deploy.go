@@ -151,6 +151,10 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if stack.Approval != nil && stack.Approval.Required {
+		http.Error(w, "This stack needs a second person. Turn that off under Details before deleting it.", http.StatusConflict)
+		return
+	}
 	host, _ := h.deployHost(stack)
 	on := h.hostName(host)
 	names, unknown := []string(nil), true
@@ -416,8 +420,11 @@ type hostRecordView struct {
 	Label, Tone                string
 	Source, Revision           string
 	Actor                      string
-	CreatedAt, UpdatedAt       time.Time
-	Resources                  []hostResourceRow
+	// PlannedBy is who planned what Actor approved, where a second person was
+	// needed.
+	PlannedBy            string
+	CreatedAt, UpdatedAt time.Time
+	Resources            []hostResourceRow
 	// Output is what failed jobs and unready containers last wrote. It is set
 	// only when one request is opened, and is stored nowhere.
 	Output []hostdeploy.Output
@@ -638,6 +645,9 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		Actor: rec.Actor, CreatedAt: rec.CreatedAt, UpdatedAt: rec.UpdatedAt, Unresolved: rec.Unresolved(),
 		Acknowledged: rec.Acknowledged, Fenced: rec.Fenced, TakeOver: rec.TakeOver, Cancelling: rec.CancelRequestedAt != nil && rec.Unresolved(),
 		NoRollback: rec.NoRollback,
+	}
+	if rec.ApprovedBy != "" {
+		v.PlannedBy = plannerName(rec)
 	}
 	v.Job, v.Retry = rec.Job()
 	// Records that cannot be read leave the change unsaid.

@@ -9,6 +9,8 @@ export const DILL_PAUSE = 800;
 // Above this, checking by itself costs more than it helps.
 const SLOW = 2000;
 
+const WHEN_FIXED = 'Dill checks when these are fixed.';
+
 // url and file: where to send the draft, and which file it is.
 const settings = Facet.define({ combine: values => values[0] });
 
@@ -40,10 +42,17 @@ const check = ViewPlugin.fromClass(class {
   constructor(view) {
     this.view = view;
     this.slow = false;
+    // Whether the only problems are on the line being written, unmarked.
+    this.held = false;
   }
   update(update) {
     const stop = update.transactions.some(tr => tr.effects.some(e => e.is(stopCheck)));
+    if (this.held && !update.docChanged && visible(update.state).length) {
+      this.held = false;
+      queueMicrotask(() => dillLine(this.view, WHEN_FIXED));
+    }
     if (!update.docChanged && !stop) return;
+    this.held = false;
     this.cancel();
     const edited = update.docChanged && !this.slow;
     if (edited) this.timer = setTimeout(() => this.ask(), DILL_PAUSE);
@@ -60,8 +69,12 @@ const check = ViewPlugin.fromClass(class {
   async ask() {
     const { view } = this;
     this.cancel();
-    if (runChecks(view.state).length) {
-      dillLine(view, visible(view.state).length ? 'Dill checks when these are fixed.' : 'Dill checks after a pause.');
+    const quick = runChecks(view.state);
+    if (quick.length) {
+      // With nothing shown, what is wrong is on the line being written.
+      const line = view.state.doc.lineAt(quick[0].from ?? 0).number;
+      this.held = !visible(view.state).length;
+      dillLine(view, !this.held ? WHEN_FIXED : `Line ${line} has a problem. It is marked when you leave the line.`);
       return;
     }
     const { url, file } = view.state.facet(settings);

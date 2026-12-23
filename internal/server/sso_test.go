@@ -204,7 +204,7 @@ func TestSignInThroughProviderOnTheServer(t *testing.T) {
 	if entry.Action != "auth.sso" || entry.Actor != "sso:vic" || entry.Result != audit.ResultAccepted {
 		t.Fatalf("sign-in entry: %+v", entry)
 	}
-	if _, w := f.sso(t, "u-c", "carol", "staff"); w.Header().Get("Location") != "/login?sso=failed" {
+	if _, w := f.sso(t, "u-c", "carol", "staff"); w.Header().Get("Location") != "/login?sso=nogroup" {
 		t.Fatal(w.Header().Get("Location"))
 	}
 	entry = f.entries(t)[0]

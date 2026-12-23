@@ -6,7 +6,7 @@
     <span class="ui-cell-sub stack-break">{{.Action}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
     <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
     <span class="ui-cell-sub">{{.HostName}}</span>
-    {{with .Actor}}<span class="ui-cell-sub stack-break" data-host-actor>by {{.}}</span>{{end}}
+    {{with .Actor}}<span class="ui-cell-sub stack-break" data-host-actor>by {{.}}{{with $.PlannedBy}}, planned by {{.}}{{end}}</span>{{end}}
     <span class="ui-grow"></span>
     <span class="ui-cell-sub"><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
   </div>

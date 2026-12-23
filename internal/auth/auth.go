@@ -1022,7 +1022,7 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
     <input id="password" name="password" type="password" autocomplete="current-password" required>
     <button type="submit">Sign in</button>
     </form>
-    <p class="login-hint">First run? Brine printed the password when it first started. Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password --data-dir &lt;dir&gt;</span> on its machine.</p>
+    <p class="login-hint">First run? Brine printed the password when it first started. Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.</p>
   </main>
 </body>
 </html>

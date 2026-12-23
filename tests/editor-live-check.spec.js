@@ -67,6 +67,26 @@ test('typing on stops the check and only the newest text is answered', async ({ 
   await expect(problems(page)).toHaveCount(0);
 });
 
+test('a problem on the line being written is named, and marked on leaving it', async ({ page }) => {
+  const sent = await open(page, () => ({ verdict: 'clean' }));
+  await write(page, GOOD);
+  await expect(said(page)).toHaveText('Checked by Dill: no problems.');
+  await page.evaluate(() => {
+    const view = window._pklView, at = view.state.doc.line(8).to;
+    view.dispatch({ selection: { anchor: at } });
+    view.focus();
+  });
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('restart = "sometimes"');
+  await expect(said(page)).toHaveText('Line 9 has a problem. It is marked when you leave the line.');
+  await expect(problems(page)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('ArrowUp');
+  await expect(problems(page)).toHaveCount(1);
+  await expect(said(page)).toHaveText('Dill checks when these are fixed.');
+  expect(sent).toHaveLength(1);
+});
+
 test('Dill waits for the quick checks, and its problems join the same list', async ({ page }) => {
   // The fixture's stand-in for Pkl answers this one.
   const sent = await open(page);
