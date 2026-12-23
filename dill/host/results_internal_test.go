@@ -34,7 +34,7 @@ func (j *readJob) InspectJob(context.Context, string) (orchestrator.JobState, er
 	return orchestrator.JobState{ImageID: j.image}, j.err
 }
 
-// A job's result has the image of the container it ran in, its last one, and
+// A job's result has the container it ran in and its image, its last one, and
 // none that could not be read. Reading it never fails the job.
 func TestJobImageID(t *testing.T) {
 	a, ctx := admitted(t, strings.Repeat("c", 32))
@@ -49,12 +49,12 @@ func TestJobImageID(t *testing.T) {
 		}
 	}
 	create(&readJob{image: "sha256:one"}, nil)
-	if it.res.ImageID != "sha256:one" {
+	if it.res.ImageID != "sha256:one" || it.res.ContainerID != "container" {
 		t.Fatal(it.res)
 	}
 	// It stays through a failure or a cancel, which come after.
 	a.with(func() { a.fail(it, ReasonJobFailed, errors.New("exited 1")) })
-	if got := a.records(); got[0].ImageID != "sha256:one" {
+	if got := a.records(); got[0].ImageID != "sha256:one" || got[0].ContainerID != "container" {
 		t.Fatal(got)
 	}
 	create(&readJob{image: "sha256:two"}, nil)
@@ -66,7 +66,7 @@ func TestJobImageID(t *testing.T) {
 		t.Fatal("one that could not be read:", it.res)
 	}
 	create(&readJob{image: "sha256:three"}, errors.New("no"))
-	if it.res.ImageID != "" {
+	if it.res.ImageID != "" || it.res.ContainerID != "" {
 		t.Fatal("no container was made:", it.res)
 	}
 }

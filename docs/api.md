@@ -44,6 +44,10 @@ deploy.
 | `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
 | `.../goback` | `{"request":"<request_id>"}`, optional `"pause_auto_deploy": false` ([go back](going-back.md#go-back-to-this-version)) |
 
+**Failed jobs and unready containers:** `[brine] output …` lines name each one,
+why it failed and the [last lines it wrote](deploying.md#when-something-goes-wrong).
+They are read for that answer only and can hold anything the container logged.
+
 **Take-over:** to confirm [existing volumes](deploying.md#existing-volumes-and-containers),
 add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 `/update/pull`, `/update`, `/job`, `/goback`, `/restore-data` or `/accept-data`

@@ -44,6 +44,11 @@ remove one.
   nothing is retried.
 - A request the host has no record of can be fenced with **It never arrived**:
   the host then refuses it for ever.
+- For a failed job, or a container that never became healthy, the request shows
+  the last 20 lines (4 KB at most) it wrote. Brine reads them from the host when
+  you open the request and stores them nowhere: not in history, the audit log or
+  alerts. There are none once the container is removed, as after a rollback or
+  the job's next run, or for a job on an older agent.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
