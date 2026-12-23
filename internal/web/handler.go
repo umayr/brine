@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -34,6 +35,7 @@ type Handler struct {
 	sourceHistory     *sourceHistoryAccess
 	driftCache        driftCache
 	metrics           metricsData
+	gitCredentials    *gitcred.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl

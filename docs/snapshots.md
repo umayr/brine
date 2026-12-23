@@ -8,6 +8,8 @@ on the machine Brine runs on and on paired hosts whose agent reports it.
 A snapshot is not a backup of your stack. The data goes wherever your command
 puts it, which is often the same disk.
 
+Known limits, such as clock and prune problems, are in [known limits](known-limits.md).
+
 ## The command
 
 The save and restore commands run in a container.

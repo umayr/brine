@@ -66,10 +66,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	cfg.DataDir = private("data")
 	cfg.BackupDir = filepath.Join(root, "backups")
 	cfg.BackupKeep = 2
-	keyFile := filepath.Join(private("keys"), "webhooks.key")
-	key := bytes.Repeat([]byte("K"), 32)
-	must(os.WriteFile(keyFile, key, 0600))
-	cfg.WebhooksEnabled, cfg.WebhooksDir, cfg.WebhooksKeyFile = true, filepath.Join(cfg.DataDir, "webhooks"), keyFile
+	cfg.WebhooksEnabled = true
 
 	authn, _, _, err := auth.NewWithCredentials(auth.Config{User: "owner", Password: backupSentinel, APIToken: "token-" + backupSentinel}, cfg.DataDir)
 	must(err)
@@ -95,10 +92,10 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	hostRecords := hostdeploy.NewStore(filepath.Join(cfg.DataDir, "host-deploys"))
 	must(hostRecords.Save(&hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: "alpha", Host: "h1", CreatedAt: time.Now(), State: hostdeploy.StateSending}))
 
-	must(InitializeWebhooks(cfg))
+	must(webhooks.Provision(cfg.WebhooksDir()))
 
 	s := New(cfg, agent.NewLocalAgent(nil, dill.New()), st, nil, nil, authn)
-	s.webhooks, err = webhooks.OpenExisting(webhooks.Config{Directory: cfg.WebhooksDir, EncryptionKey: bytes.Clone(key)})
+	s.webhooks, err = openWebhooks(cfg)
 	must(err)
 	defer s.webhooks.Close()
 	ctx := context.Background()
@@ -130,20 +127,13 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 	}
 
 	snapshot := filepath.Join(cfg.BackupDir, outcome.Snapshot)
-	// No key bytes, and nothing readable by others.
+	// Nothing is readable by others: the snapshot holds the webhook key.
 	must(filepath.WalkDir(cfg.BackupDir, func(path string, d fs.DirEntry, err error) error {
 		must(err)
 		info, err := d.Info()
 		must(err)
 		if info.Mode().Perm()&0077 != 0 {
 			t.Errorf("not owner-only: %s %v", path, info.Mode())
-		}
-		if !d.IsDir() {
-			data, err := os.ReadFile(path)
-			must(err)
-			if bytes.Contains(data, key) {
-				t.Errorf("key bytes captured in %s", path)
-			}
 		}
 		return nil
 	}))
@@ -153,7 +143,7 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 
 	var report bytes.Buffer
 	target := filepath.Join(root, "drill")
-	if err := backup.Drill(ctx, snapshot, target, backup.Keys{Webhooks: keyFile}, &report); err != nil {
+	if err := backup.Drill(ctx, snapshot, target, backup.Keys{}, &report); err != nil {
 		t.Fatalf("drill: %v\n%s", err, &report)
 	}
 	for _, want := range []string{
@@ -162,7 +152,6 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 		"webhook triggers: matched 1 [" + trigger.ID + "]",
 		"webhook endpoints: matched 0",
 		"host deploy requests: matched 1 [alpha=1 (1 unresolved)]",
-		"provision separately: webhook encryption key",
 	} {
 		if !strings.Contains(report.String(), want) {
 			t.Errorf("report lacks %q:\n%s", want, &report)
@@ -183,8 +172,10 @@ func TestBackupSnapshotAndRestoreDrill(t *testing.T) {
 		t.Fatalf("restored host deploy state: %v %v", restored, err)
 	}
 
-	// A drill without the key must fail rather than report a match.
-	if err := backup.Drill(ctx, snapshot, filepath.Join(root, "keyless"), backup.Keys{}, &bytes.Buffer{}); err == nil {
-		t.Error("drill without the webhook key succeeded")
+	// With webhooks off again the database is still copied, not refused.
+	s.webhooks.Close()
+	s.webhooks, s.cfg.WebhooksEnabled = nil, false
+	if _, err := backup.Take(ctx, cfg.BackupDir, s.backupSource()); err != nil {
+		t.Fatal("backup with webhooks off:", err)
 	}
 }

@@ -70,6 +70,10 @@ func (d *webhookDispatcher) findStack(ctx context.Context, id string) (*store.St
 const HostStackAutomationReason = "trigger_target_changed"
 
 func (d *webhookDispatcher) Validate(ctx context.Context, t webhooks.Trigger) error {
+	if t.Action == webhooks.ActionGitPush {
+		_, err := d.pushStack(ctx, t)
+		return err
+	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) {
 		return d.validateHost(ctx, t)
 	}
@@ -140,6 +144,11 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 		actions := []string{}
 		if d.Validate(ctx, webhooks.Trigger{StackID: sid, TargetID: tid, Action: "plan"}) == nil {
 			for _, a := range webhooks.Actions {
+				if a == webhooks.ActionGitPush {
+					if d.Validate(ctx, webhooks.Trigger{StackID: sid, TargetID: tid, Action: a}) != nil {
+						continue
+					}
+				}
 				if a != "git-sync" || (st.Git != nil && d.s.git != nil) {
 					actions = append(actions, a)
 				}
@@ -167,6 +176,10 @@ func (d *webhookDispatcher) WebhookOptions(ctx context.Context) ([]web.WebhookOp
 	return out, nil
 }
 func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, request webhooks.IncomingRequest) webhooks.TriggerResult {
+	ctx = context.WithValue(ctx, webhookRequestKey{}, request.ID)
+	if t.Action == webhooks.ActionGitPush {
+		return d.executePush(ctx, t, request)
+	}
 	if strings.HasPrefix(t.TargetID, hostTargetPrefix) || d.localAgentTrigger(t) {
 		return d.executeHost(ctx, t, request)
 	}
@@ -286,7 +299,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
 	// The pull observer receives the same error through Finished and is the
 	// sole source of the journaled outcome; an unobserved return stays unknown.
-	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo)
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git.Branch)
 	if observed.finished {
 		return observed.result
 	}

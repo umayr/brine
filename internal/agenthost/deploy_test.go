@@ -1173,3 +1173,51 @@ func TestHostRequestCarriesTheUpdatesPullPolicy(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// Power loss can leave a snapshot's metadata cut off. A new upload of the same
+// project replaces it, and still removes nothing from a folder that differs.
+func TestUploadReplacesADamagedCopy(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	project := archive(t, [2]string{"main.pkl", "one"})
+	id := mustUpload(t, c, "app", project)
+	folder := filepath.Join(dir, "app", id)
+	damage := func() {
+		if err := os.WriteFile(folder+".json", []byte(`{"dige`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	damage()
+	if got := mustUpload(t, c, "app", project); got != id {
+		t.Fatalf("id %s, want %s", got, id)
+	}
+	if meta, err := readMeta(folder); err != nil || meta.Digest == "" {
+		t.Fatal("metadata not replaced:", err)
+	}
+	damage()
+	if err := os.WriteFile(filepath.Join(folder, "data.txt"), []byte("container data"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := mustUpload(t, c, "app", project); got == id {
+		t.Fatal("a folder that differs was reused")
+	}
+	if data, err := os.ReadFile(filepath.Join(folder, "data.txt")); err != nil || string(data) != "container data" {
+		t.Fatalf("the folder was touched: %q %v", data, err)
+	}
+}
+
+// Which snapshot is current cannot be told from a damaged record, so nothing
+// is removed and nothing is listed as unused.
+func TestSnapshotsAreKeptWhenTheirStateCannotBeRead(t *testing.T) {
+	c, _, _, dir := deploying(t)
+	id := mustUpload(t, c, "app", archive(t, [2]string{"main.pkl", "one"}))
+	if err := os.WriteFile(filepath.Join(dir, "app", "state.json"), []byte(`{"current":`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err := c.RemoveSnapshot(t.Context(), &agentapi.RemoveSnapshotRequest{SnapshotId: id})
+	wantReason(t, err, agentapi.ReasonInternal)
+	if _, err := os.Stat(filepath.Join(dir, "app", id)); err != nil {
+		t.Errorf("the snapshot is gone: %v", err)
+	}
+	_, err = c.ListSnapshots(t.Context(), &agentapi.ListSnapshotsRequest{Stack: "app"})
+	wantReason(t, err, agentapi.ReasonInternal)
+}

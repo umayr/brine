@@ -1,18 +1,21 @@
 const { test, expect } = require('@playwright/test');
 const { focusNext } = require('./focus-traversal');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
+// A checkout with something to commit.
+const pushBase = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 
 test('the Git Push dialog skips its invisible backdrop in the tab order', async ({ page }, testInfo) => {
-  await page.goto(new URL('/stacks/media', base).href);
-  const opener = page.getByRole('button', { name: 'Push staged changes', exact: true });
+  await page.goto(new URL('/stacks/repo', pushBase).href);
+  const opener = page.getByRole('button', { name: 'Commit and push', exact: true });
   await opener.focus();
   await page.keyboard.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Push changes', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Commit and push', exact: true });
   await expect(dialog.getByRole('textbox', { name: 'Commit message', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Commit and push', exact: true })).toBeEnabled();
   await focusNext(page, testInfo);
   await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toBeFocused();
   await focusNext(page, testInfo);
-  await expect(dialog.getByRole('button', { name: 'Push', exact: true })).toBeFocused();
+  await expect(dialog.getByRole('button', { name: 'Commit and push', exact: true })).toBeFocused();
   await focusNext(page, testInfo);
   await expect(dialog.getByRole('button', { name: 'Close dialog', exact: true })).not.toBeFocused();
   await page.keyboard.press('Escape');
@@ -24,11 +27,11 @@ for (const failure of ['network', 'http']) {
   test(`Git pull reports an unconfirmed outcome on ${failure} failure`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 850 });
     let requests = 0;
-    await page.route('**/web/stacks/media/git/pull', route => {
+    await page.route('**/web/stacks/repo/git/pull', route => {
       requests++;
       return failure === 'network' ? route.abort() : route.fulfill({ status: 503, body: 'not a trusted diagnostic' });
     });
-    await page.goto(new URL('/stacks/media', base).href);
+    await page.goto(new URL('/stacks/repo', pushBase).href);
     const pull = page.getByRole('button', { name: 'Pull latest' });
     await pull.focus();
     await page.keyboard.press('Enter');
@@ -37,7 +40,7 @@ for (const failure of ['network', 'http']) {
     await expect(result).toContainText('Pull outcome could not be confirmed');
     await expect(result).toContainText('Inspect the working tree and revision before retrying');
     expect(requests).toBe(1);
-    const pushBox = await page.getByRole('button', { name: 'Push staged changes' }).boundingBox();
+    const pushBox = await page.getByRole('button', { name: 'Commit and push', exact: true }).first().boundingBox();
     expect(pushBox.x + pushBox.width).toBeLessThanOrEqual(390);
     expect(await page.locator('.git-source-grid').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('git-pull-uncertain.png') });

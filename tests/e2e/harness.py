@@ -499,8 +499,13 @@ class Stack:
 
     def plan(self, **form):
         form.setdefault("action", "up")
-        status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host/plan", form)
-        found = re.search(r'name="request" value="([^"]+)"', body)
+
+        def answered():
+            status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host/plan", form)
+            # As op does: nothing was sent, so ask again, as the page says to.
+            return None if "This host is not ready to deploy yet" in page_text(body) else (status, body)
+        status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to review {form['action']}")
+        found =re.search(r'name="request" value="([^"]+)"', body)
         return {"status": status, "html": body, "text": page_text(body), "request": found.group(1) if found else None}
 
     def apply(self, plan, confirm=True, **extra):

@@ -39,7 +39,7 @@ test('stream status recognizes markers split at every position', async ({ page }
 
 
 test('editor warns about unsaved changes and clears warning after save', async ({ page }) => {
-  await page.setContent(`<form id="editor-form"><textarea id="pkl-editor">original</textarea></form>
+  await page.setContent(`<form id="editor-form"><input type="hidden" name="base" value="opened"><textarea id="pkl-editor">original</textarea></form>
     <span id="editor-dirty" hidden></span><button id="validate-btn"></button><button id="fmt-btn"></button><div id="edit-result"></div>`);
   const template = fs.readFileSync(path.resolve(__dirname, '../internal/web/templates/stacks/editor.html'), 'utf8');
   const script = template.split('<script>\nconst snippetCache = {};')[1].split('</script>')[0];
@@ -55,9 +55,10 @@ test('editor warns about unsaved changes and clears warning after save', async (
     const form = document.querySelector('#editor-form');
     form.dispatchEvent(new CustomEvent('htmx:beforeRequest', { bubbles: true }));
     form.dispatchEvent(new CustomEvent('htmx:beforeOnLoad', { bubbles: true, detail: {
-      xhr: { status: 200, getResponseHeader: () => '/stacks/example' }
+      xhr: { status: 200, getResponseHeader: name => (name === 'Brine-File-Hash' ? 'saved' : '/stacks/example') }
     }}));
   });
+  await expect(page.locator('[name="base"]')).toHaveValue('saved');
   await expect(dirty).toHaveAttribute('hidden', '');
   expect(await page.evaluate(() => window.dispatchEvent(new Event('beforeunload', { cancelable: true })))).toBe(true);
 });

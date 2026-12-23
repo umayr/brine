@@ -1756,3 +1756,35 @@ func (s *Service) SetTarget(stack string, change func() error) error {
 	}
 	return change()
 }
+
+// LeaveHost is SetTarget for a stack moving off removed, a host that is no
+// longer paired. A request sent there can never be answered, so it is marked as
+// such, with its outcome as it was, and no longer blocks the stack. Any other
+// unresolved request still does.
+func (s *Service) LeaveHost(stack, removed string, change func() error) error {
+	unlock := s.lock(stack)
+	defer unlock()
+	born, err := s.known(stack)
+	if err != nil {
+		return err
+	}
+	records, err := s.Store.ListSince(stack, born)
+	if err != nil {
+		return err
+	}
+	for _, r := range records {
+		if r.Unresolved() && r.Host != removed {
+			return &BlockedError{r}
+		}
+	}
+	for _, r := range records {
+		if !r.Unresolved() {
+			continue
+		}
+		r.HostGone = true
+		if err := s.Store.Save(r); err != nil {
+			return err
+		}
+	}
+	return change()
+}

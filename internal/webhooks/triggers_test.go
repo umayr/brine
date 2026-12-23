@@ -133,7 +133,7 @@ func TestExecutionRevalidationAndUnknownRecovery(t *testing.T) {
 	tr, key := testTrigger(t, s)
 	d := &testDispatcher{}
 	acceptRequest(s, tr, key, `{"id":"restart-crash"}`, d)
-	claimed, _, e := s.claimIncoming(ctx)
+	claimed, _, e := s.claimIncoming(ctx, nil)
 	if e != nil || claimed.Status != "running" {
 		t.Fatal("claim failed", e)
 	}
@@ -210,6 +210,7 @@ func TestRateExpiryAndUnsupported(t *testing.T) {
 	s := testService(t, 10)
 	tr, key := testTrigger(t, s)
 	tr.RequestsPerMinute = 1
+	tr.NoEndDate, tr.ExpiresAt = false, s.now().Add(30*24*time.Hour)
 	tr, _, _ = s.SaveTrigger(ctx, tr)
 	d := &testDispatcher{}
 	if _, e := acceptRequest(s, tr, key, `{"id":"unsupported"}`, nil); !errors.Is(e, ErrUnsupported) {

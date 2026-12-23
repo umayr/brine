@@ -127,6 +127,14 @@ func sourceStateAt(ctx context.Context, stacks int, dir, name string) (SourceVie
 			if p == "meta.json" {
 				continue
 			}
+			// A save that was cut off left this. Every save holds the store's
+			// lock, so none is writing it now.
+			if item.Type().IsRegular() && IsSaveTemp(item.Name()) {
+				if unix.Unlinkat(int(dir.Fd()), item.Name(), 0) != nil {
+					return ErrSourceUnavailable
+				}
+				continue
+			}
 			// A plain file, other than Pkl, at any depth is source only when the
 			// editor made it. One a container wrote is not read, kept or restored.
 			plain := !item.IsDir() && plainFileName(item.Name()) && !(prefix == "" && strings.EqualFold(p, "meta.json"))

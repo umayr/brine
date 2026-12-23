@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-func testService(t *testing.T, max int) *Service {
+func testService(t testing.TB, max int) *Service {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "private")
 	s, e := Open(Config{Directory: dir, EncryptionKey: bytes.Repeat([]byte{1}, 32), MaxPending: max})

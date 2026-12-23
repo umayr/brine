@@ -3,13 +3,14 @@ package store_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/store"
 )
 
 func TestValidateStackName(t *testing.T) {
-	valid := []string{"a", "mystack", "my-stack_1", "A1", "0abc"}
+	valid := []string{"a", "mystack", "my-stack_1", "a1", "0abc", strings.Repeat("a", 63)}
 	for _, name := range valid {
 		if err := store.ValidateStackName(name); err != nil {
 			t.Errorf("ValidateStackName(%q) = %v, want nil", name, err)
@@ -19,7 +20,7 @@ func TestValidateStackName(t *testing.T) {
 	invalid := []string{
 		"", "..", ".", "../escape", "a/b", `a\b`, "/abs", "./x",
 		"-leading", "_leading", "has space", "semi;colon", "dots.are.bad",
-		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", // 65 chars
+		"MyApp", "A1", strings.Repeat("a", 64), // the agent would refuse to deploy these
 	}
 	for _, name := range invalid {
 		if err := store.ValidateStackName(name); err == nil {

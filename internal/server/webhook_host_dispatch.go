@@ -168,7 +168,11 @@ func (d *webhookDispatcher) hostOptions(ctx context.Context, stacks []*store.Sta
 		}
 		listed := func(action string) bool { return a.err == nil && slices.Contains(a.listed, action) }
 		id := webhookStackID(st)
-		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: hostActions(st, d.s.git != nil, listed)}
+		actions := hostActions(st, d.s.git != nil, listed)
+		if d.Validate(ctx, webhooks.Trigger{StackID: id, TargetID: hostTargetID(st.Host), Action: webhooks.ActionGitPush}) == nil {
+			actions = append(actions, webhooks.ActionGitPush)
+		}
+		out[id] = web.WebhookOption{StackID: id, StackName: st.Name, TargetID: hostTargetID(st.Host), TargetName: d.s.web.HostName(st.Host), Actions: actions}
 	}
 	return out, partial
 }
@@ -258,16 +262,16 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		return nil
 	}
-	var out hostdeploy.AutomateResult
-	switch t.Action {
-	case webhooks.ActionBackup:
-		// A backup is a job run: it has no update to roll back.
-		out, err = d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
-	case "deploy":
-		out, err = d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
-	default:
-		out, err = d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
-	}
+	out, err := retryHostBusy(runCtx, hostBusyPause, func() (hostdeploy.AutomateResult, error) {
+		switch t.Action {
+		case webhooks.ActionBackup:
+			// A backup is a job run: it has no update to roll back.
+			return d.s.web.AutomateHostBackup(runCtx, st.Name, t.Job, request.BackupID, before)
+		case "deploy":
+			return d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
+		}
+		return d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
+	})
 	if errors.Is(err, errHostHistory) {
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
@@ -285,19 +289,34 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		return refuse(d.hostRefusal(err))
 	}
-	kind, outcome, effects, reason := hostOutcome(out)
-	switch kind {
-	case "operation.rejected":
-		result.Status, result.Outcome = "rejected", outcome
-	case "operation.outcome_unknown":
-		result.Status, result.Outcome = "unknown", "unknown"
-	default:
-		result.Status, result.Outcome = "completed", outcome
+	// The operation stays open until the record says how the deploy ended.
+	if sent, ok := sentResult(st.Name, out); ok {
+		return sent
 	}
-	result.Reason = reason
+	ended, kind, outcome, effects, reason := recordResult(out.Record)
+	result.Status, result.Outcome, result.Reason = ended.Status, ended.Outcome, ended.Reason
 	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result
+}
+
+// hostBusyPause is between tries at a host that is taking two other uploads.
+const hostBusyPause = 10 * time.Second
+
+// retryHostBusy tries send again while the host refuses the upload for being
+// busy, until ctx ends. Such a refusal sends nothing.
+func retryHostBusy(ctx context.Context, pause time.Duration, send func() (hostdeploy.AutomateResult, error)) (hostdeploy.AutomateResult, error) {
+	for {
+		out, err := send()
+		if out.Sent || !errors.Is(err, hostdeploy.ErrHostBusy) {
+			return out, err
+		}
+		select {
+		case <-ctx.Done():
+			return out, err
+		case <-time.After(pause):
+		}
+	}
 }
 
 // backupRefusal is hostRefusal with the two refusals of a job that say what to

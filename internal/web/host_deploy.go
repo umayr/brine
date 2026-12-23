@@ -917,6 +917,9 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 			}
 			return nil, fmt.Errorf("no files are tracked by Git in %s", folder)
 		}
+		if err := h.git.Unfetched(ctx, repo, stack.Git.Folder); err != nil {
+			return nil, err
+		}
 		// The editor's own files are listed strictly: one that cannot be opened is
 		// a source that cannot be read. A link is left to the archive, which keeps
 		// one that stays inside the folder and refuses the others.
@@ -1711,13 +1714,18 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := httpx.Detached(r.Context(), 30*time.Second)
 	defer cancel()
 	// The checks and the change happen while no request can start on the stack.
-	why := ""
-	err := h.hostDeploy.SetTarget(stack.Name, func() error {
-		if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
-			return nil
-		}
-		return h.store.SetHost(stack.Name, to)
-	})
+	why, paused := "", false
+	var err error
+	if r.PostFormValue("move") != "" {
+		why, paused, err = h.moveFromLostHost(stack, to, r.PostFormValue("confirm"))
+	} else {
+		err = h.hostDeploy.SetTarget(stack.Name, func() error {
+			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
+				return nil
+			}
+			return h.store.SetHost(stack.Name, to)
+		})
+	}
 	if why != "" {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "The target was not changed", Text: why})
 		return
@@ -1732,7 +1740,50 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("HX-Refresh", "true")
-	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: "Nothing was moved or removed."})
+	text := "Nothing was moved or removed."
+	if paused {
+		text += " Git auto-deploy is now off."
+	}
+	h.hostNotice(w, r, hostNoticeData{Tone: "ok", Title: "Target changed", Text: text})
+}
+
+// lostHost reports whether the host cannot be asked anything about its stacks,
+// and whether it is still paired.
+func (h *Handler) lostHost(id string) (lost, paired bool) {
+	host, paired := h.hosts.dir.Get(id)
+	return !paired || !host.Connected || host.Refused != "", paired
+}
+
+// moveFromLostHost binds a stack whose host cannot be reached to another
+// target, keeping its recipe and files, once its name was typed. What runs on
+// the old host stays unknown and nothing is sent anywhere. Git auto-deploy is
+// turned off first, so that the next deploy is one a person reviews.
+func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why string, paused bool, err error) {
+	if stack.Host == "" {
+		return "Only a stack on a paired host that cannot be reached is moved this way.", false, nil
+	}
+	lost, paired := h.lostHost(stack.Host)
+	if !lost {
+		return "The current host is connected. Take the stack down there, then set the target.", false, nil
+	}
+	if confirm != stack.Name {
+		return "Type the stack's name exactly to move it.", false, nil
+	}
+	change := func() error {
+		if stack.Git != nil && stack.Git.AutoDeploy {
+			if err := h.pauseAutoDeploy(stack.Name); err != nil {
+				return err
+			}
+			paused = true
+		}
+		return h.store.SetHost(stack.Name, to)
+	}
+	if paired {
+		// It may come back and answer.
+		return "", paused, h.hostDeploy.SetTarget(stack.Name, change)
+	}
+	err = h.hostDeploy.LeaveHost(stack.Name, stack.Host, change)
+	return "", paused, err
 }
 
 // addHostTarget fills the stack page's host fields.

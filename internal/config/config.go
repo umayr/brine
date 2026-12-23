@@ -40,8 +40,6 @@ type Config struct {
 	MetricsHistoryMaxPages int
 
 	WebhooksEnabled           bool
-	WebhooksDir               string
-	WebhooksKeyFile           string
 	WebhooksAllowPrivateCIDRs []string
 	WebhooksMaxPending        int
 	WebhooksRetention         time.Duration

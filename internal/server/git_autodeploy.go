@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -45,7 +46,7 @@ type gitAutoDeployer struct {
 	mu      sync.Mutex
 	due     map[string]time.Time
 	logged  map[string]string
-	running map[string]bool
+	running map[string]chan struct{} // closed when the pass ends
 	workers sync.WaitGroup
 }
 
@@ -58,7 +59,7 @@ type gitAutoDeployWeb interface {
 func newGitAutoDeployer(w *web.Handler, stacks store.StackStore) *gitAutoDeployer {
 	return &gitAutoDeployer{
 		web: w, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(w, err) },
-		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]bool{},
+		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{},
 	}
 }
 
@@ -95,11 +96,11 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 			continue
 		}
 		on[st.Name] = true
-		if g.running[st.Name] || now.Before(g.due[st.Name]) || len(g.running) >= gitAutoDeployParallel {
+		if g.running[st.Name] != nil || now.Before(g.due[st.Name]) || len(g.running) >= gitAutoDeployParallel {
 			continue
 		}
 		g.due[st.Name] = now.Add(gitPollInterval(st.Git))
-		g.running[st.Name] = true
+		g.running[st.Name] = make(chan struct{})
 		g.workers.Add(1)
 		go g.pass(ctx, st.Name)
 	}
@@ -113,7 +114,7 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 		gone[name] = true
 	}
 	for name := range gone {
-		if !on[name] && !g.running[name] {
+		if !on[name] && g.running[name] == nil {
 			delete(g.due, name)
 			delete(g.logged, name)
 			g.web.NoteGitAutoDeploy(name, web.GitAutoDeployStatus{})
@@ -121,11 +122,13 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 	}
 }
 
-func (g *gitAutoDeployer) pass(ctx context.Context, name string) {
+// pass runs one stack's auto-deploy; the caller marked it running.
+func (g *gitAutoDeployer) pass(ctx context.Context, name string) (out web.GitAutoDeployResult, err error) {
 	defer g.workers.Done()
-	out, err := g.web.AutoDeployGit(ctx, name)
+	out, err = g.web.AutoDeployGit(ctx, name)
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	close(g.running[name])
 	delete(g.running, name)
 	if status, ok := gitAutoStatus(out, err, g.reason, g.now()); ok {
 		g.web.NoteGitAutoDeploy(name, status)
@@ -146,6 +149,7 @@ func (g *gitAutoDeployer) pass(ctx context.Context, name string) {
 		return
 	}
 	g.note(name, out.Commit, msg)
+	return
 }
 
 // note logs what a pass did, once while the commit and the words stay the same,
@@ -215,6 +219,14 @@ func gitAutoDeployReason(w *web.Handler, err error) string {
 	switch {
 	case errors.Is(err, web.ErrGitStackBusy):
 		return "stack_busy"
+	case errors.Is(err, gitpkg.ErrSignIn):
+		return "git_sign_in_failed"
+	case errors.Is(err, gitpkg.ErrDiverged):
+		return "git_history_rewritten"
+	case errors.Is(err, gitpkg.ErrBranchChanged):
+		return "git_branch_changed"
+	case errors.Is(err, gitpkg.ErrNoBranch):
+		return "git_branch_missing"
 	case errors.Is(err, web.ErrGitPull):
 		return "git_pull_failed"
 	case errors.Is(err, web.ErrGitRevision):

@@ -266,7 +266,7 @@ Podman instead, adjust `User`, `Group`, `ExecStart`, and the socket in the unit.
 - Run only one Brine process per data directory. Brine holds `brine.lock` in it
   for as long as it runs, and a second Brine started on the same directory
   refuses with "the data folder is in use by another Brine (pid …)". So do
-  the offline commands: `--reset-owner-password`, `--init-webhooks` and
+  the offline commands: `--reset-owner-password` and
   `--init-source-history`. Brine v0.15.0 and
   older take no lock and cannot be detected: stop them before starting this
   release. If you edit or replace the
@@ -314,10 +314,11 @@ local processes and non-browser clients can still control it.
 | `--agent-image` | | this release's | Image that paired hosts run |
 
 `brine --help` lists every flag. Those for one feature are described with it:
+[webhooks](docs/webhooks.md) (`--webhooks-enabled`),
 [secrets](docs/secrets.md), [audit log](docs/audit-log.md),
 [source history](docs/source-history.md),
 [backup and restore drill](docs/control-plane-recovery.md),
-[metrics history](#metrics-history).
+and [metrics history](#metrics-history).
 
 ## Remote hosts
 
@@ -497,9 +498,19 @@ schema changes do not rename Brine's own REST API fields or Git settings.
 
 Git-backed stacks support branch, subfolder, entrypoint, and read-only settings.
 A repository is reached over `https`, `ssh` or a local path; other Git transports
-(`http`, `git`, `ext::`) are refused. A user or password in the URL is kept for
-Git and shown nowhere.
-Git auto-deploy pulls on the stack's poll interval and deploys each new commit
+(`http`, `git`, `ext::`) are refused.
+
+For a private repository, save a credential in **Settings → Git**: a user name
+and token for HTTPS, or an SSH private key (without a passphrase) and the host's
+key, whose fingerprint you confirm. A stack uses the one for its repository's
+host; it is never sent anywhere else, also not after a redirect, and never shown
+again. SSH with a saved key accepts only the saved host key and ignores this
+user's SSH configuration. A URL with a password or token in it is refused.
+Credentials are stored in `<data-dir>/git-credentials.json` (owner only), so a
+backup holds them.
+
+Git auto-deploy pulls on the stack's poll interval, or as soon as a forge sends a
+[Git push webhook](docs/webhooks.md#git-push-from-a-forge), and deploys each new commit
 once, unattended, like a webhook's deploy, for stacks that deploy through an
 agent: a host stack, or a local one, which deploys through Brine's own agent.
 If Brine's own agent did not start, local auto-deploy stays paused: the
@@ -527,11 +538,12 @@ All routes are under `/api` and require authentication (except `/api/health`).
 | `GET` | `/api/stacks/{name}/validate` | Validate the entrypoint |
 | `GET` | `/api/stacks/{name}/containers` | Containers by `dill.stack` label |
 | `GET/POST` | `/api/stacks/{name}/files` | List or create stack files |
-| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file |
+| `GET/PUT/DELETE` | `/api/stacks/{name}/files/{filename}` | Read, write, or delete a file. A `PUT` here or on the stack may send `If-Match` with the SHA-256 (hex) of the content it was made from, and gets `412` if the file has changed since |
 | `POST` | `/api/stacks/{name}/entrypoint` | Change the entrypoint |
 | `GET/PATCH` | `/api/stacks/{name}/git` | Git settings |
 | `POST` | `/api/stacks/{name}/git/pull` | Pull |
-| `POST` | `/api/stacks/{name}/git/push` | Commit and push (non-read-only); optional `{"message":"…"}` |
+| `GET` | `/api/stacks/{name}/git/push` | List what a push would commit (`files`, unpushed `commits`, `arrived`, `secrets`, `token`) |
+| `POST` | `/api/stacks/{name}/git/push` | Commit and push that list (non-read-only); `{"token":"…","message":"…"}`, message optional |
 | `GET` | `/api/containers` | All engine containers |
 | `GET` | `/api/containers/{id}` | Inspect |
 | `POST` | `/api/containers/{id}/{start,stop,restart}` | Control |
@@ -655,6 +667,7 @@ dill                 Dill: schema, command line and engine work (Brine uses dill
 - Registry credentials are never stored. A pull on this machine or a paired host takes them for that one pull only. Dill deployments still rely on their existing registry authentication configuration.
 - Notifications are outgoing webhooks only. Built-in [snapshots](docs/control-plane-recovery.md) cover Brine's own state only (not application data or remote agents), stay on the host unless you copy them, and are off by default.
 - One owner. There are no other accounts or roles.
+- Known limits that a homelab owner can hit, with what to do: [known limits](docs/known-limits.md).
 
 ### Git trust boundary
 

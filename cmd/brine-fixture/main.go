@@ -27,6 +27,7 @@ import (
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/secretfiles"
@@ -178,6 +179,8 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && r.URL.Path == "/stacks/homepage/managed-secrets"
+			// Git credentials go to the fixture's own temporary folder.
+			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/settings/git")
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && r.URL.Path == "/web/stacks/homepage/validate"
 			// Planning sends nothing: it only saves a review no one applies. An
@@ -186,7 +189,9 @@ func main() {
 			// The rollback fixture's apply answers a fixed result and runs nothing.
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly {
+			// A save from content that was never there is refused, and writes nothing.
+			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -205,6 +210,7 @@ func main() {
 		deployTimeout = 24 * time.Hour
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", true, authn, deployTimeout)
+	webHandler.EnableGitCredentials(gitcred.Open(dir))
 	if *syntheticManaged {
 		manager := secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
 		manager.Providers = fixtureProviders{}

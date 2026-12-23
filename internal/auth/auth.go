@@ -318,6 +318,8 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "cross-site login rejected", http.StatusForbidden)
 		return
 	}
+	// Anyone can post here: a name, a password and where to go next.
+	r.Body = http.MaxBytesReader(w, r.Body, 16<<10)
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return

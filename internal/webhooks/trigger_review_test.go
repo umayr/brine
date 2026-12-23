@@ -12,6 +12,11 @@ func TestRevocationDuringValidationPreventsDispatch(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			s := testService(t, 10)
 			tr, key := testTrigger(t, s)
+			tr.NoEndDate, tr.ExpiresAt = false, s.now().Add(30*24*time.Hour)
+			tr, _, e := s.SaveTrigger(context.Background(), tr)
+			if e != nil {
+				t.Fatal(e)
+			}
 			d := &testDispatcher{}
 			if _, e := acceptRequest(s, tr, key, `{"id":"revoke-during-validation"}`, d); e != nil {
 				t.Fatal(e)

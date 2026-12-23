@@ -176,7 +176,7 @@ func TestGitPullCanRepairMissingOrSymlinkedEntrypoint(t *testing.T) {
 			}
 			git := gitpkg.New()
 			git.Binary = filepath.Join(base, "git")
-			script := "#!/bin/sh\ncase \" $* \" in *\" merge --ff-only \"*) rm -f '" + entry + "'; printf repaired > '" + entry + "';; *\" rev-parse \"*) echo synthetic;; esac\nexit 0\n"
+			script := "#!/bin/sh\ncase \" $* \" in *\" merge --ff-only \"*) rm -f '" + entry + "'; printf repaired > '" + entry + "';; *\" rev-parse \"*) echo synthetic;; *\" rev-list \"*) echo 0;; esac\nexit 0\n"
 			if err = os.WriteFile(git.Binary, []byte(script), 0700); err != nil {
 				t.Fatal(err)
 			}

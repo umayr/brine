@@ -316,7 +316,7 @@ func TestHostApplyTeardown(t *testing.T) {
 	if got := resultOf(res, host.Image, image); got == nil || got.State != host.ResourceDone || got.ImageID == "" {
 		t.Fatal("image", got)
 	}
-	if got := resultOf(res, host.Network, f.stack); got == nil || got.State != host.ResourceKept {
+	if got := resultOf(res, host.Network, f.stack); got == nil || got.State != host.ResourceDone {
 		t.Fatal("network", got)
 	}
 }

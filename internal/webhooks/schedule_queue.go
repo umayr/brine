@@ -9,9 +9,14 @@ import (
 // busyRequests counts what holds a stack on a target.
 const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
 
-// Called once per newly observed UTC minute by the single trigger worker. Do
-// not enumerate elapsed minutes. Insert the grant snapshot and local-date key
-// atomically; the existing unique constraint fences concurrent observations.
+// lateLimit is how long after its time a schedule may still be queued, and how
+// long any queued request waits for its stack before it is recorded as not run.
+const lateLimit = time.Hour
+
+// Called once per newly observed UTC minute by the single trigger worker. Each
+// schedule's latest time gets one record: queued, or not run and why. Insert the
+// grant snapshot and local-date key atomically; the unique constraint keeps a
+// day from running twice.
 func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
@@ -38,80 +43,53 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		return errStorage
 	}
 	for _, t := range grants {
-		if !t.Enabled || t.expired(now) || !t.UpdatedAt.Before(now.Truncate(time.Minute)) {
+		if !t.Enabled || t.Expired(now) {
 			continue
 		}
-		if t.Action == ActionBackup {
-			if e := missedBackup(ctx, tx, t, now); e != nil {
-				return e
-			}
-		}
-		date, due, e := t.Schedule.slot(now)
+		slot, skipped, e := t.Schedule.latest(now)
 		if e != nil {
 			return errStorage
 		}
-		if !due {
+		// A schedule saved since then had no run to miss.
+		if !t.UpdatedAt.Before(slot) {
 			continue
 		}
-		var total, queued, busy int
+		key := "daily:" + slot.Format("2006-01-02")
+		var total, queued, recorded, unresolved int
+		if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?`, t.ID, key).Scan(&recorded) != nil {
+			return errStorage
+		}
+		if recorded != 0 {
+			continue
+		}
 		if tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued) != nil {
 			return errStorage
 		}
 		if total >= 100000 {
 			continue
 		}
-		if tx.QueryRowContext(ctx, busyRequests, t.StackID, t.TargetID).Scan(&busy) != nil {
+		// Work that is queued or running is waited for; an outcome nobody knows
+		// is not.
+		if tx.QueryRowContext(ctx, busyRequests+" AND status='unknown'", t.StackID, t.TargetID).Scan(&unresolved) != nil {
 			return errStorage
 		}
-		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: "daily:" + date, Status: "accepted", Reason: "schedule_due", Binding: t, CreatedAt: now, UpdatedAt: now}
-		if t.Action == ActionBackup {
-			r.BackupID = backupID(now, r.ID)
-		}
-		if queued >= 1000 || busy > 0 {
-			r.Status = "cancelled"
+		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "cancelled", Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
+		switch {
+		case skipped:
+			r.Reason = "schedule_clock_skipped"
+		case now.Sub(slot) > lateLimit:
+			r.Reason = "schedule_missed"
+		case unresolved > 0:
 			r.Reason = "schedule_busy"
+		case queued >= 1000:
+			r.Reason = "schedule_queue_full"
+		default:
+			r.Status, r.Reason = "accepted", "schedule_due"
+			if t.Action == ActionBackup {
+				r.BackupID = backupID(now, r.ID)
+			}
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(trigger_id,idempotency_key) DO NOTHING`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(t), marshal(r), r.Status, encodeTime(now), encodeTime(now)); e != nil {
-			return errStorage
-		}
-	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
-}
-
-func (s *Service) cancelPendingSchedules(ctx context.Context) error {
-	// Running work is reconciled by recoverIncoming; never declare it cancelled.
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return errStorage
-	}
-	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, `SELECT record FROM incoming_requests WHERE status='accepted' AND json_type(CAST(binding AS TEXT),'$.schedule')='object'`)
-	if e != nil {
-		return errStorage
-	}
-	var pending []IncomingRequest
-	for rows.Next() {
-		var b []byte
-		var r IncomingRequest
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &r) != nil {
-			rows.Close()
-			return errStorage
-		}
-		pending = append(pending, r)
-	}
-	e = rows.Err()
-	rows.Close()
-	if e != nil {
-		return errStorage
-	}
-	for _, r := range pending {
-		r.Status = "cancelled"
-		r.Reason = "schedule_worker_restarted"
-		r.UpdatedAt = s.now()
-		if _, e = tx.ExecContext(ctx, `UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status='accepted'`, r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
+		if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(t), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(now)); e != nil {
 			return errStorage
 		}
 	}

@@ -62,7 +62,7 @@ func credentialLinuxBaseline(t *testing.T, state string) {
 	path := CredentialsPath(state)
 	putCredentials(t, path, syntheticCredentials)
 	g, p, err := startOn(state, "", "", "")
-	if err != nil || g != (Generated{}) || p != path {
+	if err != nil || g.Password != "" || g.APIToken != "" || p != path {
 		t.Fatalf("positive ACL-free credential baseline rejected: %v", err)
 	}
 	t.Log("positive baseline: actual state ancestry and credential read accepted")

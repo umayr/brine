@@ -93,6 +93,8 @@ var Routes = map[string]Rule{
 	"PUT /web/stacks/{name}/git":                      {"stack.git.source", []string{"name"}},
 	"POST /web/stacks/{name}/auto-rollback":           {"stack.auto_rollback.set", []string{"name"}},
 	"POST /web/stacks/{name}/git/pull":                {"stack.git.pull", []string{"name"}},
+	"POST /web/stacks/{name}/git/remote":              {"stack.git.remote.review", []string{"name"}},
+	"POST /web/stacks/{name}/git/remote/apply":        {"stack.git.remote.use", []string{"name"}},
 	"POST /stacks/{name}/managed-secrets":             {"stack.managed-secrets.bind", []string{"name"}},
 	"POST /web/containers/{id}/start":                 {"container.start", []string{"id"}},
 	"POST /web/containers/{id}/stop":                  {"container.stop", []string{"id"}},
@@ -114,6 +116,10 @@ var Routes = map[string]Rule{
 	"POST /variables":               {"variables.update", nil},
 	"POST /stacks/{name}/variables": {"variables.update", []string{"name"}},
 	"POST /settings/source-history": {"settings.source-history", nil},
+	// Git credentials: the form is never recorded, only that it was sent.
+	"POST /settings/git":             {"git.credential.save", nil},
+	"POST /settings/git/fingerprint": {"git.credential.check", nil},
+	"POST /settings/git/delete":      {"git.credential.delete", nil},
 
 	// Webhooks (configuration; signed ingress is not an operator request).
 	"POST /api/webhooks/endpoints":                 {"webhook.endpoint.create", nil},

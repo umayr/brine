@@ -257,7 +257,17 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		if _, ok := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine); !ok {
 			return errors.New("this engine cannot check a volume before deleting it")
 		}
-		if scope.Snapshots, err = storedSnapshots(held, sn); err != nil {
+		records := held
+		if opts.DryRun {
+			// A dry run takes no lock, and reads the same records.
+			if records, _, err = openHostFolder(ctx, engine, cfg.Engine, sn); err != nil {
+				return err
+			}
+			if records.state != nil {
+				defer records.state.Close()
+			}
+		}
+		if scope.Snapshots, err = storedSnapshots(records, sn); err != nil {
 			return err
 		}
 	}

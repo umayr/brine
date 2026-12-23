@@ -10,6 +10,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -84,14 +85,29 @@ func readWorkspaceFile(dir int, name string) ([]byte, error) {
 // writeWorkspaceMetadata durably replaces metadata, including deployed Git
 // intents. Source selection must never roll back through a partial write.
 func writeWorkspaceMetadata(dir int, data []byte) error {
-	return replaceWorkspaceMetadata(dir, "meta.json", data)
+	return writeWorkspaceFile(dir, "meta.json", data)
 }
 
-func replaceWorkspaceMetadata(dir int, dest string, data []byte) error {
-	if old, err := openWorkspaceFile(dir, dest, unix.O_RDONLY); err == nil {
-		if err := old.Close(); err != nil {
+// saveTemp is the name of a file that is being saved: it is left only by a
+// save that was cut off, and is never one of a stack's files.
+var saveTemp = regexp.MustCompile(`^\.meta-[0-9a-f]{32}$`)
+
+// IsSaveTemp reports whether a file's name is that of an unfinished save.
+func IsSaveTemp(name string) bool { return saveTemp.MatchString(name) }
+
+// writeWorkspaceFile writes data beside dest, syncs it and renames it over, so
+// that dest holds either what it held or all of data. A file that exists keeps
+// its mode and owner, and one that is a link, has another name or cannot be
+// written is refused. A new file is 0600.
+func writeWorkspaceFile(dir int, dest string, data []byte) error {
+	var old unix.Stat_t
+	exists := false
+	if f, err := openWorkspaceFile(dir, dest, unix.O_WRONLY); err == nil {
+		err = unix.Fstat(int(f.Fd()), &old)
+		if err = errors.Join(err, f.Close()); err != nil {
 			return err
 		}
+		exists = true
 	} else if !errors.Is(err, unix.ENOENT) {
 		return err
 	}
@@ -105,8 +121,25 @@ func replaceWorkspaceMetadata(dir int, dest string, data []byte) error {
 		return err
 	}
 	defer unix.Unlinkat(dir, name, 0)
-	_, writeErr := f.Write(data)
-	if err := errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
+	mode := uint32(0o600)
+	if exists {
+		mode = uint32(old.Mode) & 0o777
+		var made unix.Stat_t
+		err = unix.Fstat(int(f.Fd()), &made)
+		if err == nil && (made.Uid != old.Uid || made.Gid != old.Gid) {
+			err = unix.Fchown(int(f.Fd()), int(old.Uid), int(old.Gid))
+		}
+	}
+	if err == nil {
+		err = unix.Fchmod(int(f.Fd()), mode)
+	}
+	if err == nil {
+		_, err = f.Write(data)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if err = errors.Join(err, f.Close()); err != nil {
 		return err
 	}
 	if err := unix.Renameat(dir, name, dir, dest); err != nil {
@@ -234,22 +267,6 @@ func countSource(parent int, name string, depth int) (files int, bytes int64, er
 		}
 	}
 	return files, bytes, nil
-}
-
-func writeWorkspaceFile(dir int, name string, data []byte) error {
-	f, err := openWorkspaceFile(dir, name, unix.O_WRONLY|unix.O_CREAT)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	if err = unix.Fchmod(int(f.Fd()), 0600); err != nil {
-		return err
-	}
-	if err = unix.Ftruncate(int(f.Fd()), 0); err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	return err
 }
 
 // maxNestedEntries bounds how many names are looked at in each folder below the

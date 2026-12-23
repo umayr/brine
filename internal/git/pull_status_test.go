@@ -15,7 +15,8 @@ type fakePullRunner struct {
 	refCalled bool
 }
 
-func (r *fakePullRunner) Pull(context.Context, string) (bool, error) { return r.changed, r.pullErr }
+func (r *fakePullRunner) CheckBranch(context.Context, string, string) error { return nil }
+func (r *fakePullRunner) Pull(context.Context, string) (bool, error)        { return r.changed, r.pullErr }
 func (r *fakePullRunner) ShortRef(context.Context, string) (string, error) {
 	r.refCalled = true
 	return r.ref, r.refErr
@@ -52,7 +53,7 @@ func TestPullAndRecord(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			status := &fakePullStatus{err: tc.statusErr}
 			before := time.Now()
-			changed, commit, err := PullAndRecord(context.Background(), &tc.runner, status, "demo", "/repo")
+			changed, commit, err := PullAndRecord(context.Background(), &tc.runner, status, "demo", "/repo", "main")
 			if changed != tc.wantChanged || commit != tc.wantCommit || !errors.Is(err, tc.wantErr) || tc.runner.refCalled != tc.wantRef {
 				t.Fatalf("result changed=%v commit=%q err=%v refCalled=%v", changed, commit, err, tc.runner.refCalled)
 			}

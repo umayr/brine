@@ -1,0 +1,95 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
+)
+
+// gitRemoteStack admits a request to take the remote's version of a Git stack:
+// the owner, signed in with a browser session, holding the stack's lock.
+func (h *Handler) gitRemoteStack(w http.ResponseWriter, r *http.Request) (stack *store.Stack, repo string, unlock func(), ok bool) {
+	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
+		http.Error(w, "Only the owner, signed in with a browser session, can do this", http.StatusForbidden)
+		return nil, "", nil, false
+	}
+	name := chi.URLParam(r, "name")
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return nil, "", nil, false
+	}
+	stack, err := h.store.Get(name)
+	if err == nil && stack.Git != nil {
+		repo, err = h.store.RepoDir(name)
+	}
+	if err != nil || stack.Git == nil {
+		unlock()
+		h.renderAlert(w, "error", "Stack not found or not git-backed")
+		return nil, "", nil, false
+	}
+	return stack, repo, unlock, true
+}
+
+// stackGitRemoteReview shows what taking the remote's version would give up.
+func (h *Handler) stackGitRemoteReview(w http.ResponseWriter, r *http.Request) {
+	stack, repo, unlock, ok := h.gitRemoteStack(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	review, err := h.git.ReviewRemote(ctx, repo, stack.Git.Branch)
+	if err != nil {
+		h.renderAlert(w, "error", "The remote's version cannot be used: "+err.Error())
+		return
+	}
+	h.renderPartial(w, r, "git-remote", map[string]any{"Stack": stack.Name, "Review": review, "AutoDeploy": stack.Git.AutoDeploy})
+}
+
+// stackGitRemoteApply takes the remote's version that was reviewed. It deploys
+// nothing, and turns Git auto-deploy off so that the next pass does not either.
+func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxHostForm)
+	if r.ParseForm() != nil {
+		h.renderAlert(w, "error", "Invalid form data. Nothing was changed.")
+		return
+	}
+	stack, repo, unlock, ok := h.gitRemoteStack(w, r)
+	if !ok {
+		return
+	}
+	defer unlock()
+	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
+	defer cancel()
+	paused := false
+	commit, err := h.git.UseRemote(ctx, repo, stack.Git.Branch, r.PostFormValue("token"), func() error {
+		if !stack.Git.AutoDeploy {
+			return nil
+		}
+		if err := h.pauseAutoDeploy(stack.Name); err != nil {
+			return errors.New("Git auto-deploy could not be turned off. Nothing was changed")
+		}
+		paused = true
+		return nil
+	})
+	if err != nil {
+		h.renderAlert(w, "error", "The checkout was not replaced: "+err.Error())
+		return
+	}
+	message := "The checkout is now at the remote's " + commit + ". Nothing was deployed."
+	if paused {
+		message += " Git auto-deploy is off."
+	}
+	if err := h.store.UpdateGitStatus(stack.Name, commit, "", time.Now()); err != nil {
+		h.renderAlert(w, "warning", message+" The sync status could not be saved.")
+		return
+	}
+	h.renderAlert(w, "success", message)
+}

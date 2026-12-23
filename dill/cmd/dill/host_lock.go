@@ -50,35 +50,13 @@ func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator
 	if opts.DryRun {
 		return none, nil
 	}
-	source, ok := engine.(orchestrator.StateMarkerEngine)
-	if !ok {
-		return none, nil // only the Docker and Podman adapters carry markers
-	}
-	markers, err := source.StateMarkers(ctx)
+	found, marker, err := openHostFolder(ctx, engine, kind, stack)
 	if err != nil {
-		return hostStack{}, fmt.Errorf("look for a Dill state marker on the engine: %w", err)
+		return hostStack{}, err
 	}
-	if len(markers) == 0 {
+	state, engineID := found.state, found.engineID
+	if state == nil {
 		return none, nil
-	}
-	marker := markers[0]
-	for _, other := range markers[1:] {
-		if other.Dir != marker.Dir {
-			names := make([]string, len(markers))
-			for i, m := range markers {
-				names[i] = fmt.Sprintf("%s (folder %s)", m.Name, m.Dir)
-			}
-			return hostStack{}, fmt.Errorf("refusing to change stack %s: this engine has state markers for several folders: %s. Remove the volumes no host agent uses any more with `%s volume rm`", stack, strings.Join(names, ", "), kind)
-		}
-	}
-	state, err := openMarked(ctx, marker, kind, stack)
-	if err != nil {
-		return hostStack{}, err
-	}
-	engineID, err := engineIdentity(ctx, engine, kind)
-	if err != nil {
-		state.Close()
-		return hostStack{}, err
 	}
 	timeout := opts.Timeout
 	if timeout <= 0 {
@@ -106,6 +84,44 @@ func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator
 		fmt.Fprintf(hostLockOutput, "Warning: an earlier host deploy of stack %s (request %s) ended with an unknown outcome. Brine refuses new deploys of this stack until someone acknowledges it there; this command goes ahead.\n", stack, id)
 	}
 	return hostStack{release: func() { lock.Release(); state.Close() }, state: state, engineID: engineID}, nil
+}
+
+// openHostFolder opens the state folder the engine's marker names, without
+// taking a lock, as a dry run that only reads it does. state is nil when the
+// engine has no marker; a caller that gets one closes it.
+func openHostFolder(ctx context.Context, engine orchestrator.Engine, kind, stack string) (hostStack, orchestrator.StateMarker, error) {
+	var none orchestrator.StateMarker
+	source, ok := engine.(orchestrator.StateMarkerEngine)
+	if !ok {
+		return hostStack{}, none, nil // only the Docker and Podman adapters carry markers
+	}
+	markers, err := source.StateMarkers(ctx)
+	if err != nil {
+		return hostStack{}, none, fmt.Errorf("look for a Dill state marker on the engine: %w", err)
+	}
+	if len(markers) == 0 {
+		return hostStack{}, none, nil
+	}
+	marker := markers[0]
+	for _, other := range markers[1:] {
+		if other.Dir != marker.Dir {
+			names := make([]string, len(markers))
+			for i, m := range markers {
+				names[i] = fmt.Sprintf("%s (folder %s)", m.Name, m.Dir)
+			}
+			return hostStack{}, none, fmt.Errorf("refusing to change stack %s: this engine has state markers for several folders: %s. Remove the volumes no host agent uses any more with `%s volume rm`", stack, strings.Join(names, ", "), kind)
+		}
+	}
+	state, err := openMarked(ctx, marker, kind, stack)
+	if err != nil {
+		return hostStack{}, none, err
+	}
+	engineID, err := engineIdentity(ctx, engine, kind)
+	if err != nil {
+		state.Close()
+		return hostStack{}, none, err
+	}
+	return hostStack{state: state, engineID: engineID}, marker, nil
 }
 
 // openMarked opens the folder a marker names, and checks that it is that very

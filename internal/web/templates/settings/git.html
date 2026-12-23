@@ -1,0 +1,61 @@
+{{template "layout.html" .}}
+{{define "title"}}Git — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<div class="ui-settings">{{template "ui/settings-nav" "git"}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Git</h2>
+  <p class="set-lead">Credentials for private repositories. Each is sent only to its own host, and is never shown again.</p>
+  <section class="set-section" aria-labelledby="git-saved">
+    <h3 id="git-saved" class="set-subhead">Saved</h3>
+    {{if not .Available}}<p class="ui-notice ui-notice-warning" role="alert">The saved credentials cannot be read.</p>
+    {{else}}
+      {{range .Credentials}}<article class="set-provider">
+        <h3>{{.Host}}</h3>
+        <p>{{if eq .Kind "ssh"}}SSH key{{else}}HTTPS token{{end}}{{range .Fingerprints}} · {{.}}{{end}}</p>
+        {{if $.BrowserSession}}<form hx-post="/settings/git/delete" hx-target="#git-result" hx-confirm="Remove the {{.Kind}} credential for {{.Host}}?">
+          <input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="kind" value="{{.Kind}}">
+          <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{.Host}} {{.Kind}}">Remove</button>
+        </form>{{end}}
+      </article>{{else}}<p class="set-empty">No credentials saved.</p>{{end}}
+    {{end}}
+    <div id="git-result" role="status" aria-live="polite"></div>
+  </section>
+  {{if not .BrowserSession}}<p class="ui-notice ui-notice-info">Sign in with a browser session to change credentials.</p>
+  {{else}}
+  <section class="set-section" aria-labelledby="git-https">
+    <h3 id="git-https" class="set-subhead">Add an HTTPS token</h3>
+    <form class="ui-form" hx-post="/settings/git" hx-target="#git-https-result">
+      <input type="hidden" name="kind" value="https">
+      <label for="git-https-host">Host</label>
+      <input class="ui-input ui-mono" id="git-https-host" name="host" placeholder="github.com" required maxlength="259" autocapitalize="off" spellcheck="false">
+      <label for="git-https-user">User name</label>
+      <input class="ui-input" id="git-https-user" name="username" required maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false">
+      <label for="git-https-token">Token</label>
+      <input class="ui-input" id="git-https-token" type="password" name="token" required maxlength="4096" autocomplete="new-password">
+      <p class="ui-form-hint">Saving replaces the token already saved for this host.</p>
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save token</button></div>
+      <div id="git-https-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+  <section class="set-section" aria-labelledby="git-ssh">
+    <h3 id="git-ssh" class="set-subhead">Add an SSH key</h3>
+    <form class="ui-form" hx-post="/settings/git" hx-target="#git-ssh-result">
+      <input type="hidden" name="kind" value="ssh">
+      <label for="git-ssh-host">Host</label>
+      <input class="ui-input ui-mono" id="git-ssh-host" name="host" placeholder="github.com" required maxlength="259" autocapitalize="off" spellcheck="false">
+      <label for="git-ssh-key">Private key</label>
+      <textarea class="ui-textarea ui-mono" id="git-ssh-key" name="key" required autocomplete="off" spellcheck="false" maxlength="16384"></textarea>
+      <p class="ui-form-hint">Without a passphrase. A read-only deploy key is enough unless you push from Brine.</p>
+      <label for="git-ssh-hostkeys">Host key</label>
+      <textarea class="ui-textarea ui-mono" id="git-ssh-hostkeys" name="host_keys" required spellcheck="false" maxlength="16384" hx-on:input="document.getElementById('git-fingerprint').textContent = ''"></textarea>
+      <p class="ui-form-hint">The output of <code>ssh-keyscan github.com</code>.</p>
+      <div class="ui-form-actions"><button type="button" class="ui-button ui-button-outline" hx-post="/settings/git/fingerprint" hx-include="#git-ssh-hostkeys" hx-target="#git-fingerprint">Show fingerprint</button></div>
+      <div id="git-fingerprint" class="ui-form-wide" aria-live="polite"></div>
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save key</button></div>
+      <div id="git-ssh-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+  {{end}}
+</div></div>
+{{end}}

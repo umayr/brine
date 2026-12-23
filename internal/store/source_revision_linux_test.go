@@ -741,3 +741,15 @@ func TestFSStoreSourceTakesPklOnlyFromPrivateFolders(t *testing.T) {
 		t.Fatalf("a data folder: %d ignored", len(v.Ignored))
 	}
 }
+
+// A save cut off by a crash leaves its temporary file, which must not make the
+// stack's source unreadable.
+func TestSourceReviewPastAnUnfinishedSave(t *testing.T) {
+	s, dir, _ := sourceTestWorkspace(t)
+	left := filepath.Join(dir, ".meta-0123456789abcdef0123456789abcdef")
+	sourceTestOK(t, os.WriteFile(left, []byte("half"), 0o600))
+	if v := sourceTestReview(t, s); len(v.Files) != 1 {
+		t.Fatal(v.Files)
+	}
+	sourceTestAbsent(t, left)
+}

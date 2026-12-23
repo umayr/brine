@@ -27,6 +27,7 @@ func TestOwnedKeepReason(t *testing.T) {
 	recipe := recipeUse{
 		external: map[string]bool{"ext": true}, networks: map[string]bool{"lan": true},
 		snapshot: map[string]bool{"app_backups": true}, mounted: map[string]bool{"app_data": true},
+		named: map[string]bool{"app_data": true, "app_backups": true, "app_old": true, "ext": true, "x": true},
 	}
 	for _, tc := range []struct {
 		name      string
@@ -96,6 +97,13 @@ func TestOwnedVolumeRemove(t *testing.T) {
 							return nil, errors.New("connection reset by peer")
 						}
 						return contextResponse(r, tc.deleteStatus, `{"message":"volume is in use","response":409}`), nil
+					case strings.HasSuffix(r.URL.Path, "/version"):
+						return contextResponse(r, 200, `{}`), nil
+					case strings.HasSuffix(r.URL.Path, "/volumes/json"):
+						if deleted && tc.deleteStatus == 204 {
+							return contextResponse(r, 200, `[]`), nil
+						}
+						return contextResponse(r, 200, `[{"Name":"app_data"}]`), nil
 					case strings.HasSuffix(r.URL.Path, "/containers/json"):
 						if tc.used == "" {
 							return contextResponse(r, 200, `[]`), nil
@@ -121,7 +129,7 @@ func TestOwnedVolumeRemove(t *testing.T) {
 				if adapter == "podman" {
 					reviewed.Created = "0001-01-01T00:00:00Z"
 				}
-				kept, err := reviewed.Remove(context.Background(), engine, OwnedScope{Stack: "app", Recipe: &config.DillConfig{}})
+				kept, err := reviewed.Remove(context.Background(), engine, OwnedScope{Stack: "app", Recipe: &config.DillConfig{Volumes: map[string]config.VolumeDeclaration{"data": {}}}})
 				if (err != nil) != tc.unknown || (tc.kept == "") != (kept == "") || !strings.Contains(kept, tc.kept) || deleted != tc.deleted {
 					t.Fatalf("kept %q, err %v, deleted %t", kept, err, deleted)
 				}

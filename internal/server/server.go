@@ -19,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
@@ -52,6 +53,7 @@ type Server struct {
 	// stopping are the workers a stopping Brine waits for after the drain, so
 	// each records how what it started ended.
 	stopping          []stoppingWorker
+	gitDeployer       *gitAutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            *backup.Runner
@@ -68,6 +70,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Do not log request URLs: query strings may contain sensitive data.
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.CleanPath)
+	// Before authentication, which reads the form for its CSRF token.
+	r.Use(middleware.RequestSize(maxRequestBody))
 
 	// The audit log is always on. It wraps the outermost handler (see
 	// installAudit), so it sees remote and webhook requests that never reach this
@@ -96,6 +100,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		h.EnableConsole(cfg.Console, cfg.SecureCookies)
 	}
 	h.EnableAudit(auditLog)
+	if gr != nil {
+		gr.Credentials = gitcred.Open(cfg.DataDir)
+		h.EnableGitCredentials(gr.Credentials)
+	}
 	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	// Parse the page templates before any request, so no request pays for it.
 	// Run refuses to start if they don't parse.
@@ -162,6 +170,10 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	// Do not start background mutations until the configuration is validated.
 	workerCtx, stopWorkers := context.WithCancel(ctx)
 	defer stopWorkers()
+	// Made before the webhook worker, which runs passes for push triggers.
+	if s.web != nil && s.git != nil {
+		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
+	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
 	}
@@ -195,12 +207,18 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	}
 	// Git auto-deploy for stacks that deploy through an agent. Runs before the
 	// stores its passes read are closed.
-	if s.web != nil && s.git != nil {
-		deployer := newGitAutoDeployer(s.web, s.store)
+	if deployer := s.gitDeployer; deployer != nil {
 		autoDeployed := make(chan struct{})
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
+	}
+	// Open requests are settled by asking their hosts. Runs before the stores
+	// it writes to are closed.
+	if s.deploys != nil && s.store != nil {
+		settled := make(chan struct{})
+		go func() { defer close(settled); s.settleRequests(workerCtx, settleRequestsInterval) }()
+		defer func() { stopWorkers(); <-settled }()
 	}
 	addr := net.JoinHostPort(s.cfg.Bind, s.cfg.Port)
 	srv := &http.Server{
@@ -211,7 +229,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	listener, err := net.Listen("tcp", addr)
+	listener, err := listen(addr)
 	if err != nil {
 		return err
 	}

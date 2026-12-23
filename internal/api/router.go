@@ -62,6 +62,7 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 			r.Post("/containers/{id}/stop", ch.stop)
 			r.Post("/containers/{id}/restart", ch.restart)
 			r.Post("/stacks/{name}/git/pull", sh.gitPull)
+			r.Get("/stacks/{name}/git/push", sh.gitPushReview)
 			r.Post("/stacks/{name}/git/push", sh.gitPush)
 		})
 

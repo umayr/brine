@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/backup"
 	"github.com/umayr/brine/internal/metricshistory"
 	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // backupSource lists the state this process owns and how to capture it.
@@ -42,11 +43,15 @@ func (s *Server) backupSource() backup.Source {
 	}
 	dir("source-history", cfg.SourceHistoryDir)
 	key("source history key", cfg.SourceHistoryKey)
-	if cfg.WebhooksEnabled {
-		dir("webhooks", cfg.WebhooksDir)
-		key("webhook encryption key", cfg.WebhooksKeyFile)
-		if s.webhooks != nil {
-			source.Databases[filepath.Join(cfg.WebhooksDir, "webhooks.db")] = s.webhooks.BackupTo
+	// The webhook database and its key are in the data directory. The database
+	// is copied online, also when webhooks are off and it is left from a run
+	// with them on.
+	hooks := filepath.Join(cfg.WebhooksDir(), "webhooks.db")
+	if s.webhooks != nil {
+		source.Databases[hooks] = s.webhooks.BackupTo
+	} else if info, err := os.Lstat(hooks); err == nil && info.Mode().IsRegular() {
+		source.Databases[hooks] = func(ctx context.Context, destination string) error {
+			return webhooks.BackupFile(ctx, hooks, destination)
 		}
 	}
 	// Metrics history is copied online whether or not it is recording now: a
@@ -64,7 +69,7 @@ func (s *Server) backupSource() backup.Source {
 			}
 		}
 	}
-	keys := backup.Keys{Webhooks: cfg.WebhooksKeyFile, SourceHistory: cfg.SourceHistoryKey}
+	keys := backup.Keys{SourceHistory: cfg.SourceHistoryKey}
 	source.Inventory = func(ctx context.Context, manifest backup.Manifest, target string) (backup.Inventory, error) {
 		return backup.Load(ctx, manifest, target, keys)
 	}

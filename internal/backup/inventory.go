@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -22,7 +23,7 @@ import (
 type Inventory map[string][]string
 
 // Keys are the externally provisioned key files the loaders need.
-type Keys struct{ Webhooks, SourceHistory string }
+type Keys struct{ SourceHistory string }
 
 // Load opens a restored copy (target/<role>) with Brine's own loaders. It starts
 // no server, worker, engine or remote connection. Loaders may run their normal
@@ -40,8 +41,9 @@ func Load(ctx context.Context, manifest Manifest, target string, keys Keys) (Inv
 		switch source.Role {
 		case "data":
 			err = loadData(inventory, root)
-		case "webhooks":
-			err = loadWebhooks(ctx, inventory, root, keys.Webhooks)
+			if hooks := filepath.Join(root, "webhooks"); err == nil && exists(hooks) {
+				err = loadWebhooks(ctx, inventory, hooks)
+			}
 		case "source-history":
 			// The archive is bound to its original path, not to this copy.
 			err = loadSourceHistory(ctx, inventory, root, source.Path, keys.SourceHistory, filepath.Join(target, "data"))
@@ -105,6 +107,13 @@ func loadData(inventory Inventory, data string) error {
 		}
 		slices.Sort(inventory["recipes"])
 	}
+	credentials, err := gitcred.Open(data).List()
+	if err != nil {
+		return err
+	}
+	for _, c := range credentials {
+		inventory["git credentials"] = append(inventory["git credentials"], c.Host+" ("+c.Kind+")")
+	}
 	members, err := auth.AccountInventory(data)
 	if err != nil {
 		return err
@@ -147,8 +156,8 @@ func localAgentInventory(data string) []string {
 	}
 }
 
-func loadWebhooks(ctx context.Context, inventory Inventory, root, keyFile string) error {
-	key, err := webhooks.LoadKey(keyFile)
+func loadWebhooks(ctx context.Context, inventory Inventory, root string) error {
+	key, err := webhooks.LoadKey(filepath.Join(root, webhooks.KeyFile))
 	if err != nil {
 		return err
 	}

@@ -1,0 +1,19 @@
+<div class="stack-flow" data-git-remote-review>
+  <p><strong>Use the remote's version</strong> of <span class="stack-mono">{{.Review.Branch}}</span> at <span class="stack-mono">{{.Review.ShortTo}}</span></p>
+  <div>
+    <div class="ui-field-caption">Commits removed from this checkout</div>
+    {{if .Review.Commits}}<pre class="ui-raw" data-git-remote-commits>{{range .Review.Commits}}{{.}}
+{{end}}{{if .Review.More}}and {{.Review.More}} more
+{{end}}</pre>{{else}}<p>None</p>{{end}}
+  </div>
+  <div>
+    <div class="ui-field-caption">Local changes discarded</div>
+    {{if .Review.Changes}}<pre class="ui-raw" data-git-remote-changes>{{range .Review.Changes}}{{.}}
+{{end}}</pre>{{else}}<p>None</p>{{end}}
+  </div>
+  <p class="ui-action-note">{{icon "info"}}<span>Both are kept in the repository under refs/brine/replaced/. Untracked and ignored files are not touched. Nothing is deployed.{{if .AutoDeploy}} Git auto-deploy is turned off; turn it on again when ready.{{end}}</span></p>
+  <div><button type="button" class="ui-button ui-button-sm ui-button-outline ui-button-danger" hx-post="/web/stacks/{{.Stack}}/git/remote/apply" hx-vals='{"token":"{{.Review.Token}}"}' hx-target="#git-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="this"
+    hx-on::after-request="htmx.trigger(document.body, 'git-refresh')"
+    hx-on::send-error="document.getElementById('git-result').textContent = 'Whether the checkout changed is unknown. Inspect the revision before deploying.'"
+    hx-on::response-error="document.getElementById('git-result').textContent = 'Whether the checkout changed is unknown. Inspect the revision before deploying.'">Replace this checkout</button></div>
+</div>

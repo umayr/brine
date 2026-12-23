@@ -60,7 +60,28 @@
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span></button>
     </div>{{end}}
     <div class="ui-actions-danger">
-      {{if .ForgetOffered}}{{$lost := .HostName}}{{if .HostGone}}{{$lost = "its removed host"}}{{end}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
+      {{if .ForgetOffered}}{{$lost := .HostName}}{{if .HostGone}}{{$lost = "its removed host"}}{{end}}<button type="button" id="stack-move-button" class="ui-button ui-button-outline" data-stack-action title="Keep the recipe and files and deploy to another target instead. Asks you to type the stack name." onclick="document.getElementById('move-host-dialog').showModal()">{{icon "arrow-right"}}<span>Move to another host</span></button>
+      <dialog id="move-host-dialog" class="ui-dialog" aria-labelledby="move-host-title">
+        <div class="ui-dialog-panel">
+          <h3 id="move-host-title" class="ui-dialog-title">Move to another host</h3>
+          <p class="ui-dialog-text">The recipe and files are kept. Nothing is sent to {{$lost}}: containers, volumes and files there stay and may still be running, so the same ports, names or data may then be in use twice.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed that host.{{end}} Git auto-deploy is turned off, and triggers and backups must be saved again. The next deploy is reviewed.</p>
+          <form hx-post="/web/stacks/{{$name}}/host" hx-target="#move-host-result" hx-swap="innerHTML">
+            <input type="hidden" name="move" value="1">
+            <div class="ui-field">
+              <label class="ui-label" for="move-host-target"><span class="ui-label-text">Move to</span></label>
+              <select id="move-host-target" name="host" class="ui-input">{{range .HostChoices}}{{if not .Selected}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}<option value="">This machine</option></select>
+              <label class="ui-label" for="move-host-confirm"><span class="ui-label-text">Type {{$name}} to continue</span></label>
+              <input id="move-host-confirm" type="text" name="confirm" class="ui-input ui-mono" autocomplete="off" spellcheck="false" required>
+            </div>
+            <div id="move-host-result" role="status"></div>
+            <div class="ui-dialog-actions">
+              <button type="button" class="ui-button ui-button-ghost" onclick="document.getElementById('move-host-dialog').close()">Cancel</button>
+              <button type="submit" class="ui-button ui-button-danger ui-button-outline">Move</button>
+            </div>
+          </form>
+        </div>
+      </dialog>
+      <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Delete only Brine's record of this stack, as its host cannot be reached. Asks you to type the stack name."
         onclick="withStackVolumes('{{$name}}', volumes => confirmStackName('Forget this stack', 'Forget {{$name}}? This deletes only the record Brine keeps. Containers, volumes and files on {{$lost}} stay, and Brine cannot tell what is running there.{{if .ForgetUnresolved}} A request for this stack has no final answer: it may have changed the host.{{end}} ' + volumes, '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed, true)))">{{icon "x"}}<span>Forget this stack</span></button>
       {{else}}<button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action title="Remove this stack from Brine only when {{.HostName}} shows none of its containers. Nothing on the host is changed. Asks you to type the stack name."
         onclick="withStackVolumes('{{$name}}', volumes => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Brine deletes it only if {{.HostName}} shows none of its containers. Nothing on the host is changed; its volumes, files and secrets stay. ' + volumes, '{{$name}}', confirmed => deleteStack('{{$name}}', false, confirmed)))">{{icon "x"}}<span>Delete</span></button>{{end}}
@@ -207,9 +228,7 @@
             {{icon "download"}}
             Pull latest
           </button>
-          {{if not .Stack.Git.ReadOnly}}
-          <button class="ui-button ui-button-ghost ui-button-xs" onclick="document.getElementById('push-modal').showModal()">{{icon "upload"}}Push staged changes</button>
-          {{end}}
+          <span id="git-commit-slot" class="stack-contents">{{if .GitCanCommit}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" onclick="reviewPush('{{$name}}')">{{icon "upload"}}Commit and push</button>{{end}}</span>
         </div></div>
       </div>
       <div id="git-source-panel">
@@ -219,14 +238,15 @@
           {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
           {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
           {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><div class="ui-field-caption">Last auto-deploy</div><div class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</div></div>{{end}}
-          <div id="git-state-values" class="stack-contents" hx-get="/stacks/{{$name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-swap="outerHTML">
+          <div id="git-state-values" class="stack-contents" hx-get="/stacks/{{$name}}" hx-trigger="git-refresh from:body" hx-select="#git-state-values" hx-select-oob="#git-commit-slot" hx-swap="outerHTML">
             <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
             <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
+            {{if .GitUnpushed}}<div class="ui-notice ui-notice-warning ui-notice-sm" style="grid-column: 1 / -1" role="status" data-git-unpushed>{{.GitUnpushed}}</div>{{end}}
           </div>
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
           {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono">{{.Stack.Git.LastSyncAt.Format "2006-01-02 15:04:05"}}</div></div>{{end}}
         </div>
-        {{if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}
+        {{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}
         <div id="git-result" class="stack-pad" role="status" aria-live="polite"></div>
 
         <div class="stack-pad stack-rule">
@@ -425,15 +445,16 @@
 <!-- Push modal -->
 <dialog id="push-modal" class="ui-dialog" aria-labelledby="push-modal-title">
   <div class="ui-dialog-panel">
-    <h3 id="push-modal-title" class="ui-dialog-title">Push changes</h3>
-    <p class="stack-help">Commit only changes already staged outside Brine and push to <span class="ui-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Unstaged and untracked files are not included. Review and stage files with Git before continuing.</p>
-    <div class="ui-field">
+    <h3 id="push-modal-title" class="ui-dialog-title">Commit and push</h3>
+    <p class="stack-help">Pushes to <span class="ui-mono">{{if .Stack.Git}}{{.Stack.Git.Branch}}{{end}}</span>. Files listed are committed first; other untracked and ignored files are left out.</p>
+    <div class="ui-field" id="push-message-field">
       <label class="ui-label" for="push-message"><span class="ui-label-text">Commit message</span></label>
-      <input type="text" id="push-message" class="ui-input" value="chore: update stack via brine" />
+      <input type="text" id="push-message" class="ui-input" value="chore: update stack via brine" autofocus />
     </div>
+    <pre id="push-files" class="ui-raw" role="status" tabindex="-1" style="max-height: 14rem; overflow: auto"></pre>
     <div class="ui-dialog-actions">
       <button class="ui-button ui-button-ghost" onclick="document.getElementById('push-modal').close()">Cancel</button>
-      <button class="ui-button ui-button-primary" onclick="doPush('{{.Stack.Name}}')">Push</button>
+      <button id="push-confirm" class="ui-button ui-button-primary" disabled onclick="doPush('{{.Stack.Name}}')">Commit and push</button>
     </div>
   </div>
   <form method="dialog" class="ui-dialog-backdrop"><button tabindex="-1" aria-label="Close dialog">close</button></form>
@@ -500,10 +521,71 @@ function confirmStackName(title, message, name, onConfirm) {
   }
 }
 
+// The dialog lists what would be committed; the push is bound to that list by
+// its token.
+let pushToken = '';
+let pushReviews = 0;
+
+async function reviewPush(name) {
+  const files = document.getElementById('push-files');
+  const confirm = document.getElementById('push-confirm');
+  const review = ++pushReviews;
+  pushToken = '';
+  confirm.disabled = true;
+  confirm.textContent = 'Commit and push';
+  const message = document.getElementById('push-message-field');
+  message.hidden = false;
+  files.textContent = 'Comparing with the remote…';
+  document.getElementById('push-modal').showModal();
+  let text = 'The changes could not be read. Nothing was changed.';
+  let token = '';
+  let pushOnly = false;
+  let arrived = false;
+  try {
+    const res = await fetch(`/api/stacks/${name}/git/push`, {headers: brineHeaders({}), cache: 'no-store'});
+    const answer = res.redirected ? null : await res.json();
+    if (res.ok && answer) {
+      const lines = (answer.files || []).map(file => `${file.status.padEnd(8)}${file.path}`);
+      const commits = answer.commits || [];
+      pushOnly = !lines.length && commits.length > 0;
+      arrived = !!answer.arrived;
+      if (commits.length) {
+        if (lines.length) lines.push('');
+        lines.push('Commits not yet pushed:', ...commits);
+        if (answer.more) lines.push(`and ${answer.more} more`);
+      }
+      if (arrived) {
+        if (lines.length) lines.push('');
+        lines.push('The earlier push did arrive: the remote has those commits. Done.');
+      }
+      if (answer.secrets) {
+        lines.push('', ...answer.secrets.map(name => `Refused ${name}: the name says it holds keys or passwords.`));
+        lines.push('Nothing is committed or pushed while it is listed.');
+      } else if ((answer.files || []).length || commits.length) {
+        token = answer.token;
+      }
+      text = lines.join('\n') || 'There is nothing to commit or push.';
+    } else if (answer && answer.error) {
+      text = answer.error;
+    }
+  } catch {
+    // The fixed text above stands.
+  }
+  if (review !== pushReviews) return;
+  files.textContent = text;
+  pushToken = token;
+  confirm.disabled = !token;
+  if (pushOnly) {
+    message.hidden = true;
+    confirm.textContent = 'Push';
+  }
+  if (arrived) htmx.trigger(document.body, 'git-refresh');
+}
+
 function doPush(name) {
   document.getElementById('push-modal').close();
   const message = document.getElementById('push-message').value || 'chore: update stack via brine';
-  pushStack(name, JSON.stringify({message}));
+  pushStack(name, JSON.stringify({token: pushToken, message}));
 }
 
 // A Git push streams its output. A stream that ends with neither a done nor an

@@ -134,7 +134,8 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 }
 
 func (s *Service) recoverOperations(ctx context.Context) error {
-	rows, e := s.db.QueryContext(ctx, "SELECT id,base,started FROM lifecycle_records WHERE terminal IS NULL")
+	rows, e := s.db.QueryContext(ctx, `SELECT id,base,started FROM lifecycle_records WHERE terminal IS NULL AND id NOT IN
+ (SELECT id FROM incoming_requests WHERE status='running' AND json_extract(CAST(record AS TEXT),'$.deploy') IS NOT NULL)`)
 	if e != nil {
 		return errStorage
 	}

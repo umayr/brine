@@ -15,7 +15,7 @@ func TestRecoveryPreservesDurablyKnownOutcome(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	s.claimIncoming(ctx)
+	s.claimIncoming(ctx, nil)
 	op, e := s.BeginOperation(ctx, Event{ID: r.ID, Stack: Resource{ID: tr.StackID}, Target: Resource{ID: tr.TargetID}, Action: tr.Action})
 	if e != nil {
 		t.Fatal(e)

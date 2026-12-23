@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/url"
 	"testing"
 	"time"
 
@@ -234,3 +235,20 @@ func (*cancelReadyEngine) ProbeService(context.Context, string, *config.Service,
 	return nil
 }
 func (*cancelReadyEngine) RemoveProbes(context.Context, string) error { return nil }
+
+// readFailsWhenCanceled answers a canceled read as Podman's client does.
+type readFailsWhenCanceled struct{ orchestrator.Engine }
+
+func (readFailsWhenCanceled) IsReady(ctx context.Context, _ string, _ bool) (bool, error) {
+	<-ctx.Done()
+	return false, &url.Error{Op: "Get", URL: "http://d/json", Err: context.Cause(ctx)}
+}
+
+func TestReadinessCanceledByAnotherFailureIsNotTheEngineAway(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	cancel(orchestrator.ErrConditionFailed)
+	err := waitReady(ctx, readFailsWhenCanceled{}, "id", true, "web", func(string) {})
+	if !errors.Is(err, context.Canceled) || errors.As(err, new(*url.Error)) {
+		t.Fatal(err)
+	}
+}

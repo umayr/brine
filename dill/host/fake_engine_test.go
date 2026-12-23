@@ -93,6 +93,8 @@ func (f *fakeEngine) serve(w http.ResponseWriter, r *http.Request) {
 			},
 			"store": map[string]any{"graphRoot": f.graphRoot},
 		})
+	case strings.HasSuffix(r.URL.Path, "/version"):
+		reply(map[string]any{})
 	case strings.HasSuffix(r.URL.Path, "/info"):
 		options := []string{"name=seccomp"}
 		if f.rootless {

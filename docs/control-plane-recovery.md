@@ -1,6 +1,6 @@
 # Control-plane backup and recovery
 
-Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill of Brine's own version ([Dockerfile](../Dockerfile)). The [offline runbook](#offline-fallback-scope-and-backup-checklist) remains the fallback.
+Brine can snapshot its own state while it runs, on demand and on a schedule. It is not a backup storage engine: it writes to a directory you choose, and your own tooling must keep those files off-host. Brine stores stack files and private control-plane data; Dill owns configuration and lifecycle (see [README](../README.md)). The container image bundles Dill of Brine's own version ([Dockerfile](../Dockerfile)).
 
 ## Built-in snapshots
 
@@ -33,15 +33,16 @@ Outcomes also go to the server log and to `history.json` in the backup directory
 |---|---|
 | `files/data` | The data directory: stacks (including Git clones), recipes, variables, credential hashes, deployment state, host deploy records (`host-deploys`) and Brine's own agent (`local-agent`: Dill's journal, its identity key and uploaded projects) |
 | `files/data/audit/audit.jsonl` (or `files/audit`) | The audit log, both files in one, copied under its own append lock so a request in flight cannot tear it |
-| `files/webhooks` | Webhook database and lock |
+| `files/data/webhooks` | Webhook database, lock and encryption key |
+| `files/data/git-credentials.json` | The saved Git tokens and SSH keys |
 | `files/source-history` | Encrypted source revision archive |
 | `files/data/metrics-history.db` (or `files/metrics-history`) | Metrics history, copied online. The data-folder file is also copied when the running Brine has history off; a custom `--metrics-history-dir` is not backed up once history is off |
 
 `manifest.json` lists every file, directory and link with its mode, size and SHA-256, plus the stacks, accounts, targets, webhooks and source history that Brine's loaders found.
 
-**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source and Brine-generated keys inside the data directory. Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
+**A snapshot is secret material.** It contains the file-backed credentials, pairing tokens, stack source, the saved Git tokens and SSH keys, and the webhook key with the signing secrets it protects. Every directory is 0700 and every file 0600. Encrypt it before it leaves the host.
 
-**Externally provisioned keys are not copied.** The manifest records only the paths of the webhook key and the source history key. Back those up separately; without the webhook or source history key the matching state cannot be opened. A key inside a captured directory makes the snapshot fail.
+**The source history key is not copied.** The manifest records only its path. Back it up separately; without it the archive cannot be opened. A key inside a captured directory makes the snapshot fail.
 
 ### Consistency and refusals
 
@@ -60,7 +61,6 @@ Run the same Brine version against a snapshot, with the keys provisioned:
 ```sh
 brine --restore-drill /backups/brine-20260101T000000.000000000Z \
   --restore-drill-dir /srv/brine-drill \
-  --webhooks-key-file /keys/webhooks.key \
   --source-history-key /keys-history/source.key
 ```
 
@@ -85,6 +85,8 @@ A restore rolls back Brine's host deploy records and, for local stacks deployed 
 - Remote agents' local state, including their deployment journals and staged projects, and any Dill coordination directories outside the data directory.
 - External keys, token files, operator policy files, secret providers, startup flags and environment (including credentials supplied that way), and Git remotes.
 - Off-host copies, encryption of the snapshot and notifications.
+
+Known limits for a homelab owner, including the reinstalled-engine case: [known limits](known-limits.md).
 
 ## Offline fallback: scope and backup checklist
 
@@ -119,9 +121,3 @@ Brine private state can include source and operational metadata; do not assume t
 Run **Plan** again against the current source and target. An earlier local Plan’s input tag is scoped to the Brine process that issued it. A Deploy request carrying that tag after a restart or managed-input change is rejected before launch. The tag is an optional stale-input check, not approval, a saved executable plan, or proof that live target state and external dependencies stayed unchanged.
 
 If the original Deploy was interrupted or its response was lost, a new plan cannot resolve that request’s outcome. Inspect the original target and any retained request or attempt evidence before deciding what to do next. Do not resubmit just because the old tag expired.
-
-## Prepared remote updates
-
-This path requires a separately installed and explicitly configured managed Linux Docker agent with prepared deployment support, such as Dill v0.17.0. Updating the Brine image does not install or enable this on a target. Brine records the original request and candidate digest before submission. After an uncertain response, use **Verify original request** with the saved request ID on the original target. This checks Dill’s journal by GET and never fences, retries, or falls back to ordinary update. Missing status does not prove no effect. An unknown or partial outcome leaves the stack blocked; inspect the original agent and its journal before taking further action.
-
-Once a prepared intent is recorded, an older Brine cannot read the manual deployment ledger, even if the intent has resolved. Older Dill also refuses a journal after the first prepared admission. Do not roll either binary back over those stores or delete records to restore write access. Preserve both stores and recover with compatible binaries.

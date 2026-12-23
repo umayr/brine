@@ -13,7 +13,7 @@ explicit list, and anything not on it is the owner's:
 | --- | --- |
 | Anyone | `/login`, `/api/health`, `/static/` files |
 | An agent | `GET /agent/connect` only; it proves its key inside the connection (see [hosts and trust](#hosts-and-trust)) |
-| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked ([webhooks](webhooks.md)) |
+| A webhook sender | `POST /hooks/trg_<id>` only; the signature and timestamp are checked. A [Git push trigger](webhooks.md#git-push-from-a-forge) takes the forge's signature, which has no timestamp: a captured delivery sent again can only start the auto-deploy Brine would run anyway |
 | The metrics key | `GET /metrics` alone ([metrics](metrics.md)) |
 | The owner | Everything, with a browser session or the owner API token |
 
@@ -48,6 +48,7 @@ session and refuse the token:
 - credentials and the metrics key (**Settings → General**),
 - backups, and the source history archive (**Settings → Backup**, Restore),
 - managed secret bindings,
+- Git credentials (**Settings → Git**),
 - pairing and revoking hosts,
 - the console, on this machine or a host,
 - host deploys: plan, apply, cancel, acknowledge, fence and target changes,
@@ -95,10 +96,10 @@ and what it names: stacks and their Git clones, variables, the hashes of the
 owner's password, API token and metrics key, paired hosts and the key
 agents know Brine by, Brine's own agent's identity key and Dill journal, host
 deploy records, the webhook
-database, the encrypted source history and the audit log. **It is secret
-material**: encrypt it before it leaves the host. It does not hold the webhook or
-source history keys, which are provisioned outside the data directory, or
-anything given as a flag or environment variable. See
+database **and its key**, the saved Git tokens and SSH keys, the encrypted source
+history and the audit log. **It is secret material**: encrypt it before it leaves
+the host. It does not hold the source history key, which is provisioned outside
+the data directory, or anything given as a flag or environment variable. See
 [control-plane recovery](control-plane-recovery.md).
 
 Restoring old credential state brings back the old password, token and key and
@@ -119,3 +120,5 @@ revoke the metrics key.
   snapshot, or remove the folder and pair every host again.
 - **Webhook signing secrets:** rotate the endpoint or trigger; the new secret is
   shown once.
+- **Git credentials:** they are never shown again. Save a new one for the host in
+  **Settings → Git**, and revoke the old one at the host.

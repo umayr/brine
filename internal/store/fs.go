@@ -95,25 +95,25 @@ func (s *FSStore) readMeta(name string) (*Stack, error) {
 		if os.IsNotExist(err) {
 			// The registration directory exists. Missing metadata is unknown
 			// protected state, not evidence that no registration exists.
-			return nil, fmt.Errorf("stack metadata unavailable")
+			return nil, fmt.Errorf("stack metadata unavailable: %w", ErrStackUnreadable)
 		}
 		return nil, err
 	}
 	var stack Stack
 	if err := json.Unmarshal(data, &stack); err != nil {
-		return nil, fmt.Errorf("parse meta: %w", err)
+		return nil, fmt.Errorf("%w: parse meta: %w", ErrStackUnreadable, err)
 	}
 	stack.Name = name
 	if err := validateFilename(entrypointOrDefault(stack.Entrypoint)); err != nil {
-		return nil, fmt.Errorf("stack %q metadata: %w", name, err)
+		return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, name, err)
 	}
 	if stack.Git != nil {
 		if err := validateFolder(stack.Git.Folder); err != nil {
-			return nil, fmt.Errorf("stack %q metadata: %w", name, err)
+			return nil, fmt.Errorf("%w: stack %q metadata: %w", ErrStackUnreadable, name, err)
 		}
 	}
 	if !stack.SourceHistory.valid() {
-		return nil, ErrSourceUnavailable
+		return nil, fmt.Errorf("%w: %w", ErrStackUnreadable, ErrSourceUnavailable)
 	}
 	// Recompute the entrypoint path from the current data directory so that a
 	// moved data dir (or a containerised brine) does not keep stale absolute paths.
@@ -174,7 +174,7 @@ func (s *FSStore) List() ([]*Stack, error) {
 		}
 		stack, err := s.readMeta(entry.Name())
 		if err != nil {
-			continue // skip corrupt entries
+			continue // Unreadable names these; nothing may act on them
 		}
 		stacks = append(stacks, stack)
 	}
@@ -194,35 +194,10 @@ func (s *FSStore) Get(name string) (*Stack, error) {
 	return stack, nil
 }
 
-func (s *FSStore) Create(name, pklContent string) (result *Stack, resultErr error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := s.sourceInterrupted(name); err != nil {
-		return nil, err
-	}
-	dir := s.stackDir(name)
-	if _, err := os.Stat(dir); err == nil {
-		return nil, fmt.Errorf("stack %q already exists", name)
-	}
-	now := time.Now()
-	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: s.pklPath(name), Entrypoint: "compose.pkl", AutoRollback: true}
-	commit, e := s.prepareMetadata(stack, "write", name)
-	if e != nil {
-		return nil, e
-	}
-	defer func() { commit.Done(resultErr) }()
-	if err := mkdirPrivate(dir); err != nil {
-		return nil, fmt.Errorf("create stack dir: %w", err)
-	}
-	if err := writeFilePrivate(s.pklPath(name), []byte(pklContent)); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, fmt.Errorf("write pkl: %w", err)
-	}
-	if err := s.writeMetaRaw(stack); err != nil {
-		_ = os.RemoveAll(dir)
-		return nil, fmt.Errorf("write meta: %w", err)
-	}
-	return stack, nil
+// Create registers a stack with its compose.pkl. Like CreateFiles, it is never
+// seen half made.
+func (s *FSStore) Create(name, pklContent string) (*Stack, error) {
+	return s.CreateFiles(name, "compose.pkl", map[string]string{"compose.pkl": pklContent})
 }
 
 func (s *FSStore) Update(name, pklContent string) (result *Stack, resultErr error) {
@@ -604,6 +579,16 @@ func (s *FSStore) writeFile(name, filename string, content []byte, binary bool) 
 	if plain {
 		stack.keep(filename)
 	}
+	// A Git stack records the files the editor made, the only untracked ones
+	// Commit and push takes.
+	if stack.Git != nil {
+		f, err := openWorkspaceFile(fd, filename, unix.O_RDONLY)
+		if errors.Is(err, unix.ENOENT) {
+			stack.keep(filename)
+		} else if err == nil {
+			f.Close()
+		}
+	}
 	stack.UpdatedAt = time.Now()
 	commit, e := s.prepareMetadata(stack, "write", name)
 	if e != nil {
@@ -679,7 +664,7 @@ func (s *FSStore) DeleteFile(name, filename string) (resultErr error) {
 	default:
 		return err
 	}
-	if stack.Git == nil && !isPklName(filename) {
+	if stack.Git != nil || !isPklName(filename) {
 		stack.drop(filename)
 	}
 	stack.UpdatedAt = time.Now()

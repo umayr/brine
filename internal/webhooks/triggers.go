@@ -22,7 +22,7 @@ var (
 	ErrHostStack = fmt.Errorf("%w: the stack deploys to another target than this trigger's", ErrUnsupported)
 )
 
-var Actions = []string{"plan", "git-sync", "deploy", "start", "stop", "restart"}
+var Actions = []string{"plan", "git-sync", ActionGitPush, "deploy", "start", "stop", "restart"}
 
 type Trigger struct {
 	Schedule          *DailySchedule `json:"schedule,omitempty"`
@@ -33,14 +33,21 @@ type Trigger struct {
 	Action            string         `json:"action"`
 	Enabled           bool           `json:"enabled"`
 	RequestsPerMinute int            `json:"requests_per_minute"`
-	ExpiresAt         time.Time      `json:"expires_at"`
-	Version           int64          `json:"version"`
-	CreatedAt         time.Time      `json:"created_at"`
-	UpdatedAt         time.Time      `json:"updated_at"`
+	// NoEndDate is stored, so that a missing ExpiresAt is never read as one.
+	NoEndDate bool      `json:"no_end_date,omitempty"`
+	ExpiresAt time.Time `json:"expires_at,omitzero"`
+	Version   int64     `json:"version"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 	// Job and MaxAgeHours are a backup's: the job it runs and how old the last
 	// backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
+}
+
+// Expired is the one test of a trigger's end date.
+func (t Trigger) Expired(now time.Time) bool {
+	return !t.NoEndDate && !now.Before(t.ExpiresAt)
 }
 
 type IncomingRequest struct {
@@ -56,6 +63,32 @@ type IncomingRequest struct {
 	Reason         string    `json:"reason,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+	// Deploy is the deploy the request sent, once it has, whose record says how
+	// the request ended.
+	Deploy *DeployRef `json:"deploy,omitempty"`
+}
+
+// DeployRef names a deploy record.
+type DeployRef struct {
+	Stack string `json:"stack"`
+	ID    string `json:"id"`
+}
+
+// StatusSent is a result's status when the deploy it sent has no final answer
+// yet. The request stays running until Settle says how it ended.
+const StatusSent = "sent"
+
+// Settler is a dispatcher that can settle a sent deploy from its record,
+// without sending anything. It waits as long as the deploy runs, and reports
+// false when ctx ends first.
+type Settler interface {
+	Settle(context.Context, Trigger, IncomingRequest) (TriggerResult, bool)
+}
+
+// BusyChecker is a dispatcher that knows of other work on a trigger's stack.
+// While there is some, a scheduled request stays queued.
+type BusyChecker interface {
+	Busy(context.Context, Trigger) bool
 }
 
 // TriggerDispatcher MUST reapply ownership/protected-state/capability/approval
@@ -66,7 +99,11 @@ type TriggerDispatcher interface {
 	Validate(context.Context, Trigger) error
 	Execute(context.Context, Trigger, IncomingRequest) TriggerResult
 }
-type TriggerResult struct{ Status, OperationID, Outcome, Reason string }
+type TriggerResult struct {
+	Status, OperationID, Outcome, Reason string
+	// Deploy goes with StatusSent.
+	Deploy *DeployRef
+}
 
 const triggerSchema = `
 CREATE TABLE IF NOT EXISTS triggers(id TEXT PRIMARY KEY,config BLOB NOT NULL,secret BLOB NOT NULL);
@@ -126,20 +163,20 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		return Trigger{}, "", ErrInvalid
 	}
 	if t.Schedule != nil {
+		if t.Action == ActionGitPush {
+			return Trigger{}, "", ErrInvalid
+		}
 		if _, e := t.Schedule.location(); e != nil {
 			return Trigger{}, "", e
 		}
 	}
 	now := s.now()
-	if t.Action == ActionBackup {
-		t.ExpiresAt = time.Time{}
-	} else {
-		if t.ExpiresAt.IsZero() {
-			t.ExpiresAt = now.Add(30 * 24 * time.Hour)
-		}
-		if !t.ExpiresAt.After(now) || t.ExpiresAt.After(now.Add(90*24*time.Hour)) {
-			return Trigger{}, "", ErrInvalid
-		}
+	// A trigger saved without a date has none. A backup never has one: a backup
+	// that stopped by itself would go unnoticed.
+	if t.Action == ActionBackup || t.ExpiresAt.IsZero() {
+		t.NoEndDate, t.ExpiresAt = true, time.Time{}
+	} else if t.NoEndDate || t.Expired(now) {
+		return Trigger{}, "", ErrInvalid
 	}
 	if t.RequestsPerMinute == 0 {
 		t.RequestsPerMinute = 5

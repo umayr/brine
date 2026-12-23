@@ -38,9 +38,13 @@ type Service struct {
 	incomingRunning   bool
 	incomingCancel    context.CancelFunc
 	incomingDone      chan struct{}
-	backups           sync.WaitGroup // backup runs beside the request queue
+	runs              sync.WaitGroup // requests running beside the queue
+	retryPause        time.Duration  // first pause after a storage failure
+	deliveryFailing   atomic.Int32
+	incomingFailing   atomic.Int32
 	incomingAdmission chan struct{}
 	incomingWaiters   chan struct{}
+	pushReads         chan struct{}
 	metadataObserve   MetadataObservationFunc
 	sample            func(context.Context) error
 	samplingStatus    atomic.Int32
@@ -158,7 +162,7 @@ func Open(cfg Config) (*Service, error) {
 	block, _ := aes.NewCipher(cfg.EncryptionKey)
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
-	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64)}
+	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
 	s.sink = httpSink{s}
 	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema); e != nil {
 		s.Close()

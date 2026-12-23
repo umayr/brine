@@ -12,41 +12,12 @@ func TestWebhookSettingsFailClosed(t *testing.T) {
 		valid  bool
 	}{
 		{"off", func(*Config) {}, true},
-		{"orphan path", func(c *Config) { c.WebhooksDir = "/private/state" }, false},
-		{"valid", func(c *Config) {
-			c.WebhooksEnabled = true
-			c.WebhooksDir = "/private/state"
-			c.WebhooksKeyFile = "/private/keys/hooks"
-		}, true},
-		{"missing key", func(c *Config) { c.WebhooksEnabled = true; c.WebhooksDir = "/private/state" }, false},
-		{"relative", func(c *Config) { c.WebhooksEnabled = true; c.WebhooksDir = "state"; c.WebhooksKeyFile = "/private/key" }, false},
-		{"no auth", func(c *Config) {
-			c.WebhooksEnabled = true
-			c.NoAuth = true
-			c.WebhooksDir = "/private/state"
-			c.WebhooksKeyFile = "/private/key"
-		}, false},
-		{"key in data", func(c *Config) {
-			c.WebhooksEnabled = true
-			c.WebhooksDir = "/private/state"
-			c.WebhooksKeyFile = "/data/key"
-		}, false},
-		{"key in state", func(c *Config) {
-			c.WebhooksEnabled = true
-			c.WebhooksDir = "/private/state"
-			c.WebhooksKeyFile = "/private/state/key"
-		}, false},
-		{"retention", func(c *Config) {
-			c.WebhooksEnabled = true
-			c.WebhooksDir = "/private/state"
-			c.WebhooksKeyFile = "/private/key"
-			c.WebhooksRetention = time.Hour
-		}, false},
+		{"limit while off", func(c *Config) { c.WebhooksMaxPending = 5 }, false},
+		{"one switch", func(c *Config) { c.WebhooksEnabled = true }, true},
+		{"no auth", func(c *Config) { c.WebhooksEnabled, c.NoAuth = true, true }, false},
+		{"retention", func(c *Config) { c.WebhooksEnabled, c.WebhooksRetention = true, time.Hour }, false},
 		{"unsafe cidr", func(c *Config) {
-			c.WebhooksEnabled = true
-			c.WebhooksDir = "/private/state"
-			c.WebhooksKeyFile = "/private/key"
-			c.WebhooksAllowPrivateCIDRs = []string{"0.0.0.0/0"}
+			c.WebhooksEnabled, c.WebhooksAllowPrivateCIDRs = true, []string{"0.0.0.0/0"}
 		}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

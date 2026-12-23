@@ -64,7 +64,13 @@ function updateStackActions() {
 }
 document.getElementById('stack-inventory').addEventListener('htmx:afterSwap', updateStackActions);
 
-async function deleteStack(name, removeContainers) {
+function deleteUnreadableStack(name) {
+  const typed = window.prompt(`Delete stack\n\nDelete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running, and a request it sent may still be unfinished.\n\nType "${name}" to continue.`);
+  if (typed === name) deleteStack(name, false, typed);
+  else if (typed !== null) showToast('Confirmation did not match the stack name', 'warning');
+}
+
+async function deleteStack(name, removeContainers, confirmed) {
   if (stackActions.has(name)) return;
   stackActions.set(name, 'delete');
   updateStackActions();
@@ -72,7 +78,7 @@ async function deleteStack(name, removeContainers) {
     const res = await fetch(`/api/stacks/${name}`, {
       method: 'DELETE',
       headers: brineHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({ remove_containers: !!removeContainers }),
+      body: JSON.stringify({ remove_containers: !!removeContainers, ...(confirmed && { confirm: confirmed }) }),
     });
     if (!res.ok) {
       const text = await res.text();

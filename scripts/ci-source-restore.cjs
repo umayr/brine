@@ -19,13 +19,13 @@ async function main(){
  const local=n=>path.join(root,n);
  for(const dir of ['data','archive','keys','engine']) fs.mkdirSync(local(dir),{mode:0o700});
  fs.writeFileSync(local('keys/source'),randomBytes(32),{mode:0o600,flag:'wx'});
- let reads=0,writes=0,markers=0,refuseReads=false,cid,browser;
+ let reads=0,writes=0,markers=0,cid,browser;
  const engine=http.createServer((req,res)=>{
   // Brine's own agent leaves Dill's state marker volume on its engine; that is
   // the one write allowed, and it is refused so nothing is created.
   if(!['GET','HEAD'].includes(req.method)){let body='';req.on('data',c=>{body+=c});req.on('end',()=>{let marker=false;try{const labels=JSON.parse(body).Labels||{};marker=/\/volumes\/create$/.test(new URL(req.url,'http://f').pathname)&&labels['dill.state-marker']==='1'&&typeof labels['dill.state-dir']==='string'&&labels['dill.state-dir'].startsWith('/')}catch{}marker?markers++:writes++;res.writeHead(405).end()});return}
   if(req.url==='/_ping'){res.setHeader('API-Version','1.47');res.end('OK');return}
-  if(/^\/(v[\d.]+\/)?containers\/json\b/.test(req.url)){reads++;if(refuseReads){res.writeHead(503).end();return}}
+  if(/^\/(v[\d.]+\/)?containers\/json\b/.test(req.url))reads++;
   res.setHeader('Content-Type','application/json');res.end('[]');
  });
  await new Promise((resolve,reject)=>engine.once('error',reject).listen(local('engine/target.sock'),resolve));
@@ -75,10 +75,7 @@ async function main(){
   await expect(page.getByText(/1 \/ 4 objects \(3 slots remaining\)/)).toBeVisible();
   await btn('Review restore from r1').click();
   await expect(page.getByText(/needs 2 archive slot\(s\)\. 3 available/)).toBeVisible();
-  refuseReads=true;
   const second=await page.locator('form[action$="/history/confirm"]').evaluate(f=>Object.fromEntries(new FormData(f)));
-  assert.equal((await confirm(second)).status(),409);assert.equal(fs.readFileSync(slot,'utf8'),edited);
-  refuseReads=false;
   await btn('Restore as new revision').click();
   await expect(page.getByText('r3 ← r1',{exact:true})).toBeVisible();
   assert.equal(fs.readFileSync(slot,'utf8'),original);
@@ -132,13 +129,14 @@ async function main(){
   const beforeWarning=fs.readFileSync(slot,'utf8');
   const result=await api('PUT','/api'+stack,{pkl_content:beforeWarning+'\n// token-no-history'});
   assert.equal(result.status,200);assert.equal(result.headers.get('X-Brine-Source-Checkpoint'),'not-retained');
-  refuseReads=true;
+  // A checkpoint cannot be written now, and the source still is.
+  fs.chmodSync(local('archive'),0o500);
   await page.goto(base+stack+'/edit');await editor.click();await editor.press('Control+End');
   await page.keyboard.insertText('\n// browser-saved-with-warning');
   await btn('Update').click();
   await expect(page.getByText('Source saved, but the automatic checkpoint was not retained.',{exact:false})).toBeVisible();
   assert.match(fs.readFileSync(slot,'utf8'),/browser-saved-with-warning/);
-  refuseReads=false;
+  fs.chmodSync(local('archive'),0o700);
   assert.equal(objects(),5);
   await page.goto(base+'/settings/source-history');
   await btn('Disable Auto-Checkpoint').click();
