@@ -61,7 +61,6 @@ COPY --from=build /out/brine /out/dill /usr/local/bin/
 
 ENV DILL_PKL_PATH=/usr/local/bin/pkl
 RUN mkdir -m 0700 /data
-VOLUME ["/data"]
 EXPOSE 8080
 
 # Brine writes the address it listens on here, so the check follows --port and
