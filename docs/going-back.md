@@ -31,6 +31,7 @@ selected service is ready, and put back if one fails, times out or is cancelled.
 - Dill refuses rollback for some projects (lifecycle jobs or a shared network,
   for example). Brine shows why and offers a review without it. If that fails,
   new containers stay as they are and services not reached keep the old ones.
+  An agent of v0.32.0 or older removes the new containers instead.
 - An agent without rollback support says the old containers are not put back.
 
 ### Automatic deploys
