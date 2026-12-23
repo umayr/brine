@@ -30,8 +30,9 @@ sign-in. To act at once, disable them in **Settings → People**.
 **Without group flags** (a provider that sends none), a new person waits with no
 access until an owner gives a role in People, which shows their e-mail, whether
 the provider says it checked it, and their subject: the name alone is whatever
-the person chose. At most 50 wait. **Remove everyone who waits** empties the
-list, and Attention says when it is nearly full.
+the person chose. At most 50 wait: a new person then replaces the one who has
+waited longest among those who never had a role. **Remove everyone who waits**
+empties the list, and Attention says when it is nearly full.
 
 A person is matched on the provider's issuer and subject, never on name or
 e-mail, and is called `sso:<username>` in Brine and its audit log. No one else is

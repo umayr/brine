@@ -634,6 +634,33 @@ func (p *storedPeople) waits(one storedPerson) bool {
 	return one.Role == "" && !one.Disabled && !slices.ContainsFunc(p.Tokens, func(t storedToken) bool { return t.Person == one.Handle })
 }
 
+// makeRoom reports that one more person fits, one without a role if waiting is
+// set. A full list drops those who waited longest and never had a role, so that
+// filling it does not keep a newcomer out.
+func (p *storedPeople) makeRoom(waiting bool) bool {
+	for {
+		count := 0
+		for _, x := range p.People {
+			if x.Role == "" {
+				count++
+			}
+		}
+		if len(p.People) < maxPeople && (!waiting || count < maxWaiting) {
+			return true
+		}
+		oldest := -1
+		for i, x := range p.People {
+			if !x.Had && p.waits(x) && (oldest < 0 || x.Seen.Before(p.People[oldest].Seen)) {
+				oldest = i
+			}
+		}
+		if oldest < 0 {
+			return false
+		}
+		p.People = slices.Delete(p.People, oldest, oldest+1)
+	}
+}
+
 // ListRoom is how many more people without a role the list can take, and whether
 // that is few enough to say.
 func (a *Authenticator) ListRoom() (free int, low bool) {
@@ -695,6 +722,11 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 		case EnablePerson:
 			one.Disabled = false
 		case GiveRole:
+			// The name of one who never had a role passes to a newcomer once
+			// they are dropped, so the page has to say whom it showed.
+			if !one.Had && r.PostFormValue("subject") != one.Subject {
+				return ErrPersonNotFound
+			}
 			one.Role, one.Had = role.String(), true
 		case RemoveWaiting:
 			if !p.waits(*one) {
@@ -905,13 +937,7 @@ func (a *Authenticator) signInPerson(who identity, groups bool, granted Role) (i
 		}
 		// Those who have waited long make room.
 		p.forget(func(x storedPerson) bool { return p.waits(x) && now.Sub(x.Seen) > waitingFor })
-		waiting := 0
-		for _, x := range p.People {
-			if x.Role == "" {
-				waiting++
-			}
-		}
-		if len(p.People) >= maxPeople || (one.Role == "" && waiting >= maxWaiting) {
+		if !p.makeRoom(one.Role == "") {
 			return refusedFull
 		}
 		one.Issuer, one.Subject = who.issuer, who.subject

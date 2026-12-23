@@ -206,7 +206,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	if in.PeopleLow {
-		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, new people cannot sign up.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionWarn, Title: "People", Kind: "Waiting list nearly full", Reason: fmt.Sprintf("Room for %d more. After that, a new person replaces the one who waited longest.", in.PeopleFree), Href: "/settings/people", Action: "Open", At: in.Now})
 	}
 
 	for _, s := range in.Unreadable {

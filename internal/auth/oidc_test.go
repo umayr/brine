@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -722,6 +723,7 @@ func (rig *ssoRig) change(owner *browser, action PersonAction, role Role, passwo
 	rig.t.Helper()
 	err := errors.New("not run")
 	owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) {
+		r.PostForm = url.Values{"subject": {"u-bob"}}
 		err = rig.a.ChangePerson(r, "sso:bob", action, role, password)
 	})
 	return err
@@ -825,20 +827,43 @@ func TestRolesGivenByTheOwner(t *testing.T) {
 		t.Fatal("removed someone with a role:", err)
 	}
 
-	// Waiting people are bounded, and one can be removed.
+	// Waiting people are bounded: the oldest who never had a role makes room.
+	// One can be removed.
 	now := time.Now()
+	clock := now
+	rig.a.now = func() time.Time { return clock }
+	handles := make([]string, 0, maxWaiting+1)
 	for i := range maxWaiting + 1 {
-		_, _, err := rig.a.signInPerson(identity{issuer: rig.p.URL, subject: "w" + strings.Repeat("x", i)}, false, 0)
-		if want := refusedWaiting; i < maxWaiting && !errors.Is(err, want) {
+		clock = clock.Add(time.Second)
+		_, handle, err := rig.a.signInPerson(identity{issuer: rig.p.URL, subject: "w" + strings.Repeat("x", i)}, false, 0)
+		if !errors.Is(err, refusedWaiting) {
 			t.Fatal(i, err)
 		}
-		if i == maxWaiting && !errors.Is(err, refusedFull) {
-			t.Fatal("no limit:", err)
-		}
+		handles = append(handles, handle)
 	}
+	rig.a.now = time.Now
 	listed, err := rig.a.People()
 	if err != nil {
 		t.Fatal(err)
+	}
+	listedAs := func(subject string) bool {
+		return slices.ContainsFunc(listed, func(p Person) bool { return p.Subject == subject })
+	}
+	first, last := "w", "w"+strings.Repeat("x", maxWaiting)
+	if listedAs(first) || !listedAs("wx") || !listedAs(last) || len(listed) != maxWaiting+1 {
+		t.Fatal("who made room:", len(listed), listedAs(first), listedAs("wx"), listedAs(last))
+	}
+	// The dropped name passed on, so a page that showed its first holder
+	// cannot give the second a role.
+	if handles[maxWaiting] != handles[0] {
+		t.Fatal("the name was not reused:", handles[0], handles[maxWaiting])
+	}
+	owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) {
+		r.PostForm = url.Values{"subject": {first}}
+		err = rig.a.ChangePerson(r, handles[0], GiveRole, RoleViewer, "")
+	})
+	if !errors.Is(err, ErrPersonNotFound) {
+		t.Fatal("gave a role to whoever took the name:", err)
 	}
 	var code int
 	code = owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) {

@@ -43,11 +43,14 @@ func (h *Handler) peoplePage(w http.ResponseWriter, r *http.Request, status int,
 				Handle: p.Handle, Name: p.Name, Subject: p.Subject, Email: p.Email, Verified: p.Verified, Role: p.Role.String(), Disabled: p.Disabled, Waiting: p.Role == 0 && !p.Disabled,
 				SeenISO: p.Seen.UTC().Format("2006-01-02T15:04:05Z07:00"), Seen: p.Seen.UTC().Format("2006-01-02 15:04:05 UTC"),
 			}
-			if row.Handle == data.Confirm {
+			if row.Handle == data.Confirm && row.Subject == r.PostFormValue("subject") {
 				data.ConfirmWho = row
 			}
 			data.AnyWaiting = data.AnyWaiting || row.Waiting
 			data.People = append(data.People, row)
+		}
+		if data.Confirm != "" && data.ConfirmWho.Handle == "" {
+			data.Confirm, data.Error, status = "", sentence(auth.ErrPersonNotFound.Error())+".", http.StatusNotFound
 		}
 	}
 	w.Header().Set("Cache-Control", "no-store")

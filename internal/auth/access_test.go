@@ -108,7 +108,10 @@ func TestAWaitingListFullOfStrangersIsClearedAtOnce(t *testing.T) {
 	}
 	act := func(handle string, action PersonAction, role Role) error {
 		err := errors.New("not run")
-		owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) { err = rig.a.ChangePerson(r, handle, action, role, "") })
+		owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) {
+			r.PostForm = url.Values{"subject": {strings.Replace(handle, "sso:s", "stranger-", 1)}}
+			err = rig.a.ChangePerson(r, handle, action, role, "")
+		})
 		return err
 	}
 	arrive(0)
