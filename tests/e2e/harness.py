@@ -262,6 +262,10 @@ def operation(status, body):
     return answer
 
 
+# What a review and an apply say when the host's agent did not answer in time.
+NOT_READY = "This host is not ready to deploy yet"
+
+
 def applied(status, body, sent):
     """what a reviewed apply answered. Only a request that was sent and ended as
     succeeded counts: a refusal, a decline and a stream that stopped do not."""
@@ -513,7 +517,7 @@ class Stack:
         def answered():
             status, body, _ = self.brine.post(f"/web/stacks/{self.name}/host/plan", form)
             # As op does: nothing was sent, so ask again, as the page says to.
-            return None if "This host is not ready to deploy yet" in page_text(body) else (status, body)
+            return None if NOT_READY in page_text(body) else (status, body)
         status, body = wait_for(answered, 90, f"the host of {self.name} to be ready to review {form['action']}")
         found =re.search(r'name="request" value="([^"]+)"', body)
         return {"status": status, "html": body, "text": page_text(body), "request": found.group(1) if found else None}
@@ -523,9 +527,13 @@ class Stack:
         form = {"request": plan["request"], **extra}
         if confirm:
             form["confirm"] = self.name
-        status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
-        self.applied = applied(status, body, headers.get("X-Brine-Host-Apply") if headers else None)
-        return self.applied
+        def answered():
+            status, body, headers = self.brine.post(f"/web/stacks/{self.name}/host/apply", form)
+            self.applied = applied(status, body, headers.get("X-Brine-Host-Apply") if headers else None)
+            # As plan does. Brine says that nothing was sent, and the review is
+            # still there to apply: only then is it asked again.
+            return None if self.applied["sent"] == "not-sent" and NOT_READY in self.applied["raw"] else self.applied
+        return wait_for(answered, 90, f"the host of {self.name} to be ready to apply")
 
     def review(self, confirm=True, extra=None, **form):
         return self.apply(self.plan(**form), confirm, **(extra or {}))

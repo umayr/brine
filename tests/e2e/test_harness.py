@@ -92,6 +92,20 @@ class Answers(unittest.TestCase):
             harness.Stack(None, brine, "s", None).reviewed(restore="app:1")
         self.assertIn("engine_unavailable", str(raised.exception))
 
+    def test_an_apply_to_a_host_that_is_not_ready_is_sent_again(self):
+        not_ready = (409, harness.NOT_READY + ". Nothing was sent; try again.", {"X-Brine-Host-Apply": "not-sent"})
+        done = (200, "[brine] result outcome=succeeded reason=", {"X-Brine-Host-Apply": "sent"})
+        unconfirmed = (409, "Not done. Type the stack's name. Nothing was sent.", {"X-Brine-Host-Apply": "not-sent"})
+        plan = {"request": "r1", "text": ""}
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[not_ready, done]))
+        with mock.patch("time.sleep"):
+            answer = harness.Stack(None, brine, "s", None).apply(plan)
+        self.assertEqual((answer["outcome"], brine.post.call_count), ("success", 2))
+        # Any other refusal is the answer: it is not asked twice.
+        brine = types.SimpleNamespace(post=mock.Mock(side_effect=[unconfirmed, done]))
+        answer = harness.Stack(None, brine, "s", None).apply(plan)
+        self.assertEqual((answer["outcome"], brine.post.call_count), ("not-success", 1))
+
     def test_a_host_that_is_not_ready_is_asked_again(self):
         not_ready = (503, '{"error":"up was refused (host_not_ready: try again). No operation was started."}')
         brine = types.SimpleNamespace(api=mock.Mock(side_effect=[not_ready, (200, "[brine:done]")]))

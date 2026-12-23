@@ -268,7 +268,7 @@ def broken_restore(s, saved, mark):
     s.mode("restore")
     ensure(answer["outcome"] != "success", f"{mark}: a failed restore is not a success", answer["raw"])
     ensure(s.value() == "PARTIAL" and not s.running() and s.starts() == starts,
-           f"{mark}: partial data and nothing started", (s.value(), s.service()))
+           f"{mark}: partial data and nothing started", (s.value(), s.service(), answer["raw"]))
     ensure(s.offers() == ["retry", "safety", "accept"], f"{mark}: three ways out are offered", s.offers())
     refused_all(s, mark)
     return good
