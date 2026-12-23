@@ -1,0 +1,872 @@
+{
+  "classes": {
+    "Port": {
+      "doc": "A container port, optionally published on the host.",
+      "props": {
+        "target": {
+          "type": "Int",
+          "doc": "Container port, 1 to 65535."
+        },
+        "published": {
+          "type": "Int?",
+          "doc": "Host port, 0 to 65535. 0 requests a dynamic host port; null leaves the port\nunpublished (container-only)."
+        },
+        "protocol": {
+          "type": "\"tcp\"|\"udp\"|\"sctp\"",
+          "doc": "\"tcp\", \"udp\" or \"sctp\".",
+          "def": "tcp"
+        },
+        "hostIp": {
+          "type": "IpAddress?",
+          "doc": "Host address (IPv4 or IPv6) to bind. Requires `published`."
+        }
+      }
+    },
+    "VolumeMount": {
+      "doc": "Mounts a volume declared in `DillConfig.volumes`. Ownership and the engine\nname come from that declaration: managed volumes are prefixed with the stack\nname (`<stack>_<volume>`) unless the declaration sets `name`; external volumes\nare used as-is and never created, labelled or removed.",
+      "props": {
+        "type": {
+          "type": "\"volume\"",
+          "fixed": true
+        },
+        "volume": {
+          "type": "ResourceName",
+          "doc": "Key of a volume in `DillConfig.volumes`. It must be declared there."
+        },
+        "target": {
+          "type": "MountTarget",
+          "doc": "Absolute container path other than \"/\". Must be unique within `mounts`."
+        },
+        "readOnly": {
+          "type": "Boolean",
+          "doc": "Mount without write access.",
+          "def": false
+        }
+      }
+    },
+    "BindMount": {
+      "doc": "Bind-mounts a host path.",
+      "props": {
+        "type": {
+          "type": "\"bind\"",
+          "fixed": true
+        },
+        "source": {
+          "type": "AbsolutePath|RelativePath",
+          "doc": "An absolute host path, or a relative path starting with \"./\" or \"../\",\nresolved against the directory of the config file."
+        },
+        "target": {
+          "type": "MountTarget",
+          "doc": "Absolute container path other than \"/\". Must be unique within `mounts`."
+        },
+        "readOnly": {
+          "type": "Boolean",
+          "doc": "Mount without write access.",
+          "def": false
+        },
+        "propagation": {
+          "type": "BindPropagation?",
+          "doc": "How mounts under the source propagate between host and container.\nOmit for the engine default, which is \"rprivate\" (no propagation).\n\"shared\", \"rshared\", \"slave\" and \"rslave\" need the host source to be on a\nshared mount; an engine that cannot provide that rejects the request\nbefore the container is created. \"rslave\" lets host mounts appear in the\ncontainer (the cAdvisor and node-exporter `/:/host:ro,rslave` pattern)."
+        },
+        "expect": {
+          "type": "StorageMarker?",
+          "doc": "Refuse to create a container unless this marker file is at the root of the\nsource, as proof that the right storage is mounted there. Needs an absolute\n`source`."
+        }
+      }
+    },
+    "StorageMarker": {
+      "doc": "A file that shows which storage is mounted. Create it once, on the storage\nitself: `printf nas-photos > /mnt/nas/photos/.dill-storage`. Dill reads it\nbefore it changes anything, and never writes it.",
+      "props": {
+        "id": {
+          "type": "String",
+          "doc": "What the file must contain, apart from spaces and newlines around it."
+        },
+        "file": {
+          "type": "String",
+          "doc": "The file's name, at the root of the bind or volume.",
+          "def": ".dill-storage"
+        }
+      }
+    },
+    "TmpfsMount": {
+      "doc": "An in-memory filesystem. Dill always sets the exec, suid and dev flags\nexplicitly, so both engines mount it identically.",
+      "props": {
+        "type": {
+          "type": "\"tmpfs\"",
+          "fixed": true
+        },
+        "target": {
+          "type": "MountTarget",
+          "doc": "Absolute container path other than \"/\". Must be unique within `mounts`."
+        },
+        "size": {
+          "type": "DataSize?",
+          "doc": "Size limit, for example `64.mib`. Omit for the engine default."
+        },
+        "mode": {
+          "type": "Int?",
+          "doc": "Permission bits of the mount point, for example `0o1777`."
+        },
+        "noexec": {
+          "type": "Boolean",
+          "doc": "Mount with `noexec`: no program can be executed from the filesystem.\nBoth engines mount tmpfs this way unless told otherwise; set false to allow execution.",
+          "def": true
+        },
+        "nosuid": {
+          "type": "Boolean",
+          "doc": "Mount with `nosuid`: set-user-ID and set-group-ID bits are ignored.",
+          "def": true
+        },
+        "nodev": {
+          "type": "Boolean",
+          "doc": "Mount with `nodev`: device nodes on the filesystem are not interpreted.",
+          "def": true
+        }
+      }
+    },
+    "ExecTest": {
+      "doc": "Runs a command directly in the container, without a shell.",
+      "props": {
+        "argv": {
+          "type": "Listing<Arg>",
+          "doc": "Executable followed by its arguments. The executable must not be empty."
+        }
+      }
+    },
+    "ShellTest": {
+      "doc": "Runs a script with the container's shell (`CMD-SHELL`).",
+      "props": {
+        "script": {
+          "type": "String",
+          "doc": "Shell command. Exit status 0 means healthy."
+        }
+      }
+    },
+    "NoTest": {
+      "doc": "Disables a health check inherited from the image (`NONE`).",
+      "props": {}
+    },
+    "HealthCheck": {
+      "props": {
+        "test": {
+          "type": "ExecTest|ShellTest|NoTest",
+          "doc": "`ExecTest`, `ShellTest` or `NoTest`. Rendered for the engine as\n`[\"CMD\", ...argv]`, `[\"CMD-SHELL\", script]` or `[\"NONE\"]`."
+        },
+        "interval": {
+          "type": "Duration?",
+          "doc": "Each duration must be at least 1 ms. Engine defaults apply when omitted."
+        },
+        "timeout": {
+          "type": "Duration?",
+          "doc": "Longest one check may take before it counts as failed. At least 1 ms."
+        },
+        "retries": {
+          "type": "Int?",
+          "doc": "At least 1."
+        },
+        "startPeriod": {
+          "type": "Duration?",
+          "doc": "Time after start during which failures do not count. At least 1 ms."
+        }
+      }
+    },
+    "SecretRequirement": {
+      "props": {
+        "name": {
+          "type": "SecretName",
+          "doc": "Name of a secret the stack needs. Its value is never written here."
+        }
+      }
+    },
+    "SecretGrant": {
+      "props": {
+        "name": {
+          "type": "SecretName",
+          "doc": "A name declared in `DillConfig.secrets`."
+        },
+        "target": {
+          "type": "SecretTarget",
+          "doc": "Path of the secret file in the container, under `/run/secrets/`."
+        },
+        "uid": {
+          "type": "PosixId",
+          "doc": "User ID that owns the file.",
+          "def": 0
+        },
+        "gid": {
+          "type": "PosixId",
+          "doc": "Group ID that owns the file.",
+          "def": 0
+        },
+        "mode": {
+          "type": "Int",
+          "doc": "File mode: owner read-only (0o400, the default) or owner and group read (0o440).",
+          "def": 256
+        }
+      }
+    },
+    "DownHook": {
+      "doc": "A job run before or after a service is stopped and removed.",
+      "props": {
+        "job": {
+          "type": "ResourceName",
+          "doc": "Key of a job in `DillConfig.jobs`."
+        }
+      }
+    },
+    "UpHook": {
+      "doc": "A job run before or after a service is started.",
+      "props": {
+        "job": {
+          "type": "ResourceName",
+          "doc": "Key of a job in `DillConfig.jobs`."
+        },
+        "onChange": {
+          "type": "UpChange",
+          "doc": "Run only when the service is created (\"create\"), replaced (\"replace\"), or\neither (\"createOrReplace\").",
+          "def": "createOrReplace"
+        }
+      }
+    },
+    "LifecycleHooks": {
+      "props": {
+        "beforeUp": {
+          "type": "Listing<UpHook>",
+          "doc": "Jobs run before the service is started."
+        },
+        "afterUp": {
+          "type": "Listing<UpHook>",
+          "doc": "Jobs run after the service is started."
+        },
+        "beforeDown": {
+          "type": "Listing<DownHook>",
+          "doc": "Jobs run before the service is stopped and removed."
+        },
+        "afterDown": {
+          "type": "Listing<DownHook>",
+          "doc": "Jobs run after the service is stopped and removed."
+        }
+      }
+    },
+    "Job": {
+      "props": {
+        "image": {
+          "type": "ImageReference",
+          "doc": "Image the job runs, such as `alpine:3`."
+        },
+        "command": {
+          "type": "List<Arg>",
+          "doc": "Executable followed by its arguments. The executable must not be blank."
+        },
+        "user": {
+          "type": "ProcessUser?",
+          "doc": "User the job runs as: a name or numeric ID, optionally followed by `:group`."
+        },
+        "capDrop": {
+          "type": "Listing<DroppedCapability>?",
+          "doc": "Linux capabilities to drop, or \"ALL\". Distinct."
+        },
+        "noNewPrivileges": {
+          "type": "Boolean",
+          "doc": "Prevent the process from gaining privileges through setuid binaries or\nfile capabilities (the `no-new-privileges` security option).",
+          "def": false
+        },
+        "pullPolicy": {
+          "type": "\"always\"|\"missing\"|\"never\"",
+          "doc": "When to pull the image: \"always\", \"missing\" or \"never\".",
+          "def": "missing"
+        },
+        "environment": {
+          "type": "Mapping<EnvName,String>?",
+          "doc": "Environment variables of the job, by name."
+        },
+        "dependsOn": {
+          "type": "Listing<ResourceName>?",
+          "doc": "Services that must be running first. Names of declared services; distinct."
+        },
+        "afterJobs": {
+          "type": "Listing<ResourceName>?",
+          "doc": "Jobs that must finish first. Names of declared jobs; distinct."
+        },
+        "trigger": {
+          "type": "\"eachDeployment\"|\"manual\"",
+          "doc": "\"eachDeployment\": hooks run the job whenever their service is created or\nreplaced. \"manual\": the job runs only through `dill job`. A `beforeUp` hook\nor `afterJobs` entry naming it requires a successful run of the current\njob spec and image.",
+          "def": "eachDeployment"
+        },
+        "timeout": {
+          "type": "Duration?",
+          "doc": "Longest one attempt may run, in whole seconds. A longer attempt is stopped\nand counts as failed. Omit for no limit beyond the command's `--timeout`."
+        },
+        "successExitCodes": {
+          "type": "Listing<Int>",
+          "doc": "Exit codes that count as success. Write `successExitCodes = new Listing { 2 }` to\nreplace the default; `successExitCodes { 2 }` adds to it."
+        },
+        "attempts": {
+          "type": "Int",
+          "doc": "Attempts per run. Only a failed attempt is retried, never an unknown one.",
+          "def": 1
+        },
+        "secrets": {
+          "type": "Listing<SecretGrant>",
+          "doc": "Secrets to mount, read-only, as a service's. Each secret may appear once."
+        },
+        "mounts": {
+          "type": "Listing<Mount>?",
+          "doc": "Volume, bind and tmpfs mounts, as a service's. Targets must be distinct.\nVolume mounts refer to declarations in `DillConfig.volumes`."
+        }
+      }
+    },
+    "SnapshotKeep": {
+      "doc": "Which of a service's snapshots are kept. At least one of the two is needed;\na snapshot past either is expired.",
+      "props": {
+        "count": {
+          "type": "Int?",
+          "doc": "The newest this many."
+        },
+        "age": {
+          "type": "Duration?",
+          "doc": "Those no older than this."
+        }
+      }
+    },
+    "ContainerSnapshot": {
+      "doc": "Saves a service's data before an update changes its image, by a command run\nin a container of its own. Dill does not know where the data goes. It saves\nonly: restoring is by hand.\n\nThe command gets `DILL_SNAPSHOT_ID`, `DILL_SNAPSHOT_OPERATION`,\n`DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is\nattached to the stack network. Exit 0 means saved.",
+      "props": {
+        "image": {
+          "type": "ImageReference",
+          "doc": "Image the snapshot commands run in."
+        },
+        "save": {
+          "type": "List<Arg>",
+          "doc": "Executable followed by its arguments. The executable must not be blank."
+        },
+        "restore": {
+          "type": "List<Arg>?",
+          "doc": "Puts back the snapshot `DILL_SNAPSHOT_ID` names, run like `save` with\n`DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without\nit the service cannot be restored."
+        },
+        "remove": {
+          "type": "List<Arg>?",
+          "doc": "Deletes the stored copy `DILL_SNAPSHOT_ID` names, run like `save` with\n`DILL_SNAPSHOT_OPERATION=remove`, while the service runs on. It runs only\nfor an expired snapshot, when the request asks. The service's own volumes\nand binds are mounted read-only, so copies kept there cannot be removed.\n\nExit 0 only when nothing is left of that ID, also when it was already gone\nor half removed; any other status when that cannot be told. It never\ntouches another ID. Give a mount that holds copies `expect`, so that\nstorage that is not mounted does not pass for copies already gone. Only\nsnapshots saved with the mounts and environment the block has now are\nremoved."
+        },
+        "user": {
+          "type": "ProcessUser?",
+          "doc": "User the commands run as: a name or numeric ID, optionally followed by `:group`."
+        },
+        "pullPolicy": {
+          "type": "\"always\"|\"missing\"|\"never\"",
+          "doc": "When to pull the image: \"always\", \"missing\" or \"never\".",
+          "def": "missing"
+        },
+        "environment": {
+          "type": "Mapping<EnvName,String>?",
+          "doc": "Environment variables of the commands, by name."
+        },
+        "secrets": {
+          "type": "Listing<SecretGrant>",
+          "doc": "Secrets to mount, read-only, as a service's."
+        },
+        "mounts": {
+          "type": "Listing<Mount>?",
+          "doc": "Volume, bind and tmpfs mounts, as a service's. Targets must be distinct."
+        },
+        "saveWhile": {
+          "type": "\"stopped\"|\"running\"",
+          "doc": "\"stopped\": the service is stopped while its data is saved. Only the\nservice itself: others that mount the same volume keep running.\n\"running\": it is left running, as for a database dump.",
+          "def": "stopped"
+        },
+        "keep": {
+          "type": "SnapshotKeep",
+          "doc": "Which saved snapshots stay. An expired one is only marked, unless there\nis a `remove` and a request asks for it."
+        },
+        "timeout": {
+          "type": "Duration?",
+          "doc": "Longest a save or restore command may run, in whole seconds; a longer one\nis stopped and counts as failed. The command's `--timeout` bounds a save\ntoo, but not a restore or its safety copy, which may run for 6 hours when\nthis is omitted."
+        }
+      }
+    },
+    "Dependency": {
+      "props": {
+        "service": {
+          "type": "ResourceName",
+          "doc": "Key of a service in `DillConfig.services`."
+        },
+        "condition": {
+          "type": "DependencyCondition",
+          "doc": "One of \"ready\" (default), \"started\", \"healthy\" or \"completed\".",
+          "def": "ready"
+        },
+        "required": {
+          "type": "Boolean",
+          "doc": "When false, a service missing from the config is ignored.",
+          "def": true
+        },
+        "onReplace": {
+          "type": "\"none\"|\"restart\"|\"recreate\"",
+          "doc": "What happens to this service when the dependency is replaced: \"none\"\n(default), \"restart\" or \"recreate\".",
+          "def": "none"
+        }
+      }
+    },
+    "Network": {
+      "doc": "A stack-level network declaration. Managed networks are created by Dill\n(bridge driver only), labelled with Dill ownership labels and prefixed with the\nstack name: `<stack>_<name>`, or `engineName` when set. External networks (`ownership = \"external\"`) must\nalready exist on the target; Dill never creates, modifies or deletes them.",
+      "props": {
+        "name": {
+          "type": "ResourceName",
+          "doc": "Declaration name referenced by `Service.networks[].network`. Must be unique.\n\"default\" is reserved for the implicit per-stack network."
+        },
+        "ownership": {
+          "type": "NetworkOwnership",
+          "doc": "\"managed\" networks are created by Dill. \"external\" ones must already exist and are never changed.",
+          "def": "managed"
+        },
+        "engineName": {
+          "type": "ResourceName?",
+          "doc": "Engine network name. Defaults to `name` for external networks and to\n`<stack>_<name>` for managed ones. A managed network with a fixed\n`engineName` is still created and reused only with matching Dill labels."
+        },
+        "driver": {
+          "type": "\"bridge\"?",
+          "doc": "Managed networks support only \"bridge\" (the default). Not allowed on external networks."
+        },
+        "internal": {
+          "type": "Boolean",
+          "doc": "Create the managed network without external connectivity. Not allowed on\nexternal networks. An existing network that differs is refused, never\nrecreated.",
+          "def": false
+        }
+      }
+    },
+    "NetworkAttachment": {
+      "doc": "Attaches a service to a declared network.",
+      "props": {
+        "network": {
+          "type": "ResourceName",
+          "doc": "A declared network name, or the reserved name \"default\" for the implicit\nper-stack network (engine name `<stack>`), which needs no declaration."
+        },
+        "aliases": {
+          "type": "Listing<ResourceName>",
+          "doc": "Extra DNS aliases on this network. Managed networks also resolve the\nservice name; external networks only resolve the aliases listed here. Distinct."
+        }
+      }
+    },
+    "Device": {
+      "props": {
+        "hostPath": {
+          "type": "AbsolutePath",
+          "doc": "Device node on the host, under /dev/."
+        },
+        "containerPath": {
+          "type": "AbsolutePath?",
+          "doc": "Path inside the container. Defaults to `hostPath`."
+        },
+        "permissions": {
+          "type": "DevicePermissions",
+          "doc": "What the container may do with the device: r (read), w (write), m (mknod)."
+        }
+      }
+    },
+    "ExtraHost": {
+      "doc": "An /etc/hosts entry.",
+      "props": {
+        "hostname": {
+          "type": "Hostname",
+          "doc": "Host name to add to /etc/hosts."
+        },
+        "address": {
+          "type": "IpAddress|\"host-gateway\"",
+          "doc": "An IPv4 or IPv6 address, or \"host-gateway\" for the host's gateway address."
+        }
+      }
+    },
+    "JsonFileLogging": {
+      "doc": "Rotating `json-file` logs. `maxFile` and `compress` need `maxSize`.",
+      "props": {
+        "driver": {
+          "type": "\"json-file\"",
+          "fixed": true
+        },
+        "maxSize": {
+          "type": "DataSize?",
+          "doc": "Size at which the log file rotates, for example `10.mib`."
+        },
+        "maxFile": {
+          "type": "Int?",
+          "doc": "Number of log files to keep, 1 to 1000."
+        },
+        "compress": {
+          "type": "Boolean?",
+          "doc": "Compress rotated log files."
+        }
+      }
+    },
+    "LocalLogging": {
+      "doc": "Rotating `local` logs. `maxFile` and `compress` need `maxSize`.",
+      "props": {
+        "driver": {
+          "type": "\"local\"",
+          "fixed": true
+        },
+        "maxSize": {
+          "type": "DataSize?",
+          "doc": "Size at which the log file rotates, for example `10.mib`."
+        },
+        "maxFile": {
+          "type": "Int?",
+          "doc": "Number of log files to keep, 1 to 1000."
+        },
+        "compress": {
+          "type": "Boolean?",
+          "doc": "Compress rotated log files."
+        }
+      }
+    },
+    "JournaldLogging": {
+      "props": {
+        "driver": {
+          "type": "\"journald\"",
+          "fixed": true
+        }
+      }
+    },
+    "NoLogging": {
+      "doc": "Discards container output.",
+      "props": {
+        "driver": {
+          "type": "\"none\"",
+          "fixed": true
+        }
+      }
+    },
+    "CpuRange": {
+      "doc": "An inclusive range of CPU numbers.",
+      "props": {
+        "first": {
+          "type": "UInt",
+          "doc": "First CPU number."
+        },
+        "last": {
+          "type": "UInt",
+          "doc": "Last CPU number, not below `first`."
+        }
+      }
+    },
+    "Ulimit": {
+      "doc": "A soft and hard resource limit; -1 is unlimited.",
+      "props": {
+        "soft": {
+          "type": "Int",
+          "doc": "The limit a process starts with; -1 is unlimited."
+        },
+        "hard": {
+          "type": "Int",
+          "doc": "The most the soft limit may be raised to; -1 is unlimited."
+        }
+      }
+    },
+    "Service": {
+      "props": {
+        "snapshot": {
+          "type": "ContainerSnapshot?",
+          "doc": "Saves this service's data before an update changes its image."
+        },
+        "hooks": {
+          "type": "LifecycleHooks?",
+          "doc": "Jobs to run before and after the service starts and stops."
+        },
+        "image": {
+          "type": "ImageReference",
+          "doc": "Image to run, such as `nginx:1.27` or `ghcr.io/org/app:1.0`."
+        },
+        "secrets": {
+          "type": "Listing<SecretGrant>",
+          "doc": "Secrets to mount. Each secret may appear once."
+        },
+        "containerName": {
+          "type": "EngineName?",
+          "doc": "Fixed container name. Defaults to `<stack>_<service>`."
+        },
+        "restart": {
+          "type": "\"no\"|\"always\"|\"on-failure\"|\"unless-stopped\"",
+          "doc": "When the engine restarts the container: \"no\", \"always\", \"on-failure\" or \"unless-stopped\".",
+          "def": "no"
+        },
+        "restartRetries": {
+          "type": "Int?",
+          "doc": "Most times the engine restarts a container that exits non-zero. Requires\n`restart = \"on-failure\"`. Omitted or 0 means no limit. Delay and backoff\nbetween attempts are the engine's and differ between Docker and Podman."
+        },
+        "pullPolicy": {
+          "type": "\"always\"|\"missing\"|\"never\"",
+          "doc": "When to pull the image: \"always\", \"missing\" or \"never\".",
+          "def": "missing"
+        },
+        "environment": {
+          "type": "Mapping<EnvName,String>?",
+          "doc": "Environment variables of the container, by name."
+        },
+        "mounts": {
+          "type": "Listing<Mount>?",
+          "doc": "Volume, bind and tmpfs mounts. Targets must be distinct. Volume mounts\nrefer to declarations in `DillConfig.volumes`."
+        },
+        "ports": {
+          "type": "Listing<Port>?",
+          "doc": "Container ports, optionally published on the host."
+        },
+        "labels": {
+          "type": "Mapping<LabelKey,String>?",
+          "doc": "Labels on the container, by key. Keys starting with `dill.` are reserved."
+        },
+        "dependsOn": {
+          "type": "Listing<Dependency>?",
+          "doc": "Services this service waits for. Each service may appear once."
+        },
+        "entrypoint": {
+          "type": "List<Arg>?",
+          "doc": "Executable followed by its arguments; replaces the image entrypoint."
+        },
+        "command": {
+          "type": "List<Arg>?",
+          "doc": "Arguments passed to the entrypoint; replaces the image command."
+        },
+        "hostname": {
+          "type": "Hostname?",
+          "doc": "Container hostname: dot-separated RFC 1123 labels, at most 64 characters\nin total (the Linux limit). Omit to let the engine use the container ID.\nCannot be combined with `networkMode = \"host\"` or `networkOwner`, which\nshare the host's or another container's hostname."
+        },
+        "networkMode": {
+          "type": "\"bridge\"|\"host\"|\"none\"?",
+          "doc": "Engine network mode: \"bridge\", \"host\" or \"none\". \"host\" and \"none\" cannot be\ncombined with `ports`, `networks` or `networkOwner`. Use `networks` to join\nnamed networks and `networkOwner` to share another service's namespace."
+        },
+        "networkOwner": {
+          "type": "ResourceName?",
+          "doc": "Share the network namespace of this service in the same stack."
+        },
+        "networks": {
+          "type": "Listing<NetworkAttachment>?",
+          "doc": "Networks to attach to. When omitted, the service joins the implicit\nper-stack network; add the reserved attachment \"default\" to keep it next\nto declared networks. Cannot be combined with `networkMode` or `networkOwner`."
+        },
+        "healthcheck": {
+          "type": "HealthCheck?",
+          "doc": "Container health probe. See `HealthCheck`."
+        },
+        "user": {
+          "type": "ProcessUser?",
+          "doc": "User the process runs as: a name or numeric ID, optionally followed by `:group`."
+        },
+        "init": {
+          "type": "Boolean?",
+          "doc": "Run a small init process in the container that forwards signals and reaps children."
+        },
+        "privileged": {
+          "type": "Boolean",
+          "doc": "Run with full host privileges. Requires `--allow-privileged` and a verified\nlocal rootful Unix engine, as do the dangerous `capAdd` capabilities.",
+          "def": false
+        },
+        "capAdd": {
+          "type": "Listing<Capability>?",
+          "doc": "Linux capabilities to add. Must be distinct. Adding SYS_ADMIN, SYS_MODULE,\nSYS_RAWIO, SYS_PTRACE, BPF, PERFMON, MAC_ADMIN or DAC_READ_SEARCH requires\nthe same authorization as `privileged = true` (`--allow-privileged`)."
+        },
+        "capDrop": {
+          "type": "Listing<DroppedCapability>?",
+          "doc": "Linux capabilities to drop, or \"ALL\" to drop every capability before\n`capAdd` is applied. Distinct, and no capability may also be in `capAdd`."
+        },
+        "noNewPrivileges": {
+          "type": "Boolean",
+          "doc": "Prevent the process from gaining privileges through setuid binaries or\nfile capabilities (the `no-new-privileges` security option).",
+          "def": false
+        },
+        "pidMode": {
+          "type": "\"host\"?",
+          "doc": "Share the host's PID namespace. This exposes every host process, so it\nrequires `--allow-privileged` and a verified local rootful Unix engine,\nlike `privileged = true`. Omit for a private PID namespace."
+        },
+        "devices": {
+          "type": "Listing<Device>?",
+          "doc": "Host devices to map into the container. Host paths must be absolute\nnormalized paths under /dev/. Container paths must be distinct."
+        },
+        "cpuset": {
+          "type": "Listing<UInt|CpuRange>?",
+          "doc": "CPUs the container may run on: CPU numbers and inclusive ranges, for\nexample `new Listing { 0; 2; new CpuRange { first = 4; last = 7 } }`\nrenders as \"0,2,4-7\"."
+        },
+        "memLimit": {
+          "type": "DataSize?",
+          "doc": "Hard memory limit of at least 6 MiB, for example `512.mib` or `1.5.gib`."
+        },
+        "memReservation": {
+          "type": "DataSize?",
+          "doc": "Soft memory reservation: positive, and not above `memLimit` when both are set."
+        },
+        "cpus": {
+          "type": "Number?",
+          "doc": "CPU limit in cores, at least 0.01 (for example `0.5` or `1.5`).\nRounded down to 0.00001-core precision for identical engine quotas."
+        },
+        "cpuShares": {
+          "type": "Int?",
+          "doc": "Relative CPU weight (Docker --cpu-shares), 2 to 262144."
+        },
+        "pidsLimit": {
+          "type": "Int?",
+          "doc": "Maximum number of PIDs: a positive number, or -1 for unlimited."
+        },
+        "readOnlyRootFilesystem": {
+          "type": "Boolean",
+          "doc": "Mount the container's root filesystem read-only.",
+          "def": false
+        },
+        "groupAdd": {
+          "type": "Listing<GroupId>?",
+          "doc": "Supplementary groups: numeric IDs or group names. Distinct."
+        },
+        "platform": {
+          "type": "Platform?",
+          "doc": "Platform of the image to pull and run."
+        },
+        "workingDir": {
+          "type": "AbsolutePath?",
+          "doc": "Working directory for the container process."
+        },
+        "extraHosts": {
+          "type": "Listing<ExtraHost>?",
+          "doc": "Extra /etc/hosts entries. \"host-gateway\" maps to the host's gateway address."
+        },
+        "stopSignal": {
+          "type": "Signal?",
+          "doc": "Signal that asks the container to stop. Omit for the image's signal, or SIGTERM."
+        },
+        "stopGracePeriod": {
+          "type": "Duration?",
+          "doc": "How long a stop waits after `stopSignal` before killing the container, in\nwhole seconds. Omit for the engine default (10 seconds)."
+        },
+        "ulimits": {
+          "type": "Mapping<UlimitName,Int|Ulimit>?",
+          "doc": "Resource limits by name. A single number sets both the soft and hard limit."
+        },
+        "sysctls": {
+          "type": "Mapping<SysctlName,Arg>?",
+          "doc": "Namespaced kernel parameters. `net.*` cannot be set with\n`networkMode = \"host\"` or `networkOwner`, which share another network namespace."
+        },
+        "tty": {
+          "type": "Boolean?",
+          "doc": "Allocate a pseudo-terminal."
+        },
+        "stdinOpen": {
+          "type": "Boolean?",
+          "doc": "Keep standard input open."
+        },
+        "shmSize": {
+          "type": "DataSize?",
+          "doc": "Size of /dev/shm, for example `256.mib`."
+        },
+        "dns": {
+          "type": "Listing<IpAddress>?",
+          "doc": "DNS servers. Like `dnsSearch` and `dnsOptions`, cannot be combined with\n`networkMode = \"host\"` or `networkOwner`."
+        },
+        "dnsSearch": {
+          "type": "Listing<Hostname>?",
+          "doc": "DNS search domains."
+        },
+        "dnsOptions": {
+          "type": "Listing<DnsOption>?",
+          "doc": "resolv.conf options."
+        },
+        "logging": {
+          "type": "Logging?",
+          "doc": "Container log driver and rotation. Omit for the engine default."
+        }
+      }
+    },
+    "Volume": {
+      "props": {
+        "ownership": {
+          "type": "VolumeOwnership",
+          "doc": "\"managed\" volumes are created and labelled by Dill. \"external\" ones must already exist and are never changed.",
+          "def": "managed"
+        },
+        "name": {
+          "type": "EngineName?",
+          "doc": "Engine volume name. Required for external volumes."
+        },
+        "driver": {
+          "type": "String?",
+          "doc": "Volume driver (a plugin name for non-local drivers). Managed volumes only."
+        },
+        "driverOptions": {
+          "type": "Mapping<String,String>?",
+          "doc": "Options for the volume driver, by name. Managed volumes only."
+        },
+        "labels": {
+          "type": "Mapping<LabelKey,String>?",
+          "doc": "Labels on the volume, by key. Keys starting with `dill.` are reserved."
+        },
+        "expect": {
+          "type": "StorageMarker?",
+          "doc": "Refuse to create a container that mounts the volume unless this marker file\nis at its root. A volume that does not exist yet has none, so it is\nrefused too."
+        }
+      }
+    },
+    "DillConfig": {
+      "props": {
+        "volumes": {
+          "type": "Mapping<ResourceName,Volume>",
+          "doc": "Volumes the services and jobs mount, by name."
+        },
+        "networks": {
+          "type": "Listing<Network>",
+          "doc": "Extra networks, besides the one every stack has."
+        },
+        "name": {
+          "type": "ResourceName?",
+          "doc": "Stack name used for container labels and network naming.\nWhen omitted, a deterministic adjective-animal name is derived from the config file path."
+        },
+        "secrets": {
+          "type": "Listing<SecretRequirement>",
+          "doc": "Secrets the stack needs, by name."
+        },
+        "jobs": {
+          "type": "Mapping<ResourceName,Job>",
+          "doc": "Commands that run and finish, by job name."
+        },
+        "services": {
+          "type": "Mapping<ResourceName,Service>",
+          "doc": "The containers of the stack, by service name."
+        },
+        "engine": {
+          "type": "\"podman\"|\"docker\"",
+          "doc": "Specify the container engine to use for this deployment",
+          "def": "podman"
+        }
+      }
+    }
+  },
+  "aliases": {
+    "AbsolutePath": "String",
+    "RelativePath": "String",
+    "MountTarget": "AbsolutePath",
+    "ResourceName": "String",
+    "EngineName": "String",
+    "ImageReference": "String",
+    "ProcessUser": "String",
+    "EnvName": "String",
+    "LabelKey": "String",
+    "Arg": "String",
+    "SecretName": "String",
+    "SecretTarget": "AbsolutePath",
+    "PosixId": "Int",
+    "IPv4": "String",
+    "IPv6": "String",
+    "IpAddress": "IPv4|IPv6",
+    "GroupName": "String",
+    "GroupId": "UInt32|GroupName",
+    "Platform": "\"linux/amd64\"|\"linux/arm64\"|\"linux/arm/v7\"|\"linux/arm/v6\"|\"linux/386\"|\"linux/ppc64le\"|\"linux/s390x\"|\"linux/riscv64\"",
+    "Hostname": "String",
+    "BindPropagation": "\"private\"|\"rprivate\"|\"shared\"|\"rshared\"|\"slave\"|\"rslave\"",
+    "Mount": "VolumeMount|BindMount|TmpfsMount",
+    "UpChange": "\"create\"|\"replace\"|\"createOrReplace\"",
+    "DependencyCondition": "\"ready\"|\"started\"|\"healthy\"|\"completed\"",
+    "NetworkOwnership": "\"managed\"|\"external\"",
+    "Capability": "\"AUDIT_CONTROL\"|\"AUDIT_READ\"|\"AUDIT_WRITE\"|\"BLOCK_SUSPEND\"|\"BPF\"|\"CHECKPOINT_RESTORE\"|\"CHOWN\"|\"DAC_OVERRIDE\"|\"DAC_READ_SEARCH\"|\"FOWNER\"|\"FSETID\"|\"IPC_LOCK\"|\"IPC_OWNER\"|\"KILL\"|\"LEASE\"|\"LINUX_IMMUTABLE\"|\"MAC_ADMIN\"|\"MAC_OVERRIDE\"|\"MKNOD\"|\"NET_ADMIN\"|\"NET_BIND_SERVICE\"|\"NET_BROADCAST\"|\"NET_RAW\"|\"PERFMON\"|\"SETFCAP\"|\"SETGID\"|\"SETPCAP\"|\"SETUID\"|\"SYS_ADMIN\"|\"SYS_BOOT\"|\"SYS_CHROOT\"|\"SYS_MODULE\"|\"SYS_NICE\"|\"SYS_PACCT\"|\"SYS_PTRACE\"|\"SYS_RAWIO\"|\"SYS_RESOURCE\"|\"SYS_TIME\"|\"SYS_TTY_CONFIG\"|\"SYSLOG\"|\"WAKE_ALARM\"",
+    "DroppedCapability": "Capability|\"ALL\"",
+    "DevicePermissions": "\"r\"|\"w\"|\"m\"|\"rw\"|\"rm\"|\"wm\"|\"rwm\"",
+    "Logging": "JsonFileLogging|LocalLogging|JournaldLogging|NoLogging",
+    "Signal": "\"SIGHUP\"|\"SIGINT\"|\"SIGQUIT\"|\"SIGILL\"|\"SIGTRAP\"|\"SIGABRT\"|\"SIGBUS\"|\"SIGFPE\"|\"SIGKILL\"|\"SIGUSR1\"|\"SIGSEGV\"|\"SIGUSR2\"|\"SIGPIPE\"|\"SIGALRM\"|\"SIGTERM\"|\"SIGSTKFLT\"|\"SIGCHLD\"|\"SIGCONT\"|\"SIGSTOP\"|\"SIGTSTP\"|\"SIGTTIN\"|\"SIGTTOU\"|\"SIGURG\"|\"SIGXCPU\"|\"SIGXFSZ\"|\"SIGVTALRM\"|\"SIGPROF\"|\"SIGWINCH\"|\"SIGIO\"|\"SIGPWR\"|\"SIGSYS\"|\"SIGRTMIN\"|\"SIGRTMIN+1\"|\"SIGRTMIN+2\"|\"SIGRTMIN+3\"|\"SIGRTMIN+4\"|\"SIGRTMIN+5\"|\"SIGRTMIN+6\"|\"SIGRTMIN+7\"|\"SIGRTMIN+8\"|\"SIGRTMIN+9\"|\"SIGRTMIN+10\"|\"SIGRTMIN+11\"|\"SIGRTMIN+12\"|\"SIGRTMIN+13\"|\"SIGRTMIN+14\"|\"SIGRTMIN+15\"|\"SIGRTMAX-14\"|\"SIGRTMAX-13\"|\"SIGRTMAX-12\"|\"SIGRTMAX-11\"|\"SIGRTMAX-10\"|\"SIGRTMAX-9\"|\"SIGRTMAX-8\"|\"SIGRTMAX-7\"|\"SIGRTMAX-6\"|\"SIGRTMAX-5\"|\"SIGRTMAX-4\"|\"SIGRTMAX-3\"|\"SIGRTMAX-2\"|\"SIGRTMAX-1\"|\"SIGRTMAX\"",
+    "UlimitName": "\"core\"|\"cpu\"|\"data\"|\"fsize\"|\"locks\"|\"memlock\"|\"msgqueue\"|\"nice\"|\"nofile\"|\"nproc\"|\"rss\"|\"rtprio\"|\"rttime\"|\"sigpending\"|\"stack\"",
+    "SysctlName": "String",
+    "DnsOption": "String",
+    "VolumeOwnership": "\"managed\"|\"external\""
+  }
+}
