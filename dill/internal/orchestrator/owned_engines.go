@@ -188,7 +188,7 @@ func (p *PodmanEngine) VolumeState(ctx context.Context, name string) (*Stored, e
 }
 
 func (p *PodmanEngine) volumeNames(ctx context.Context) ([]string, error) {
-	list, err := podmanvolumes.List(p.operationContext(ctx), nil)
+	list, err := p.listVolumes(ctx, nil)
 	if err != nil {
 		return nil, err
 	}
