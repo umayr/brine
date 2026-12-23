@@ -41,6 +41,7 @@ type stackHandler struct {
 	localDeploys    bool
 	localDeploysOff string
 	hostReads       *pairedHosts
+	onDeleted       func(context.Context, *store.Stack) error
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -311,7 +312,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		byLabels = run.ByLabels
 	}
 
-	if err := h.store.Delete(name); err != nil {
+	if err := h.removeStack(r.Context(), stack); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
@@ -413,7 +414,7 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 		refuse(http.StatusConflict, fmt.Sprintf("%d of this stack's containers remain on %s. Nothing was deleted. Use Teardown on the stack page to remove them through the host's own review.", remaining, host.Name))
 		return
 	}
-	if err := h.store.Delete(stack.Name); err != nil {
+	if err := h.removeStack(r.Context(), stack); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}
@@ -464,7 +465,7 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 		refuse(http.StatusConflict, "A request for this stack has no final answer and "+host.Name+" is still paired. Revoke the host first if it is gone for good.")
 		return
 	}
-	if err := h.store.Delete(stack.Name); err != nil {
+	if err := h.removeStack(r.Context(), stack); err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
 		return
 	}

@@ -230,13 +230,25 @@ func (h *Handler) hooksInventory(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// A stack that cannot be listed or read is not said to be deleted.
+	deleted := []string{}
+	if resolver, ok := h.webhookDispatcher.(ActivityNameResolver); ok {
+		names, _, err := resolver.ActivityNames()
+		if broken, brokenErr := h.unreadableStacks(); err == nil && brokenErr == nil && len(broken) == 0 {
+			for _, t := range triggers {
+				if names[t.StackID] == "" {
+					deleted = append(deleted, t.ID)
+				}
+			}
+		}
+	}
 	expired := []string{}
 	for _, t := range triggers {
 		if t.Expired(time.Now()) {
 			expired = append(expired, t.ID)
 		}
 	}
-	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
+	hooksReply(w, 200, map[string]any{"expired_triggers": expired, "deleted_stack_triggers": deleted, "stack_names": stackNames, "endpoints": endpoints, "triggers": triggers, "deliveries": deliveries, "requests": requests, "catalog": webhooks.Catalog, "actions": webhooks.Actions, "options": options, "options_available": optionsAvailable, "options_partial": optionsPartial, "can_manage": auth.CookieAuthenticated(r), "health": h.webhooks.Health()})
 }
 func (h *Handler) hooksSaveEndpoint(w http.ResponseWriter, r *http.Request) {
 	var ep webhooks.Endpoint

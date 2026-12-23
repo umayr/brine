@@ -29,6 +29,7 @@ import (
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // Deploying a stack to a paired host. The stack's target is the host named in
@@ -131,6 +132,8 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		names, unknown = h.hostDeploy.StackVolumes(r.Context(), host, stack.Name)
 	}
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// Said before the delete it goes with.
+	defer h.triggerNote(r.Context(), w, stack)
 	switch {
 	case host == "":
 		fmt.Fprint(w, "Which volumes stay is unknown.")
@@ -140,6 +143,19 @@ func (h *Handler) stackVolumeNote(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, "No volumes of this stack are on %s.", on)
 	default:
 		fmt.Fprintf(w, "These volumes stay on %s: %s.", on, strings.Join(names, ", "))
+	}
+}
+
+// triggerNote adds what deleting the stack does to its schedules and triggers,
+// when it has any or they cannot be read.
+func (h *Handler) triggerNote(ctx context.Context, w io.Writer, stack *store.Stack) {
+	if h.webhooks == nil {
+		return
+	}
+	triggers, err := h.webhooks.Triggers(ctx)
+	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	if err != nil || slices.ContainsFunc(triggers, func(t webhooks.Trigger) bool { return t.StackID == id }) {
+		fmt.Fprint(w, " Its schedules and triggers are deleted too.")
 	}
 }
 

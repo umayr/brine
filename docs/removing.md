@@ -51,7 +51,8 @@ pruning. See [after a failed up](../dill/docs/lifecycle-failures.md).
 ## Delete a stack
 
 **Delete never deletes a volume.** The confirmation names the volumes left, or
-says that they are unknown.
+says that they are unknown. The stack's schedules and triggers are deleted with
+it.
 
 - **On a paired host**, it removes only Brine's record, and only when the host is
   connected, shows none of the stack's containers and no request is open.
