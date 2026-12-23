@@ -54,6 +54,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
 		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
 		r.Post("/settings/backup/run", h.backupRun)
+		// A check asks a registry for each service, one after the other.
+		r.Post("/web/stacks/{name}/updates", h.stackUpdates)
+		r.Post("/api/stacks/{name}/updates", h.StackUpdates)
 		r.Post("/web/containers/{id}/start", h.containerStart)
 		r.Post("/web/containers/{id}/stop", h.containerStop)
 		r.Post("/web/containers/{id}/restart", h.containerRestart)
@@ -118,6 +121,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
 		r.Get("/recipe-stacks/{id}", h.recipeStackForm)
+		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
+		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {

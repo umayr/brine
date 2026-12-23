@@ -20,6 +20,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/updates"
 )
 
 // The Prometheus page. A scrape reads what Brine already holds: its own files,
@@ -259,6 +260,8 @@ var metricFamilies = []struct{ name, help string }{
 	{"brine_stack_drift_check_timestamp_seconds", "When that drift check ran."},
 	{"brine_service_last_save_info", "Result of the newest save of the service's data."},
 	{"brine_service_snapshot_timestamp_seconds", "When the request that made the newest saved snapshot was sent."},
+	{"brine_service_update_info", "Whether the registry has a newer image for the service, at the last check."},
+	{"brine_stack_update_check_timestamp_seconds", "When the oldest of the stack's answers about newer images was asked for."},
 	{"brine_stack_backup_readable", "Whether the stack's backup schedule and runs could be read (1) or not (0)."},
 	{"brine_stack_last_backup_info", "Result of the newest recorded backup."},
 	{"brine_stack_last_backup_timestamp_seconds", "When the newest recorded backup was queued, or was due."},
@@ -406,6 +409,7 @@ func (h *Handler) collectMetrics(version string, now time.Time) []byte {
 		}
 		present[st.Name] = true
 		h.stackMetrics(e, st, hostID, label, containers, now)
+		h.updateMetrics(e, st, "host", label, "stack", st.Name)
 		backups(e, st, "host", label, "stack", st.Name)
 	}
 	for name := range h.metrics.cache {
@@ -452,5 +456,24 @@ func (h *Handler) stackMetrics(e exposition, st *store.Stack, hostID, host strin
 		if !v.saved.IsZero() {
 			e.add("brine_service_snapshot_timestamp_seconds", v.saved.Unix(), with("service", name)...)
 		}
+	}
+}
+
+// updateMetrics has no series for what was not checked.
+func (h *Handler) updateMetrics(e exposition, st *store.Stack, labels ...string) {
+	if h.imageUpdates.checker == nil {
+		return
+	}
+	r, ok := h.imageUpdates.checker.Result(updateStack(st))
+	if !ok {
+		return
+	}
+	for _, s := range r.Services {
+		if s.State != updates.NotRunning {
+			e.add("brine_service_update_info", 1, append(slices.Clone(labels), "service", s.Service, "state", s.State)...)
+		}
+	}
+	if at := r.Asked(); at != nil {
+		e.add("brine_stack_update_check_timestamp_seconds", at.Unix(), labels...)
 	}
 }

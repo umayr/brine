@@ -76,6 +76,12 @@ func AlertKinds() []AlertKind {
 
 // typeWords reads "stack.update_available" as "Update available".
 func typeWords(t string) string {
+	switch t {
+	case "image.update_available":
+		return "A newer image exists"
+	case "image.pin_outdated":
+		return "A pinned image is behind its tag"
+	}
 	words := strings.ReplaceAll(t[strings.LastIndex(t, ".")+1:], "_", " ")
 	if words == "" {
 		return t

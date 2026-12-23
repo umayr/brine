@@ -7,6 +7,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -194,6 +195,14 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		watched := make(chan struct{})
 		go func() { defer close(watched); watcher.Run(workerCtx, hostWatchInterval) }()
 		defer func() { stopWorkers(); <-watched }()
+	}
+	// Newer images are looked for in the background, through each stack's host.
+	if s.store != nil && s.cfg.DataDir != "" {
+		checker := s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		s.web.PublishUpdates()
+		checkedUpdates := make(chan struct{})
+		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()
+		defer func() { stopWorkers(); <-checkedUpdates }()
 	}
 	// Scrapes never ask this machine's engine; this does, for them.
 	if s.cfg.Metrics {
