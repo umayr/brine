@@ -169,8 +169,17 @@ func TestStackBackupMetrics(t *testing.T) {
 	hasSamples(t, body, `brine_stack_backup_readable{host="local",stack="web"} 1`)
 	lacks(t, body, "brine_stack_last_backup")
 
-	// run is one "Back up now" answered with result. A worker cancels what was
-	// queued before it started, so it is asked for until one reaches it.
+	stack, err := r.handler.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule, err := svc.BackupTrigger(context.Background(), webhooks.StackID("web", stack.CreatedAt))
+	if err != nil || schedule == nil {
+		t.Fatal(schedule, err)
+	}
+	// run is one "Back up now" answered with result. A worker may drop what was
+	// queued before it started; only then is it asked for again, so that no
+	// second request is left behind the one that ran.
 	run := func(result webhooks.TriggerResult) string {
 		t.Helper()
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -178,15 +187,22 @@ func TestStackBackupMetrics(t *testing.T) {
 		d.result, d.ran = result, cancel
 		stopped := make(chan error, 1)
 		go func() { stopped <- svc.RunTriggers(ctx, d) }()
+		r.post("/web/stacks/web/backups/run", nil)
 		for running := true; running; {
-			r.post("/web/stacks/web/backups/run", nil)
 			select {
 			case err := <-stopped:
 				if err != nil {
 					t.Fatal(err)
 				}
 				running = false
-			case <-time.After(100 * time.Millisecond):
+			case <-time.After(20 * time.Millisecond):
+				last, err := svc.LastBackup(context.Background(), schedule.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ctx.Err() == nil && last.Status != "accepted" && last.Status != "running" {
+					r.post("/web/stacks/web/backups/run", nil)
+				}
 			}
 		}
 		return r.scrape()
