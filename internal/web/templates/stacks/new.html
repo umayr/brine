@@ -137,6 +137,10 @@ config {
       <label for="compose-folder" data-compose-project hidden>Compose folder on the host</label>
       <input id="compose-folder" data-compose-project type="text" name="folder" class="ui-input ui-mono" maxlength="1024" placeholder="/srv/my-app" autocapitalize="off" spellcheck="false" hidden>
       <p class="ui-form-hint" data-compose-project hidden>Needed only if the file mounts relative paths such as ./data: the full path of the folder the Compose file is in. A wrong folder starts the app on empty data.</p>
+      <div id="compose-env" class="nf-compose-envs" hidden>
+        <p class="ui-form-hint">Each value becomes a variable of the stack, not a secret. Brine keeps variables unencrypted in its data folder and its backups, and shows them to anyone who can sign in or has the API token. On the target they are in the containers' environment, which anyone who can use the engine can read. For a password the app can read from a file, use <a href="/settings/secrets">secrets</a> instead. Nothing is stored until you create the stack.</p>
+        <div id="compose-env-boxes"></div>
+      </div>
       <div class="ui-form-actions">
         <button type="submit" class="ui-button ui-button-primary">{{icon "file-text"}}<span>Convert</span></button>
         <a href="/stacks" class="ui-button ui-button-ghost">Cancel</a>
@@ -256,8 +260,35 @@ function bindCompose() {
       note.textContent = `${chosen.name} could not be read.`;
     }
   });
+  const envFiles = document.getElementById('compose-env');
+  const boxes = document.getElementById('compose-env-boxes');
+  boxes.addEventListener('change', async (event) => {
+    if (!event.target.matches('[data-env-choose]')) return;
+    const chosen = event.target.files[0];
+    if (!chosen) return;
+    result.textContent = '';
+    const area = event.target.closest('[data-env-file]').querySelector('textarea');
+    if (chosen.size > 1 << 20) {
+      note.textContent = `${chosen.name} is larger than 1 MiB and was not read.`;
+      return;
+    }
+    try {
+      area.value = await chosen.text();
+    } catch {
+      note.textContent = `${chosen.name} could not be read.`;
+    }
+  });
   result.addEventListener('htmx:afterSwap', (event) => {
     if (event.target !== result) return;
+    // One box per env file the conversion named; what is in a box stays.
+    const asked = result.querySelector('[data-compose-env]');
+    if (asked) {
+      const held = new Map([...boxes.children].map(box => [box.dataset.envFile, box]));
+      const next = [...asked.children].map(box => held.get(box.dataset.envFile) || box);
+      boxes.replaceChildren(...next);
+      asked.remove();
+      envFiles.hidden = next.length === 0;
+    }
     const recipe = result.querySelector('[data-compose-recipe]');
     if (recipe) window.attachPklEditor(recipe);
   });

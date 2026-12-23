@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
@@ -26,6 +28,8 @@ type ComposeRequest struct {
 	// Folder is the running stack's Compose folder on the target, where its
 	// relative bind mounts are.
 	Folder string
+	// EnvFiles holds the text of the files env_file names, by name.
+	EnvFiles map[string]string
 }
 
 // ConvertCompose makes the recipe for a stack on the given engine. It stores
@@ -35,16 +39,21 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 	var none host.ComposeResult
 	// A browser sends a form's line endings as CRLF.
 	text := strings.ReplaceAll(r.Compose, "\r\n", "\n")
+	files, size := map[string]string{}, len(text)
+	for name, content := range r.EnvFiles {
+		files[name] = strings.ReplaceAll(content, "\r\n", "\n")
+		size += len(files[name])
+	}
 	switch {
 	case strings.TrimSpace(text) == "":
 		return none, errors.New("Paste or choose a Compose file.")
-	case len(text) > MaxComposeBytes:
-		return none, errors.New("The Compose file is larger than 1 MiB.")
+	case size > MaxComposeBytes:
+		return none, errors.New("The Compose file and env files are larger than 1 MiB together.")
 	case r.Running && r.Project != "" && !host.ValidComposeProject(r.Project):
 		return none, errors.New("A Compose project name has lowercase letters, digits, - and _, and starts with a letter or digit.")
 	}
 	options := host.ComposeOptions{Name: r.Name, Engine: cmp.Or(engine, "docker"), PinVolumes: r.Running,
-		VariablePrefix: configvars.Prefix}
+		VariablePrefix: configvars.Prefix, EnvFiles: files}
 	if r.Running {
 		options.Project = r.Project
 		if options.ProjectDir = strings.TrimSpace(r.Folder); len(options.ProjectDir) > 1 {
@@ -60,6 +69,11 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		for _, v := range result.Variables {
 			if !configvars.ValidName(v.Name) {
 				unusable = append(unusable, v.Name)
+			}
+		}
+		for _, name := range slices.Sorted(maps.Keys(result.Values)) {
+			if len(result.Values[name]) > configvars.MaxValueBytes {
+				return none, fmt.Errorf("The value of %s is larger than a variable can hold (16 KiB). Keep it in a file and use secrets.", name)
 			}
 		}
 		if len(unusable) > 0 {

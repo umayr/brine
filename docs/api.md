@@ -109,7 +109,8 @@ Owner only; the metrics key gets `403`.
 
 | Route | Does |
 |---|---|
-| `POST /api/compose` | `{"compose","name","running","project","folder"}` gives `{"recipe","variables","secrets","notes","volumes","project","folders"}`, or `422` with `problems`. [Stores nothing](deploying.md#start-from-a-compose-file) |
+| `POST /api/compose` | `{"compose","name","running","project","folder","env_files"}` (`env_files` is name to text) gives `{"recipe","variables","secrets","notes","volumes","project","folders","env_files"}`, or `422` with `problems` and `env_files`. [Stores nothing](deploying.md#start-from-a-compose-file) |
+| `POST /api/stacks` with `compose` | `{"name","compose":{the body above, without name},"pkl_content"?}` creates the stack with the env files' values as its variables, or nothing |
 | `GET/POST /api/recipes`, `GET/PUT/PATCH/DELETE /api/recipes/{slug}` | [Snippets](recipes.md) |
 | `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |

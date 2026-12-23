@@ -45,6 +45,9 @@ type service struct {
 	// rewritten are the environment and label keys whose number or true/false
 	// Compose writes differently than the file does.
 	rewrittenEnv, rewrittenLabels map[string]bool
+	// renamed are the environment keys from an env file whose variable has
+	// another name.
+	renamed map[string]string
 }
 type mount struct {
 	source, target string
@@ -84,6 +87,10 @@ type Options struct {
 	// VariablePrefix is put before the name of each variable the recipe reads
 	// from the environment, for a caller that provides them under such names.
 	VariablePrefix string
+	// EnvFiles holds the text of the files env_file names, by [EnvFile.Name],
+	// for a caller that stores variables: their values are then not written into
+	// the recipe but returned in [Result.Values]. Nil refuses env_file.
+	EnvFiles map[string]string
 }
 
 // ComposeProjectName matches the names Compose accepts for a project.
@@ -150,9 +157,14 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 		return none, fmt.Errorf("compose document must be a mapping")
 	}
 	c := &collector{}
+	var envRefs []envRef
 	failed := func() (Result, error) {
-		sort.SliceStable(c.found, func(i, j int) bool { return c.found[i].Line < c.found[j].Line })
-		return none, c.found
+		// The problems of the Compose file come before those of env files.
+		sort.SliceStable(c.found, func(i, j int) bool {
+			a, b := c.found[i], c.found[j]
+			return cmp.Or(strings.Compare(a.File, b.File), cmp.Compare(a.Line, b.Line)) < 0
+		})
+		return Result{EnvFiles: listEnvFiles(envRefs)}, c.found
 	}
 	top := doc.Content[0]
 	if !checkNodes(c, top) {
@@ -214,6 +226,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	}
 	services := make(map[string]service)
 	lines := make(map[string]map[string]int)
+	var order []string
 	for i := 0; i < len(svcs.Content); i += 2 {
 		key, node := svcs.Content[i], svcs.Content[i+1]
 		if key.Tag != "!!str" || !serviceName.MatchString(key.Value) {
@@ -232,6 +245,18 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 				node = &copied
 			}
 		}
+		if opts.EnvFiles != nil && node.Kind == yaml.MappingNode {
+			rest, refs, err := takeEnvFiles(node)
+			if err != nil {
+				c.add(err, key.Value, "env_file", nil)
+			}
+			for _, ref := range refs {
+				ref.service = key.Value
+				envRefs = append(envRefs, ref)
+			}
+			node = rest
+		}
+		order = append(order, key.Value)
 		var s service
 		c.each(node, key.Value, nil, func(n *yaml.Node) (err error) {
 			s, err = parseService(n, declarations, networks, place)
@@ -240,9 +265,11 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 		services[key.Value] = s
 	}
 	checkReferences(c, services)
+	read := readEnvFiles(c, envRefs, opts.EnvFiles)
 	if len(c.found) > 0 {
 		return failed()
 	}
+	values := useEnvFiles(order, services, envRefs, read)
 	stack = cmp.Or(opts.Name, stack)
 	if err := validateConverted(stack, services, declarations, networks); err != nil {
 		return none, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
@@ -254,7 +281,8 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 			recipe = bytes.ReplaceAll(recipe, []byte(read), []byte(read+opts.VariablePrefix))
 		}
 	}
-	out := Result{Pkl: recipe, Variables: findVariables(services), Folders: relativeFolders(services), Project: project}
+	out := Result{Pkl: recipe, Variables: findVariables(services), Folders: relativeFolders(services), Project: project,
+		EnvFiles: listEnvFiles(envRefs), Values: values}
 	out.Notes, out.Volumes = comments(out.Pkl), pinnedNames(pinned, declarations)
 	for _, name := range slices.Sorted(maps.Keys(services)) {
 		out.Secrets = append(out.Secrets, findSecrets(name, services[name], lines[name])...)
@@ -819,6 +847,9 @@ func render(head recipeHead, place bindPlace, services map[string]service, decla
 			for _, k := range keys {
 				if s.rewrittenEnv[k] {
 					rewrittenNote(&b, name, "environment "+k)
+				}
+				if variable := s.renamed[k]; variable != "" {
+					fmt.Fprintf(&b, "        // %s: %s reads the variable %s.\n", name, k, variable)
 				}
 				fmt.Fprintf(&b, "        [%s] = %s\n", pklString(k), pklValue(s.env[k]))
 			}

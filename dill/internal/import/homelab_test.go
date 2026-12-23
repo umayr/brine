@@ -17,25 +17,26 @@ import (
 
 // testdata/homelab holds Compose files of the kind a homelab runs, written for
 // this project with made-up names and values. They are not to be edited to fit
-// the importer. An .env file beside one is what its env_file asks for. Each
+// the importer. What the env_file of name.yml asks for is beside it as
+// name.<file>, and as name.project.env for .env. Each
 // entry says what keeps a file from converting, as "line field"; a file with
 // none converts.
 var homelab = map[string][]string{
 	"dashboard":                 nil,
 	"dns-blocker":               nil,
 	"dns-server-with-ui":        nil,
-	"document-archive":          {"6 env_file"},
+	"document-archive":          nil,
 	"downloads-behind-vpn":      nil,
 	"episode-tracker":           nil,
 	"file-cloud":                nil,
 	"file-sync":                 {"4 hostname"},
 	"git-host":                  nil,
 	"home-automation":           nil,
-	"login-server":              {"5 env_file", "20 env_file", "35 env_file"},
+	"login-server":              nil,
 	"media-server-host-network": nil,
 	"metrics-and-graphs":        nil,
 	"password-manager":          nil,
-	"photo-app":                 {"8 env_file", "19 env_file"},
+	"photo-app":                 nil,
 	"proxy-from-labels":         nil,
 	"proxy-with-admin-page":     nil,
 	"recipe-box":                nil,
@@ -77,6 +78,7 @@ func TestHomelabFiles(t *testing.T) {
 				{Name: name, Engine: "podman"},
 				{Name: name, Engine: "docker", PinVolumes: true, ProjectDir: "/srv/" + name},
 			} {
+				side.EnvFiles, side.VariablePrefix = envFiles(t, name), "BRINE_VAR_"
 				result, err := importer.ConvertReport(strings.NewReader(string(compose)), "dill.pkl", side)
 				var problems importer.Problems
 				if err != nil && !errors.As(err, &problems) {
@@ -100,6 +102,27 @@ func TestHomelabFiles(t *testing.T) {
 	}
 }
 
+func envFiles(t *testing.T, stack string) map[string]string {
+	t.Helper()
+	found, err := filepath.Glob("testdata/homelab/" + stack + ".*.env")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, file := range found {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		name := strings.TrimPrefix(filepath.Base(file), stack+".")
+		if name == "project.env" {
+			name = ".env"
+		}
+		out[name] = string(content)
+	}
+	return out
+}
+
 // evaluate checks a recipe as dill validate does, with a value for each
 // variable it needs.
 func evaluate(t *testing.T, pkl, cache string, schema []byte, result importer.Result) {
@@ -116,7 +139,13 @@ func evaluate(t *testing.T, pkl, cache string, schema []byte, result importer.Re
 	variables := map[string]string{}
 	for _, v := range result.Variables {
 		if v.Required {
-			variables[v.Name] = "synthetic"
+			variables["BRINE_VAR_"+v.Name] = "synthetic"
+		}
+	}
+	for name, value := range result.Values {
+		variables["BRINE_VAR_"+name] = value
+		if strings.Contains(string(result.Pkl), value) && strings.Contains(value, "made-up") {
+			t.Errorf("the value of %s is in the recipe", name)
 		}
 	}
 	got, err := host.Validate(context.Background(), host.ValidateOptions{PklPath: pkl, PklCacheDir: cache},

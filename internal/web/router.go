@@ -124,6 +124,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/stacks", h.stackCreate)
 			// Not under /stacks, so that no stack name is shadowed.
 			r.Post("/compose", h.stackCompose)
+			r.Post("/compose/stacks", h.composeCreate)
 			r.Put("/stacks/{name}", h.stackUpdate)
 			r.Post("/stacks/{name}/validate", h.stackValidate)
 			r.Post("/stacks/{name}/fmt", h.stackFmt)

@@ -25,6 +25,12 @@ type Result struct {
 	Folders []string
 	// Project is the Compose project name used to pin them.
 	Project string
+	// EnvFiles are the files env_file names. It is set even when the file cannot
+	// be converted, so that they can be asked for.
+	EnvFiles []EnvFile
+	// Values are what EnvFiles give the variables, by name. They are in no
+	// other field and not in the recipe.
+	Values map[string]string
 }
 
 // Variable is a variable the recipe reads. Required is set unless every use of

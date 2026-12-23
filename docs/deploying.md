@@ -29,6 +29,14 @@ A new stack keeps relative paths, in its
 from there, such as a config file, to the stack. `${VAR}` becomes the variable
 `VAR` of the Variables tab, which is [not for passwords](stack-files.md).
 
+If the file has `env_file`, **Convert** asks for each file: paste it or choose
+it; one marked `required: false` may be left empty. **Create stack** saves the
+stack and those values as its variables, or nothing
+([how they are read](../dill/docs/move-from-compose.md#env-files)).
+**Variables are not secrets**: Brine keeps them unencrypted and in its backups,
+and the containers' environment shows them. Where the app can read a password
+from a file, use [secrets](secrets.md).
+
 **Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
 secrets written in plain text, the variables to set on the Variables tab and
 other notes. If it cannot convert, it lists each problem with its line and what

@@ -18,6 +18,7 @@ type (
 	ComposeProblems = importer.Problems
 	ComposeVariable = importer.Variable
 	ComposeSecret   = importer.Secret
+	ComposeEnvFile  = importer.EnvFile
 )
 
 // ValidComposeProject reports whether Compose takes name for a project.

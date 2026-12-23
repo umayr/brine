@@ -3,9 +3,11 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -21,17 +23,26 @@ type composeRequest struct {
 	Running bool   `json:"running"`
 	Project string `json:"project"`
 	Folder  string `json:"folder"`
+	// EnvFiles is the text of each file env_file names, by the name in the file.
+	EnvFiles map[string]string `json:"env_files"`
 }
 
 type composeProblem struct {
 	Line    int    `json:"line,omitempty"`
 	Service string `json:"service,omitempty"`
 	Field   string `json:"field,omitempty"`
+	// File is the env file the problem is in, and line then counts in it.
+	File    string `json:"file,omitempty"`
 	Message string `json:"message"`
 	Advice  string `json:"advice"`
 }
 
 type composeVariable struct {
+	Name     string `json:"name"`
+	Required bool   `json:"required"`
+}
+
+type composeEnvFile struct {
 	Name     string `json:"name"`
 	Required bool   `json:"required"`
 }
@@ -50,6 +61,7 @@ type composeResponse struct {
 	Volumes   []string          `json:"volumes"`
 	Project   string            `json:"project,omitempty"`
 	Folders   []string          `json:"folders"`
+	EnvFiles  []composeEnvFile  `json:"env_files"`
 }
 
 // compose converts Compose text into a recipe and what needs attention. It
@@ -71,18 +83,8 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	result, err := dill.ConvertCompose(dill.ComposeRequest(req), h.engine)
-	var problems host.ComposeProblems
-	if errors.As(err, &problems) {
-		out := make([]composeProblem, len(problems))
-		for i, p := range problems {
-			out[i] = composeProblem{p.Line, p.Service, p.Field, p.Message, p.Advice}
-		}
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the Compose file cannot be converted", "problems": out})
-		return
-	}
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	result, ok := h.convertCompose(w, req)
+	if !ok {
 		return
 	}
 	out := composeResponse{
@@ -91,6 +93,7 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		Notes: append([]string{}, result.Notes...), Volumes: append([]string{}, result.Volumes...),
 		Folders: append([]string{}, result.Folders...),
 	}
+	out.EnvFiles = composeEnvFiles(result.EnvFiles)
 	for _, v := range result.Variables {
 		out.Variables = append(out.Variables, composeVariable(v))
 	}
@@ -98,4 +101,72 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		out.Secrets = append(out.Secrets, composeSecret(s))
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+func composeEnvFiles(files []host.ComposeEnvFile) []composeEnvFile {
+	out := []composeEnvFile{}
+	for _, f := range files {
+		out = append(out, composeEnvFile(f))
+	}
+	return out
+}
+
+// convertCompose converts, or writes why it cannot.
+func (h *stackHandler) convertCompose(w http.ResponseWriter, req composeRequest) (host.ComposeResult, bool) {
+	result, err := dill.ConvertCompose(dill.ComposeRequest(req), h.engine)
+	var problems host.ComposeProblems
+	if errors.As(err, &problems) {
+		out := make([]composeProblem, len(problems))
+		for i, p := range problems {
+			out[i] = composeProblem{p.Line, p.Service, p.Field, p.File, p.Message, p.Advice}
+		}
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the Compose file cannot be converted",
+			"problems": out, "env_files": composeEnvFiles(result.EnvFiles)})
+		return result, false
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return result, false
+	}
+	return result, true
+}
+
+// createFromCompose stores a stack converted from Compose with the variables its
+// env files give it, or nothing. pklContent, when given, is saved in place of the
+// converted recipe.
+func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request, name, pklContent string, req composeRequest) {
+	privateResponse(w)
+	if err := store.ValidateStackName(name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.Name = name
+	result, ok := h.convertCompose(w, req)
+	if !ok {
+		return
+	}
+	if h.agent == nil || h.agent.Dill() == nil || h.agent.Dill().Variables == nil {
+		writeError(w, http.StatusServiceUnavailable, "variables are unavailable")
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	content := pklContent
+	if content == "" {
+		content = string(result.Pkl)
+	}
+	stack, err := h.agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+		map[string]string{"compose.pkl": pkl.WithStackName(content, name)}, result.Values, nil)
+	if err != nil {
+		status := http.StatusBadRequest
+		if strings.Contains(err.Error(), "already exists") {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
 }

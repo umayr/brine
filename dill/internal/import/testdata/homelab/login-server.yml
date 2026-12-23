@@ -1,9 +1,9 @@
-# One sign-in for everything at home. Secrets come from login.env.
+# One sign-in for everything at home. Secrets come from .env.
 services:
   directory:
     image: registry.example/postgres:16-alpine
     env_file:
-      - login.env
+      - .env
     environment:
       POSTGRES_DB: ${DIRECTORY_DB:-login}
       POSTGRES_USER: ${DIRECTORY_USER:-login}
@@ -18,7 +18,7 @@ services:
     image: registry.example/login-server:${LOGIN_TAG:-2026.1}
     command: serve
     env_file:
-      - login.env
+      - .env
     environment:
       DIRECTORY_HOST: directory
       DIRECTORY_PASSWORD: ${DIRECTORY_PASSWORD}
@@ -33,7 +33,7 @@ services:
     command: work
     user: root
     env_file:
-      - login.env
+      - .env
     environment:
       DIRECTORY_HOST: directory
       DIRECTORY_PASSWORD: ${DIRECTORY_PASSWORD}

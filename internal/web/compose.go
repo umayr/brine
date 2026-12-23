@@ -9,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -30,6 +31,30 @@ type composeResult struct {
 	// LocalFolder is where this machine keeps the folders the recipe binds
 	// relatively.
 	LocalFolder string
+	// EnvFiles are the files to paste, one box each. Waiting says the recipe is
+	// held back until they are given. Ask is set when the boxes are to be
+	// brought up to date, as they are after every conversion.
+	EnvFiles []host.ComposeEnvFile
+	Waiting  bool
+	Ask      bool
+	// Fill are the variables left to set; Filled those the env files give.
+	Fill   []host.ComposeVariable
+	Filled []string
+}
+
+// composeRequest reads the form the New stack page converts and creates from.
+func composeRequest(r *http.Request, name string) dill.ComposeRequest {
+	files := map[string]string{}
+	texts := r.PostForm["env_text"]
+	for i, file := range r.PostForm["env_name"] {
+		if i < len(texts) {
+			files[file] = texts[i]
+		}
+	}
+	return dill.ComposeRequest{
+		Compose: r.PostFormValue("compose"), Name: name, Running: r.PostFormValue("running") == "yes",
+		Project: r.PostFormValue("project"), Folder: r.PostFormValue("folder"), EnvFiles: files,
+	}
 }
 
 // stackCompose converts a Compose file for review. Nothing is stored or sent
@@ -57,23 +82,90 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 		show(composeResult{Error: "Say whether the stack is running now."})
 		return
 	}
-	result, err := dill.ConvertCompose(dill.ComposeRequest{
-		Compose: r.PostFormValue("compose"), Name: name,
-		Running: running == "yes", Project: r.PostFormValue("project"), Folder: r.PostFormValue("folder"),
-	}, h.engine)
+	request := composeRequest(r, name)
+	result, err := dill.ConvertCompose(request, h.engine)
 	var problems host.ComposeProblems
-	switch {
-	case errors.As(err, &problems):
-		show(composeResult{Problems: problems})
-	case err != nil:
+	if err != nil && !errors.As(err, &problems) {
 		show(composeResult{Error: err.Error()})
-	default:
-		converted := composeResult{Stack: name, Running: running == "yes", Recipe: string(result.Pkl), Result: result}
-		if h.localStackData != "" {
-			converted.LocalFolder = filepath.Join(h.localStackData, name)
-		}
-		show(converted)
+		return
 	}
+	shown := composeResult{EnvFiles: result.EnvFiles, Ask: true}
+	// A file that may be left out still gets its box before the recipe.
+	for _, file := range result.EnvFiles {
+		if _, given := request.EnvFiles[file.Name]; !given {
+			shown.Waiting = true
+		}
+	}
+	for _, p := range problems {
+		if _, given := request.EnvFiles[p.Needs]; p.Needs != "" && !given {
+			shown.Waiting = true
+			continue
+		}
+		shown.Problems = append(shown.Problems, p)
+	}
+	if len(shown.Problems) == 0 && !shown.Waiting {
+		shown.Stack, shown.Running, shown.Recipe, shown.Result = name, running == "yes", string(result.Pkl), result
+		for _, v := range result.Variables {
+			if _, filled := result.Values[v.Name]; filled {
+				shown.Filled = append(shown.Filled, v.Name)
+			} else {
+				shown.Fill = append(shown.Fill, v)
+			}
+		}
+		if h.localStackData != "" {
+			shown.LocalFolder = filepath.Join(h.localStackData, name)
+		}
+	}
+	show(shown)
+}
+
+// composeCreate makes a stack whose env files give it variables. It converts
+// again for the values, saves the recipe as edited, and stores the stack with
+// all of its variables or nothing.
+func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	refuse := func(message string) { h.renderAlert(w, "error", "Stack not created. "+message) }
+	// The recipe comes with what it was converted from.
+	r.Body = http.MaxBytesReader(w, r.Body, 2*maxComposeForm)
+	if err := r.ParseForm(); err != nil {
+		refuse("Invalid or oversized form data.")
+		return
+	}
+	name, recipe := r.PostFormValue("name"), r.PostFormValue("filecontent")
+	if err := store.ValidateStackName(name); err != nil {
+		refuse(err.Error())
+		return
+	}
+	if recipe == "" {
+		refuse("The recipe is empty.")
+		return
+	}
+	result, err := dill.ConvertCompose(composeRequest(r, name), h.engine)
+	if err != nil {
+		refuse("Convert again: what was given no longer converts.")
+		return
+	}
+	if h.variableModeDisabled() || h.agent.Dill().Variables == nil {
+		refuse("Variables are unavailable.")
+		return
+	}
+	unlock, admitted := h.admitStack(w, r, name)
+	if !admitted {
+		return
+	}
+	defer unlock()
+	_, err = h.agent.Dill().Variables.CreateStack(r.Context(), name, "compose.pkl",
+		map[string]string{"compose.pkl": pkl.WithStackName(recipe, name)}, result.Values, h.variableAuthority(r))
+	if err != nil {
+		refuse(err.Error())
+		return
+	}
+	location := "/stacks/" + name + "/edit"
+	if query := composeNotice(r.PostForm); query != "" {
+		location += "?" + query
+	}
+	w.Header().Set("HX-Redirect", location)
+	w.WriteHeader(http.StatusOK)
 }
 
 // composeNotice is the query that makes the editor of a stack just made from a

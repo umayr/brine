@@ -2,14 +2,20 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/store"
 )
@@ -53,10 +59,11 @@ const composeRefused = `services:
 `
 
 type composeFixture struct {
-	t     *testing.T
-	s     *Server
-	logs  strings.Builder
-	owner map[string]string
+	t         *testing.T
+	variables *configvars.Store
+	s         *Server
+	logs      strings.Builder
+	owner     map[string]string
 }
 
 func newComposeFixture(t *testing.T) *composeFixture {
@@ -66,8 +73,12 @@ func newComposeFixture(t *testing.T) *composeFixture {
 		t.Fatal(err)
 	}
 	// The editor lists building blocks, which auditServer has no store for.
-	s = New(s.cfg, agent.NewLocalAgent(nil, dill.New()), s.store, rs, nil, s.authn)
-	f := &composeFixture{t: t, s: s, owner: map[string]string{"Authorization": "Bearer " + auditToken}}
+	runner := dill.New()
+	if runner.Variables, err = configvars.New(s.cfg.DataDir, s.store); err != nil {
+		t.Fatal(err)
+	}
+	s = New(s.cfg, agent.NewLocalAgent(nil, runner), s.store, rs, nil, s.authn)
+	f := &composeFixture{t: t, variables: runner.Variables, s: s, owner: map[string]string{"Authorization": "Bearer " + auditToken}}
 	previous, previousSlog := log.Writer(), slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&f.logs, nil)))
 	log.SetOutput(&f.logs)
@@ -155,7 +166,7 @@ func TestComposePageRefusals(t *testing.T) {
 		form url.Values
 		want []string
 	}{
-		"every problem":     {composeForm(composeRefused, "no"), []string{"5 problems", "<b>Line 3</b> · service <span class=\"ui-mono\">web</span> · <span class=\"ui-mono\">build</span>", "<b>Line 4</b>", "<b>Line 5</b>", "<b>Line 7</b>", "<b>Line 9</b>", "cannot start with ~", "HOST:CONTAINER"}},
+		"every problem":     {composeForm(composeRefused, "no"), []string{"4 problems", "<b>Line 3</b> · service <span class=\"ui-mono\">web</span> · <span class=\"ui-mono\">build</span>", `data-env-file=".env"`, "<b>Line 5</b>", "<b>Line 7</b>", "<b>Line 9</b>", "cannot start with ~", "HOST:CONTAINER"}},
 		"bad YAML":          {composeForm("services:\n  a: [sentinel\n", "no"), []string{"invalid compose YAML", "<b>Line "}},
 		"two documents":     {composeForm("services: {}\n---\nsentinel: 1\n", "no"), []string{"Give one YAML document"}},
 		"nothing":           {composeForm("  \n", "no"), []string{"Paste or choose a Compose file."}},
@@ -266,4 +277,235 @@ func TestComposeFolders(t *testing.T) {
 		w := request(f.s, http.MethodPost, "/api/compose", `{"name":"shop",`+input+`,"compose":`+string(raw)+`}`, headers)
 		contains(t, w.Body.String(), want)
 	}
+}
+
+const composeWithEnv = `services:
+  web:
+    image: web:${TAG}
+    env_file:
+      - .env
+      - {path: extra.env, required: false}
+  worker:
+    image: web
+    env_file: worker.env
+    environment:
+      OWN: ${OWN}
+`
+
+// Every value of an env file holds "sentinel", which no log, audit record or
+// answer may.
+var composeEnv = map[string]string{
+	".env":       "TAG=1\r\nDB_PASSWORD=sentinel-db\r\nTz=sentinel-zone\r\n",
+	"extra.env":  "",
+	"worker.env": "DB_PASSWORD=sentinel-worker\n",
+}
+
+var composeEnvValues = map[string]string{"TAG": "1", "DB_PASSWORD": "sentinel-db", "TZ": "sentinel-zone", "WORKER_DB_PASSWORD": "sentinel-worker"}
+
+func envForm(files map[string]string) url.Values {
+	form := composeForm(composeWithEnv, "no")
+	for _, name := range []string{".env", "extra.env", "worker.env"} {
+		if text, ok := files[name]; ok {
+			form.Add("env_name", name)
+			form.Add("env_text", text)
+		}
+	}
+	return form
+}
+
+func createForm(files map[string]string) url.Values {
+	form := envForm(files)
+	form.Set("filename", "compose.pkl")
+	form.Set("filecontent", "// edited\nconfig {}\n")
+	form.Add("compose_var", "OWN")
+	return form
+}
+
+// nothing fails if a stack or a variable of one was stored.
+func (f *composeFixture) nothing(when string) {
+	f.t.Helper()
+	if f.stacks() != 0 {
+		f.t.Errorf("%s: a stack was stored", when)
+	}
+	raw, err := os.ReadFile(filepath.Join(f.s.cfg.DataDir, "config-variables", "variables.json"))
+	if err == nil && strings.Contains(string(raw), "sentinel") {
+		f.t.Errorf("%s: a value was stored: %s", when, raw)
+	}
+}
+
+func TestComposeEnvFilesPage(t *testing.T) {
+	f := newComposeFixture(t)
+	code, body := f.post("/web/compose", envForm(nil))
+	contains(t, body, `data-env-file=".env"`, `data-env-file="extra.env"`, `data-env-file="worker.env"`, "(may be left empty)", "Paste or choose each one")
+	if code != http.StatusOK || strings.Contains(body, "compose.pkl") || strings.Contains(body, "Not converted") {
+		t.Fatalf("%d %s", code, body)
+	}
+	// Only the optional file is new to the page: still no recipe.
+	without := maps.Clone(composeEnv)
+	delete(without, "extra.env")
+	_, body = f.post("/web/compose", envForm(without))
+	if strings.Contains(body, "compose.pkl") {
+		t.Errorf("a recipe before every file had its box:\n%s", body)
+	}
+	_, body = f.post("/web/compose", envForm(composeEnv))
+	contains(t, body, `hx-post="/web/compose/stacks"`, `>DB_PASSWORD</span>, <span class="ui-mono">TAG</span>, <span class="ui-mono">TZ</span>, <span class="ui-mono">WORKER_DB_PASSWORD</span>.`, `name="compose_var" value="OWN"`, "BRINE_VAR_WORKER_DB_PASSWORD")
+	if strings.Contains(body, "sentinel") || strings.Contains(body, `name="compose_var" value="TAG"`) {
+		t.Errorf("review:\n%s", body)
+	}
+	f.nothing("convert")
+
+	w := request(f.s, http.MethodPost, "/web/compose/stacks", createForm(composeEnv).Encode(),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "Authorization": "Bearer " + auditToken})
+	if w.Header().Get("HX-Redirect") != "/stacks/shop/edit?var=OWN" {
+		t.Fatalf("%s %s", w.Header().Get("HX-Redirect"), w.Body)
+	}
+	if recipe, err := f.s.store.ReadPkl("shop"); err != nil || !strings.Contains(recipe, "// edited") || strings.Contains(recipe, "sentinel") {
+		t.Errorf("%q %v", recipe, err)
+	}
+	if got, err := f.variables.Values("shop"); err != nil || !maps.Equal(got, composeEnvValues) {
+		t.Errorf("%v %v", got, err)
+	}
+	// A second try with the same name changes nothing.
+	changed := maps.Clone(composeEnv)
+	changed["worker.env"] = "DB_PASSWORD=sentinel-other\n"
+	_, body = f.post("/web/compose/stacks", createForm(changed))
+	contains(t, body, "Stack not created", "already exists")
+	if got, _ := f.variables.Values("shop"); !maps.Equal(got, composeEnvValues) {
+		t.Errorf("an existing stack's variables changed: %v", got)
+	}
+	if strings.Contains(body, "sentinel") {
+		t.Error(body)
+	}
+	f.private()
+}
+
+func TestComposeEnvFilesRefusalsStoreNothing(t *testing.T) {
+	f := newComposeFixture(t)
+	with := func(name, text string) map[string]string {
+		files := maps.Clone(composeEnv)
+		files[name] = text
+		return files
+	}
+	for what, c := range map[string]struct {
+		files map[string]string
+		want  []string
+	}{
+		"a line that would interpolate": {with("worker.env", "A=1\nDB_PASSWORD=sentinel$x\n"), []string{"env file <span class=\"ui-mono\">worker.env</span>", "Line 2"}},
+		"a required file left empty":    {with("worker.env", ""), []string{"the contents of worker.env are needed"}},
+		"a value too large":             {with("worker.env", "BIG=sentinel"+strings.Repeat("x", 17000)), []string{"The value of BIG is larger"}},
+		"too large together":            {with("worker.env", "#sentinel"+strings.Repeat("x", 1<<20)), []string{"larger than 1 MiB together"}},
+	} {
+		_, body := f.post("/web/compose", envForm(c.files))
+		contains(t, body, c.want...)
+		if strings.Contains(body, "sentinel") {
+			t.Errorf("%s: a value is shown:\n%.2000s", what, body)
+		}
+		_, body = f.post("/web/compose/stacks", createForm(c.files))
+		contains(t, body, "Stack not created")
+		if strings.Contains(body, "sentinel") {
+			t.Errorf("%s: a value is shown:\n%.2000s", what, body)
+		}
+		f.nothing(what)
+	}
+	// Saving the variables fails: there is room for none.
+	for i := range 64 {
+		if err := f.variables.Set("", fmt.Sprintf("FILL_%d", i), strings.Repeat("x", 16300), false); err != nil {
+			break
+		}
+	}
+	_, body := f.post("/web/compose/stacks", createForm(with("worker.env", "BIG="+strings.Repeat("sentinel", 2000))))
+	contains(t, body, "Stack not created", "too large")
+	if strings.Contains(body, "sentinel") {
+		t.Error("a value is shown")
+	}
+	f.nothing("a full variable store")
+	f.private()
+}
+
+func TestComposeEnvFilesAPI(t *testing.T) {
+	f := newComposeFixture(t)
+	post := func(path string, body map[string]any) (int, string) {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := request(f.s, http.MethodPost, path, string(raw), map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + auditToken})
+		return w.Code, w.Body.String()
+	}
+	code, body := post("/api/compose", map[string]any{"name": "shop", "compose": composeWithEnv})
+	contains(t, body, `"env_files":[{"name":".env","required":true},{"name":"extra.env","required":false},{"name":"worker.env","required":true}]`)
+	if code != http.StatusUnprocessableEntity {
+		t.Errorf("%d %s", code, body)
+	}
+	code, body = post("/api/compose", map[string]any{"name": "shop", "compose": composeWithEnv, "env_files": composeEnv})
+	if code != http.StatusOK || strings.Contains(body, "sentinel") {
+		t.Errorf("%d %s", code, body)
+	}
+	for what, c := range map[string]struct {
+		files map[string]string
+		code  int
+	}{
+		"missing":  {nil, http.StatusUnprocessableEntity},
+		"bad line": {map[string]string{".env": "sentinel", "worker.env": "A=1"}, http.StatusUnprocessableEntity},
+		"too big":  {map[string]string{".env": "A=sentinel" + strings.Repeat("x", 17000), "worker.env": "A=1"}, http.StatusBadRequest},
+	} {
+		code, body := post("/api/stacks", map[string]any{"name": "shop", "compose": map[string]any{"compose": composeWithEnv, "env_files": c.files}})
+		if code != c.code || strings.Contains(body, "sentinel") {
+			t.Errorf("%s: %d %s", what, code, body)
+		}
+		f.nothing(what)
+	}
+	code, body = post("/api/stacks", map[string]any{"name": "shop", "compose": map[string]any{"compose": composeWithEnv, "env_files": composeEnv}})
+	if code != http.StatusCreated || strings.Contains(body, "sentinel") {
+		t.Fatalf("%d %s", code, body)
+	}
+	if got, err := f.variables.Values("shop"); err != nil || !maps.Equal(got, composeEnvValues) {
+		t.Errorf("%v %v", got, err)
+	}
+	if code, body = post("/api/stacks", map[string]any{"name": "shop", "compose": map[string]any{"compose": composeWithEnv, "env_files": composeEnv}}); code != http.StatusConflict || strings.Contains(body, "sentinel") {
+		t.Errorf("%d %s", code, body)
+	}
+	f.private()
+}
+
+// Both routes that save env values need a sign-in, and a browser its CSRF token.
+func TestComposeCreateDenied(t *testing.T) {
+	f := newComposeFixture(t)
+	var cookie string
+	login := request(f.s, http.MethodPost, "/login", "user=admin&password=synthetic-password", map[string]string{"Content-Type": "application/x-www-form-urlencoded"})
+	for _, c := range login.Result().Cookies() {
+		if c.Name == auth.SessionCookie {
+			cookie = c.Name + "=" + c.Value
+		}
+	}
+	if w := request(f.s, http.MethodGet, "/stacks/new", "", map[string]string{"Cookie": cookie}); cookie == "" || w.Code != http.StatusOK {
+		t.Fatalf("not signed in: %d", w.Code)
+	}
+	api, err := json.Marshal(map[string]any{"name": "shop", "compose": map[string]any{"compose": composeWithEnv, "env_files": composeEnv}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, route := range []struct{ path, contentType, body string }{
+		{"/web/compose/stacks", "application/x-www-form-urlencoded", createForm(composeEnv).Encode()},
+		{"/web/compose", "application/x-www-form-urlencoded", envForm(composeEnv).Encode()},
+		{"/api/stacks", "application/json", string(api)},
+	} {
+		for who, headers := range map[string]map[string]string{
+			"nobody":         {},
+			"a wrong token":  {"Authorization": "Bearer wrong"},
+			"no CSRF token":  {"Cookie": cookie},
+			"a wrong token ": {"Cookie": cookie, "X-CSRF-Token": "wrong"},
+		} {
+			headers["Content-Type"] = route.contentType
+			w := request(f.s, http.MethodPost, route.path, route.body, headers)
+			if w.Code != http.StatusUnauthorized && w.Code != http.StatusForbidden && w.Code != http.StatusSeeOther {
+				t.Errorf("%s %s: %d %s", route.path, who, w.Code, w.Body)
+			}
+			if strings.Contains(w.Body.String(), "sentinel") {
+				t.Errorf("%s %s: a value is shown", route.path, who)
+			}
+			f.nothing(route.path + " " + who)
+		}
+	}
+	f.private()
 }

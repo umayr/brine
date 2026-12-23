@@ -19,11 +19,18 @@ type Problem struct {
 	Field   string // the Compose key it is in, if any
 	Message string
 	Advice  string // what to do instead
+	// File is the env file the problem is in, and Line then counts in it.
+	File string
+	// Needs is an env file that is named and whose contents were not given.
+	Needs string
 
 	node *yaml.Node
 }
 
 func (p *Problem) Error() string {
+	if p.File != "" {
+		return fmt.Sprintf("env file %s line %d: %s", p.File, p.Line, p.Message)
+	}
 	if p.Line == 0 {
 		return "compose: " + p.Message
 	}
@@ -172,7 +179,10 @@ func advice(p *Problem, value *yaml.Node) string {
 	case "build":
 		return "Build the image and push it to a registry, then name it with image."
 	case "env_file":
-		return "Move the lines to environment. Write a value as ${NAME} to set it on the Variables tab."
+		if unknown {
+			return "Move the lines to environment. Write a value as ${NAME} to set it on the Variables tab."
+		}
+		return "Name each file as a path, or as a mapping of path and required."
 	case "secrets", "configs":
 		return "Remove it. Use environment values, or add secret files to the recipe afterwards."
 	case "extends", "include":

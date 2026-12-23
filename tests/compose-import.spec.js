@@ -113,3 +113,62 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     expect(creations).toBe(1);
   });
 }
+
+const withEnv = `services:
+  web:
+    image: ghcr.io/example/app:\${APP_TAG}
+    env_file:
+      - .env
+      - {path: mail.env, required: false}
+`;
+
+for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 320, 'dark']]) {
+  test(`the env files of a Compose file become the stack's variables: ${label}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.emulateMedia({ colorScheme: theme });
+    const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    const name = `compose-env-${width}`;
+    await page.goto(new URL('/stacks/new', base).href);
+    await page.getByRole('group', { name: 'Start from' }).getByRole('button', { name: 'From Compose' }).click();
+    const form = page.locator('#compose-source');
+    const result = page.locator('#compose-result');
+    await form.getByLabel('Stack name').fill(name);
+    await form.getByRole('textbox', { name: 'Compose file' }).fill(withEnv);
+    await form.getByRole('radio', { name: /No, this is a new stack/ }).check();
+    const convert = form.getByRole('button', { name: 'Convert' });
+    await convert.click();
+
+    const env = form.getByRole('textbox', { name: 'Contents of .env' });
+    const mail = form.getByRole('textbox', { name: /Contents of mail\.env/ });
+    await expect(env).toBeVisible();
+    await expect(mail).toBeVisible();
+    await expect(form).toContainText('not a secret');
+    await expect(form).toContainText('unencrypted');
+    await expect(form.getByRole('link', { name: 'secrets', exact: true })).toHaveAttribute('href', '/settings/secrets');
+    await expect(result.getByRole('textbox')).toHaveCount(0);
+
+    await env.fill('APP_TAG=3\nDB_PASSWORD=$synthetic-env-value\n');
+    await convert.click();
+    await expect(result.getByRole('alert')).toContainText('env file .env · Line 2');
+    await expect(result).not.toContainText('synthetic-env-value');
+    // What was pasted stays.
+    await expect(env).toHaveValue(/synthetic-env-value/);
+
+    await page.getByLabel('Or choose it for .env').setInputFiles({ name: '.env', mimeType: 'text/plain', buffer: Buffer.from("APP_TAG=3\r\nDB_PASSWORD='synthetic-env-value'\r\n") });
+    await expect(env).toHaveValue(/'synthetic-env-value'/);
+    await expect(result).toBeEmpty();
+    await convert.click();
+    const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
+    await expect(notes).toContainText('APP_TAG, DB_PASSWORD');
+    await expect(result).not.toContainText('synthetic-env-value');
+    await expect(env).toHaveCount(1);
+    expect(await fits()).toBe(true);
+
+    await result.getByRole('button', { name: 'Create stack' }).click();
+    await expect(page).toHaveURL(new RegExp(`/stacks/${name}/edit$`));
+    expect(page.url()).not.toContain('synthetic');
+    await page.goto(new URL(`/stacks/${name}#variables`, base).href);
+    await page.getByRole('tab', { name: 'Variables' }).or(page.getByRole('link', { name: 'Variables' })).first().click();
+    await expect(page.locator('input[value="synthetic-env-value"]')).toBeVisible();
+  });
+}

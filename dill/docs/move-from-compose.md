@@ -103,6 +103,12 @@ In Brine, `${V}` is the variable `V` of the Variables tab (the recipe reads `env
 
 `$$` is a literal `$`. Nesting goes four levels. `:?` messages are written into the file, so keep secrets out. Containers carry the resolved values, so `inspect` shows them. `plan` redacts environment values but shows command arguments and labels.
 
+## Env files
+
+Brine's **From Compose** asks for each file `env_file` names; `dill-import` does not read them. Each name stays the service's environment key and reads a variable of the stack; no value is written into the recipe. As in Compose, `environment` wins over `env_file`, a later file over an earlier one, and only `.env` also fills in `${...}`. A variable is named after the key in capitals. Where that name already holds another value, or is one the Compose file reads and `.env` does not set, it is named after the service too, and the recipe says so.
+
+Lines are read as `[export ]NAME=value`, unquoted, `'single'` or `"double"` quoted, with `#` comments; double quotes take `\\`, `\"`, `\n`, `\r` and `\t`. What Compose might read differently is refused with its line: a `$` outside single quotes, a value over several lines, a name without `=`, other escapes. `format` is not supported.
+
 ## What converts differently
 
 | Compose | Dill |
@@ -134,7 +140,8 @@ The import fails on any of these; nothing is silently dropped.
 | Compose | Instead |
 |---|---|
 | `build` | Build and push an image first |
-| `env_file`, `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
+| `env_file` in `dill-import` (Brine [converts it](#env-files)) | `environment`, `--env-file`, or [secret files](secrets.md) |
+| `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
 | `extends`, `include`, `x-` fields below the top level | Flatten into one file by hand |
 | `profiles`, `scale`, `post_start`, `pre_stop`, `deploy` beyond its memory and CPU limits, or limits that differ from `mem_limit` and `cpus` | Remove; use jobs for hooks |
 | `expose`, `links`, `volumes_from`, `mac_address`, other unknown keys | Remove |

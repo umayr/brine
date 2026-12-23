@@ -38,6 +38,13 @@
 #source-selector .ui-seg button { white-space: nowrap; }
 #compose-source .ui-form > label, #compose-source .ui-form-label { align-self: start; padding-top: var(--space-1-5); }
 .nf-compose-input { font-size: var(--font-size-sm); white-space: pre; }
+/* One box for each env file, across both columns of the form. */
+.nf-compose-envs, #compose-env-boxes, .nf-compose-env, .nf-compose-env > label { display: grid; gap: var(--space-2); min-width: 0; }
+.nf-compose-envs { grid-column: 2; }
+.nf-compose-envs .ui-form-hint { grid-column: 1; margin: 0; }
+.nf-compose-envs[hidden] { display: none; }
+#compose-env-boxes { gap: var(--space-4); }
+@media (max-width: 680px) { .nf-compose-envs { grid-column: 1; } }
 .nf-choice { justify-content: flex-start; align-items: baseline; flex-wrap: wrap; cursor: pointer; }
 .nf-choice .ui-label-hint { flex-basis: 100%; margin-left: calc(var(--space-4) + var(--space-2)); }
 .nf-compose-result:not(:empty) { display: grid; gap: var(--space-4); margin-bottom: var(--space-6); }

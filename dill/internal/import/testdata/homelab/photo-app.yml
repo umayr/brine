@@ -1,11 +1,10 @@
-# Four services. Where the pictures and the database live is set in photos.env
-# and in the variables of the same names.
+# Four services. Where the pictures and the database live is set in .env.
 name: photos
 services:
   web:
     image: registry.example/photo-web:${PHOTOS_TAG:-3}
     ports: ["2283:2283"]
-    env_file: [photos.env]
+    env_file: [.env]
     volumes:
       - ${LIBRARY_DIR}:/library
       - ./thumbnails:/thumbnails
@@ -16,7 +15,7 @@ services:
       disable: false
   faces:
     image: registry.example/photo-faces:${PHOTOS_TAG:-3}
-    env_file: [photos.env]
+    env_file: [.env]
     volumes: ["weights:/weights"]
     restart: always
   index:
