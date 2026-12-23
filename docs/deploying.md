@@ -86,8 +86,12 @@ that runs: on the stack list and stack page, in
 - A check is a `HEAD` request, which Docker Hub does not count as a pull. When a
   multi-platform tag has moved, up to three manifests are read once, to see
   whether this platform's image changed; those do count.
-- **Cannot tell**, with the reason: a digest-pinned or locally built image, pull
-  policy `never`, a registry that needs a login or does not answer. **Not
+- A recipe that pins `name:tag@sha256:…` is compared too. When the tag has moved
+  it is **pin outdated**: Update will not fetch it, so edit the digest in the
+  recipe to the one shown.
+- **Cannot tell**, with the reason: a digest without a tag or a locally built
+  image, pull policy `never`, a registry that needs a login (Docker Hub says that of a repository it does not
+  have, too) or does not answer. **Not
   known**: not checked yet, or the host's agent is too old or read-only. Neither
   means up to date.
 - Only the tag the recipe names is compared. A newer version tag (`1.5.0` for a

@@ -55,8 +55,9 @@ also for this machine (host `local`). It saves nothing.
 
 `GET .../updates` says whether [newer images](deploying.md#newer-images) exist:
 `enabled`, `known`, `checked_at`, `note` and `services` (`service`, `image`,
-`state` of `available`, `current`, `cannot_tell` or `not_running`, `reason`,
-`digest`, `since`). `known: false` does not mean up to date. `POST .../updates`
+`state` of `available`, `current`, `pin_outdated`, `cannot_tell` or
+`not_running`, `reason`, `digest`, `checked_at`, `since`). `pin_outdated` means
+the recipe's digest has to be edited: an update does not fetch `digest`. `known: false` does not mean up to date. `POST .../updates`
 checks now and answers the same.
 
 ## Saved data
