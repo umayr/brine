@@ -152,9 +152,10 @@ func (h *Handler) drift(ctx context.Context, st *store.Stack, host string, fresh
 	checkCtx, cancel := context.WithTimeout(ctx, driftCheckTimeout)
 	defer cancel()
 	v := h.checkDrift(checkCtx, st, d.Last, d.Stopped)
-	slot.key, slot.view = key, v
-	// A check cut off by a page that was left says nothing about the stack.
+	// A check cut off by a page that was left says nothing about the stack, so
+	// it is not kept and the next view checks again.
 	if ctx.Err() == nil {
+		slot.key, slot.view = key, v
 		h.driftCache.note(st.Name, key, v)
 	}
 	return v
