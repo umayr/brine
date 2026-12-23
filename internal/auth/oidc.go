@@ -389,9 +389,11 @@ func (a *Authenticator) HandleSSOStart(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, p.flowCookie(cookie, a.secure, int(flowLife/time.Second)))
 	options := []oauth2.AuthCodeOption{oidc.Nonce(f.nonce), oauth2.S256ChallengeOption(f.verifier)}
 	// "Sign in again" asks the provider for the person, not only for its own
-	// memory of them. Whether it did is told by auth_time alone.
+	// memory of them. Whether it did is told by auth_time alone. max_age is not
+	// 0: Authelia checks it again after taking the password, finds the answer
+	// already too old and never returns.
 	if r.URL.Query().Get("again") != "" {
-		options = append(options, oauth2.SetAuthURLParam("max_age", "0"), oauth2.SetAuthURLParam("prompt", "login"))
+		options = append(options, oauth2.SetAuthURLParam("max_age", "60"), oauth2.SetAuthURLParam("prompt", "login"))
 	}
 	http.Redirect(w, r, p.oauth(found).AuthCodeURL(f.state, options...), http.StatusSeeOther)
 }

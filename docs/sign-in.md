@@ -47,9 +47,14 @@ Making a token, giving the owner role and turning a protection off ask for the
 owner password, or proof that the person signed in at the provider within the
 last ten minutes. Brine takes that only from the ID token's `auth_time`; a
 provider that is still signed in can otherwise answer without the person.
-**Sign in again** asks with `max_age=0` and `prompt=login`, for which OpenID
+**Sign in again** asks with `max_age=60` and `prompt=login`, for which OpenID
 Connect requires `auth_time`. A provider that does not send it, or does not ask
 the person again, leaves only the owner password.
+
+Authelia 4.39.28 sends `auth_time`, asks for the password again on **Sign in
+again** (after showing its consent page, even with `implicit` consent) and
+answers with a new `auth_time`. With `max_age=0` it took the password and then
+kept answering *Failed to confirm your identity*, so Brine does not send that.
 
 Brine also reads `email` and `email_verified`, to show them in People.
 

@@ -53,7 +53,7 @@ func TestFreshSignInGoesByAuthTime(t *testing.T) {
 	if q := asked(ssoStartPath); q.Has("prompt") || q.Has("max_age") {
 		t.Error("an ordinary sign-in asks for the person again:", q)
 	}
-	if q := asked(ssoStartPath + "?again=1"); q.Get("prompt") != "login" || q.Get("max_age") != "0" {
+	if q := asked(ssoStartPath + "?again=1"); q.Get("prompt") != "login" || q.Get("max_age") != "60" {
 		t.Error("Sign in again does not ask for the person:", q)
 	}
 	for name, claim := range map[string]func(map[string]any){
