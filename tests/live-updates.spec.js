@@ -1,7 +1,9 @@
 const {test,expect}=require('@playwright/test');
 const base=process.env.BRINE_FIXTURE_BASE_URL;
+// The main fixture has source history on; this one has no archive.
+const unarchived=process.env.BRINE_BIG_FIXTURE_BASE_URL;
 test('Source History is a settings sibling, without mutating controls when no archive is configured',async({page})=>{
- await page.goto(base+'/settings');
+ await page.goto(unarchived+'/settings');
  const nav=page.getByRole('navigation',{name:'Settings sections'});
  await nav.getByRole('link',{name:'Source History',exact:true}).click();
  await expect(nav.getByRole('link',{name:'Source History',exact:true})).toHaveAttribute('aria-current','page');

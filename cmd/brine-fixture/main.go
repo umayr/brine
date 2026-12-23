@@ -51,6 +51,7 @@ func main() {
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, in the fixture's own temporary data only")
+	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
 	flag.Parse()
 	if *syntheticRollback {
 		*withAuth = true
@@ -250,6 +251,9 @@ func main() {
 			log.Fatal(err)
 		}
 		webHandler.EnableAudit(auditLog)
+	}
+	if *sourceHistory {
+		webHandler.EnableSyntheticSourceHistory(fixtureSource{}, fixtureSource{})
 	}
 	if *syntheticDeployed {
 		stacks := newFixtureDeployed()
