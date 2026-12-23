@@ -13,8 +13,15 @@ Dill reads secret files on the target and never contacts a secret provider.
 Each granted secret is one file:
 
 ```
-/run/dill/secrets/<stack>/<name>
+/var/lib/dill/secrets/<stack>/<name>
 ```
+
+That is the path on Brine's own machine. A paired host keeps its files in its
+agent's folder. Both are on disk, unencrypted, so that services start after a
+reboot even when Brine or the provider is not up yet. Root and each file's owner
+can read them. Leave the folder out of your backups. A secret you revoke at the
+provider stays in its file until the next operation or until you remove it.
+[Files in memory](#files-in-memory) is the alternative.
 
 A file is **managed** when Dill's writer created it, and **external** otherwise.
 Brine binds a secret name to a provider reference and writes that file. A name
@@ -57,11 +64,9 @@ operation on each target that received it.
   agent's pinned connection before it asks for the plan or sends the request.
 - **Start and restart**, on this machine or a paired host, take owners and modes
   from the project sent with them, as a deploy does.
-- **Startup** rewrites the files Brine had written for local stacks, because
-  `/run` is usually cleared on reboot. It skips protected stacks and never
-  starts containers, so a container the
-  engine restarts on boot can come up before its file exists. Remote hosts are
-  rewritten at their next operation.
+- **Startup** rewrites the files Brine had written for local stacks. It skips
+  protected stacks and never starts containers. Remote hosts are rewritten at
+  their next operation.
 
 Brine stores references, names, owners and modes in
 `<data-dir>/managed-secrets/`, never values.
@@ -130,13 +135,13 @@ of its grant. Do not bind a name that another writer owns: Dill refuses to
 overwrite an external file, so the operation is blocked.
 
 - Infisical Agent: set a template's `destination-path` to
-  `/run/dill/secrets/<stack>/<name>`.
+  `/var/lib/dill/secrets/<stack>/<name>`.
 - Vault Agent: set a template's `destination` to the same path, and `perms`,
   `user` and `group` to match the grant.
 
 ## Directory and Docker
 
-`--secrets-dir` (default `/run/dill/secrets`) sets the directory on the Brine
+`--secrets-dir` (default `/var/lib/dill/secrets`) sets the directory on the Brine
 host. Brine passes it to local Dill. A remote agent has its own setting.
 
 The container engine resolves bind sources on the host, so Dill, Brine and the
@@ -144,8 +149,31 @@ engine must see the same path. When Brine runs in a container, mount it at the
 same location:
 
 ```sh
-docker run ... -v /run/dill/secrets:/run/dill/secrets ...
+docker run ... -v /var/lib/dill/secrets:/var/lib/dill/secrets ...
 ```
+
+The packaged systemd unit runs Brine as an ordinary user, which can neither write
+nor read files owned by root, the default owner. Use the container install for
+stacks with secrets.
+
+### Files in memory
+
+Give Brine a folder under `/run`, which is usually cleared on reboot, and mount
+the same path when Brine runs in a container:
+
+```sh
+docker run ... -v /run/dill/secrets:/run/dill/secrets ... --secrets-dir /run/dill/secrets
+```
+
+The values are then never on disk, but the engine starts containers at boot
+before Brine has written the files again. A service whose file is missing stays
+stopped, also once the file is back: start it from its stack's page. Files you
+place there yourself have to be placed again. The login of the provider is still
+a file on Brine's disk.
+
+Up to v0.32.0 this folder was the default. To change over, mount the new folder,
+drop any `--secrets-dir`, and deploy each stack that has secrets once: its
+containers are recreated with the new path.
 
 Only rootful Docker and rootful Podman are supported by this contract. On a
 rootless engine, or one that remaps user namespaces, Dill reports that it

@@ -30,7 +30,7 @@ func Example() {
 		Engine:      host.Docker,
 		Socket:      "unix:///var/run/docker.sock",
 		StateDir:    "/var/lib/dill/state",
-		SecretsDir:  "/run/dill/secrets",
+		SecretsDir:  "/var/lib/dill/secrets",
 		PklPath:     pkl.PklPath,
 		PklCacheDir: pkl.PklCacheDir,
 	})

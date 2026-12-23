@@ -20,9 +20,11 @@ The stack needs a `name`, and `-p` must not contradict it.
 
 ## Where files live
 
-`<root>/<stack>/<name>`. The root is `--secrets-dir` (on `up`, `plan`, `diff`, `start`, `restart`, `job` and `secrets status|write|remove`) or `DILL_SECRETS_DIR`, and defaults to `/run/dill/secrets`. It must be an absolute, clean path without symlinks.
+`<root>/<stack>/<name>`. The root is `--secrets-dir` (on `up`, `plan`, `diff`, `start`, `restart`, `job` and `secrets status|write|remove`) or `DILL_SECRETS_DIR`, and defaults to `/var/lib/dill/secrets`. It must be an absolute, clean path without symlinks.
 
-The engine resolves the mount source on its host, so Dill and the engine must see the same path. A container that runs Dill needs the directory mounted at that path, for example `-v /run/dill/secrets:/run/dill/secrets`. `/run` is usually a tmpfs: its contents do not survive a reboot and must be written again.
+The engine resolves the mount source on its host, so Dill and the engine must see the same path. A container that runs Dill needs the directory mounted at that path, for example `-v /var/lib/dill/secrets:/var/lib/dill/secrets`.
+
+The files are on disk, unencrypted, so that they are there when the engine starts containers at boot. Root and each file's owner can read them; leave the folder out of backups. To keep them in memory instead, use a folder under `/run`. It is empty after a reboot: a container whose file is missing then stays stopped, and has to be started once the file is written again.
 
 ## A valid file
 

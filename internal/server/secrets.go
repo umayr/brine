@@ -31,7 +31,8 @@ func (s *Server) openSecretSources() error {
 }
 
 // rewriteSecrets restores managed files Brine has written for local stacks,
-// which a reboot clears. It only writes files and never starts containers.
+// which a reboot clears where --secrets-dir is in memory. It only writes files
+// and never starts containers.
 // Brine's own agent may still be opening Dill's host package, so a stack that
 // fails is tried again a few times.
 func (s *Server) rewriteSecrets(ctx context.Context) {
