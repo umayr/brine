@@ -12,17 +12,15 @@ import (
 // DownEngine is the explicit engine capability needed for stack-wide cleanup.
 // ListStack must return only names bearing this stack's managed labels. InspectConfig
 // must return authoritative IDs and labels; mutation methods must accept IDs.
-// RemoveNetwork must fail safely if it cannot prove network removal is safe.
 type DownEngine interface {
 	ListStack(context.Context, string) ([]string, error)
 	InspectConfig(context.Context, string) (*LiveConfig, error)
 	StopService(context.Context, string) error
 	RemoveService(context.Context, string) error
-	RemoveNetwork(context.Context, string) error
 }
 
 // DownEvent records an attempted phase. A nil error does not prove deletion:
-// the resource may already be absent, or a network may have been retained.
+// the resource may already be absent.
 type DownEvent struct {
 	Phase, Name string
 	Err         error

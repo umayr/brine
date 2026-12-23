@@ -18,7 +18,7 @@ test('local metrics load only when visible, respect manual mode and distinguish 
   await expect(field(panel, 'CPU')).toHaveText('0.00%');
   await expect(field(panel, 'Health')).toHaveText('healthy');
   await expect(field(panel, 'Restarts')).toHaveText('0');
-  await expect(field(panel, 'Memory used')).toHaveText('123456 B');
+  await expect(field(panel, 'Memory used')).toHaveText('120.6 KB (123456 B)');
   await expect(field(panel, 'Memory limit')).toHaveText('Unavailable');
   await expect(field(panel, 'Network received (total)')).toHaveText('0 B');
   await expect(field(panel, 'Network sent (total)')).toHaveText('Unavailable');

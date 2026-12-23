@@ -32,6 +32,15 @@ func earlierWhat(rec *hostdeploy.Record) string {
 	return "an earlier version"
 }
 
+// earlierAt is when the version a deploy went back to was deployed, where no
+// revision names it, so that the pages can give the time as they give others.
+func earlierAt(rec *hostdeploy.Record) *time.Time {
+	if rec.GoBack == "" || rec.Revision != "" {
+		return nil
+	}
+	return rec.GoBackFrom
+}
+
 // hasData reports whether the plan names storage that going back leaves as the
 // newer version wrote it: a volume, or a file or folder bound from the host.
 func hasData(plan *agentapi.DeployPlan) bool {
@@ -91,8 +100,9 @@ func (h *Handler) offerGoBack(ctx context.Context, stack, host string, rows []*h
 
 // earlierVersion is what the stack page says while an earlier version runs.
 type earlierVersion struct {
-	What string
-	At   time.Time
+	What   string
+	WhatAt *time.Time
+	At     time.Time
 	// Source is where the stack's files come from, and Differs how they compare
 	// with what runs: "differs", "same", or "unknown" when they cannot be read.
 	Source, Differs string
@@ -116,7 +126,7 @@ func (h *Handler) earlierVersionOf(ctx context.Context, stack *store.Stack, host
 	if rec == nil || rec.GoBack == "" || rec.Host != host || !rec.Succeeded() {
 		return nil
 	}
-	v := &earlierVersion{What: earlierWhat(rec), At: rec.CreatedAt, Source: "workspace", Differs: "unknown"}
+	v := &earlierVersion{What: earlierWhat(rec), WhatAt: earlierAt(rec), At: rec.CreatedAt, Source: "workspace", Differs: "unknown"}
 	if stack.Git != nil {
 		v.Source = "Git"
 	}

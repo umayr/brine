@@ -67,10 +67,10 @@ async function main() {
     await metrics.getByRole('button', { name: 'Refresh metrics' }).click();
     const value = label => metrics.getByText(label, { exact: true }).locator('..').locator('dd');
     await expect(value('CPU')).toHaveText(/^\d+\.\d{2}%$/, { timeout: 15000 });
-    await expect(value('Memory used')).toHaveText(/^\d+ B$/);
-    await expect(value('Memory limit')).toHaveText(/^\d+ B$/);
-    await expect(value('Network received (total)')).toHaveText(/^\d+ B$/);
-    await expect(value('Network sent (total)')).toHaveText(/^\d+ B$/);
+    await expect(value('Memory used')).toHaveText(/^(\d+ B|\d+(\.\d+)? [KMGT]B \(\d+ B\))$/);
+    await expect(value('Memory limit')).toHaveText(/^(\d+ B|\d+(\.\d+)? [KMGT]B \(\d+ B\))$/);
+    await expect(value('Network received (total)')).toHaveText(/^(\d+ B|\d+(\.\d+)? [KMGT]B \(\d+ B\))$/);
+    await expect(value('Network sent (total)')).toHaveText(/^(\d+ B|\d+(\.\d+)? [KMGT]B \(\d+ B\))$/);
     await expect(value('Restarts')).toHaveText('0');
     await expect(value('Health')).toHaveText('Not configured');
     console.log('Packaged local live metrics: real Docker CPU, memory, network counters, restart count and health configuration rendered in Chromium.');

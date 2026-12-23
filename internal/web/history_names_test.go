@@ -1,0 +1,75 @@
+package web
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/encoding/protojson"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// An unknown outcome that was acknowledged is named until something later
+// succeeds. One that is still unresolved stays.
+func TestLastAttemptUnknownOutcome(t *testing.T) {
+	for name, c := range map[string]struct {
+		acknowledged, later, named bool
+	}{
+		"acknowledged":                    {true, false, true},
+		"acknowledged, then a success":    {true, true, false},
+		"unresolved, something succeeded": {false, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newDeployRig(t)
+			r.record(t, "a", 0, "h1", "up", "unknown", nil)
+			recs, err := r.svc.Store.List("web")
+			if err != nil || len(recs) != 1 {
+				t.Fatal(recs, err)
+			}
+			recs[0].Acknowledged = c.acknowledged
+			if err := r.svc.Store.Save(recs[0]); err != nil {
+				t.Fatal(err)
+			}
+			if c.later {
+				r.record(t, "b", -time.Minute, "h1", "up", "succeeded", nil)
+			}
+			if got := r.handler.lastHostAttempt("web", "h1"); (got != nil) != c.named {
+				t.Fatalf("named: %+v", got)
+			}
+		})
+	}
+}
+
+// History names Start fresh by its own name, not as data used as it is.
+func TestStartFreshHasItsOwnName(t *testing.T) {
+	for want, skipped := range map[string][]string{
+		"Start fresh":                       {"db", "web"},
+		"Use data as it is":                 nil,
+		"Start fresh and use data as it is": {"web"},
+	} {
+		raw, err := protojson.Marshal(&agentapi.DeployRequest{AcceptData: []string{"db", "web"}, SkipSnapshots: skipped})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := &hostdeploy.Record{Stack: "web", Host: "h1", State: hostdeploy.StateRecorded, Outcome: "succeeded", Request: raw}
+		if got := newDeployRig(t).handler.recordView(rec, "").Action; got != want {
+			t.Errorf("history: %q, want %q", got, want)
+		}
+		rows := deployRecords([]*hostdeploy.Record{rec}, func(string) string { return "edge" }, time.Now(), time.Hour)
+		if len(rows) != 1 || rows[0].Action != strings.ToLower(want) {
+			t.Errorf("activity: %+v, want %q", rows, want)
+		}
+	}
+}
+
+// An image ID reads the same whether or not the engine writes "sha256:".
+func TestShortImageIsOneFormat(t *testing.T) {
+	const digest = "b7c873bd97bdc9046fc0000000000000000000000000000000000000000000ab"
+	for _, id := range []string{digest, "sha256:" + digest} {
+		if got := shortImage(id); got != "b7c873bd97bd" {
+			t.Errorf("%s: %s", id, got)
+		}
+	}
+}

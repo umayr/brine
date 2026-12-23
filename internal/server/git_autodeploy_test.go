@@ -245,3 +245,22 @@ func TestGitAutoDeployNotesEachPassAndForgetsAStackTurnedOff(t *testing.T) {
 		t.Fatalf("still noted: %+v", f.noted)
 	}
 }
+
+// A push that arrives while Brine stops adds no pass to the ones waited for.
+func TestGitAutoDeployRunNowAfterStopping(t *testing.T) {
+	f := &fakeAutoDeployWeb{passes: map[string]int{}}
+	now := time.Unix(1_700_000_000, 0)
+	var logs []string
+	g := newTestDeployer(f, listedStacks{}, &now, &logs)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var pushes sync.WaitGroup
+	for i := range 20 {
+		pushes.Go(func() { _, _ = g.runNow(context.Background(), fmt.Sprint(i)) })
+	}
+	g.run(ctx)
+	pushes.Wait()
+	if _, err := g.runNow(context.Background(), "late"); !errors.Is(err, web.ErrGitStackBusy) || f.count("late") != 0 {
+		t.Fatalf("a pass after stopping: %d, %v", f.count("late"), err)
+	}
+}

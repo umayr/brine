@@ -97,3 +97,42 @@ test('Git settings have labelled inputs', async ({ page }, testInfo) => {
   await expect(page.getByRole('textbox', { name: 'Branch', exact: true })).toBeFocused();
   for (const name of ['Branch', 'Folder', 'Poll interval']) await expect(page.getByRole('textbox', { name, exact: true })).toBeVisible();
 });
+
+test('after a pull the files and the header are read again', async ({ page }) => {
+  await page.route('**/web/stacks/media/git/pull', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Pulled (synthetic)</div>' }));
+  const url = new URL('/stacks/media', base).href;
+  await page.goto(url);
+  // What the server draws after the pull.
+  await page.route(url, async route => {
+    const response = await route.fetch();
+    const body = (await response.text())
+      .replace('class="language-pkl">', 'class="language-pkl">// pulled\n')
+      .replace('All activity for this stack', 'All activity for this stack, read again');
+    return route.fulfill({ response, body });
+  });
+  await page.getByRole('button', { name: 'Pull latest' }).click();
+  const code = page.locator('.pk-panel:visible');
+  await expect(code).toContainText('// pulled');
+  await expect(code.locator('.ui-code-line').first()).toContainText('// pulled');
+  await expect(page.locator('#stack-statusline')).toContainText('read again');
+  await expect(page.locator('#git-result')).toContainText('Pulled (synthetic)');
+});
+
+test("the answers about the remote's version take the focus", async ({ page }) => {
+  const button = (path, name) => `<button type="button" hx-post="/web/stacks/media/git/${path}" hx-target="#git-result" hx-swap="innerHTML" hx-disabled-elt="this">${name}</button>`;
+  const answer = body => route => route.fulfill({ status: 200, contentType: 'text/html', body });
+  await page.route('**/web/stacks/media/git/pull', answer(button('remote', "Use the remote's version")));
+  await page.route('**/web/stacks/media/git/remote', answer(button('remote/apply', 'Replace this checkout')));
+  await page.route('**/web/stacks/media/git/remote/apply', answer('<p>Replaced (synthetic)</p>'));
+  await page.goto(new URL('/stacks/media', base).href);
+  await page.getByRole('button', { name: 'Pull latest' }).click();
+  const result = page.locator('#git-result');
+  for (const name of ["Use the remote's version", 'Replace this checkout']) {
+    await result.getByRole('button', { name }).focus();
+    // htmx binds swapped buttons as it settles.
+    await expect(result).not.toHaveClass(/htmx-settling/);
+    await page.keyboard.press('Enter');
+    await expect(result).toBeFocused();
+  }
+  await expect(result).toContainText('Replaced (synthetic)');
+});

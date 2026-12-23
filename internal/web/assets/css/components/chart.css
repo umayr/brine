@@ -20,4 +20,4 @@
 .ui-chart-tip { position: absolute; top: 0; padding: var(--space-1) var(--space-2); background: var(--surface-overlay); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); font-size: var(--font-size-xs); display: flex; flex-direction: column; pointer-events: none; white-space: nowrap; }
 .ui-chart-tip span { color: var(--text-dim); }
 .ui-chart-na { display: flex; align-items: center; gap: var(--space-2-5); padding: var(--space-4-5); border: var(--border-width) dashed var(--line-strong); border-radius: var(--radius-lg); color: var(--text-muted); margin-bottom: var(--space-7); }
-@media (max-width: 900px) { .ui-chart-grid { grid-template-columns: 1fr; } }
+@media (max-width: 900px) { .ui-chart-grid { grid-template-columns: minmax(0, 1fr); } }

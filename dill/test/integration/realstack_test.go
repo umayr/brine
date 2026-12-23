@@ -404,12 +404,12 @@ func (s *realStack) refuse(request stackRequest, want string) {
 	}
 }
 
-// down removes the containers. Dill keeps managed networks and reports each
-// one by failing, which is what docs/lifecycle-failures.md describes.
+// down removes the containers. Dill keeps the networks, as
+// docs/lifecycle-failures.md describes.
 func (s *realStack) down() {
 	s.t.Helper()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down"})
-	if err != nil && !strings.Contains(out, "retained") {
+	if err != nil {
 		s.t.Fatal(err)
 	}
 	if left := s.stackContainers(); len(left) != 0 {
@@ -705,11 +705,10 @@ func realStackVPN(t *testing.T, s *realStack) {
 
 	s.crashingOwner()
 
-	// Down without the recipe, which has only the labels to order by. The
-	// retained stack network still fails it.
+	// Down without the recipe, which has only the labels to order by.
 	s.up()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down", noRecipe: true})
-	if left := s.stackContainers(); len(left) != 0 {
+	if left := s.stackContainers(); err != nil || len(left) != 0 {
 		t.Fatalf("down without a recipe left %v: %v\n%s", left, err, out)
 	}
 	s.down()
@@ -976,13 +975,12 @@ func realStackTiers(t *testing.T, s *realStack) {
 	// down keeps the stack network and the declared ones.
 	s.up()
 	out, err := s.runner.Do(s.vars, stackRequest{action: "down"})
-	for _, network := range []string{s.name + "_front", s.name + "_back"} {
+	for _, network := range []string{s.name, s.name + "_front", s.name + "_back"} {
 		s.engineRun("network", "inspect", network)
 	}
-	// Every network kept is named: the stack's own by its failed removal.
-	if err == nil || !strings.Contains(out, fmt.Sprintf(`network "%s" retained`, s.name)) ||
-		!strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
-		t.Fatalf("down does not report the retained networks: %v\n%s", err, out)
+	// Every network kept is named, the stack's own too.
+	if err != nil || !regexp.MustCompile(`network kept +`+regexp.QuoteMeta(s.name)+`\s`).MatchString(out) || !strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
+		t.Fatalf("down does not report the kept networks: %v\n%s", err, out)
 	}
 }
 

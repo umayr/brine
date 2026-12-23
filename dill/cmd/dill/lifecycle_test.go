@@ -27,10 +27,6 @@ func (f *failingLifecycleEngine) RemoveService(_ context.Context, id string) err
 	f.calls = append(f.calls, "remove "+id)
 	return f.failure
 }
-func (f *failingLifecycleEngine) RemoveNetwork(_ context.Context, id string) error {
-	f.calls = append(f.calls, "network "+id)
-	return f.failure
-}
 func (f *failingLifecycleEngine) ListStackVolumes(context.Context, string) ([]string, error) {
 	return []string{"vol"}, nil
 }

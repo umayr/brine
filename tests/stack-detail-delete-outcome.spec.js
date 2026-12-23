@@ -32,11 +32,18 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
     const remove = page.getByRole('button', { name: 'Delete', exact: true });
     const deploy = page.locator('#host-plan-button');
     await remove.focus();
-    page.once('dialog', dialog => dialog.accept('not-the-stack'));
     await page.keyboard.press('Enter');
-    await expect(page.getByText('Confirmation did not match the stack name')).toBeVisible();
+    const name = page.locator('#modal-name');
+    await expect(name).toBeFocused();
+    await name.fill('not-the-stack');
+    await page.keyboard.press('Enter');
+    await expect(page.getByText('That is not the stack name. Nothing was changed.')).toBeVisible();
     expect(posts).toBe(0);
-    page.once('dialog', dialog => dialog.accept('observability'));
+    // Cancel gives the focus back to the button that asked.
+    await page.keyboard.press('Escape');
+    await expect(remove).toBeFocused();
+    await page.keyboard.press('Enter');
+    await name.fill('observability');
     await page.keyboard.press('Enter');
     await begun;
     const status = page.getByRole('status').and(page.locator('#stack-delete-result'));
@@ -47,6 +54,9 @@ for (const scenario of ['network loss', 'HTTP failure', 'unexpected HTML success
     release();
     if (scenario === 'confirmed deletion') {
       await expect(page).toHaveURL(new URL('/stacks', base).href);
+      // Arriving from the deleted stack's page: said, and the focus is in the page.
+      await expect(page.locator('#main-content')).toBeFocused();
+      await expect(page.locator('#toasts')).toContainText('Deleted observability');
     } else if (scenario === 'removal by labels') {
       // Deleted, and the page says how before leaving.
       await expect(status).toContainText('Deleted. Containers stopped by labels, recipe unreadable.');

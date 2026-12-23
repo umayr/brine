@@ -295,7 +295,7 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		}
 		switch {
 		case run.Refused != "":
-			msg := fmt.Sprintf("The containers were not removed (%s). Nothing was sent and the stack was not deleted.", run.Refused)
+			msg := refusalText("The containers were not removed", run.Refused, run.Words, "Nothing was sent and the stack was not deleted.")
 			if opts.Confirm == "" && (run.Refused == "source_unavailable" || run.Refused == "project_does_not_evaluate") {
 				msg += " Delete it from the stack page, which asks for its name, to remove its containers by their labels."
 			}

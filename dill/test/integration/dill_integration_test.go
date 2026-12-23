@@ -405,7 +405,7 @@ func TestDillLabelOnlyTeardown(t *testing.T) {
 		t.Fatalf("containers remain after label-only rm: %s", names)
 	}
 
-	// No containers left; down retains the network on both engines.
+	// No containers left; down keeps the network on both engines.
 	runDillDown(t, env.engine, stack, bin, "--engine", env.engine, "-p", stack, "down")
 
 	// Recreate and tear down a running stack without the config.
@@ -632,8 +632,8 @@ func runDillDown(t *testing.T, engine, stack, bin string, args ...string) {
 	}
 	before := inspectID()
 	out, err := exec.Command(bin, args...).CombinedOutput()
-	if err == nil || !strings.Contains(string(out), stack) || !strings.Contains(string(out), "retained") {
-		t.Fatalf("expected retained network error: err=%v output=%s", err, out)
+	if err != nil {
+		t.Fatalf("down: %v\n%s", err, out)
 	}
 	if after := inspectID(); after != before {
 		t.Fatalf("network identity changed: before=%s after=%s", before, after)
@@ -649,20 +649,16 @@ func cleanupStack(t *testing.T, bin, _ string, stack string) {
 			return
 		}
 		out, err := exec.Command(bin, "--engine", engine, "-p", stack, "down").CombinedOutput()
-		if err != nil && strings.Contains(string(out), stack) && strings.Contains(string(out), "retained") {
-			// The integration test owns this unique, synthetic network and runs
-			// against an isolated engine; Dill deliberately will not remove it.
-			if removeOut, removeErr := exec.Command(engineBinaryName(engine), "network", "rm", stack).CombinedOutput(); removeErr != nil {
-				t.Errorf("cleanup test network %s: %v\n%s", stack, removeErr, removeOut)
-				return
-			}
-			if retryOut, retryErr := exec.Command(bin, "--engine", engine, "-p", stack, "down").CombinedOutput(); retryErr != nil {
-				t.Errorf("cleanup retry stack %s: %v\n%s", stack, retryErr, retryOut)
-			}
-			return
-		}
 		if err != nil {
 			t.Errorf("cleanup stack %s: %v\n%s", stack, err, out)
+			return
+		}
+		// The integration test owns this unique, synthetic network and runs
+		// against an isolated engine; down keeps it.
+		if exec.Command(engineBinaryName(engine), "network", "inspect", stack).Run() == nil {
+			if removeOut, removeErr := exec.Command(engineBinaryName(engine), "network", "rm", stack).CombinedOutput(); removeErr != nil {
+				t.Errorf("cleanup test network %s: %v\n%s", stack, removeErr, removeOut)
+			}
 		}
 	})
 }

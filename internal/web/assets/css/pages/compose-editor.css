@@ -1,5 +1,6 @@
 /* New stack and the stack editor: file bar, editor column and snippets sidebar. */
 .nf-layout { display: grid; grid-template-columns: minmax(0, 1fr) 16rem; gap: var(--space-4); align-items: start; }
+.nf-layout-single { grid-template-columns: minmax(0, 1fr); }
 .nf-editor { min-width: 0; border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); background: var(--surface-panel); overflow: hidden; }
 .nf-flush { border-radius: 0; border-width: 0 0 var(--border-width); }
 .nf-bar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; border-bottom: var(--border-width) solid var(--line-default); background: var(--surface-bg); overflow-x: auto; }
@@ -29,7 +30,7 @@
 .nf-result { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nf-result:empty { display: none; }
 /* Diagnostics returned by validate: raw Dill output keeps its line breaks in monospace. */
-.nf-result .ui-notice { margin: 0; }
+.nf-result .ui-notice { margin: 0; white-space: normal; }
 .nf-result .ui-notice pre { margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .nf-poll { width: 8rem; }
 .nf-options { margin-bottom: var(--space-5); }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
@@ -244,9 +243,6 @@ func (a *applyRun) remove(ctx context.Context) error {
 	}
 	// Volumes go only once every container has.
 	gone := len(errs) == 0
-	if err := a.dropNetwork(ctx); err != nil {
-		errs = append(errs, err)
-	}
 	errs = append(errs, a.dropOwned(ctx, gone))
 	if errors.Join(errs...) == nil && !a.halted() {
 		errs = append(errs, a.dropImages(ctx))
@@ -362,42 +358,6 @@ func (a *applyRun) removeImage(ctx context.Context, image imageRef) error {
 		}
 	}
 	return a.engine.RemoveImage(ctx, image.ID, false)
-}
-
-// dropNetwork removes the stack's network after its containers, as dill down
-// does. An engine that keeps it says so, and that is kept, not failed.
-func (a *applyRun) dropNetwork(ctx context.Context) error {
-	var it *item
-	a.with(func() { it = a.byKey[key(Network, a.stack)] })
-	// dropOwned removes a teardown's.
-	if it == nil || a.removal.owned != nil {
-		return nil
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	var started error
-	a.with(func() { started = a.start(it) })
-	if started != nil {
-		return started
-	}
-	c, cancel := detached(ctx, changeDeadline)
-	defer cancel()
-	err := a.engine.RemoveNetwork(c, a.stack)
-	a.with(func() {
-		switch {
-		case err == nil:
-			a.done(it)
-		case answered(err) && strings.Contains(err.Error(), "retained"):
-			a.keep(it, err)
-			err = nil
-		case answered(err):
-			a.fail(it, ReasonEngineError, err)
-		default:
-			a.unsure(it, ReasonEngineUnavailable, err)
-		}
-	})
-	return err
 }
 
 // errVolumeKept fails a teardown that did not delete a volume it reviewed for

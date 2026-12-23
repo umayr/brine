@@ -26,7 +26,21 @@ func TestUnreadableStackIsListed(t *testing.T) {
 	if !strings.Contains(body, `data-unreadable-stack="half"`) || !strings.Contains(body, "deleteUnreadableStack(") || strings.Contains(body, "No stacks yet") {
 		t.Fatalf("inventory: %s", body)
 	}
-	if body := r.do("GET", "/attention", r.session, nil).Body.String(); !strings.Contains(body, "Stack data unreadable") {
+	// Every count includes it.
+	if !strings.Contains(body, `data-total="1"`) || !strings.Contains(body, `data-attention="1"`) {
+		t.Fatalf("inventory counts: %s", body)
+	}
+	if body := r.do("GET", "/attention", r.session, nil).Body.String(); !strings.Contains(body, "Stack data unreadable") || !strings.Contains(body, `href="/stacks/half"`) {
 		t.Fatalf("attention: %s", body)
+	}
+	if body := r.do("GET", "/", r.session, nil).Body.String(); !strings.Contains(body, "<b>1</b> stack<") || strings.Contains(body, "<b>0</b> stack") {
+		t.Fatalf("dashboard: %s", body)
+	}
+	// Its own page is in the shell, says what is wrong and offers Delete.
+	page := r.do("GET", "/stacks/half", r.session, nil)
+	for _, want := range []string{`aria-label="Breadcrumb"`, "This stack's data cannot be read.", `id="unreadable-delete"`} {
+		if page.Code != 200 || !strings.Contains(page.Body.String(), want) {
+			t.Fatalf("stack page missing %q: %d %s", want, page.Code, page.Body.String())
+		}
 	}
 }

@@ -28,10 +28,10 @@
         <td class="ui-cell-name" data-l="Actor"><bdi>{{.Actor}}</bdi>{{if .Via}}<div class="ui-cell-sub">{{.Via}}</div>{{end}}</td>
         <td class="ui-mono" data-l="Action">{{.Action}}{{range .Options}} {{template "ui/badge" (dict "Tone" "warn" "Label" . "Plain" true)}}{{end}}{{if .Volumes}}<div class="ui-cell-sub stack-break">Volumes: {{range $i, $v := .Volumes}}{{if $i}}, {{end}}<bdi>{{$v}}</bdi>{{end}}</div>{{end}}</td>
         <td data-l="Host">{{if .Host}}<bdi class="audit-host">{{.Host}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
-        <td data-l="Stack">{{if .Stack}}<bdi>{{.Stack}}</bdi>{{if .Revision}}<div class="ui-cell-sub ui-mono" title="{{.Revision}}">{{.ShortRevision}}</div>{{end}}{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
-        <td data-l="Object">{{if .Object}}<bdi>{{.Object}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
-        <td class="ui-cell-state" data-l="Result">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}<div class="ui-cell-sub">HTTP {{.Status}}</div></td>
-        <td class="ui-cell-muted ui-mono" data-l="From">{{if .Remote}}{{.Remote}}{{else}}Not reported{{end}}{{if .RequestID}}<div class="ui-cell-sub">{{.RequestID}}</div>{{end}}</td>
+        <td class="stack-break" data-l="Stack">{{if .Stack}}<bdi>{{.Stack}}</bdi>{{if .Revision}}<div class="ui-cell-sub ui-mono" title="{{.Revision}}">{{.ShortRevision}}</div>{{end}}{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
+        <td class="stack-break" data-l="Object">{{if .Object}}<bdi>{{.Object}}</bdi>{{else}}<span class="ui-cell-muted">None</span>{{end}}</td>
+        <td class="ui-cell-state" data-l="Result">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}{{if .Status}}<div class="ui-cell-sub">HTTP {{.Status}}</div>{{end}}</td>
+        <td class="ui-cell-muted ui-mono stack-break" data-l="From">{{if .Remote}}{{.Remote}}{{else}}Not reported{{end}}{{if .RequestID}}<div class="ui-cell-sub">{{.RequestID}}</div>{{end}}</td>
       </tr>{{end}}
     </tbody>
   </table>

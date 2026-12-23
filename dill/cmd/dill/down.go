@@ -142,9 +142,8 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 	return err
 }
 
-// reportKeptNetworks names the declared networks a down left behind. The stack's
-// own network is reported by its removal. It is information only, so a failure
-// to list them does not fail the down.
+// reportKeptNetworks names the networks a down left behind. It is information
+// only, so a failure to list them does not fail the down.
 func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) {
 	if opts.Quiet {
 		return

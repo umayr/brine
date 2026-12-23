@@ -33,10 +33,6 @@ func (f *downCoreEngine) RemoveService(_ context.Context, id string) error {
 	f.calls = append(f.calls, "remove:"+id)
 	return nil
 }
-func (f *downCoreEngine) RemoveNetwork(_ context.Context, name string) error {
-	f.calls = append(f.calls, "network:"+name)
-	return nil
-}
 func TestDownCoreCLIParity(t *testing.T) {
 	oldLoader, oldFactory := configLoader, engineFactory
 	defer func() { configLoader, engineFactory = oldLoader, oldFactory }()

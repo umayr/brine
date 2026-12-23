@@ -52,6 +52,7 @@ for (const [outcome, expected] of [
     } else {
       await expect(page.locator('#action-title')).not.toContainText('outcome unknown');
     }
+    if (outcome === 'done marker') await expect(page.locator('#action-log')).toHaveText('git push complete\n');
     await expect(page.locator('#host-plan-button')).toBeEnabled();
     expect(posts).toBe(1);
   });

@@ -16,7 +16,7 @@ import (
 
 const (
 	Contract       = "dill.secrets/1"
-	DefaultDir     = "/run/dill/secrets"
+	DefaultDir     = "/var/lib/dill/secrets"
 	LocalTarget    = "local"
 	maxStackSecret = 256
 )
@@ -209,6 +209,10 @@ func (m *Manager) write(ctx context.Context, stack, target string, writer Writer
 		clear(data)
 		values[i].Close()
 		if err != nil {
+			// The file there is not one Brine wrote.
+			if errors.Is(err, ErrExternal) && m.Store.forget(stack, target, r.Name) != nil {
+				return &Error{r.Name, reasonStore}
+			}
 			return &Error{r.Name, "write failed: " + writerReason(err)}
 		}
 	}

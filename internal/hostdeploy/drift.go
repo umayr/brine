@@ -6,10 +6,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"slices"
+	"strings"
 
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/secretfiles"
 )
 
 // NotCheckedError means a drift check cannot plan the deployed revision. Its
@@ -78,6 +81,9 @@ func (s *Service) DriftPlan(ctx context.Context, rec *Record, variables map[stri
 	req.Pull = agentapi.PullPolicy_PULL_POLICY_UNSPECIFIED
 	// Nothing is applied, and Dill refuses to plan some rollbacks.
 	req.Rollback = false
+	// What was done once to saved data is not asked again: a restore would plan
+	// to recreate its service. The images it ran stay.
+	req.Restore, req.AcceptData, req.SkipSnapshots, req.RemoveSnapshots = nil, nil, nil, false
 	plan, err := s.planAsk(ctx, d.client, req)
 	if err != nil && agentapi.ReasonOf(err) == agentapi.ReasonNotFound {
 		return nil, &NotCheckedError{"The files of the last deploy are no longer on the host."}
@@ -95,6 +101,72 @@ func Drifted(plan *agentapi.DeployPlan) []*agentapi.PlannedChange {
 		case "none", "keep", "pull":
 		default:
 			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// MovedByUpdate reports whether change is no more than an image tag that an
+// update of Brine's moved: the container still runs what the deploy last ran it
+// with, and its tag now names an image that one of the later updates pulled.
+// rolledBack says that update was rolled back. Anything else, or anything that
+// was not recorded, is a change made outside Brine.
+func MovedByUpdate(last *Record, later []*Record, change *agentapi.PlannedChange) (moved, rolledBack bool) {
+	res, fields := change.GetResource(), change.GetFields()
+	if res.GetKind() != "container" || res.GetService() == "" || change.GetVerb() != "recreate" || len(fields) != 1 || fields[0].GetName() != "image_id" {
+		return false, false
+	}
+	// The plan shows the first characters of an ID; a recorded one is whole.
+	named := func(ids []string, short string) bool {
+		return short != "" && slices.ContainsFunc(ids, func(id string) bool {
+			return strings.HasPrefix(strings.TrimPrefix(id, "sha256:"), strings.TrimPrefix(short, "sha256:"))
+		})
+	}
+	if !named(serviceImages(last, res.GetService()), fields[0].GetBefore()) {
+		return false, false
+	}
+	for _, rec := range later {
+		if rec.ActionName() == ActionUpdate && named(serviceImages(rec, res.GetService()), fields[0].GetAfter()) {
+			moved, rolledBack = true, rolledBack || rec.RollbackState() == RolledBack
+		}
+	}
+	return moved, rolledBack
+}
+
+// ManagesSecretFiles reports whether every secret file the last successful
+// deploy of the stack on host needed is one Brine writes there. False when the
+// stack has a file from elsewhere, and when the record cannot be read. It does
+// not say who changed a file: Brine keeps no time or content of what it wrote.
+func (s *Service) ManagesSecretFiles(stack, host string) bool {
+	if s.Secrets == nil {
+		return false
+	}
+	target := secretTarget(host)
+	required, err := s.Secrets.Store.Applied(stack, target)
+	if err != nil || len(required) == 0 {
+		return false
+	}
+	written, err := s.Secrets.Store.Written(stack, target)
+	if err != nil {
+		return false
+	}
+	return !slices.ContainsFunc(required, func(r secretfiles.Requirement) bool { return !slices.Contains(written, r.Name) })
+}
+
+// serviceImages are the image IDs a record names for a service: what its plan
+// found under the tag and what its containers were made from.
+func serviceImages(r *Record, service string) []string {
+	var out []string
+	if plan, err := PlanOf(r); err == nil {
+		for _, image := range plan.GetImages().GetItems() {
+			if slices.Contains(image.GetServices(), service) && image.GetId() != "" {
+				out = append(out, image.GetId())
+			}
+		}
+	}
+	for _, res := range ResultOf(r).GetResources() {
+		if res.GetResource().GetKind() == "container" && res.GetResource().GetService() == service && res.GetImageId() != "" {
+			out = append(out, res.GetImageId())
 		}
 	}
 	return out

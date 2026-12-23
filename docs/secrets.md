@@ -3,8 +3,7 @@
 Brine can write the files that ordinary Dill deployments read as secrets. It
 implements the `dill.secrets/1` contract.
 
-> **Requires Dill 0.24.0 or later**, which the Brine image bundles. Remote
-> hosts need an agent of that version too. With an older Dill, stacks without
+> With a paired host whose agent cannot take secret files, stacks without
 > bindings behave as before and a bound stack's operations fail closed.
 
 ## Operator model
@@ -13,8 +12,15 @@ Dill reads secret files on the target and never contacts a secret provider.
 Each granted secret is one file:
 
 ```
-/run/dill/secrets/<stack>/<name>
+/var/lib/dill/secrets/<stack>/<name>
 ```
+
+That is the path on Brine's own machine. A paired host keeps its files in its
+agent's folder. Both are on disk, unencrypted, so that services start after a
+reboot even when Brine or the provider is not up yet. Root and each file's owner
+can read them. Leave the folder out of your backups. A secret you revoke at the
+provider stays in its file until the next operation or until you remove it.
+[Files in memory](#files-in-memory) is the alternative.
 
 A file is **managed** when Dill's writer created it, and **external** otherwise.
 Brine binds a secret name to a provider reference and writes that file. A name
@@ -22,12 +28,99 @@ without a binding is external: Brine never writes, replaces or removes it.
 
 ### Providers
 
-Bindings use the Vault KV v2 and Infisical connections under `providers` in the
-operator policy passed with `--secret-providers <absolute-private-file>`. The file is private, owner-only
-JSON with `version` 1 and `providers` (Vault KV v2, Infisical or allowlisted
-file connections); any other field is refused. Local file sources are not offered
-for bindings, because Dill reads files directly. Providers need authentication, and their credential files
-can only be read on Linux.
+Bindings use the Vault KV v2 and Infisical connections in the operator policy,
+a JSON file passed with `--secret-providers <absolute-path>`. Brine reads it at
+startup and does not start if it is refused; the error names the field or rule.
+The option needs authentication to be on, and credential files can only be read
+on Linux.
+
+For Vault:
+
+```json
+{
+  "version": 1,
+  "providers": {
+    "version": 1,
+    "connections": {
+      "vault": {
+        "vault": {
+          "endpoint": "https://vault.example.internal:8200",
+          "mount": "kv",
+          "pathPrefix": "brine",
+          "tokenFile": { "path": "/etc/brine/providers/vault-token" }
+        }
+      }
+    }
+  }
+}
+```
+
+For Infisical, with a machine identity that uses Universal Auth:
+
+```json
+{
+  "version": 1,
+  "providers": {
+    "version": 1,
+    "connections": {
+      "infisical": {
+        "infisical": {
+          "endpoint": "https://infisical.example.internal",
+          "projectId": "00000000-0000-0000-0000-000000000000",
+          "environment": "prod",
+          "folder": "/brine",
+          "clientIdFile": { "path": "/etc/brine/providers/infisical-client-id" },
+          "clientSecretFile": { "path": "/etc/brine/providers/infisical-client-secret" }
+        }
+      }
+    }
+  }
+}
+```
+
+One file can hold both: put them side by side under `connections`.
+
+| Field | Meaning |
+| --- | --- |
+| `version`, `providers.version` | Both `1` |
+| `connections.<name>` | The connection a binding picks. Letters, digits, `_`, `-` or `.`, not starting with `.`. It holds exactly one of `vault`, `infisical` and `files`; up to 256 connections |
+| `endpoint` | An `https://` address with a host and at most a port: no path, query or user. Plain HTTP is refused, so a Vault `-dev` server without TLS cannot be used |
+| `vault.mount` | The KV version 2 engine's mount |
+| `vault.pathPrefix` | Required. A binding's path is read below it: the example's binding `web/db` is `kv/data/brine/web/db`, which the token must be allowed to read |
+| `vault.tokenFile.path` | A file holding the token |
+| `infisical.projectId`, `infisical.environment` | The project's ID and the environment's slug |
+| `infisical.folder` | `/` or a folder. Bindings can name only this folder or ones below it |
+| `infisical.clientIdFile.path`, `infisical.clientSecretFile.path` | Files holding the machine identity's client ID and client secret |
+
+Any other field is refused. A third kind, `files`
+(`{"sources": {"<name>": {"path": "..."}}}`), cannot be bound to a secret,
+because Dill reads files directly.
+
+**The policy file** has to be a regular file, not a symlink, with no group or
+other permissions, and owned by the user Brine runs as (root in the container
+image).
+
+**Token and client credential files** are read at each use, so a renewed token
+needs no restart. Each needs all of this, or the operation fails with `secret
+acquisition denied`:
+
+- a clean absolute path with no symlink anywhere in it;
+- a regular file with one hard link, mode `0400` or `0600`, owned by root or by
+  the user Brine runs as;
+- every folder above it owned by root or that user, and not writable by group or
+  others (a root-owned sticky folder such as `/tmp` will do);
+- one line of printable ASCII without spaces, up to 8 KiB.
+
+**A private CA:** Brine checks the provider's certificate against the system's
+roots, with no option to skip that. For a certificate from your own CA, put the
+CA's certificate (PEM) where the container can read it and set `SSL_CERT_FILE` to
+it. With everything in one root-owned folder on the host:
+
+```sh
+docker run ... -v /etc/brine/providers:/etc/brine/providers:ro \
+  -e SSL_CERT_FILE=/etc/brine/providers/ca.pem ... \
+  brine ... --secret-providers /etc/brine/providers/policy.json
+```
 
 A managed binding may use any connection in the policy except a local file one.
 
@@ -57,11 +150,8 @@ operation on each target that received it.
   agent's pinned connection before it asks for the plan or sends the request.
 - **Start and restart**, on this machine or a paired host, take owners and modes
   from the project sent with them, as a deploy does.
-- **Startup** rewrites the files Brine had written for local stacks, because
-  `/run` is usually cleared on reboot. It skips protected stacks and never
-  starts containers, so a container the
-  engine restarts on boot can come up before its file exists. Remote hosts are
-  rewritten at their next operation.
+- **Startup** rewrites the files Brine had written for local stacks. It never
+  starts containers. Remote hosts are rewritten at their next operation.
 
 Brine stores references, names, owners and modes in
 `<data-dir>/managed-secrets/`, never values.
@@ -95,9 +185,6 @@ Brine cannot name a file, for instance with an older agent, run
 `dill secrets status` on the target. The Secrets panel shows remote file status
 as unknown.
 
-Prepared updates carry only images, so Brine refuses to prepare one for a stack
-with bindings. Deploy the reviewed configuration instead.
-
 ## Rotate a value
 
 Change the value at the provider, or the binding's version pin, then **Plan**.
@@ -120,7 +207,10 @@ A binding Brine cannot resolve, or cannot write, stops Plan before the host is
 asked to plan anything. The page, the API (`409`, `plan was refused
 (secrets_unavailable: db-password (secret not found))`) and the log name the
 secret and a fixed reason, never a value. A secret the source grants that has
-neither a binding nor a usable file is named by Dill as `db-password (missing)`.
+neither a binding nor a usable file is named by Dill as `db-password (missing)`,
+and the API answers with the page's words for it, beside the code
+(`up was refused (plan_refused). … db-password (missing). No operation was
+started.`).
 
 ## External writers
 
@@ -130,13 +220,13 @@ of its grant. Do not bind a name that another writer owns: Dill refuses to
 overwrite an external file, so the operation is blocked.
 
 - Infisical Agent: set a template's `destination-path` to
-  `/run/dill/secrets/<stack>/<name>`.
+  `/var/lib/dill/secrets/<stack>/<name>`.
 - Vault Agent: set a template's `destination` to the same path, and `perms`,
   `user` and `group` to match the grant.
 
 ## Directory and Docker
 
-`--secrets-dir` (default `/run/dill/secrets`) sets the directory on the Brine
+`--secrets-dir` (default `/var/lib/dill/secrets`) sets the directory on the Brine
 host. Brine passes it to local Dill. A remote agent has its own setting.
 
 The container engine resolves bind sources on the host, so Dill, Brine and the
@@ -144,8 +234,31 @@ engine must see the same path. When Brine runs in a container, mount it at the
 same location:
 
 ```sh
-docker run ... -v /run/dill/secrets:/run/dill/secrets ...
+docker run ... -v /var/lib/dill/secrets:/var/lib/dill/secrets ...
 ```
+
+The packaged systemd unit runs Brine as an ordinary user, which can neither write
+nor read files owned by root, the default owner. Use the container install for
+stacks with secrets.
+
+### Files in memory
+
+Give Brine a folder under `/run`, which is usually cleared on reboot, and mount
+the same path when Brine runs in a container:
+
+```sh
+docker run ... -v /run/dill/secrets:/run/dill/secrets ... --secrets-dir /run/dill/secrets
+```
+
+The values are then never on disk, but the engine starts containers at boot
+before Brine has written the files again. A service whose file is missing stays
+stopped, also once the file is back: start it from its stack's page. Files you
+place there yourself have to be placed again. The login of the provider is still
+a file on Brine's disk.
+
+Up to v0.32.0 this folder was the default. To change over, mount the new folder,
+drop any `--secrets-dir`, and deploy each stack that has secrets once: its
+containers are recreated with the new path.
 
 Only rootful Docker and rootful Podman are supported by this contract. On a
 rootless engine, or one that remaps user namespaces, Dill reports that it

@@ -59,14 +59,17 @@
   <section class="set-section" aria-labelledby="metrics-heading">
     <h3 id="metrics-heading" class="set-subhead">Metrics key</h3>
     <p class="set-lead">Lets Prometheus read <code>/metrics</code>, and nothing else. It works until you replace or revoke it, or change your sign-in.</p>
-    {{if or .Managed.Password .Managed.APIToken}}
+    {{if not .MetricsOn}}
+    <p class="ui-label-hint"><code>/metrics</code> is off. To turn it on, start Brine with <code>--metrics</code>.</p>
+    {{end}}
+    {{if and (or .Managed.Password .Managed.APIToken) (or .MetricsOn .MetricsKey)}}
     <div class="set-actions">
-      <button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>
+      {{if .MetricsOn}}<button type="button" class="ui-button ui-button-outline" id="general-create-key" disabled>{{if .MetricsKey}}Replace key{{else}}Create key{{end}}</button>{{end}}
       <button type="button" class="ui-button ui-button-outline" id="general-revoke-key" disabled{{if not .MetricsKey}} hidden{{end}}>Revoke key</button>
     </div>
     <p id="general-key-secret" class="set-secret" hidden><strong>Save this key now: </strong><code></code> <button type="button" class="ui-button ui-button-ghost">Dismiss</button></p>
     <p id="general-key-status" class="set-note" role="status">{{if .MetricsKey}}A key is active.{{else}}No key.{{end}}</p>
-    {{else}}
+    {{else if and .MetricsOn (not (or .Managed.Password .Managed.APIToken))}}
     <p class="ui-label-hint">Managed by deployment · A metrics key can’t be made while both the password and token are set by flags or environment.</p>
     {{end}}
   </section>

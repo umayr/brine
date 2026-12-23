@@ -19,7 +19,9 @@ func TestDisabledDeclaredSecretsBeforeEngine(t *testing.T) {
 			t.Fatalf("%s/doctor: code=%d out=%q stderr=%q", mode, code, out, stderr)
 		}
 	}
-	// A granted secret without its file stops deployment before an engine.
+	// A granted secret without its file stops deployment before an engine. The
+	// default folder is behind a link on macOS, which is refused as such.
+	t.Setenv("DILL_SECRETS_DIR", "/nonexistent/secrets")
 	for _, command := range []string{"up", "plan", "start", "restart"} {
 		out, stderr, code := secretMain(t, "disabled-grants", false, "-p", "demo", "--engine", "docker", command)
 		if code != 1 || out != "" || !strings.Contains(stderr, "SECRET_FILE_UNAVAILABLE: Secret files unavailable: db (missing).") {

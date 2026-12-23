@@ -515,6 +515,12 @@ func remoteRow(host hosts.Host, c engine.ContainerInfo, why string, service bool
 	} else {
 		add(rowAction{Label: "Start", Verb: "start"})
 	}
+	// The agent refuses both for itself, so neither is offered.
+	for i, a := range row.Actions {
+		if c.Self && a.Verb != "start" {
+			row.Actions[i] = off(a.Label, a.Verb, textSelf)
+		}
+	}
 	if why != "" {
 		for i := range row.Actions {
 			row.Actions[i].Off, row.Actions[i].Why = true, why

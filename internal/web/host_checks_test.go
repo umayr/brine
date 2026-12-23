@@ -1,6 +1,7 @@
 package web
 
 import (
+	"net/url"
 	"strings"
 	"testing"
 
@@ -54,5 +55,17 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 				t.Fatalf("data folder: %s", out)
 			}
 		})
+	}
+}
+
+// A job run's failed check, as of a data folder the engine does not see, is
+// shown and disables it.
+func TestFailedCheckOfAJobRun(t *testing.T) {
+	r := rollbackRig(t, "local")
+	r.host.actions = []string{"up", "job"}
+	r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{{Id: "bind.source", Status: "fail", Resource: &agentapi.DeployResource{Kind: "bind", Name: "/data"}, Detail: "the engine does not see it"}}}
+	out := r.plan(url.Values{"action": {"job"}, "job": {"seed"}})
+	if !strings.Contains(out, "the engine does not see it") || !strings.Contains(out, "This cannot be run.") || !strings.Contains(out, `disabled title="A preflight check failed"`) {
+		t.Fatalf("job review: %s", out)
 	}
 }

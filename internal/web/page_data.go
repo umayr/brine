@@ -51,6 +51,12 @@ func (p *pageData) setAuth(csrf, user string, enabled bool) {
 	p.AuthEnabled = enabled
 }
 
+type unreadableStackData struct {
+	pageData
+	Name      string
+	Removable bool
+}
+
 type stackListData struct {
 	pageData
 	Stacks []*store.Stack
@@ -69,6 +75,8 @@ type stackNewData struct {
 }
 
 type stackDetailData struct {
+	// Owner is set for the signed-in owner, who alone is given deploy history.
+	Owner bool
 	pageData
 	CheckpointNotice string
 	Variables        stackVariablesData
@@ -155,7 +163,10 @@ type stackEditorData struct {
 	BinaryFile bool
 	// ReadOnlyFile is a tracked file of a Git stack: shown and downloaded, never
 	// replaced or deleted here.
-	ReadOnlyFile      bool
+	ReadOnlyFile bool
+	// ReadOnlyStack is a stack of a read-only repository: nothing is edited,
+	// added or removed.
+	ReadOnlyStack     bool
 	FileSize          int
 	DownloadURL       string
 	NestedListWarning bool

@@ -102,9 +102,9 @@ func (h *stackHandler) updatePull(w http.ResponseWriter, r *http.Request) {
 	r = confirmTakeOver(r, body.TakeOverVolumes)
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	update, refused := h.hosts.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback, body.RemoveSnapshots)
+	update, refused, words := h.hosts.UpdatePull(r.WithContext(ctx), stack.Name, auth.Identity(r), logins, body.Rollback, body.RemoveSnapshots)
 	if refused != "" {
-		writeError(w, hostRefusalStatus(refused), "update was refused ("+refused+"). Nothing was recreated.")
+		writeError(w, hostRefusalStatus(refused), refusalText("update was refused", refused, words, "Nothing was recreated."))
 		return
 	}
 	writeJSON(w, http.StatusOK, update)

@@ -20,7 +20,7 @@ If Brine cannot read or write these records, for example on a full disk, its wor
 
 Start Brine with `--webhooks-enabled`. The first start makes `<data-dir>/webhooks` (owner only) with a new encryption key and an empty database. Later starts open them. If the folder is there and the key, database or lock is missing or readable by others, Brine does not start: it never takes lost state as a first run. Webhooks cannot be enabled with `--no-auth`.
 
-The key is kept beside the database, so **a backup of the data directory holds the webhook signing secrets**. Treat it as secret material (see [Recovery](control-plane-recovery.md)).
+The key (`<data-dir>/webhooks/key`) lies beside the database it encrypts, and Brine's own backups hold both, so **any backup of the data directory holds the webhook signing secrets**. The encryption protects only against someone who gets the database file alone. Treat a backup as secret material (see [Recovery](control-plane-recovery.md)).
 
 Optional restart-only settings:
 

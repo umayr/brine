@@ -2,6 +2,7 @@ package web
 
 import (
 	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"io"
@@ -151,14 +152,20 @@ func (h *Handler) imagePull(w http.ResponseWriter, r *http.Request) {
 			h.renderAlert(w, "error", "Credentialed pull unavailable. Use an explicit registry host matching the image reference, and check access and image inventory before retrying.")
 			return
 		}
+		if why := pullReason(err.Error()); why != "" {
+			h.renderAlert(w, "error", "The image was not pulled. "+why)
+			return
+		}
 		h.renderAlert(w, "error", "Could not start reading image pull progress. Check the image reference and local engine; inspect image inventory before retrying.")
 		return
 	}
 	defer rc.Close()
 
-	reportedError, completeProgress := readImagePullProgress(rc)
+	reportedError, completeProgress := scanImagePullProgress(rc)
 	switch {
-	case reportedError:
+	case reportedError != "" && registry == "" && pullReason(reportedError) != "":
+		h.renderAlert(w, "error", "The image was not pulled. "+pullReason(reportedError))
+	case reportedError != "":
 		h.renderAlert(w, "error", "The engine reported an image pull error, such as a refused login or a missing image. Nothing was pulled. Check the image reference and local engine before retrying.")
 	case completeProgress && ctx.Err() == nil:
 		h.renderAlert(w, "info", "Engine finished reporting pull progress without an error. Refresh image inventory to verify the image.")
@@ -173,6 +180,12 @@ const imagePullUnconfirmed = "Image pull could not be confirmed. Refresh image i
 // Unknown records make completion uncertain; later reported errors still count.
 // Clean progress EOF is not evidence that the image is in local inventory.
 func readImagePullProgress(r io.Reader) (reportedError, completeProgress bool) {
+	said, completeProgress := scanImagePullProgress(r)
+	return said != "", completeProgress
+}
+
+// scanImagePullProgress is [readImagePullProgress] with what the error said.
+func scanImagePullProgress(r io.Reader) (reportedError string, completeProgress bool) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	var seenProgress, unrecognized bool
@@ -191,7 +204,7 @@ func readImagePullProgress(r io.Reader) (reportedError, completeProgress bool) {
 			continue
 		}
 		if record.Error != "" || record.ErrorDetail.Message != "" {
-			return true, false
+			return cmp.Or(record.ErrorDetail.Message, record.Error), false
 		}
 		if record.Status != "" {
 			seenProgress = true
@@ -199,5 +212,5 @@ func readImagePullProgress(r io.Reader) (reportedError, completeProgress bool) {
 			unrecognized = true
 		}
 	}
-	return false, seenProgress && !unrecognized && scanner.Err() == nil
+	return "", seenProgress && !unrecognized && scanner.Err() == nil
 }

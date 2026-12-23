@@ -207,10 +207,8 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		}
 	}
 	_, checks := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine)
-	if request.Action == Down && whole || request.Action == Teardown && !checks {
-		// As dill down does, the network goes last. Both adapters keep a network
-		// they cannot remove by identity, and Apply reports that as kept.
-		changes = append(changes, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbRemove})
+	if request.Action == Down && whole {
+		// A down removes no network: they are listed as kept.
 		if out.networks, err = orchestrator.StackNetworks(ctx, engine, stack); err != nil {
 			return fail(err)
 		}

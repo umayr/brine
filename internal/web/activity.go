@@ -172,7 +172,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		case hostdeploy.RolledBack:
 			rec.Label, rec.Note = rec.Label+", restored", rolledBackNote(r)
 		case hostdeploy.RollbackUncertain:
-			rec.Note = rollbackUncertainNote
+			rec.Note = rollbackUncertainNote(r)
 		}
 		if choice := r.Recover(); choice != "" {
 			rec.Action = recordAction(r)
@@ -188,7 +188,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		if len(r.Restores()) > 0 {
 			rec.Action = "restore data"
 		} else if len(r.Accepts()) > 0 {
-			rec.Action = "use data as it is"
+			rec.Action = strings.ToLower(r.DataAction())
 		}
 		snapshotFields(r, func(label, value string) { addField(&rec.Fields, label, value) })
 		addField(&rec.Fields, "Request ID", r.RequestID)

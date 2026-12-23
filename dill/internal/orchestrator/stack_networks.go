@@ -9,26 +9,22 @@ import (
 	dockertypes "github.com/docker/docker/api/types/network"
 )
 
-// NetworkLister is an engine that can name the declared networks Dill manages
-// for a stack. The stack's own network is not one of them.
+// NetworkLister is an engine that can name the networks Dill manages for a
+// stack: its own and the declared ones.
 type NetworkLister interface {
 	ListStackNetworks(context.Context, string) ([]string, error)
 }
 
-// StackNetworks names a stack's declared networks, or none for an engine that
-// cannot list them.
+// StackNetworks names a stack's networks, its own and the declared ones, or
+// none for an engine that cannot list them.
 func StackNetworks(ctx context.Context, engine any, stack string) ([]string, error) {
 	lister, ok := engine.(NetworkLister)
 	if !ok {
 		return nil, nil
 	}
-	return lister.ListStackNetworks(ctx, stack)
-}
-
-func declaredOnly(names []string, stack string) []string {
-	names = slices.DeleteFunc(names, func(name string) bool { return name == stack })
+	names, err := lister.ListStackNetworks(ctx, stack)
 	slices.Sort(names)
-	return names
+	return names, err
 }
 
 func (d *DockerEngine) ListStackNetworks(ctx context.Context, stack string) ([]string, error) {
@@ -41,7 +37,7 @@ func (d *DockerEngine) ListStackNetworks(ctx context.Context, stack string) ([]s
 	for _, n := range list {
 		names = append(names, n.Name)
 	}
-	return declaredOnly(names, stack), nil
+	return names, nil
 }
 
 func (p *PodmanEngine) ListStackNetworks(ctx context.Context, stack string) ([]string, error) {
@@ -56,5 +52,5 @@ func (p *PodmanEngine) ListStackNetworks(ctx context.Context, stack string) ([]s
 	for _, n := range list {
 		names = append(names, n.Name)
 	}
-	return declaredOnly(names, stack), nil
+	return names, nil
 }

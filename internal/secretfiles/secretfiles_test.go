@@ -1,9 +1,13 @@
 package secretfiles
 
 import (
+	"context"
 	"errors"
-	"github.com/umayr/brine/internal/store"
 	"testing"
+
+	"github.com/umayr/brine/internal/secretproviders"
+	"github.com/umayr/brine/internal/secrets"
+	"github.com/umayr/brine/internal/store"
 )
 
 func TestConflictingRequirementsAreRefused(t *testing.T) {
@@ -37,5 +41,46 @@ func TestEmptyRequirementsSurviveAsAnAppliedRecord(t *testing.T) {
 	required, err := NewStore(dir, stacks).Applied("example", "remote:demo")
 	if err != nil || required == nil || len(required) != 0 {
 		t.Fatalf("empty record lost: %v %v", required, err)
+	}
+}
+
+type externalWriter struct{}
+
+func (externalWriter) Write(context.Context, string, Requirement, []byte) error { return ErrExternal }
+func (externalWriter) Remove(context.Context, string, string) error             { return nil }
+
+type oneValue struct{}
+
+func (oneValue) Acquire(context.Context, secrets.Selector) (secrets.Value, error) {
+	return secrets.NewValue([]byte("synthetic"))
+}
+func (oneValue) ManagedConnections() []secretproviders.Connection { return nil }
+
+// A file the host refuses to overwrite is not one Brine wrote.
+func TestRefusedExternalFileIsNotRecordedAsWritten(t *testing.T) {
+	dir := t.TempDir()
+	stacks, err := store.NewFSStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := stacks.Create("example", "value = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(NewStore(dir, stacks))
+	m.Providers = oneValue{}
+	binding := &Binding{Connection: "vault", Kind: secrets.KindVault, Path: "kv/app", Key: "password"}
+	if err := m.Store.Set("example", "token", 0, "test", binding); err != nil {
+		t.Fatal(err)
+	}
+	_, err = m.Prepare(context.Background(), "example", LocalTarget,
+		func(context.Context) (Writer, error) { return externalWriter{}, nil },
+		func(context.Context) ([]Requirement, error) {
+			return []Requirement{{Name: "token", Mode: "0400"}}, nil
+		})
+	if err == nil {
+		t.Fatal("an external file was accepted")
+	}
+	if written, err := m.Store.Written("example", LocalTarget); err != nil || len(written) != 0 {
+		t.Fatalf("recorded as written: %v %v", written, err)
 	}
 }

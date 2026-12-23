@@ -111,7 +111,7 @@ func addConfigFlags(fs *flag.FlagSet, opts *commandOptions) {
 
 // addSecretsDirFlag registers the root of the target secret files.
 func addSecretsDirFlag(fs *flag.FlagSet, opts *commandOptions) {
-	fs.StringVar(&opts.SecretsDir, "secrets-dir", opts.SecretsDir, "root of target secret files (default $DILL_SECRETS_DIR or /run/dill/secrets)")
+	fs.StringVar(&opts.SecretsDir, "secrets-dir", opts.SecretsDir, "root of target secret files (default $DILL_SECRETS_DIR or /var/lib/dill/secrets)")
 }
 
 // addActionFlags registers the flags shared by commands that mutate state:

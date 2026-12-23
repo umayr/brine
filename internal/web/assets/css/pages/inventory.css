@@ -1,6 +1,7 @@
 /* Containers and Images lists: filter toolbar, state chips, column menu, "show more" footer. */
 .inv { min-width: 0; }
 .inv .ui-banner { margin-bottom: var(--space-4); }
+.inv > .ui-notice { margin-bottom: var(--space-4); }
 .inv-table tr[hidden] { display: none; }
 .inv-table tr.ui-row:not([data-href]) { cursor: default; }
 .inv-table td { overflow-wrap: anywhere; }
@@ -17,7 +18,7 @@
 
 @media (min-width: 681px) { .inv-table [data-col="restarts"] { width: 1%; white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; } }
 .inv-table .ui-cell-name, .inv-table td[data-col="stack"] { overflow-wrap: normal; white-space: nowrap; }
-@media (max-width: 680px) { .inv-table .ui-cell-name, .inv-table td[data-col="stack"] { white-space: normal; } }
+@media (max-width: 680px) { .inv-table .ui-cell-name, .inv-table td[data-col="stack"] { min-width: 0; overflow-wrap: anywhere; white-space: normal; } }
 
 /* optional columns: the table's data-hide lists the ones switched off in the Columns menu */
 .inv-table[data-hide~="stack"] [data-col="stack"],

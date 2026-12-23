@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 	"github.com/umayr/brine/dill/internal/plan"
 )
@@ -471,21 +472,7 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 		}
 	}
 	add := func(service, job string, workload *config.Service) {
-		mounts, err := workload.NormalizedVolumes()
-		if err != nil {
-			return // validated before
-		}
-		for _, m := range mounts {
-			if m.Type != "bind" {
-				continue
-			}
-			status, text, remedy := paths.check(m.Source)
-			if job != "" {
-				text = "job " + job + ": " + text
-			}
-			out = append(out, Check{ID: CheckBindSource, Status: status,
-				Resource: Resource{Kind: Bind, Name: m.Source, Service: service}, Detail: text, Remedy: remedy})
-		}
+		out = append(out, sourceChecks(service, job, workload, paths)...)
 	}
 	for _, c := range changes {
 		if service := cfg.Services[c.Resource.Service]; c.Resource.Kind == Container && startsContainer(c.Verb) && service != nil {
@@ -520,10 +507,53 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 	return out
 }
 
+// sourceChecks looks at the bind sources of a service, or of a job.
+func sourceChecks(service, job string, workload *config.Service, paths bindPaths) []Check {
+	mounts, err := workload.NormalizedVolumes()
+	if err != nil {
+		return nil // validated before
+	}
+	var out []Check
+	for _, m := range mounts {
+		if m.Type != "bind" {
+			continue
+		}
+		status, text, remedy := paths.check(m.Source)
+		if job != "" {
+			text = "job " + job + ": " + text
+		}
+		out = append(out, Check{ID: CheckBindSource, Status: status,
+			Resource: Resource{Kind: Bind, Name: m.Source, Service: service}, Detail: text, Remedy: remedy})
+	}
+	return out
+}
+
+// jobChecks are those of a job run: the bind sources of the jobs it runs. None
+// is a [CheckFail], which would decline: a job run is not declined by a check.
+func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
+	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot}
+	var out []Check
+	for _, step := range steps {
+		if job := ev.cfg.Jobs[step.Name]; job != nil && !step.Manual {
+			out = append(out, sourceChecks("", step.Name, job.Workload(), paths)...)
+		}
+	}
+	for i := range out {
+		if out[i].Status == CheckFail {
+			out[i].Status = CheckUnknown
+		}
+	}
+	return ev.presented(out)
+}
+
 // checks are those of an Up, in a fixed order.
 func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
-	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...)
+	return ev.presented(append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...))
+}
+
+// presented are checks without the recipe's values, sorted.
+func (ev *evaluated) presented(out []Check) []Check {
 	for i := range out {
 		c := &out[i]
 		c.Detail, c.Remedy = detail(c.Detail, ev.values), detail(c.Remedy, ev.values)

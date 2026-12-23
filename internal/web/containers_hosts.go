@@ -364,6 +364,12 @@ func detailActions(c engine.ContainerInfo, why string, service bool) []rowAction
 			actions[2].Off, actions[2].Why = true, textManaged
 		}
 	}
+	// The agent refuses both for itself.
+	if c.Self {
+		for _, i := range []int{1, 2} {
+			actions[i].Off, actions[i].Why = true, textSelf
+		}
+	}
 	if why != "" {
 		for i := range actions {
 			actions[i].Off, actions[i].Why = true, why

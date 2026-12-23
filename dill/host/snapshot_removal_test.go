@@ -71,7 +71,6 @@ func (e *removalStack) ListStacks(context.Context) ([]orchestrator.StackStatus, 
 	return nil, nil
 }
 func (e *removalStack) EnsureNetwork(context.Context, string) error        { return nil }
-func (e *removalStack) RemoveNetwork(context.Context, string) error        { return nil }
 func (e *removalStack) RemoveImage(context.Context, string, bool) error    { return nil }
 func (e *removalStack) EnsureVolume(context.Context, string, string) error { return nil }
 func (e *removalStack) ListStackVolumes(context.Context, string) ([]string, error) {

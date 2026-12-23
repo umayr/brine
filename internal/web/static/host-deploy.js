@@ -158,6 +158,9 @@
     }
     final.innerHTML = body;
     htmx.process(final);
+    // Set without htmx, so its times are made relative here.
+    window.brineFormatTimes?.(final);
+    document.body.dispatchEvent(new CustomEvent('brine:stack-changed'));
   }
   // The record keeps reading itself while the deploy runs; a read that fails
   // leaves the last answer in place and says why.

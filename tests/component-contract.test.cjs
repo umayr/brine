@@ -354,7 +354,8 @@ test('layout loads theme tokens before the bundled stylesheet', () => {
 test('git actions refresh revision state and streamed push failure remains failed', async () => {
   const template = read('internal/web/templates/stacks/detail.html');
   assert.match(template, /hx-on::after-request="htmx\.trigger\(document\.body, 'git-refresh'\)"/);
-  assert.match(template, /id="git-state-values"[^>]*hx-trigger="git-refresh from:body"[^>]*hx-select="#git-state-values"/);
+  assert.match(template, /id="git-state-values"/);
+  assert.match(read('internal/web/static/stack-workspace.js'), /addEventListener\('git-refresh'/);
   const script = template.slice(template.indexOf('async function pushStack('), template.indexOf('</script>', template.indexOf('async function pushStack(')));
   for (const [marker, expected] of [['[brine:error] push failed', 'failed'], ['[brine:done] git push complete', 'complete']]) {
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
@@ -405,6 +406,7 @@ test('container log EventSource reports and closes terminal states', () => {
       'log-status': {},
       'log-filter': { value: '' },
       'log-retention': {},
+      'log-empty': {},
     };
     for (const element of Object.values(elements)) element.addEventListener = () => {};
     const sources = [];
@@ -528,4 +530,28 @@ test('templates, Go fragments and JS use no Tailwind utility classes', () => {
       }
     }
   }
+});
+
+test('a script that finds the session gone goes to sign-in and back', async () => {
+  const source = fs.readFileSync(path.join(__dirname, '../internal/web/static/ui.js'), 'utf8');
+  const run = async response => {
+    let went = '';
+    const window = { URL, fetch: async () => response, location: { pathname: '/stacks/web', search: '?tab=history', hash: '#a', assign: to => { went = to; } } };
+    require('node:vm').runInNewContext(source, { window, URL, module: {} });
+    await window.fetch('/x');
+    return went;
+  };
+  const back = '/login?signedout=1&next=' + encodeURIComponent('/stacks/web?tab=history#a');
+  const answer = (url, marked, redirected) => ({ url: 'http://brine.test' + url, redirected, headers: { get: () => (marked ? '1' : null) } });
+  assert.equal(await run(answer('/api/webhooks/', true, false)), back);
+  assert.equal(await run(answer('/login?next=%2Fx', false, true)), back);
+  assert.equal(await run(answer('/api/webhooks/', false, false)), '');
+});
+
+test('Down and Teardown have icons of their own', () => {
+  const page = read('internal/web/templates/stacks/detail.html');
+  const icons = label => new Set([...page.matchAll(new RegExp(`\\{\\{icon "([a-z0-9-]+)"\\}\\}<span>${label}</span>`, 'g'))].map(m => m[1]));
+  const down = icons('Down');
+  assert.equal(down.size, 1);
+  for (const icon of icons('Teardown')) assert.ok(!down.has(icon), icon);
 });

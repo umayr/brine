@@ -130,7 +130,6 @@ func TestPodmanOperationsCancelInflightRequests(t *testing.T) {
 		}},
 		{"network exists", "", func(ctx context.Context, e *PodmanEngine) error { return e.EnsureNetwork(ctx, "network") }},
 		{"network create", "/networks/network/exists", func(ctx context.Context, e *PodmanEngine) error { return e.EnsureNetwork(ctx, "network") }},
-		{"network remove", "", func(ctx context.Context, e *PodmanEngine) error { return e.RemoveNetwork(ctx, "network") }},
 		{"image remove", "", func(ctx context.Context, e *PodmanEngine) error { return e.RemoveImage(ctx, "image", false) }},
 		{"volume exists", "", func(ctx context.Context, e *PodmanEngine) error { return e.EnsureVolume(ctx, "volume", "app") }},
 		{"volume create", "/volumes/volume/exists", func(ctx context.Context, e *PodmanEngine) error { return e.EnsureVolume(ctx, "volume", "app") }},

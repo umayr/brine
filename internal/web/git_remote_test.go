@@ -71,7 +71,12 @@ func TestRewrittenRemoteIsTakenOnlyByTheOwnerAfterReview(t *testing.T) {
 	if st, err := r.store.Get("g"); err != nil || !st.Git.AutoDeploy {
 		t.Fatalf("auto-deploy turned off by a refusal: %v", err)
 	}
-	if body = r.post(apply, url.Values{"token": {token}}).Body.String(); !strings.Contains(body, "Nothing was deployed") {
+	applied := r.post(apply, url.Values{"token": {token}})
+	// The page's Git state is read again: the answer removes its own button.
+	if got := applied.Header().Get("HX-Trigger"); got != "git-refresh" {
+		t.Fatalf("HX-Trigger %q", got)
+	}
+	if body = applied.Body.String(); !strings.Contains(body, "Nothing was deployed") {
 		t.Fatalf("apply: %s", body)
 	}
 	st, err := r.store.Get("g")

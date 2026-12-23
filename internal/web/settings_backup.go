@@ -107,7 +107,7 @@ func scheduleLabel(interval time.Duration) string {
 		}
 		return "Every hour"
 	}
-	return "Every " + interval.String()
+	return "Every " + shortDuration(interval)
 }
 
 func (h *Handler) backupPage(r *http.Request) *backupPageData {

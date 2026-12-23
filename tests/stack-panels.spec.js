@@ -36,3 +36,14 @@ test('Plan preserves the response while browsing and closing returns to Compose'
  await expect(page.locator('#plan-result')).toHaveText('Synthetic result');await page.getByRole('button',{name:'Close plan'}).click();
  await expect(tab).toBeHidden();await expect(page.getByRole('tab',{name:'Compose'})).toBeFocused();
 });
+
+// The fixture runs without sign-in, as --no-auth does.
+test('without a signed-in owner the stack page asks for nothing it would be refused', async ({ page }) => {
+  const refused = [];
+  page.on('response', r => { if (r.status() >= 400) refused.push(`${r.status()} ${new URL(r.url()).pathname}`); });
+  await page.goto(`${base}/stacks/homepage?tab=history`);
+  await expect(page.locator('#stack-history-owner')).toBeVisible();
+  await page.waitForLoadState('networkidle');
+  expect(refused).toEqual([]);
+  await expect(page.locator('#toasts')).toBeEmpty();
+});

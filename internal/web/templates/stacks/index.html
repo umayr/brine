@@ -33,7 +33,7 @@
       </div>
     </details>
   </div>
-  <div id="stack-inventory" hx-get="/web/stacks" hx-trigger="load, every 5s, refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop"
+  <div id="stack-inventory" hx-get="/web/stacks" hx-trigger="load, every 5s [stackPollAllowed()], refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop"
     hx-on::send-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
     hx-on::response-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }">
     <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
@@ -43,6 +43,22 @@
 <script src="/static/stack-list.js" defer></script>
 
 <script>
+// The list follows Live Updates. No poll either while the tab is hidden or a
+// dialog is being read: it would also take the focus that closing the dialog
+// gives back. Every offered interval is a multiple of the trigger's 5s.
+let stacksReadAt = 0;
+function stackPollAllowed() {
+  if (document.hidden || document.querySelector('dialog[open]')) return false;
+  let prefs = null;
+  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) {}
+  if (prefs?.enabled === false) return false;
+  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
+  return Date.now() - stacksReadAt >= interval * 1000 - 1000;
+}
+document.getElementById('stack-inventory').addEventListener('htmx:beforeRequest', event => {
+  if (event.detail.elt === event.currentTarget) stacksReadAt = Date.now();
+});
+
 const stackActions = new Map();
 const stackButtonMarkup = new WeakMap();
 
@@ -63,11 +79,18 @@ function updateStackActions() {
   });
 }
 document.getElementById('stack-inventory').addEventListener('htmx:afterSwap', updateStackActions);
+// A stack page sends its reader here after deleting the stack.
+document.addEventListener('DOMContentLoaded', () => {
+  const gone = sessionStorage.getItem('brine-stack-gone');
+  if (!gone) return;
+  sessionStorage.removeItem('brine-stack-gone');
+  document.getElementById('main-content').focus();
+  showToast(gone, 'success');
+});
 
 function deleteUnreadableStack(name) {
-  const typed = window.prompt(`Delete stack\n\nDelete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running, and a request it sent may still be unfinished.\n\nType "${name}" to continue.`);
-  if (typed === name) deleteStack(name, false, typed);
-  else if (typed !== null) showToast('Confirmation did not match the stack name', 'warning');
+  confirmAction('Delete stack', `Delete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running, and a request it sent may still be unfinished.`,
+    typed => deleteStack(name, false, typed), {name, confirmLabel: 'Delete'});
 }
 
 async function deleteStack(name, removeContainers, confirmed) {
@@ -91,6 +114,8 @@ async function deleteStack(name, removeContainers, confirmed) {
     htmx.trigger(inventory, 'htmx:abort');
     inventory.innerHTML = '<div class="stacks-state"><span role="status">Loading stacks…</span></div>';
     htmx.trigger(inventory, 'refresh-stacks');
+    // The row that had the focus is gone.
+    document.getElementById('main-content').focus();
     showToast(removeContainers ? 'Stack and containers removed' : 'Stack deleted', 'success');
   } catch {
     showToast('Delete failed', 'error');

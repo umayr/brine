@@ -66,6 +66,26 @@ func (r *Record) Restores() map[string]string { return r.request().GetRestore() 
 // Accepts are the services whose data the request takes as it is.
 func (r *Record) Accepts() []string { return r.request().GetAcceptData() }
 
+// DataAction is what a request that takes data as it is does: "Start fresh" for
+// data the operator deleted, which saves nothing first, else "Use data as it
+// is".
+func (r *Record) DataAction() string {
+	accepted, skipped := r.Accepts(), r.Skips()
+	fresh := 0
+	for _, service := range accepted {
+		if slices.Contains(skipped, service) {
+			fresh++
+		}
+	}
+	switch fresh {
+	case 0:
+		return "Use data as it is"
+	case len(accepted):
+		return "Start fresh"
+	}
+	return "Start fresh and use data as it is"
+}
+
 // Skips are the services the request replaces without their save.
 func (r *Record) Skips() []string { return r.request().GetSkipSnapshots() }
 

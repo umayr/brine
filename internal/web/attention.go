@@ -117,7 +117,7 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 	case hostdeploy.RolledBack:
 		item.Reason = rolledBackNote(r)
 	case hostdeploy.RollbackUncertain:
-		item.Reason = rollbackUncertainNote
+		item.Reason = rollbackUncertainNote(r)
 	}
 	return item, true
 }
@@ -193,7 +193,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	}
 
 	for _, s := range in.Unreadable {
-		add(attentionItem{Sev: attentionUnknown, Title: s.Name, Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: "/stacks", Action: "Open", At: in.Now})
+		add(attentionItem{Sev: attentionUnknown, Title: s.Name, Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: "/stacks/" + s.Name, Action: "Open", At: in.Now})
 	}
 
 	if !in.ContainersUnavailable {

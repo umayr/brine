@@ -441,3 +441,10 @@ func TestSettledRemovalIsNoLongerUnknown(t *testing.T) {
 		}
 	}
 }
+
+// With nothing expired there is nothing to choose.
+func TestReviewWithNothingExpiredOffersNoRemoval(t *testing.T) {
+	r := removalRig(t, "paired")
+	r.host.removals = []*agentapi.PlannedRemoval{{Service: "web"}}
+	hasNone(t, "review", r.plan(nil), "data-host-removals", "data-host-remove-choice", "Expired snapshots")
+}

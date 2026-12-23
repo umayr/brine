@@ -46,3 +46,27 @@ test('log viewer bounds rows and UTF-8 text, snapshots while paused, and never r
   expect(await connection()).toHaveLength(4);
   expect((await connection()).every(s => s.closed)).toBe(true);
 });
+
+test('a stream that sends no line says so, and a failed one says nothing about the log', async ({ page }) => {
+  await page.addInitScript(() => {
+    window.logStreams = [];
+    window.EventSource = class {
+      constructor() { window.logStreams.push(this); this.listeners = {}; }
+      addEventListener(name, fn) { this.listeners[name] = fn; }
+      close() {}
+    };
+  });
+  await page.goto(new URL('/containers/grafana', base).href);
+  const empty = page.locator('#log-empty');
+  await expect(empty).toBeHidden();
+  await page.evaluate(() => window.logStreams[0].onopen());
+  await expect(empty).toHaveText('No log lines yet.');
+  await page.evaluate(() => window.logStreams[0].listeners.done());
+  await expect(empty).toHaveText('The engine sent no log lines.');
+  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await page.evaluate(() => window.logStreams[1].listeners['stream-error']());
+  await expect(empty).toBeHidden();
+  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await page.evaluate(() => { window.logStreams[2].onopen(); window.logStreams[2].onmessage({ data: '<div class="log-line">hello</div>' }); });
+  await expect(empty).toBeHidden();
+});

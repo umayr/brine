@@ -65,6 +65,8 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		ws("teardown", "succeeded", time.Hour, ""),
 		ws("teardown", "unknown", time.Hour, ""),
 		ws("restart", "succeeded", time.Hour, ""),
+		// Steps Dill names as left out or with nothing to do changed nothing.
+		ws("up", "failed", time.Hour, `{"outcome":"failed","resources":[{"verb":"create","state":"not_attempted"},{"verb":"save","state":"not_needed"},{"verb":"save","state":"skipped"}]}`),
 	}
 	got := hostAttempts(recs, "local")
 	type want struct {
@@ -87,6 +89,7 @@ func TestHostAttemptsInLedgerTerms(t *testing.T) {
 		{"down", attemptOK, revID(2), ""},
 		{"teardown", attemptOK, revID(2), ""},
 		{"teardown", attemptUnknown, revID(2), ""},
+		{"deploy", attemptError, revID(2), "none"},
 	}
 	if len(got) != len(wants) {
 		t.Fatalf("got %d records: %+v", len(got), got)

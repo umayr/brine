@@ -296,8 +296,8 @@ func recovered(before []deployAttempt, a deployAttempt) []deployAttempt {
 }
 
 // resultEffects reads what a request that did not succeed did to the engine
-// from Dill's per-resource states. Only not_attempted and kept mean a resource
-// was left alone: a failed one may have changed the engine before it failed (a
+// from Dill's per-resource states. Only not_attempted, kept, skipped and
+// not_needed mean a resource was left alone: a failed one may have changed the engine before it failed (a
 // recreate that removed the old container), so it counts as done. Unknown, a
 // state Dill adds later and an unreadable result are unknown.
 func resultEffects(raw json.RawMessage) string {
@@ -308,7 +308,7 @@ func resultEffects(raw json.RawMessage) string {
 	effects := "none"
 	for _, r := range res.GetResources() {
 		switch r.GetState() {
-		case "not_attempted", "kept":
+		case "not_attempted", "kept", "skipped", "not_needed":
 		case "done", "failed":
 			effects = "partial"
 		default:

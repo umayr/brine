@@ -18,6 +18,8 @@
 .ui-button:hover { background: var(--btn-bg-hover); text-decoration: none; }
 .ui-button svg { flex: none; }
 .ui-button .ui-kbd { margin-left: var(--space-0-5); }
+/* On a filled button the hint takes the label's colour: the dim one vanishes into the fill. */
+.ui-button-primary .ui-kbd, .ui-button-danger:not(.ui-button-outline) .ui-kbd { --kbd-fg: currentColor; --kbd-line: currentColor; }
 
 .ui-button-primary {
   --btn-bg: var(--accent); --btn-line: var(--accent); --btn-fg: var(--text-on-accent);

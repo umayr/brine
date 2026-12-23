@@ -33,33 +33,36 @@ type LiveConfig struct {
 	UTSMode         string
 	CgroupNSMode    string
 
-	UserNSMode      string
-	UIDMap, GIDMap  []string
-	MountsKnown     bool      // adapter exposes ordinary mount type/source/destination/RW metadata
-	ID              string    // immutable engine container ID; use for mutations after ownership checks
-	Created         time.Time `json:"-"` // zero when the engine gave none
-	Image           string
-	ImageID         string            // engine image ID the container was created from
-	Env             map[string]string // KEY → value; only user-set vars
-	Ports           []config.PortBinding
-	Volumes         []config.VolumeMount
-	RestartPolicy   string
-	RestartRetries  int               // on-failure retry limit; 0 is unlimited
-	UserLabels      map[string]string // excludes dill.* system labels
-	SystemLabels    map[string]string // dill.* system labels
-	NetworkMode     string
-	NetworksKnown   bool                // adapter exposed attached-network metadata (not inferred from mode)
-	Networks        []string            // sorted exact engine network names; qualified callers reject unknown/extra attachments
-	Attachments     []NetworkAttachment `json:"-"` // per-network aliases sorted by network name; not part of serialized previews
-	User            string
-	HealthTest      []string
-	ImageHealthTest []string // the HEALTHCHECK of the image the container was created from; nil when unknown or none
-	Entrypoint      []string
-	Command         []string
-	CapAdd          []string
-	Init            bool
-	Cpuset          string
-	Resources       config.ResourceLimits
+	UserNSMode     string
+	UIDMap, GIDMap []string
+	MountsKnown    bool      // adapter exposes ordinary mount type/source/destination/RW metadata
+	ID             string    // immutable engine container ID; use for mutations after ownership checks
+	Created        time.Time `json:"-"` // zero when the engine gave none
+	Image          string
+	ImageID        string            // engine image ID the container was created from
+	Env            map[string]string // KEY → value; only user-set vars
+	Ports          []config.PortBinding
+	Volumes        []config.VolumeMount
+	// AddedPropagation is the targets of the binds whose propagation the engine
+	// chose itself, whatever was asked.
+	AddedPropagation map[string]bool `json:",omitempty"`
+	RestartPolicy    string
+	RestartRetries   int               // on-failure retry limit; 0 is unlimited
+	UserLabels       map[string]string // excludes dill.* system labels
+	SystemLabels     map[string]string // dill.* system labels
+	NetworkMode      string
+	NetworksKnown    bool                // adapter exposed attached-network metadata (not inferred from mode)
+	Networks         []string            // sorted exact engine network names; qualified callers reject unknown/extra attachments
+	Attachments      []NetworkAttachment `json:"-"` // per-network aliases sorted by network name; not part of serialized previews
+	User             string
+	HealthTest       []string
+	ImageHealthTest  []string // the HEALTHCHECK of the image the container was created from; nil when unknown or none
+	Entrypoint       []string
+	Command          []string
+	CapAdd           []string
+	Init             bool
+	Cpuset           string
+	Resources        config.ResourceLimits
 
 	// Process fields, as inspected. Zero values mean unset or unknown; the plan
 	// compares only the fields the desired service sets.
@@ -215,10 +218,6 @@ type Engine interface {
 	// EnsureNetwork creates a bridge network with the given name if it does
 	// not already exist. Idempotent.
 	EnsureNetwork(ctx context.Context, name string) error
-
-	// RemoveNetwork reports existing networks as retained; absent networks are idempotent.
-	// The engines resolve deletion targets by either name or ID, so deletion is unsafe.
-	RemoveNetwork(ctx context.Context, name string) error
 
 	// RemoveImage removes a local image by name or ID. Removed by name, only
 	// that name goes while other names keep the image; by ID, the image goes

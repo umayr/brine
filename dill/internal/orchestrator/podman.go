@@ -999,20 +999,6 @@ func (p *PodmanEngine) EnsureNetwork(ctx context.Context, name string) error {
 	return nil
 }
 
-func (p *PodmanEngine) RemoveNetwork(ctx context.Context, name string) error {
-	live, err := podmannetwork.Inspect(p.operationContext(ctx), name, nil)
-	if err != nil {
-		if podmanNotFound(err) {
-			return nil
-		}
-		return fmt.Errorf("inspect network %s: %w", name, err)
-	}
-	if live.Labels["dill.managed"] != "true" || live.Labels["dill.stack"] != name || live.ID == "" {
-		return fmt.Errorf("network %q is not owned by stack %q", name, name)
-	}
-	return fmt.Errorf("network %q retained: Podman resolves deletion targets as names or IDs and cannot guarantee identity-safe removal; remove manually after verifying ownership", name)
-}
-
 func (p *PodmanEngine) RemoveImage(ctx context.Context, image string, force bool) error {
 	if force {
 		// podman rmi --force removes every container that uses the image. That

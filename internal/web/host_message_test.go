@@ -15,6 +15,10 @@ import (
 // a message that starts with a file name, is shown as written.
 func TestHostMessageShowsBrinesErrorsAsSentences(t *testing.T) {
 	h := &Handler{}
+	// It also refuses a restore, so it names no one action.
+	if n := h.hostMessage(hostdeploy.ErrConfirmStack); strings.Contains(strings.ToLower(n.Text), "teardown") {
+		t.Errorf("confirmation message names an action: %q", n.Text)
+	}
 	if n := h.hostMessage(hostdeploy.ErrConfirmStack); n.Title != "Not done" || n.Text == "" || strings.ToUpper(n.Text[:1]) != n.Text[:1] || !strings.HasSuffix(n.Text, ". Nothing was sent.") {
 		t.Fatalf("%+v", n)
 	}

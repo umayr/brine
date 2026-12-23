@@ -309,7 +309,7 @@ func TestHTTPCancellation(t *testing.T) {
 func TestConfigAndSelectorRefusals(t *testing.T) {
 	ref := FileRef{Path: "/fixture/token"}
 	for _, endpoint := range []string{"http://example.test", "https://user:password@example.test", "https://example.test/path", "https://example.test?", "https://example.test#fragment", "https://example.test:0", "https://[example.test]", "https://example.test\\outside"} {
-		if _, err := New(vaultFixture(t, endpoint, ref)); err != ErrInvalidConfig {
+		if _, err := New(vaultFixture(t, endpoint, ref)); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatal("unsafe endpoint accepted")
 		}
 	}
@@ -318,20 +318,20 @@ func TestConfigAndSelectorRefusals(t *testing.T) {
 		t.Fatal("explicit HTTP test seam rejected valid origin")
 	}
 	for _, ref := range []FileRef{{Path: "relative/token"}, {Path: "/fixture/../token"}, {Path: "/fixture//token"}, {Path: "/fixture/token\x00"}} {
-		if _, err := New(vaultFixture(t, "https://example.test", ref)); err != ErrInvalidConfig {
+		if _, err := New(vaultFixture(t, "https://example.test", ref)); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatal("unsafe credential path accepted")
 		}
 	}
 	cfg := vaultFixture(t, "https://example.test", ref)
 	for _, prefix := range []string{"", "/outside", "approved/..", "approved%2Foutside"} {
 		cfg.Connections["vault"].Vault.PathPrefix = prefix
-		if _, err := New(cfg); err != ErrInvalidConfig {
+		if _, err := New(cfg); !errors.Is(err, ErrInvalidConfig) {
 			t.Fatal("unsafe Vault prefix accepted")
 		}
 	}
 	cfg.Connections["vault"].Vault.PathPrefix = "approved"
 	cfg.Version = SchemaVersion + 1
-	if _, err := New(cfg); err != ErrInvalidConfig {
+	if _, err := New(cfg); !errors.Is(err, ErrInvalidConfig) {
 		t.Fatal("unknown config version accepted")
 	}
 	cfg.Version = SchemaVersion

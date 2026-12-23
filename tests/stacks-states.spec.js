@@ -52,6 +52,8 @@ test('empty inventory and successful deletion refresh count and empty state', as
   await page.locator('#modal-confirm-btn').click();
   await expect(inventory).toContainText('0 TOTAL');
   await expect(inventory).toContainText('No stacks yet');
+  // The row that had the focus is gone; the focus stays in the page.
+  await expect(page.locator('#main-content')).toBeFocused();
 });
 
 test('slow inventory response survives automatic polling ticks', async ({ page }) => {
@@ -116,4 +118,36 @@ test('inventory refresh preserves focus on the same stack control', async ({ pag
     await expect(control).not.toHaveAttribute('data-before-refresh', 'yes');
     await expect(control).toBeFocused();
   }
+});
+
+test('the stack list does not poll under a dialog, so closing it returns focus', async ({ page }) => {
+  let requests = 0;
+  page.on('request', r => { if (r.url().endsWith('/web/stacks')) requests++; });
+  await page.goto(new URL('/stacks', baseURL).href);
+  const del = page.locator('#stack-inventory-delete-homepage');
+  await del.focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#confirm-modal')).toBeVisible();
+  const before = requests;
+  await page.waitForTimeout(5500);
+  expect(requests).toBe(before);
+  await page.keyboard.press('Escape');
+  await expect(del).toBeFocused();
+  await expect.poll(() => requests, { timeout: 8000 }).toBeGreaterThan(before);
+});
+
+test('the stack list follows Live Updates: its interval, and no polling when off', async ({ page }) => {
+  let requests = 0;
+  page.on('request', r => { if (r.url().endsWith('/web/stacks')) requests++; });
+  await page.addInitScript(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })));
+  await page.goto(new URL('/stacks', baseURL).href);
+  await expect(page.locator('#stack-inventory tbody tr').first()).toBeVisible();
+  await page.waitForTimeout(5500);
+  expect(requests).toBe(1);
+  await page.locator('#stack-refresh').click();
+  await expect.poll(() => requests).toBe(2);
+  await page.evaluate(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: true, interval: 10 })));
+  await page.waitForTimeout(6000);
+  expect(requests).toBe(2);
+  await expect.poll(() => requests, { timeout: 10000 }).toBe(3);
 });

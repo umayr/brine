@@ -74,6 +74,14 @@ func TestVariablesRoutes(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "BRINE_VAR_DOMAIN") || !strings.Contains(w.Body.String(), `href="/variables" aria-current="page"`) {
 		t.Fatalf("shared page: %d %s", w.Code, w.Body.String())
 	}
+	for _, want := range []string{
+		`data-confirm="Delete BRINE_VAR_DOMAIN? The value is not kept. No stack loses it: each has its own value."`,
+		`data-confirm="Delete BRINE_VAR_REGION? The value is not kept. Stacks that lose it: app."`,
+	} {
+		if !strings.Contains(w.Body.String(), want) {
+			t.Fatalf("shared page missing %q", want)
+		}
+	}
 	if w = post("/stacks/app/variables", url.Values{"name": {"invalid-name"}, "value": {"x"}, "action": {"save"}}); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "name must start") || !strings.Contains(w.Body.String(), "BRINE_VAR_REGION") {
 		t.Fatalf("invalid stack variable: %d", w.Code)
 	}

@@ -1,15 +1,6 @@
 {{define "stack-time"}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}
 {{define "stack-services"}}{{if .Available}}{{if .Total}}{{template "ui/statebar" (dict "Parts" .Parts)}} {{end}}<span class="ui-cell-num">{{.Up}}/{{.Total}}</span>{{else}}<span class="ui-cell-muted" title="Container inventory unavailable. The state of this stack is unknown, not zero.">?</span> <span class="ui-cell-sub">unavailable</span>{{end}}{{end}}
-{{range .Unreadable}}
-<div class="ui-notice ui-notice-warning" role="status" data-unreadable-stack="{{.Name}}">
-  <div>
-    <strong>{{.Name}}: this stack's data cannot be read.</strong>
-    <div>Auto-deploy, triggers and schedules skip it. Its containers may still run.</div>
-    {{if .Removable}}<div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="deleteUnreadableStack('{{.Name}}')">{{icon "trash-2"}}<span>Delete</span></button></div>{{end}}
-  </div>
-</div>
-{{end}}
-{{if .Rows}}
+{{if or .Rows .Unreadable}}
 <div id="stack-inventory-table" class="ui-table-wrap" role="region" aria-label="Stacks table" tabindex="0" data-stack-table data-total="{{.Counts.All}}" data-running="{{.Counts.Running}}" data-attention="{{.Counts.Attention}}" data-stopped="{{.Counts.Stopped}}">
   <table class="ui-table ui-table-cards stacks-table" aria-label="Stacks">
     <thead>
@@ -28,6 +19,25 @@
       </tr>
     </thead>
     <tbody>
+      {{range .Unreadable}}
+      <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-stack-name="{{.Name}}" data-chip="attention" data-filter-text="{{.Name}} unreadable" data-unreadable-stack="{{.Name}}">
+        <td class="ui-cell-chev"></td>
+        <td class="ui-cell-name"><a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a></td>
+        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" "unknown" "Label" "unreadable")}}</td>
+        <td data-col="services" class="ui-cell-muted" data-l="">?</td>
+        <td data-col="source" class="ui-cell-muted" data-l="">?</td>
+        <td data-col="target" class="ui-cell-muted" data-l="">?</td>
+        <td data-col="updated" class="ui-cell-muted" data-l="updated">?</td>
+        <td data-col="revision" class="ui-cell-muted" data-l="revision">?</td>
+        <td data-col="engine" class="ui-cell-muted" data-l="engine">?</td>
+        <td data-col="created" class="ui-cell-muted" data-l="created">?</td>
+        <td class="ui-cell-act ui-cell-right">
+          <div class="ui-row-actions">
+            {{if .Removable}}<button type="button" id="stack-inventory-delete-{{.Name}}" aria-describedby="stack-inventory-open-{{.Name}}" class="ui-button ui-button-ghost ui-button-xs stacks-delete" data-stack-name="{{.Name}}" data-stack-action="delete" onclick="deleteUnreadableStack('{{.Name}}')">{{icon "trash-2"}}Delete</button>{{end}}
+          </div>
+        </td>
+      </tr>
+      {{end}}
       {{range .Rows}}
       <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-expand-target="stack-exp-{{.Name}}" aria-expanded="false" data-stack-name="{{.Name}}" data-chip="{{.Chip}}" data-filter-text="{{.Name}} {{if .Git}}git {{.Git.Branch}}{{else}}workspace{{end}} {{if .Host}}{{.HostName}}{{else}}{{$.Target}}{{end}}">
         <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-expand-toggle aria-label="Show containers of {{.Name}}" aria-controls="stack-exp-{{.Name}}" aria-expanded="false">{{icon "chevron-right"}}</button></td>

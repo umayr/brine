@@ -116,6 +116,63 @@
     });
 
     fromURL();
+    keepCurrent();
+    // Reviewing and replacing the checkout remove or disable the button that had
+    // the focus; the answer takes it.
+    document.addEventListener('htmx:afterSettle', event => {
+      const result = document.getElementById('git-result');
+      if (event.detail.target?.id !== 'git-result' || !event.detail.requestConfig?.path?.includes('/git/remote')) return;
+      if (document.activeElement === document.body) result.focus({ preventScroll: true });
+    });
+  }
+
+  // The page was drawn before an apply or a Git change: read it again and put in
+  // the parts that change can have moved. A read that fails leaves them as they
+  // are.
+  function keepCurrent() {
+    const status = ['#stack-statusline', '#tab-count-containers'];
+    const source = [...status, '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
+    const wanted = new Set();
+    let reading = false;
+    async function read() {
+      if (reading) return;
+      reading = true;
+      while (wanted.size) {
+        const parts = [...wanted];
+        wanted.clear();
+        let page;
+        try {
+          const res = await fetch(location.pathname, { cache: 'no-store' });
+          if (!res.ok || res.redirected) break;
+          page = new DOMParser().parseFromString(await res.text(), 'text/html');
+        } catch { break; }
+        for (const part of parts) replace(part, page.querySelector(part));
+      }
+      reading = false;
+    }
+    function replace(part, next) {
+      const old = document.querySelector(part);
+      if (!old || !next) return;
+      const file = old.querySelector('.pk-tab[aria-pressed="true"]')?.dataset.file;
+      const focused = old.contains(document.activeElement) ? document.activeElement.id : '';
+      old.replaceWith(next);
+      window.htmx?.process(next);
+      window.brineFormatTimes?.(next);
+      if (part === '#stack-source') {
+        const tabs = [...next.querySelectorAll('.pk-tab')];
+        const shown = tabs.find(item => item.dataset.file === file) || tabs.find(item => !next.querySelector(`.pk-panel[data-file="${CSS.escape(item.dataset.file)}"]`)?.hidden);
+        window.highlightSource?.();
+        if (shown) window.pkSwitchTab?.(shown);
+      }
+      if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    }
+    const want = parts => { parts.forEach(part => wanted.add(part)); read(); };
+    document.body.addEventListener('git-refresh', () => want(source));
+    document.body.addEventListener('brine:stack-changed', () => want(status));
+    // A record that goes on reading itself replaces itself when it changes.
+    document.addEventListener('htmx:afterSwap', event => {
+      if (event.detail.requestConfig?.elt?.matches?.('[data-host-record]')) want(status);
+    });
   }
 
   // This deferred script runs in the interactive state, before HTMX binds

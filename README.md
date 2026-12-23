@@ -1,15 +1,15 @@
 # Brine
 
-See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
-See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
-Dill contracts, and phases. Planned capabilities are explicitly separate from the
-features documented below; open issues track remaining acceptance.
-
 [![CI](https://github.com/umayr/brine/actions/workflows/ci.yml/badge.svg)](https://github.com/umayr/brine/actions/workflows/ci.yml)
 
 Brine is a small, self-hosted web control plane for [Dill](dill/README.md).
 It gives Dill a UI, a REST API, a Pkl editor, and Git-backed stacks without turning
 your homelab into a Kubernetes cluster.
+
+See the [support matrix](docs/support-matrix.md) for current execution and recovery boundaries.
+See the [roadmap](ROADMAP.md) for Brine's control-plane boundaries, the shared
+Dill contracts, and phases. Planned capabilities are explicitly separate from the
+features documented below; open issues track remaining acceptance.
 
 Dill remains the source of truth for configuration and lifecycle. Brine stores stack
 files and renders the UI. Both are in this repository and share one version;
@@ -20,26 +20,24 @@ Brine talks to the container engine directly for container and image views.
 
 ## Features
 
-- **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart, and tear down.
-- **Update**: pull newer images, review exactly what changes, then recreate, on this machine and on paired hosts. See [Updating a stack](#updating-a-stack).
-- **Snapshots and restore**: save a service's data before an update replaces it, with your own command in a container or a script on the host, and put it back after a review. See [snapshots and restore](docs/snapshots.md).
-- **Scheduled backups**: run one of a stack's manual jobs daily as its backup, and see when the last one did not succeed or is too old. No restore is tested. See [scheduled stack backups](docs/stack-backups.md).
-- **Pkl editor**: CodeMirror with Pkl syntax highlighting, snippets, validate, and format.
-- **Stack workspace**: Compose first, with Containers, Variables and History tabs. Plan asks the stack's agent, Brine's own for a stack on this machine, for Dill's diff of desired vs live state and opens it for review; applying sends that reviewed request once, and the stack's History keeps its record.
-- **Source restore**: optionally retain private, encrypted checkpoints for eligible local stacks and restore a reviewed revision as a new revision without deploying. See [setup, limits and recovery](docs/source-history.md).
-- **Self-backup**: opt-in consistent, hash-verified snapshots of Brine's own state, on demand or scheduled, with retention and a restore drill. See [setup, coverage and recovery](docs/control-plane-recovery.md).
-- **Multi-file stacks**: entrypoint selection and additional `.pkl` files.
-- **Git-backed stacks**: clone a repo/folder, pull, and push from writable workspaces. Auto-deploy pulls on an interval and deploys each new commit once for stacks that deploy through an agent; it is paused for a stack that cannot deploy.
-- **Containers**: list, inspect, start/stop/restart, and stream logs over SSE. For a Dill-managed container on a local stack, Start, Stop and Restart run the Dill operation for that one service of its owning stack (same lock, history and secret refusals as stack actions; Dill decides dependencies), and refuse if the stack, its identity or the service labels cannot be confirmed. A Dill outcome that cannot be confirmed is shown as unknown, not success. **Emergency stop** is the explicit exception: it stops that one managed container directly through the engine and is logged. Unmanaged containers are controlled directly through the engine. Turn off Follow and Reload for a bounded snapshot; the viewer filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment runs for up to five minutes; after a disconnect, reload explicitly to read a fresh tail. Local Docker details show live CPU, engine-reported memory, cumulative network bytes, health and restarts. Sampling respects browser Live Updates preferences or can be refreshed manually; no metrics are retained. An opt-in [console](docs/local-container-console.md) opens a shell in a running container.
-- **Networks & volumes**: read-only local inventory under **More**, with observed container attachments and advisory engine-reported unused candidates. Not a deletion or prune workflow.
-- **Images**: list, pull, and remove. For a one-time authenticated pull, open **Private registry credentials** in the signed-in local pull dialog. Enter the exact explicit registry host (including port, if used) from the image reference, plus a username and password or token. This path does not accept Docker Hub credentials or implicit registry names. Brine passes the credential to the configured engine and does not save it or reuse it for Dill. Use a trusted HTTPS Brine session, engine, and registry; the engine controls TLS, mirrors, and token challenge destinations.
-- **Recipes**: ready-made stacks (PostgreSQL, Redis, a web service) and reusable Pkl building blocks for the editor. A ready-made stack is created from a short form as `main.pkl` with its values in `inputs.pkl`; it only creates, never replaces, and deploys nothing. Secrets are named, never typed in; Redis reads its password on standard input, so it must be one line. PostgreSQL and Redis have health checks, so a failed update is noticed and can be rolled back; the web service has none. The first deploy of a stack asks before it uses a volume already on the host under the name it would give one (`<stack>_<volume>`), such as one Compose left.
-- **Appearance settings**: browser-local theme, accent and table density, with live previews
-  and reset under Settings → Appearance (`/settings`). The sibling Live Updates tab sets visible stack inventory polling (on by default, every 5 seconds; 5/10/30/60 seconds or manual).
-- **Managed secrets**: Vault KV v2 and Infisical references per stack, written as Dill secret files; see [secrets](docs/secrets.md).- **Managed secrets**: bind a stack's Dill secrets to Vault or Infisical references; Brine writes the files before Plan, Deploy, Start and Restart. Needs Dill 0.24.0 or later, which the image bundles. See [setup and limits](docs/secrets.md).
-- **Auth**: one owner login with CSRF protection, an API token for scripts, and a read-only key for metrics.
-- **Engine alignment**: refuses lifecycle actions when a stack declares a different engine
-  than the one Brine is connected to.
+- **Stacks**: create, edit, validate, format, plan, deploy, update, stop, restart and tear down [stacks](#stacks).
+- **Update**: pull newer images and review the change before recreating, on this machine and on paired hosts: [updating a stack](#updating-a-stack).
+- **Snapshots and restore**: save a service's data before an update and put it back after a review: [snapshots and restore](docs/snapshots.md).
+- **Scheduled backups**: run a stack's manual job daily as its backup; needs `--webhooks-enabled`: [scheduled stack backups](docs/stack-backups.md).
+- **Pkl editor**: CodeMirror with highlighting, snippets, validate and format for [stacks](#stacks).
+- **Stack workspace**: Compose, Containers, Variables and History, with a reviewed Plan: [deploying a stack](docs/hosts.md#deploy-a-stack-to-a-host).
+- **Source restore**: restore an earlier revision of a stack's files without deploying: [source history](docs/source-history.md).
+- **Self-backup**: opt-in verified snapshots of Brine's own state: [control-plane recovery](docs/control-plane-recovery.md).
+- **Multi-file stacks**: pick the entrypoint and add more `.pkl` files to [a stack](#stacks).
+- **Git-backed stacks**: clone, pull, push and auto-deploy a repository or folder: [Git auto-deploy](docs/hosts.md#git-auto-deploy).
+- **Containers**: list, inspect, control, read logs and open a console: [containers](docs/containers.md#containers).
+- **Networks & volumes**: a read-only inventory: [networks and volumes](docs/containers.md#networks-and-volumes).
+- **Images**: list, pull and remove: [images](docs/containers.md#images).
+- **Recipes**: ready-made stacks and Pkl building blocks: [recipes](docs/recipes.md).
+- **Appearance and Live Updates**: per-browser settings: [appearance](docs/containers.md#appearance-and-live-updates).
+- **Managed secrets**: Vault KV v2 and Infisical references written as Dill secret files: [secrets](docs/secrets.md).
+- **Auth**: one owner login, an API token for scripts and a metrics key: [security](docs/security.md).
+- **Engine alignment**: refuses lifecycle actions when a [stack](#stacks) declares another engine than the connected one.
 
 ### Updating a stack
 
@@ -160,7 +158,7 @@ sudo systemctl start brine
 
 ```sh
 docker stop brine
-docker run --rm --entrypoint brine -v brine-data:/data brine --reset-owner-password --data-dir /data
+docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine brine --reset-owner-password --data-dir /var/lib/brine
 docker start brine
 ```
 
@@ -178,15 +176,35 @@ The image bundles Brine, Dill of the same version, and Pkl (0.31.1). **Down** re
 
 ```sh
 docker build -t brine .
-docker run -d --name brine --stop-timeout 200 \
+sudo install -d -m 0700 /var/lib/brine
+docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  -v brine-data:/data \
+  -v /var/lib/brine:/var/lib/brine \
+  -v /var/lib/dill/secrets:/var/lib/dill/secrets \
   -e BRINE_AUTH_PASSWORD='choose-something' \
-  brine --bind 0.0.0.0
+  brine --bind 0.0.0.0 --data-dir /var/lib/brine
 ```
 
+`/var/lib/brine` is Brine's data folder. It is a folder of the host, mounted **at
+the same path inside and outside**, and `--data-dir` names it: stacks keep their
+relative bind mounts and delivered files under it, and the engine looks for them
+at that path on the host. With a named volume, or two different paths, the review
+of such a stack fails and nothing is changed.
+
+### Unraid
+
+`/` and `/var/lib` are in RAM on Unraid, so a reboot loses what is there. Use a
+folder on the pool, at the same path inside and outside: in the command above,
+`/mnt/cache/appdata/brine` for `/var/lib/brine` (mount and `--data-dir`), and a
+folder such as `/mnt/cache/appdata/brine-secrets` for `/var/lib/dill/secrets`
+(mount and `--secrets-dir`). In a paired host's command, move `/var/lib/brine-agent`
+likewise and add `--state-dir <folder>`; its secrets are in `deploy` inside that
+folder (`--deploy-dir` moves them). Appdata Backup stops containers while it runs.
+
 The container must bind its internal interface; publish only to host loopback.
+`/var/lib/dill/secrets` holds the [secret files](docs/secrets.md) of your stacks,
+and has to be the same path inside and outside.
 `--stop-timeout 200` gives Brine time to finish deploys its own agent is running
 when it stops (it waits up to 3 minutes); in Compose use `stop_grace_period: 200s`.
 A password or token you don't set is generated and printed once, at first start:
@@ -198,16 +216,26 @@ container a writable `/tmp` (`--tmpfs /tmp`), or it reports unhealthy while Brin
 serves. Podman runs it only from a Docker-format image; an OCI-format image has no
 health check.
 
-For Podman, mount its socket and override the engine flags:
+For Podman, mount its socket and override the engine flags. Podman starts containers
+at boot only when they have `--restart always` and its `podman-restart` service is
+enabled (`systemctl --user enable podman-restart` when rootless, which also needs
+`loginctl enable-linger`):
 
 ```sh
-docker run -d --name brine --stop-timeout 200 \
+# Rootless: the folder is your user's.
+sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine
+podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v /run/user/1000/podman/podman.sock:/run/podman/podman.sock \
-  -v brine-data:/data \
+  -v /var/lib/brine:/var/lib/brine \
   -e BRINE_AUTH_PASSWORD='choose-something' \
-  brine --bind 0.0.0.0 --engine podman --engine-socket unix:///run/podman/podman.sock
+  brine --bind 0.0.0.0 --data-dir /var/lib/brine \
+  --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
+
+For rootful Podman, make the folder without `-o`, run with `sudo podman`, mount
+`/run/podman/podman.sock` and add
+`-v /var/lib/dill/secrets:/var/lib/dill/secrets`, after making that folder.
 
 Build args: `PKL_VERSION` (default `0.31.1`; the download must match the digest
 in `dill/internal/loader/pkl-toolchain.json`), `VERSION` (the version string of
@@ -426,8 +454,15 @@ delivered. Brine never compares the running containers itself.
 
 - **matches the last deploy:** the plan changes nothing. Kept resources and images pulled on every deploy do
   not count.
-- **changed outside Brine:** the plan would change something; the line names each resource, the change and the
-  fields, never their values.
+- **running the restored image:** the last deploy was a Restore data, and its service still runs what it put back.
+- **the last update was rolled back**, or **a newer image was pulled and is not deployed:** the only difference
+  is an image tag that an update through Brine moved.
+- **a secret file changed since the last deploy:** the only difference is what the secret files hold, and Brine
+  writes every secret file of the stack. It may be a newer value Brine wrote or an edit on the host: Brine keeps
+  nothing that tells them apart. A deploy takes the file as it is.
+- **changed outside Brine:** the plan would change something that Brine's records do not explain; the line names
+  each resource, the change and the fields, never their values. A changed secret file is one of these when any
+  secret file of the stack comes from elsewhere.
 - **drift unknown:** the host could not be reached, refused or failed the check. The reason, and for a coded
   refusal what to fix, is shown.
 - **not compared:** the last deploy cannot be planned again: its variables changed (their values are not kept),

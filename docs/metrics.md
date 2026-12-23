@@ -54,7 +54,8 @@ on the `_readable` metrics.
 All are gauges. `host` is the paired host's name, or `local` for Brine's own
 machine. Hosts with the same name, or one named `local`, get `#2`, `#3` in the
 order they were paired. Renaming a host starts new series. Deleted stacks and
-revoked hosts disappear.
+revoked hosts disappear. Stacks of a revoked host are not reported either, until
+they are moved to another target.
 
 | Metric | Labels | Value |
 | --- | --- | --- |
@@ -69,7 +70,7 @@ revoked hosts disappear.
 | `brine_stack_update_interrupted` | `host`, `stack` | 1 if an update's set-aside containers are there and no request is running. No series without a current read |
 | `brine_stack_data_unknown_services` | `host`, `stack` | Services whose data a restore left unknown |
 | `brine_stack_snapshot_removals_unfinished` | `host`, `stack`, `result` | Expired snapshots whose [removal](snapshots.md#deleting-expired-snapshots) `failed`, or is `unknown`, and that no later deploy has removed |
-| `brine_stack_drift_info` | `host`, `stack`, `state` | 1. `state` is `matches`, `changed` (changed outside Brine), `unknown` (the check failed) or `unchecked` (it cannot be compared) |
+| `brine_stack_drift_info` | `host`, `stack`, `state` | 1. `state` is `matches`, `restored` (runs what a Restore data put back), `rolledback` (the last update was rolled back), `pulled` (a newer image is not deployed), `secret_files` (a secret file changed), `changed` (changed outside Brine), `unknown` (the check failed) or `unchecked` (it cannot be compared). See [drift](../README.md#drift) |
 | `brine_stack_drift_check_timestamp_seconds` | `host`, `stack` | When that check ran |
 | `brine_service_last_save_info` | `host`, `stack`, `service`, `result` | 1. The newest save of the service's data: `saved`, `failed` or `unknown` |
 | `brine_service_snapshot_timestamp_seconds` | `host`, `stack`, `service` | When the request that made the newest saved snapshot was sent. No series if none is recorded |
@@ -125,6 +126,10 @@ groups:
       - alert: BrineSnapshotTooOld
         expr: time() - brine_service_snapshot_timestamp_seconds > 7 * 86400
 ```
+
+`secret_files` is not in `BrineStackNeedsAttention`: rotating a secret at its
+provider leads to it until the next deploy, though a file edited on the host
+does too. Add `or brine_stack_drift_info{state="secret_files"}` to alert on it.
 
 `BrineSnapshotTooOld` cannot fire for a service with no recorded snapshot, nor
 `BrineBackupTooOld` for a stack with no recorded success.

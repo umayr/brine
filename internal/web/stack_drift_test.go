@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -204,5 +205,32 @@ func TestDriftWaitGivesUpWithTheRequest(t *testing.T) {
 	}
 	if len(r.host.planReqs) != 0 {
 		t.Fatal("planned while another check ran")
+	}
+}
+
+// A check whose request was cancelled is not kept: the next view checks again.
+// A host that fails or times out is kept as unknown.
+func TestDriftCheckCutOffIsNotKept(t *testing.T) {
+	r := deployedRig(t)
+	r.host.verb = "none"
+	ctx, cancel := context.WithCancel(context.Background())
+	r.host.onPlan = cancel
+	r.host.planErr = context.Canceled
+	req := httptest.NewRequest("GET", "/web/stacks/web/drift", nil).WithContext(ctx)
+	for k, v := range r.session {
+		req.Header.Set(k, v)
+	}
+	r.router.ServeHTTP(httptest.NewRecorder(), req)
+	r.host.onPlan, r.host.planErr = nil, nil
+	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="matches"`) || len(r.host.planReqs) != 2 {
+		t.Fatalf("after a cancelled check, %d plans: %s", len(r.host.planReqs), body)
+	}
+
+	r.host.planErr = context.DeadlineExceeded
+	r.drift(t, "?fresh=1")
+	plans := len(r.host.planReqs)
+	r.host.planErr = nil
+	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="unknown"`) || len(r.host.planReqs) != plans {
+		t.Fatalf("a failure is kept: %s", body)
 	}
 }

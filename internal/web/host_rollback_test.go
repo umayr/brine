@@ -93,6 +93,7 @@ func TestPartlyRestoredIsUnknown(t *testing.T) {
 		for _, outcome := range []string{"failed", "unknown"} {
 			t.Run(target+"/"+outcome, func(t *testing.T) {
 				r := rollbackRig(t, target)
+				r.host.rootless = true
 				review := r.plan(nil)
 				r.host.outcome, r.host.resources = outcome, []*agentapi.ResourceResult{result("container", "web-app", "restored"), result("container", "web-db", "unknown")}
 				if got := r.apply(t, review).RollbackState(); got != hostdeploy.RollbackUncertain {
@@ -331,5 +332,34 @@ func TestAPIUpdateRollbackNeedsSupport(t *testing.T) {
 	update, err := r.handler.UpdatePull(context.Background(), "web", "api: k", nil, true, false)
 	if err != nil || !update.Record.Rollback() {
 		t.Fatalf("%v", err)
+	}
+}
+
+// A first deploy had no previous containers, and a rootful engine is not
+// rootless Podman: the note speaks of neither.
+func TestUnknownRollbackSpeaksOnlyOfWhatApplies(t *testing.T) {
+	for name, c := range map[string]struct {
+		verb           string
+		rootless       bool
+		previous, note bool
+	}{
+		"first deploy":    {"create", false, false, false},
+		"first, rootless": {"create", true, false, false},
+		"rootful":         {"recreate", false, true, false},
+		"rootless":        {"recreate", true, true, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := rollbackRig(t, "paired")
+			r.host.verb, r.host.rootless = c.verb, c.rootless
+			review := r.plan(nil)
+			r.host.outcome = "unknown"
+			if got := r.apply(t, review).RollbackState(); got != hostdeploy.RollbackUncertain {
+				t.Fatalf("state %q", got)
+			}
+			history := r.history()
+			if strings.Contains(history, "previous containers") != c.previous || strings.Contains(history, "rootless Podman") != c.note {
+				t.Fatalf("history: %s", history)
+			}
+		})
 	}
 }

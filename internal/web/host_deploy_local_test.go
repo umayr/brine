@@ -202,6 +202,16 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if !strings.Contains(page, "<span>last restart</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
 		t.Fatalf("the newer failed request is not on the status line: %s", page)
 	}
+	// Once something later succeeds, no earlier failure is news any more.
+	later := hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
+	later.Stack = "web"
+	if err := r.svc.Store.Save(later); err != nil {
+		t.Fatal(err)
+	}
+	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	if strings.Contains(page, "<span>last restart</span>") || strings.Contains(page, "<span>last up</span>") {
+		t.Fatalf("a failure from before a success is still on the status line: %s", page)
+	}
 }
 
 // A stack whose entrypoint is gone from its files is refused before anything

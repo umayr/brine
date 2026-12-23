@@ -136,15 +136,15 @@ func (f *fakeHostStacks) Unresolved(stack string) (bool, error) {
 	return f.unresolved, f.unresolvedErr
 }
 
-func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string) {
+func (f *fakeHostStacks) Plan(_ *http.Request, stack, actor string) (json.RawMessage, string, string) {
 	f.calls = append(f.calls, "plan:"+stack)
 	if f.run.Refused != "" {
-		return nil, f.run.Refused
+		return nil, f.run.Refused, f.run.Words
 	}
-	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), ""
+	return json.RawMessage(`{"stack":"demo","changes":[{"verb":"create"}]}`), "", ""
 }
 
-func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (HostUpdate, string) {
+func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []engine.RegistryPullCredentials, rollback, removeSnapshots bool) (HostUpdate, string, string) {
 	call := fmt.Sprintf("update/pull:%s:%d", stack, len(logins))
 	if rollback {
 		call += ":rollback"
@@ -154,9 +154,9 @@ func (f *fakeHostStacks) UpdatePull(_ *http.Request, stack, _ string, logins []e
 	}
 	f.calls = append(f.calls, call)
 	if f.run.Refused != "" {
-		return HostUpdate{}, f.run.Refused
+		return HostUpdate{}, f.run.Refused, f.run.Words
 	}
-	return HostUpdate{RequestID: f.run.RequestID, Pulled: true, Plan: json.RawMessage(`{}`)}, ""
+	return HostUpdate{RequestID: f.run.RequestID, Pulled: true, Plan: json.RawMessage(`{}`)}, "", ""
 }
 
 func (f *fakeHostStacks) UpdateApply(_ *http.Request, stack, _, request string) HostRun {
@@ -355,6 +355,11 @@ func TestHostStackPlanIsTheHostsPlan(t *testing.T) {
 	}
 	fake.run = HostRun{Refused: "engine_mismatch"}
 	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "engine_mismatch") {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+	// A refusal carries the words the page shows beside its code.
+	fake.run = HostRun{Refused: "plan_refused", Words: "Secret files the host cannot use: db-password (missing)."}
+	if w := do(); w.Code != 409 || !strings.Contains(w.Body.String(), "plan was refused (plan_refused). Secret files the host cannot use: db-password (missing). No operation was started.") {
 		t.Fatalf("%d %s", w.Code, w.Body.String())
 	}
 }

@@ -15,6 +15,7 @@ type generalSettingsData struct {
 	BrowserSession bool
 	Managed        auth.ManagedFields
 	MetricsKey     bool // one is active
+	MetricsOn      bool // /metrics is served
 }
 
 func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
@@ -24,6 +25,7 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.auth.CredentialFields(),
 		MetricsKey:     h.auth.HasMetricsKey(),
+		MetricsOn:      h.metrics.records != nil,
 	})
 }
 
@@ -51,6 +53,11 @@ func (h *Handler) settingsCredentials(w http.ResponseWriter, r *http.Request) {
 	var change auth.CredentialChange
 	if decoder.Decode(&change) != nil || decoder.Decode(new(any)) != io.EOF {
 		fail(http.StatusBadRequest, "Invalid credential change.")
+		return
+	}
+	// A key that reads nothing is not made. Revoking one stays.
+	if change.Action == auth.CreateMetricsKey && h.metrics.records == nil {
+		fail(http.StatusConflict, "/metrics is off, so no key was made. Start Brine with --metrics to turn it on.")
 		return
 	}
 	result, err := h.auth.ManageCredentials(r, change)

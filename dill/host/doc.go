@@ -321,7 +321,8 @@
 // without it): there a missing source fails, as does a file where the project
 // has a folder or the reverse. What ShipBinds makes passes, but an empty folder
 // it has yet to make is unknown: the path may be mistyped. Any other source is
-// unknown when missing, and also when present.
+// unknown when missing, and also when present. A job run has this check for the
+// binds of the jobs it runs; it never fails there, and declines nothing.
 //
 // [CheckStorage] is made for each bind with `expect`, and each mount of a volume
 // declared with it, of the services Up creates or recreates, their snapshot
@@ -603,10 +604,8 @@
 // else is changed and the outcome is unknown.
 //
 // Down of a whole stack also removes the job containers, and with them the
-// outcomes they record, and then asks for the stack's network, as dill down
-// does. Both engines' adapters keep a network they cannot remove by identity,
-// and that is reported as kept, not failed. A Down never removes volumes or
-// images.
+// outcomes they record. It removes no network, volume or image, as dill down
+// does not: the stack's networks are listed with [VerbKeep].
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.
 // The beforeDown jobs run first, before anything is stopped, and one that

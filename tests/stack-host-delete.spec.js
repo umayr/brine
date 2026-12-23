@@ -49,11 +49,13 @@ for (const theme of ['dark', 'light']) {
       await remove.scrollIntoViewIfNeeded();
       await expect(remove).toBeInViewport();
       await noOverflow(page);
-      let message = '';
-      page.once('dialog', dialog => { message = dialog.message(); dialog.accept('media'); });
       await remove.click();
+      const ask = page.locator('#confirm-modal');
+      await expect(ask).toContainText('Nothing on the host is changed');
+      await expect(ask).toBeInViewport({ ratio: 1 });
+      await ask.getByRole('textbox').fill('media');
+      await ask.getByRole('button', { name: 'Delete' }).click();
       await expect(page.locator('#stack-delete-result')).toHaveText(remains);
-      expect(message).toContain('Nothing on the host is changed');
       expect(sent).toEqual([{ remove_containers: false, confirm: 'media' }]);
       await noOverflow(page);
       await snap(page, `detail-${theme}-${width}`);

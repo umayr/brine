@@ -1,0 +1,47 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Name}} — Brine{{end}}
+
+{{define "content"}}
+<div class="stack-page">
+  <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><span aria-current="page">{{.Name}}</span></nav>
+  <div class="ui-head stack-head"><h1 class="ui-head-title">{{.Name}}</h1></div>
+  <div class="ui-statusline" role="group" aria-label="Stack status">{{template "ui/badge" (dict "Tone" "unknown" "Label" "unreadable")}}</div>
+  <div class="ui-notice ui-notice-warning" role="status">
+    <div>
+      <strong>This stack's data cannot be read.</strong>
+      <p>Its settings or files in Brine's data folder are missing or damaged, so its source, target and state are unknown. Auto-deploy, triggers and schedules skip it. Its containers may still run.</p>
+      <p>{{if .Removable}}Delete removes its folder in Brine, with the files in it. Anything it deployed keeps running, and a request it sent may still be unfinished.{{else}}It cannot be deleted while its folder cannot be reached. Check Brine's data folder and reload.{{end}}</p>
+    </div>
+  </div>
+  {{if .Removable}}<div class="ui-actions" role="group" aria-label="Stack actions"><button type="button" id="unreadable-delete" class="ui-button ui-button-outline ui-button-danger">{{icon "trash-2"}}<span>Delete</span></button></div>
+  <div id="stack-delete-result" role="status"></div>
+  <script>
+  document.getElementById('unreadable-delete')?.addEventListener('click', event => {
+    const button = event.currentTarget;
+    const name = {{.Name}};
+    const result = document.getElementById('stack-delete-result');
+    confirmAction('Delete stack', `Delete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running.`, async typed => {
+      button.disabled = true;
+      result.textContent = 'Deleting stack…';
+      let message = 'Delete could not be confirmed. Check the stack list before retrying.';
+      try {
+        const res = await fetch(`/api/stacks/${name}`, {method: 'DELETE', headers: brineHeaders({'Content-Type': 'application/json'}), body: JSON.stringify({remove_containers: false, confirm: typed})});
+        if (res.status === 204 && !res.redirected) {
+          sessionStorage.setItem('brine-stack-gone', `Deleted ${name}`);
+          location.href = '/stacks';
+          return;
+        }
+        const answer = res.redirected ? null : await res.json().catch(() => null);
+        if (answer?.code === 'not_deleted' && typeof answer.error === 'string') message = answer.error;
+      } catch (_) {
+        // A lost answer does not say whether the folder was removed.
+      }
+      result.textContent = message;
+      button.disabled = false;
+      button.focus();
+    }, {name, confirmLabel: 'Delete'});
+  });
+  </script>{{end}}
+</div>
+{{end}}

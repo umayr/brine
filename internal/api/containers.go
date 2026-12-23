@@ -123,7 +123,7 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 func serviceRunResponse(w http.ResponseWriter, run HostRun, action, service, done string) {
 	switch {
 	case run.Refused != "":
-		writeError(w, hostRefusalStatus(run.Refused), fmt.Sprintf("%s of %s was refused (%s). Nothing was sent.", action, service, run.Refused))
+		writeError(w, hostRefusalStatus(run.Refused), refusalText(action+" of "+service+" was refused", run.Refused, run.Words, "Nothing was sent."))
 	case run.Outcome == "success":
 		writeJSON(w, http.StatusOK, map[string]string{"status": done, "request": run.RequestID})
 	case run.Outcome == "failure":

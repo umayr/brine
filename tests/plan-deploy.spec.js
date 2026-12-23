@@ -118,3 +118,18 @@ test('a lost apply connection reads the host record and is never sent again', as
   await expect(page.locator('[data-host-apply]')).toBeHidden();
   expect(applies).toBe(1);
 });
+
+test('after an apply the stack header is read again', async ({ page }) => {
+  await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
+  await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' }));
+  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: '<section data-host-record><span class="ui-badge">Succeeded</span></section>' }));
+  const url = new URL('/stacks/observability', baseURL).href;
+  await page.goto(url);
+  await page.route(url, async route => {
+    const response = await route.fetch();
+    return route.fulfill({ response, body: (await response.text()).replace('All activity for this stack', 'All activity for this stack, read again') });
+  });
+  await page.locator('#host-plan-button').click();
+  await page.locator('[data-host-apply-button]').click();
+  await expect(page.locator('#stack-statusline')).toContainText('read again');
+});

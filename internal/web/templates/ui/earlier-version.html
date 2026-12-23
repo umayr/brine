@@ -1,0 +1,2 @@
+{{/* ui/earlier-version: What, At. A version by its revision, or by when it was deployed. */ -}}
+{{define "ui/earlier-version"}}{{if .At}}the version deployed <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}{{.What}}{{end}}{{end}}

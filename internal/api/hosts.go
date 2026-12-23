@@ -321,7 +321,11 @@ func (p *pairedHosts) removeImage(w http.ResponseWriter, r *http.Request, rm *re
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, cerrdefs.ErrConflict):
-		writeError(w, http.StatusConflict, "The image is in use or "+rm.host.Name+" is busy with it; nothing was removed")
+		why := engine.ImageInUse(r.Context(), rm.engine.ListContainers, id)
+		if why == "" {
+			why = "The image is in use or " + rm.host.Name + " is busy with it; nothing was removed"
+		}
+		writeError(w, http.StatusConflict, why)
 	case errors.Is(err, cerrdefs.ErrInvalidArgument):
 		writeError(w, http.StatusBadRequest, rm.host.Name+" refused the request; nothing was removed")
 	default:

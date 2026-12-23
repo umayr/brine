@@ -286,6 +286,7 @@ type hostReviewData struct {
 	// says which. HasData warns that storage stays as it is; PauseAutoDeploy
 	// offers to stop Git deploying the new version again.
 	GoBack, GoBackWhat       string
+	GoBackAt                 *time.Time
 	HasData, PauseAutoDeploy bool
 	// Changed names the variables that differ from the deploy gone back to, and
 	// ChangedKnown is false when Brine cannot tell.
@@ -400,12 +401,18 @@ type hostNoticeData struct {
 	Unknown []unknownView
 }
 
+// hostName is how the pages name a stack's host. One that was revoked has no
+// name left, and its ID says nothing to a person.
 func (h *Handler) hostName(id string) string {
 	if id == hostdeploy.LocalHost {
 		return "this machine"
 	}
 	if h.hosts != nil {
-		if host, ok := h.hosts.dir.Get(id); ok && host.Name != "" {
+		host, ok := h.hosts.dir.Get(id)
+		switch {
+		case !ok:
+			return "its removed host"
+		case host.Name != "":
 			return host.Name
 		}
 	}
@@ -436,6 +443,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	d.TakeOverResources = rec.TakeOverResources || (len(d.Volumes) == 0 && !d.VolumesUnknown)
 	if d.GoBack, d.GoBackWhat = rec.GoBack, earlierWhat(rec); d.GoBack != "" {
+		d.GoBackAt = earlierAt(rec)
 		d.HasData = hasData(plan)
 		d.Changed, d.ChangedKnown = h.changedSince(rec)
 	}
@@ -446,7 +454,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		}
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
-			ch.Fields = append(ch.Fields, hostField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
+			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: f.GetBefore(), After: f.GetAfter(), Redacted: f.GetRedacted()})
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
@@ -459,8 +467,9 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		if d.Deploys && ch.Kind == "container" && (ch.Verb == "keep" || ch.Verb == "remove") {
 			d.Gone = append(d.Gone, goneService{Name: cmp.Or(ch.Service, ch.Name), Shares: c.GetServices()})
 		}
-		// keep is retained on purpose; a down never removes a network either. A
-		// recover's kept containers are its choice, and are listed with the rest.
+		// keep is retained on purpose. A down never removes a network either,
+		// though an older host lists the stack's as one to remove. A recover's
+		// kept containers are its choice, and are listed with the rest.
 		if (ch.Verb == "keep" && d.Recover == "") || (d.ActionName == hostdeploy.ActionDown && ch.Verb == "remove" && ch.Kind == "network") {
 			d.Kept = append(d.Kept, ch)
 			continue
@@ -473,7 +482,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
-	if checks := plan.GetChecks(); checks != nil && d.Deploys {
+	// A job run's checks are those of what it binds.
+	if checks := plan.GetChecks(); checks != nil && (d.Deploys || d.Job != "") {
 		d.Checked = true
 		d.Checks, d.Passed, d.Failed = hostChecks(checks.GetItems())
 	}
@@ -618,7 +628,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Label, v.Tone = v.Label+" · previous containers restored", "err"
 		v.Note = rolledBackNote(rec)
 	case hostdeploy.RollbackUncertain:
-		v.Note = rollbackUncertainNote + " The stack stays blocked until someone inspects it and acknowledges."
+		v.Note = rollbackUncertainNote(rec) + " The stack stays blocked until someone inspects it and acknowledges."
 	}
 	if v.RemovalNotes = RemovalNotes(rec); len(v.RemovalNotes) > 0 && rec.Outcome == hostdeploy.OutcomeSucceeded {
 		v.Label, v.Tone = "Succeeded · expired snapshot not deleted", "warn"
@@ -631,7 +641,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 	if len(rec.Restores()) > 0 {
 		v.Action = "Restore data"
 	} else if len(rec.Accepts()) > 0 {
-		v.Action = "Use data as it is"
+		v.Action = rec.DataAction()
 	}
 	v.Poll = v.Unresolved
 	return v
@@ -647,7 +657,19 @@ func rolledBackNote(rec *hostdeploy.Record) string {
 	return "The update " + what + " and the previous containers are back. Data is not restored: what the new version wrote stays."
 }
 
-const rollbackUncertainNote = "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers. On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
+// rollbackUncertainNote says what a request with rollback left when its outcome
+// is unknown. There are previous containers to speak of only when it was to
+// replace some.
+func rollbackUncertainNote(rec *hostdeploy.Record) string {
+	if !rec.Replaces() {
+		return "The outcome is unknown: the host cannot tell what happened on the engine. Inspect the containers."
+	}
+	note := "The outcome is unknown: the host cannot tell whether the previous containers are all back. Data is not restored. Inspect the containers."
+	if rec.RootlessPodman {
+		note += " On rootless Podman, AppArmor can cause this by reporting a failed clean-up although the containers are back."
+	}
+	return note
+}
 
 // refusedSecretFiles names the files behind a "secret_file_unavailable"
 // refusal with the status the host reported, such as "db-password (owner_mismatch)".
@@ -670,6 +692,27 @@ func removeUnsupported(r *agentapi.Refusal) bool {
 	const words = `unknown property "remove"`
 	return hostdeploy.BaseReason(r.GetReason()) == "invalid_config" && (strings.Contains(r.GetDetail(), words) ||
 		slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }))
+}
+
+// RefusalWords is what the stack page says of a refusal, for the API to say
+// too: the notice's text and its located lines. Like the page, it names secrets
+// and files and never a value.
+func (h *Handler) RefusalWords(stack string, err error) string {
+	n := h.hostMessage(err)
+	if st, getErr := h.store.Get(stack); getErr == nil {
+		n = h.stackMessage(st, err)
+	}
+	full := func(s string) string { return strings.TrimSuffix(sentence(s), ".") + "." }
+	words := []string{full(n.Text)}
+	// Where the text points at the names below it, they are part of it.
+	if n.Detail != "" && strings.Contains(n.Text, "named below") {
+		words = append(words, full(n.Detail))
+	}
+	// A located line starts with a file name, which keeps its case.
+	for _, d := range n.Diagnostics {
+		words = append(words, strings.TrimSuffix(d, ".")+".")
+	}
+	return strings.Join(words, " ")
 }
 
 // stackMessage is hostMessage for an error about stack. Pkl's refusal of a
@@ -1309,6 +1352,10 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	for _, rec := range all {
 		if rec.State == hostdeploy.StateReviewed {
 			continue
+		}
+		// The heading names a host only while every request below went to it.
+		if rec.Host != host {
+			data.HostName = ""
 		}
 		if rec.Unresolved() && data.Blocking == nil {
 			// Whoever opens the page first asks the host what became of it, so a
