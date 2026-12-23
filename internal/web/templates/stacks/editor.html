@@ -21,7 +21,7 @@
   </div>
 </div>{{end}}
 {{if .ComposeVariables}}<div class="ui-notice ui-notice-info nf-compose-note" role="status"><div>The recipe reads these variables. Set them on the <a href="/stacks/{{.Stack.Name}}/variables">Variables tab</a> before you plan: {{range $i, $v := .ComposeVariables}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</div></div>{{end}}
-<div class="nf-layout{{if .ReadOnlyStack}} nf-layout-single{{end}}">
+<div class="nf-layout">
 
   <div class="nf-editor">
     {{if .EngineAlignment.HasWarning}}
@@ -40,7 +40,9 @@
         {{end}}
       </div>
       {{if not .ReadOnlyStack}}<button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="document.getElementById('new-file-modal').showModal()" title="Add file" aria-label="Add file">{{icon "plus"}}</button>{{end}}
+      {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-button"}}{{end}}
     </div>
+    {{if not (or .BinaryFile .ReadOnlyFile)}}{{template "ui/insert-block-menu" .Snippets}}{{end}}
 
     {{if .NestedListWarning}}<p class="ui-notice ui-notice-warning">Nested module list unavailable; root files remain available.</p>{{end}}
     {{if .NestedFile}}<p class="ui-notice ui-notice-warning">Save this module, then validate the saved entrypoint on the stack detail page. Draft validation and formatting are unavailable for nested modules.</p>{{end}}
@@ -121,35 +123,6 @@
     {{end}}
   </div>
 
-  {{if not .ReadOnlyStack}}<aside class="nf-snippets" aria-label="Building blocks">
-    <div class="nf-snippets-head">
-      <h2 class="ui-section-title">Building blocks</h2>
-      <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New building block" aria-label="New building block">{{icon "plus"}}</a>
-    </div>
-    <div class="nf-snippets-list">
-      {{if .Snippets}}
-      {{range $cat, $snippets := .Snippets}}
-      <div class="nf-snippet-group">
-        <div class="nf-snippet-cat">{{$cat}}</div>
-        {{range $snippets}}
-        <div class="nf-snippet">
-          <div class="nf-snippet-text">
-            <div class="ui-cell-name">{{.Name}}</div>
-            {{if .Description}}<div class="ui-cell-sub">{{.Description}}</div>{{end}}
-          </div>
-          <button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="insertSnippet('{{.Slug}}')" title="Insert at cursor" aria-label="Insert {{.Name}} at cursor">{{icon "corner-down-left"}}</button>
-        </div>
-        {{end}}
-      </div>
-      {{end}}
-      {{else}}
-      <div class="nf-snippet-empty">
-        <p class="set-note">No building blocks yet.</p>
-        <a href="/recipes/new">Create one</a>
-      </div>
-      {{end}}
-    </div>
-  </aside>{{end}}
 
 </div>
 
@@ -187,25 +160,56 @@
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
 </dialog>{{end}}
 
+{{if and .ReadOnlyFile (not .BinaryFile) (not .PlainFile)}}<script type="module">
+import { createBrinePklEditor } from '/static/vendor/editor.js';
+
+// Highlighting, help and problems; nothing that writes, and no check by Dill.
+createBrinePklEditor(document.getElementById('pkl-readonly'), {
+  minHeight: 'var(--editor-edit-min-height)',
+  readOnly: true,
+});
+</script>
+{{end}}
+
 {{if not (or .BinaryFile .ReadOnlyFile)}}<script type="module">
-import { createBrinePklEditor, setEditorDiagnostics, jumpToEditorLine } from '/static/vendor/editor.js';
+import { bindBlockMenu, createBrinePklEditor, setEditorDiagnostics, stopEditorCheck } from '/static/vendor/editor.js';
 
 const ta = document.getElementById('pkl-editor');
 const view = createBrinePklEditor(ta, {
   minHeight: 'var(--editor-edit-min-height)',
   snippets: {{toJSON .SnippetCompletions}},
+  plain: {{.PlainFile}},
+  variables: {{toJSON .VariableNames}},
+  schema: '{{dillSchema}}',
+  // Dill's check while typing: the entrypoint only, which is what it evaluates.
+  {{if and (not .NestedFile) (not .PlainFile) (eq .ActiveFile .Stack.Entrypoint)}}check: { url: '/web/stacks/{{.Stack.Name}}/validate', file: '{{.ActiveFile}}' },{{end}}
 });
+bindBlockMenu(slug => insertSnippet(slug));
 window._pklView = view;
 // Dill's reported lines for the validated draft: marked in the editor and
 // reachable from the list in the result area. Any edit clears the marks.
 window._pklDiagnostics = {
-  set: lines => setEditorDiagnostics(view, lines),
-  jump: (line, col) => jumpToEditorLine(view, line, col),
+  clear: () => { stopEditorCheck(view); setEditorDiagnostics(view, []); },
+  // What Dill located moves to the list under the editor, which holds every
+  // problem; its own report stays where it is.
+  take: result => {
+    const found = [...result.querySelectorAll('[data-diagnostics] > li')].map(item => {
+      const line = item.querySelector('button[data-diag-line]')?.dataset.diagLine;
+      const message = item.querySelector('.ui-diag-msg').textContent;
+      if (line) return { line: Number(line), message };
+      const [, file, at] = /^(.*):(\d+)(?::\d+)?$/.exec(item.querySelector('.ui-diag-loc').textContent) || [];
+      return { file, line: Number(at), message };
+    });
+    result.querySelector('[data-diagnostics]')?.remove();
+    result.querySelector('.ui-diag-title')?.remove();
+    if (!found.length && result.querySelector('.ui-notice-error')) {
+      // No line: the first words of the report, which stays below in full.
+      const report = result.textContent.split('\n').map(line => line.trim());
+      found.push({ message: report.find(line => line && !line.startsWith('––') && !line.endsWith('failed:')) || 'Dill did not accept the file.' });
+    }
+    setEditorDiagnostics(view, found);
+  },
 };
-document.getElementById('edit-result').addEventListener('click', event => {
-  const item = event.target.closest('button[data-diag-line]');
-  if (item) window._pklDiagnostics.jump(Number(item.dataset.diagLine), Number(item.dataset.diagCol));
-});
 </script>
 {{end}}
 
@@ -342,7 +346,7 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
   let requestedContent;
   button.addEventListener('htmx:beforeRequest', () => {
     requestedContent = editorTextarea.value;
-    if (window._pklDiagnostics) window._pklDiagnostics.set([]);
+    if (window._pklDiagnostics) window._pklDiagnostics.clear();
     button.disabled = true;
     document.getElementById('edit-result').textContent = label + ' draft…';
   });
@@ -362,10 +366,7 @@ for (const [id, label] of [['validate-btn', 'Validating'], ['fmt-btn', 'Formatti
       result.dataset.diagnostic = editorTextarea.value === requestedContent ? 'true' : 'stale';
       if (editorTextarea.value !== requestedContent) result.textContent = 'Draft changed during validation. Validate again for current results.';
       else if (!event.detail.successful) result.textContent = 'Validation request failed. No validation result is available.';
-      else if (window._pklDiagnostics) {
-        const lines = [...result.querySelectorAll('button[data-diag-line]')].map(item => Number(item.dataset.diagLine));
-        if (lines.length) window._pklDiagnostics.set(lines);
-      }
+      else if (window._pklDiagnostics) window._pklDiagnostics.take(result);
       return;
     }
     if (event.detail.xhr.status < 200 || event.detail.xhr.status >= 300) {

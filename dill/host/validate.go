@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -27,7 +28,7 @@ type Diagnostic struct {
 	Message string // see the package documentation on detail text
 }
 
-// ValidateOptions locates Pkl, and both of its fields are required. Stack, if
+// ValidateOptions locates Pkl, and both paths are required. Stack, if
 // set, is the name the recipe is deployed as, as [Request].Stack is for Plan:
 // container names are then checked against it, as Plan and dill validate -p
 // check them. Empty means the recipe's own name, or the one derived from the
@@ -36,6 +37,10 @@ type ValidateOptions struct {
 	PklPath     string
 	PklCacheDir string
 	Stack       string
+	// NoNetwork refuses every https: read and import, and with them the
+	// download of a package that is not in PklCacheDir yet. A recipe that needs
+	// one is reported with NeedsNetwork and was not checked.
+	NoNetwork bool
 }
 
 // Validation is what checking a recipe found.
@@ -50,6 +55,9 @@ type Validation struct {
 	Diagnostics []Diagnostic
 	// Jobs are the names of a valid recipe's jobs, sorted.
 	Jobs []string
+	// NeedsNetwork says that the recipe could not be evaluated without the
+	// network, which NoNetwork refused: nothing is known about it either way.
+	NeedsNetwork bool
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
@@ -120,6 +128,8 @@ func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config
 	// repeated, as config.Load does for the command.
 	case errors.Is(err, config.ErrSecretUnavailable) || declaresSecrets(evaluator.Output):
 		return Validation{Reason: ReasonSecretUnavailable, Detail: config.ErrSecretUnavailable.Error()}, nil
+	case errors.As(err, &evaluation) && evaluator.NoNetwork && refusedNetwork(evaluation.Error()):
+		return Validation{Reason: ReasonEvaluationFailed, Detail: "needs the network", NeedsNetwork: true}, nil
 	case errors.As(err, &evaluation):
 		return Validation{
 			Reason:      ReasonEvaluationFailed,
@@ -131,6 +141,12 @@ func invalidity(ctx context.Context, err error, recipe Recipe, evaluator *config
 	}
 	return Validation{}, &Error{Reason: ReasonInternal, Detail: detail(err.Error(), values)}
 }
+
+// refusedNetwork reports whether Pkl stopped at its allowlist on an https:
+// address.
+var refusedNetworkPattern = regexp.MustCompile("Refusing to (?:load module|read resource) `https:")
+
+func refusedNetwork(message string) bool { return refusedNetworkPattern.MatchString(message) }
 
 // declaresSecrets reports whether an evaluated configuration declares or grants
 // a secret.
@@ -219,6 +235,7 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 		return refuse("Entrypoint leads outside Root")
 	}
 	confined := &config.Confined{Pkl: options.PklPath, CacheDir: options.PklCacheDir, Root: root, Variables: recipe.Variables}
+	confined.NoNetwork = options.NoNetwork
 	if recipe.BindRoot != "" {
 		if !cleanAbsolute(recipe.BindRoot) {
 			return refuse("BindRoot must be a clean absolute path")

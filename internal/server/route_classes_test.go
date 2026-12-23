@@ -134,6 +134,7 @@ var routeClasses = map[string]string{
 	"GET /web/hosts/{host}/history":                   "owner",
 	"GET /web/hosts/{host}/summary":                   "owner",
 	"GET /web/images":                                 "owner",
+	"GET /web/editor/schema":                          "owner",
 	"GET /web/palette":                                "owner",
 	"GET /web/recipes":                                "owner",
 	"GET /web/stacks":                                 "owner",

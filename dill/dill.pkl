@@ -121,6 +121,7 @@ class VolumeMount {
 
   /// Absolute container path other than "/". Must be unique within `mounts`.
   target: MountTarget
+  /// Mount without write access.
   readOnly: Boolean = false
 }
 
@@ -134,6 +135,7 @@ class BindMount {
 
   /// Absolute container path other than "/". Must be unique within `mounts`.
   target: MountTarget
+  /// Mount without write access.
   readOnly: Boolean = false
 
   /// How mounts under the source propagate between host and container.
@@ -200,6 +202,7 @@ class ExecTest {
 
 /// Runs a script with the container's shell (`CMD-SHELL`).
 class ShellTest {
+  /// Shell command. Exit status 0 means healthy.
   script: String(!isBlank)
 }
 
@@ -213,22 +216,28 @@ class HealthCheck {
 
   /// Each duration must be at least 1 ms. Engine defaults apply when omitted.
   interval: Duration(this >= 1.ms)?
+  /// Longest one check may take before it counts as failed. At least 1 ms.
   timeout: Duration(this >= 1.ms)?
 
   /// At least 1.
   retries: Int(this >= 1)?
+  /// Time after start during which failures do not count. At least 1 ms.
   startPeriod: Duration(this >= 1.ms)?
 }
 
 class SecretRequirement {
+  /// Name of a secret the stack needs. Its value is never written here.
   name: SecretName
 }
 
 class SecretGrant {
   /// A name declared in `DillConfig.secrets`.
   name: SecretName
+  /// Path of the secret file in the container, under `/run/secrets/`.
   target: SecretTarget
+  /// User ID that owns the file.
   uid: PosixId = 0
+  /// Group ID that owns the file.
   gid: PosixId = 0
   /// File mode: owner read-only (0o400, the default) or owner and group read (0o440).
   mode: Int(this == 0o400 || this == 0o440) = 0o400
@@ -253,16 +262,22 @@ class UpHook {
 }
 
 class LifecycleHooks {
+  /// Jobs run before the service is started.
   beforeUp: Listing<UpHook> = new {}
+  /// Jobs run after the service is started.
   afterUp: Listing<UpHook> = new {}
+  /// Jobs run before the service is stopped and removed.
   beforeDown: Listing<DownHook> = new {}
+  /// Jobs run after the service is stopped and removed.
   afterDown: Listing<DownHook> = new {}
 }
 
 class Job {
+  /// Image the job runs, such as `alpine:3`.
   image: ImageReference
   /// Executable followed by its arguments. The executable must not be blank.
   command: List<Arg>(!isEmpty, !first.isBlank)
+  /// User the job runs as: a name or numeric ID, optionally followed by `:group`.
   user: ProcessUser?
 
   /// Linux capabilities to drop, or "ALL". Distinct.
@@ -271,7 +286,9 @@ class Job {
   /// Prevent the process from gaining privileges through setuid binaries or
   /// file capabilities (the `no-new-privileges` security option).
   noNewPrivileges: Boolean = false
+  /// When to pull the image: "always", "missing" or "never".
   pullPolicy: "always" | "missing" | "never" = "missing"
+  /// Environment variables of the job, by name.
   environment: Mapping<EnvName, String>?
   /// Services that must be running first. Names of declared services; distinct.
   dependsOn: Listing<ResourceName>(isDistinct)?
@@ -321,6 +338,7 @@ class SnapshotKeep {
 /// `DILL_SNAPSHOT_STACK` and `DILL_SNAPSHOT_SERVICE` in its environment and is
 /// attached to the stack network. Exit 0 means saved.
 class ContainerSnapshot {
+  /// Image the snapshot commands run in.
   image: ImageReference
   /// Executable followed by its arguments. The executable must not be blank.
   save: List<Arg>(!isEmpty, !first.isBlank)
@@ -340,8 +358,11 @@ class ContainerSnapshot {
   /// snapshots saved with the mounts and environment the block has now are
   /// removed.
   remove: List<Arg>((!isEmpty && !first.isBlank))?
+  /// User the commands run as: a name or numeric ID, optionally followed by `:group`.
   user: ProcessUser?
+  /// When to pull the image: "always", "missing" or "never".
   pullPolicy: "always" | "missing" | "never" = "missing"
+  /// Environment variables of the commands, by name.
   environment: Mapping<EnvName, String>?
   /// Secrets to mount, read-only, as a service's.
   secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
@@ -398,6 +419,7 @@ class Network {
   /// "default" is reserved for the implicit per-stack network.
   name: ResourceName(this != "default")
 
+  /// "managed" networks are created by Dill. "external" ones must already exist and are never changed.
   ownership: NetworkOwnership = "managed"
 
   /// Engine network name. Defaults to `name` for external networks and to
@@ -483,11 +505,13 @@ class Device {
   /// Path inside the container. Defaults to `hostPath`.
   containerPath: AbsolutePath?
 
+  /// What the container may do with the device: r (read), w (write), m (mknod).
   permissions: DevicePermissions = "rwm"
 }
 
 /// An /etc/hosts entry.
 class ExtraHost {
+  /// Host name to add to /etc/hosts.
   hostname: Hostname
 
   /// An IPv4 or IPv6 address, or "host-gateway" for the host's gateway address.
@@ -504,14 +528,18 @@ class JsonFileLogging {
   /// Number of log files to keep, 1 to 1000.
   maxFile: Int(isBetween(1, 1000), maxSize != null)?
 
+  /// Compress rotated log files.
   compress: Boolean(maxSize != null)?
 }
 
 /// Rotating `local` logs. `maxFile` and `compress` need `maxSize`.
 class LocalLogging {
   fixed driver: "local" = "local"
+  /// Size at which the log file rotates, for example `10.mib`.
   maxSize: DataSize(isPositive)?
+  /// Number of log files to keep, 1 to 1000.
   maxFile: Int(isBetween(1, 1000), maxSize != null)?
+  /// Compress rotated log files.
   compress: Boolean(maxSize != null)?
 }
 
@@ -528,7 +556,9 @@ typealias Logging = JsonFileLogging | LocalLogging | JournaldLogging | NoLogging
 
 /// An inclusive range of CPU numbers.
 class CpuRange {
+  /// First CPU number.
   first: UInt
+  /// Last CPU number, not below `first`.
   last: UInt(this >= first)
 }
 
@@ -617,7 +647,9 @@ typealias UlimitName =
 
 /// A soft and hard resource limit; -1 is unlimited.
 class Ulimit {
+  /// The limit a process starts with; -1 is unlimited.
   soft: Int(this >= -1)
+  /// The most the soft limit may be raised to; -1 is unlimited.
   hard: Int(this >= -1, this == -1 || (soft != -1 && soft <= this))
 }
 
@@ -637,18 +669,23 @@ class Service {
   /// Saves this service's data before an update changes its image.
   snapshot: ContainerSnapshot?
 
+  /// Jobs to run before and after the service starts and stops.
   hooks: LifecycleHooks?
+  /// Image to run, such as `nginx:1.27` or `ghcr.io/org/app:1.0`.
   image: ImageReference
   /// Secrets to mount. Each secret may appear once.
   secrets: Listing<SecretGrant>(isDistinctBy((g) -> g.name)) = new {}
   /// Fixed container name. Defaults to `<stack>_<service>`.
   containerName: EngineName?
+  /// When the engine restarts the container: "no", "always", "on-failure" or "unless-stopped".
   restart: "no" | "always" | "on-failure" | "unless-stopped" = "no"
   /// Most times the engine restarts a container that exits non-zero. Requires
   /// `restart = "on-failure"`. Omitted or 0 means no limit. Delay and backoff
   /// between attempts are the engine's and differ between Docker and Podman.
   restartRetries: Int(isBetween(0, 2147483647), restart == "on-failure")?
+  /// When to pull the image: "always", "missing" or "never".
   pullPolicy: "always" | "missing" | "never" = "missing"
+  /// Environment variables of the container, by name.
   environment: Mapping<EnvName, String>?
   /// Volume, bind and tmpfs mounts. Targets must be distinct. Volume mounts
   /// refer to declarations in `DillConfig.volumes`.
@@ -656,6 +693,7 @@ class Service {
 
   /// Container ports, optionally published on the host.
   ports: Listing<Port>?
+  /// Labels on the container, by key. Keys starting with `dill.` are reserved.
   labels: Mapping<LabelKey, String>?
   /// Services this service waits for. Each service may appear once.
   dependsOn: Listing<Dependency>(isDistinctBy((d) -> d.service))?
@@ -682,7 +720,9 @@ class Service {
   networks: Listing<NetworkAttachment>?
   /// Container health probe. See `HealthCheck`.
   healthcheck: HealthCheck?
+  /// User the process runs as: a name or numeric ID, optionally followed by `:group`.
   user: ProcessUser?
+  /// Run a small init process in the container that forwards signals and reaps children.
   init: Boolean?
 
   /// Run with full host privileges. Requires `--allow-privileged` and a verified
@@ -792,12 +832,15 @@ class Service {
 
 typealias VolumeOwnership = "managed" | "external"
 class Volume {
+  /// "managed" volumes are created and labelled by Dill. "external" ones must already exist and are never changed.
   ownership: VolumeOwnership = "managed"
   /// Engine volume name. Required for external volumes.
   name: EngineName?
   /// Volume driver (a plugin name for non-local drivers). Managed volumes only.
   driver: String(!isBlank)?
+  /// Options for the volume driver, by name. Managed volumes only.
   driverOptions: Mapping<String(!isEmpty), String>?
+  /// Labels on the volume, by key. Keys starting with `dill.` are reserved.
   labels: Mapping<LabelKey, String>?
 
   /// Refuse to create a container that mounts the volume unless this marker file
@@ -807,13 +850,18 @@ class Volume {
 }
 
 class DillConfig {
+  /// Volumes the services and jobs mount, by name.
   volumes: Mapping<ResourceName, Volume> = new {}
+  /// Extra networks, besides the one every stack has.
   networks: Listing<Network> = new {}
   /// Stack name used for container labels and network naming.
   /// When omitted, a deterministic adjective-animal name is derived from the config file path.
   name: ResourceName?
+  /// Secrets the stack needs, by name.
   secrets: Listing<SecretRequirement>(isDistinctBy((r) -> r.name)) = new {}
+  /// Commands that run and finish, by job name.
   jobs: Mapping<ResourceName, Job> = new {}
+  /// The containers of the stack, by service name.
   services: Mapping<ResourceName, Service>
   /// Specify the container engine to use for this deployment
   engine: "podman" | "docker" = "podman"

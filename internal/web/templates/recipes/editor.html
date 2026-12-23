@@ -11,7 +11,7 @@ import { createBrinePklEditor } from '/static/vendor/editor.js';
 document.addEventListener('DOMContentLoaded', () => {
   const ta = document.getElementById('recipe-body');
   if (!ta) return;
-  const view = createBrinePklEditor(ta, { minHeight: 'var(--editor-snippet-min-height)' });
+  const view = createBrinePklEditor(ta, { minHeight: 'var(--editor-snippet-min-height)', fragment: true, schema: '{{dillSchema}}' });
   view.contentDOM.setAttribute('aria-describedby', ta.getAttribute('aria-describedby'));
 });
 </script>

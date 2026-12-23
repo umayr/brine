@@ -45,7 +45,9 @@
             <button type="button" class="nf-tab" data-idx="0" aria-pressed="true" aria-controls="nf-panel-0" onclick="nfSwitchTab(0)">compose.pkl</button>
           </div>
           <button type="button" id="nf-add-file" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="showNewFileInput()" title="Add file" aria-label="Add file" aria-expanded="false" aria-controls="nf-add-row">{{icon "plus"}}</button>
+          {{template "ui/insert-block-button"}}
         </div>
+        {{template "ui/insert-block-menu" .Snippets}}
 
         <div id="nf-add-row" class="nf-add-row" hidden onkeydown="if(event.key==='Escape'){event.preventDefault();nfCancelAdd()}">
           <input aria-label="New filename" type="text" id="nf-new-name" class="ui-input ui-input-xs ui-mono" placeholder="shared.pkl" onkeydown="if(event.key==='Enter'){event.preventDefault();nfConfirmAdd()}">
@@ -81,35 +83,6 @@ config {
         </div>
       </div>
 
-      <aside class="nf-snippets" aria-label="Building blocks">
-        <div class="nf-snippets-head">
-          <h2 class="ui-section-title">Building blocks</h2>
-          <a href="/recipes/new" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" title="New building block" aria-label="New building block">{{icon "plus"}}</a>
-        </div>
-        <div class="nf-snippets-list">
-          {{if .Snippets}}
-          {{range $cat, $snippets := .Snippets}}
-          <div class="nf-snippet-group">
-            <div class="nf-snippet-cat">{{$cat}}</div>
-            {{range $snippets}}
-            <div class="nf-snippet">
-              <div class="nf-snippet-text">
-                <div class="ui-cell-name">{{.Name}}</div>
-                {{if .Description}}<div class="ui-cell-sub">{{.Description}}</div>{{end}}
-              </div>
-              <button type="button" class="ui-button ui-button-ghost ui-button-xs ui-button-icon" onclick="nfInsertSnippet('{{.Slug}}')" title="Insert at cursor" aria-label="Insert {{.Name}} at cursor">{{icon "corner-down-left"}}</button>
-            </div>
-            {{end}}
-          </div>
-          {{end}}
-          {{else}}
-          <div class="nf-snippet-empty">
-            <p class="set-note">No building blocks yet.</p>
-            <a href="/recipes/new">Create one</a>
-          </div>
-          {{end}}
-        </div>
-      </aside>
     </div>
   </form>
 </div>
@@ -202,18 +175,22 @@ config {
 </div>
 
 <script type="module">
-import { createBrinePklEditor } from '/static/vendor/editor.js';
+import { bindBlockMenu, createBrinePklEditor } from '/static/vendor/editor.js';
 
 function attachPklEditor(textarea) {
+  const panel = textarea.closest('.nf-panel');
+  const name = panel?.querySelector('input[name="filename"]')?.value;
   const view = createBrinePklEditor(textarea, {
     minHeight: 'var(--editor-new-min-height)',
     snippets: {{toJSON .SnippetCompletions}},
+    schema: '{{dillSchema}}',
+    plain: !!name && !name.endsWith('.pkl'),
   });
   // Store on panel so nfInsertSnippet can find it.
-  const panel = textarea.closest('.nf-panel');
   if (panel) panel._cmView = view;
   return view;
 }
+bindBlockMenu(slug => nfInsertSnippet(slug));
 window.attachPklEditor = attachPklEditor;
 
 // Attach to the initial compose.pkl textarea after DOM is ready.

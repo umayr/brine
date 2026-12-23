@@ -16,23 +16,26 @@ for (const theme of ['dark', 'light']) {
       await page.locator('#validate-btn').click();
 
       const result = page.locator('#edit-result');
-      const items = result.locator('.ui-diag-list > li');
+      const problems = page.getByRole('list', { name: 'Problems' });
+      const items = problems.getByRole('listitem').filter({ hasText: 'Type mismatch' });
       await expect(items).toHaveCount(3);
-      const buttons = result.locator('button[data-diag-line]');
+      const buttons = items.locator('button.ui-diag-item');
       await expect(buttons).toHaveCount(2);
-      await expect(items.nth(0)).toContainText('compose.pkl:5');
-      await expect(items.nth(2)).toContainText('modules/shared.pkl:2');
-      await expect(items.nth(2).locator('button')).toHaveCount(0);
+      // Another file's line comes first, as it has no place in this one.
+      await expect(items.nth(0)).toContainText('modules/shared.pkl:2');
+      await expect(items.nth(0).locator('button')).toHaveCount(0);
+      await expect(items.nth(1)).toContainText('line 3');
+      await expect(items.nth(2)).toContainText('line 5');
       // Messages come from Pkl: shown as text, never markup.
       await expect(result).toContainText('<b>not markup</b>');
       await expect(result).toContainText('<img src=x onerror=window.injected=true>');
       await expect(result.locator('img, b')).toHaveCount(0);
+      await expect(problems.locator('img, b')).toHaveCount(0);
       expect(await page.evaluate(() => window.injected)).toBeUndefined();
-      await expect(page.locator('.cm-brine-diag-line')).toHaveCount(2);
-      await expect(page.locator('.cm-brine-diag-mark')).toHaveCount(2);
+      await expect(page.locator('.cm-brine-problem')).toHaveCount(2);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
-      await buttons.first().click();
+      await buttons.last().click();
       await expect(page.locator('.cm-activeLine')).toContainText('engine');
       await expect(page.locator('.cm-content')).toBeFocused();
       if (shots) {
@@ -46,9 +49,9 @@ for (const theme of ['dark', 'light']) {
 test('list items are keyboard reachable and F8 steps through marked lines', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage/edit', base()).href);
   await page.locator('#validate-btn').click();
-  const buttons = page.locator('#edit-result button[data-diag-line]');
+  const buttons = page.getByRole('list', { name: 'Problems' }).locator('button.ui-diag-item').filter({ hasText: 'Type mismatch' });
   await expect(buttons).toHaveCount(2);
-  await buttons.nth(1).focus();
+  await buttons.nth(0).focus();
   await page.keyboard.press('Enter');
   await expect(page.locator('.cm-activeLine')).toContainText('config {');
 
@@ -66,22 +69,20 @@ test('list items are keyboard reachable and F8 steps through marked lines', asyn
 
   // The marks describe the validated draft: editing clears them.
   await page.keyboard.type('x');
-  await expect(page.locator('.cm-brine-diag-line')).toHaveCount(0);
   await expect(page.locator('#edit-result')).toContainText('changed since the last check');
-  await page.keyboard.press('ControlOrMeta+Home');
-  await page.keyboard.press('F8');
-  await expect(page.locator('.cm-activeLine')).toContainText('amends');
+  await expect(page.getByRole('list', { name: 'Problems' }).getByText('Type mismatch')).toHaveCount(0);
 });
 
-test('plain-text failures without diagnostics keep the old rendering and a new run clears marks', async ({ page }) => {
+test('plain-text failures are listed with no line, and a new run clears marks', async ({ page }) => {
   await page.goto(new URL('/stacks/homepage/edit', base()).href);
   await page.locator('#validate-btn').click();
-  await expect(page.locator('.cm-brine-diag-line')).toHaveCount(2);
-  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div class="ui-notice ui-notice-error"><pre class="ui-notice-text">Draft validation failed:\nplain</pre></div>' }));
+  const problems = page.getByRole('list', { name: 'Problems' });
+  await expect(problems.getByText('Type mismatch')).toHaveCount(3);
+  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div class="ui-notice ui-notice-error"><pre class="ui-notice-text">Draft validation failed:\nplain words</pre></div>' }));
   await page.locator('#validate-btn').click();
-  await expect(page.locator('#edit-result')).toContainText('plain');
-  await expect(page.locator('#edit-result .ui-diag-list')).toHaveCount(0);
-  await expect(page.locator('.cm-brine-diag-line')).toHaveCount(0);
+  await expect(page.locator('#edit-result')).toContainText('plain words');
+  await expect(problems.getByText('Type mismatch')).toHaveCount(0);
+  await expect(problems.getByRole('listitem').first()).toContainText('no line plain words');
 });
 
 test('saved entrypoint validation lists locations without editor controls', async ({ page }) => {

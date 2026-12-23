@@ -191,6 +191,9 @@ type stackEditorData struct {
 	// a Compose file: the project it still runs under, and what it reads.
 	ComposeProject   string
 	ComposeVariables []string
+	// VariableNames are the stack's configuration variables, offered inside
+	// read("env:…"). Names only.
+	VariableNames []string
 }
 
 type recipeListData struct {

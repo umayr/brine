@@ -94,7 +94,9 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				e := entryFor(r, sink, target, status, started)
 				e.Op = op
 				note.fill(&e)
-				store.Record(e)
+				if !note.quiet() || e.Result != ResultAccepted {
+					store.Record(e)
+				}
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
 			done = true
@@ -109,6 +111,27 @@ type objectNote struct {
 	object                string
 	host, stack, revision string
 	options, volumes      []string
+	unrecorded            bool
+}
+
+func (n *objectNote) quiet() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.unrecorded
+}
+
+// Quiet leaves the request being audited out of the log if it is accepted: for a
+// request the page makes by itself, many times over, that changes nothing. A
+// refusal or a failure is still recorded. Outside an audited request it does
+// nothing.
+func Quiet(ctx context.Context) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	n.mu.Lock()
+	n.unrecorded = true
+	n.mu.Unlock()
 }
 
 // fill completes e with what the handler noted. What the route itself names
