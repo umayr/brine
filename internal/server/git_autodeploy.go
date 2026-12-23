@@ -34,7 +34,8 @@ func gitPollInterval(src *store.GitSource) time.Duration {
 // gitAutoDeployer runs Git auto-deploy for stacks that deploy through an agent,
 // Brine's own or a paired host's. Each stack is pulled on its interval, at most
 // one pass per stack at a time. A commit is sent once (the records say so); a
-// refusal sent nothing and is tried again on the next interval, logged once.
+// refusal sent nothing and is tried again on the next interval, logged once. A
+// push that found the stack busy is owed a pass on the next tick.
 type gitAutoDeployer struct {
 	web    gitAutoDeployWeb
 	stacks interface {
@@ -47,6 +48,7 @@ type gitAutoDeployer struct {
 	due     map[string]time.Time
 	logged  map[string]string
 	running map[string]chan struct{} // closed when the pass ends
+	owed    map[string]bool          // a push not yet acted on
 	workers sync.WaitGroup
 	// stopped is set before workers is waited for; no pass is added after.
 	stopped bool
@@ -61,8 +63,23 @@ type gitAutoDeployWeb interface {
 func newGitAutoDeployer(w *web.Handler, stacks store.StackStore) *gitAutoDeployer {
 	return &gitAutoDeployer{
 		web: w, stacks: stacks, now: time.Now, logf: log.Printf, reason: func(err error) string { return gitAutoDeployReason(w, err) },
-		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{},
+		due: map[string]time.Time{}, logged: map[string]string{}, running: map[string]chan struct{}{}, owed: map[string]bool{},
 	}
+}
+
+// owe has the next tick pull the stack, or the first one after a running pass.
+func (g *gitAutoDeployer) owe(name string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.owed[name] = true
+}
+
+// foundBusy reports whether a pass deployed nothing because the stack was busy.
+func (g *gitAutoDeployer) foundBusy(out web.GitAutoDeployResult, err error) bool {
+	if r := out.Deploy.Record; r != nil && r.Outcome == hostdeploy.OutcomeDeclined && r.Reason == "stack_busy" {
+		return true
+	}
+	return err != nil && g.reason(err) == "stack_busy"
 }
 
 // run polls until ctx ends, then waits for passes in flight.
@@ -103,13 +120,20 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 			continue
 		}
 		on[st.Name] = true
-		if g.running[st.Name] != nil || now.Before(g.due[st.Name]) || len(g.running) >= gitAutoDeployParallel {
+		owed := g.owed[st.Name]
+		if g.running[st.Name] != nil || !owed && now.Before(g.due[st.Name]) || len(g.running) >= gitAutoDeployParallel {
 			continue
 		}
+		delete(g.owed, st.Name)
 		g.due[st.Name] = now.Add(gitPollInterval(st.Git))
 		g.running[st.Name] = make(chan struct{})
 		g.workers.Add(1)
-		go g.pass(ctx, st.Name)
+		go func() {
+			out, err := g.pass(ctx, st.Name)
+			if owed && g.foundBusy(out, err) {
+				g.owe(st.Name)
+			}
+		}()
 	}
 	// A stack that turned auto-deploy off, or is gone, starts afresh when it
 	// turns it on, and its pages show no earlier pass.
@@ -120,10 +144,14 @@ func (g *gitAutoDeployer) poll(ctx context.Context) {
 	for name := range g.logged {
 		gone[name] = true
 	}
+	for name := range g.owed {
+		gone[name] = true
+	}
 	for name := range gone {
 		if !on[name] && g.running[name] == nil {
 			delete(g.due, name)
 			delete(g.logged, name)
+			delete(g.owed, name)
 			g.web.NoteGitAutoDeploy(name, web.GitAutoDeployStatus{})
 		}
 	}

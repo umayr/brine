@@ -124,7 +124,7 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  ghcr.io/umayr/brine:v0.32.0 --bind 0.0.0.0 --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.33.0 --bind 0.0.0.0 --data-dir /var/lib/brine
 docker logs brine   # the generated password and API token, printed once
 ```
 
@@ -164,13 +164,13 @@ Rootless:
 
 ```sh
 systemctl --user enable --now podman.socket podman-restart.service
-loginctl enable-linger
+sudo loginctl enable-linger "$USER"
 sudo install -d -m 0700 -o "$(id -u)" /var/lib/brine
 podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.32.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.33.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --engine podman --engine-socket unix:///run/podman/podman.sock
 ```
 
@@ -216,7 +216,7 @@ brine --reset-owner-password --data-dir /var/lib/brine
 ```sh
 docker stop brine
 docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.32.0 --reset-owner-password --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.33.0 --reset-owner-password --data-dir /var/lib/brine
 docker start brine
 ```
 
