@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -323,7 +324,7 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		SessionTTL:    cfg.SessionTTL,
 	}, cfg.DataDir)
 	if err != nil {
-		return nil, fmt.Errorf("resolve credentials: %w", err)
+		return nil, fmt.Errorf("resolve credentials in %s: %w%s", cfg.DataDir, err, dataDirRule(err))
 	}
 	if path != "" {
 		log.Printf("auth enabled: using credentials from %s", path)
@@ -341,4 +342,12 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 		fmt.Fprintln(out)
 	}
 	return authn, nil
+}
+
+// dataDirRule says what the data folder has to be when its state was refused.
+func dataDirRule(err error) string {
+	if !errors.Is(err, auth.ErrCredentialState) {
+		return ""
+	}
+	return " (the folder must belong to the user Brine runs as, with mode 0700; its files 0600; nobody else may write to a folder above it, and none may be a symlink)"
 }
