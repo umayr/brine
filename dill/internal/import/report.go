@@ -1,0 +1,183 @@
+package importer
+
+import (
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/umayr/brine/dill/internal/config"
+	"gopkg.in/yaml.v3"
+)
+
+// Result is a converted Compose file and what its reader should know about it.
+type Result struct {
+	Pkl []byte
+	// Variables are what the recipe reads from the environment.
+	Variables []Variable
+	// Secrets are the values written into the recipe that look like secrets.
+	Secrets []Secret
+	// Notes are the comments in the recipe.
+	Notes []string
+	// Volumes are the engine names of the volumes pinned with PinVolumes.
+	Volumes []string
+	// Project is the Compose project name used to pin them.
+	Project string
+}
+
+// Variable is a variable the recipe reads. Required is set unless every use of
+// it says what an unset value means.
+type Variable struct {
+	Name     string
+	Required bool
+}
+
+// Secret is where a value that looks like a secret is written. It never holds
+// the value.
+type Secret struct {
+	Service string
+	Key     string
+	Line    int
+}
+
+var (
+	secretName  = regexp.MustCompile(`(?i)pass(word|wd)?($|_)|_pw$|secret|token|api_?key|private_?key|access_?key|credential|(^|_)auth($|_)`)
+	urlPassword = regexp.MustCompile(`://[^/\s:@]*:[^/\s@]+@`)
+)
+
+// plainText reports whether a Compose string writes text into the recipe, as
+// opposed to reading all of it from variables.
+func plainText(s string) bool {
+	parts, err := parseTemplate(s)
+	if err != nil {
+		return s != ""
+	}
+	var literal func([]tmplPart) bool
+	literal = func(parts []tmplPart) bool {
+		return slices.ContainsFunc(parts, func(p tmplPart) bool {
+			if p.name == "" {
+				return p.lit != ""
+			}
+			return !strings.HasSuffix(p.op, "?") && literal(p.arg)
+		})
+	}
+	return literal(parts)
+}
+
+// findSecrets looks at a service's environment and labels. lines holds the line
+// of each, by key.
+func findSecrets(name string, s service, lines map[string]int) []Secret {
+	var out []Secret
+	add := func(key, value string) {
+		named := secretName.MatchString(key) && !strings.HasSuffix(strings.ToUpper(key), "_FILE")
+		if (named || urlPassword.MatchString(value)) && plainText(value) {
+			out = append(out, Secret{Service: name, Key: key, Line: lines[key]})
+		}
+	}
+	for _, values := range []map[string]string{s.env, s.fields.labels} {
+		keys := make([]string, 0, len(values))
+		for key := range values {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			add(key, values[key])
+		}
+	}
+	for _, argument := range append(slices.Clone(s.fields.entrypoint), s.fields.command...) {
+		if urlPassword.MatchString(argument) && plainText(argument) {
+			out = append(out, Secret{Service: name, Key: "command", Line: lines["command"]})
+			break
+		}
+	}
+	return out
+}
+
+// keyLines finds the line of each environment and label entry of a service.
+func keyLines(node *yaml.Node) map[string]int {
+	lines := map[string]int{}
+	for i := 0; i+1 < len(node.Content); i += 2 {
+		key, value := node.Content[i], node.Content[i+1]
+		if key.Value == "command" {
+			lines["command"] = key.Line
+		}
+		if key.Value != "environment" && key.Value != "labels" {
+			continue
+		}
+		for j := 0; j < len(value.Content); j++ {
+			item := value.Content[j]
+			name, _, _ := strings.Cut(item.Value, "=")
+			lines[name] = item.Line
+			if value.Kind == yaml.MappingNode {
+				j++
+			}
+		}
+	}
+	return lines
+}
+
+// findVariables lists what the fields that interpolate read.
+func findVariables(services map[string]service) []Variable {
+	required := map[string]bool{}
+	var walk func([]tmplPart)
+	walk = func(parts []tmplPart) {
+		for _, p := range parts {
+			if p.name != "" {
+				required[p.name] = required[p.name] || p.op == "" || strings.HasSuffix(p.op, "?")
+			}
+			walk(p.arg)
+		}
+	}
+	for _, s := range services {
+		values := []string{s.image, s.fields.user}
+		values = append(append(values, s.fields.command...), s.fields.entrypoint...)
+		for _, v := range s.env {
+			values = append(values, v)
+		}
+		for _, v := range s.fields.labels {
+			values = append(values, v)
+		}
+		if s.health != nil {
+			values = append(values, s.health.test...)
+		}
+		for _, v := range values {
+			if parts, err := parseTemplate(v); err == nil {
+				walk(parts)
+			}
+		}
+	}
+	out := make([]Variable, 0, len(required))
+	for name, r := range required {
+		out = append(out, Variable{Name: name, Required: r})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// comments collects the recipe's own comments, joining consecutive lines.
+func comments(pkl []byte) []string {
+	var out []string
+	joined := false
+	for _, line := range strings.Split(string(pkl), "\n") {
+		text, comment := strings.CutPrefix(strings.TrimSpace(line), "//")
+		text = strings.TrimSpace(text)
+		switch {
+		case comment && joined:
+			out[len(out)-1] += " " + text
+		case comment:
+			out = append(out, text)
+		}
+		// A note ends with a full stop.
+		joined = comment && !strings.HasSuffix(text, ".")
+	}
+	return out
+}
+
+func pinnedNames(pinned map[string]pinNote, declarations map[string]config.VolumeDeclaration) []string {
+	out := make([]string, 0, len(pinned))
+	for key := range pinned {
+		out = append(out, declarations[key].Name)
+	}
+	sort.Strings(out)
+	return out
+}

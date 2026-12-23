@@ -4,10 +4,12 @@ package importer
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"path"
 	"regexp"
@@ -63,6 +65,11 @@ type Options struct {
 	// reference to the existing engine volume, so Dill retains it and never
 	// replaces it with an empty one.
 	PinVolumes bool
+	// Name, when set, is the recipe's name instead of the document's. It is
+	// also the project name when neither Project nor the document gives one.
+	Name string
+	// Engine, when set to "docker" or "podman", is written into the recipe.
+	Engine string
 }
 
 // ComposeProjectName matches the names Compose accepts for a project.
@@ -74,103 +81,173 @@ var ErrProjectRequired = errors.New("pinning volumes requires the Compose projec
 // ConvertWithOptions is Convert with explicit options. Nothing here touches an
 // engine: pinned names are computed with Compose's naming rule, not inspected.
 func ConvertWithOptions(r io.Reader, schema string, opts Options) ([]byte, error) {
+	result, err := ConvertReport(r, schema, opts)
+	return result.Pkl, err
+}
+
+var yamlLine = regexp.MustCompile(`^yaml: line ([0-9]+):`)
+
+// ConvertReport is ConvertWithOptions that also says what the reader of the
+// recipe should know. A file it cannot convert gives [Problems]: all that could
+// be found in one pass, and no recipe.
+func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
+	var none Result
 	if opts.Project != "" && !ComposeProjectName.MatchString(opts.Project) {
-		return nil, fmt.Errorf("invalid Compose project name")
+		return none, fmt.Errorf("invalid Compose project name")
+	}
+	if opts.Name != "" && !serviceName.MatchString(opts.Name) {
+		return none, fmt.Errorf("invalid stack name")
+	}
+	if opts.Engine != "" && opts.Engine != "docker" && opts.Engine != "podman" {
+		return none, fmt.Errorf("engine must be docker or podman")
 	}
 	if schema == "" || !utf8.ValidString(schema) || strings.ContainsAny(schema, "\r\n\x00") {
-		return nil, fmt.Errorf("invalid schema path")
+		return none, fmt.Errorf("invalid schema path")
 	}
 	data, err := io.ReadAll(io.LimitReader(r, MaxInputBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("read compose: input read failed")
+		return none, fmt.Errorf("read compose: input read failed")
 	}
 	if len(data) > MaxInputBytes {
-		return nil, fmt.Errorf("compose input exceeds size limit")
+		return none, fmt.Errorf("compose input exceeds size limit")
 	}
 	if !utf8.Valid(data) {
-		return nil, fmt.Errorf("compose input is not UTF-8")
+		return none, fmt.Errorf("compose input is not UTF-8")
 	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
 	if err := dec.Decode(&doc); err != nil {
-		return nil, fmt.Errorf("invalid compose YAML")
+		// The parser's message can quote the file; only its line is kept.
+		bad := &Problem{Message: "invalid compose YAML", Advice: "Check the indentation and quotes around that line."}
+		if m := yamlLine.FindStringSubmatch(err.Error()); m != nil {
+			bad.Line, _ = strconv.Atoi(m[1])
+		}
+		return none, Problems{bad}
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); err != io.EOF {
-		return nil, fmt.Errorf("compose must contain exactly one YAML document")
+		return none, fmt.Errorf("compose must contain exactly one YAML document")
 	}
 	if len(doc.Content) != 1 {
-		return nil, fmt.Errorf("compose document must be a mapping")
+		return none, fmt.Errorf("compose document must be a mapping")
 	}
-	if err := checkNode(doc.Content[0], 0, new(int)); err != nil {
-		return nil, err
+	c := &collector{}
+	failed := func() (Result, error) {
+		sort.SliceStable(c.found, func(i, j int) bool { return c.found[i].Line < c.found[j].Line })
+		return none, c.found
 	}
-	root, err := mapping(doc.Content[0], "compose", "services", "version", "volumes", "networks", "name")
-	if err != nil {
-		return nil, err
+	top := doc.Content[0]
+	if !checkNodes(c, top) {
+		// Nothing below can be read reliably; the top-level keys still can.
+		if top.Kind == yaml.MappingNode {
+			for i := 0; i+1 < len(top.Content); i += 2 {
+				if key := top.Content[i]; key.Kind == yaml.ScalarNode && key.Value != "<<" && !slices.Contains(topKeys, key.Value) {
+					c.add(problem(key, "unsupported compose field"), "", key.Value, nil)
+				}
+			}
+		}
+		return failed()
+	}
+	var root map[string]*yaml.Node
+	c.each(top, "", nil, func(n *yaml.Node) (err error) {
+		root, err = mapping(n, "compose", topKeys...)
+		return err
+	})
+	if root == nil {
+		return failed()
 	}
 	if v := root["version"]; v != nil && (v.Kind != yaml.ScalarNode || v.Tag != "!!str") {
-		return nil, problem(v, "version must be a string")
+		c.add(problem(v, "version must be a string"), "", "version", v)
 	}
 	var stack string
 	if n := root["name"]; n != nil {
 		if stack, err = literal(n, "name"); err != nil {
-			return nil, err
-		}
-		if !serviceName.MatchString(stack) {
-			return nil, problem(n, "invalid project name")
+			c.add(err, "", "name", n)
+		} else if !serviceName.MatchString(stack) {
+			c.add(problem(n, "invalid project name"), "", "name", n)
 		}
 	}
-	declarations, err := parseVolumes(root["volumes"])
-	if err != nil {
-		return nil, err
-	}
+	var declarations map[string]config.VolumeDeclaration
+	c.each(root["volumes"], "", &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null"}, func(n *yaml.Node) (err error) {
+		declarations, err = parseVolumes(n)
+		return err
+	})
+	var networks []config.NetworkDeclaration
+	c.each(root["networks"], "", &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}, func(n *yaml.Node) (err error) {
+		networks, err = parseNetworks(n)
+		return err
+	})
 	var pinned map[string]pinNote
+	var project string
 	if opts.PinVolumes {
-		project := opts.Project
+		project = cmp.Or(opts.Project, stack, opts.Name)
 		if project == "" {
-			project = stack
-		}
-		if project == "" {
-			return nil, ErrProjectRequired
+			return none, ErrProjectRequired
 		}
 		if !ComposeProjectName.MatchString(project) {
-			return nil, fmt.Errorf("invalid Compose project name")
+			return none, fmt.Errorf("invalid Compose project name")
 		}
 		if pinned, err = pinVolumes(declarations, project); err != nil {
-			return nil, err
+			c.add(err, "", "volumes", nil)
 		}
-	}
-	networks, err := parseNetworks(root["networks"])
-	if err != nil {
-		return nil, err
 	}
 	svcs := root["services"]
 	if svcs == nil || svcs.Kind != yaml.MappingNode || len(svcs.Content) == 0 {
-		return nil, problem(svcs, "services must be a non-empty mapping")
+		c.add(problem(svcs, "services must be a non-empty mapping"), "", "services", svcs)
+		return failed()
 	}
 	services := make(map[string]service)
+	lines := make(map[string]map[string]int)
 	for i := 0; i < len(svcs.Content); i += 2 {
 		key, node := svcs.Content[i], svcs.Content[i+1]
 		if key.Tag != "!!str" || !serviceName.MatchString(key.Value) {
-			return nil, problem(key, "invalid service name")
+			c.add(problem(key, "invalid service name"), "", "services", nil)
+			continue
 		}
-		if _, exists := services[key.Value]; exists {
-			return nil, problem(key, "duplicate service")
+		if node.Kind == yaml.MappingNode {
+			lines[key.Value] = keyLines(node)
+			if !hasKey(node, "image") {
+				// With build, the problem of build says what to do.
+				if !hasKey(node, "build") {
+					c.add(problem(key, "service has no image"), key.Value, "image", nil)
+				}
+				copied := *node
+				copied.Content = append(slices.Clone(node.Content), scalar("image"), scalar(placeholderImage))
+				node = &copied
+			}
 		}
-		s, err := parseService(node, declarations, networks)
-		if err != nil {
-			return nil, err
-		}
+		var s service
+		c.each(node, key.Value, nil, func(n *yaml.Node) (err error) {
+			s, err = parseService(n, declarations, networks)
+			return err
+		})
 		services[key.Value] = s
 	}
-	if err := checkReferences(services); err != nil {
-		return nil, err
+	checkReferences(c, services)
+	if len(c.found) > 0 {
+		return failed()
 	}
+	stack = cmp.Or(opts.Name, stack)
 	if err := validateConverted(stack, services, declarations, networks); err != nil {
-		return nil, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
+		return none, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
 	}
-	return render(schema, stack, services, declarations, networks, pinned), nil
+	out := Result{Pkl: render(schema, stack, opts.Engine, services, declarations, networks, pinned), Variables: findVariables(services), Project: project}
+	out.Notes, out.Volumes = comments(out.Pkl), pinnedNames(pinned, declarations)
+	for _, name := range slices.Sorted(maps.Keys(services)) {
+		out.Secrets = append(out.Secrets, findSecrets(name, services[name], lines[name])...)
+	}
+	return out, nil
+}
+
+var topKeys = []string{"services", "version", "volumes", "networks", "name"}
+
+func hasKey(n *yaml.Node, key string) bool {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if n.Content[i].Value == key {
+			return true
+		}
+	}
+	return false
 }
 
 // Validate the translated values using the same normalizers as Dill. This does
@@ -245,44 +322,44 @@ func validateConverted(stack string, services map[string]service, declarations m
 	return config.ValidateRuntime(cfg)
 }
 
-func problem(n *yaml.Node, message string) error {
-	if n == nil {
-		return fmt.Errorf("compose: %s", message)
-	}
-	return fmt.Errorf("compose line %d: %s", n.Line, message)
-}
-
-// Reject aliases, merges, duplicate keys and deep/large node trees before parsing.
-func checkNode(n *yaml.Node, depth int, count *int) error {
-	*count++
-	if *count > 20000 || depth > 32 {
-		return problem(n, "YAML structure exceeds limits")
-	}
-	if n.Kind == yaml.AliasNode || n.Anchor != "" {
-		return problem(n, "YAML aliases and anchors are unsupported")
-	}
-	if n.Kind == yaml.MappingNode {
-		seen := make(map[string]bool)
-		for i := 0; i < len(n.Content); i += 2 {
-			k := n.Content[i]
-			if k.Kind == yaml.ScalarNode && strings.Contains(k.Value, "$") {
-				return problem(k, "interpolation is not supported in mapping keys")
-			}
-			if k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Value == "<<" {
-				return problem(k, "mapping keys must be strings; merges are unsupported")
-			}
-			if seen[k.Value] {
-				return problem(k, "duplicate mapping key")
-			}
-			seen[k.Value] = true
+// checkNodes rejects aliases, merges, duplicate keys and deep or large node
+// trees before parsing. It records every one it finds, and reports whether the
+// tree can be parsed.
+func checkNodes(c *collector, root *yaml.Node) bool {
+	before, count := len(c.found), 0
+	var walk func(n *yaml.Node, depth int) bool
+	walk = func(n *yaml.Node, depth int) bool {
+		count++
+		if count > 20000 || depth > 32 {
+			c.add(problem(n, "YAML structure exceeds limits"), "", "", nil)
+			return false
 		}
-	}
-	for _, c := range n.Content {
-		if err := checkNode(c, depth+1, count); err != nil {
-			return err
+		if n.Kind == yaml.AliasNode || n.Anchor != "" {
+			c.add(problem(n, "YAML aliases and anchors are unsupported"), "", "", nil)
 		}
+		if n.Kind == yaml.MappingNode {
+			seen := make(map[string]bool)
+			for i := 0; i < len(n.Content); i += 2 {
+				k := n.Content[i]
+				switch {
+				case k.Kind == yaml.ScalarNode && strings.Contains(k.Value, "$"):
+					c.add(problem(k, "interpolation is not supported in mapping keys"), "", "", nil)
+				case k.Kind != yaml.ScalarNode || k.Tag != "!!str" || k.Value == "<<":
+					c.add(problem(k, "mapping keys must be strings; merges are unsupported"), "", "", nil)
+				case seen[k.Value]:
+					c.add(problem(k, "duplicate mapping key"), "", "", nil)
+				}
+				seen[k.Value] = true
+			}
+		}
+		for _, child := range n.Content {
+			if !walk(child, depth+1) {
+				return false
+			}
+		}
+		return true
 	}
-	return nil
+	return walk(root, 0) && len(c.found) == before
 }
 
 func mapping(n *yaml.Node, label string, allowed ...string) (map[string]*yaml.Node, error) {
@@ -510,13 +587,13 @@ func parseService(n *yaml.Node, declarations map[string]config.VolumeDeclaration
 			}
 			create := bind["create_host_path"]
 			if create == nil || create.Kind != yaml.ScalarNode || create.Tag != "!!bool" || create.Value != "false" {
-				return s, problem(create, "bind.create_host_path must be false")
+				return s, problem(cmp.Or(create, v), "bind.create_host_path must be false")
 			}
-			src, err := literal(fields["source"], "mount source")
+			src, err := literal(cmp.Or(fields["source"], v), "mount source")
 			if err != nil {
 				return s, err
 			}
-			dst, err := literal(fields["target"], "mount target")
+			dst, err := literal(cmp.Or(fields["target"], v), "mount target")
 			if err != nil {
 				return s, err
 			}
@@ -607,11 +684,14 @@ func portObject(spec string) config.Port {
 	return port
 }
 func pklString(s string) string { return `"` + pklEscape(s) + `"` }
-func render(schema, stack string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote) []byte {
+func render(schema, stack, engine string, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote) []byte {
 	var b strings.Builder
 	fmt.Fprintf(&b, "amends %s\n\nconfig {\n", pklString(schema))
 	if stack != "" {
 		fmt.Fprintf(&b, "  name = %s\n", pklString(stack))
+	}
+	if engine != "" {
+		fmt.Fprintf(&b, "  engine = %s\n", pklString(engine))
 	}
 	b.WriteString("  services {\n")
 	names := make([]string, 0, len(services))
