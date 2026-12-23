@@ -9,10 +9,8 @@ import (
 	"os"
 
 	importer "github.com/umayr/brine/dill/internal/import"
+	"github.com/umayr/brine/dill/internal/schema"
 )
-
-// Pin the immutable source defining the importer's emitted fields, including networkOwner.
-const defaultSchema = "package://pkg.ushd.ca/dill@0.23.0#/dill.pkl"
 
 func main() { os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)) }
 
@@ -23,7 +21,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fs := flag.NewFlagSet("compose", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	schema := fs.String("schema", defaultSchema, "Pkl schema amends URI or path")
+	amends := fs.String("schema", schema.URI, "Pkl schema amends URI or path")
 	project := fs.String("compose-project", "", "Compose project name the stack was deployed under (default: the file's top-level name)")
 	pin := fs.Bool("pin-volumes", false, "emit Compose-managed named volumes as external references to the existing <project>_<key> volumes")
 	if err := fs.Parse(args[1:]); err != nil {
@@ -50,7 +48,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		defer f.Close()
 		reader = f
 	}
-	result, err := importer.ConvertWithOptions(reader, *schema, importer.Options{Project: *project, PinVolumes: *pin})
+	result, err := importer.ConvertWithOptions(reader, *amends, importer.Options{Project: *project, PinVolumes: *pin})
 	if err != nil {
 		if errors.Is(err, importer.ErrProjectRequired) {
 			fmt.Fprintln(stderr, "dill-import: --pin-volumes requires --compose-project NAME (or a top-level name: in the Compose file)")

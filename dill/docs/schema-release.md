@@ -25,7 +25,7 @@ cd dill && PKL=/path/to/pkl python3 scripts/smoke-schema.py VERSION
 
 ## After a release
 
-Set `PublishedSchema` in `internal/pkl/schema.go` to the new version; a test fails until then. New stacks in a released Brine amend that release's schema.
+Set `Published` in `dill/internal/schema/schema.go` to the new version; a test fails until then. `dill init`, `dill-import` and Brine's new stacks use it. New stacks in a released Brine amend that release's schema.
 
 ## Pkl version
 
