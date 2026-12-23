@@ -2,10 +2,38 @@
 
 [![CI](https://github.com/umayr/brine/actions/workflows/ci.yml/badge.svg)](https://github.com/umayr/brine/actions/workflows/ci.yml)
 
-Brine is a self-hosted web UI and REST API for running container stacks on one
-machine or several, on Docker or Podman. Stacks are written in Pkl and deployed
-by [Dill](dill/README.md), Brine's engine. Dill also works without Brine.
-Both live in this repository and share one version.
+**A typed, safe way to run your container stacks**, on one machine or several,
+with Docker or Podman.
+
+Brine is a self-hosted web UI and REST API. You write a stack in
+[Pkl](https://pkl-lang.org), a configuration language with types, instead of
+YAML. You see exactly what a deploy will change before it runs, and Brine tells
+you what really happened after.
+
+## Why
+
+**YAML is a weak language for this job.** It has no types of its own and no real
+way to reuse or compute anything, so mistakes show up when the containers start,
+or later. A Brine stack is checked before anything is touched:
+
+```text
+Cannot find property `restrat` in object of type `dill#Service`.
+Expected value of type `"no"|"always"|"on-failure"|"unless-stopped"`, but got `"allways"`.
+services "api" and "web" both publish host port 8080/tcp
+```
+
+**Deploying should not be a leap of faith.**
+
+- You approve a plan, field by field. If the stack or the host changed since, it
+  does not run.
+- A failed deploy can put the old containers back.
+- A service's data can be saved before its image changes.
+- When the outcome is not known, Brine says **unknown** and waits for you. It
+  does not guess.
+
+[Dill](dill/README.md) is the engine that does this. It is a command-line program
+that also works without Brine. Both live in this repository and share one
+version. Already on Compose? [Convert a stack](dill/docs/move-from-compose.md).
 
 ## What you can do
 
