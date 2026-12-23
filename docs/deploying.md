@@ -21,7 +21,13 @@ cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
   `external`.
 - **Running under Compose or Portainer:** give its project name. The recipe uses
   the existing volumes by their real names and never creates, changes or deletes
-  them.
+  them. If the file mounts relative paths such as `./data`, also give the full
+  path on the target of the folder the Compose file is in.
+
+A new stack keeps relative paths, in its
+[own folder](stack-files.md#relative-bind-mounts); add the files the app reads
+from there, such as a config file, to the stack. `${VAR}` becomes the variable
+`VAR` of the Variables tab, which is [not for passwords](stack-files.md).
 
 **Convert** stores and deploys nothing. It shows the recipe, ready to edit, with
 secrets written in plain text, the variables to set on the Variables tab and

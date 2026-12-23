@@ -109,7 +109,7 @@ Owner only; the metrics key gets `403`.
 
 | Route | Does |
 |---|---|
-| `POST /api/compose` | `{"compose","name","running","project"}` gives `{"recipe","variables","secrets","notes","volumes","project"}`, or `422` with `problems`. [Stores nothing](deploying.md#start-from-a-compose-file) |
+| `POST /api/compose` | `{"compose","name","running","project","folder"}` gives `{"recipe","variables","secrets","notes","volumes","project","folders"}`, or `422` with `problems`. [Stores nothing](deploying.md#start-from-a-compose-file) |
 | `GET/POST /api/recipes`, `GET/PUT/PATCH/DELETE /api/recipes/{slug}` | [Snippets](recipes.md) |
 | `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |

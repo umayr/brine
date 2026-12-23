@@ -55,8 +55,13 @@ func New(dataDir string, stacks store.StackStore) (*Store, error) {
 	return &Store{dir: dir, stacks: stacks, lease: make(chan struct{}, 1)}, nil
 }
 
+// ValidName reports whether a variable of this name can be stored.
+func ValidName(name string) bool {
+	return validName.MatchString(name) && !strings.HasPrefix(name, Prefix)
+}
+
 func validate(name, value string) error {
-	if !validName.MatchString(name) || strings.HasPrefix(name, Prefix) {
+	if !ValidName(name) {
 		return errors.New("name must start with an uppercase letter and contain only uppercase letters, digits and underscores; omit BRINE_VAR_")
 	}
 	if strings.ContainsRune(value, 0) || len(value) > 16384 {

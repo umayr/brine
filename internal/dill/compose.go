@@ -3,9 +3,11 @@ package dill
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/pkl"
 )
 
@@ -21,6 +23,9 @@ type ComposeRequest struct {
 	// volumes are then used by their real names, under Project.
 	Running bool
 	Project string
+	// Folder is the running stack's Compose folder on the target, where its
+	// relative bind mounts are.
+	Folder string
 }
 
 // ConvertCompose makes the recipe for a stack on the given engine. It stores
@@ -38,15 +43,33 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 	case r.Running && r.Project != "" && !host.ValidComposeProject(r.Project):
 		return none, errors.New("A Compose project name has lowercase letters, digits, - and _, and starts with a letter or digit.")
 	}
-	options := host.ComposeOptions{Name: r.Name, Engine: cmp.Or(engine, "docker"), PinVolumes: r.Running}
+	options := host.ComposeOptions{Name: r.Name, Engine: cmp.Or(engine, "docker"), PinVolumes: r.Running,
+		VariablePrefix: configvars.Prefix}
 	if r.Running {
 		options.Project = r.Project
+		if options.ProjectDir = strings.TrimSpace(r.Folder); len(options.ProjectDir) > 1 {
+			options.ProjectDir = strings.TrimRight(options.ProjectDir, "/")
+		}
 	}
 	result, err := host.ConvertCompose(text, pkl.SchemaURI, options)
 	var problems host.ComposeProblems
 	switch {
-	case err == nil, errors.As(err, &problems):
+	case err == nil:
+		// A variable the Variables tab cannot take would never get a value.
+		var unusable []string
+		for _, v := range result.Variables {
+			if !configvars.ValidName(v.Name) {
+				unusable = append(unusable, v.Name)
+			}
+		}
+		if len(unusable) > 0 {
+			return none, fmt.Errorf("Brine cannot hold these variables: %s. A variable's name has capital letters, digits and _, starts with a letter and is at most 64 long. Rename them in the file.", strings.Join(unusable, ", "))
+		}
+		return result, nil
+	case errors.As(err, &problems):
 		return result, err
+	case strings.Contains(err.Error(), "Compose folder"):
+		return none, errors.New("Give the Compose folder as a plain full path on the target, such as /srv/app.")
 	case strings.Contains(err.Error(), "exactly one YAML document"):
 		return none, errors.New("Give one YAML document: remove the --- lines and what follows them.")
 	case strings.Contains(err.Error(), "project name"):

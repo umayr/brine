@@ -134,6 +134,9 @@ config {
       <label for="compose-project" data-compose-project hidden>Project name</label>
       <input id="compose-project" data-compose-project type="text" name="project" class="ui-input ui-mono" maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit" hidden>
       <p class="ui-form-hint" data-compose-project hidden>The Compose project, or the Portainer stack's name. Empty: the name: in the file, or else the stack name.</p>
+      <label for="compose-folder" data-compose-project hidden>Compose folder on the host</label>
+      <input id="compose-folder" data-compose-project type="text" name="folder" class="ui-input ui-mono" maxlength="1024" placeholder="/srv/my-app" autocapitalize="off" spellcheck="false" hidden>
+      <p class="ui-form-hint" data-compose-project hidden>Needed only if the file mounts relative paths such as ./data: the full path of the folder the Compose file is in. A wrong folder starts the app on empty data.</p>
       <div class="ui-form-actions">
         <button type="submit" class="ui-button ui-button-primary">{{icon "file-text"}}<span>Convert</span></button>
         <a href="/stacks" class="ui-button ui-button-ghost">Cancel</a>

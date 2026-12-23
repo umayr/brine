@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"path/filepath"
 	"regexp"
 
 	"github.com/umayr/brine/dill/host"
@@ -26,6 +27,9 @@ type composeResult struct {
 	Running bool
 	Recipe  string
 	Result  host.ComposeResult
+	// LocalFolder is where this machine keeps the folders the recipe binds
+	// relatively.
+	LocalFolder string
 }
 
 // stackCompose converts a Compose file for review. Nothing is stored or sent
@@ -55,7 +59,7 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := dill.ConvertCompose(dill.ComposeRequest{
 		Compose: r.PostFormValue("compose"), Name: name,
-		Running: running == "yes", Project: r.PostFormValue("project"),
+		Running: running == "yes", Project: r.PostFormValue("project"), Folder: r.PostFormValue("folder"),
 	}, h.engine)
 	var problems host.ComposeProblems
 	switch {
@@ -64,7 +68,11 @@ func (h *Handler) stackCompose(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		show(composeResult{Error: err.Error()})
 	default:
-		show(composeResult{Stack: name, Running: running == "yes", Recipe: string(result.Pkl), Result: result})
+		converted := composeResult{Stack: name, Running: running == "yes", Recipe: string(result.Pkl), Result: result}
+		if h.localStackData != "" {
+			converted.LocalFolder = filepath.Join(h.localStackData, name)
+		}
+		show(converted)
 	}
 }
 

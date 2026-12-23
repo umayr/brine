@@ -239,3 +239,31 @@ func TestComposeCreateSaysWhatIsNext(t *testing.T) {
 		t.Error("a malformed name is shown")
 	}
 }
+
+// A relative bind is kept for a new stack, and says where; a running stack's is
+// written under its Compose folder, which is asked for.
+func TestComposeFolders(t *testing.T) {
+	f := newComposeFixture(t)
+	f.s.web.SetLocalStackData("/var/lib/brine/local-agent/stacks")
+	const compose = "services:\n  a:\n    image: a\n    volumes: [\"./data:/data\"]\n"
+	_, body := f.post("/web/compose", composeForm(compose, "no"))
+	contains(t, body, `source = &#34;./data&#34;`, "/var/lib/brine/local-agent/stacks/shop", "&lt;deploy-dir&gt;/stacks/shop", "Add each file the app reads")
+	_, body = f.post("/web/compose", composeForm(compose, "yes"))
+	contains(t, body, "Not converted", "needs the folder its Compose file is in")
+	form := composeForm(compose, "yes")
+	form.Set("folder", "/srv/old-shop")
+	_, body = f.post("/web/compose", form)
+	contains(t, body, `source = &#34;/srv/old-shop/data&#34;`)
+	if strings.Contains(body, "local-agent") {
+		t.Errorf("an absolute path said to be kept by Brine:\n%s", body)
+	}
+	headers := map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + auditToken}
+	for input, want := range map[string]string{
+		`"running":false`:                         `"folders":["./data"]`,
+		`"running":true,"folder":"/srv/old-shop"`: `/srv/old-shop/data`,
+	} {
+		raw, _ := json.Marshal(compose)
+		w := request(f.s, http.MethodPost, "/api/compose", `{"name":"shop",`+input+`,"compose":`+string(raw)+`}`, headers)
+		contains(t, w.Body.String(), want)
+	}
+}

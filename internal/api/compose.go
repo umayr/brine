@@ -20,6 +20,7 @@ type composeRequest struct {
 	Name    string `json:"name"`
 	Running bool   `json:"running"`
 	Project string `json:"project"`
+	Folder  string `json:"folder"`
 }
 
 type composeProblem struct {
@@ -48,6 +49,7 @@ type composeResponse struct {
 	Notes     []string          `json:"notes"`
 	Volumes   []string          `json:"volumes"`
 	Project   string            `json:"project,omitempty"`
+	Folders   []string          `json:"folders"`
 }
 
 // compose converts Compose text into a recipe and what needs attention. It
@@ -87,6 +89,7 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		Recipe: string(result.Pkl), Project: result.Project,
 		Variables: []composeVariable{}, Secrets: []composeSecret{},
 		Notes: append([]string{}, result.Notes...), Volumes: append([]string{}, result.Volumes...),
+		Folders: append([]string{}, result.Folders...),
 	}
 	for _, v := range result.Variables {
 		out.Variables = append(out.Variables, composeVariable(v))

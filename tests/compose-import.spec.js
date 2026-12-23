@@ -11,6 +11,7 @@ const compose = `services:
       API_TOKEN: \${API_TOKEN}
     volumes:
       - /srv/shop/uploads:/uploads
+      - ./config:/config
     depends_on:
       db: {condition: service_healthy}
   db:
@@ -47,6 +48,7 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
       await file.fill(refused);
     }
 
+    const folder = form.getByRole('textbox', { name: 'Compose folder on the host' });
     // The choice is made with the keyboard; the project is asked only if it runs.
     const project = form.getByRole('textbox', { name: 'Project name' });
     await expect(project).toBeHidden();
@@ -56,15 +58,17 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
       await page.keyboard.press('ArrowDown');
       await expect(form.getByRole('radio', { name: /Yes, under Compose or Portainer/ })).toBeChecked();
       await project.fill('oldshop');
+      await folder.fill('/srv/oldshop');
     } else {
       await expect(project).toBeHidden();
+      await expect(folder).toBeHidden();
     }
 
     const convert = form.getByRole('button', { name: 'Convert' });
     await convert.press('Enter');
     await expect(result.getByRole('alert')).toContainText('1 problem in the Compose file');
     await expect(result.getByRole('alert')).toContainText('Line 8 · service web · volumes');
-    await expect(result.getByRole('alert')).toContainText('Write the full path on the target');
+    await expect(result.getByRole('alert')).toContainText('cannot start with ~');
     await expect(file).toHaveValue(refused);
     expect(await fits()).toBe(true);
 
@@ -72,13 +76,15 @@ for (const [label, width, running] of [['a new stack', 1280, false], ['a stack C
     await expect(result).toBeEmpty();
     await convert.click();
     const notes = result.getByRole('status').filter({ hasText: 'Check before you create' });
-    await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 14 of the Compose file)');
+    await expect(notes).toContainText('db · POSTGRES_PASSWORD (line 15 of the Compose file)');
     await expect(notes).toContainText('API_TOKEN, SHOP_VERSION (has a default)');
     await expect(notes).not.toContainText('synthetic-password');
     if (running) {
       await expect(notes).toContainText('with the data as it is: oldshop_dbdata');
+      await expect(notes).toContainText('written as /srv/oldshop/config');
     } else {
       await expect(notes).toContainText('Volumes are new and empty');
+      await expect(notes).toContainText(`<deploy-dir>/stacks/${name} on a paired host`);
     }
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
     await expect(editor).toBeVisible();
