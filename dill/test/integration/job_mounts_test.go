@@ -143,3 +143,34 @@ func TestJobMountsSecret(t *testing.T) {
 	}
 	runDillDown(t, s.engine, s.stack, s.bin, s.args("down")...)
 }
+
+// A volume only a manual job mounts is labelled as the stack's, and a teardown
+// that deletes data removes it.
+func TestJobOnlyVolumeIsTheStacks(t *testing.T) {
+	s := newJobStack(t, "dill-jobvolume")
+	volume := s.stack + "_backups"
+	s.write(t, `volumes { ["backups"] = new Volume {} }`, `   ["seed"] {
+     image = "docker.io/library/busybox:1.36"
+     command = List("true")
+   }
+   ["backup"] {
+     image = "docker.io/library/busybox:1.36"
+     trigger = "manual"
+     command = List("sh", "-c", "date > /backups/last")
+     mounts { new VolumeMount { volume = "backups"; target = "/backups" } }
+   }`)
+	// Registered first, so it runs once the containers are gone.
+	t.Cleanup(func() { _ = exec.Command(engineBinaryName(s.engine), "volume", "rm", volume).Run() })
+	cleanupStack(t, s.bin, s.cfg, s.stack)
+
+	runDill(t, true, s.bin, s.args("up")...)
+	runDill(t, true, s.bin, s.args("job", "backup")...)
+	labels := `{{index .Labels "dill.managed"}} {{index .Labels "dill.stack"}}`
+	if got := runEngine(t, s.engine, "volume", "inspect", "--format", labels, volume); got != "true "+s.stack {
+		t.Fatalf("labels of %s: %q", volume, got)
+	}
+	runDill(t, true, s.bin, s.args("teardown", "--yes", "--delete-volumes")...)
+	if out, err := runEngineRaw(t, s.engine, "volume", "inspect", volume); err == nil {
+		t.Fatalf("the volume was kept: %s", out)
+	}
+}
