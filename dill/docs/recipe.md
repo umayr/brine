@@ -46,6 +46,9 @@ Unknown properties and duplicate keys are errors. Your module may have extra top
 
 ### Process
 
+Argument lists (`entrypoint`, `command`, a health check's `argv`, a snapshot's
+`save`, `restore` and `remove`) are written `List("a", "b")` or `{ "a"; "b" }`.
+
 | Property | Type | Default | Meaning |
 |---|---|---|---|
 | `image` | Image | required | |
@@ -116,10 +119,11 @@ Mounts (every `target` is an absolute container path other than `/`):
 | Mount | Properties |
 |---|---|
 | `VolumeMount` | `volume` (declared name), `target`, `readOnly` (false) |
-| `BindMount` | `source` (absolute, or `./` and `../` relative to the recipe), `target`, `readOnly` (false), `propagation`, `expect` |
+| `BindMount` | `source` (absolute, or `./` and `../` relative to the recipe), `target`, `readOnly` (false), `propagation`, `expect`, `owner` |
 | `TmpfsMount` | `target`, `size`, `mode` (0 to `0o7777`), `noexec`, `nosuid`, `nodev` (all true) |
 
-- A bind never creates a missing host path; `up` fails.
+- A bind never creates a missing host path; `up` fails. The exception is a paired host, or Brine, shipping the project: it makes the missing folder of a relative `source`, owned by root.
+- `owner { uid = 999; gid = 999 }` gives such a new folder to that user, for an image that does not run as root. Only for a relative `source`; a folder that is already there is never changed. The plan warns when a container's user is known not to be able to write the folder.
 - `propagation` is `private`, `rprivate` (default), `shared`, `rshared`, `slave` or `rslave`. The `shared` and `slave` modes need a shared host mount; rootless Podman may refuse them.
 - `expect = new StorageMarker { id = "…"; file = ".dill-storage" }` refuses to use the wrong storage. Needs an absolute `source`. See [storage markers](data.md#storage-markers).
 
@@ -182,7 +186,8 @@ See [data](data.md).
 
 | Property | Default | Meaning |
 |---|---|---|
-| `image`, `command` | required | Command is the entrypoint and arguments |
+| `image`, `command` | required | `command` is appended to the image's entrypoint; on an image with none its first item is the executable |
+| `entrypoint` | image | Non-empty List that replaces the image entrypoint; `command` is then its arguments |
 | `user`, `environment`, `capDrop`, `noNewPrivileges`, `pullPolicy`, `secrets`, `mounts` | as a service | |
 | `dependsOn` | none | Services that must run first |
 | `afterJobs` | none | Jobs that must finish first |
@@ -195,7 +200,7 @@ See [data](data.md).
 
 | Property | Default | Meaning |
 |---|---|---|
-| `image`, `save` | required | Image and command that saves |
+| `image`, `save` | required | Image, and the command that saves, appended to its entrypoint |
 | `restore` | none | Command that puts a snapshot back |
 | `remove` | none | Command that deletes a stored copy |
 | `keep` | required | `count` (≥ 1), `age` (whole seconds) or both |

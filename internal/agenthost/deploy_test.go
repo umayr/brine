@@ -248,6 +248,38 @@ func TestDescribeSaysDeployOnlyOnceDillIsOpen(t *testing.T) {
 	}
 }
 
+// Brine answers "not ready" while Describe leaves deploying out. The agent's log
+// says why, once for each change and not for each Describe.
+func TestDescribeLogsWhyDeployingIsNotOffered(t *testing.T) {
+	c, _, service := connect(t)
+	var mu sync.Mutex
+	var lines []string
+	service.Logf = func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		lines = append(lines, fmt.Sprintf(format, args...))
+	}
+	fake := newFakeDeployer()
+	service.EnableDeploy(&Deploying{Deployer: fake, Snapshots: t.TempDir()})
+	describe := func(err error) {
+		t.Helper()
+		fake.infoErr = err
+		if _, err := c.Describe(t.Context(), &agentapi.DescribeRequest{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	down := &host.Error{Reason: host.ReasonEngineUnavailable, Detail: "layer not known"}
+	for _, err := range []error{nil, down, down, &host.Error{Reason: host.ReasonTimeout}, nil, nil} {
+		describe(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(lines) != 3 || !strings.Contains(lines[0], "engine_unavailable") || !strings.Contains(lines[0], "layer not known") ||
+		!strings.Contains(lines[1], "timeout") || lines[2] != "deploying is offered again" {
+		t.Fatalf("%q", lines)
+	}
+}
+
 func TestOurEngineIDIsDills(t *testing.T) {
 	for _, c := range []struct {
 		kind      host.EngineKind

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -878,12 +879,17 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		workingDir = data.Config.WorkingDir
 		hostname = data.Config.Hostname
 	}
-	var imageHealthTest []string
+	imageUser := ""
+	var imageHealthTest, imageVolumes []string
 	if data.Image != "" {
 		image, err := images.GetImage(p.operationContext(ctx), data.Image, nil)
 		switch {
 		case err == nil && image != nil && image.ImageData != nil:
 			platform = livePlatform(image.Os, image.Architecture, "", false)
+			imageUser = image.User
+			if image.Config != nil {
+				imageVolumes = slices.Sorted(maps.Keys(image.Config.Volumes))
+			}
 			// An undeclared check is inherited from the image; the live container
 			// check is compared against it.
 			if image.HealthCheck != nil && healthTest != nil {
@@ -936,6 +942,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		User:             user,
 		HealthTest:       healthTest,
 		ImageHealthTest:  imageHealthTest,
+		ImageUser:        imageUser,
+		ImageVolumes:     imageVolumes,
 		Entrypoint:       entrypoint,
 		Command:          command,
 		CapAdd:           capAdd,

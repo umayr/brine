@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io/fs"
 	"net"
 	"os"
@@ -456,10 +457,44 @@ func (p bindPaths) check(source string) (CheckStatus, string, string) {
 	return CheckPass, "it exists", ""
 }
 
+// runUsers is who each service and job of a plan runs as: the recipe's user, or
+// else the image's where the image is on the engine.
+type runUsers struct{ services, jobs map[string]string }
+
+// cannotWrite reports a user that is known not to be able to write a folder of
+// mode 0755 that owner, or root, has. A name is only compared with "root".
+func cannotWrite(user string, owner *config.FolderOwner) bool {
+	name, _, _ := strings.Cut(user, ":")
+	if name == "" || name == "root" {
+		return false
+	}
+	uid, err := strconv.Atoi(name)
+	switch {
+	case err == nil && uid == 0:
+		return false
+	case owner == nil:
+		return true
+	}
+	return err == nil && uid != owner.UID
+}
+
+// owner is who the folder Dill makes at source is given to, or nil for root.
+func (p bindPaths) owner(source string) *config.FolderOwner {
+	if p.ship == nil {
+		return nil
+	}
+	for _, f := range p.ship.folders {
+		if filepath.Join(p.bindRoot, filepath.FromSlash(f.rel)) == source {
+			return f.owner
+		}
+	}
+	return nil
+}
+
 // bindChecks looks at the binds of the containers this Up starts and of the hook
 // jobs it runs, and names the storage markers Apply will look for. unsaved are the
 // services whose snapshot is skipped.
-func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes []Change, hooks []plan.HookStep, paths bindPaths) []Check {
+func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes []Change, hooks []plan.HookStep, paths bindPaths, users runUsers) []Check {
 	var out []Check
 	// expected adds the storage markers that Apply will look for.
 	expected := func(service, prefix string, workload *config.Service) {
@@ -475,7 +510,11 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 		}
 	}
 	add := func(service, job string, workload *config.Service) {
-		out = append(out, sourceChecks(service, job, workload, paths)...)
+		user := users.services[service]
+		if job != "" {
+			user = users.jobs[job]
+		}
+		out = append(out, sourceChecks(service, job, workload, user, paths)...)
 	}
 	for _, c := range changes {
 		if service := cfg.Services[c.Resource.Service]; c.Resource.Kind == Container && startsContainer(c.Verb) && service != nil {
@@ -510,8 +549,9 @@ func bindChecks(cfg *config.DillConfig, stack string, unsaved []string, changes 
 	return out
 }
 
-// sourceChecks looks at the bind sources of a service, or of a job.
-func sourceChecks(service, job string, workload *config.Service, paths bindPaths) []Check {
+// sourceChecks looks at the bind sources of a service, or of a job, which runs
+// as user; empty is root or not known.
+func sourceChecks(service, job string, workload *config.Service, user string, paths bindPaths) []Check {
 	mounts, err := workload.NormalizedVolumes()
 	if err != nil {
 		return nil // validated before
@@ -522,6 +562,18 @@ func sourceChecks(service, job string, workload *config.Service, paths bindPaths
 			continue
 		}
 		status, text, remedy := paths.check(m.Source)
+		if _, empty := paths.shipped(filepath.Clean(m.Source)); empty {
+			owner := paths.owner(filepath.Clean(m.Source))
+			of := "root"
+			if owner != nil {
+				of = fmt.Sprintf("%d:%d", owner.UID, owner.GID)
+			}
+			text = "neither the project nor the engine's host has it; Dill makes an empty folder there, owned by " + of
+			if !m.ReadOnly && cannotWrite(user, owner) {
+				text = fmt.Sprintf("Dill makes this folder owned by %s, and the container runs as %q, which cannot write it", of, user)
+				remedy = "name the folder's owner on the mount (owner { uid = …; gid = … }), or make the folder on the engine's host first"
+			}
+		}
 		if job != "" {
 			text = "job " + job + ": " + text
 		}
@@ -605,7 +657,7 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 	var out []Check
 	for _, step := range steps {
 		if job := ev.cfg.Jobs[step.Name]; job != nil && !step.Manual {
-			out = append(out, sourceChecks("", step.Name, job.Workload(), paths)...)
+			out = append(out, sourceChecks("", step.Name, job.Workload(), job.User, paths)...)
 		}
 	}
 	for i := range out {
@@ -619,7 +671,7 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 // checks are those of an Up, in a fixed order.
 func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
-	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths), portChecks(ev.cfg, ev.stack, changes, found)...)
+	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...)
 	return ev.presented(append(out, dataChecks(ev.cfg, ev.stack, changes, found.composed)...))
 }
 

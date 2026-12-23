@@ -22,6 +22,7 @@ func (s *Server) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	s.deployDirectory().paired = dir
 	s.web.EnableHostDeploys(s.hostDeploys())
 	s.mount.EnableHosts(dir)
+	s.mount.OnRemoveSecretFiles(s.web.RemoveSecretFiles)
 	s.mount.SetHostStacks(hostStacks{s})
 }
 
@@ -41,6 +42,7 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 	}
 	s.mount.SetHostStacks(hostStacks{s})
 	s.mount.EnableLocalDeploys()
+	s.mount.OnRemoveSecretFiles(s.web.RemoveSecretFiles)
 }
 
 // SetLocalDeploysOff is startup-only: stacks on this machine cannot deploy, for

@@ -13,7 +13,7 @@ type ContainerInfo struct {
 	ID               string            `json:"id"`
 	Name             string            `json:"name"`
 	Image            string            `json:"image"`
-	State            string            `json:"state"`  // running, exited, paused, created
+	State            string            `json:"state"`  // running, restarting, exited, paused, created; see SettleState
 	Status           string            `json:"status"` // "Up 2 hours", "Exited (0) 3 minutes ago"
 	Ports            []string          `json:"ports"`
 	Labels           map[string]string `json:"labels"`
@@ -50,6 +50,8 @@ type ImageInfo struct {
 	Tags    []string  `json:"tags"`
 	Size    int64     `json:"size"`
 	Created time.Time `json:"created"`
+	// Version is the image's org.opencontainers.image.version label, or empty.
+	Version string `json:"version,omitempty"`
 }
 
 // Engine defines the interface brine uses to interact with a container runtime.

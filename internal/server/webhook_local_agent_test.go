@@ -124,10 +124,11 @@ func TestLocalTriggerOptionsKeepTheirIDsAndActions(t *testing.T) {
 		t.Fatalf("no option for the stack: %+v", opts)
 		return "", ""
 	}
+	// Update is the one action only the agent can run.
 	offTarget, offActions := options()
 	enable()
 	onTarget, onActions := options()
-	if offTarget != tr.TargetID || onTarget != offTarget || onActions != offActions || !strings.Contains(onActions, "start") || !strings.Contains(onActions, "restart") {
+	if offTarget != tr.TargetID || onTarget != offTarget || onActions != strings.Replace(offActions, "deploy", "deploy,update", 1) || !strings.Contains(onActions, "start") || !strings.Contains(onActions, "restart") {
 		t.Fatalf("off %s %s, on %s %s", offTarget, offActions, onTarget, onActions)
 	}
 }

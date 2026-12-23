@@ -11,7 +11,7 @@
   <td data-col="health" class="ui-cell-muted" data-l="Health">{{containerHealth .}}</td>
   <td class="ui-cell-right ui-cell-act">
     <span class="ui-row-actions inv-actions">
-      {{if eq .State "running"}}
+      {{if or (eq .State "running") (eq .State "restarting")}}
       <button type="button" class="ui-button ui-button-ghost ui-button-xs"
         data-container-action hx-disabled-elt="this" aria-describedby="container-name-{{.ID}}"
         hx-post="/web/containers/{{.ID}}/stop"{{if .Stack}}

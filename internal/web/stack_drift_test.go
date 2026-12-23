@@ -2,6 +2,9 @@ package web
 
 import (
 	"context"
+	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/configvars"
+	"github.com/umayr/brine/internal/dill"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -94,7 +97,7 @@ func TestDriftUnknownSaysWhy(t *testing.T) {
 	}
 	r.host.refusal = nil
 	r.host.planErr = agentapi.NewError(agentapi.ReasonNotFound, "that snapshot does not exist for this stack")
-	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "no longer on the host") {
+	if body := r.drift(t, "?fresh=1"); !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · the last deploy&#39;s files are no longer on the host") {
 		t.Errorf("snapshot gone: %s", body)
 	}
 	r.host.planErr = nil
@@ -181,7 +184,7 @@ func TestDriftAfterABrineStop(t *testing.T) {
 	r.host.planReqs = nil
 	r.host.verb = "start"
 	body := r.drift(t, "") // not fresh: the cached match is stale now
-	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "stopped through Brine") || len(r.host.planReqs) != 0 {
+	if !strings.Contains(body, `data-drift="unchecked"`) || !strings.Contains(body, "not compared · stopped through Brine") || len(r.host.planReqs) != 0 {
 		t.Fatalf("after a stop: %d plans, %s", len(r.host.planReqs), body)
 	}
 }
@@ -232,5 +235,30 @@ func TestDriftCheckCutOffIsNotKept(t *testing.T) {
 	r.host.planErr = nil
 	if body := r.drift(t, ""); !strings.Contains(body, `data-drift="unknown"`) || len(r.host.planReqs) != plans {
 		t.Fatalf("a failure is kept: %s", body)
+	}
+}
+
+// "not compared" says why in the same line: a variable added since the deploy
+// is enough, whether or not a file reads it.
+func TestDriftNotComparedSaysWhyBesideIt(t *testing.T) {
+	r := newDeployRig(t)
+	vars, err := configvars.New(t.TempDir(), r.store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := dill.New()
+	d.Variables = vars
+	r.handler.agent = agent.NewLocalAgent(r.local, d)
+	if err := r.store.SetHost("web", "h1"); err != nil {
+		t.Fatal(err)
+	}
+	id := requestID(t, r.post("/web/stacks/web/host/plan", nil).Body.String())
+	r.post("/web/stacks/web/host/apply", url.Values{"request": {id}, "take_over": {"on"}})
+	if err := vars.SetContext(context.Background(), "web", "ADDED", "synthetic-value", false, nil); err != nil {
+		t.Fatal(err)
+	}
+	body := r.drift(t, "?fresh=1")
+	if !strings.Contains(body, "not compared · variables changed, and the earlier values are not kept") || strings.Contains(body, "synthetic-value") {
+		t.Fatalf("after adding a variable: %s", body)
 	}
 }

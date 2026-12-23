@@ -25,7 +25,7 @@ dill secrets write -p app --name db-password --uid 999 --gid 999 --mode 0400 < v
 dill secrets remove -p app --name db-password
 ```
 
-`-p` is required and must match the recipe's `name`. `--env-file` works with `requirements` and `status`. Each prints one JSON object with `"contract": "dill.secrets/1"`, never a value or digest. `requirements` and `status` list `secrets` as `{name,uid,gid,mode}`; `status` adds `path`, `managed` and `status`. `write` and `remove` print `status`: `written`, `removed` or `absent`. A refusal exits 1 with `{"error": "external" | "invalid_request" | "unavailable"}`; a usage error exits 2.
+`-p` is required and must match the recipe's `name`. `--env-file` works with `requirements` and `status`. Each prints one JSON object with `"contract": "dill.secrets/1"`, never a value or digest. `requirements` and `status` list `secrets` as `{name,uid,gid,mode}`; `status` adds `path`, `managed` and `status`. `write` and `remove` print `status`: `written`, `removed` or `absent`. A refusal exits 1 with `{"error": "external" | "invalid_request" | "unavailable"}`; a usage error, such as `write` without `--uid`, `--gid` or `--mode`, says what is missing and exits 2.
 
 Files written by `write` are **managed** (marked under `<stack>/.managed/`). Any other file is **external**, and `write` and `remove` refuse it. If `write` crashes between the file and the marker, delete the file by hand and write it again. Writing a file owned by another user needs root.
 

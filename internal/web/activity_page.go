@@ -111,7 +111,7 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 			add(srcDeploys, "Host deploys", "ok", "", deployRecords(recs, h.hostName, now, pendingAfter))
 		}
 	}
-	snap.Records = mergeActivity(snap.Records)
+	snap.Records = mergeActivity(oncePerRun(snap.Records))
 	return snap
 }
 

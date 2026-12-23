@@ -10,6 +10,10 @@ Brine is a self-hosted web UI and REST API. You write a stack in
 YAML. You see what a deploy will change before it runs, and Brine tells you what
 really happened after.
 
+> **Brine is experimental.** It is under heavy development and one release may
+> break what the last one did. Try it on something you can afford to lose, and
+> keep your own backups.
+
 ## Why Brine
 
 Most of us run our services the same way: a folder of YAML files, `compose up`,
@@ -124,7 +128,8 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  ghcr.io/umayr/brine:v0.33.0 --bind 0.0.0.0 --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.33.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  --webhooks-enabled
 docker logs brine   # the generated password and API token, printed once
 ```
 
@@ -136,6 +141,8 @@ docker logs brine   # the generated password and API token, printed once
   [secret files](docs/secrets.md).
 - `--bind 0.0.0.0` is needed inside the container. Publish only to loopback, or
   put a TLS proxy in front and add `--secure-cookies`.
+- `--webhooks-enabled` turns on schedules, stack backups and
+  [webhooks](docs/webhooks.md). Nothing acts until you make a trigger.
 - `--stop-timeout 200` (Compose: `stop_grace_period: 200s`) lets running deploys
   finish: Brine waits up to about 3 minutes. A deploy cut off is **unknown**.
 - The health check runs `brine healthcheck` and follows `--port` and `--bind`.
@@ -171,7 +178,8 @@ podman run -d --name brine --restart always --stop-timeout 200 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
   ghcr.io/umayr/brine:v0.33.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
-  --engine podman --engine-socket unix:///run/podman/podman.sock
+  --engine podman --engine-socket unix:///run/podman/podman.sock \
+  --webhooks-enabled
 ```
 
 Rootful: enable `podman.socket` and `podman-restart.service` without `--user`,

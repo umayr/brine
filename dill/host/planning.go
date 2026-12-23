@@ -441,6 +441,29 @@ type observed struct {
 	sight     visibility
 	// composed is what running Compose containers have mounted.
 	composed []orchestrator.ComposeMount
+	users    runUsers
+}
+
+// usersOf is who the services and jobs run as, for the folders Dill makes. It
+// only informs a warning, so an image that cannot be read is left unknown.
+func usersOf(ctx context.Context, engine orchestrator.Engine, ev *evaluated) runUsers {
+	out := runUsers{map[string]string{}, map[string]string{}}
+	images, ok := orchestrator.Unwrap(engine).(interface {
+		ImageUser(context.Context, string) (string, error)
+	})
+	of := func(user, platform, image string) string {
+		if user == "" && ok && ev.ship != nil && len(ev.ship.folders) > 0 {
+			user, _ = images.ImageUser(orchestrator.WithPlatform(ctx, platform), image)
+		}
+		return user
+	}
+	for name, s := range ev.cfg.Services {
+		out.services[name] = of(s.User, s.Platform, s.ImageRef())
+	}
+	for name, j := range ev.cfg.Jobs {
+		out.jobs[name] = of(j.User, "", j.ImageRef())
+	}
+	return out
 }
 
 func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *plan.Plan) (observed, error) {
@@ -484,6 +507,7 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 		return out, err
 	}
 	out.sight = look(ctx, engine)
+	out.users = usersOf(ctx, engine, ev)
 	return out, nil
 }
 

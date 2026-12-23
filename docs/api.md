@@ -18,7 +18,7 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required |
 | `GET/PUT/DELETE /api/stacks/{name}` | Read, write, [delete](#delete) |
 | `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
-| `GET/POST .../files`, `GET/PUT/DELETE .../files/{file}`, `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
+| `GET .../files`, `GET/PUT/DELETE .../files/{file}` (a `PUT` also makes a new file), `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
 | `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md) |
 | `GET/POST .../git/push` | See [push](#git-push) |
 | `PUT .../auto-rollback` | `{"auto_rollback":true}` ([automatic deploys](going-back.md#automatic-deploys)) |
@@ -29,7 +29,8 @@ All `{name}` routes start with `/api/stacks/{name}`.
 `POST .../up`, `/start`, `/stop`, `/restart`, `/down`, `/teardown` plan and apply
 in one call and wait. Refusals send nothing. The answer ends `[brine:done]`,
 `[brine:error]` or `[brine:unknown]`. A declined run lists its checks as
-`[brine] check {json}` lines. A request is refused while another is open. An
+`[brine] check {json}` lines, or says why in a `[brine] Nothing was changed. The
+host said: …` line. A request is refused while another is open. An
 unknown body key is `400`.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
@@ -43,6 +44,10 @@ deploy.
 | `.../job` | `{"job":"name"}`, `"retry_job": true` to retry. Errors `job_retry_required`, `unknown_job` |
 | `.../recover` | `{"choice":"previous"}` or `"current"` ([recover](going-back.md#recover)) |
 | `.../goback` | `{"request":"<request_id>"}`, optional `"pause_auto_deploy": false` ([go back](going-back.md#go-back-to-this-version)) |
+
+**Failed jobs and unready containers:** `[brine] output …` lines name each one,
+why it failed and the [last lines it wrote](deploying.md#when-something-goes-wrong).
+They are read for that answer only and can hold anything the container logged.
 
 **Take-over:** to confirm [existing volumes](deploying.md#existing-volumes-and-containers),
 add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
@@ -81,7 +86,9 @@ POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
 
 `DELETE /api/stacks/{name}`. On this machine **containers keep running** unless
 you send `{"remove_containers": true}`; add `"confirm":"<stack name>"` to allow
-removal by label when the project cannot be used (answers `200`, not `204`). On a
+removal by label when the project cannot be used (answers `200`, not `204`).
+`"remove_secret_files": true` also removes the secret files Brine wrote, or
+answers `502` and keeps the stack. On a
 paired host it deletes only Brine's record, or answers `409` with the reason. An
 invalid body is `400` and changes nothing.
 

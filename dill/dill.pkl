@@ -45,6 +45,9 @@ typealias LabelKey = String(!isEmpty, !contains("\u{0}"))
 /// A command-line argument: any string without NUL.
 typealias Arg = String(!contains("\u{0}"))
 
+/// A list of command-line arguments, written `List("a", "b")` or `{ "a"; "b" }`.
+typealias Args = *Listing<Arg> | List<Arg>
+
 /// A secret name: a lowercase letter, then up to 62 lowercase letters, digits or `-`.
 typealias SecretName = String(matches(Regex(#"[a-z][a-z0-9-]{0,62}"#)))
 
@@ -125,6 +128,14 @@ class VolumeMount {
   readOnly: Boolean = false
 }
 
+/// The user and group that own a folder Dill creates, as numbers.
+class FolderOwner {
+  /// User ID.
+  uid: Int(isBetween(0, 2147483647))
+  /// Group ID.
+  gid: Int(isBetween(0, 2147483647))
+}
+
 /// Bind-mounts a host path.
 class BindMount {
   fixed type: "bind" = "bind"
@@ -150,6 +161,11 @@ class BindMount {
   /// source, as proof that the right storage is mounted there. Needs an absolute
   /// `source`.
   expect: StorageMarker(source.startsWith("/"))?
+
+  /// Who owns the folder when Dill creates it: an empty folder of a relative
+  /// `source`, made on a host that the project is shipped to. Without it the
+  /// folder belongs to root. A folder that is there already is never changed.
+  owner: FolderOwner(source.startsWith("."))?
 }
 
 /// A file that shows which storage is mounted. Create it once, on the storage
@@ -197,7 +213,7 @@ typealias Mount = VolumeMount | BindMount | TmpfsMount
 /// Runs a command directly in the container, without a shell.
 class ExecTest {
   /// Executable followed by its arguments. The executable must not be empty.
-  argv: Listing<Arg>(!isEmpty, !this[0].isEmpty)
+  argv: Args(!isEmpty, !this[0].isEmpty)
 }
 
 /// Runs a script with the container's shell (`CMD-SHELL`).
@@ -275,8 +291,13 @@ class LifecycleHooks {
 class Job {
   /// Image the job runs, such as `alpine:3`.
   image: ImageReference
-  /// Executable followed by its arguments. The executable must not be blank.
-  command: List<Arg>(!isEmpty, !first.isBlank)
+  /// Executable followed by its arguments; replaces the image entrypoint. The
+  /// image command is then not used.
+  entrypoint: Args(!isEmpty, !this[0].isEmpty)?
+  /// Arguments passed to the entrypoint; replaces the image command. With no
+  /// `entrypoint` of its own the image's runs them, and on an image that has
+  /// none the first is the executable. It must not be blank.
+  command: Args(!isEmpty, !this[0].isBlank)
   /// User the job runs as: a name or numeric ID, optionally followed by `:group`.
   user: ProcessUser?
 
@@ -340,12 +361,13 @@ class SnapshotKeep {
 class ContainerSnapshot {
   /// Image the snapshot commands run in.
   image: ImageReference
-  /// Executable followed by its arguments. The executable must not be blank.
-  save: List<Arg>(!isEmpty, !first.isBlank)
+  /// Appended to the image's entrypoint, so on an image with none the first is
+  /// the executable. It must not be blank.
+  save: Args(!isEmpty, !this[0].isBlank)
   /// Puts back the snapshot `DILL_SNAPSHOT_ID` names, run like `save` with
   /// `DILL_SNAPSHOT_OPERATION=restore`, while the service is stopped. Without
   /// it the service cannot be restored.
-  restore: List<Arg>((!isEmpty && !first.isBlank))?
+  restore: Args((!isEmpty && !this[0].isBlank))?
   /// Deletes the stored copy `DILL_SNAPSHOT_ID` names, run like `save` with
   /// `DILL_SNAPSHOT_OPERATION=remove`, while the service runs on. It runs only
   /// for an expired snapshot, when the request asks. The service's own volumes
@@ -357,7 +379,7 @@ class ContainerSnapshot {
   /// storage that is not mounted does not pass for copies already gone. Only
   /// snapshots saved with the mounts and environment the block has now are
   /// removed.
-  remove: List<Arg>((!isEmpty && !first.isBlank))?
+  remove: Args((!isEmpty && !this[0].isBlank))?
   /// User the commands run as: a name or numeric ID, optionally followed by `:group`.
   user: ProcessUser?
   /// When to pull the image: "always", "missing" or "never".
@@ -698,9 +720,9 @@ class Service {
   /// Services this service waits for. Each service may appear once.
   dependsOn: Listing<Dependency>(isDistinctBy((d) -> d.service))?
   /// Executable followed by its arguments; replaces the image entrypoint.
-  entrypoint: List<Arg>(!isEmpty, !first.isEmpty)?
+  entrypoint: Args(!isEmpty, !this[0].isEmpty)?
   /// Arguments passed to the entrypoint; replaces the image command.
-  command: List<Arg>(!isEmpty)?
+  command: Args(!isEmpty)?
   /// Container hostname: dot-separated RFC 1123 labels, at most 64 characters
   /// in total (the Linux limit). Omit to let the engine use the container ID.
   /// Cannot be combined with `networkMode = "host"` or `networkOwner`, which

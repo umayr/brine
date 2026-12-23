@@ -85,6 +85,11 @@ remove one.
   nothing is retried.
 - A request the host has no record of can be fenced with **It never arrived**:
   the host then refuses it for ever.
+- For a failed job, or a container that never became healthy, the request shows
+  the last 20 lines (4 KB at most) it wrote. Brine reads them from the host when
+  you open the request and stores them nowhere: not in history, the audit log or
+  alerts. There are none once the container is removed, as after a rollback or
+  the job's next run, or for a job on an older agent.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
@@ -157,7 +162,8 @@ The first deploy, update or job of a stack Brine has not deployed asks you to
 - On a paired host: containers, and volumes labelled for the stack's name or
   named `<stack>_<volume>`.
 - On this machine: only such volumes, and only for a stack with no containers
-  and no earlier deploy or request on record.
+  and no earlier deploy or request on record. A volume that a deploy or job made
+  before it failed, labelled by Dill for the stack, is not asked about.
 
 The new stack **uses those volumes with their data**. To start empty, remove or
 rename them on the host first. External volumes are not asked about. If volumes
@@ -178,11 +184,11 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 |---|---|
 | matches the last deploy | Nothing would change |
 | running the restored image | The last deploy was a data restore |
-| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved |
+| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved, by an update or on the host, and the containers run what was deployed |
 | a secret file changed since the last deploy | Only secret files differ, in a stack where Brine writes at least one; Dill does not say which changed, or by whom |
 | changed outside Brine | Something else would change; resources and fields are named |
 | drift unknown | Host unreachable or check refused |
-| not compared | Variables or engine changed, files gone, a request is open, or after a stop |
+| not compared · why | Variables or engine changed, files gone, a request is open, or after a stop |
 | source changed since the last deploy | What you would send now differs |
 
 It is checked when the page opens, under Live Updates (at most every 30
@@ -203,3 +209,8 @@ newest finished ones, plus open ones and those still needed for what runs or for
 saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
+
+A deploy also says who started it and what it changed against the deploy before
+it: each service's image, the Git commit or that files changed, and the names of
+changed variables. A version number is shown where the image has an
+`org.opencontainers.image.version` label.

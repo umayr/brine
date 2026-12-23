@@ -31,7 +31,7 @@ dill --timeout 1h job long # the whole command is otherwise limited to 5m
 - `eachDeployment` (default): hooks run the job when their service is created or replaced.
 - `manual`: runs only through `dill job`. A `beforeUp` or `afterJobs` entry naming it means "must have succeeded for this revision": otherwise `up` refuses before changing anything and names the command. Manual jobs cannot be used in other hooks. If the job needs services, start them first (`dill up db`), run it, then deploy the rest.
 
-The revision covers image ID, command, environment, user, network, `capDrop`, `noNewPrivileges`, mounts and secret grants. It does not cover secret values or file contents, or `trigger`, `timeout`, `attempts`, `successExitCodes`, `pullPolicy`, `dependsOn` and `afterJobs`. If the image is not local, the requirement is not met; with `pullPolicy = "always"`, a newer remote image is noticed only after `dill job` pulls it.
+The revision covers image ID, entrypoint, command, environment, user, network, `capDrop`, `noNewPrivileges`, mounts and secret grants. It does not cover secret values or file contents, or `trigger`, `timeout`, `attempts`, `successExitCodes`, `pullPolicy`, `dependsOn` and `afterJobs`. If the image is not local, the requirement is not met; with `pullPolicy = "always"`, a newer remote image is noticed only after `dill job` pulls it.
 
 `afterUp` jobs run after every service is ready. A failed `up` names the ones it skipped, and the next `up` does not run them for containers it keeps: run them with `dill job`.
 

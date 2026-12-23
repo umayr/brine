@@ -178,6 +178,8 @@ type attentionInput struct {
 	BackupsUnavailable bool
 	// Audit is the audit log status; nil when it was not read (not the owner).
 	Audit *audit.Status
+	// toldJobs is set by buildAttention: see containerPlace.Told.
+	toldJobs map[string]bool
 }
 
 func stackHref(name string) string { return "/stacks/" + url.PathEscape(name) }
@@ -201,27 +203,6 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: s.Name, Kind: "Stack data unreadable", Reason: "Auto-deploy, triggers and schedules skip it. Its containers may still run.", Href: "/stacks/" + s.Name, Action: "Open", At: in.Now})
 	}
 
-	if !in.ContainersUnavailable {
-		known := map[string]bool{}
-		for _, s := range in.Stacks {
-			known[s.Name] = true
-		}
-		items = append(items, containerAttention(in.Containers, known, containerPlace{
-			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
-		})...)
-	}
-
-	for _, s := range in.Stacks {
-		if s.Git == nil || s.Git.SyncError == "" {
-			continue
-		}
-		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(s.Name), Action: "Open"}
-		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
-			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
-		}
-		add(item)
-	}
-
 	latestDeploy := map[string]stackDeploy{}
 	for _, d := range in.Deploys {
 		// A job is not a deploy: neither hides the other's failure.
@@ -241,16 +222,44 @@ func buildAttention(in attentionInput) []attentionItem {
 			covered[b.Stack+"\x00"+b.Schedule.Job] = true
 		}
 	}
+	in.toldJobs = map[string]bool{}
 	for key, d := range latestDeploy {
 		if covered[key] && d.Record.Actor == backupActor {
 			continue
 		}
 		if item, ok := deployAttention(d, in.Now, in.PendingAfter); ok {
 			add(item)
+			in.toldJobs[key] = true
 		}
 	}
 	if in.DeploysUnavailable {
 		add(attentionItem{Sev: attentionUnknown, Title: "Deploy records", Kind: "Unavailable", Reason: "Recorded deploy outcomes could not be read, so none can be assumed fine.", Href: "/stacks", Action: "Open", At: in.Now})
+	}
+
+	for key := range covered {
+		in.toldJobs[key] = true
+	}
+
+	if !in.ContainersUnavailable {
+		known := map[string]bool{}
+		for _, s := range in.Stacks {
+			known[s.Name] = true
+		}
+		items = append(items, containerAttention(in.Containers, known, containerPlace{
+			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
+			Told: in.toldJobs,
+		})...)
+	}
+
+	for _, s := range in.Stacks {
+		if s.Git == nil || s.Git.SyncError == "" {
+			continue
+		}
+		item := attentionItem{Sev: attentionWarn, Title: s.Name, Kind: "Git sync failed", Reason: store.RedactURLs(s.Git.SyncError), Href: stackHref(s.Name), Action: "Open"}
+		if s.Git.LastSyncAt != nil && !s.Git.LastSyncAt.IsZero() {
+			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
+		}
+		add(item)
 	}
 
 	newestHook := map[string]hookOutcome{}
@@ -367,6 +376,9 @@ type containerPlace struct {
 	Host string // the paired host's name; empty for this host
 	Href func(engine.ContainerInfo) string
 	At   time.Time
+	// Told is each stack and job, joined by a NUL, that a request's own item
+	// already names.
+	Told map[string]bool
 }
 
 // containerAttention is an item for each stack with a container problem, with
@@ -391,6 +403,16 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		// interruptedAttention reports these: they are neither strays nor
 		// stopped services.
 		if engine.SetAside(c) {
+			continue
+		}
+		if stack, job := c.Labels["dill.job-stack"], c.Labels["dill.job-name"]; stack != "" && job != "" {
+			if p, ok := problemOf(c); ok && !place.Told[stack+"\x00"+job] {
+				kind := "Job " + strings.ToLower(p.Kind)
+				if classifyContainer(c).Class == "failed" {
+					kind = "Job failed"
+				}
+				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Meta: "Job " + job, Href: place.Href(c), Action: "Inspect"})
+			}
 			continue
 		}
 		managedKnown := c.Stack != "" && known[c.Stack]
