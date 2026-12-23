@@ -60,7 +60,8 @@ POST to `/hooks/<trigger-id>`:
 Headers: `Content-Type: application/json`, `Brine-Timestamp` (Unix seconds) and
 `Brine-Signature`: `v1=` plus lowercase hex HMAC-SHA256 of
 `timestamp + "." + raw_body`. The key is the **text** of the secret shown once;
-do not hex-decode it. The timestamp must be within five minutes. Bodies are at most 4096 bytes and cannot name actions,
+do not hex-decode it. The timestamp must be within five minutes. Bodies are at
+most 4096 bytes and cannot name actions,
 targets, commands or values; no query-string authentication.
 
 The answer is `202` with the request's record. Send the same body (fresh

@@ -66,10 +66,10 @@ recipe settings, and Brine says to upgrade it. Development builds are not
 version-checked.
 
 **Move a stack to another target.** Normally, **Details → Target → Set target**.
-It moves and removes nothing. Git auto-deploy,
-if on, follows the stack to the new target. The change is refused while the stack has containers on
-its current target or a request with no final answer. The new host needs deploy
-access, and `config.engine` must match its engine.
+It moves and removes nothing. Git auto-deploy, if on, follows the stack to the
+new target. The change is refused while the stack has containers on its current
+target or a request with no final answer. The new host needs deploy access, and
+`config.engine` must match its engine.
 
 **When the host cannot be reached** (not connected, refused or revoked), the
 stack page offers, after you type the stack's name:

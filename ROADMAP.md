@@ -2,8 +2,8 @@
 
 Brine makes self-hosted stacks manageable over time without a scheduler or
 Kubernetes, for homelabs and small internal deployments. Dill owns deployment
-semantics ([its roadmap](dill/ROADMAP.md)); Brine owns workspaces, Git, approval,
-schedules, history, notifications and inventory. What exists today is in the
+semantics; Brine owns workspaces, Git, approval, schedules, history,
+notifications and inventory. What exists today is in the
 [documentation](docs/README.md). Work is tracked in
 [issues](https://github.com/umayr/brine/issues).
 
