@@ -192,6 +192,16 @@ relative bind mounts and delivered files under it, and the engine looks for them
 at that path on the host. With a named volume, or two different paths, the review
 of such a stack fails and nothing is changed.
 
+### Unraid
+
+`/` and `/var/lib` are in RAM on Unraid, so a reboot loses what is there. Use a
+folder on the pool, at the same path inside and outside: in the command above,
+`/mnt/cache/appdata/brine` for `/var/lib/brine` (mount and `--data-dir`), and a
+folder such as `/mnt/cache/appdata/brine-secrets` for `/var/lib/dill/secrets`
+(mount and `--secrets-dir`). In a paired host's command, move `/var/lib/brine-agent`
+likewise and add `--state-dir <folder>`; its secrets are in `deploy` inside that
+folder (`--deploy-dir` moves them). Appdata Backup stops containers while it runs.
+
 The container must bind its internal interface; publish only to host loopback.
 `/var/lib/dill/secrets` holds the [secret files](docs/secrets.md) of your stacks,
 and has to be the same path inside and outside.
