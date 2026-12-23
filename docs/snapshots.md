@@ -1,18 +1,14 @@
 # Snapshots and restore
 
 A service with a `snapshot` block has its data saved before an update replaces
-it, and can have it put back. You write the command that saves and the one that
-restores; Dill runs them and records what happened, and Brine shows it. It works
-on the machine Brine runs on and on paired hosts whose agent reports it.
+it, and can have it put back. You write the save and restore commands; Dill runs
+them in a container. It works on this machine and on paired hosts whose agent
+reports it.
 
-A snapshot is not a backup of your stack. The data goes wherever your command
-puts it, which is often the same disk.
+**A snapshot is not a backup.** Data goes where your command puts it, often the
+same disk. See also [known limits](known-limits.md).
 
-Known limits, such as clock and prune problems, are in [known limits](known-limits.md).
-
-## The command
-
-The save and restore commands run in a container.
+## The recipe
 
 ```pkl
 amends "package://pkg.ushd.ca/dill@0.32.0#/dill.pkl"
@@ -43,66 +39,76 @@ config {
 }
 ```
 
-The service is stopped while the command runs. `saveWhile = "running"` leaves it
-running, as a database dump needs. Without `restore`, the service is saved but
-cannot be restored.
-
-Keep the checksum: listing an archive with `tar -tf` does not notice every cut,
-so a restore could delete the data and then bring back only part of it. An
-archive without its `.sha256` file is not restored. A failed save may leave a
-`.tmp` file, which you can delete.
+- The service is stopped while the command runs; `saveWhile = "running"` keeps it
+  running, as a database dump needs.
+- Without `restore` the service is saved but cannot be restored.
+- Keep the checksum. `tar -tf` misses some truncations, so a restore could delete
+  the data and bring back only part. An archive without its `.sha256` is not
+  restored. Delete leftover `.tmp` files after a failed save.
 
 ## When data is saved
 
-Before an update or deploy replaces the service on another image, or creates it
-again on a different one. The review lists each save, how long the service may
-be stopped, and why one is not needed. "Update *service* without saving it"
-leaves one out for that request only. No snapshot is taken on a schedule (for
-daily backups, see [scheduled stack backups](stack-backups.md)), and the `dill`
-command run by hand saves nothing.
+Before a deploy or update replaces the service with a different image or
+definition. The review lists each save, how long the service may be stopped, and
+why one is not needed. **Update <service> without saving it** skips one for that
+request only. Nothing is saved on a schedule
+(see [scheduled backups](stack-backups.md)), and `dill` run by hand saves
+nothing.
+
+A failed save stops the update. The service is started again only when the host
+confirms the command has stopped.
 
 ## Restore
 
-The stack's **History** tab lists the snapshots. **Restore data** opens a review;
-you type the stack's name to apply it. It:
+**History** lists stored snapshots: service, time, image, state and safety
+copies. **Restore data** opens a review; type the stack's name. It:
 
-1. deploys the files of the last successful deploy, the whole stack, with the
-   restored service on the image the snapshot was taken with;
-2. saves a **safety copy** of the data as it is now;
-3. stops the service and what depends on it, and runs `restore`.
+1. deploys the whole stack from the files of the last successful deploy, with
+   this service on the snapshot's image;
+2. saves a **safety copy** of the current data;
+3. stops the service and its dependents, and runs `restore`.
 
-**It brings back** what your `restore` command writes, and that image.
+**It brings back** what your command writes, and that image. **Everything written
+after the snapshot is lost.** Other volumes, other services, variables, secrets
+and your files are not restored. No trigger, Git deploy, retry or failed update
+ever restores. It can pause Git auto-deploy; deploy triggers are not paused. It
+has its own time limit (`timeout` in the block, else six hours).
 
-**It does not bring back** other volumes, other services' data, variables,
-secrets or anything outside what the command covers. Your workspace and Git
-repository are not changed. Everything written after the snapshot's time is
-lost. No trigger, Git deploy, retry or failed update ever restores.
+- The next plain deploy or update runs the **current** image on the restored data
+  (saving first). To stay on the old image use
+  [Go back to this version](going-back.md#go-back-to-this-version), which by
+  itself restores no data.
+- A snapshot needs its image on the host. Without it there is no restore.
+- With no successful deploy on record (say the stack was deleted and remade), the
+  current source is deployed instead, and the review says so.
+- The host files snapshots by stack name, so those of an earlier stack of the
+  name, or unknown to Brine, are listed and need an extra confirmation.
 
-Afterwards, the next plain deploy or update runs the **current** recipe's image
-on the restored data, saving it first. To stay on the older image, use **Go
-back to this version** in History. Going back alone restores no data.
+### If a restore fails
 
-A snapshot needs its image on the host. Dill keeps it until the snapshot
-expires. If it is gone, Brine says so and offers no restore until that exact
-image is back.
+The data is **unknown** and the service stays down until you choose, each with a
+review:
 
-A stack deleted and made again under the same name can find the earlier
-stack's data unknown. Over the API, `accept-data` works as its first call; see
-[Deploy a stack to a host](hosts.md#confirm-a-take-over-over-the-api) for the
-take-over names it may ask for and `may_be_writing`.
+| Choice | Result |
+|---|---|
+| Retry the restore | The same snapshot again |
+| Restore the safety copy | The data from just before |
+| Use the data as it is | Runs on whatever is there, maybe half restored |
+| The old data was deleted, start fresh | Runs on what the volume holds now; nothing saved first. Only if you deleted the data yourself. Not offered once the service may have written |
+
+Acknowledge an unknown request first, after checking the host. A
+`dill-snapshot-` container may still be writing: stop it, then confirm. The host
+keeps this state by stack name, so deleting the stack or volume does not clear
+it. If the agent's state folder was lost there is no snapshot to offer, and only
+the last two choices work.
 
 ## Retention and disk use
 
-`keep` takes a `count`, an `age` or both. It marks older snapshots **expired**.
-Their data stays where it is unless the recipe says how to
-[delete it](#deleting-expired-snapshots). An expired snapshot may no longer be
-restorable. Safety copies are counted on their own.
-
-Each saved snapshot also keeps its image, tagged under
-`localhost/dill-snapshot/`, so a large `count` on a service that updates often
-uses real disk space. It is freed when the snapshot expires, or its save failed.
-`down` and teardown keep these tags. For a stack that is gone for good, remove
-them on its host:
+`keep` takes `count`, `age` or both, and marks older snapshots **expired**. Their
+data stays unless you add a remove command; an expired one may no longer restore.
+Safety copies are counted separately. Each snapshot also keeps its image under
+`localhost/dill-snapshot/` until it expires or its save fails, so large counts
+use disk. `down` and teardown keep these tags. For a stack gone for good:
 
 ```sh
 printf %s STACKNAME | shasum -a 256 | cut -c1-16    # STACK below
@@ -112,98 +118,41 @@ docker rmi localhost/dill-snapshot/STACK/SERVICE:ID
 
 ## Deleting expired snapshots
 
-**This deletes saved data and cannot be undone.** Nothing is deleted unless the
-recipe has a `remove` command. For the example above, add to the `snapshot`
-block:
+**This deletes saved data and cannot be undone.** Nothing is deleted without a
+`remove` command:
 
 ```pkl
 remove = List("sh", "-c", "cd /backups && f=${DILL_SNAPSHOT_ID:?}.tar && rm -f \"$f\" \"$f.sha256\"")
 ```
 
-It deletes the archive and its checksum. Keep the quotes and the `:?`: without
-an ID the command then fails instead of deleting. It needs `dill@0.32.0` or
-later on the recipe's first line and an agent on v0.32.0 or later; an older agent
-refuses the whole recipe, and Brine says to update it.
+- Keep the quotes and `:?`: without an ID the command fails instead of deleting.
+- It must exit 0 only when nothing of that ID is left (also if already gone) and
+  touch no other ID.
+- The service's own volumes are read-only to it, so keep copies elsewhere. On a
+  share, add a [storage marker](stack-files.md#storage-markers), or an unmounted
+  share looks like "already gone".
+- Needs `dill@0.32.0`+ in `amends` and an agent v0.32.0+; an older one refuses
+  the recipe.
 
-The command must:
+**When:** after a successful deploy or update, at most 10 at a time; never after
+a failed or rolled-back one, a restore or Go back. The review lists them: untick
+**Delete expired snapshots after this succeeds** to keep them. **Automatic
+deploys delete without review.** The API needs `"remove_snapshots": true`.
 
-- exit 0 only when nothing of that ID is left, also when it was already gone;
-- touch no other ID.
+**Never deleted:** the newest saved snapshot, one a restore may need, and any
+saved before v0.32.0 or with other mounts or environment than the recipe has now
+(delete those yourself). Dill cannot see a path written only in the command, so
+do not change it there.
 
-The service's own volumes and folders are read-only to it, so keep the copies
-elsewhere. If they are on storage that has to be mounted, put a
-[storage marker](hosts.md#storage-markers) on that mount. Without one, an
-unmounted share looks like copies that are already gone.
-
-**When it runs.** After a deploy or update has succeeded, for expired snapshots
-only, at most 10 at a time. One that failed or was rolled back deletes nothing.
-
-- **On the page**, the review lists each snapshot it deletes, how many wait for a
-  later deploy, and why others are left alone. Untick **Delete expired snapshots
-  after this succeeds** to delete none.
-- **Automatic deploys** (Git auto-deploy, triggers and schedules) delete them
-  too, without a review.
-- **Over the API**, only with `"remove_snapshots": true`.
-- A restore, "Go back" and every other action delete nothing.
-
-**What is never deleted.** The newest saved snapshot, one that a restore may
-need, and any that was saved by v0.31.0 or with other mounts or environment than
-the recipe has now. Those stay expired; delete their data yourself. Dill cannot
-see a path that is written only in the command, so don't change it there.
-
-**If it fails**, the deploy still counts as succeeded. History and Attention name
-the snapshot:
+**Failures** leave the deploy successful; History and Attention name the
+snapshot.
 
 | State | Meaning |
-| --- | --- |
-| `remove_failed` | It may be partly deleted. A later deploy tries again |
-| `remove_unknown` | It may be deleted or not, and the command may still be running. The next deploy that saves, restores or removes for that service first stops the leftover, and goes no further if it cannot. There is nothing to acknowledge |
+|---|---|
+| `remove_failed` | May be partly deleted; a later deploy retries |
+| `remove_unknown` | May be deleted or not, and the command may still run. The next deploy that saves, restores or removes for the service stops the leftover first, or is declined (`snapshot_failed`): stop the `dill-snapshot-` container yourself. Nothing to acknowledge |
 
-If the agent itself was stopped in the middle, the deploy's own outcome is
-unknown too, and the stack takes no other request, not even Restart, until you
-check the host and acknowledge that deploy in History. That does not settle the
-removal.
-
-Once a removal has started, that snapshot can't be restored, whatever came of it.
-
-A failed one is not tried again if the block's mounts or environment changed
-since it was saved. Delete its data yourself. Attention shows it until a deploy
-from the page without the `remove` command has succeeded; then you can add the
-command again.
-
-**If an unknown removal holds back a save or restore**, the deploy is declined
-(`snapshot_failed`) before anything changes unless the host can stop the leftover
-`dill-snapshot-` container. See on the host that it has ended, then deploy again.
-Start, Restart and "Update *service* without saving it" are not held back.
-
-## After a failure
-
-**A save failed.** The update stops. When the host confirms the command has
-stopped, the old container is started again. Fix the command and deploy again,
-or, if there is nothing worth saving (the volume was deleted, say), use "Update
-*service* without saving it".
-
-**A command may still be running.** Brine says so. Check the host (a
-`dill-snapshot-` container), stop it yourself if needed, then confirm on the
-stack page.
-
-**A restore failed or was interrupted.** The data is unknown and the service
-stays down until you choose, each with its own review:
-
-| Choice | What happens |
-| --- | --- |
-| Retry the restore | The same snapshot again |
-| Restore the safety copy | The data from just before the restore |
-| Use the data as it is | Runs on whatever is there, which may be half restored |
-| The old data was deleted, start fresh | Runs on what the volume holds now, nothing saved first. Only if you deleted the data yourself |
-
-The host remembers this under the stack's name, so deleting the stack or its
-volume does not clear it. If the agent's state folder was lost, there is no
-snapshot to offer: only the last two choices work.
-
-## Going back to an older Brine
-
-Once a save or a restore has run on a stack, a host on Dill v0.30.0, which Brine
-v0.19.0 uses, **refuses to change that stack** until it is upgraded again. For
-stacks on Brine's own machine, that means upgrading Brine again. Older versions
-do not show snapshots; the saved data and image tags stay where they are.
+Once removal starts, the snapshot cannot be restored. If the block's mounts or
+environment change, a failed removal is not retried: delete the data yourself.
+If the agent stopped mid-way, the deploy's outcome is **unknown** and the stack
+takes no request until you acknowledge it.
