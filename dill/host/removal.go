@@ -208,7 +208,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	}
 	_, checks := orchestrator.Unwrap(engine).(orchestrator.OwnedEngine)
 	if request.Action == Down && whole {
-		// A down removes no network: the declared ones are listed as kept.
+		// A down removes no network: they are listed as kept.
 		if out.networks, err = orchestrator.StackNetworks(ctx, engine, stack); err != nil {
 			return fail(err)
 		}

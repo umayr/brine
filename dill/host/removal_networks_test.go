@@ -10,19 +10,19 @@ import (
 	"github.com/umayr/brine/dill/host"
 )
 
-// networkStack is a stack that has declared networks besides its own.
+// networkStack is a stack that has its own network and two declared ones.
 type networkStack struct{ brokerStack }
 
 func (*networkStack) ListStackNetworks(context.Context, string) ([]string, error) {
-	return []string{"app_back", "app_front"}, nil
+	return []string{"app_front", "app", "app_back"}, nil
 }
 
-// A down names every declared network it keeps and no network removal; a stop
+// A down names every network it keeps and no network removal; a stop
 // touches none.
 func TestRemovalPlanNamesKeptNetworks(t *testing.T) {
 	rig := brokerRig(t)
 	for action, want := range map[host.Action][]string{
-		host.Down: {"app_back keep", "app_front keep"},
+		host.Down: {"app keep", "app_back keep", "app_front keep"},
 		host.Stop: nil,
 	} {
 		plan, err := rig.h.RemovalPlan(context.Background(), host.Request{Action: action, Stack: "app"}, &networkStack{})

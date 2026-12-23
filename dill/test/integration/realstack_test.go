@@ -978,8 +978,8 @@ func realStackTiers(t *testing.T, s *realStack) {
 	for _, network := range []string{s.name, s.name + "_front", s.name + "_back"} {
 		s.engineRun("network", "inspect", network)
 	}
-	// Every declared network kept is named.
-	if err != nil || !strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
+	// Every network kept is named, the stack's own too.
+	if err != nil || !regexp.MustCompile(`network kept +`+regexp.QuoteMeta(s.name)+`\s`).MatchString(out) || !strings.Contains(out, s.name+"_front") || !strings.Contains(out, s.name+"_back") {
 		t.Fatalf("down does not report the kept networks: %v\n%s", err, out)
 	}
 }

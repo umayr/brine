@@ -225,6 +225,8 @@ func ReviewOwned(ctx context.Context, engine Engine, scope OwnedScope) ([]Owned,
 		}
 		return nil
 	}
+	// The stack's own network is reviewed even if its labels do not list it.
+	networks = slices.DeleteFunc(networks, func(name string) bool { return name == scope.Stack })
 	if err := add("network", append([]string{scope.Stack}, networks...)); err != nil {
 		return nil, err
 	}

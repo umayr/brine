@@ -73,6 +73,9 @@ func TestHostApplyStopDown(t *testing.T) {
 		t.Fatal("down:", err, failureDetail(err), res)
 	}
 	for _, item := range res.Resources {
+		if item.Resource.Kind == host.Network {
+			continue
+		}
 		if item.State != host.ResourceDone || item.ContainerID != "" {
 			t.Fatal("item", item)
 		}
@@ -82,11 +85,11 @@ func TestHostApplyStopDown(t *testing.T) {
 			t.Fatal("not removed", id)
 		}
 	}
-	// The stack's network stays, and no removal of it is listed.
-	if network := resultOf(res, host.Network, f.stack); network != nil {
+	// The stack's network stays, and is listed as kept.
+	if network := resultOf(res, host.Network, f.stack); network == nil || network.State != host.ResourceKept {
 		t.Fatal("network", network, res.Resources)
 	}
-	if p = f.plan(down); len(p.Changes) != 0 {
+	if p = f.plan(down); len(p.Changes) != 1 || p.Changes[0].Resource.Kind != host.Network || p.Changes[0].Verb != host.VerbKeep {
 		t.Fatal("changes after down", p.Changes)
 	}
 }

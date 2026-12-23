@@ -604,7 +604,7 @@
 //
 // Down of a whole stack also removes the job containers, and with them the
 // outcomes they record. It removes no network, volume or image, as dill down
-// does not: the declared networks are listed with [VerbKeep].
+// does not: the stack's networks are listed with [VerbKeep].
 //
 // Down runs the down hooks the stack's containers declare, as dill down does.
 // The beforeDown jobs run first, before anything is stopped, and one that
