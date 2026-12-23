@@ -72,7 +72,9 @@ different bytes is a conflict.
 
 A request stays **Running** until the deploy record has a final answer, also
 across restarts. One accepted or uncertain request holds its stack/target. After a
-crash a running request becomes **unknown** and is **never replayed**.
+crash a running request becomes **unknown** and is **never replayed**. A request
+record that cannot be read is set aside, logged and counted on the page, and the
+queue goes on. One that may have run stays **unknown** and holds its stack.
 
 Under **Incoming triggers → View all unresolved requests** (or
 `GET /api/webhooks/requests?unresolved=1`, with `cursor` from `next_cursor`), check
