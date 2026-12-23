@@ -18,7 +18,7 @@
       {{if .Running}}
         {{if .Result.Volumes}}<li>Uses the existing {{if eq (len .Result.Volumes) 1}}volume{{else}}volumes{{end}} of project <span class="ui-mono">{{.Result.Project}}</span>, with the data as it is: {{range $i, $v := .Result.Volumes}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}. Check these names against the volumes on the target.</li>
         {{else}}<li>The file has no named volumes of its own, so there is none to take over. Mounted folders are used where they are.</li>{{end}}
-        <li>Containers are named <span class="ui-mono">{{.Stack}}_service</span> and the network <span class="ui-mono">{{.Stack}}</span>, not as Compose named them. Change anything that refers to the old names.</li>
+        <li>A container without <span class="ui-mono">container_name</span> is named <span class="ui-mono">{{.Stack}}_service</span>, and the stack's own network <span class="ui-mono">{{.Stack}}</span>, not as Compose named them. Change anything that refers to the old names.</li>
       {{else}}
         <li>Volumes are new and empty, except those the file marks external.</li>
       {{end}}
