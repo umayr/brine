@@ -1425,6 +1425,16 @@ func (h *Handler) hostRecordAction(action string) http.HandlerFunc {
 		case "fence":
 			rec, err = h.hostDeploy.Fence(ctx, stack.Name, id)
 		case "discard":
+			// Another person's waiting plan goes only from a page that showed
+			// whose it is.
+			if old, e := h.hostDeploy.Store.Load(stack.Name, id); e == nil && old.State == hostdeploy.StateReviewed && old.NeedsSecondPerson() &&
+				stack.Approval != nil && stack.Approval.Required && old.PlannedBy != auth.By(r.Context()) {
+				if r.PostFormValue("planned_by") != old.PlannedBy {
+					h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not discarded", Text: "This plan is " + personName(old.PlannedBy) + "'s and waits for approval. Show it from the stack page to discard it."})
+					return
+				}
+				audit.NoteOption(r.Context(), "plan of "+old.PlannedBy)
+			}
 			if err = h.hostDeploy.Discard(stack.Name, id); err == nil {
 				h.hostNotice(w, r, hostNoticeData{Tone: "neutral", Title: "Review discarded", Text: "Nothing was sent."})
 				return

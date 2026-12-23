@@ -408,3 +408,32 @@ func TestAnotherJobNamedAsTheBackupWaits(t *testing.T) {
 		t.Fatalf("another job ran with no second person: %v", err)
 	}
 }
+
+// A person's plan replaces their own waiting plan and leaves another's.
+func TestAnothersWaitingPlanIsNotReplaced(t *testing.T) {
+	f := newFake()
+	f.apply = done()
+	s, in, _ := protect(t, f)
+	person := signedIn(t, auth.RoleOwner)
+	theirs := planAs(t, s, person, in)
+	plannedBy(t, s, theirs, "sso:bob")
+	first := planAs(t, s, person, in)
+	second := planAs(t, s, person, in)
+	all, err := s.WaitingPlans(in.Stack)
+	if err != nil || len(all) != 2 || all[0].RequestID != second.RequestID || all[1].RequestID != theirs.RequestID {
+		t.Fatalf("waiting: %v %+v", err, all)
+	}
+	if _, err := s.Store.Load(in.Stack, first.RequestID); err == nil {
+		t.Fatal("a person's own older plan stayed")
+	}
+	// After an approved deploy, an older plan is no longer waiting.
+	plannedBy(t, s, second, "sso:carol")
+	run, err := s.Apply(person, applyIn(second, in))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, run)
+	if all, err := s.WaitingPlans(in.Stack); err != nil || len(all) != 0 {
+		t.Fatalf("still waiting: %v %+v", err, all)
+	}
+}

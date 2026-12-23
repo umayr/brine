@@ -849,7 +849,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	// An older review that was never sent is replaced by this one. Where a
 	// second person is needed, a plan that waits for one is replaced only by
-	// another such plan, and not by a backup's.
+	// another such plan, and not by a backup's. Another person's stays until
+	// it expires or someone who was shown whose it is discards it.
 	old, err := s.Store.List(in.Stack)
 	if err != nil {
 		return nil, err
@@ -868,7 +869,8 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		return nil, err
 	}
 	for _, o := range old {
-		if o.State == StateReviewed && (!protected || replaces || !o.NeedsSecondPerson()) {
+		theirs := o.PlannedBy != rec.PlannedBy && o.PlannedBy != AutomaticPlanner && !o.Expired(time.Now())
+		if o.State == StateReviewed && (!protected || !o.NeedsSecondPerson() || (replaces && !theirs)) {
 			_ = s.Store.Delete(o)
 		}
 	}

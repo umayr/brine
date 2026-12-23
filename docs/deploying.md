@@ -105,6 +105,9 @@ deploy**.
   owner's tokens are the local owner; someone's sign-in and tokens are them.
 - A token may plan, never approve. `POST /up` answers `waiting_for_approval`
   and leaves the plan.
+- A new plan replaces your own waiting one, never another person's. The review
+  lists the others and shows each; discarding one is allowed only from a review
+  that says whose it is, and the [audit log](audit-log.md) says so.
 - Git auto-deploy and triggers plan and wait, one plan per commit, and never
   replace a person's waiting plan. The plan shows on the stack and in Needs
   attention, and `deploy.waiting_for_approval` is [sent](webhooks.md).

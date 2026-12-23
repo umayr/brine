@@ -241,6 +241,17 @@ func entrypointOf(r *Record) string {
 // Waiting is the newest plan of the stack that waits for a second person, or
 // nil. It may have expired.
 func (s *Service) Waiting(stack string) (*Record, error) {
+	all, err := s.WaitingPlans(stack)
+	if err != nil || len(all) == 0 {
+		return nil, err
+	}
+	return all[0], nil
+}
+
+// WaitingPlans are the plans of the stack that wait for a second person, newest
+// first: one of each person who planned, so some may have expired. One made
+// before an approved deploy that has since succeeded is left out.
+func (s *Service) WaitingPlans(stack string) ([]*Record, error) {
 	set, err := s.approval(stack)
 	if err != nil || set == nil || !set.Required {
 		return nil, err
@@ -253,13 +264,20 @@ func (s *Service) Waiting(stack string) (*Record, error) {
 	if err != nil {
 		return nil, err
 	}
-	var newest *Record
+	var deployed time.Time
 	for _, r := range records {
-		if r.State == StateReviewed && r.NeedsSecondPerson() && (newest == nil || r.CreatedAt.After(newest.CreatedAt)) {
-			newest = r
+		if r.Succeeded() && r.ApprovedBy != "" && r.SentAt != nil && r.SentAt.After(deployed) {
+			deployed = *r.SentAt
 		}
 	}
-	return newest, nil
+	var waiting []*Record
+	for _, r := range records {
+		if r.State == StateReviewed && r.NeedsSecondPerson() && r.CreatedAt.After(deployed) {
+			waiting = append(waiting, r)
+		}
+	}
+	slices.SortFunc(waiting, func(a, b *Record) int { return b.CreatedAt.Compare(a.CreatedAt) })
+	return waiting, nil
 }
 
 // samePlan reports whether two automatic plans would deploy the same thing to

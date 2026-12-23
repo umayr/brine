@@ -20,9 +20,12 @@ import (
 
 // approvalView is what a plan's review says where a second person is needed.
 type approvalView struct {
-	// PlannedBy is who made the plan, in words.
-	PlannedBy string
-	Planned   time.Time
+	// PlannedBy is who made the plan, in words, and By as auth.Who names
+	// them, which discarding it sends back.
+	PlannedBy, By string
+	Planned       time.Time
+	// Others are the other people's plans that also wait.
+	Others []otherPlan
 	// ChangedBy is who changed what an automatic plan reads, in words.
 	ChangedBy string
 	// Git says the stack's commits have authors nobody here checks.
@@ -46,6 +49,11 @@ func personName(who string) string {
 	return strings.TrimPrefix(who, "sso:")
 }
 
+type otherPlan struct {
+	ID, PlannedBy string
+	Planned       time.Time
+}
+
 // approvalOf is nil where rec needs no second person.
 func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *approvalView {
 	stack, err := h.store.Get(rec.Stack)
@@ -57,7 +65,14 @@ func (h *Handler) approvalOf(ctx context.Context, rec *hostdeploy.Record) *appro
 	if !stack.Approval.Required && err == nil {
 		return nil
 	}
-	v := &approvalView{PlannedBy: personName(rec.PlannedBy), Planned: rec.CreatedAt}
+	v := &approvalView{PlannedBy: personName(rec.PlannedBy), By: rec.PlannedBy, Planned: rec.CreatedAt}
+	// Unread, none is named; the stack page says its records cannot be read.
+	others, _ := h.hostDeploy.WaitingPlans(rec.Stack)
+	for _, o := range others {
+		if o.RequestID != rec.RequestID && !o.Expired(time.Now()) {
+			v.Others = append(v.Others, otherPlan{ID: o.RequestID, PlannedBy: personName(o.PlannedBy), Planned: o.CreatedAt})
+		}
+	}
 	if rec.PlannedBy == hostdeploy.AutomaticPlanner {
 		names := make([]string, len(rec.ChangedBy))
 		for i, who := range rec.ChangedBy {
@@ -126,16 +141,25 @@ func (h *Handler) waitingPlans(stacks []*store.Stack, now time.Time) (out []wait
 	return out
 }
 
-// hostWaiting shows the review of the plan that waits, to whoever may apply.
+// hostWaiting shows the review of a plan that waits, to whoever may apply: the
+// newest, or the one the request names.
 func (h *Handler) hostWaiting(w http.ResponseWriter, r *http.Request) {
 	stack, ok := h.hostAccess(w, r, false)
 	if !ok {
 		return
 	}
-	rec, err := h.hostDeploy.Waiting(stack.Name)
+	all, err := h.hostDeploy.WaitingPlans(stack.Name)
 	if err != nil {
 		h.hostNotice(w, r, h.stackMessage(stack, err))
 		return
+	}
+	var rec *hostdeploy.Record
+	id := r.URL.Query().Get("request")
+	for _, one := range all {
+		if id == "" || one.RequestID == id {
+			rec = one
+			break
+		}
 	}
 	if rec == nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "No plan is waiting", Text: "It was applied, discarded or replaced. Reload to see the stack as it is."})
