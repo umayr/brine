@@ -70,6 +70,29 @@ images stay on the host** if you cancel. A successful update is a deploy.
   show its image change.
 - Update needs an agent that reports each service's image and pull policy.
 
+## Newer images
+
+Brine says when the registry has another image under a service's tag than the one
+that runs: on the stack list and stack page, in
+`GET /api/stacks/{name}/updates` and on [/metrics](metrics.md). Act on it with
+**Update**. Nothing is pulled or deployed by the check.
+
+- Deployed stacks are checked every six hours or so, again after a deploy, and
+  with **Check now**. **Settings → General** turns the background checks off. A
+  registry that does not answer is left alone for longer each time.
+- The stack's host asks the registry itself, from the agent, with the logins in
+  the agent's Docker `config.json` or containers `auth.json`, if it has any.
+  Engine settings such as mirrors or insecure registries are not used.
+- A check is a `HEAD` request, which Docker Hub does not count as a pull. When a
+  multi-platform tag has moved, up to three manifests are read once, to see
+  whether this platform's image changed; those do count.
+- **Cannot tell**, with the reason: a digest-pinned or locally built image, pull
+  policy `never`, a registry that needs a login or does not answer. **Not
+  known**: not checked yet, or the host's agent is too old or read-only. Neither
+  means up to date.
+- Only the tag the recipe names is compared. A newer version tag (`1.5.0` for a
+  pinned `1.4.2`) is not looked for.
+
 ## Jobs
 
 **Run job** plans and runs one of the recipe's jobs, with the jobs before it

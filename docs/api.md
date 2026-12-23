@@ -53,6 +53,12 @@ add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 **Plan:** `GET .../plan` returns `{"target":"host","host":…,"action":"up","plan":{…}}`,
 also for this machine (host `local`). It saves nothing.
 
+`GET .../updates` says whether [newer images](deploying.md#newer-images) exist:
+`enabled`, `known`, `checked_at`, `note` and `services` (`service`, `image`,
+`state` of `available`, `current`, `cannot_tell` or `not_running`, `reason`,
+`digest`, `since`). `known: false` does not mean up to date. `POST .../updates`
+checks now and answers the same.
+
 ## Saved data
 
 With the role of a teardown ([snapshots](snapshots.md)).

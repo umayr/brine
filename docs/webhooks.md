@@ -122,6 +122,7 @@ Events never carry source, environment values, secrets or logs.
 | `git.sync.started`, `.completed`, `.failed`, `.outcome_unknown` | Git sync; `completed` has `changes_detected` |
 | `stack.created`, `.updated`, `.deleted` | Stack records changed; `reconciled: true` if recovered after a crash |
 | `source.revision_created`, `source.restored` | Source history; implies no deploy |
+| `image.update_available` | A [newer image](deploying.md#newer-images) was found for a stack, once for each new digest. Names the stack only |
 | `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed` | Observed, not commands |
 
 A terminal operation event that saved, restored or removed saved data has
