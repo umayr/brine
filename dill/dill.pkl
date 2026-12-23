@@ -46,7 +46,7 @@ typealias LabelKey = String(!isEmpty, !contains("\u{0}"))
 typealias Arg = String(!contains("\u{0}"))
 
 /// A list of command-line arguments, written `List("a", "b")` or `{ "a"; "b" }`.
-typealias Args = *Listing<Arg>|List<Arg>
+typealias Args = *Listing<Arg> | List<Arg>
 
 /// A secret name: a lowercase letter, then up to 62 lowercase letters, digits or `-`.
 typealias SecretName = String(matches(Regex(#"[a-z][a-z0-9-]{0,62}"#)))
