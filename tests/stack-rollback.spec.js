@@ -39,6 +39,9 @@ for (const theme of ['dark', 'light']) {
         await expect(result.locator('[data-rolled-back]')).toContainText('not restored');
         await expect(result).not.toContainText('Succeeded');
         expect(await overflow(page)).toBeLessThanOrEqual(0);
+        // The answer's times are relative, with the exact one on hover.
+        await expect(result.locator('time[data-relative]').first()).toHaveText(/ago|just now|in /);
+        await expect(result.locator('time[data-relative]').first()).toHaveAttribute('title', /\d/);
       });
 
       test('a refused rollback shows why and offers a review without it', async ({ page }) => {

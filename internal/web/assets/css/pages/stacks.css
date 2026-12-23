@@ -180,6 +180,8 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .stack-host-history { display: grid; gap: var(--space-3); }
 .stack-host-record { display: grid; gap: var(--space-2); padding: var(--space-3); }
 .stack-host-record > p { margin: 0; }
+/* Names break anywhere, which would otherwise leave their column a few letters wide on a phone. */
+.stack-host-record th:first-child { width: 45%; }
 .stack-host-apply { display: grid; gap: var(--space-3); }
 .stack-host-confirm .ui-label { flex-direction: column; align-items: flex-start; gap: var(--space-0-5); }
 .stack-snapshot-steps li > .stack-check { margin-block-start: var(--space-1-5); }
