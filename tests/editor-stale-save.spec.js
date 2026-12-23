@@ -8,7 +8,9 @@ test('a stale save keeps the text and offers to load or save over', async ({ pag
   const opened = await base.inputValue();
   expect(opened).toMatch(/^[0-9a-f]{64}$/);
   await base.evaluate(el => { el.value = '0'.repeat(64); });
-  await page.locator('.cm-content').click();
+  // By keyboard: a click settles the cursor a moment later, maybe between keys.
+  await page.locator('.cm-content').focus();
+  await page.keyboard.press('ControlOrMeta+End');
   await page.keyboard.type('// draft ');
   await page.getByRole('button', { name: 'Update' }).click();
   const result = page.locator('#edit-result');
