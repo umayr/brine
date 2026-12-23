@@ -51,8 +51,8 @@ config {
 
 ## When data is saved
 
-Before a deploy or update replaces the service with a different image or
-definition. The review lists each save, how long the service may be stopped, and
+Before a deploy or update replaces the service on a different image. A change
+that keeps the image, such as to a port, saves nothing. The review lists each save, how long the service may be stopped, and
 why one is not needed. **Update <service> without saving it** skips one for that
 request only. Nothing is saved on a schedule
 (see [scheduled backups](stack-backups.md)), and `dill` run by hand saves
