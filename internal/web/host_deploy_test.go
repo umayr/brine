@@ -96,6 +96,8 @@ type deployHost struct {
 	unevaluable bool
 	// secrets answers SecretStatus.
 	secrets *agentapi.SecretStatusResponse
+	// grants answers SecretRequirements.
+	grants []*agentapi.SecretGrant
 	// folders are the folders a plan makes for the project's bind sources.
 	folders []string
 	// outcome is what Apply reports, "succeeded" when empty.
@@ -316,6 +318,9 @@ func (d *deployHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsReque
 }
 func (d *deployHost) SecretStatus(context.Context, *agentapi.SecretStatusRequest, ...grpc.CallOption) (*agentapi.SecretStatusResponse, error) {
 	return d.secrets, nil
+}
+func (d *deployHost) SecretRequirements(context.Context, *agentapi.SecretRequirementsRequest, ...grpc.CallOption) (*agentapi.SecretRequirementsResponse, error) {
+	return &agentapi.SecretRequirementsResponse{Answer: &agentapi.SecretRequirementsResponse_Grants{Grants: &agentapi.SecretGrants{Items: d.grants}}}, nil
 }
 func (d *deployHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {
 	return &agentapi.StatusResponse{Answer: d.status}, nil

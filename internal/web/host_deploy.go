@@ -467,6 +467,8 @@ type hostRecordView struct {
 
 type hostNoticeData struct {
 	Tone, Title, Text string
+	// SecretsOf names the stack whose Secrets panel settles the refusal.
+	SecretsOf string
 	// RetryJob names the job whose retry the page may offer: set only when Dill
 	// refused it for having no known exit.
 	RetryJob    string
@@ -819,6 +821,9 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	var refused *hostdeploy.Refused
 	if !errors.As(err, &refused) {
 		return n
+	}
+	if hostdeploy.BaseReason(refused.Refusal.GetReason()) == "secret_file_unavailable" {
+		n.SecretsOf = stack.Name
 	}
 	if refused.Refusal.GetReason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)
@@ -1234,6 +1239,10 @@ func (h *Handler) csrf(r *http.Request) string {
 func (h *Handler) hostNotice(w http.ResponseWriter, r *http.Request, n hostNoticeData) {
 	if n.Tone == "err" || n.Tone == "warn" {
 		audit.Failed(w)
+	}
+	// The panel is on the Variables tab, which only an owner has.
+	if !mayOf(r).CanOwn() || h.secrets == nil {
+		n.SecretsOf = ""
 	}
 	h.renderPartial(w, r, "host-notice", n)
 }

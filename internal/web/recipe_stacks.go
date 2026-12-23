@@ -1,6 +1,7 @@
 package web
 
 import (
+	"context"
 	"net/http"
 	"net/url"
 	"strings"
@@ -82,7 +83,30 @@ func (h *Handler) recipeStackCreate(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-// neededSecrets is what a stack just made from a recipe asks the editor to say:
+// lackedSecrets names, for the address of the page that follows, the secrets a
+// stack just made grants that have no file on its host. It says nothing when
+// they cannot be asked about: a Plan says it then.
+func (h *Handler) lackedSecrets(ctx context.Context, name string) url.Values {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return nil
+	}
+	declared, err := h.declaredSecrets(ctx, stack)
+	if err != nil || len(declared) == 0 {
+		return nil
+	}
+	host, _ := h.deployHost(stack)
+	h.hostSecretStatus(ctx, host, name, declared)
+	values := url.Values{}
+	for _, s := range declared {
+		if s.Status != "present" {
+			values.Add("secret", s.Name)
+		}
+	}
+	return values
+}
+
+// neededSecrets is what a stack just made asks its next page to say:
 // the secret names in the address, of which only well-formed ones are shown.
 func neededSecrets(r *http.Request) []string {
 	var names []string

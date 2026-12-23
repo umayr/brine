@@ -30,7 +30,11 @@ func refused(rule string) error { return fmt.Errorf("%w: the policy file %s", Er
 const maxPolicy = 1 << 20
 
 // Connection is what the settings page shows of one provider connection.
-type Connection struct{ ID, Kind, Endpoint, Scope string }
+type Connection struct {
+	ID, Kind, Endpoint, Scope string
+	// Folder is an Infisical connection's own folder.
+	Folder string
+}
 
 // policy is the operator file.
 type policy struct {
@@ -157,6 +161,7 @@ func connectionRows(providers secrets.Config) []Connection {
 		case c.Infisical != nil:
 			row.Kind = "Infisical"
 			row.Endpoint = c.Infisical.Endpoint
+			row.Folder = c.Infisical.Folder
 			row.Scope = c.Infisical.ProjectID + " / " + c.Infisical.Environment + " / " + c.Infisical.Folder
 		case c.Files != nil:
 			row.Kind = "Local files"

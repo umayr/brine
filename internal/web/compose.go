@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"path/filepath"
 	"regexp"
+	"strings"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/auth"
@@ -166,7 +167,11 @@ func (h *Handler) composeCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	location := "/stacks/" + name + "/edit"
-	if query := composeNotice(r.PostForm); query != "" {
+	query := composeNotice(r.PostForm)
+	if lacked := h.lackedSecrets(r.Context(), name).Encode(); lacked != "" {
+		query = strings.TrimPrefix(query+"&"+lacked, "&")
+	}
+	if query != "" {
 		location += "?" + query
 	}
 	w.Header().Set("HX-Redirect", location)
