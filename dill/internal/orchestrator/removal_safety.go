@@ -78,6 +78,21 @@ func longerNames(all []string, name string) []string {
 	return out
 }
 
+// couldTake reports whether Podman may remove other when asked for name, once
+// name is gone. It looks for names that start with name, in SQL: letter case is
+// ignored, and older versions let an underscore stand for any character.
+func couldTake(name, other string) bool {
+	if len(other) < len(name) {
+		return false
+	}
+	for i := range len(name) {
+		if name[i] != '_' && !strings.EqualFold(name[i:i+1], other[i:i+1]) {
+			return false
+		}
+	}
+	return true
+}
+
 func longerReason(longer []string) string {
 	return "another volume's name starts with this one (" + strings.Join(longer, ", ") + "), and Podman could delete that instead"
 }
@@ -93,7 +108,8 @@ type volumeRemoval struct {
 // run removes the volume of exactly this name, unforced. kept says why it was
 // left, which only an engine that refused or was never asked says. An error
 // means that what happened to the data is not known. On Podman the volumes are
-// listed before and after, so that another one going is never missed.
+// listed before and after, so that taking another one for it is never missed.
+// Any other volume that went meanwhile was someone else's to remove.
 func (v volumeRemoval) run(ctx context.Context, name string) (kept string, err error) {
 	var before []string
 	if v.podman {
@@ -115,7 +131,7 @@ func (v volumeRemoval) run(ctx context.Context, name string) (kept string, err e
 		}
 		var gone []string
 		for _, other := range before {
-			if other != name && !slices.Contains(after, other) {
+			if other != name && couldTake(name, other) && !slices.Contains(after, other) {
 				gone = append(gone, other)
 			}
 		}
