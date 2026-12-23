@@ -257,6 +257,9 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 	ctx = config.WithSecretFiles(ctx, a.files)
 	// What would be shipped is read again under the locks, and is part of what
 	// the gate compares with the review.
+	if err := h.checkKept(a.stack); err != nil {
+		return a.finish(ctx, err)
+	}
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return a.finish(ctx, err)
 	}
@@ -282,6 +285,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		PullPolicy:      pullPolicy(r),
 		AllowPrivileged: r.AllowPrivileged,
 		Rollback:        r.Rollback,
+		Undo:            a.restoreFiles,
 		Snapshots:       recorder,
 		SkipSnapshots:   r.SkipSnapshots,
 		RequestID:       a.req.RequestID,
@@ -311,6 +315,7 @@ func (a *applyRun) run(ctx context.Context) (Result, error) {
 		refusal := ev.storageFailure(storage)
 		a.failed, err = refusal.Checks, refusal
 	}
+	err = a.settleFiles(ctx, err)
 	a.tidyKept(ctx, err)
 	return a.finish(ctx, err)
 }
@@ -449,8 +454,21 @@ func (a *applyRun) beforeChange(ctx context.Context) error {
 	if err := a.keepReplaced(ctx); err != nil {
 		return err
 	}
-	// Then the files the containers bind, before any container.
-	return a.shipBinds(ctx)
+	// Then the files the containers bind, before any container. With rollback,
+	// what they replace is kept first.
+	if ship := a.ev.ship; ship != nil && a.req.Request.Rollback {
+		ship.keepFor, ship.containers = a.req.RequestID, map[string]string{}
+		for service := range ship.restart {
+			ship.containers[service] = a.ev.cfg.Services[service].EffectiveContainerName(a.stack, service)
+		}
+	}
+	if err := a.shipBinds(ctx); err != nil {
+		return err
+	}
+	if applyHook != nil {
+		applyHook("shipped")
+	}
+	return nil
 }
 
 // bounded runs reads that nothing retries, as those made before the first

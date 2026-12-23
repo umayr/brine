@@ -42,8 +42,12 @@ containers back if an automatic deploy fails** setting, under **Git settings**
 
 - If it is on and the host or Dill cannot roll back, **nothing is deployed**
   (`rollback_unsupported`). Update the agent or turn it off.
-- Exception: an update that changes a bound file deploys **without** rollback,
-  because old containers would read the new file. The record says so.
+- A changed bound file goes back with its container: the host keeps the old
+  file (content, owner, mode) before writing the new one, and replaces the
+  container instead of restarting it.
+- Exception: where the old file cannot be kept (missing on the host, over
+  64 MiB in all, or an agent of v0.34.0 or older), the update deploys
+  **without** rollback. The record says so.
 - A rolled-back deploy is a failure (`rolled_back`); Git auto-deploy does not
   send that commit again.
 
@@ -59,6 +63,9 @@ request first.
 
 - The review lists each container's image, ID and creation time; empty means
   nothing to settle.
+- It also lists the bound files the update had replaced. **Previous** puts the
+  old files back before the old containers start, and restarts a running
+  container that was not yet replaced; **current** leaves the files as they are.
 - It needs no project, so it works when files are missing or broken.
 - **Previous** moves the deployed revision back only if Brine's own update is the
   request just before; otherwise it is unknown.

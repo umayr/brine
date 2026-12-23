@@ -107,6 +107,56 @@ func TestSecretMovedMountCannotLeakThroughOrdinaryVolumeDiff(t *testing.T) {
 	}
 }
 
+// An ordinary file the recipe binds beside a secret, under /run/secrets, is not
+// a stray secret: planned once, it is not planned again.
+func TestOrdinaryMountBesideSecretIsNotDrift(t *testing.T) {
+	fixture := func() (*config.Service, []config.ResolvedSecret, *orchestrator.LiveConfig) {
+		svc, refs, live := secretDiffFixture(t)
+		svc.Mounts = []json.RawMessage{json.RawMessage(`{"type":"bind","source":"/public/config.yaml","target":"/run/secrets/config.yaml","readOnly":true}`)}
+		hash, err := config.SecretServiceConfigHash("demo", "app", svc, "lab", refs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		live.SystemLabels["dill.config-hash"] = hash
+		live.Volumes = append(live.Volumes, config.VolumeMount{Type: "bind", Source: "/public/config.yaml", Target: "/run/secrets/config.yaml", ReadOnly: true})
+		return svc, refs, live
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*orchestrator.LiveConfig)
+		want   string
+	}{
+		{"as deployed", func(*orchestrator.LiveConfig) {}, ""},
+		{"stale secret file at the ordinary target", func(l *orchestrator.LiveConfig) { l.Volumes[1].Source = "/synthetic-private/source-r0" }, "volume./run/secrets/config.yaml"},
+		{"the secret itself at the ordinary target", func(l *orchestrator.LiveConfig) { l.Volumes[1].Source = l.Volumes[0].Source }, "secret_mounts,volume./run/secrets/config.yaml"},
+		{"ordinary mount gone", func(l *orchestrator.LiveConfig) { l.Volumes = l.Volumes[:1] }, "volume./run/secrets/config.yaml"},
+		{"stray beside both", func(l *orchestrator.LiveConfig) {
+			l.Volumes = append(l.Volumes, config.VolumeMount{Type: "bind", Source: "/synthetic-private/extra", Target: "/run/secrets/extra", ReadOnly: true})
+		}, "secret_mounts"},
+		{"writable secret", func(l *orchestrator.LiveConfig) { l.Volumes[0].ReadOnly = false }, "secret_mounts"},
+		{"moved secret", func(l *orchestrator.LiveConfig) { l.Volumes[0].Target = "/run/secrets/other" }, "secret_mounts"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, refs, live := fixture()
+			tc.change(live)
+			diffs, err := diffConfigsChecked("app", svc, live, "", "demo", "lab", refs)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := []string{}
+			for _, d := range diffs {
+				names = append(names, d.Field)
+			}
+			if got := strings.Join(names, ","); got != tc.want {
+				t.Fatalf("diffs = %q, want %q", got, tc.want)
+			}
+			if b, _ := json.Marshal(diffs); strings.Contains(string(b), "synthetic-private") || strings.Contains(string(b), "/public/") {
+				t.Fatalf("live source path rendered: %s", b)
+			}
+		})
+	}
+}
+
 func TestSecretUnsupportedLiveNamespaceRejected(t *testing.T) {
 	for _, change := range []func(*orchestrator.LiveConfig){func(l *orchestrator.LiveConfig) { l.UserNSMode = "private" }, func(l *orchestrator.LiveConfig) { l.UIDMap = []string{"0:100000:65536"} }, func(l *orchestrator.LiveConfig) { l.GIDMap = []string{"0:100000:65536"} }} {
 		svc, refs, live := secretDiffFixture(t)

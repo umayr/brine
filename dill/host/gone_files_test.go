@@ -67,9 +67,11 @@ func TestFilesGoneFromTheProject(t *testing.T) {
 		t.Fatal(verbs, plan.Changes)
 	}
 
+	// With rollback the service is replaced, so that it can be put back with
+	// the file.
 	r.rollback = true
-	if _, err := r.plan(); err == nil {
-		t.Fatal("a removed file was planned with rollback")
+	if plan, err := r.plan(); err != nil || planned(plan, "web") != host.VerbRecreate {
+		t.Fatal("a removed file with rollback: ", err, plan.Changes)
 	}
 	r.rollback = false
 

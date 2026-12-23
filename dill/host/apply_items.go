@@ -40,7 +40,7 @@ func (a *applyRun) build() {
 		}
 		return it
 	}
-	for _, change := range changes(a.ev.cfg, a.stack, a.final, observed{live: a.live, pulls: a.found.pulls, kept: a.found.kept, ship: a.ev.ship.changes()}) {
+	for _, change := range changes(a.ev.cfg, a.stack, a.final, observed{live: a.live, pulls: a.found.pulls, makes: a.found.makes, kept: a.found.kept, ship: a.ev.ship.changes()}) {
 		state := ResourceNotAttempted
 		if change.Verb == VerbKeep {
 			state = ResourceKept

@@ -382,7 +382,8 @@ type PlanInput struct {
 	RestoreUnrecorded []string
 	// RollbackBySetting marks a Rollback that the stack's setting asked for,
 	// not a person or a call. Automate drops it for a deploy that replaces a
-	// bound file, and noRollback is what the record then says.
+	// bound file Dill cannot put back, and noRollback is what the record then
+	// says.
 	RollbackBySetting bool
 	noRollback        string
 	// base is the earlier deploy a restore or accept runs, and unrecorded the

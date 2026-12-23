@@ -35,7 +35,7 @@ An intended break needs the owner's decision, a release note, plan-before-apply,
 |---|---|---|
 | `dill.config-hash` label | no | **yes** |
 | user `labels` | your own values | in the hash |
-| `plan`, `diff` | env values are `[redacted]` | a `config_hash` diff prints both hashes |
+| `plan`, `diff` | env values are `[redacted]` | `--format json` has a `config_hash` diff with both hashes; the text leaves it out beside another difference and says `configuration` when it is the only one |
 | `dill config` | env `[redacted]` unless `--show-env`; other fields as written | no |
 | `validate` and CLI errors | a Pkl type error can quote the value and source line | no |
 | `-v` debug logs | only through error text | no |

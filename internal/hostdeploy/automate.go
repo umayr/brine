@@ -73,8 +73,9 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		}
 	}
 	rec, err := s.Plan(ctx, in)
-	// Old containers would come back reading the new files, so Dill refuses the
-	// rollback. A setting that asks for one is not to hold the deploy back.
+	// Dill refuses the rollback of a bound file it cannot put back with the old
+	// containers, and an older Dill that of any changed one. A setting that asks
+	// for a rollback is not to hold the deploy back.
 	var refused *Refused
 	if in.RollbackBySetting && in.Rollback && errors.As(err, &refused) && refused.Refusal.GetReason() == ReasonUnsupported &&
 		strings.HasPrefix(refused.Refusal.GetDetail(), host.RollbackChangesFile) {

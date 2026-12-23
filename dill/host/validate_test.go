@@ -146,7 +146,7 @@ func TestValidateRedactsKnownValues(t *testing.T) {
 	root := project(t, map[string]string{
 		"base.pkl":    schema,
 		"thrown.pkl":  "amends \"base.pkl\"\nconfig { name = throw(\"bad \" + read(\"env:TOKEN\")) }",
-		"invalid.pkl": "amends \"base.pkl\"\nconfig { services { [\"planted-environment\"] { image = \"busybox\"; environment { [\"K\"] = \"planted-environment\" }; dependsOn { \"other\" } } } }",
+		"invalid.pkl": "amends \"base.pkl\"\nconfig { services { [\"web-service\"] { image = \"busybox\"; environment { [\"K\"] = \"web-service\" }; dependsOn { \"other\" } } } }",
 	})
 	got := validate(t, root, "thrown.pkl", map[string]string{"TOKEN": "planted-variable"}, nil)
 	text := got.Detail
@@ -157,7 +157,9 @@ func TestValidateRedactsKnownValues(t *testing.T) {
 		t.Fatal(text)
 	}
 	got = validate(t, root, "invalid.pkl", nil, nil)
-	if got.Valid || got.Reason != host.ReasonInvalidConfig || strings.Contains(got.Detail, "planted-environment") || !strings.Contains(got.Detail, "[redacted]") {
+	// An environment value that is a service's own name is shown, as the name is
+	// everywhere; TestKnownValuesLeaveTheNamesOfTheStack has the others hidden.
+	if got.Valid || got.Reason != host.ReasonInvalidConfig || !strings.Contains(got.Detail, "web-service") || strings.Contains(got.Detail, "[redacted]") {
 		t.Fatal(got)
 	}
 }

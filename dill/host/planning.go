@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"maps"
@@ -31,8 +32,9 @@ const redactedValue = "[redacted]"
 // and may never be pulled, and a stack a broker manages. A manual job that has
 // not succeeded is not refused here.
 //
-// Changes lists the declared networks and volumes, the images Apply would pull,
-// the containers, and on a whole-stack Up without Prune the containers kept of
+// Changes lists the declared networks and volumes, the stack's own network and
+// the plain volumes that creating a container creates with it, the images Apply
+// would pull, the containers, and on a whole-stack Up without Prune the containers kept of
 // services the recipe no longer has. Two plans of the same state list the same
 // changes in the same order. An image that always pulls is compared as it is
 // here now, so a service with [VerbNone] is recreated if Apply pulls a newer
@@ -150,7 +152,11 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if granted && cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
 	}
-	values := knownValues(recipe.Variables, marshal(cfg))
+	shown := []string{stack}
+	for name, service := range cfg.Services {
+		shown = append(shown, name, service.EffectiveContainerName(stack, name))
+	}
+	values := knownValues(recipe.Variables, marshal(cfg), shown...)
 	if err := config.ValidateContainerNames(cfg.Services, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), values)}
 	}
@@ -230,6 +236,9 @@ func (h *Host) dryRun(ctx context.Context, ev *evaluated) (*preparedUp, error) {
 		return nil, err
 	}
 	ctx = config.WithSecretFiles(ctx, files)
+	if err := h.checkKept(stack); err != nil {
+		return nil, err
+	}
 	if ev.ship, err = h.shipping(ev); err != nil {
 		return nil, err
 	}
@@ -322,19 +331,39 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 }
 
 // RollbackChangesFile starts the Detail of the refusal to roll back an update
-// that changes a bound file; the file follows. A caller may tell it from the
-// other refusals of a rollback by it.
+// that changes a bound file whose previous content cannot go back with the
+// previous containers; the file and the reason follow. A caller may tell it
+// from the other refusals of a rollback by it.
 const RollbackChangesFile = "this update cannot be rolled back: it changes the bound file "
 
-// checkRollback refuses a rollback of an update that replaces a file a previous
-// container reads: that container would come back with the new content.
+// checkRollback refuses a rollback of an update that changes a bound file where
+// the previous file could not go back with the previous container: its content
+// is missing or more than is kept, or the service that reads it cannot be
+// replaced and put back. Everything else is kept, see [Host.keepFiles].
 func (ev *evaluated) checkRollback() error {
 	if !ev.request.Rollback || ev.ship == nil {
 		return nil
 	}
+	refuse := func(rel, why string) error {
+		return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+rel+why, ev.values)}
+	}
+	var total int64
+	first := ""
 	for _, f := range ev.ship.all() {
-		if f.verb == VerbUpdate || f.verb == VerbRemove {
-			return &Error{Reason: ReasonUnsupported, Detail: detail(RollbackChangesFile+f.rel, ev.values)}
+		switch {
+		case f.verb == VerbCreate && ev.ship.ledger.Files[f.rel].Sum != "":
+			return refuse(f.rel, ", which was deployed before and is missing from the host")
+		case f.verb == VerbUpdate || f.verb == VerbRemove:
+			total += f.hostSize
+			first = cmp.Or(first, f.rel)
+		}
+	}
+	if total > keepMaxBytes {
+		return refuse(first, fmt.Sprintf(", and the files it replaces hold more than the %d MiB that are kept for a rollback", keepMaxBytes>>20))
+	}
+	for _, service := range slices.Sorted(maps.Keys(ev.ship.replaced)) {
+		if why := core.ReplaceRefusal(ev.cfg, service); why != "" {
+			return refuse(ev.ship.replaced[service], ", and "+why)
 		}
 	}
 	return nil
@@ -419,6 +448,9 @@ type observed struct {
 	pulls []Change
 	kept  []Change
 	ship  []Change // files and folders ShipBinds puts into BindRoot
+	// makes are the stack's own network and the plain named volumes that are
+	// created with the containers.
+	makes []Change
 	// images are what the recipe runs and created the local image of each
 	// service a container is created for.
 	images  []PlanImage
@@ -480,6 +512,9 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 		return out, err
 	}
 	if out.pulls, err = pulls(ctx, engine, cfg, request, p); err != nil {
+		return out, err
+	}
+	if out.makes, err = makes(ctx, engine, cfg, stack, p); err != nil {
 		return out, err
 	}
 	if len(request.Services) == 0 && !request.Prune {
@@ -595,6 +630,68 @@ func pulls(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConf
 		slices.Sort(change.Jobs)
 		change.Jobs = slices.Compact(change.Jobs)
 		out = append(out, change)
+	}
+	return out, nil
+}
+
+// makes lists what creating the plan's containers creates with them: the
+// stack's own network, and each plain named volume a created service mounts,
+// when it is not there yet. A plan that creates no
+// container lists none, and neither does one for what exists. What cannot be
+// read is an error, never taken as missing.
+func makes(ctx context.Context, engine orchestrator.Engine, cfg *config.DillConfig, stack string, p *plan.Plan) ([]Change, error) {
+	reader, ok := orchestrator.Unwrap(engine).(interface {
+		InspectVolume(context.Context, string) (*orchestrator.VolumeInfo, error)
+		InspectNetwork(context.Context, string) (*orchestrator.NetworkInfo, error)
+	})
+	if !ok {
+		return nil, &Error{Reason: ReasonInternal}
+	}
+	var creating []string
+	for _, change := range p.Changes {
+		if change.Kind == plan.KindCreate || change.Kind == plan.KindRecreate {
+			creating = append(creating, change.Service)
+		}
+	}
+	if len(creating) == 0 {
+		return nil, nil
+	}
+	slices.Sort(creating)
+	var out []Change
+	listed := func(kind ResourceKind, name string) bool {
+		return slices.ContainsFunc(out, func(c Change) bool { return c.Resource.Kind == kind && c.Resource.Name == name }) ||
+			kind == Network && slices.ContainsFunc(p.Networks, func(n plan.NetworkAction) bool { return n.Name == name }) ||
+			kind == Volume && slices.ContainsFunc(p.Volumes, func(v plan.VolumeAction) bool { return v.Name == name })
+	}
+	if !listed(Network, stack) {
+		found, err := reader.InspectNetwork(ctx, stack)
+		if err != nil {
+			return nil, err
+		}
+		if found == nil {
+			out = append(out, Change{Resource: Resource{Kind: Network, Name: stack}, Verb: VerbCreate})
+		}
+	}
+	for _, service := range creating {
+		volumes, err := cfg.Services[service].NormalizedVolumes()
+		if err != nil {
+			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "the volumes of service " + service + " cannot be read"}
+		}
+		for _, v := range volumes {
+			name := v.EngineName(stack)
+			// One with settings of its own is listed by the comparison, and an
+			// external one is never created.
+			if v.Type != "volume" || v.Declaration != nil || v.External || name == "" || listed(Volume, name) {
+				continue
+			}
+			found, err := reader.InspectVolume(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+			if found == nil {
+				out = append(out, Change{Resource: Resource{Kind: Volume, Name: name}, Verb: VerbCreate})
+			}
+		}
 	}
 	return out, nil
 }
@@ -736,6 +833,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 	for _, volume := range p.Volumes {
 		declared(Volume, volume.Name, volume.Action)
 	}
+	out = append(out, found.makes...)
 	out = append(out, found.ship...)
 	out = append(out, found.pulls...)
 	for i, change := range p.Changes {
@@ -757,7 +855,7 @@ func changes(cfg *config.DillConfig, stack string, p *plan.Plan, found observed)
 				item.Verb = VerbStart
 			}
 		}
-		for _, diff := range change.Diffs {
+		for _, diff := range plan.Readable(change.Diffs) {
 			item.Fields = append(item.Fields, Field{Name: diff.Field, Before: diff.Before, After: diff.After,
 				Redacted: diff.Before == redactedValue || diff.After == redactedValue})
 		}

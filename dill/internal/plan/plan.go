@@ -993,7 +993,10 @@ func secretMountDrift(desired []config.ResolvedSecret, configured, live []config
 				overlaps = true
 			}
 		}
-		if strings.HasPrefix(m.Target, "/run/secrets/") || m.Target == "/run/secrets" || sources[m.Source] || overlaps {
+		// A mount the recipe asks for beside the secrets is an ordinary one also
+		// under /run/secrets: it is compared, source and all, like any other.
+		underSecrets := (strings.HasPrefix(m.Target, "/run/secrets/") || m.Target == "/run/secrets") && !ordinaryTargets[m.Target]
+		if underSecrets || sources[m.Source] || overlaps {
 			s, ok := want[m.Target]
 			if !ok || seen[m.Target] || m.Type != "bind" || m.Source != s.HostPath || !m.ReadOnly {
 				changed = true

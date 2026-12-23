@@ -427,10 +427,29 @@
 // [ResourceRestored] what is back. Data the new version wrote stays. If a
 // previous container cannot be put back, the outcome is unknown.
 //
+// The files [Recipe.ShipBinds] replaces go back with the containers. Before the
+// first is written, the content, owner and mode of each file the Up replaces or
+// removes is copied into the state folder, up to 64 MiB. A service whose bound
+// file changes is then replaced instead of restarted, so that it can be put
+// back. When the update fails, the previous files are back before a previous
+// container starts, and a file the update created is removed; a file that
+// something else changed meanwhile is left, and the outcome is unknown. Plan
+// refuses the rollback, with a Detail that starts with [RollbackChangesFile],
+// only where that cannot be done: a file that was deployed and is missing from
+// the host, more content than is kept, or a service that cannot be replaced
+// and put back.
+//
 // A process that is killed in such an update leaves the previous containers set
 // aside. Plan and Apply of an Up then refuse the stack with
 // [ReasonUpdateInterrupted] until a [Recover], or dill recover on the host, has
 // settled it. Down and teardown of the whole stack remove them with the rest.
+// It also leaves the files it kept, which refuse the stack in the same way even
+// when no container was set aside yet. A [Recover] settles both as one version:
+// with [RecoverPrevious] the kept files go back first, then the containers, and
+// a container that was not set aside and runs is restarted; with
+// [RecoverCurrent] the files stay as they are and what was kept is forgotten.
+// Its Plan lists the files too. dill recover does not know the files, and
+// refuses a stack that has some kept.
 //
 // [Recover] needs only Stack and [Request.Recover]: which containers to keep. It
 // takes no recipe, and is planned, reviewed, journaled and locked as any other
