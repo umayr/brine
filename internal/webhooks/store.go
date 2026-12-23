@@ -165,7 +165,7 @@ func Open(cfg Config) (*Service, error) {
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
 	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
 	s.sink = httpSink{s}
-	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + alertSchema); e != nil {
+	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema); e != nil {
 		s.Close()
 		return nil, errStorage
 	}
@@ -313,6 +313,9 @@ func (s *Service) prune(ctx context.Context) error {
 	}
 	// Dedupe is guaranteed for the configured journal retention window.
 	if _, e = tx.ExecContext(ctx, "DELETE FROM events WHERE created<? AND NOT EXISTS(SELECT 1 FROM deliveries WHERE event_id=events.id)", cutoff); e != nil {
+		return errStorage
+	}
+	if _, e = tx.ExecContext(ctx, "DELETE FROM incoming_damaged WHERE found<?", cutoff); e != nil {
 		return errStorage
 	}
 	if _, e = tx.ExecContext(ctx, "DELETE FROM observations WHERE updated<?", cutoff); e != nil {

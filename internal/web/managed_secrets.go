@@ -41,6 +41,17 @@ type managedSecretsData struct {
 	Connections []secretproviders.Connection
 	// Unavailable means the bindings themselves could not be read.
 	Unavailable, DeclaredUnavailable bool
+	// NameRefused is why the stack can have no secret files, or "".
+	NameRefused string
+}
+
+// secretsNameRefused says why a stack of this name can have no secret files,
+// which Dill takes only for some of the names a stack may have.
+func secretsNameRefused(stack string) string {
+	if secretfiles.ValidName(stack) {
+		return ""
+	}
+	return "This stack cannot use secrets: for that, a stack name starts with a letter and has no “_”."
 }
 
 func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
@@ -56,7 +67,7 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Stack unavailable", http.StatusNotFound)
 		return
 	}
-	d := managedSecretsData{Name: name, Where: "this host"}
+	d := managedSecretsData{Name: name, Where: "this host", NameRefused: secretsNameRefused(name)}
 	if h.auth != nil {
 		d.CSRF = h.auth.CSRFFor(r)
 	}
@@ -273,9 +284,13 @@ func (h *Handler) saveManagedSecret(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Session unavailable", http.StatusForbidden)
 		return
 	}
+	if why := secretsNameRefused(name); why != "" && binding != nil {
+		http.Error(w, why, http.StatusBadRequest)
+		return
+	}
 	switch err := h.secrets.Store.Set(name, form.Get("name"), revision, h.auth.User(r), binding); {
 	case errors.Is(err, secretfiles.ErrBadBinding):
-		http.Error(w, "Invalid reference. Secret and stack names use lowercase letters, digits and hyphens, starting with a letter.", http.StatusBadRequest)
+		http.Error(w, "Invalid reference. Secret names use lowercase letters, digits and hyphens, starting with a letter.", http.StatusBadRequest)
 	case errors.Is(err, secretfiles.ErrRevision), errors.Is(err, secretfiles.ErrNoSuchEntry):
 		http.Error(w, "Bindings changed; reload before saving", http.StatusConflict)
 	case err != nil:
