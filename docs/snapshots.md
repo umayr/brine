@@ -11,7 +11,7 @@ same disk. See also [known limits](known-limits.md).
 ## The recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.34.0#/dill.pkl"
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
 
 config {
   services {
