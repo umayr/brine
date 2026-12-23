@@ -52,8 +52,6 @@ func TestCheckWritesNothingInTheFolder(t *testing.T) {
 		}
 	}
 	path := filepath.Join(folder, "compose.pkl")
-	before := listing(t, folder)
-
 	c, err := runner.Copy(path)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +69,7 @@ func TestCheckWritesNothingInTheFolder(t *testing.T) {
 	if body, _ := os.ReadFile(filepath.Join(c.root, "in.pkl")); strings.Contains(string(body), "changed") {
 		t.Error("the copy's link leads back into the stack's folder")
 	}
-	before = listing(t, folder)
+	before := listing(t, folder)
 
 	text := strings.Replace(inProcessCases["valid"], `"nginx:alpine"`, `import("in.pkl").name`, 1)
 	checked, err := c.CheckLive(context.Background(), text)

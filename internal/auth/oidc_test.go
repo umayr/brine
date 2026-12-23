@@ -589,7 +589,7 @@ func TestProviderNamesCannotPassForOthers(t *testing.T) {
 	got := []string{
 		people("1", "admin", "admin"),
 		people("2", "token:deploy", "x"),
-		people("3", "Admin", "‮nimda\n<b>"),
+		people("3", "Admin", "\u202enimda\n<b>"),
 		people("4", strings.Repeat("é", 100)+strings.Repeat("a", 100), strings.Repeat("n", 500)),
 		people("5", "", ""),
 	}
@@ -604,7 +604,7 @@ func TestProviderNamesCannotPassForOthers(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, p := range listed {
-		if len([]rune(p.Name)) > maxNameRunes || strings.ContainsAny(p.Name, "\n‮") {
+		if len([]rune(p.Name)) > maxNameRunes || strings.ContainsAny(p.Name, "\n\u202e") {
 			t.Errorf("name %q", p.Name)
 		}
 	}
@@ -865,8 +865,7 @@ func TestRolesGivenByTheOwner(t *testing.T) {
 	if !errors.Is(err, ErrPersonNotFound) {
 		t.Fatal("gave a role to whoever took the name:", err)
 	}
-	var code int
-	code = owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) {
+	code := owner.run(http.MethodPost, "/settings/people/x", func(r *http.Request) {
 		err = rig.a.ChangePerson(r, listed[len(listed)-1].Handle, RemoveWaiting, 0, "")
 	})
 	if err != nil || code != http.StatusOK {
