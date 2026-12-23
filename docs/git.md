@@ -1,0 +1,79 @@
+# Git stacks
+
+**Stacks → New stack** can clone a repository (branch, optional folder and
+entrypoint, optionally read-only, which disables the editor and push). Git is the
+**source**; where it runs is the [target](deploying.md).
+
+Repositories are reached over `https`, `ssh` or a local path. `http`, `git` and
+`ext::` are refused. A URL holding a password or token is refused.
+
+If creating a stack times out or the response is lost, check whether the stack
+exists before retrying. A crash can leave a staging folder to remove by hand.
+
+## Private repositories
+
+Save a credential under **Settings → Git**: a user name and token for HTTPS, or
+an SSH private key **without a passphrase** plus the server's host key (from
+`ssh-keyscan`), whose fingerprint you confirm.
+
+- A credential is used only for its host, also not after a redirect, and is never
+  shown again. SSH with a saved key accepts only that host key and ignores the
+  user's SSH configuration.
+- Credentials are in `<data-dir>/git-credentials.json`, owner only. **Backups
+  contain them.**
+
+## Pull and push
+
+- **Pull latest** keeps uncommitted edits, unless an incoming commit changes an
+  edited file; then it names the files and changes nothing. A pull that would
+  overwrite an untracked or ignored file is refused.
+- **Commit and push** commits changed and deleted tracked files and files made in
+  the editor, listed first; other untracked and ignored files are left out. It
+  commits nothing if the list holds a secret-looking name (`.env`, `*.env`,
+  `*.pem`, `*.key`, keystores, SSH private keys, `.htpasswd`, `.netrc`) or the
+  remote refuses. It also pushes commits not yet pushed. If a push result is
+  unknown, the checkout keeps the commit.
+- **Use the remote's version** appears when history was rewritten, there are
+  unpushed commits or the branch changed (pulls are then refused). It lists what
+  would go, then replaces it. Replaced commits stay under
+  `refs/brine/replaced/`; untracked and ignored files are untouched, and one in
+  the way refuses it. It deploys nothing and **turns auto-deploy off**.
+- Submodules and Git LFS are not fetched, and a stack folder holding them is not
+  deployed.
+- A pull stopped half way can leave Git lock files. The next pull removes them if
+  no Git process of Brine remains, otherwise names the blocking file.
+
+## Auto-deploy
+
+Tick **Auto-deploy new commits** in **Git settings** on the stack page. Brine
+pulls on the poll interval (default `5m`, minimum `1m`) and at once on a
+[push webhook](webhooks.md#git-push-from-a-forge). Each new commit is deployed
+once, without review, to the stack's target.
+
+- A commit is sent **once**. After success or failure, nothing happens until a
+  new commit or a manual deploy (a manual deploy of a commit counts).
+- A refusal sends nothing, so it is tried again on the next pull. Cases needing a
+  person (take-over, unknown data, a restore) never auto-deploy.
+- If the host declined the request for a reason that passes (busy stack, engine
+  or state unavailable, interrupted, review changed, or a pull that timed out),
+  the same commit is sent again, up to three times in all. Never after an unknown
+  outcome, a failed check or snapshot, or a refused login.
+- Any uncommitted change stops the pull. Untracked files do not, unless a pull
+  would overwrite one.
+- **Last auto-deploy** shows the result: Succeeded, Failed, Refused (nothing
+  sent) or Unknown, with commit and reason. The stack list flags refused, failed
+  or unknown. This is kept in memory and reads **None since Brine started** after
+  a restart.
+- [Rollback](going-back.md#automatic-deploys) follows the stack's setting.
+  Expired snapshots are [deleted](snapshots.md#deleting-expired-snapshots)
+  without review.
+- If Brine's own agent did not start, auto-deploy on this machine is paused.
+
+## Git trust
+
+Git runs as Brine's user, with its files, network and credentials. Client hooks
+from `core.hooksPath` are suppressed, but this is **not a sandbox**: repository
+or operator configuration (`core.fsmonitor`, credential and remote helpers, SSH
+commands, filters, URLs) can run programs or read data. URLs may address local
+paths and internal services, and Git errors reach the UI and API. **Use only
+repositories, configuration and credentials you trust.**

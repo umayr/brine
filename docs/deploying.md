@@ -1,0 +1,137 @@
+# Deploying stacks
+
+To stop, tear down or delete a stack, see [removing stacks](removing.md).
+
+Every action on a stack is planned on the target, reviewed, then sent once. The
+**target** is this machine or a [paired host](hosts.md) (**Details → Target**);
+it is separate from the **source**, a workspace or [Git](git.md). The target
+needs deploy access, and `config.engine` must match its engine (not checked for a
+host that has not reported its engine since Brine started). Brine never falls
+back to running `dill` or to this machine.
+
+On the stack page only the owner, signed in with a browser, can plan, apply,
+cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
+
+## Plan and apply
+
+1. **Plan** uploads the project and asks Dill on the target for a plan. Nothing
+   changes. For Git that is the tracked files plus `.pkl` files made in the
+   editor and not yet pushed; other files in the checkout are never read.
+2. Read the review: what changes, the preflight checks and any warnings.
+3. **Apply to …** sends it. Output is live.
+
+A plan gives up, storing nothing, after 2 minutes without an answer from the
+host, 10 minutes of upload, or 2 minutes waiting for another request on the
+stack. If variables changed since the review, nothing is sent; plan again.
+
+**Checks** show what Dill tested on the target, such as a free port or an
+existing bind source. A failed check disables Apply; an unknown one only warns.
+An agent without checks shows **not checked**. An automatic deploy declined for a
+check records `check_failed` and is not retried.
+
+A service that left the recipe (or was renamed) **keeps its container**. Tick
+**Also remove** to remove it first; this never removes volumes and turns
+[rollback](going-back.md#rollback) off for that deploy. Automatic deploys never
+remove one.
+
+### When something goes wrong
+
+- A lost page connection does not stop a request. The page reads Dill's record.
+- **Cancel** asks Dill to stop; the request may keep running.
+- **Unknown** means Dill cannot tell what happened. The stack is blocked until
+  you check the host and choose **I inspected the host** (or, after a snapshot
+  command, **The command is no longer running**). The outcome stays unknown, and
+  nothing is retried.
+- A request the host has no record of can be fenced with **It never arrived**:
+  the host then refuses it for ever.
+- After a restart or lost link, Brine asks the host every 30 seconds what became
+  of open requests. It never sends one again.
+
+## Update images
+
+**Update** pulls first, then reviews.
+
+1. Brine lists the images the update uses. **Pull images** pulls them on the
+   target. For a registry other than Docker Hub you can give a user name and
+   password or token, used for those pulls only and never stored or logged.
+2. The review pulls nothing more and shows old and new image IDs. If a tag moved
+   on the host since, Dill refuses; update again.
+
+A failed or unconfirmed pull stops the update and names the image. **Pulled
+images stay on the host** if you cancel. A successful update is a deploy.
+
+- Services with `pullPolicy = "never"` are not pulled; digest-pinned images do
+  not change.
+- A service that sets `platform` on an agent that cannot pull for it: nothing is
+  pulled first, every image is pulled on apply, and the plan cannot show newer
+  ones. If another service is `pullPolicy = "never"`, the update is refused, as
+  is one needing a registry login at apply: pull on the host, then deploy.
+- A job with `pullPolicy = "always"` is pulled when it runs; the review does not
+  show its image change.
+- Update needs an agent that reports each service's image and pull policy.
+
+## Jobs
+
+**Run job** plans and runs one of the recipe's jobs, with the jobs before it
+(`afterJobs`). Manual jobs that must already have succeeded are named, not run.
+A job run is in History but is not a deploy.
+
+An exit that is not known stays **unknown** and blocks the stack until you
+acknowledge it. The next run is refused until you choose **Plan a retry**; the
+job may already have run. Brine never retries by itself. A manual job named in
+`beforeUp` must have succeeded before that deploy.
+
+## Existing volumes and containers
+
+The first deploy, update or job of a stack Brine has not deployed asks you to
+**take over** what is already there:
+
+- On a paired host: containers, and volumes labelled for the stack's name or
+  named `<stack>_<volume>`.
+- On this machine: only such volumes, and only for a stack with no containers
+  and no earlier deploy or request on record.
+
+The new stack **uses those volumes with their data**. To start empty, remove or
+rename them on the host first. External volumes are not asked about. If volumes
+cannot be read, Brine says so and asks anyway. Stacks using Dill's secret broker
+are not taken over. Automatic deploys never confirm a take-over.
+
+Over the API such a request is refused with
+`409 take_over_needs_review: existing volumes app_data, app_logs`. Send it again
+with exactly those names in [`"take_over_volumes"`](api.md#actions).
+Containers with no volumes can only be confirmed on the page.
+
+## Drift
+
+The stack page says whether the target still runs the last successful deploy, by
+asking Dill to plan that deploy again. Nothing is uploaded or written.
+
+| Status | Meaning |
+|---|---|
+| matches the last deploy | Nothing would change |
+| running the restored image | The last deploy was a data restore |
+| the last update was rolled back / a newer image was pulled and is not deployed | Only an image tag moved |
+| a secret file changed since the last deploy | Only secret files differ, all written by Brine |
+| changed outside Brine | Something else would change; resources and fields are named |
+| drift unknown | Host unreachable or check refused |
+| not compared | Variables or engine changed, files gone, a request is open, or after a stop |
+| source changed since the last deploy | What you would send now differs |
+
+It is checked when the page opens, under Live Updates (at most every 30
+seconds), and with **Check again**.
+
+## This machine
+
+Stacks here deploy through Brine's own agent, which keeps Dill's state in
+`<data-dir>/local-agent`. Deploying needs a local `unix://` engine socket. If the
+agent does not start, nothing here can deploy and Brine says why. When Brine
+stops, running deploys get 150 seconds, then are cancelled; it exits within 200,
+so set the [stop timeout](../README.md#docker).
+
+## History
+
+**History** lists the stack's requests with Dill's outcome. Brine keeps the 20
+newest finished ones, plus open ones and those still needed for what runs or for
+saved data. An unreadable record blocks deploys until fixed or removed.
+**Activity** and **Attention** show failures and unknown results across stacks;
+if records cannot be read, they say so.
