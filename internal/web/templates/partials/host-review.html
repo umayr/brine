@@ -83,9 +83,9 @@
     <span class="ui-banner-text">Brine could not read which volumes on the host belong to {{.Stack}}, so the new stack may use data that is already there. Check the host, and that its agent is up to date, before applying.</span>
   </div>{{end}}
   {{end}}
-  {{if .Deploys}}<div class="stack-flow" data-host-checks>
+  {{if or .Deploys .Checked}}<div class="stack-flow" data-host-checks>
     {{if not .Checked}}<p class="ui-action-note" data-host-not-checked>{{icon "info"}}<span>Preflight: not checked. This host's agent does not report checks.</span></p>
-    {{else}}{{if .Failed}}<div class="ui-banner" role="alert"><span class="ui-banner-title">{{.Failed}} check{{if ne .Failed 1}}s{{end}} failed</span><span class="ui-banner-text">This cannot be deployed. Fix what is listed and plan again.</span></div>{{end}}
+    {{else}}{{if .Failed}}<div class="ui-banner" role="alert"><span class="ui-banner-title">{{.Failed}} check{{if ne .Failed 1}}s{{end}} failed</span><span class="ui-banner-text">This cannot be {{if .Job}}run{{else}}deployed{{end}}. Fix what is listed and plan again.</span></div>{{end}}
     {{if .Checks}}<div class="ui-diff">{{template "ui/host-checks" .Checks}}</div>{{end}}
     {{if .Passed}}<details class="stack-help" data-host-checks-passed><summary>{{len .Passed}} check{{if ne (len .Passed) 1}}s{{end}} passed</summary><ul>{{range .Passed}}<li class="stack-break">{{.Kind}} {{.Name}}: {{.Detail}}</li>{{end}}</ul></details>
     {{else if not .Checks}}<p class="stack-help">Preflight: the host found nothing to check.</p>{{end}}{{end}}

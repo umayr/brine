@@ -321,7 +321,8 @@
 // without it): there a missing source fails, as does a file where the project
 // has a folder or the reverse. What ShipBinds makes passes, but an empty folder
 // it has yet to make is unknown: the path may be mistyped. Any other source is
-// unknown when missing, and also when present.
+// unknown when missing, and also when present. A job run has this check for the
+// binds of the jobs it runs; it never fails there, and declines nothing.
 //
 // [CheckStorage] is made for each bind with `expect`, and each mount of a volume
 // declared with it, of the services Up creates or recreates, their snapshot

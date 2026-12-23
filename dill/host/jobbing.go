@@ -98,7 +98,7 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 		}
 		changes = append(changes, Change{Resource: Resource{Kind: JobRun, Name: step.Name}, Verb: verb})
 	}
-	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}}
+	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}, Checks: ev.jobChecks(steps)}
 	review := marshal(struct {
 		Request Request
 		Stack   string

@@ -279,6 +279,9 @@ func (d *deployHost) Plan(ctx context.Context, in *agentapi.PlanRequest, _ ...gr
 			plan.Images = &agentapi.PlanImages{Items: d.images}
 		}
 	}
+	if in.GetRequest().GetAction() == agentapi.DeployAction_DEPLOY_ACTION_JOB {
+		plan.Checks = d.checks
+	}
 	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 }
 func (d *deployHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {

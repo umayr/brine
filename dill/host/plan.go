@@ -115,7 +115,8 @@ type Plan struct {
 	Changes []Change
 	Hooks   []Hook
 	// Checks are those of an [Up], see "Checks" in the package documentation.
-	// They are not part of Digest.
+	// Of a job run they are the [CheckBindSource] of the jobs it runs, none of
+	// them a [CheckFail]. They are not part of Digest.
 	Checks []Check
 	// Snapshots are the saves an Up would run before it replaces a service.
 	Snapshots []SnapshotStep `json:",omitempty"`

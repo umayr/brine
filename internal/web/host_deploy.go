@@ -482,7 +482,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	for _, hk := range plan.GetHooks() {
 		d.Hooks = append(d.Hooks, hostHook{Phase: hk.GetPhase(), Job: hk.GetJob(), Manual: hk.GetManual()})
 	}
-	if checks := plan.GetChecks(); checks != nil && d.Deploys {
+	// A job run's checks are those of what it binds.
+	if checks := plan.GetChecks(); checks != nil && (d.Deploys || d.Job != "") {
 		d.Checked = true
 		d.Checks, d.Passed, d.Failed = hostChecks(checks.GetItems())
 	}
