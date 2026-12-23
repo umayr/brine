@@ -133,6 +133,9 @@ for (const theme of ['dark', 'light']) {
     await expect(list(page)).toHaveCount(0);
     await expect(page.locator('.ed-ghost kbd')).toHaveCount(0);
     await shot(page, `touch-quiet-${theme}`);
+    await page.getByRole('button', { name: 'Help' }).tap();
+    await expect(page.getByRole('region', { name: 'Help' })).toContainText('No help here');
+    await page.getByRole('button', { name: 'Help' }).tap();
     await page.getByRole('button', { name: 'Suggest' }).tap();
     await expect(rows(page).first()).toBeVisible();
     expect(await fits(page)).toBe(true);
@@ -142,3 +145,20 @@ for (const theme of ['dark', 'light']) {
     await context.close();
   });
 }
+
+test('help for the setting at the cursor, by key and by hover', async ({ page }) => {
+  await open(page);
+  await draft(page, service('image = "nginx"\n      restart = "al|ways"'));
+  await page.keyboard.press('F1');
+  const panel = page.getByRole('region', { name: 'Help' });
+  await expect(panel).toContainText('restart');
+  await expect(panel).toContainText('"unless-stopped"');
+  await expect(panel).toContainText('Default "no"');
+  await expect(panel.getByRole('link', { name: 'Recipe reference' })).toHaveAttribute('href', /recipe\.md#service$/);
+  await shot(page, 'help-panel');
+  await page.keyboard.press('Escape');
+  await expect(panel).toBeHidden();
+  const at = await page.evaluate(() => window._pklView.coordsAtPos(window._pklView.state.doc.toString().indexOf('image') + 2));
+  await page.mouse.move(at.left, (at.top + at.bottom) / 2, { steps: 3 });
+  await expect(page.locator('.cm-tooltip .ed-help')).toContainText('Image to run');
+});

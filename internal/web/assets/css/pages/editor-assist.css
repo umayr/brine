@@ -29,3 +29,15 @@
   .ed-keys { display: none; }
   .ed-block, .ed-blocklink { min-height: 2.75rem; align-content: center; }
 }
+
+/* Help, in a tooltip or in the panel under the editor. */
+.ed-help { max-width: min(24rem, calc(100vw - 2rem)); margin: 0; padding: var(--space-2) var(--space-3); font-size: var(--font-size-sm); }
+.ed-help p { margin: 0 0 var(--space-1-5); }
+.ed-help p:last-child { margin: 0; }
+.ed-help-head { font-family: var(--font-family-code); }
+.ed-help-head span, .ed-help-foot { color: var(--text-muted); font-size: var(--font-size-xs); }
+.ed-help-values { font-family: var(--font-family-code); font-size: var(--font-size-xs); }
+.ed-help a { color: var(--accent); }
+.ed-helppanel { border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); background: var(--surface-bg); }
+.ed-helppanel[hidden] { display: none; }
+.ed-helppanel .ed-help { max-width: none; }

@@ -22,6 +22,7 @@ import {
 import { pkl } from './editor/language.js';
 import { suggestions, suggestKey } from './editor/complete.js';
 import { fragment, schemaState } from './editor/state.js';
+import { help, helpPanel, toggleHelp } from './editor/help.js';
 
 export { bindBlockMenu } from './editor/blocks.js';
 
@@ -145,11 +146,13 @@ function underBar(view) {
     el.addEventListener('click', () => { view.focus(); run(view); });
   };
   button('Suggest', startCompletion);
+  button('Help', toggleHelp);
   const keys = bar.appendChild(element('p', 'ed-keys'));
-  for (const [key, what] of [[suggestKey(), 'suggest']]) {
+  for (const [key, what] of [[suggestKey(), 'suggest'], ['F1', 'help']]) {
     const item = keys.appendChild(element('span', ''));
     item.append(element('kbd', 'ui-kbd', key), ' ' + what);
   }
+  helpPanel(view, bar);
   view.dom.after(bar);
 }
 
@@ -229,7 +232,7 @@ export function createBrinePklEditor(textarea, options = {}) {
         highlightActiveLine(),
         highlightSelectionMatches(),
         diagnosticExtension,
-        options.plain ? [] : [schemaState, fragment.of(!!options.fragment), suggestions({ variables: options.variables || [], snippets, schema: options.schema })],
+        options.plain ? [] : [schemaState, fragment.of(!!options.fragment), help, suggestions({ variables: options.variables || [], snippets, schema: options.schema })],
         keymap.of([
           { key: 'F8', run: view => stepDiagnostic(view, 1), preventDefault: true },
           { key: 'Shift-F8', run: view => stepDiagnostic(view, -1), preventDefault: true },
