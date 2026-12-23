@@ -256,6 +256,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	// The operation is already open, so the deploy it sends does not open another.
 	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
 	actor := "webhook: " + t.Name
+	if t.Schedule != nil {
+		actor = web.ScheduleActor + t.Name
+	}
 	before := func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
@@ -302,6 +305,9 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	ended, kind, outcome, effects, reason := recordResult(out.Record)
 	result.Status, result.Outcome, result.Reason = ended.Status, ended.Outcome, ended.Reason
+	if out.Sent && out.Record != nil {
+		result.Deploy = &webhooks.DeployRef{Stack: st.Name, ID: out.Record.RequestID}
+	}
 	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result

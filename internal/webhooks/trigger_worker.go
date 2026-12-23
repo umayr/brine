@@ -313,6 +313,9 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 	r.OperationID = result.OperationID
 	r.Outcome = result.Outcome
 	r.Reason = result.Reason
+	if result.Deploy != nil {
+		r.Deploy = result.Deploy
+	}
 	r.UpdatedAt = s.now()
 	saveCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
