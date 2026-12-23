@@ -683,6 +683,10 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 					row.Detail = strings.TrimSuffix("Snapshot "+r.GetResource().GetName()+". "+row.Detail, " ")
 				}
 			}
+			// What the paragraph above the rows says is not said again in them.
+			if len(v.Checks) == 0 && strings.Contains(v.Detail, row.Detail) {
+				row.Detail = ""
+			}
 			v.Resources = append(v.Resources, row)
 		}
 	}

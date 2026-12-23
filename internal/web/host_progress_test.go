@@ -1,7 +1,9 @@
 package web
 
 import (
+	"net/url"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -55,5 +57,20 @@ func TestDeployProgressIsPlainWords(t *testing.T) {
 	}
 	if more := p.unsaid(nil); !slices.Equal(more, []string{"Pulling image nginx:none failed: no such image", "pull: no such image"}) {
 		t.Fatalf("lost: %q", more)
+	}
+}
+
+// A failed pull is said once: in the result's sentence, not again in the
+// progress or in the image's row.
+func TestAFailedPullIsSaidOnce(t *testing.T) {
+	r, _ := newLocalDeployRig(t)
+	const said = "pull access denied for example/none"
+	r.host.outcome, r.host.reason, r.host.detail = "failed", "image_unavailable", "pull image: "+said
+	r.host.resources = []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "image", Name: "example/none"}, Verb: "pull", State: "failed", Reason: "image_unavailable", Detail: said}}
+	id := requestID(t, r.plan(nil))
+	progress := r.post("/web/stacks/web/host/apply", url.Values{"request": {id}}).Body.String()
+	record := r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil).Body.String()
+	if strings.Contains(progress, said) || strings.Count(record, said) != 1 {
+		t.Fatalf("progress %q, record said it %d times:\n%s", progress, strings.Count(record, said), record)
 	}
 }
