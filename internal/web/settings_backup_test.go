@@ -399,3 +399,11 @@ func TestBackupNoAuthModeCannotRun(t *testing.T) {
 		t.Error("no-auth page must disable the button with a reason")
 	}
 }
+
+func TestScheduleLabelDropsZeroUnits(t *testing.T) {
+	for interval, want := range map[time.Duration]string{time.Minute: "Every 1m", 90 * time.Minute: "Every 1h30m", 45 * time.Second: "Every 45s"} {
+		if got := scheduleLabel(interval); got != want {
+			t.Errorf("%s: %q, want %q", interval, got, want)
+		}
+	}
+}
