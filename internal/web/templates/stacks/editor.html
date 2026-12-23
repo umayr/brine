@@ -8,6 +8,19 @@
 {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack.Name (printf "/stacks/%s" .Stack.Name) (or (and .ReadOnlyStack "Files") "Edit") ""))}}
 <div class="ui-head"><h1 class="ui-head-title">{{.Stack.Name}}</h1></div>
 {{if .NeededSecrets}}<p class="ui-notice ui-notice-info" role="status">This stack needs {{if eq (len .NeededSecrets) 1}}a secret{{else}}secrets{{end}} before you deploy it: {{range $i, $s := .NeededSecrets}}{{if $i}}, {{end}}<span class="ui-mono">{{$s}}</span>{{end}}. {{if .ManagedSecrets}}Bind each one under Secrets on the <a href="/stacks/{{.Stack.Name}}">stack page</a>'s Variables tab, or put the secret file on the host that runs the stack.{{else}}Put the secret file on the host that runs the stack.{{end}}</p>{{end}}
+{{if .ComposeProject}}<div class="ui-notice ui-notice-warning nf-compose-note" role="status">
+  <div>
+    <strong>Next: move from Compose</strong>
+    <div>The stack was saved. Nothing was deployed. Brine does not stop, remove or take over the containers of project <span class="ui-mono">{{.ComposeProject}}</span>.</div>
+    <ol class="nf-compose-list nf-compose-steps">
+      <li>Back up the volumes and mounted folders.</li>
+      <li>Stop and remove the old containers where they were made, in Compose or Portainer. Keep the volumes: do not delete the stack with its volumes, do not run <span class="ui-mono">docker compose down -v</span> and do not prune.</li>
+      <li>Open the <a href="/stacks/{{.Stack.Name}}">stack page</a>, Plan, read the review, then Apply. Check the application and its data.</li>
+    </ol>
+    <div>To go back, take the stack down and deploy it from Compose again. More in <a href="https://github.com/umayr/brine/blob/main/dill/docs/move-from-compose.md" rel="noreferrer noopener" target="_blank">Move a Compose stack to Dill</a>.</div>
+  </div>
+</div>{{end}}
+{{if .ComposeVariables}}<p class="ui-notice ui-notice-info nf-compose-note" role="status">The recipe reads these variables. Set them on the <a href="/stacks/{{.Stack.Name}}/variables">Variables tab</a> before you plan: {{range $i, $v := .ComposeVariables}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</p>{{end}}
 <div class="nf-layout{{if .ReadOnlyStack}} nf-layout-single{{end}}">
 
   <div class="nf-editor">

@@ -41,6 +41,8 @@ type stackHandler struct {
 	localDeploys    bool
 	localDeploysOff string
 	hostReads       *pairedHosts
+	// engine is the engine of this machine, which a converted recipe names.
+	engine string
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {

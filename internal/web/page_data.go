@@ -185,6 +185,10 @@ type stackEditorData struct {
 	// ManagedSecrets says whether Brine can bind them.
 	NeededSecrets  []string
 	ManagedSecrets bool
+	// ComposeProject and ComposeVariables are set for a stack just made from
+	// a Compose file: the project it still runs under, and what it reads.
+	ComposeProject   string
+	ComposeVariables []string
 }
 
 type recipeListData struct {

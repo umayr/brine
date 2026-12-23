@@ -30,6 +30,7 @@ var Routes = map[string]Rule{
 	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},
 
 	// Stacks: REST API.
+	"POST /api/compose":                          {"compose.convert", nil},
 	"POST /api/stacks":                           {"stack.create", nil},
 	"POST /api/stacks/git":                       {"stack.create.git", nil},
 	"PUT /api/stacks/{name}":                     {"stack.update", []string{"name"}},
@@ -69,6 +70,7 @@ var Routes = map[string]Rule{
 	"DELETE /api/recipes/{slug}":                 {"snippet.delete", []string{"slug"}},
 
 	// Stacks: browser pages.
+	"POST /web/compose":                               {"compose.convert", nil},
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},

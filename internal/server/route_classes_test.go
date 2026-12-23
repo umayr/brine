@@ -145,6 +145,8 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/auto-rollback":           "owner",
 	"PUT /api/stacks/{name}/auto-rollback":            "owner",
 	"POST /api/backup":                                "owner",
+	"POST /api/compose":                               "owner",
+	"POST /web/compose":                               "owner",
 	"POST /api/containers/{id}/restart":               "owner",
 	"POST /api/containers/{id}/start":                 "owner",
 	"POST /api/containers/{id}/stop":                  "owner",

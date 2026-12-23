@@ -20,6 +20,9 @@ type (
 	ComposeSecret   = importer.Secret
 )
 
+// ValidComposeProject reports whether Compose takes name for a project.
+func ValidComposeProject(name string) bool { return importer.ComposeProjectName.MatchString(name) }
+
 // ConvertCompose translates the text of one Compose file into a recipe, as
 // dill-import does. It reads no file, needs no engine and runs no program, and
 // its time is bounded by the size of the text and the limits on its structure.

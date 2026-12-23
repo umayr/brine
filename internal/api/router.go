@@ -36,6 +36,8 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 
 	r.Route("/api", func(r chi.Router) {
 		r.Get("/health", health)
+		// Converts and stores nothing; not under /stacks, so no name is shadowed.
+		r.With(httpx.Timeout(timeouts.Default)).Post("/compose", sh.compose)
 
 		// Streaming endpoints must outlive the ordinary request timeout.
 		r.Get("/containers/{id}/logs", ch.logs)
