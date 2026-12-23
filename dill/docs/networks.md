@@ -1,36 +1,45 @@
-# Managed and external networks
+# Networks
 
-Services attach to named networks declared in `config.networks`. Without any `networks` on a service, Dill keeps its original behaviour: one implicit bridge network named after the stack, with the service name as DNS alias. That default is unchanged and legacy configs plan with no differences.
+With no `networks`, every service joins one bridge network named after the stack and resolves the others by service name. To use several, or one that already exists, declare them:
 
-## Declarations
+```pkl
+networks {
+  new Network { name = "backend" }                                            // <stack>_backend, created by Dill
+  new Network { name = "edge"; ownership = "external"; engineName = "proxy" } // must exist
+  new Network { name = "db"; internal = true }                                // no outside connectivity
+}
+services {
+  ["api"] {
+    image = "example.com/api:1"
+    networks {
+      new NetworkAttachment { network = "backend"; aliases { "api-internal" } }
+      new NetworkAttachment { network = "edge"; aliases { "api" } }
+      new NetworkAttachment { network = "default" }                           // also the stack network
+    }
+  }
+}
+```
 
-| `ownership` | Meaning |
-|---|---|
-| `"managed"` (default) | Dill creates a bridge network named `<stack>_<name>` (or `engineName` when set) with labels `dill.managed=true`, `dill.stack=<stack>`, `dill.network=<name>`. An existing network of that name is reused only if all three labels match, the driver is bridge and its internal flag equals the declaration; otherwise Dill stops and leaves it alone. |
-| `"external"` | The network must already exist as `engineName` (default: `name`). Dill only inspects it and attaches containers. It never creates, relabels, modifies or deletes it. |
+Properties: [recipe reference](recipe.md#network). Example: [`examples/networks`](../examples/networks/compose.pkl).
 
-Only the bridge driver is supported. `driver` may be omitted or `"bridge"` on managed networks and must be omitted on external ones. `internal = true` (managed only) creates the network without external connectivity; an existing network with a different internal flag is refused with an actionable error, never recreated or removed. `engineName` on a managed network fixes the engine name (for example to keep a name other tools expect); ownership rules are unchanged, so a pre-existing network of that name without matching labels is refused before anything is created. Explicit engine names must be unique across declarations. Declaration names are unique and referenced by `NetworkAttachment.network`. The name `default` is reserved (see below). The engine's built-in `bridge`, `host` and `none` networks cannot be declared; use a user-defined bridge. IPAM, static addresses, driver options and `macvlan`/`ipvlan` are not supported and are not silently ignored.
+## Rules
 
-## The implicit network as `default`
+- **Managed** networks are bridge only, created just before first use, and labelled. An existing one is reused only if the labels, driver and `internal` flag match; Dill never recreates or relabels it.
+- **External** networks are only inspected. A missing one fails `plan` and `up` before anything is created.
+- Managed networks resolve service names and aliases; external ones only the aliases you list. Container names always resolve.
+- Changing attachments, aliases, `engineName` or `internal` recreates the attached services. `plan` shows it per network. A container attached to another network by hand is recreated.
+- More than one attachment on a service needs Docker or Podman 5+. Podman 4 is refused at `plan` and `up`.
+- `down` and `rm` keep networks. `teardown` removes the stack's managed ones when nothing is attached, never external ones.
+- Not supported: IPAM, static addresses, driver options, `macvlan`, `ipvlan`, declaring `bridge`, `host` or `none`.
 
-Services without `networks` join the implicit per-stack network `<stack>`. To stay on it while also joining declared networks, attach to the reserved name `default`: `new NetworkAttachment { network = "default"; aliases { "gw" } }`. It needs no declaration, resolves the service name like any managed network, and is created by Dill before any service starts, so it is never listed in the plan. Compose `networks: [default, back]` imports to exactly this. Adding or removing the attachment changes the service hash and shows as `network.<stack>` in the plan.
+`networkMode = "host"` or `"none"` cannot be combined with `ports`, `networks` or `networkOwner`.
 
-## Host and none modes
+## Share another service's network
 
-`networkMode = "host"` and `"none"` are validated when the config loads: the service must not declare `ports` (engines silently ignore them), `networks` or `networkOwner`. `networkMode` accepts only `"bridge"`, `"host"` and `"none"`; use `networks` for named networks and `networkOwner` for a shared namespace.
+Set `networkOwner = "vpn"` (a service name) on the consumer, and publish ports on the owner. Dill adds a required dependency and attaches the consumer to the owner's container.
 
-## Attachments and aliases
-
-A service lists `NetworkAttachment { network, aliases }` entries. Dill connects the container to all of them when it is created. Managed networks also resolve the service name; external networks resolve only the aliases you list, so a shared network is never polluted with generic service names. The engine always resolves the container name. Attachments cannot be combined with `networkMode` or `networkOwner`; the namespace owner itself may have attachments.
-
-The attachment set and aliases are part of the service hash: adding, removing or changing one recreates that service, and `dill plan` shows it per network, for example `network.lab_backend: "" -> attached aliases=db`. Declaration order is not significant. A container that was attached by hand to another network is reported as drift and recreated.
-
-## Engine requirements
-
-A service with more than one attachment needs Docker, or Podman 5 or newer. On Podman 4 a container's `resolv.conf` lists one DNS server per network and only the first answers, so names on its other networks do not resolve. Dill reads the Podman server version from the API and rejects such a service in `plan` and `up`, before anything is created, naming the service and version. A single attachment (managed or external) works on Podman 4.
-
-## Preflight and lifecycle
-
-`dill plan` and `dill up` verify every attached network before any mutation: a missing external network, or a managed name owned by someone else, fails with the network and service named. The plan lists `create managed`, `create managed internal`, `reuse managed` or `reuse external` per network. Changing a network's `internal` or `engineName` changes the hash of every service attached to it; for an existing network with a different internal flag the plan fails instead of recreating it. Managed networks are created lazily just before the first container that needs them.
-
-`teardown` removes managed networks when no container is attached. `down` and `rm` never delete networks, and `down` names each declared managed network it keeps (see [lifecycle failures](lifecycle-failures.md)). External networks are never touched.
+- The consumer cannot set ports, networks or `networkMode`. Neither side can be privileged, have secrets or have hooks. The owner cannot itself share a network.
+- Replacing the owner replaces every consumer, so expect downtime. A selection that leaves out a live consumer is refused.
+- If the engine or process fails after consumers are removed, the stack stays incomplete: run `plan`, then `up`.
+- `start` and `restart` refuse the owner and its consumers; use `up`. `stop` and `down` take consumers first.
+- Do not restart, rename or attach containers to the owner by hand during a deploy.

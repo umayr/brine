@@ -1,0 +1,142 @@
+# Move a Compose stack to Dill
+
+Works for any Compose or Portainer stack. The existing named volumes are reused in place. Dill never adopts a running container: you remove the Compose containers yourself, and there is downtime between that and `dill up`.
+
+You need `dill` and `dill-import` on a machine with access to the engine that runs the stack (`make dill` builds both into `bin/`). `dill-import` is offline: it reads one Compose file and writes Pkl.
+
+## 1. Collect
+
+- The Compose file, saved as `compose.yaml`. In Portainer, copy it from the stack's editor.
+- The project name it was deployed under (Portainer: the stack name). Here `shop`.
+- Its variables, in an `env` file of `KEY=value` lines. Dill does not read Compose's `.env` on its own. Keep this file private.
+
+## 2. Import
+
+```sh
+dill-import compose --compose-project shop --pin-volumes compose.yaml > compose.pkl
+```
+
+`--pin-volumes` turns each Compose-managed volume into `ownership = "external"` with its real name (`name:` or `<project>_<key>`), so Dill uses it as it is and can never replace or delete it. `driver`, `driver_opts` and `labels` on such a volume are dropped, with a comment. `-` reads stdin. `--schema URI` changes the `amends` line (default: the newest published schema package).
+
+If the import fails, it names the line. Edit a copy of the Compose file using [what is not converted](#not-converted), import again, and add the missing part to the Pkl by hand.
+
+## 3. Edit `compose.pkl`
+
+The output can contain plaintext values from the Compose file: protect it.
+
+1. Add `name = "shop"` inside `config`, unless it is already there (it is only copied from a top-level `name:`). Without it, Dill derives a name from the file path.
+2. Add `engine = "docker"` if the stack runs on Docker. The default is Podman.
+3. If something outside the stack refers to a container by name (`shop-web-1`), set `containerName`; Dill's default is `shop_web`.
+4. If other stacks join Compose's `shop_default` network, know that Dill's stack network is named `shop`. Declare a network with `engineName = "shop_default"` (external once it exists) and attach it.
+5. Move secrets to [secret files](secrets.md) later, not during the move.
+
+## 4. Check
+
+```sh
+dill --env-file env -f compose.pkl validate
+dill --env-file env -f compose.pkl cutover --compose-project shop
+dill --env-file env -f compose.pkl plan
+```
+
+`cutover` is read-only, a snapshot of the moment: it checks ports of running containers only and does not inspect images. Always pass `--compose-project`: without it, running containers that hold neither a wanted name nor a wanted port are missed. `--format json` prints `{"ready", "stack", "items": [{"kind", "resource", "status", "detail", "action"}]}`. An item's `status` is `ok`, `action` or `info`; only `action` blocks. The report prints no environment values or secrets. It exits 0 when ready, 3 when actions remain, 2 for bad input, 1 on an engine failure. Before the window, expect actions for the running containers.
+
+| `kind` | What to do |
+|---|---|
+| `compose-container` | Stop and remove it in the window |
+| `foreign-container` | Check who owns it; remove it or set another `containerName` |
+| `missing-external-volume`, `missing-external-network` | Create or restore it |
+| `unreferenced-compose-volume` | The data volume would be replaced by a new empty one: pin it as external |
+| `volume-conflict` | `up` would refuse it: pin it as external to keep the data |
+| `network-conflict` | Remove the unused network, or declare it external |
+| `port-in-use` | Stop the holder or change the port |
+| `bind-check` | Check the path exists on the engine host; Dill cannot |
+
+## 5. Switch
+
+1. **Back up** the volumes and bind-mounted paths. Dill does not back up data.
+2. Stop and remove the Compose containers through their owner. **Keep the volumes**: do not delete the stack with its volumes, do not run `docker compose down -v`, do not prune.
+3. Run `cutover` again until it says `Ready for cutover`.
+4. Deploy and check the application and its data:
+
+```sh
+dill --env-file env -f compose.pkl up
+dill --env-file env -f compose.pkl ps
+```
+
+Pass `--env-file` on every later command too. A privileged service also needs `up --allow-privileged --engine-socket …` ([rules](recipe.md#limits-and-privileges)).
+
+**Roll back:** `dill --env-file env -f compose.pkl down`, then redeploy the Compose stack. Dill does not change external volumes, so Compose finds the data, including writes made under Dill. `down` keeps Dill's networks; remove them when nothing uses them. Never run both stacks against the same data.
+
+## Rehearse beside the live stack
+
+Run a second copy with `-p copy` on every command, from its own directory:
+
+- Import **without** `--pin-volumes`, or both copies write the live data. Managed volumes start empty; restore a backup into them if needed.
+- Point bind mounts at other directories.
+- Change or remove published ports.
+- Remove or rename `containerName`, fixed network names and external networks or volumes.
+
+Then `dill -p copy -f copy.pkl up`, test, `down`. The copy's volumes and network remain; remove them yourself.
+
+## Interpolation
+
+`${VAR}` becomes Pkl that reads the environment at deploy time; values are not written into the file. It works in `image`, `environment` and label values, `user`, `command` and `entrypoint` items and `healthcheck.test`.
+
+| Compose | If unset | If empty |
+|---|---|---|
+| `${V}`, `$V` | **error** (Compose would use empty) | empty |
+| `${V:?msg}` | error `msg` | error `msg` |
+| `${V?msg}` | error `msg` | empty |
+| `${V:-d}` | `d` | `d` |
+| `${V-d}` | `d` | empty |
+| `${V:+a}` | empty | empty |
+| `${V+a}` | empty | `a` |
+
+`$$` is a literal `$`. Nesting goes four levels. `:?` messages are written into the file, so keep secrets out. Containers carry the resolved values, so `inspect` shows them. `plan` redacts environment values but shows command arguments and labels.
+
+## What converts differently
+
+| Compose | Dill |
+|---|---|
+| `depends_on` list or `service_started` | `started` |
+| `service_healthy`, `service_completed_successfully` | `healthy`, `completed` |
+| `restart: true` on a dependency | `onReplace = "restart"`, acted on only when `up` replaces the dependency |
+| A completed one-shot service | **Not rerun** by the next `up` unless it changed. Make per-deploy work a [job](jobs.md) |
+| Missing bind source | **`up` fails**; Compose creates the directory |
+| `restart: on-failure:3` | `restart` and `restartRetries` |
+| `network_mode: service:x` | `networkOwner = "x"` |
+| `network_mode: host`, `none` | `networkMode` |
+| `tmpfs:` | `TmpfsMount` |
+| Shell-form `command` | Split into words without a shell. A quoted `${V}` stays one argument |
+| `privileged`, dangerous `cap_add`, `pid: host` | Converted; still need authorization at `up` |
+
+Other supported fields, volumes and networks convert to their [Dill properties](recipe.md). [Engine limits](capabilities.md) still apply.
+
+## Not converted
+
+The import stops on any of these; nothing is silently dropped.
+
+| Compose | Instead |
+|---|---|
+| `build` | Build and push an image first |
+| `env_file`, `secrets`, `configs` | `environment`, `--env-file`, or [secret files](secrets.md) |
+| `extends`, `include`, `x-` fields, anchors, aliases, merges | Flatten into one file by hand |
+| `profiles`, `deploy`, `scale`, `post_start`, `pre_stop` | Remove; use jobs for hooks |
+| `expose`, `links`, `volumes_from`, `mac_address`, other unknown keys | Remove |
+| Relative, `~` or `$` bind sources | Absolute paths |
+| Volume options `z`, `Z`, `nocopy`; anonymous volumes; long-form binds without `create_host_path: false` | Declared volume or short-form bind |
+| Ports without a host port, ranges, IPv6 host, long form | `"HOST:CONTAINER[/udp]"`, optionally with an IPv4 address first |
+| Network `ipam`, `driver_opts`, `labels`, `attachable`, `enable_ipv6`, static addresses, `priority`, non-bridge drivers, a configured `default` | Declare an external network made with the engine |
+| `network_mode: container:…` or other modes; a `service:` consumer with ports, networks, hostname or DNS settings, or privileged | Set ports on the owner |
+| Shell-string `entrypoint`; empty `entrypoint` or `command` | A list |
+| Unquoted `${VAR}` or `; & \| < > ( )` in a string `command` | A list, or quote the variable |
+| `healthcheck.disable`, `start_interval` | `healthcheck { test = new NoTest {} }` by hand |
+| Non-string or bare `KEY` environment entries | `KEY=value` |
+| `security_opt` other than `no-new-privileges` | Remove |
+| `cap_add: [ALL]`; CDI `devices` | List capabilities; use `/dev/` paths |
+| `$` in ports, mounts, limits, `restart`, names or keys | Literal values |
+| Logging drivers other than `json-file`, `local`, `journald`, `none` | One of those |
+| `depends_on` entries without `condition` (mapping form) | Add it |
+| `pid` other than `host` | Remove |
+
+The input must be one YAML document of at most 1 MiB. Conversion does not prove the same runtime behavior: read the plan.

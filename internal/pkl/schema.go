@@ -1,10 +1,14 @@
 package pkl
 
-import "regexp"
+import (
+	"regexp"
 
-// PublishedSchema is the newest published version of Dill's schema. Set it to
-// the new version after a release: a test fails until then.
-const PublishedSchema = "0.32.0"
+	"github.com/umayr/brine/dill/host"
+)
+
+// PublishedSchema is the newest published version of Dill's schema. Dill holds
+// the number, in dill/internal/schema.
+const PublishedSchema = host.PublishedSchema
 
 // SchemaURI is the Dill schema a new stack amends.
 var SchemaURI = schemaURI("")

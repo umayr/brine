@@ -20,6 +20,12 @@ env:
 # is published. After a failure, rerun the failed jobs: what is already
 # published is compared, never replaced.
 jobs:
+  checks:
+    name: Full checks
+    permissions:
+      contents: read
+    uses: ./.github/workflows/full.yml
+
   dill:
     name: Build Dill's programs and schema
     runs-on: ubuntu-24.04
@@ -70,7 +76,7 @@ jobs:
 
   image:
     name: Publish tagged image
-    needs: dill
+    needs: [checks, dill]
     runs-on: ubuntu-24.04
     env:
       IMAGE: ghcr.io/umayr/brine

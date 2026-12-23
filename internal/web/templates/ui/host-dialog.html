@@ -20,7 +20,7 @@
           <p class="hosts-warning" data-deploy-warning role="note" hidden>Deploy access is close to root on that host. Anyone who controls Brine can run any container there, including ones that mount the host's files. Use it only for a host you want Brine to manage.</p>
         </fieldset>
         <div class="ui-field ui-dialog-field">
-          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets you open a shell in this host's containers. Needs changes allowed. Closing a console does not stop commands already started.</span></label>
+          <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="console" value="1" data-host-console{{if .Console}} checked{{end}}><span class="ui-label-text">Allow consoles</span><span class="ui-label-hint">Lets you open a shell in this host's containers. Needs Deploy access. Closing a console does not stop commands already started.</span></label>
         </div>
         <div class="ui-field ui-dialog-field">
           <label class="ui-label" for="host-engine"><span class="ui-label-text">Container engine on the host</span></label>

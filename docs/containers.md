@@ -1,52 +1,89 @@
-# Containers, images, networks and settings
+# Containers, images and console
 
-This page is about this machine. For paired hosts see
-[containers across hosts](hosts.md#containers-across-hosts) and
-[images, networks and volumes across hosts](hosts.md#images-networks-and-volumes-across-hosts).
+Routes for scripts are in the [API](api.md#containers-and-images).
 
 ## Containers
 
-**Containers** lists, inspects, starts, stops and restarts containers, and
-streams their logs over SSE.
+**Containers** lists and inspects containers, starts, stops and restarts them,
+and streams logs.
 
-- For a Dill-managed container on a local stack, Start, Stop and Restart run the
-  Dill operation for that one service of its owning stack (same lock, history
-  and secret refusals as stack actions; Dill decides dependencies), and refuse
-  if the stack, its identity or the service labels cannot be confirmed. A Dill
-  outcome that cannot be confirmed is shown as unknown, not success.
-- **Emergency stop** is the explicit exception: it stops that one managed
-  container directly through the engine and is logged.
-- Unmanaged containers are controlled directly through the engine.
-- Turn off Follow and Reload for a bounded snapshot of the logs; the viewer
-  filters and keeps at most 1,000 lines and 1 MiB of log text. A live attachment
-  runs for up to five minutes; after a disconnect, reload explicitly to read a
-  fresh tail.
-- Local Docker details show live CPU, engine-reported memory, cumulative network
-  bytes, health and restarts. Sampling respects browser Live Updates preferences
-  or can be refreshed manually; no metrics are retained.
-- An opt-in [console](local-container-console.md) opens a shell in a running
-  container.
+- A Dill-managed container's Start, Stop and Restart run Dill for its one service
+  through the stack, and refuse if the stack or labels cannot be confirmed. An
+  unconfirmed result is **unknown**.
+- **Emergency stop** stops it directly in the engine, bypassing Dill. It is
+  logged.
+- Other containers are controlled directly.
+- Logs keep at most 1,000 lines and 1 MiB. A live stream lasts 5 minutes; reload
+  for more.
+- With Docker, a container page shows live CPU, memory, network, health and
+  restarts. Nothing is stored.
 
-## Images
+## Images, networks and volumes
 
-**Images** lists, pulls and removes images. For a one-time authenticated pull,
-open **Private registry credentials** in the signed-in local pull dialog. Enter
-the exact explicit registry host (including port, if used) from the image
-reference, plus a username and password or token. This path does not accept
-Docker Hub credentials or implicit registry names. Brine passes the credential
-to the configured engine and does not save it or reuse it for Dill. Use a
-trusted HTTPS Brine session, engine, and registry; the engine controls TLS,
-mirrors, and token challenge destinations.
+**Images** lists, pulls and removes. For a private registry, open **Private
+registry credentials** in the pull dialog and give the registry host exactly as
+written in the image, a user name and a password or token. Docker Hub and
+implicit names are not accepted. The credential is used once, not saved. Use
+trusted HTTPS.
 
-## Networks and volumes
+**Networks & volumes** (under **More**) is read-only. "Unused" is only a hint;
+there is no delete or prune.
 
-**Networks & volumes**, under **More**, is a read-only inventory with observed
-container attachments and advisory engine-reported unused candidates. It is not
-a deletion or prune workflow.
+## Other hosts
+
+With paired hosts, **Containers**, **Images** and **Networks & volumes** group by
+host, this one first; pick one in the host selector. A group says what is true:
+**Disconnected** (count "—", never 0), **Engine unavailable**, **Not answering**
+(no reply in 5 seconds, with Retry), **Stale** (dimmed rows with "Not updated since HH:MM"),
+**Engine changed** and **Read-only**. A list a host could not give is
+*unavailable*, not empty; "may be incomplete" marks partial container
+attachments.
+
+- A host container page shows details, logs (up to 1,000 lines) and, on Docker,
+  usage. **Start, Stop and Restart** work on containers Dill does not manage, where
+  the host allows deploy. A timeout or lost connection is **unknown**, read again
+  and never retried.
+- A managed container of a stack deployed to that host has Start, Stop (on the
+  stack's Containers tab) and Restart through Dill. Any other managed container,
+  including one with a secret-enabled label, offers only **Emergency stop**.
+- Pull has a **Host** selector; read-only, offline and unknown-access hosts are
+  disabled. Registry credentials go only to that host for that pull. A broken
+  stream is unknown: Brine re-reads and does not retry. Image removal needs
+  confirmation.
+- Changes need a signed-in owner and are audited. The agent has the last word on
+  access.
+- Each host's page links to counts (a dash means unreadable, not zero).
+
+Brine also reads every connected host's containers about once a minute. That
+feeds **Attention** (hosts that are refused, disconnected or without an engine,
+and stopped, unhealthy or restarting containers) and
+[events](webhooks.md#outgoing-events). A read is used for 10 minutes; a host
+without a current one is named, never counted as fine.
+
+## Console
+
+A shell in a running container (`bash`, or `sh`), as the container's user. **Off
+by default**, set per machine:
+
+- this machine: `--console`;
+- a host: tick **Allow consoles** in Add or Edit host and run the new command
+  (needs deploy access).
+
+Needs a browser sign-in and either HTTPS with `--secure-cookies` or plain HTTP on
+a loopback address. A proxy must keep `Host` and `Origin`, allow WebSockets and
+not log `Sec-WebSocket-Protocol`.
+
+**Refused** for containers that are stopped, privileged, share a host namespace,
+mount the engine socket (or a folder holding it), or have no shell. These checks
+limit mistakes; a console can still change the container and read its secrets.
+
+One console at a time on Brine and one per host. It closes after 30 idle minutes,
+8 hours, 16 MiB of input or 512 MiB of output, on sign-out, or when Brine or the
+agent stops. **Closing does not stop what you started.** Only who opened it, on
+what, is recorded.
 
 ## Appearance and Live Updates
 
-Both are under **Settings** (`/settings`) and are kept in your browser.
-**Appearance** sets theme, accent and table density, with live previews and
-reset. **Live Updates** sets how often the visible stack inventory is polled: on
-by default, every 5 seconds; 5, 10, 30 or 60 seconds, or manual.
+Both are under **Settings** and stored in your browser. **Appearance**: theme,
+accent, table density. **Live Updates**: polling of the visible inventory, on by
+default every 5 seconds (5, 10, 30, 60 or manual).

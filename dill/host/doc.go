@@ -3,11 +3,6 @@
 // would change, applies exactly that, and keeps a journal that answers what
 // happened after the caller, or this process, has gone away.
 //
-// The implementation is arriving in parts. [Open], [Host.Status], [Host.Fence],
-// [Host.Acknowledge], [Validate], [Format], [Host.Info], the secret file methods,
-// [Host.Plan] and [Host.Apply] for [Up] work; other operations return
-// [ErrNotImplemented].
-//
 // # Review, then apply
 //
 // [Host.Plan] changes nothing. It returns field-level changes and a digest of
@@ -75,8 +70,8 @@
 // saves its data. [Info.Snapshots] says a host runs it. An Up runs it when it is
 // about to replace the service's container on another image, or creates it
 // again on an image other than the one the data was last run with. It saves
-// only. Dill puts nothing back: restoring is by hand, with the ID of
-// [Host.Snapshots] and whatever the command wrote.
+// only: what was saved goes back when a request asks for it, see "Restoring a
+// snapshot".
 //
 // [Plan.Snapshots] has a step for every service with a block that the Up
 // creates or replaces, and Digest covers them. The [Result] of its Apply has a

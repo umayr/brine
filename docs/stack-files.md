@@ -1,0 +1,94 @@
+# Stack files and variables
+
+## Variables
+
+Set values shared by all stacks under **Variables** (in Settings), and a stack's
+own on its **Variables** tab; the stack's win. Read them in Pkl with a prefix:
+
+```pkl
+local domain = read("env:BRINE_VAR_APP_DOMAIN")
+local level = read?("env:BRINE_VAR_LOG_LEVEL") ?? "info"
+```
+
+Names are upper-case letters, digits and `_`, starting with a letter; enter
+`APP_DOMAIN`, not the prefix.
+
+**Variables are not secrets.** They are stored in plain files and can appear in
+plans, output and container inspection. Use [secrets](secrets.md). Saving a
+variable deploys nothing. Shared variables are visible to every stack.
+
+## Files a stack binds
+
+A workspace stack can hold plain files beside its Pkl files, such as
+`nginx.conf`, and bind them with `./nginx.conf`. Add or upload them in the editor
+(**Add file**); non-text files can be downloaded and replaced. A Git stack takes
+them from the repository.
+
+- Names: up to 8 folder levels, 255 bytes; no `..`, absolute paths or leading
+  dots; no `meta.json` at the top. 128 files and 4 MiB per stack, including
+  Pkl.
+- Only files made in the editor are source. What a container writes beside them
+  is never uploaded, edited or restored, and a source restore refuses while such
+  a file is in the folder it would replace.
+- **Uploaded files are mode 0644 in 0755 folders**, so scripts lose the
+  executable bit (run them through their interpreter), and keys belong in
+  [secrets](secrets.md), not here. Links must be relative and stay inside the
+  project.
+
+## Relative bind mounts
+
+A relative source such as `./data` resolves to a folder of the stack's own on the
+target:
+
+- this machine: `<data-dir>/local-agent/stacks/<stack>/`
+- a paired host: `<deploy-dir>/stacks/<stack>/`
+
+On each deploy, before changing containers, Dill:
+
+- copies the bound project files there, and restarts services that bind a changed
+  one;
+- creates a missing **data folder** (a source not in the project, or an empty
+  folder), mode 0755, and never fills or removes it;
+- removes a file it put there that left the project, if unchanged since;
+  otherwise keeps it and says why;
+- refuses with `bind_conflict`, changing nothing, if a file there differs and the
+  deploy did not write it. Move or delete the named files.
+
+Absolute paths and named volumes are untouched. The review lists files, folders
+and restarts, and warns when a missing file (say `nginx.conf`) would become an
+empty folder.
+
+**This data is not in Brine's backups** ([recovery](control-plane-recovery.md)).
+Back it up like any container data. Deleting a stack leaves the folder.
+
+A first deploy refused with `data_left_behind`, or "the bind mount … would move
+from … to …", means data is in an old folder. Stop the containers, then move it
+(`mv` for data, `cp -a` for a Git folder) to the new path named. The startup log
+gives the command.
+
+## Storage markers
+
+An unmounted NAS leaves an empty folder, and a service would happily start on it.
+Write a marker on the storage, readable by all:
+
+```sh
+printf nas-photos > /mnt/nas/photos/.dill-storage
+```
+
+and require it, on an absolute bind or a volume declaration:
+
+```pkl
+new BindMount {
+  source = "/mnt/nas/photos"; target = "/data"
+  expect = new StorageMarker { id = "nas-photos" }
+}
+```
+
+The review says **checked when deploying**. A missing or wrong marker declines
+the deploy with `check_failed` before any container changes (images may be
+pulled), and Git auto-deploy does not retry that commit. It is **not** checked
+when a container is only started or restarted or when storage disappears while
+running, and a copy of the storage passes. A restore that empties the folder
+deletes the marker, so exclude it.
+
+Needs `dill@0.32.0` or later in the recipe's `amends` line.

@@ -1,22 +1,78 @@
-# Stack source history
+# Source history
 
-**Restore writes files, not runtime state.** Open **History → Checkpoint** to retain the saved Pkl project. The review lists the entrypoint, files and sizes. Only **Retain source revision** captures bytes. To restore, choose **Restore** on the stack, select a retained revision, review the file changes (optionally show the line-by-line source diff), then **Restore as new revision**. Unchanged source cannot create another checkpoint. Reviews are bound to the stack, saved files, revision history and browser session and expire after five minutes.
+Keeps earlier versions of a workspace stack's files and restores them. **Restore
+writes files only**: nothing is deployed, pushed or restored in volumes,
+databases, variables or secret stores. Plan and apply afterwards to change what
+runs.
 
-For example, retain r1, then edit the source. Restoring r1 first preserves the edited files as r2 and then writes r3 ← r1. Nothing is deployed. Inspect Compose and run a new Plan if you intend to change live resources separately. History's remote request references are evidence under a stack name, not a health check, backup, or guarantee of success. A receipt cannot be restored. **View diff** compares each retained revision to the preceding retained revision, without granting restore authority. Over-limit or non-text files are listed with an explicit explanation instead of a partial inline diff.
+It is off until you [turn it on](#turn-it-on), and works on Linux only, for a
+single authenticated Brine that owns its data and archive on a local filesystem.
+Git checkouts are not eligible. Engine ownership checks must succeed at review
+and confirmation.
 
-**Auto-Checkpoint** defaults off. **Settings → Source History** controls the default for all eligible local stacks. Changing the global setting does not scan or copy existing source; it applies from the next eligible browser save. In a stack’s History, choose **Enable Auto-Checkpoint** to retain a baseline and turn it on for that stack, **Disable Auto-Checkpoint** to opt out, or **Use global default** to inherit again. Stack overrides take precedence, including after the global default changes. After authenticated browser source saves Brine retains new file content and entrypoint changes, not duplicate content. If retention fails, the edit remains saved and Brine warns that no checkpoint was retained. API clients using only a bearer token cannot authorize archive writes; saved source edits on an enabled stack return `X-Brine-Source-Checkpoint: not-retained`. If publication is uncertain, Brine reports `unknown` and asks the operator to inspect History before retrying. External file writes, Git pulls, runtime actions, variables and secret stores are not captured. No setting reconstructs earlier unretained edits.
+## Use it
 
-## Opt in offline (Linux only)
+- **Keep a version:** **History → Checkpoint**, review the entrypoint and files,
+  **Retain source revision**. Unchanged source cannot be kept twice.
+- **Restore:** **Restore** on the stack, pick a revision, review (optionally show
+  the diff, which may reveal secrets), **Restore as new revision**. Unsaved edits
+  are first kept as their own revision, so restoring r1 over edits writes r2
+  (edits) and r3 (a copy of r1).
 
-By default no archive is opened and nothing is retained. No change to an existing installation is required. There is no automatic capture, online key management or automatic pruning. Only enable this for a **single authenticated local manager** with exclusive ownership of its data and archive, backed by a reliable local filesystem. No remote worker, shared writers or Git checkout is eligible. Engine ownership inspection is read-only and must succeed at review and confirmation.
+Reviews are tied to the stack, its files, history and your browser session, and
+expire after five minutes. Deploy references in History are not health checks or
+backups, and cannot be restored.
 
-1. Back up Brine data.
-2. Separately provision an **empty mode-0700 archive** and a **32 raw byte key** in a single-link mode-0600 file under a separate mode-0700 key directory. Brine never generates the key. Use canonical, absolute, symlink-free paths outside the data directory and outside each other. Use the service UID, trusted ancestors without group/world write or extended/default ACLs, and a backup strategy for the archive, data and key. In containers, keep these mounts persistent at the same paths; mount the key read-only. Do not put the key or retained data in Git.
-3. Against those pre-existing paths, run Brine once with `--init-source-history --data-dir <data> --source-history-dir <archive> --source-history-key <key-file>`. Initialization refuses a nonempty archive; startup never initializes one. Start the service with the same paths, without the init flag, with a local engine socket and authentication enabled. A missing or wrong key, identity mismatch or damaged archive is an error, not permission to initialize again.
-4. In a signed-in browser open the stack's History. There is no bearer-token write path. Source is limited to private, service-owned mode-0700 directories and single-link mode-0600 project files: up to 128 files (`.pkl` files or a root `PklProject`, and the plain files the stack's editor made, such as `nginx.conf` or `conf/nginx.conf`), 4 MiB total. Folders below the stack's own are made 0700; an older 0755 one is accepted, but one that another user owns or that others can write to makes history unavailable, and the message names the folder and the fix. A plain file a container wrote, hidden files, links and nested mount points are refused or left out, never silently captured, and an empty folder is not captured. Pkl is captured only from 0700 folders: a folder that is not 0700 and holds a Pkl file makes history unavailable, naming it. A container running as Brine's own user that can write into a 0700 stack folder can still add Pkl files there, since it is the same user. Requires Linux `openat2` and atomic directory exchange. Project bytes can themselves contain sensitive data: encryption at rest does not redact content, and the administrator can reveal it during comparison.
+**Auto-Checkpoint** is off by default. **Settings → Source History** sets the
+default for eligible stacks; it applies from the next save, copying nothing
+retroactively. In a stack's History, **Enable**, **Disable** or **Use global
+default**. It keeps changes saved from the browser only, not Git pulls, outside
+writes or API token saves (those answer
+`X-Brine-Source-Checkpoint: not-retained`). If keeping fails, the edit stays
+saved and you are warned. If the result is `unknown`, check History before
+retrying.
 
-The encrypted archive defaults to 100 objects and 256 MiB of logical sealed bytes across all stacks, including unpublished remnants. Set `--source-history-max-objects` (1–512) and/or `--source-history-max-bytes` (1–536870912) on the server command and restart; zero or omission uses the default. For example, append `--source-history-max-objects 200 --source-history-max-bytes 314572800` to your existing startup arguments. Do not reinitialize the archive or change the key. Lowering either limit leaves existing history readable, even above the new limit, but blocks writes that would exceed it. A restore can need two slots: one for current uncheckpointed edits and one for the restored revision. History shows current usage; confirmation checks capacity again before publication. The byte setting is not a filesystem quota. Startup and writes authenticate the retained archive; larger archives take more work. The per-project source limits above are unchanged. A build with the old fixed limits cannot open a larger archive or read a stack lineage longer than 100; preserve a matching backup before upgrading if you need to downgrade. Each stack can reach only its own registration's revisions. Recreating a deleted stack with the same name does not revive the old history. Retention includes source files and entrypoint, not Git state, deployment receipts, Docker resources, databases, volumes, configuration variables, secret stores or executable permission bits.
+## Turn it on
 
-## Interrupted publication or loss
+1. Back up Brine's data.
+2. Create an **empty 0700 archive** folder, and a **32 random bytes** key file,
+   mode 0600, single link, in a separate 0700 folder. Brine never makes the key.
+   Use canonical, symlink-free paths outside the data folder and outside each
+   other, owned by Brine's user, with no group- or world-writable parent or ACL.
+   In containers mount them at the same paths, the key read-only. Never put them
+   in Git.
+3. Initialize once, then start with the same paths and without the init flag:
 
-If confirmation is lost, reload History and inspect the actual source before making another change. **Do not replay an unknown write.** The workspace is exchanged with a private sibling directory. If `stacks/.source-restore-<name>` remains, Brine fences that stack even when history is disabled. Stop all writers, preserve both directories, archive and key, and recover from a verified consistent offline backup. Never delete a marker or initialize an empty replacement as a shortcut. Orphaned encrypted objects consume capacity but grant no restore authority; there is no supported online GC. Preserve matching workspace metadata and archive contents together; key or archive loss is not recoverable from a request record.
+   ```sh
+   brine --init-source-history --data-dir <data> \
+     --source-history-dir <archive> --source-history-key <key-file>
+   ```
+
+A missing or wrong key or a damaged archive is an error, **never a reason to
+initialize again**. Back up the key separately: losing it or the archive is
+permanent.
+
+## What is kept, and limits
+
+- Up to 128 files and 4 MiB per stack: `.pkl`, a root `PklProject` and plain files
+  made in the editor, plus the entrypoint. Not Git state, receipts, variables,
+  secrets, volumes or executable bits.
+- Stacks and project files must be private (0700 folders, 0600 files). A folder
+  holding Pkl that is not 0700, or one that another user owns or can write,
+  makes history unavailable and the message names the fix. Links, hidden files,
+  mount points and container-written files are left out or refused.
+- A container running as Brine's user that can write a stack folder can add Pkl
+  files there.
+- The archive holds 100 objects and 256 MiB (up to 512 and 512 MiB, via
+  `--source-history-max-objects` and `-bytes`) across stacks. No pruning exists.
+  A restore may need two slots. Lowering a limit keeps history readable but blocks
+  writes past it. Not a filesystem quota.
+- Source is encrypted at rest but not redacted; it may contain secrets.
+- A stack deleted and recreated does not see the old history.
+
+## If a restore is interrupted
+
+Reload History and look at the actual files. **Do not repeat an unknown write.**
+If `stacks/.source-restore-<name>` remains, Brine fences the stack. Stop all
+writers, keep both folders, the archive and key, and recover from a consistent
+backup. Never delete the marker or start an empty archive.
