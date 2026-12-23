@@ -10,20 +10,21 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/log"
+	"github.com/umayr/brine/dill/internal/schema"
 )
 
 // version is set at build time via -ldflags "-X main.version=<tag>".
 var version = "dev"
 
 // starterTemplate is written by `dill init`.
-const starterTemplate = `amends "../../dill.pkl"
+const starterTemplate = `amends "` + schema.URI + `"
 
 config {
   name   = "myapp"
-  engine = "podman"
+  engine = "podman" // or "docker"
   services {
     ["web"] {
-      image = "nginx:alpine"
+      image = "docker.io/library/nginx:alpine"
       ports {
         new Port { target = 80; published = 8080 }
       }

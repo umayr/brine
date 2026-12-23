@@ -68,7 +68,7 @@ Most commands also accept the first five after the command name.
 
 | Command | Flags | Does |
 |---|---|---|
-| `init` | `--dry-run` | Write a starter recipe; never overwrites. Change its `amends` line to the package URI in the [README](../README.md#first-stack) |
+| `init` | `--dry-run` | Write a starter recipe; never overwrites |
 | `validate` | `--format text\|json\|operation-v1`, `--stdin` | Check the recipe without an engine. `--stdin` resolves imports beside `-f`, which must be writable |
 | `config` | `--format json\|yaml` (json), `--show-env` | Resolved recipe; environment values show as `[redacted]` without `--show-env` |
 | `catalog` | `--format json` | [What the stack exposes](catalog.md) |
