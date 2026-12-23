@@ -88,7 +88,7 @@
 
       <div class="nf-actions">
         <span id="editor-dirty" class="nf-dirty" role="status" hidden>Unsaved changes</span>
-        <button type="submit" class="ui-button ui-button-primary ui-button-sm">{{icon "save"}}<span>Update</span></button>
+        <button type="submit" class="ui-button ui-button-primary ui-button-sm">{{icon "save"}}<span>Save</span></button>
         <button type="button" id="validate-btn" class="ui-button ui-button-ghost ui-button-sm"
           hx-post="/web/stacks/{{.Stack.Name}}/validate" hx-sync="#editor-form:abort" hx-target="#edit-result" hx-swap="innerHTML" hx-include="[name=pkl_content],[name=active_file]"
           {{if .NestedFile}}disabled title="save and validate the saved entrypoint"{{else if .PlainFile}}disabled title="only Pkl files are validated"{{end}}>Validate</button>

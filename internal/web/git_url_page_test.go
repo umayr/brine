@@ -58,7 +58,7 @@ func TestReadOnlyGitStackIsNotEdited(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(page, `id="pkl-readonly"`) {
 		t.Fatalf("not shown: %d %s", w.Code, page)
 	}
-	for _, offer := range []string{`id="editor-form"`, "new-file-modal", ">Update<", "insertSnippet('", "Set as entrypoint", "Delete file", `id="replace-file-form"`} {
+	for _, offer := range []string{`id="editor-form"`, "new-file-modal", ">Save<", "insertSnippet('", "Set as entrypoint", "Delete file", `id="replace-file-form"`} {
 		if strings.Contains(page, offer) {
 			t.Errorf("offers %s", offer)
 		}

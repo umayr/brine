@@ -61,8 +61,13 @@ func TestRecipeCreatesAStackAndDeploysNothing(t *testing.T) {
 	if !strings.Contains(edit, `needs a secret before you deploy it: <span class="ui-mono">pg-password</span>`) || strings.Contains(edit, "<script>,") {
 		t.Fatalf("editor: %s", edit)
 	}
-	if plain := r.do("GET", "/stacks/pg/edit", r.session, nil).Body.String(); strings.Contains(plain, "before you deploy it") {
+	plain := r.do("GET", "/stacks/pg/edit", r.session, nil).Body.String()
+	if strings.Contains(plain, "before you deploy it") {
 		t.Fatal("the note shows without a secret to name")
+	}
+	// Update pulls images on the stack's page, so the editor's button is Save.
+	if !strings.Contains(plain, "<span>Save</span>") || strings.Contains(plain, "<span>Update</span>") {
+		t.Fatal("the editor does not call saving Save")
 	}
 
 	// The same name again is refused, and the stack keeps what it had.
