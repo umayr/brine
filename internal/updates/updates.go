@@ -172,7 +172,7 @@ type Checker struct {
 	// it is one the recipe's pin keeps an update from fetching.
 	Publish func(ctx context.Context, stack Stack, digest string, pinned bool) error
 	// PublishVersion, when set, is told once of each later version of a stack,
-	// as "repository tag".
+	// as "repository:tag".
 	PublishVersion func(ctx context.Context, stack Stack, version string) error
 
 	now    func() time.Time
@@ -597,9 +597,10 @@ func (c *Checker) publishVersions(ctx context.Context, s Stack, images []Image, 
 		if found == nil || found.State != Available {
 			continue
 		}
-		repository, _, _ := Tagged(image.Reference)
+		ref, tag, _ := Tagged(image.Reference)
+		repository := strings.TrimSuffix(ref, tag)
 		for _, newer := range found.Newer {
-			version := repository + " " + newer.Tag
+			version := repository + newer.Tag
 			if slices.Contains(r.Notified, "version "+version) {
 				continue
 			}

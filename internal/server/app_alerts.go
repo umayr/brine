@@ -1,17 +1,15 @@
 package server
 
 import (
-	"context"
-
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-// watchApps tells the alerts what one sample says of each stack of a target. It
-// reads nothing from the engine: the list and the health are the sample's.
-func (s *Server) watchApps(ctx context.Context, target webhooks.Resource, stacks map[string]*store.Stack, containers map[string][]engine.ContainerInfo, health map[string][]webhooks.Observation) error {
+// appSamples is what one sample says of each stack of a target. It reads
+// nothing from the engine: the list and the health are the sample's.
+func (s *Server) appSamples(stacks map[string]*store.Stack, containers map[string][]engine.ContainerInfo, health map[string][]webhooks.Observation) []webhooks.AppSample {
 	samples := make([]webhooks.AppSample, 0, len(stacks))
 	for name, st := range stacks {
 		sample := webhooks.AppSample{Stack: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}}
@@ -48,5 +46,5 @@ func (s *Server) watchApps(ctx context.Context, target webhooks.Resource, stacks
 		}
 		samples = append(samples, sample)
 	}
-	return s.webhooks.WatchApps(ctx, target, samples)
+	return samples
 }

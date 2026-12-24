@@ -258,7 +258,7 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 			return e
 		}
 	}
-	if err := s.watchApps(ctx, target, byName, grouped, healths); err != nil {
+	if err := s.webhooks.WatchApps(ctx, target, s.appSamples(byName, grouped, healths)); err != nil {
 		return err
 	}
 	return s.webhooks.MarkUnobserved(ctx, target.ID, seen)

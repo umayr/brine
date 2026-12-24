@@ -2,6 +2,7 @@ package updates
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -130,5 +131,26 @@ func TestListingsAndSavedLogins(t *testing.T) {
 	x.LoginChanged("ghcr.io")
 	if len(x.st.Versions) != 0 {
 		t.Fatal("the listing of the old login is kept")
+	}
+}
+
+func TestEachLaterVersionIsPublishedOnce(t *testing.T) {
+	x := versioned(t, 1, "app:1.4.2")
+	var published []string
+	publish := func(_ context.Context, _ Stack, version string) error {
+		published = append(published, version)
+		return nil
+	}
+	x.PublishVersion = publish
+	x.checkAll()
+	x.after(Interval + Spread)
+	x.open()
+	x.PublishVersion = publish
+	x.fake.versions.Newer = append(x.fake.versions.Newer, &agentapi.NewerTag{Step: "minor", Tag: "1.5.0"})
+	if err := x.Check(context.Background(), x.fake.stacks[0]); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"docker.io/library/app:1.4.3", "docker.io/library/app:1.5.0"}; !slices.Equal(published, want) {
+		t.Fatal(published)
 	}
 }
