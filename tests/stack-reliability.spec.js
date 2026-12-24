@@ -86,6 +86,8 @@ test('an app that waits for its storage says so, and has its own setting', async
   await line.getByLabel('Tries').fill('1');
   await line.getByLabel('Tries').press('Enter');
   await expect(line).toContainText('Restart when unhealthy: after 5 min, 1 try');
+  // Until htmx has taken the new form, a submit would load the page instead.
+  await expect(line).not.toHaveClass(/htmx-added/);
   await expect(edit).toBeFocused();
   await page.keyboard.press('Enter');
   await line.getByLabel('Restart when unhealthy').selectOption('');
