@@ -20,7 +20,6 @@ type ownCatalog struct {
 	typedFixture
 	t          *testing.T
 	repo, id   string
-	meta, pkl  string
 	gitProgram string
 }
 

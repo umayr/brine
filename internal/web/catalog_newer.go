@@ -322,7 +322,10 @@ func (h *Handler) showRecipe(w http.ResponseWriter, r *http.Request, status int,
 	d := &recipePageData{pageData: pageData{Page: "stacks", ParentHref: "/stacks/" + stack.Name}, Stack: stack.Name,
 		AppName: s.App.Name, From: s.From(), Note: show.note, Problems: show.problems}
 	var m recipeMerge
+	signedIn := auth.CookieAuthenticated(r)
 	switch {
+	case !signedIn:
+		d.Refused = "Sign in with a browser session to take a newer recipe."
 	case s.offered():
 		m, d.Refused = h.mergeRecipe(r.Context(), stack, s)
 	case s.State == recipeSame:
@@ -334,7 +337,7 @@ func (h *Handler) showRecipe(w http.ResponseWriter, r *http.Request, status int,
 	default:
 		d.Refused = "What the catalog has cannot be read right now."
 	}
-	if s.offered() {
+	if signedIn && s.offered() {
 		d.Recipe = s.App.Digest()
 	}
 	if d.Refused == "" {
@@ -468,14 +471,12 @@ func (h *Handler) recipeAccept(w http.ResponseWriter, r *http.Request) {
 	audit.NoteTarget(r.Context(), stack.Host, name, "")
 	if len(answers.Secrets) > 0 {
 		target, err := h.catalogHost(r.Context(), stack.Host)
-		why := ""
 		if err != nil {
-			why = ". " + err.Error()
-		} else {
-			why = h.noSecrets(target)
+			target.NoSecrets = err.Error()
 		}
-		if secretsRefused := secretsNameRefused(name); why == "" && secretsRefused != "" {
-			why = ". " + secretsRefused
+		why := h.noSecrets(target)
+		if refusedName := secretsNameRefused(name); refusedName != "" {
+			why = ". " + refusedName
 		}
 		if why != "" {
 			again("Nothing was changed.", "This recipe needs new secrets"+why)
