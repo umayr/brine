@@ -82,6 +82,13 @@ type Service struct {
 	changing                                   sync.Map // container ID while a change runs
 	metrics                                    metricsHub
 	deploying                                  deployState
+
+	// imageUse is shared by pulls and held alone by a removal. imagesChangedAt
+	// is when the last pull or deploy here began or ended, in the host's time.
+	imageUse        sync.RWMutex
+	imagesChangedAt atomic.Int64
+	diskMu          sync.Mutex
+	diskRead        *diskRead
 }
 
 // counter limits how many of one long call run at once.
@@ -147,7 +154,10 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id, Rootless: details.Rootless}
 	}
 	if out.Access == agentapi.Access_ACCESS_DEPLOY && engine.Offers[engine.ImageOriginReader](s.Engine) {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
+	}
+	if engine.Offers[engine.DiskUsageReader](s.Engine) {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_DISK_USAGE)
 	}
 	if out.Access == agentapi.Access_ACCESS_DEPLOY {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_LOGINS)

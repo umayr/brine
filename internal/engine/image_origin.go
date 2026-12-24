@@ -21,7 +21,11 @@ func (e *DockerEngine) ImageOrigin(ctx context.Context, id string) (registrychec
 	if err != nil {
 		return registrycheck.Local{}, err
 	}
-	return registrycheck.Local{RepoDigests: detail.RepoDigests, OS: detail.Os, Architecture: detail.Architecture, Variant: detail.Variant}, nil
+	local := registrycheck.Local{RepoDigests: detail.RepoDigests, OS: detail.Os, Architecture: detail.Architecture, Variant: detail.Variant}
+	if detail.Config != nil {
+		local.Source = detail.Config.Labels["org.opencontainers.image.source"]
+	}
+	return local, nil
 }
 
 // ImageOrigin forwards only the optional capability.

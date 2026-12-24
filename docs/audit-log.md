@@ -20,6 +20,9 @@ Filter by actor, action, object, host, stack or revision.
   it did; see History).
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
+- Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
+  `object` is how many were removed and their size. The names are on the disk
+  usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
 - A person's token is `token:<name> (sso:<handle>)`.
 - A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),

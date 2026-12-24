@@ -49,6 +49,7 @@ type stackHandler struct {
 	engine        string
 	agents        dill.HostAgents
 	onDeleted     func(context.Context, *store.Stack) error
+	disk          DiskUsage
 	removeSecrets func(context.Context, *store.Stack) error
 	// fetch brings a connected repository up to date; nil without any.
 	fetch func(context.Context, string) error

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
@@ -390,13 +392,33 @@ func (e *DockerEngine) PullImage(ctx context.Context, ref string) (io.ReadCloser
 		return nil, err
 	}
 	// The pull has ended when its progress is closed.
-	return changedOnClose{progress}, nil
+	return pulling(progress), nil
+}
+
+// lastPull is when this process last began or ended a pull, for a removal to
+// tell that an image may have been pulled since its review.
+var lastPull atomic.Int64
+
+// LastPull is when this process last began or ended a pull, or zero.
+func LastPull() time.Time {
+	if n := lastPull.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
+
+func notePull() { lastPull.Store(time.Now().UnixNano()) }
+
+func pulling(stream io.ReadCloser) io.ReadCloser {
+	notePull()
+	return changedOnClose{stream}
 }
 
 type changedOnClose struct{ io.ReadCloser }
 
 func (c changedOnClose) Close() error {
 	defer Changed()
+	defer notePull()
 	return c.ReadCloser.Close()
 }
 
@@ -426,17 +448,24 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 	if c.Created > 0 {
 		created = time.Unix(c.Created, 0)
 	}
+	var mounted []string
+	for _, m := range c.Mounts {
+		if m.Type == mount.TypeImage {
+			mounted = append(mounted, cmp.Or(m.Name, m.Source))
+		}
+	}
 	return ContainerInfo{
-		Created: created,
-		ImageID: c.ImageID,
-		ID:      c.ID,
-		Name:    name,
-		Image:   c.Image,
-		State:   c.State,
-		Status:  c.Status,
-		Ports:   ports,
-		Labels:  c.Labels,
-		Stack:   c.Labels["dill.stack"],
+		Created:     created,
+		ImageID:     c.ImageID,
+		ImageMounts: mounted,
+		ID:          c.ID,
+		Name:        name,
+		Image:       c.Image,
+		State:       c.State,
+		Status:      c.Status,
+		Ports:       ports,
+		Labels:      c.Labels,
+		Stack:       c.Labels["dill.stack"],
 		// This API version's list has no health field; Docker puts it in
 		// Status.
 		HealthStatus: healthOfStatus(c.Status),

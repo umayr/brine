@@ -7,8 +7,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - One engine per Brine or agent process; a stack has one target.
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
-- No prune. No container stats where the engine reports none (Podman without
-  cgroups).
+- No prune: only [unused images](containers.md#disk-usage) are removed, after a
+  review. Volumes, containers and build cache are not.
+- No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
@@ -16,7 +17,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- Notifications are outgoing webhooks only.
+- Notifications are outgoing webhooks only. A [later
+  version](deploying.md#later-versions) sends none.
+- A version is judged by its number, not by when it was published. An old tag
+  with a higher number is offered as newer: check the plan and release notes.
 - Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
   be edited in Brine, and a repository's settings cannot be changed: to change
   one, delete its stacks and connect it again.
@@ -57,8 +61,16 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   `docker volume prune` on a Dill host. A pruned image does not return; a marker
   volume returns when the agent next opens its folder or deploys.
 
-## Docker 29 drops an image you build over
+## Disk usage cannot see every use of an image
 
+- **You see:** an image removed that was about to be used again.
+- **Why:** engines do not say when an image was last used. A pull of the very
+  same image by another tool, a `dill` run on an engine without a Brine agent,
+  or a stack that was stopped before its host noted recipe images, leaves no
+  trace.
+- **Do:** pull it again; untick images other tools rely on.
+
+## Docker 29 drops an image you build over
 - **You see:** after a build on the host, containers show a bare image ID, and
   **Go back to this version** says the image is not there.
 - **Why:** with the containerd image store, building over a tag deletes the old

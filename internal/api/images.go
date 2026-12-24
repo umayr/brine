@@ -16,6 +16,7 @@ import (
 type imageHandler struct {
 	agent agent.Agent
 	hosts *pairedHosts
+	disk  DiskUsage
 }
 
 func (h *imageHandler) list(w http.ResponseWriter, r *http.Request) {

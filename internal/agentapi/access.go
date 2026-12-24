@@ -40,6 +40,8 @@ var requiredAccess = map[string]Access{
 	HostService_StreamContainerLogs_FullMethodName:  Access_ACCESS_READ_ONLY,
 	HostService_GetContainerStats_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_ListImages_FullMethodName:           Access_ACCESS_READ_ONLY,
+	HostService_GetDiskUsage_FullMethodName:         Access_ACCESS_READ_ONLY,
+	HostService_RemoveUnusedImage_FullMethodName:    Access_ACCESS_DEPLOY,
 	HostService_ListResources_FullMethodName:        Access_ACCESS_READ_ONLY,
 	HostService_DescribeProject_FullMethodName:      Access_ACCESS_DEPLOY,
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
@@ -63,6 +65,7 @@ var requiredAccess = map[string]Access{
 	HostService_CheckImageAccess_FullMethodName:     Access_ACCESS_DEPLOY,
 	HostService_CheckImageUpdate_FullMethodName:     Access_ACCESS_DEPLOY,
 	HostService_CheckRegistryLogin_FullMethodName:   Access_ACCESS_DEPLOY,
+	HostService_CheckImageVersions_FullMethodName:   Access_ACCESS_DEPLOY,
 	HostService_Console_FullMethodName:              Access_ACCESS_DEPLOY,
 }
 

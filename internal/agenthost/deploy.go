@@ -29,6 +29,8 @@ type Deployer interface {
 	WriteSecret(context.Context, string, host.SecretGrant, []byte) error
 	RemoveSecret(context.Context, string, string) (bool, error)
 	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
+	KeptImages(context.Context) (map[string]host.ImageUse, error)
+	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -231,6 +233,8 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 		defer close(op.done)
 		defer s.endOperation(id)
 		defer cancel()
+		s.imagesChanged()
+		defer s.imagesChanged()
 		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest(), Logins: hostLogins(in.GetLogins())}, func(e host.Event) {
 			select {
 			case events <- e:

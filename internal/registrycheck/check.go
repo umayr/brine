@@ -28,6 +28,8 @@ type Local struct {
 	// RepoDigests are the engine's "repository@digest" names of the image.
 	RepoDigests               []string
 	OS, Architecture, Variant string
+	// Source is the image's org.opencontainers.image.source label.
+	Source string
 }
 
 // Why the answer cannot be told.
@@ -39,10 +41,49 @@ var (
 	ErrRateLimit  = errors.New("the registry's rate limit is reached")
 	ErrNoAnswer   = errors.New("the registry did not answer")
 	ErrNoPlatform = errors.New("the registry has none for this platform")
+	ErrTooMany    = errors.New("the repository has too many tags")
 	// With a login of the caller's.
 	ErrNoAccess = errors.New("the login has no access to it")
 	ErrNotAsked = errors.New("the registry asks for no login")
 )
+
+// A listing is bounded, since some repositories have tens of thousands of
+// tags: tagPages requests of up to tagPageSize tags each.
+const (
+	tagPages    = 50
+	tagPageSize = 1000
+)
+
+// Tags are all the tags of the reference's repository, or ErrTooMany: a part of
+// the list, which is in no useful order, says nothing about what is newest.
+// login is as for Head.
+func Tags(ctx context.Context, ref string, login *Login) ([]string, error) {
+	_, tag, err := parse(ref)
+	if err != nil {
+		return nil, err
+	}
+	options, explain := asking(ctx, tag.Context().RegistryStr(), login)
+	puller, err := remote.NewPuller(append(options, remote.WithPageSize(tagPageSize))...)
+	if err != nil {
+		return nil, ErrNoAnswer
+	}
+	lister, err := puller.Lister(ctx, tag.Context())
+	if err != nil {
+		return nil, explain(err)
+	}
+	var out []string
+	for pages := 0; lister.HasNext(); pages++ {
+		if pages == tagPages {
+			return nil, ErrTooMany
+		}
+		page, err := lister.Next(ctx)
+		if err != nil {
+			return nil, explain(err)
+		}
+		out = append(out, page.Tags...)
+	}
+	return out, nil
+}
 
 // Pin takes apart a reference that names a digest. tagged is the reference
 // without it, empty when there is no tag to ask for, and held the

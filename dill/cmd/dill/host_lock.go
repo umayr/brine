@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -43,6 +44,18 @@ type hostStack struct {
 	state    *coordination.State
 	engineID string
 	dir      string // the state folder
+}
+
+// noteImages tells the state folder which images the stack's recipe names, so
+// that Brine does not remove one. deployed says its up succeeded.
+func (h hostStack) noteImages(ctx context.Context, stack string, cfg *config.DillConfig, deployed bool) error {
+	if h.state == nil {
+		return nil
+	}
+	if err := h.state.NoteImages(ctx, stack, cfg.ImageRefs(), deployed); err != nil {
+		return fmt.Errorf("note the images of stack %s in %s: %w", stack, h.dir, err)
+	}
+	return nil
 }
 
 // lockHostState is lockHostStack with the folder.
@@ -78,13 +91,22 @@ func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator
 		}
 		return hostStack{}, fmt.Errorf("take the lock of stack %s in %s: %w", stack, marker.Dir, err)
 	}
+	// Nor does Brine remove an image this command may need.
+	images, err := state.ShareImages(wait, func() {
+		fmt.Fprintf(hostLockOutput, "Waiting for an image removal to finish (lock in %s)...\n", marker.Dir)
+	})
+	if err != nil {
+		lock.Release()
+		state.Close()
+		return hostStack{}, fmt.Errorf("take the image lock in %s: %w", marker.Dir, err)
+	}
 	switch id, err := state.Unresolved(ctx, engineID, stack); {
 	case err != nil:
 		fmt.Fprintf(hostLockOutput, "Warning: could not read the host deploy records of stack %s in %s: %v\n", stack, marker.Dir, err)
 	case id != "":
 		fmt.Fprintf(hostLockOutput, "Warning: an earlier host deploy of stack %s (request %s) ended with an unknown outcome. Brine refuses new deploys of this stack until someone acknowledges it there; this command goes ahead.\n", stack, id)
 	}
-	return hostStack{release: func() { lock.Release(); state.Close() }, state: state, engineID: engineID, dir: marker.Dir}, nil
+	return hostStack{release: func() { images(); lock.Release(); state.Close() }, state: state, engineID: engineID, dir: marker.Dir}, nil
 }
 
 // openHostFolder opens the state folder the engine's marker names, without

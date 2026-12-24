@@ -72,6 +72,12 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		return agentapi.NewError(agentapi.ReasonBusy, "too many pulls are running")
 	}
 	defer release()
+	// No image is removed while one is pulled, and a review made before this
+	// pull no longer holds.
+	s.imageUse.RLock()
+	defer s.imageUse.RUnlock()
+	s.imagesChanged()
+	defer s.imagesChanged()
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
 	// Tells a silent engine from a failed pull: with credentials, the pull's

@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 // localDeployGitStack is the Git stack the local-deploys fixture adds, so that
@@ -72,9 +73,9 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	if a.rollback {
 		actions = append(actions, "recover")
 	}
-	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS}
+	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_DISK_USAGE}
 	if a.rollback {
-		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
+		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
 	}
 	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
 		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
@@ -85,6 +86,24 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 		Deploy:   &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: actions, PlanImages: true, PinnedImages: a.rollback, Snapshots: a.rollback, Restore: a.rollback, SnapshotRemoval: a.rollback, DeleteVolumes: true, SecretFiles: true},
 		Access:   a.access(),
 	}, nil
+}
+
+// GetDiskUsage answers two unused images, one of them kept, and no build cache.
+func (fixtureAgent) GetDiskUsage(context.Context, *agentapi.GetDiskUsageRequest) (*agentapi.GetDiskUsageResponse, error) {
+	amount := func(count, size uint64) *agentapi.Amount { return &agentapi.Amount{Count: &count, Bytes: &size} }
+	image := func(c, name, kept string) *agentapi.DiskImage {
+		return &agentapi.DiskImage{Id: "sha256:" + hexRun(c, 64), Names: []string{name}, SizeBytes: 120000000, Kept: kept}
+	}
+	return &agentapi.GetDiskUsageResponse{
+		ObservedAt: timestamppb.Now(), EngineId: "docker:fixture",
+		Images: amount(5, 1220000000), StoppedContainers: amount(0, 0), Volumes: amount(2, 3<<30), UnusedImages: amount(2, 240000000),
+		DiskImages: []*agentapi.DiskImage{image("e", "registry.example/left:1", ""), image("f", "registry.example/data:1", "snapshot")},
+	}, nil
+}
+
+// RemoveUnusedImage removes nothing and says it did.
+func (fixtureAgent) RemoveUnusedImage(context.Context, *agentapi.RemoveUnusedImageRequest) (*agentapi.RemoveUnusedImageResponse, error) {
+	return &agentapi.RemoveUnusedImageResponse{Outcome: agentapi.ImageRemoval_IMAGE_REMOVAL_REMOVED}, nil
 }
 
 func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse]) error {
@@ -261,7 +280,11 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *hostdeploy.Store, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack} {
-			if _, err := st.Create(name, fixturePkl(name)); err != nil {
+			recipe := fixturePkl(name)
+			if name == earlierStack {
+				recipe += "\nlocal dbImage = \"" + fixtureVersionedImage + "\"\n"
+			}
+			if _, err := st.Create(name, recipe); err != nil {
 				return nil, nil, err
 			}
 		}
@@ -322,14 +345,14 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 // fixture engine already answers.
 type agentEngine struct{ *fixtureEngine }
 
-// ListImages also has the images the fixture's snapshots were saved with; the
-// expired safety copy's is gone.
+// ListImages also has the images the fixture's deploys ran and its snapshots were
+// saved with; the expired safety copy's is gone.
 func (e agentEngine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 	images, err := e.fixtureEngine.ListImages(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range []string{"a", "b"} {
+	for _, c := range []string{"a", "b", "e"} {
 		id := "sha256:" + hexRun(c, 64)
 		images = append(images, engine.ImageInfo{ID: id[7:19], FullID: id})
 	}

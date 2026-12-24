@@ -44,7 +44,7 @@ list shows the first published port.
 
 ## Images, networks and volumes
 
-**Images** lists, pulls and removes. For a private registry, open **Private
+**Images** lists, pulls and removes (see [Disk usage](#disk-usage)). For a private registry, open **Private
 registry credentials** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
@@ -52,6 +52,50 @@ trusted HTTPS.
 
 **Networks & volumes** (under **More**) is read-only. "Unused" is only a hint;
 there is no delete or prune.
+
+## Disk usage
+
+**Images → Disk usage** shows what takes up a host's disk: images, unused
+images, stopped containers, volumes and build cache. It asks the engine only when
+you open the view or press **Refresh**, which can take a while. What the engine
+does not report reads **not reported** (Podman's build cache, for one).
+
+An owner can remove unused images there. They are listed with their sizes, all
+chosen except those no stack here ran; untick any and press **Remove chosen
+images**. Images share layers, so a removal frees **up to** the sizes shown.
+On Podman, an image built there can leave its build steps behind as images
+without a name: they are listed at the next review.
+Volumes, containers and build cache are only shown.
+
+An image stays, with its reason, when:
+
+- a container uses or mounts it, running or stopped (it is not listed at all);
+- Dill named it: [kept images](going-back.md#kept-images);
+- it is needed to restore data;
+- a recipe of a stack names it (service, job or snapshot command), in the
+  last deploy that succeeded or in any plan or attempt since;
+- it is of a deploy Brine can go back to, one that failed or has no final
+  answer, or a plan less than a day old.
+
+Nothing is removable, and the page says why, when:
+
+- the host cannot say what is kept, or a deploy is running;
+- a stack with containers has not been planned or deployed since its host got
+  this version: **Plan** it once;
+- deploy records name a stack Brine does not have and did not delete. If it was
+  deleted by an earlier release, delete `<data-dir>/host-deploys/<stack>`;
+- a container has an image mounted by name: mount it by image ID instead.
+
+A list serves one removal, for 15 minutes. What is kept is read again before
+each image, and the host checks it by ID and without force: **removed**,
+**still in use**, **kept** or **unknown**. The rest is left when a stack, plan or
+deploy changed, or a deploy started, which waits only for the image being
+removed. A pull or deploy since the list was read keeps them all. An image with
+several names may need force, and then stays. The view shows the last removal
+with its names.
+
+A paired host with an older agent cannot report disk usage. A read-only agent
+reports it and removes nothing.
 
 ## Other hosts
 

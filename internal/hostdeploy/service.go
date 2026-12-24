@@ -210,6 +210,8 @@ type Service struct {
 	// stack it removed. Records outlive a deleted stack; one made before this
 	// stack was is another stack's and earns this one no trust. Set at startup.
 	Known func(stack string) (time.Time, error)
+	// StackState, when set, differs once any stack changed. Set at startup.
+	StackState func() (string, error)
 	// Journal, when set, hears each request Apply sends. Set at startup.
 	Journal Journal
 	// Approval is the stack's Needs a second person setting.
@@ -228,9 +230,10 @@ type Service struct {
 	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
 
-	mu    sync.Mutex
-	locks map[string]chan struct{}
-	runs  map[string]*Run
+	mu      sync.Mutex
+	reviews map[string]review // of disk usage, by ID
+	locks   map[string]chan struct{}
+	runs    map[string]*Run
 }
 
 // New returns a Service.
@@ -491,6 +494,8 @@ type Support struct {
 	SavedLogins, SavedHubLogin bool
 	// Podman says that is its engine.
 	Podman bool
+	// ImageVersions says it can also look for later version tags.
+	ImageVersions bool
 }
 
 // Supports asks the host what its agent supports.
@@ -516,6 +521,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		SavedLogins:     slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_LOGINS),
 		SavedHubLogin:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN),
 		Podman:          d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN,
+		ImageVersions:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_VERSIONS),
 	}
 }
 

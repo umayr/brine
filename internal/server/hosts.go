@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -24,6 +26,7 @@ func (s *Server) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	s.deployDirectory().paired = dir
 	s.web.EnableHostDeploys(s.hostDeploys())
 	s.mount.EnableHosts(dir)
+	s.mount.SetDiskUsage(s.hostDeploys())
 	s.mount.OnRemoveSecretFiles(s.web.RemoveSecretFiles)
 	s.mount.SetHostStacks(hostStacks{s})
 }
@@ -43,6 +46,7 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 		s.web.SetLocalStackData(filepath.Join(abs, "local-agent", "stacks"))
 	}
 	s.mount.SetHostStacks(hostStacks{s})
+	s.mount.SetDiskUsage(s.hostDeploys())
 	s.mount.EnableLocalDeploys()
 	s.mount.OnRemoveSecretFiles(s.web.RemoveSecretFiles)
 }
@@ -74,6 +78,18 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 				return time.Time{}, err
 			}
 			return st.CreatedAt, nil
+		}
+		s.deploys.StackState = func() (string, error) {
+			stacks, err := s.store.List()
+			if err != nil {
+				return "", err
+			}
+			var out []string
+			for _, st := range stacks {
+				out = append(out, st.Name+" "+st.UpdatedAt.UTC().Format(time.RFC3339Nano))
+			}
+			slices.Sort(out)
+			return strings.Join(out, "\n"), nil
 		}
 		s.deploys.Approval = func(stack string) (*store.Approval, error) {
 			st, err := s.store.Get(stack)
