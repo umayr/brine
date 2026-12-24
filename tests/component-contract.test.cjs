@@ -550,3 +550,8 @@ test('Down and Teardown have icons of their own', () => {
 test('row actions are not faded: a faded Remove falls below the text contrast', () => {
   for (const file of cssFiles()) assert.doesNotMatch(stripComments(read(file)), /\.ui-row-actions\b[^{}]*\{[^}]*opacity/, file);
 });
+
+test('a summary gets the same focus ring as every other control', () => {
+  const rule = stripComments(read('internal/web/assets/css/base.css')).match(/:where\(([^)]*)\):focus-visible/);
+  for (const control of ['button', 'a', 'input', 'select', 'textarea', 'summary']) assert.ok(rule[1].split(/,\s*/).includes(control), control);
+});
