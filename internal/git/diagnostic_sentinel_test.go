@@ -62,7 +62,7 @@ exit 9
 		t.Fatal(err)
 	}
 	runner := &Runner{Binary: bin}
-	if _, _, err = PullAndRecord(context.Background(), runner, st, "demo", repo, ""); err == nil {
+	if _, _, err = PullAndRecord(context.Background(), runner, st, "demo", repo, &store.GitSource{}); err == nil {
 		t.Fatal("failing pull reported success")
 	}
 	got, err := st.Get("demo")
@@ -96,7 +96,7 @@ exit 9
 	if err = os.Remove(fail); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, err = PullAndRecord(context.Background(), runner, st, "demo", repo, ""); err != nil {
+	if _, _, err = PullAndRecord(context.Background(), runner, st, "demo", repo, &store.GitSource{}); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := store.NewFSStore(root)

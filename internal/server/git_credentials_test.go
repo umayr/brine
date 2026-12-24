@@ -60,13 +60,16 @@ func TestGitCredentialsAreWriteOnly(t *testing.T) {
 		"no CSRF":   session(false),
 		"API token": func(r *http.Request) { r.Header.Set("Authorization", "Bearer "+creds.APIToken) },
 	} {
-		for _, path := range []string{"/settings/git", "/settings/git/delete", "/settings/git/fingerprint"} {
+		for _, path := range []string{"/settings/git", "/settings/git/delete", "/settings/git/fingerprint", "/settings/git/defaults"} {
 			if w := send(http.MethodPost, path, form, refused); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized && w.Code != http.StatusFound {
 				t.Errorf("%s %s: %d", name, path, w.Code)
 			}
 		}
 		if saved() != "" {
 			t.Fatalf("%s saved a credential", name)
+		}
+		if _, err := os.Stat(filepath.Join(data, git.SettingsName)); err == nil {
+			t.Fatalf("%s saved the defaults", name)
 		}
 	}
 	w := send(http.MethodPost, "/settings/git", form, session(true))

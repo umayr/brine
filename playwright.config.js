@@ -25,6 +25,7 @@ if (managedAuth) {
   process.env.BRINE_HOSTS_INVENTORY_BASE_URL ||= testURL(273);
   process.env.BRINE_HOSTS_ATTENTION_BASE_URL ||= testURL(276);
   process.env.BRINE_RUNS_BASE_URL ||= testURL(279);
+  process.env.BRINE_MOVES_BASE_URL ||= testURL(282);
   process.env.BRINE_MANAGED_SECRETS_BASE_URL ||= testURL(161);
 }
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= testURL(90);
@@ -37,6 +38,8 @@ process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
 process.env.BRINE_NEWER_BASE_URL ||= testURL(102);
+// By name: a passkey belongs to one, never to a number.
+process.env.BRINE_FACTORS_BASE_URL ||= testURL(130).replace('127.0.0.1', 'localhost');
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
 const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path), reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 });
@@ -58,6 +61,7 @@ module.exports = defineConfig({
     fixture('--auth --synthetic-recipes', 102),
     // Its own: it makes and removes networks.
     fixture('--auth --synthetic-local-deploys --synthetic-networks', 131),
+    fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
@@ -69,6 +73,7 @@ module.exports = defineConfig({
       hosts('--containers', 273),
       hosts('--containers', 276),
       hosts('--containers --runs', 279),
+      hosts('--moves', 282),
       fixture('--synthetic-managed-secrets', 161),
       fixture('--synthetic-activity', 150),
       fixture('--synthetic-activity --activity-mode deploys-off', 151),

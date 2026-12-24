@@ -226,7 +226,7 @@ func (s *Service) latest(ctx context.Context, st *store.Stack) (Repository, Chan
 	if c.Sent != "" {
 		return Repository{}, c, ErrUnsettled
 	}
-	r, err := s.fetch(ctx, st.Git.Repository)
+	r, err := s.fetch(ctx, st.Git.Repository, true)
 	if err != nil {
 		return r, c, fmt.Errorf("the repository could not be fetched, so nothing was pushed: %w", err)
 	}
@@ -335,7 +335,7 @@ func (s *Service) settle(ctx context.Context, st *store.Stack) error {
 		return nil
 	}
 	defer s.hold(st.Git.Repository)()
-	if _, err := s.fetch(ctx, st.Git.Repository); err != nil {
+	if _, err := s.fetch(ctx, st.Git.Repository, true); err != nil {
 		return err
 	}
 	arrived, err := s.git.Holds(ctx, s.checkout(st.Git.Repository), c.Sent)

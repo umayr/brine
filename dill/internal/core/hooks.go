@@ -45,6 +45,9 @@ func runJobs(ctx context.Context, engine orchestrator.Engine, stack string, cfg 
 	if config.RejectUnresolvedSecretDelivery(ctx, cfg) != nil {
 		return ErrSecretDeployUnsupported
 	}
+	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
+		return err
+	}
 	r := jobRun{engine: engine, stack: stack, cfg: cfg, named: named, retry: retry}
 	if err := r.probe(ctx, names); err != nil {
 		return err

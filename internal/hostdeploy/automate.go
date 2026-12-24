@@ -51,6 +51,9 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if in.RemoveServices {
 		return out, ErrRemoveServicesRequest
 	}
+	if in.Recreate {
+		return out, ErrRecreateRequest
+	}
 	a, _ := normalAction(in.Action)
 	labels := in.deletes(a)
 	if a != ActionRecover && !labels {
@@ -175,7 +178,7 @@ func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID str
 		if err != nil {
 			return out, err
 		}
-		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = stackVolumes(ctx, client, rec.Stack, plan, nil)
+		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = s.stackVolumes(ctx, client, rec.Host, rec.Stack, plan, nil)
 	}
 	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		return out, err

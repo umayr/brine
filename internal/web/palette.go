@@ -56,20 +56,12 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Networks & volumes", "/resources", "Go to", nil},
 		palettePage{"Runs", "/runs", "Go to", nil},
 		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
-		palettePage{"Appearance", "/settings", "Settings", nil},
-		palettePage{"Live Updates", "/settings/live-updates", "Settings", nil},
-		palettePage{"General", "/settings/general", "Settings", nil},
-		palettePage{"API tokens", "/settings/tokens", "Settings", nil},
-		palettePage{"Agents", "/settings/agents", "Settings", nil},
-		palettePage{"Secrets", "/settings/secrets", "Settings", nil},
-		palettePage{"Source History", "/settings/source-history", "Settings", nil},
-		palettePage{"Metrics History", "/settings/metrics-history", "Settings", nil},
-		palettePage{"Alerts", "/settings/alerts", "Settings", nil},
-		palettePage{"Webhooks", "/settings/webhooks", "Settings", nil},
-		palettePage{"Audit log", "/settings/audit", "Settings", nil},
-		palettePage{"Backup", "/settings/backup", "Settings", nil},
-		palettePage{"Variables", "/variables", "Settings", nil},
 	)
+	for _, group := range settingsMenu("", true, h.auth.OIDCEnabled(), false).Groups {
+		for _, page := range group.Pages {
+			pages = append(pages, palettePage{page.Label, page.Href, "Settings", nil})
+		}
+	}
 	// Activity needs an interactive session, so it is offered only when sign-in is on.
 	if h.auth != nil && h.auth.Enabled() {
 		at := 0
@@ -79,9 +71,6 @@ func (h *Handler) palettePages() []palettePage {
 			}
 		}
 		pages = append(pages[:at], append([]palettePage{{"Activity", "/activity", "Go to", []string{"g", "y"}}}, pages[at:]...)...)
-	}
-	if h.auth.OIDCEnabled() {
-		pages = append(pages, palettePage{"People", "/settings/people", "Settings", nil})
 	}
 	return pages
 }

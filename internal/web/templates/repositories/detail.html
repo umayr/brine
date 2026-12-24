@@ -20,11 +20,16 @@
     <span><span class="ui-meta-l">Address</span><span class="ui-mono">{{$repo.URL}}</span></span>
     <span><span class="ui-meta-l">Branch</span><span class="ui-mono">{{$repo.Branch}}</span></span>
     {{with $repo.Folder}}<span><span class="ui-meta-l">Folder</span><span class="ui-mono">{{.}}</span></span>{{end}}
+    {{with $repo.LastCommit}}<span><span class="ui-meta-l">Commit</span><span class="ui-mono">{{.}}</span></span>{{end}}
     <span><span class="ui-meta-l">Checked every</span>{{.Every}}</span>
     {{with $repo.LastSyncAt}}<span><span class="ui-meta-l">Last read</span><span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
   </div>
   {{if $repo.SyncError}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Not read, so this list may be out of date: {{$repo.SyncError}}</span>{{template "ui/alert-close"}}{{end}}
   {{with $repo.Partial}}<p class="ui-note">Not everything is listed: {{.}}.</p>{{end}}
+  {{if .Modules.Err}}<p class="ui-note">Its submodules cannot be read.</p>{{else if .Modules.List}}<section aria-labelledby="repo-submodules">
+    <h2 id="repo-submodules" class="ui-section-title">Submodules</h2>
+    {{template "ui/submodules" .Modules.List}}
+  </section>{{end}}
   <div id="repo-result" role="status" aria-live="polite"></div>
   <form hx-post="/web/repositories/{{$repo.ID}}/stacks" hx-target="#repo-add-result" hx-disabled-elt="find button">
     {{if .Rows}}<table class="ui-table ui-table-cards" aria-label="Folders">
@@ -41,6 +46,27 @@
     {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks found" "Text" "No folder here holds a compose.pkl or main.pkl that amends the Dill schema.")}}{{end}}
     <div id="repo-add-result" role="status" aria-live="polite"></div>
   </form>
+  <section class="repo-section" aria-labelledby="repo-place">
+    <h2 id="repo-place" class="ui-section-title">Address</h2>
+    <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/place/review" hx-target="#repo-place-review" hx-disabled-elt="find button">
+      <label for="repo-place-url">Address</label>
+      <input class="ui-input ui-mono" id="repo-place-url" name="url" value="{{$repo.URL}}" required autocapitalize="off" spellcheck="false">
+      <label for="repo-place-branch">Branch</label>
+      <input class="ui-input ui-mono" id="repo-place-branch" name="branch" value="{{$repo.Branch}}" placeholder="main" autocapitalize="off" spellcheck="false">
+      <label for="repo-place-folder">Folder to look in</label>
+      <input class="ui-input ui-mono" id="repo-place-folder" name="folder" value="{{$repo.Folder}}" placeholder="all of it" autocapitalize="off" spellcheck="false">
+      <div class="ui-form-wide repo-check"><input type="hidden" name="submodules" value="off"><label class="repo-pick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="submodules" value="on"{{if $repo.Submodules}} checked{{end}}><span>Fetch submodules</span></label>
+      <p class="ui-note">From the repository's own host, and the hosts in <a href="/settings/git">Settings → Git</a>.</p></div>
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Review</button></div>
+    </form>
+    <div id="repo-place-review" aria-live="polite"></div>
+    <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/place" hx-target="#repo-interval-result" hx-disabled-elt="find button">
+      <label for="repo-interval">Poll interval</label>
+      <input class="ui-input ui-mono" id="repo-interval" name="poll_interval" value="{{.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Save interval</button></div>
+      <div id="repo-interval-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    </form>
+  </section>
   <section class="repo-section" aria-labelledby="repo-changes">
     <h2 id="repo-changes" class="ui-section-title">Changes</h2>
     <form class="repo-changes" hx-post="/web/repositories/{{$repo.ID}}/changes" hx-target="#repo-changes-result" hx-disabled-elt="find button">

@@ -14,7 +14,7 @@ import (
 
 func TestCheckMarkers(t *testing.T) {
 	entry := func(h tar.Header, body string) openArchive {
-		return func(_ context.Context, path string) (io.ReadCloser, error) {
+		return func(_ context.Context, _ config.VolumeMount, path string) (io.ReadCloser, error) {
 			if path != "/data/.m" {
 				t.Errorf("read %q", path)
 			}
@@ -33,7 +33,7 @@ func TestCheckMarkers(t *testing.T) {
 		}
 	}
 	fails := func(err error) openArchive {
-		return func(context.Context, string) (io.ReadCloser, error) { return nil, err }
+		return func(context.Context, config.VolumeMount, string) (io.ReadCloser, error) { return nil, err }
 	}
 	volumes := []config.VolumeMount{
 		{Type: "bind", Source: "/plain", Target: "/plain"}, // expects nothing, so is not read
@@ -53,8 +53,11 @@ func TestCheckMarkers(t *testing.T) {
 		"pipe":         {entry(tar.Header{Typeflag: tar.TypeFifo}, ""), "not a small regular file"},
 		"another file": {entry(tar.Header{Typeflag: tar.TypeReg, Name: "x"}, "nas"), "not a small regular file"},
 		"absent":       {fails(errNoMarker), "has no .m"},
+		"not mounted":  {fails(errNotMounted), "mounted by no container"},
 		"refused":      {fails(errors.New("permission denied")), "could not be read"},
-		"no archive":   {func(context.Context, string) (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("")), nil }, "could not be read"},
+		"no archive": {func(context.Context, config.VolumeMount, string) (io.ReadCloser, error) {
+			return io.NopCloser(strings.NewReader("")), nil
+		}, "could not be read"},
 	} {
 		err := checkMarkers(context.Background(), "web", "s", volumes, c.open)
 		if c.want == "" {

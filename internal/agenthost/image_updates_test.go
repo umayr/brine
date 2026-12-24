@@ -131,6 +131,11 @@ func TestCheckImageVersions(t *testing.T) {
 	if out := ask("web", repo+":1.5.0"); out.State != agentapi.UpdateState_UPDATE_STATE_CURRENT || len(out.Newer) != 0 {
 		t.Fatal(out)
 	}
+	// An earlier tag is answered while the registry lists it.
+	out, err := service.CheckImageVersions(context.Background(), &agentapi.CheckImageVersionsRequest{Stack: "shop", Service: "web", Reference: repo + ":1.4.2", AlsoTags: []string{"1.4.3", "1.4.9", "latest"}})
+	if err != nil || len(out.Also) != 1 || out.Also[0].Tag != "latest" || out.Also[0].Digest != digests["latest"] {
+		t.Fatal(out, err)
+	}
 	if out := ask("web", repo+":latest"); out.Reason != agentapi.UpdateReason_UPDATE_REASON_TAG_UNCLEAR {
 		t.Fatal(out)
 	}

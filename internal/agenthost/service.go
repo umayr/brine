@@ -80,6 +80,7 @@ type Service struct {
 	logStreams, metricStreams, pulls, consoles counter
 	limits                                     consoleLimits
 	changing                                   sync.Map // container ID while a change runs
+	storageChecks                              sync.Map // stack while its storage is checked
 	metrics                                    metricsHub
 	deploying                                  deployState
 

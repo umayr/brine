@@ -343,9 +343,25 @@
 // and before it changes anything, files included, and reads the marker file from
 // it. A file that is missing, different or cannot be read declines with
 // [ReasonCheckFailed]. Apply looks again right before the containers change; what
-// fails then is an [OutcomeFailed] that touched no container. A container that is
-// only started or restarted is not checked, and nothing is once it runs. A copy
-// of the storage has the same marker: it shows what is mounted, not the device.
+// fails then is an [OutcomeFailed] that touched no container. A copy of the storage
+// has the same marker: it shows what is mounted, not the device.
+//
+// Start and Restart look for the storage of what they start, and of what that
+// depends on, under the locks and before anything stops, and decline the same way.
+// Their Plan does not mention it.
+//
+// A container that Up creates also has the marker file of each such storage mounted
+// read-only under /.dill/storage, and those of the services it depends on. So the
+// engine itself refuses to start it, after a reboot too, while the file is not
+// there: it looks for the file, not at the ID in it. The engine does not try again
+// when the storage arrives; [Host.Storage] tells when it has, and a Start does the
+// rest. No digest, hash or plan holds these mounts. A stack with a privileged
+// service or a networkOwner has none, as Start refuses it. Nor has a volume on
+// Docker before 26 or Podman before 5.4, which cannot mount one file of it. Nothing
+// is looked at while a container runs.
+//
+// [CheckBoot] is made once, for the services with restart policy unless-stopped, on
+// a Podman that starts only always after a reboot. The engine says which it does.
 //
 // A recipe that needs what the engine lacks is refused by Plan and Apply with
 // [ReasonEngineError], as it always was, and is in no Plan.Checks: find the
@@ -715,6 +731,19 @@
 // Digest. The caller decides which variables it is given: whoever reads the plan
 // can see them, as above. [Validation.Needs] lists what a recipe asks of the
 // host, for a review.
+//
+// # Moving a stack
+//
+// A stack moves to another host with its data in calls to both hosts, where
+// [Info.Moves] is set. [Host.SurveyMove] on the old one and
+// [Host.CheckMoveTarget] on the new one change nothing and give every
+// [MoveReason] not to. After a [Down], [Host.MarkMove] on both keeps the stack
+// from starting: requests are refused with [ReasonStackMoving]. For each item,
+// the archive of [Host.ReadMoveData] goes to [Host.WriteMoveData], and
+// [Host.VerifyMoveData] compares what arrived. [Host.FinishMove] on the new host
+// needs all of them verified. The old host stays marked until [Host.CancelMove],
+// which on the new host deletes what the move wrote and on the old one only the
+// mark. After a failure or a restart, ask [Host.MoveStatus] and repeat the call.
 //
 // # Reasons for an invalid recipe
 //

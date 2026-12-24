@@ -150,7 +150,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 	}
 	t.Setenv("PATH", bin)
 	data, secrets := t.TempDir(), filepath.Join(t.TempDir(), "secrets")
-	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock")
+	open, closeDeploy, err := localDeployOpener(data, secrets, "docker", "unix:///synthetic/engine.sock", nil)
 	if err != nil || open == nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestBrinesOwnAgentFolders(t *testing.T) {
 		}
 	}
 	// Dill's host package takes only a Unix socket.
-	if _, _, err := localDeployOpener(data, secrets, "docker", "tcp://127.0.0.1:2375"); err == nil {
+	if _, _, err := localDeployOpener(data, secrets, "docker", "tcp://127.0.0.1:2375", nil); err == nil {
 		t.Fatal("deploying through a TCP engine address")
 	}
 }

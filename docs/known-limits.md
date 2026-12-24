@@ -5,7 +5,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Built-in limits
 
 - One engine per Brine or agent process; a stack has one target. Changing it
-  moves no data: [move a stack by hand](moving-a-stack.md).
+  moves no data: [move the stack](moving-a-stack.md) for that.
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
@@ -31,13 +31,31 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.
+- A [waiting rule](deploying.md#waiting-before-a-new-version) counts from when
+  Brine first saw a version, not from its release. It checks that a tag has not
+  moved just before it updates, not while it pulls.
 - An update rule knows an update as bad only when the deploy fails, so give
   services a health check. A rollback does not undo what the new version did to
   data.
-- A repository's address, branch, folder and interval
-  [cannot be changed](git.md#a-repository-with-many-stacks): delete its stacks and
-  connect it again. [Changes from Brine](git.md#changes-from-brine) reach only the
-  Pkl files directly in a stack's folder.
+- [Changes from Brine](git.md#changes-from-brine) reach only the Pkl files directly
+  in a stack's folder.
+- Git LFS files are not fetched, and a stack's folder cannot be inside a
+  [submodule](git.md#submodules).
+
+## An app stays down after a reboot
+
+- **You see:** an app with a [storage marker](stack-files.md#storage-markers) that
+  is down although its storage is there.
+- **Why:** the engine does not try again after storage was late.
+  [Brine starts the app](reliability.md), but not while Brine, or the agent on
+  a paired host, does not work.
+- **Do:** get Brine or the agent to work again, or start the app with `dill start`
+  or the engine's own start.
+
+On an older Podman, such as 5.4, an app with `restart = "unless-stopped"` stays down
+after every reboot. Plan warns; use `"always"`
+([the table](../dill/docs/recipe.md)). The catalog's apps keep `unless-stopped`:
+with `"always"`, Docker would start after a reboot what you stopped.
 
 ## Bringing a running app in misses some settings
 
@@ -64,6 +82,27 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **You see:** a container that answers only sometimes.
 - **Why:** nothing can tell whether another machine uses an address.
 - **Do:** keep fixed addresses out of the router's DHCP pool.
+
+## What a move with data does not cover
+
+- Both hosts need the same engine kind and CPU architecture.
+- Sockets are not copied; apps make them again. Device files stop the move.
+- A file with more than about 50,000 holes, as some disk images have, cannot be
+  copied.
+- Volumes that only snapshot commands use, and saved snapshots, stay on the old
+  host.
+- A copy that is cut short starts again from the beginning of that volume. All
+  data goes through Brine, so its link to both hosts sets the speed.
+- The app is down for the whole copy. For large data, the
+  [guide by hand](moving-a-stack.md#3-large-data-copy-most-of-it-first-optional)
+  copies most of it first.
+- Once the new host has begun to take over (**Unlock the new host**), a move can
+  be neither cancelled nor returned until that host answers.
+- After a cancelled move the app stays down until you apply its plan.
+- The mark that keeps the old copy from starting does not stop `docker run` or
+  `docker start`, and a volume prune can remove it. The agent's own note still
+  stops deploys then, but not `dill`.
+- SELinux hosts and Docker with user namespaces are untested (may).
 
 ## Pruning deletes what Dill keeps
 

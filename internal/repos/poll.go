@@ -16,14 +16,17 @@ const (
 //
 // Cost: one fetch per repository per interval (5m unless set, never under 1m);
 // per sync, two local Git processes for each stack added from it; a search only
-// when the repository changed. Nothing per container. A repository that fails is
-// tried half as often each time, down to once an hour.
+// when the repository changed. A submodule is fetched only when its commit is
+// new, and one that fails is asked for less and less. Nothing per container. A
+// repository that fails is tried half as often each time, down to once an hour.
 func (s *Service) Run(ctx context.Context, moved func(stack string)) {
 	due := map[string]time.Time{}
 	failures := map[string]int{}
 	ticker := time.NewTicker(pollTick)
 	defer ticker.Stop()
+	s.sweep()
 	for {
+		s.finishAll(ctx)
 		list, err := s.List()
 		if err != nil {
 			list = nil
@@ -33,7 +36,7 @@ func (s *Service) Run(ctx context.Context, moved func(stack string)) {
 				continue
 			}
 			syncCtx, cancel := context.WithTimeout(ctx, 5*time.Minute)
-			names, err := s.Sync(syncCtx, r.ID)
+			names, err := s.sync(syncCtx, r.ID, false)
 			cancel()
 			for _, name := range names {
 				moved(name)

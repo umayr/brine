@@ -35,6 +35,7 @@ var (
 	ErrDeleteDataUnsupported = errors.New("this host's agent cannot delete a stack's data; update the agent")
 	ErrDeleteDataRequest     = errors.New("a stack's data is deleted only by a teardown that a person reviews")
 
+	ErrRecreateRequest       = errors.New("only a person's deploy of the whole stack recreates every container")
 	ErrRemoveServicesRequest = errors.New("only a deploy of the whole stack removes what left the recipe")
 	// ErrOwnerOnly is a deployer asking for what destroys, overrides or takes.
 	ErrOwnerOnly = errors.New("only an owner may tear down, delete, restore or accept data, skip a save or take over")
@@ -43,6 +44,9 @@ var (
 // RemovesServices reports whether the request removes the containers of
 // services that are no longer in the recipe.
 func (r *Record) RemovesServices() bool { return r.request().GetPrune() }
+
+// Recreates reports whether the request recreates every container.
+func (r *Record) Recreates() bool { return r.request().GetForceRecreate() }
 
 // ReasonDataUnknown is Dill's refusal over a service whose data a restore left
 // unknown.

@@ -49,6 +49,7 @@ type cachedDeploy struct {
 func (h *Handler) EnableImageUpdates(path string) *updates.Checker {
 	h.imageUpdates.cache = map[string]cachedDeploy{}
 	h.imageUpdates.checker = updates.Open(path, updateSource{h})
+	h.imageUpdates.checker.Wait = h.stackWait
 	return h.imageUpdates.checker
 }
 
@@ -283,6 +284,7 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 		s.ImageID = ""
 		if s.Versions != nil {
 			s.Versions.Source = releaseNotes(s.Versions.Source)
+			s.Versions.Past = nil // only the rule's to read
 			if len(s.Versions.Newer) > 0 {
 				v.Newer = append(v.Newer, s.Service)
 			}
@@ -386,24 +388,4 @@ func (h *Handler) stackUpdates(w http.ResponseWriter, r *http.Request) {
 	}
 	v.MayCheck, v.MayChange, v.OOB = true, mayOf(r).CanOwn(), true // the route is a deployer's
 	h.renderPartial(w, r, "stack-updates-check", v)
-}
-
-// settingsImageUpdates turns the background checks on or off.
-func (h *Handler) settingsImageUpdates(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	if h.imageUpdates.checker == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if !auth.IsOwner(r) || !auth.CookieAuthenticated(r) {
-		http.Error(w, "Sign in with a browser session to change this.", http.StatusForbidden)
-		return
-	}
-	// A checkbox that is off sends nothing.
-	if err := h.imageUpdates.checker.SetEnabled(r.PostFormValue("enabled") == "on"); err != nil {
-		log.Printf("update checks setting: %v", err)
-		http.Error(w, "The setting could not be saved.", http.StatusInternalServerError)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

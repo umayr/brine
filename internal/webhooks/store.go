@@ -173,7 +173,7 @@ func Open(cfg Config) (*Service, error) {
 		s.now = cfg.Now
 	}
 	s.sink = httpSink{s}
-	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema + appSchema); e != nil {
+	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema + appSchema + reliabilitySchema); e != nil {
 		s.Close()
 		return nil, errStorage
 	}
