@@ -28,6 +28,9 @@ const (
 	attentionWarn    = "warn"
 )
 
+// kindUnavailable is the item for an inventory that could not be read.
+const kindUnavailable = "Inventory unavailable"
+
 // attentionItem is one row of the "needs attention" queue. Reason is text the
 // system reported (engine status, sync error, delivery error), not Brine's guess.
 type attentionItem struct {
@@ -251,7 +254,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		name, route string
 	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}, {in.ImagesUnavailable, "Images", "/images"}} {
 		if src.unavailable {
-			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: "Inventory unavailable", Reason: "No current inventory was returned.",
+			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: kindUnavailable, Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
 		}
 	}
@@ -691,47 +694,6 @@ func restartNote(c engine.ContainerInfo) string {
 	return fmt.Sprintf(" · restarted %d times", *c.RestartCount)
 }
 
-// recentAttempt is one row of the dashboard's recent section.
-type recentAttempt struct {
-	Stack, Action, Actor, Tone, Outcome string
-	At                                  time.Time
-	// Href is where the record is shown: the stack's History.
-	Href string
-}
-
-// recentLifecycle is the newest limit deploy records, by when they were sent.
-func recentLifecycle(deploys []stackDeploy, now time.Time, pendingAfter time.Duration, limit int) []recentAttempt {
-	var out []recentAttempt
-	for _, d := range deploys {
-		r := d.Record
-		row := recentAttempt{Stack: d.Stack, Action: capitalize(recordAction(r)), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
-		switch {
-		case r.Fenced:
-			row.Tone, row.Outcome = "err", "Fenced"
-		case r.Outcome == hostdeploy.OutcomeSucceeded:
-			row.Tone, row.Outcome = "ok", "Succeeded"
-		case r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning:
-			if now.Sub(d.sentAt()) <= pendingAfter {
-				row.Tone, row.Outcome = "run", "In progress"
-			} else {
-				row.Tone, row.Outcome = "unknown", "No outcome yet"
-			}
-		case r.Outcome == hostdeploy.OutcomeUnknown:
-			row.Tone, row.Outcome = "unknown", "Outcome unknown"
-		case r.RollbackState() == hostdeploy.RolledBack:
-			row.Tone, row.Outcome = "err", capitalize(r.Outcome)+", restored"
-		default: // failed, declined, cancelled, as Dill said
-			row.Tone, row.Outcome = "err", capitalize(r.Outcome)
-		}
-		out = append(out, row)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out
-}
-
 // attentionSnapshot is one read of every source the dashboard and the header pill use.
 type attentionSnapshot struct {
 	Stacks     []*store.Stack
@@ -739,7 +701,6 @@ type attentionSnapshot struct {
 	Images     []engine.ImageInfo
 	Input      attentionInput
 	Items      []attentionItem
-	Recent     []recentAttempt
 	// NotRead names the paired hosts whose containers Brine has no current
 	// read of; Reread is whether a page someone opens should read them.
 	NotRead []string
@@ -885,7 +846,6 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		}
 	}
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
-	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap
 }
 
@@ -901,7 +861,7 @@ func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "attention.html", &attentionPageData{
 		pageData: pageData{Page: "dashboard", ParentHref: "/"},
 		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
-		Queue:    queueOf(snap, "page"),
+		Queue:    queueOf(snap),
 	})
 }
 

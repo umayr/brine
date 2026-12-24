@@ -1,0 +1,46 @@
+{{/* ui/host-rows: one line a host, on the Dashboard and the Hosts page. Data: Hosts ([]web.hostRow), Full (bool, adds
+     Engine, Stacks and Agent), History (bool, metrics history is on, so sparklines start with the last hour).
+     static/hosts.js fills the live cells. */ -}}
+{{define "ui/host-rows"}}{{if .Hosts}}<div class="ui-hosts{{if .Full}} ui-hosts-full{{end}}" role="table" aria-label="Hosts" data-host-rows{{if .History}} data-history{{end}}>
+  <div class="ui-host ui-hosts-head" role="row">
+    <span role="columnheader"><span class="sr-only">Host</span></span>
+    <span role="columnheader">CPU</span>
+    <span role="columnheader"><span class="ui-wide">Memory</span><span class="ui-narrow" aria-hidden="true">Mem</span></span>
+    <span role="columnheader" data-tip="The filesystem that holds the engine's images and volumes">Disk</span>
+    {{if .Full}}<span role="columnheader" class="ui-host-more">Engine</span><span role="columnheader" class="ui-host-more">Stacks</span><span role="columnheader" class="ui-host-more">Agent</span>{{end}}
+  </div>
+  {{range .Hosts}}
+  <div class="ui-host" role="row" data-row data-href="{{.Href}}" data-host="{{.ID}}" data-host-metrics="{{.Metrics}}" data-joined="{{.Joined}}" data-note="{{.Note}}" id="host-{{.ID}}">
+    <span class="ui-host-name" role="cell">{{template "ui/mark" (dict "Kind" .Kind "Label" .Sentence)}}<span class="ui-host-text">
+      <a class="hosts-name" id="host-open-{{.ID}}" href="{{.Href}}"{{if .RemoteAddr.Known}} data-tip="Connected from {{.RemoteAddr.Text}}. A proxy in front of Brine can change it."{{else if .Socket}} data-tip="Engine socket {{.Socket}}"{{end}}><bdi>{{.Title}}</bdi></a>{{if .Here}} {{template "ui/here"}}{{end}}
+      {{with .Word}}<span class="ui-host-word ui-word ui-word-{{$.WordKind}}"{{if $.HasLastSeen}} data-tip="Last seen {{$.LastSeen.Exact}}"{{end}}>{{.}}</span>{{end}}
+      {{with .Location}}<span class="ui-host-note">{{.}}</span>{{end}}
+      <span class="ui-host-note" data-live-note hidden></span>
+    </span></span>
+    {{if eq .Metrics "off"}}<span class="ui-host-nofig" role="cell" data-tip="{{.MetricsNote}}">metrics off</span>
+    {{else if eq .Metrics "waiting"}}<span class="ui-host-nofig" role="cell"><span class="ui-skeleton" aria-hidden="true"></span> not measured yet</span>
+    {{else if eq .Metrics "live"}}
+    <span class="ui-fig" role="cell" data-fig="cpu"><span class="ui-fig-spark" data-spark="cpu"></span>{{template "ui/fig-live" "CPU"}}</span>
+    <span class="ui-fig" role="cell" data-fig="mem"><span class="ui-fig-spark" data-spark="mem"></span>{{template "ui/fig-live" "Memory"}}</span>
+    <span class="ui-fig" role="cell" data-fig="disk">{{template "ui/fig-live" "Engine disk"}}</span>
+    {{else}}
+    <span class="ui-fig" role="cell" data-fig="cpu"><span class="ui-fig-spark" data-spark="cpu"></span>{{template "ui/fig-last" (dict "Meter" (and .Last .Last.CPU) "Note" .MetricsNote)}}</span>
+    <span class="ui-fig" role="cell" data-fig="mem"><span class="ui-fig-spark" data-spark="mem"></span>{{template "ui/fig-last" (dict "Meter" (and .Last .Last.Memory) "Note" .MetricsNote)}}</span>
+    <span class="ui-fig" role="cell" data-fig="disk">{{template "ui/fig-last" (dict "Meter" (and .Last .Last.Disk) "Note" .MetricsNote)}}</span>
+    {{end}}
+    {{if $.Full}}
+    <span class="ui-host-more" role="cell">{{if .EngineKnown}}{{.Engine}}{{else if .EngineDown}}unavailable{{else}}<span data-tip="not reported">—</span>{{end}}{{if and .LastKnown .EngineKnown}} <small>last known</small>{{end}}</span>
+    <span class="ui-host-more" role="cell">{{.StacksText}}</span>
+    <span class="ui-host-more" role="cell">{{if not .Local}}{{if .AgentVersion.Known}}agent {{.AgentVersion.Text}}{{else}}<span data-tip="not reported">agent —</span>{{end}}{{end}}</span>
+    {{end}}
+  </div>
+  {{if .Last}}<p class="sr-only" data-last-at>Metrics of {{.Title}} last reported {{template "ui/time" .Last.At}}</p>{{end}}
+  {{end}}
+</div>{{end}}{{end}}
+
+{{define "ui/time"}}<span class="relative-time"><time data-relative datetime="{{.ISO}}">{{.Exact}}</time><span class="exact-time" hidden>{{.Exact}}</span></span>{{end}}
+
+{{/* A live value before its first sample: hosts.js fills the number and the bar. */ -}}
+{{define "ui/fig-live"}}<span class="ui-fig-wait" data-wait><span class="ui-skeleton" aria-hidden="true"></span><span class="sr-only">{{.}}: waiting for the first sample</span></span><span class="ui-meter-fig" data-meter hidden><b class="ui-meter-value" aria-hidden="true"></b><span class="ui-meter" role="img" aria-label="{{.}}"><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="0" height="1"/></svg></span></span>{{end}}
+
+{{define "ui/fig-last"}}{{if .Meter}}<span data-last>{{template "ui/meter" .Meter}}</span>{{else}}<span class="hosts-unknown" data-tip="{{.Note}}">—</span>{{end}}{{end}}

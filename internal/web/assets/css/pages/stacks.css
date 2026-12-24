@@ -23,26 +23,12 @@
 
 /* list */
 .stacks-state { display: grid; justify-items: center; gap: var(--space-2-5); padding: var(--space-16) var(--space-4); text-align: center; color: var(--text-muted); }
-.stacks-table td[data-col] { white-space: nowrap; }
-.stacks-table .ui-cell-name a { display: inline-flex; align-items: center; min-height: 1.5rem; font-weight: var(--font-weight-semibold); }
-.stacks-table .ui-cell-name a:is(:hover, :focus-visible) { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
-.stacks-table .ui-cell-name .ui-status { margin-left: var(--space-1-5); }
+.ui-mini-table td { white-space: normal; }
+/* The disclosure chevron of the stack page's container groups. */
 .stacks-chev { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: inherit; }
 .stacks-chev:hover { background: var(--surface-raised); color: var(--text-default); }
 .stacks-chev svg { transition: transform var(--motion-fast); }
 .stacks-chev[aria-expanded="true"] svg { transform: rotate(90deg); }
-.stacks-table .ui-row-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); justify-content: flex-end; }
-.stacks-delete { --btn-fg: var(--status-err); }
-.stacks-note { margin: var(--space-2) 0 0; color: var(--text-muted); }
-.stacks-big { display: grid; gap: var(--space-2-5); padding-top: var(--space-1-5); }
-.stacks-rollup { font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.stacks-rollup b { color: var(--text-default); font-weight: var(--font-weight-medium); }
-.ui-mini-table td { white-space: normal; }
-@media (max-width: 680px) {
-  .stacks-table tr.ui-row > td.ui-cell-act { margin-left: 0; }
-  .stacks-table .ui-row-actions { justify-content: flex-start; }
-  .stacks-table td[data-col] { white-space: normal; }
-}
 
 /* detail: head, status line */
 .stack-head { margin-bottom: var(--space-1); }
@@ -146,11 +132,6 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 #stack-containers .ui-table tr.ui-row-member > td:first-child { padding-left: var(--space-7); }
 #stack-containers .stacks-state { padding-block: var(--space-8); }
 .stack-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
-
-/* On phones the stack table keeps its column headers in the accessibility tree. */
-@media (max-width: 680px) {
-  .stacks-table.ui-table-cards thead { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-}
 
 /* loading row and inline errors */
 .stack-loading { display: grid; grid-template-columns: 1rem minmax(0, 1fr); align-items: center; gap: var(--space-3); padding: var(--space-3) var(--space-5); margin: 0; font-size: var(--font-size-sm); }

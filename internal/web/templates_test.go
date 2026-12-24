@@ -58,7 +58,7 @@ func TestProductionPagesExecute(t *testing.T) {
 		"dashboard.html":           &dashboardData{},
 		"settings/appearance.html": &pageData{Page: "settings"},
 		"settings/general.html":    &generalSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: true},
-		"stacks/index.html":        &stackListData{Stacks: []*store.Stack{stack}},
+		"stacks/index.html":        &stackListData{View: viewTable},
 		"stacks/new.html":          &stackNewData{},
 		"stacks/detail.html":       &stackDetailData{Stack: stack, Files: []string{"compose.pkl"}},
 		"stacks/editor.html":       &stackEditorData{Stack: stack, ActiveFile: "compose.pkl"},

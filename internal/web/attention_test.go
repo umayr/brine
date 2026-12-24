@@ -205,20 +205,6 @@ func TestSummarizeAttention(t *testing.T) {
 	}
 }
 
-func TestRecentLifecycleTones(t *testing.T) {
-	rows := recentLifecycle([]stackDeploy{
-		deployAt("old", "this machine", "up", "succeeded", 3*time.Hour), deployAt("new", "this machine", "up", "running", time.Minute),
-		deployAt("lost", "this machine", "up", "", 2*time.Hour), deployAt("bad", "this machine", "up", "failed", time.Hour),
-	}, attentionNow, 10*time.Minute, 3)
-	var got []string
-	for _, r := range rows {
-		got = append(got, r.Stack+":"+r.Tone)
-	}
-	if want := []string{"new:run", "bad:err", "lost:unknown"}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("recent %v, want %v", got, want)
-	}
-}
-
 func attentionHandler(containers []engine.ContainerInfo, stacks ...*store.Stack) *Handler {
 	return &Handler{store: dashboardStore{stacks: stacks}, agent: agent.NewLocalAgent(dashboardEngine{containers: containers}, nil)}
 }
@@ -265,12 +251,12 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 		many = append(many, engine.ContainerInfo{ID: string(rune('a' + i)), Name: "crashed-" + string(rune('a'+i)), State: "exited", Status: "Exited (1) now"})
 	}
 	w := httptest.NewRecorder()
-	attentionHandler(many).dashboard(w, httptest.NewRequest(http.MethodGet, "/", nil))
+	attentionHandler(many).dashboardBody(w, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 	body := w.Body.String()
 	if n := strings.Count(body, `data-attention="`); n != attentionPanelLimit {
 		t.Errorf("dashboard shows %d items, want %d", n, attentionPanelLimit)
 	}
-	for _, want := range []string{"8 need attention", "2 more", `href="/attention"`, ">show all<"} {
+	for _, want := range []string{"8 things need you.", "2 more", `href="/attention"`, ">show all<"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("dashboard missing %q", want)
 		}

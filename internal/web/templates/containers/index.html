@@ -97,7 +97,6 @@ document.body.addEventListener('htmx:beforeRequest', event => {
       <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
       <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
     </div>
-    {{template "ui/host-filter" .}}
     <span class="ui-grow"></span>
     <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
     <details class="ui-menu" data-columns="containers">

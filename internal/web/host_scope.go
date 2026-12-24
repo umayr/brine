@@ -87,6 +87,21 @@ func (p pageData) At(path string) string {
 	return path + "?host=" + url.QueryEscape(p.Scope.ID)
 }
 
+// Scoped is this page filtered to the host id, or unfiltered with "".
+func (p pageData) Scoped(id string) string {
+	path := "/"
+	if p.Page != "dashboard" {
+		path += p.Page
+	}
+	if id == "" {
+		return path
+	}
+	return path + "?host=" + url.QueryEscape(id)
+}
+
+// HostCount is how many hosts the filter offers.
+func (p pageData) HostCount() int { return max(len(p.Scope.Choices)-1, 0) }
+
 type scopedPageData interface{ setScope(hostScope) }
 
 func (p *pageData) setScope(s hostScope) { p.Scope = s }

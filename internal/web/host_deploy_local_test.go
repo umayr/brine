@@ -108,7 +108,7 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 		}
 	}
 	list := r.do("GET", "/web/stacks", r.session, nil).Body.String()
-	if !strings.Contains(list, "Deploys through Brine's own agent") || strings.Contains(list, `data-stack-action="deploy"`) {
+	if !strings.Contains(list, `id="stack-open-web" href="/stacks/web"`) || strings.Contains(list, "data-stack-action") || strings.Contains(list, "runAction(") {
 		t.Errorf("stack list: %s", list)
 	}
 }

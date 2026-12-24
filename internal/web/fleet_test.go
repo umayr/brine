@@ -84,11 +84,11 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	}
 	// The page says it is reading, and shows no host counts of its own.
 	page := rig.get("/").Body.String()
-	if !strings.Contains(page, `hx-get="/web/dashboard/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading the hosts") || strings.Contains(page, "not answering") {
+	if !strings.Contains(page, `hx-get="/web/dashboard" hx-trigger="load, every 5s`) || !strings.Contains(page, "Reading your stacks") || strings.Contains(page, "hosts answer") {
 		t.Errorf("dashboard: %s", page)
 	}
-	part := rig.get("/web/dashboard/hosts").Body.String()
-	for _, want := range []string{"<b>2/2</b> containers running", "<b>1</b> image on hosts", "2 hosts not answering"} {
+	part := rig.get("/web/dashboard").Body.String()
+	for _, want := range []string{"3 of 3 containers run.", "3 of 4 hosts answer.", "The containers of 2 hosts are not counted."} {
 		if !strings.Contains(part, want) {
 			t.Errorf("partial: missing %q in %s", want, part)
 		}
@@ -98,7 +98,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	ea.SetDown(true)
 	now := time.Now
 	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionReread + time.Second) }
-	if all := rig.get("/web/dashboard/hosts").Body.String(); strings.Contains(all, "containers running") || strings.Contains(all, ">0<") || !strings.Contains(all, "3 hosts not answering") {
+	if all := rig.get("/web/dashboard").Body.String(); strings.Contains(all, "3 of 3") || strings.Contains(all, " fine.") || !strings.Contains(all, "The containers of 3 hosts are not counted.") {
 		t.Errorf("all silent: %s", all)
 	}
 	att := rig.get("/attention").Body.String()
@@ -136,15 +136,17 @@ func TestPillAttentionAndDashboardNeverAskAHost(t *testing.T) {
 
 func TestDashboardIsUnchangedWithoutPairedHostsOrForNonOwners(t *testing.T) {
 	rig := newGroupsRig(t)
-	page := rig.get("/").Body.String()
-	if strings.Contains(page, "on hosts") || strings.Contains(page, "not answering") || strings.Contains(page, "dash-hosts") || !strings.Contains(page, "counts are from the local engine") {
-		t.Errorf("the dashboard changed with no hosts: %s", page)
+	page := rig.get("/web/dashboard").Body.String()
+	if strings.Contains(page, "hosts answer") || strings.Count(page, `data-host-metrics=`) != 1 || strings.Contains(page, "not counted") {
+		t.Errorf("the dashboard with no hosts: %s", page)
 	}
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", running("x")))
 	// An API token is not the owner's browser session, but it is the owner: it
 	// sees hosts. A signed-out request sees nothing of them.
-	if w := rig.do("GET", "/", nil, nil); strings.Contains(w.Body.String(), "dash-hosts") {
-		t.Error("an anonymous request saw hosts")
+	for _, p := range []string{"/", "/web/dashboard"} {
+		if w := rig.do("GET", p, nil, nil); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "alpha") {
+			t.Errorf("an anonymous request of %s: %d %s", p, w.Code, w.Body)
+		}
 	}
 }
 
@@ -181,7 +183,7 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 	eng := hosttest.NewEngine("e", running("x"))
 	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	before := eng.Lists()
-	rig.get("/web/dashboard/hosts")
+	rig.get("/web/dashboard")
 	if n := eng.Lists() - before; n != 1 {
 		t.Errorf("a refresh listed containers %d times", n)
 	}
@@ -198,14 +200,14 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()
-	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts?view=page" hx-trigger="load"`) || !strings.Contains(page, "Reading the containers on alpha") {
+	if strings.Contains(page, "sick") || !strings.Contains(page, `hx-get="/web/attention/hosts" hx-trigger="load"`) || !strings.Contains(page, "Reading the containers on alpha") {
 		t.Fatalf("before a read: %s", page)
 	}
 	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="0"`) || eng.Calls() != before {
 		t.Fatalf("the pill or the page asked the host, or counted it: %s", pill)
 	}
 
-	part := rig.get("/web/attention/hosts?view=page").Body.String()
+	part := rig.get("/web/attention/hosts").Body.String()
 	for _, want := range []string{"sick", "Unhealthy", "alpha · nginx:1", `href="/hosts/` + id + `/containers/`, `<small>read <span class="relative-time"><time`, `id="attention-count" hx-swap-oob="true">1<`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("read: missing %q in %s", want, part)
@@ -229,9 +231,14 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	// Old reads are no reads.
 	now := time.Now
 	rig.handler.hosts.engines.now = func() time.Time { return now().Add(attentionHostFresh + time.Second) }
-	page = rig.get("/").Body.String()
-	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") || !strings.Contains(page, `hx-get="/web/attention/hosts?view=dashboard"`) {
+	page = rig.get("/attention").Body.String()
+	if strings.Contains(page, "sick") || !strings.Contains(page, "Reading the containers on alpha") {
 		t.Errorf("an old read is used: %s", page)
+	}
+	// The Dashboard reads the host again, and does not use the old read.
+	listed := eng.Lists()
+	if body := rig.get("/web/dashboard").Body.String(); eng.Lists() != listed+1 || !strings.Contains(body, "sick") {
+		t.Errorf("the dashboard used an old read: %d lists, %s", eng.Lists()-listed, body)
 	}
 }
 
@@ -313,7 +320,7 @@ func TestLastContainersNeedsTheSameKnownEngine(t *testing.T) {
 func TestRevokeForgetsAHostsReads(t *testing.T) {
 	rig := newGroupsRig(t)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e", unhealthy("sick")))
-	rig.get("/web/attention/hosts?view=page")
+	rig.get("/web/attention/hosts")
 	e := rig.handler.hosts.engines
 	e.mu.Lock()
 	e.failed[flightKey(id, kindImages)] = readFailure{at: time.Now(), state: groupTimeout}
@@ -345,15 +352,15 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 	eng.AddImage(image("nginx:1", 1<<20))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	before := eng.Lists()
-	rig.get("/web/dashboard/hosts")
-	rig.get("/web/dashboard/hosts")
+	rig.get("/web/dashboard")
+	rig.get("/web/dashboard")
 	if n := eng.Lists() - before; n != 1 {
 		t.Errorf("two opens within a minute listed containers %d times", n)
 	}
 	e := rig.handler.hosts.engines
 	now := time.Now
 	e.now = func() time.Time { return now().Add(attentionReread + time.Second) }
-	rig.get("/web/dashboard/hosts")
+	rig.get("/web/dashboard")
 	if n := eng.Lists() - before; n != 2 {
 		t.Errorf("a minute later: %d lists", n)
 	}
@@ -361,7 +368,11 @@ func TestDashboardReusesARecentRead(t *testing.T) {
 	e.mu.Lock()
 	e.failed[flightKey(id, kindContainers)] = readFailure{at: e.now(), state: groupTimeout}
 	e.mu.Unlock()
-	rig.get("/web/dashboard/hosts")
+	rig.get("/web/dashboard")
+	// The page does not wait for a host that failed, so the read may still run.
+	for deadline := time.Now().Add(5 * time.Second); eng.Lists()-before < 3 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if n := eng.Lists() - before; n != 3 {
 		t.Errorf("after a failure: %d lists", n)
 	}
@@ -374,13 +385,13 @@ func TestDashboardReuseNeedsTheSameKnownEngine(t *testing.T) {
 	eng := hosttest.NewEngine("e", running("x"))
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	before := eng.Lists()
-	rig.get("/web/dashboard/hosts")
+	rig.get("/web/dashboard")
 	e := rig.handler.hosts.engines
 	for i, other := range []string{"docker:replaced", ""} {
 		e.mu.Lock()
 		e.last[flightKey(id, kindContainers)].engine = other
 		e.mu.Unlock()
-		rig.get("/web/dashboard/hosts")
+		rig.get("/web/dashboard")
 		if n := eng.Lists() - before; n != i+2 {
 			t.Errorf("read of engine %q reused: %d lists", other, n)
 		}
