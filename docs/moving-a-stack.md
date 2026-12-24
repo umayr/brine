@@ -287,7 +287,8 @@ different data. So until the old data is gone:
 - **After it:** **Down** on B, set the target to A, **Plan**, Apply. A has the
   data as it was: **everything written on B is lost.**
 - **To keep what B wrote:** move it back with this guide. A's old volumes and
-  folders must be removed first, as step 5 copies only into new, empty ones.
+  folders must be removed first, as step 5 copies only into new, empty ones. Save
+  a backup of B's data somewhere else before that: B then holds the only copy.
 
 ## Delete the old copy
 
