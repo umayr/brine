@@ -84,6 +84,10 @@ var Routes = map[string]Rule{
 	"POST /api/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
 	"POST /api/repositories/{id}/stacks":         {"repository.stacks.add", []string{"id"}},
 	"POST /api/repositories/{id}/switch":         {"repository.stack.switch", []string{"id"}},
+	"POST /api/repositories/{id}/place/review":   {"repository.place.review", []string{"id"}},
+	"POST /api/repositories/{id}/place":          {"repository.place.set", []string{"id"}},
+	"POST /web/repositories/{id}/place/review":   {"repository.place.review", []string{"id"}},
+	"POST /web/repositories/{id}/place":          {"repository.place.set", []string{"id"}},
 	"POST /web/repositories":                     {"repository.connect", nil},
 	"POST /web/repositories/{id}/remove":         {"repository.remove", []string{"id"}},
 	"POST /web/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
@@ -210,6 +214,7 @@ var Routes = map[string]Rule{
 	"POST /settings/source-history": {"settings.source-history", nil},
 	// Git credentials: the form is never recorded, only that it was sent.
 	"POST /settings/git":             {"git.credential.save", nil},
+	"POST /settings/git/defaults":    {"git.defaults.save", nil},
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
 	// Registry logins: likewise.

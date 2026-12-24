@@ -21,6 +21,9 @@ type AgentSource struct {
 	// Before is the SourceDigest of what the stack was before the first such
 	// change, or "" where there is nothing to go back to.
 	Before string `json:"before,omitempty"`
+	// Moved says that it is held for the new address, branch or folder of its
+	// repository, and not for an agent. See MoveGitSource.
+	Moved bool `json:"moved,omitempty"`
 }
 
 // AgentSources keeps AgentSource.
@@ -30,6 +33,8 @@ type AgentSources interface {
 	SourceDigest(name string) (string, error)
 	MarkAgentSource(name, before string) error
 	AgentUnseen(name string) (bool, error)
+	// SourceMoved is whether what AgentUnseen reports is AgentSource.Moved.
+	SourceMoved(name string) (bool, error)
 	AgentSourceSeen(name string, through time.Time) error
 }
 
@@ -39,7 +44,7 @@ func (s *Stack) agentWrote(before string) {
 	if s.Agent == nil {
 		s.Agent = &AgentSource{}
 	}
-	s.Agent.At = time.Now().UTC()
+	s.Agent.At, s.Agent.Moved = time.Now().UTC(), false
 	if !s.Agent.Held {
 		s.Agent.Held, s.Agent.Before = true, before
 	}
@@ -126,6 +131,6 @@ func (s *FSStore) AgentSourceSeen(name string, through time.Time) error {
 	if stack.Agent == nil || !stack.Agent.Held || !through.After(stack.Agent.At) {
 		return nil
 	}
-	stack.Agent.Held, stack.Agent.Before = false, ""
+	stack.Agent.Held, stack.Agent.Before, stack.Agent.Moved = false, "", false
 	return s.writeMetaRaw(stack)
 }

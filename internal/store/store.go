@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"slices"
 	"time"
 )
 
@@ -27,6 +28,8 @@ type GitSource struct {
 	// Repository names the connected repository the stack was added from. Its
 	// checkout is then a local copy of Folder, which only Brine writes.
 	Repository string `json:"repository,omitempty"`
+	// Submodules has a pull fetch the submodules in Folder too.
+	Submodules bool `json:"submodules,omitempty"`
 }
 
 // Stack represents a dill stack managed by brine.
@@ -60,8 +63,24 @@ type Stack struct {
 	// names them, and when each last did. See Changers.
 	ChangedBy      map[string]time.Time `json:"changed_by,omitempty"`
 	ChangedThrough time.Time            `json:"changed_through,omitzero"`
+	// SameFiles is set when a stack's repository moved and its files did not
+	// change. See MoveGitSource.
+	SameFiles *SameFiles `json:"same_files,omitempty"`
 	// Agent is set once a draft of an agent was accepted. See AgentUnseen.
 	Agent *AgentSource `json:"agent,omitempty"`
+}
+
+// SameFiles names commits, as deploy records do, that have exactly the files of
+// Commit: those the stack was at before its repository moved.
+type SameFiles struct {
+	Commit  string   `json:"commit"`
+	Earlier []string `json:"earlier"`
+}
+
+// AtCommit reports whether revision, of a deploy record, has the files of commit,
+// which the stack is at.
+func (s *Stack) AtCommit(revision, commit string) bool {
+	return revision == commit || s.SameFiles != nil && s.SameFiles.Commit == commit && slices.Contains(s.SameFiles.Earlier, revision)
 }
 
 // Approval is who last turned Needs a second person on or off, and when. It is

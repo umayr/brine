@@ -15,6 +15,20 @@ import (
 // evaluates it with variables or the network. Whatever else asks for it is
 // refused, or goes without evaluating it. An apply of theirs that succeeds ends
 // the hold.
+//
+// A stack whose repository was given another address, branch or folder is held in
+// the same way: ErrMovedSource is an ErrAgentSource.
+
+type movedSource struct{}
+
+func (movedSource) Error() string {
+	return "this stack's repository has another address, branch or folder, and nobody has applied a plan of the stack since; open the stack and press Plan"
+}
+
+func (movedSource) Is(target error) bool { return target == ErrAgentSource }
+
+// ErrMovedSource is ErrAgentSource for a stack that no agent wrote.
+var ErrMovedSource error = movedSource{}
 
 var (
 	// ErrAgentSource refuses automation, runs and tokens. Nothing was sent.
@@ -26,6 +40,7 @@ var (
 // AgentSources is what the service asks of the stack store.
 type AgentSources interface {
 	AgentUnseen(stack string) (bool, error)
+	SourceMoved(stack string) (bool, error)
 	AgentSourceSeen(stack string, through time.Time) error
 }
 
@@ -46,6 +61,9 @@ func HeldBy(agents AgentSources, stack string) error {
 	case err != nil:
 		return fmt.Errorf("%w: %w", ErrAgentSourceUnknown, err)
 	case unseen:
+		if moved, _ := agents.SourceMoved(stack); moved {
+			return ErrMovedSource
+		}
 		return ErrAgentSource
 	}
 	return nil
@@ -55,6 +73,8 @@ func HeldBy(agents AgentSources, stack string) error {
 // words, or "" for another error.
 func HeldReason(err error) (code, words string) {
 	switch {
+	case errors.Is(err, ErrMovedSource):
+		return "repository_moved", ErrMovedSource.Error()
 	case errors.Is(err, ErrAgentSource):
 		return "agent_source_not_planned", ErrAgentSource.Error()
 	case errors.Is(err, ErrAgentSourceUnknown):
@@ -99,10 +119,11 @@ func (s *Service) agentSource(ctx context.Context, rec *Record, seen bool) error
 	if rec.ActionName() == ActionRecover || rec.Fallback != "" || (seen && personHere(ctx)) {
 		return nil
 	}
-	if rec.AgentSource {
+	held := s.AgentSourceHeld(rec.Stack)
+	if held == nil && rec.AgentSource {
 		return ErrAgentSource
 	}
-	return s.AgentSourceHeld(rec.Stack)
+	return held
 }
 
 // heldRequirements are the secret files the stack's held source asks for, as far

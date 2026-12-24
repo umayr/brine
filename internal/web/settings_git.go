@@ -1,10 +1,12 @@
 package web
 
 import (
+	"cmp"
 	"net/http"
 	"strings"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 )
 
@@ -16,11 +18,12 @@ type gitSettingsData struct {
 	pageData
 	BrowserSession, Available bool
 	Credentials               []gitcred.Summary
+	Defaults                  gitDefaults
 }
 
 func (h *Handler) settingsGit(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d := &gitSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r)}
+	d := &gitSettingsData{pageData: pageData{Page: "settings"}, BrowserSession: auth.CookieAuthenticated(r), Defaults: h.gitDefaults()}
 	if h.gitCredentials != nil {
 		list, err := h.gitCredentials.List()
 		d.Available, d.Credentials = err == nil, list
@@ -114,4 +117,40 @@ func (h *Handler) gitDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("HX-Redirect", "/settings/git")
+}
+
+// defaultInterval is git.DefaultPoll as a form shows it.
+const defaultInterval = "5m"
+
+// gitDefaults are the settings for new repositories and Git stacks. With Err
+// they are not known.
+type gitDefaults struct {
+	Interval   string
+	Submodules bool
+	Hosts      []string
+	Err        error
+}
+
+func (h *Handler) gitDefaults() gitDefaults {
+	if h.git == nil {
+		return gitDefaults{Interval: defaultInterval}
+	}
+	s, err := h.git.Settings.Read()
+	return gitDefaults{cmp.Or(s.PollInterval, defaultInterval), s.Submodules, s.SubmoduleHosts, err}
+}
+
+func (h *Handler) gitDefaultsSave(w http.ResponseWriter, r *http.Request) {
+	done, ok := h.gitForm(w, r)
+	if !ok {
+		return
+	}
+	defer done()
+	f := r.PostForm
+	if err := h.git.Settings.Save(git.Settings{
+		PollInterval: f.Get("poll_interval"), Submodules: f.Get("submodules") == "on", SubmoduleHosts: strings.Fields(f.Get("submodule_hosts")),
+	}); err != nil {
+		h.renderAlert(w, "error", err.Error())
+		return
+	}
+	h.renderAlert(w, "success", "Saved")
 }

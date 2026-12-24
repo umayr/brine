@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,6 +46,10 @@ func (h *Handler) mountRepositories(r chi.Router, timeouts httpx.Timeouts) {
 		r.Post("/api/repositories/{id}/stacks", found(h.apiRepositoryAdd))
 		r.Post("/web/repositories/{id}/sync", found(h.repositorySync))
 		r.Post("/web/repositories/{id}/stacks", found(h.repositoryAdd))
+		r.Post("/api/repositories/{id}/place/review", found(h.apiRepositoryPlaceReview))
+		r.Post("/api/repositories/{id}/place", found(h.apiRepositoryPlace))
+		r.Post("/web/repositories/{id}/place/review", found(h.repositoryPlaceReview))
+		r.Post("/web/repositories/{id}/place", found(h.repositoryPlace))
 	})
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.Timeout(timeouts.Default))
@@ -64,9 +69,12 @@ func (h *Handler) mountRepositories(r chi.Router, timeouts httpx.Timeouts) {
 // repositoryFailure is the status and words of a failed request.
 func repositoryFailure(err error) (int, string) {
 	var field *repos.FieldError
+	var busy *repos.BusyError
 	switch {
 	case errors.As(err, &field):
 		return http.StatusBadRequest, err.Error()
+	case errors.As(err, &busy), errors.Is(err, repos.ErrUnfinished):
+		return http.StatusConflict, err.Error()
 	case errors.Is(err, repos.ErrNotFound):
 		return http.StatusNotFound, err.Error()
 	case errors.Is(err, errOwnerSession):
@@ -203,8 +211,10 @@ func repositoryBody(w http.ResponseWriter, r *http.Request, v any) bool {
 
 type repositoryView struct {
 	repos.Repository
-	AllowChanges bool        `json:"allow_changes"` // also when off
-	Folders      []repos.Row `json:"folders"`
+	AllowChanges     bool               `json:"allow_changes"` // also when off
+	Submodules       bool               `json:"submodules"`    // also when off
+	SubmoduleCommits []gitpkg.Submodule `json:"submodule_commits,omitempty"`
+	Folders          []repos.Row        `json:"folders"`
 }
 
 func (h *Handler) repositoryView(id string) (repositoryView, error) {
@@ -216,9 +226,13 @@ func (h *Handler) repositoryView(id string) (repositoryView, error) {
 	if err != nil {
 		return repositoryView{}, errors.New("the stacks cannot be read")
 	}
+	modules, err := h.repos.Submodules(id)
+	if err != nil {
+		return repositoryView{}, err
+	}
 	repo = repo.Redacted()
 	repo.Found = nil
-	return repositoryView{repo, repo.AllowChanges, rows}, nil
+	return repositoryView{repo, repo.AllowChanges, repo.Submodules, modules, rows}, nil
 }
 
 func (h *Handler) apiRepositoryList(w http.ResponseWriter, _ *http.Request) {
@@ -251,6 +265,7 @@ func (h *Handler) apiRepositoryConnect(w http.ResponseWriter, r *http.Request) {
 		Branch       string `json:"branch"`
 		Folder       string `json:"folder"`
 		PollInterval string `json:"poll_interval"`
+		Submodules   *bool  `json:"submodules"`
 	}
 	if !repositoryBody(w, r, &body) {
 		return
@@ -331,21 +346,7 @@ func (h *Handler) apiRepositoryCompare(w http.ResponseWriter, r *http.Request) {
 		repositoryError(w, err)
 		return
 	}
-	type file struct {
-		Path   string   `json:"path"`
-		Change string   `json:"change"`
-		Note   string   `json:"note,omitempty"`
-		Lines  []string `json:"lines,omitempty"`
-	}
-	files := make([]file, 0, len(view.Files))
-	for _, d := range view.Files {
-		f := file{Path: d.Path, Change: d.Change, Note: d.Unavailable}
-		for _, l := range d.Lines {
-			f.Lines = append(f.Lines, l.Prefix+l.Text)
-		}
-		files = append(files, f)
-	}
-	repositoryJSON(w, http.StatusOK, map[string]any{"token": view.Token, "entrypoint": view.EntryBefore, "new_entrypoint": view.EntryAfter, "files": files})
+	repositoryJSON(w, http.StatusOK, map[string]any{"token": view.Token, "entrypoint": view.EntryBefore, "new_entrypoint": view.EntryAfter, "files": apiDiffs(view.Files)})
 }
 
 func (h *Handler) apiRepositorySwitch(w http.ResponseWriter, r *http.Request) {
@@ -371,6 +372,7 @@ func (h *Handler) apiRepositorySwitch(w http.ResponseWriter, r *http.Request) {
 type repositoryListData struct {
 	pageData
 	Repositories []repos.Repository
+	Defaults     gitDefaults
 }
 
 type repositoryDetailData struct {
@@ -381,7 +383,10 @@ type repositoryDetailData struct {
 	// Workspace names the stacks that can be switched.
 	Workspace []string
 	Every     string
+	Interval  string
 	Crumbs    []Crumb
+	// Modules are the submodules at the repository's commit.
+	Modules submodulesView
 	// MayAllow is a browser session, which alone turns changes from Brine on.
 	MayAllow bool
 }
@@ -395,13 +400,17 @@ func (h *Handler) repositoryList(w http.ResponseWriter, r *http.Request) {
 	for i := range list {
 		list[i] = list[i].Redacted()
 	}
-	h.render(w, r, "repositories/index.html", &repositoryListData{pageData{Page: "stacks", ParentHref: "/stacks"}, list})
+	h.render(w, r, "repositories/index.html", &repositoryListData{pageData{Page: "stacks", ParentHref: "/stacks"}, list, h.gitDefaults()})
 }
 
 func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 	repo, err := h.repos.Get(chi.URLParam(r, "id"))
 	if errors.Is(err, repos.ErrNotFound) {
 		http.NotFound(w, r)
+		return
+	}
+	if errors.Is(err, repos.ErrUnfinished) {
+		http.Error(w, capitalize(err.Error()), http.StatusConflict)
 		return
 	}
 	var rows []repos.Row
@@ -417,7 +426,8 @@ func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &repositoryDetailData{pageData: pageData{Page: "stacks", ParentHref: "/repositories"}, Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min",
-		Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}, MayAllow: auth.CookieAuthenticated(r)}
+		Interval: cmp.Or(repo.PollInterval, defaultInterval), Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}, MayAllow: auth.CookieAuthenticated(r)}
+	d.Modules.List, d.Modules.Err = h.repos.Submodules(repo.ID)
 	for _, st := range stacks {
 		if st.Git == nil {
 			d.Workspace = append(d.Workspace, st.Name)
@@ -433,7 +443,8 @@ func (h *Handler) repositoryAlert(w http.ResponseWriter, err error) {
 }
 
 func (h *Handler) repositoryConnect(w http.ResponseWriter, r *http.Request) {
-	repo, err := h.connectRepository(r, repos.Spec{URL: r.FormValue("url"), Branch: r.FormValue("branch"), Folder: r.FormValue("folder"), PollInterval: r.FormValue("poll_interval")})
+	submodules := r.FormValue("submodules") == "on"
+	repo, err := h.connectRepository(r, repos.Spec{URL: r.FormValue("url"), Branch: r.FormValue("branch"), Folder: r.FormValue("folder"), PollInterval: r.FormValue("poll_interval"), Submodules: &submodules})
 	if err != nil {
 		h.repositoryAlert(w, err)
 		return

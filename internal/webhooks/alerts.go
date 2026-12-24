@@ -477,9 +477,9 @@ func alertChanges(e Event) []alertChange {
 		case e.Reason == "rolled_back":
 			state = "rolled_back"
 		}
-		// A trigger that does something else is refused so as well while an agent's
-		// source is held. A backup is told as one that failed.
-		if e.Type == "operation.rejected" && strings.HasPrefix(e.Reason, "agent_source_") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
+		// A trigger that does something else is refused so as well while the
+		// stack's source is held. A backup is told as one that failed.
+		if e.Type == "operation.rejected" && (strings.HasPrefix(e.Reason, "agent_source_") || e.Reason == "repository_moved") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
 			c := waitingChange(e.Stack, e.Target, e.Reason)
 			c.subject += "|" + e.Action
 			c.item.Action = e.Action
