@@ -55,6 +55,7 @@
 @import "./pages/login.css" layer(pages);
 @import "./pages/dashboard.css" layer(pages);
 @import "./pages/inventory.css" layer(pages);
+@import "./pages/bring.css" layer(pages);
 @import "./pages/container.css" layer(pages);
 @import "./pages/hosts.css" layer(pages);
 @import "./pages/activity.css" layer(pages);
