@@ -139,6 +139,7 @@ func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
 			ctx := context.Background()
 			r.pass(1)
 			other := filepath.Join(t.TempDir(), "other")
+			r.commit(other, "README", "another repository, so another commit\n")
 			r.commit(other, "g/compose.pkl", text)
 			to := "file://" + other
 			change := repos.PlaceChange{URL: &to}
