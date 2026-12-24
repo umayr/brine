@@ -23,7 +23,7 @@ import (
 // call by reflection, and another function of its own package that evaluates under
 // a name not among these: what it uses itself is listed instead.
 var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
-	Plan Apply PlanDraft SecretRequirements upload
+	Plan Apply PlanDraft SecretRequirements SurveyMove CheckMoveTarget upload
 	Automate ApplyReviewed AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
 	Seen`)
 
@@ -114,6 +114,8 @@ var evaluators = map[string]string{
 	"agenthost.Service.Apply":              "the host's side of a request that Brine let through",
 	"agenthost.Service.unseenRefusal":      "the host's side of a request that Brine let through",
 	"agenthost.Service.SecretRequirements": "the host's side of a request that Brine let through",
+	"agenthost.Service.SurveyMove":         "the host's side of a request that Brine let through",
+	"agenthost.Service.CheckMoveTarget":    "the host's side of a request that Brine let through",
 	"cmd/brine-fixture.fixtureAgent.Apply": "the browser tests' host",
 }
 

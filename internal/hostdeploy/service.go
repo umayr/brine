@@ -230,6 +230,9 @@ type Service struct {
 	// Confined, when set, evaluates the stack's source in Brine for the secret
 	// files it asks for, with neither its variables nor the network.
 	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
+	// Moved, when set, is the ID of the move that brought the stack to a host with
+	// its data, or "". What that move wrote there is the stack's own.
+	Moved func(stack, host string) string
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -1244,8 +1247,34 @@ func (o onHost) needsTakeOver() bool {
 // external is wanted on purpose and is left out, as is one a container in aside
 // mounts: an interrupted update's, not an earlier stack's. Volumes that cannot be
 // read, or whose owners the agent does not report, are unknown and never none.
-func stackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
-	return listStackVolumes(ctx, c, stack, plan, aside, false)
+// One that the stack's move wrote there is left out.
+func (s *Service) stackVolumes(ctx context.Context, c agentapi.HostServiceClient, host, stack string, plan *agentapi.DeployPlan, aside map[string]bool) (names []string, other map[string]string, unknown bool) {
+	return listStackVolumes(ctx, c, stack, plan, aside, s.moved(stack, host), false)
+}
+
+func (s *Service) moved(stack, host string) string {
+	if s.Moved == nil {
+		return ""
+	}
+	return s.Moved(stack, host)
+}
+
+// movedVolumes are the volumes on the host that a move made. One that cannot be
+// told is not among them, so that a person is asked about it.
+func movedVolumes(ctx context.Context, c agentapi.HostServiceClient, move string) map[string]bool {
+	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
+	defer cancel()
+	out := map[string]bool{}
+	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
+	if err != nil {
+		return out
+	}
+	for _, v := range list.GetVolumes().GetItems() {
+		if v.GetMoveId() == move {
+			out[v.GetName()] = true
+		}
+	}
+	return out
 }
 
 // StackVolumes names the volumes of a stack on a host, which deleting the stack
@@ -1255,11 +1284,11 @@ func (s *Service) StackVolumes(ctx context.Context, host, stack string) (names [
 	if err != nil {
 		return nil, true
 	}
-	names, _, unknown = listStackVolumes(ctx, c, stack, nil, nil, true)
+	names, _, unknown = listStackVolumes(ctx, c, stack, nil, nil, "", true)
 	return names, unknown
 }
 
-func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool, mounted bool) (names []string, other map[string]string, unknown bool) {
+func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack string, plan *agentapi.DeployPlan, aside map[string]bool, move string, mounted bool) (names []string, other map[string]string, unknown bool) {
 	ctx, cancel := context.WithTimeout(ctx, volumesTimeout)
 	defer cancel()
 	list, err := c.ListResources(ctx, &agentapi.ListResourcesRequest{})
@@ -1283,6 +1312,9 @@ func listStackVolumes(ctx context.Context, c agentapi.HostServiceClient, stack s
 		}
 	}
 	for _, v := range list.GetVolumes().GetItems() {
+		if move != "" && v.GetMoveId() == move {
+			continue
+		}
 		foreign := v.GetStack() == "" && strings.HasPrefix(v.GetName(), stack+"_") &&
 			(mounted || !slices.ContainsFunc(v.GetContainers(), func(n string) bool { return own[n] }))
 		if (v.GetStack() != stack && !foreign) || external[v.GetName()] || slices.ContainsFunc(v.GetContainers(), func(n string) bool { return aside[n] }) {
@@ -1327,7 +1359,16 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			return found, nil
 		}
 	}
+	var arrived map[string]bool
+	move := s.moved(in.Stack, in.Host)
+	if move != "" {
+		arrived = movedVolumes(ctx, c, move)
+	}
 	for _, ch := range plan.GetChanges() {
+		// A move refuses a host that has the stack's folder, so its files came too.
+		if kind := ch.GetResource().GetKind(); move != "" && (kind == "file" || kind == "folder" || kind == "volume" && arrived[ch.GetResource().GetName()]) {
+			continue
+		}
 		switch ch.GetVerb() {
 		case "create", "pull", "run":
 		default:
@@ -1369,7 +1410,7 @@ func (s *Service) takeOver(ctx context.Context, c agentapi.HostServiceClient, in
 			return found, err
 		}
 	}
-	found.volumes, found.other, found.volumesUnknown = stackVolumes(ctx, c, in.Stack, plan, aside)
+	found.volumes, found.other, found.volumesUnknown = s.stackVolumes(ctx, c, in.Host, in.Stack, plan, aside)
 	if local && len(found.volumes) > 0 {
 		// A deploy or job that did not succeed still made volumes. Those Dill
 		// labelled for this stack, which were not there before it, are its own.

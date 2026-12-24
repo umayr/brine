@@ -21,6 +21,7 @@ var contractReasons = []string{
 	"secret_unavailable", "snapshot_failed", "stack_blocked", "stack_busy", "state_unavailable", "timeout",
 	"unhealthy", "unsupported", "bind_conflict", "update_interrupted",
 	"check_failed", "images_unknown",
+	"stack_moving", "move_state", "copy_failed", "copy_differs",
 }
 
 func TestReasonCodesAreAContract(t *testing.T) {

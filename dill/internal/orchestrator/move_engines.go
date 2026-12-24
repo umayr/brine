@@ -106,10 +106,11 @@ func (d *DockerEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 			err := feed(attached.Conn, stdin)
 			if err == nil {
 				err = attached.CloseWrite()
-			} else {
-				attached.Close()
 			}
 			fed <- err
+			if err != nil {
+				attached.Close()
+			}
 		}()
 	}
 	var said tail
@@ -179,6 +180,7 @@ func (p *PodmanEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 		in = r
 		go func() {
 			err := feed(w, stdin)
+			fed <- err
 			if err != nil {
 				// The archive ends too early, so tar cannot succeed.
 				c, cancel := context.WithTimeout(context.WithoutCancel(ctx), helperCleanup)
@@ -186,12 +188,12 @@ func (p *PodmanEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 				_ = p.RemoveHelper(c, s.Name)
 			}
 			w.CloseWithError(err)
-			fed <- err
 		}()
 	}
 	go func() {
-		// Data can hold any byte, so no key detaches.
-		attached <- containers.Attach(op, s.Name, in, stdout, &said, ready, new(containers.AttachOptions).WithDetachKeys(""))
+		// Data can hold any byte, so no key detaches. The bindings panic on a
+		// writer that is not a pointer.
+		attached <- containers.Attach(op, s.Name, in, &struct{ io.Writer }{stdout}, &said, ready, new(containers.AttachOptions).WithDetachKeys(""))
 	}()
 	select {
 	case <-ready:
@@ -233,20 +235,21 @@ func feed(w io.Writer, stdin io.Reader) error {
 // endHelper says how a helper ended, once its output has.
 func endHelper(ctx context.Context, said *tail, copied error, fed <-chan error, wait func() (int64, error)) error {
 	var input inputError
+	// What went wrong first is the reason: the helper's end may be its result.
 	failed := func(err error) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		return err
-	}
-	if copied != nil {
 		select {
-		case err := <-fed:
-			if errors.As(err, &input) {
-				return failed(input.error)
+		case fed := <-fed:
+			if errors.As(fed, &input) {
+				return input.error
 			}
 		default:
 		}
+		return err
+	}
+	if copied != nil {
 		return failed(copied)
 	}
 	code, err := wait()
@@ -259,11 +262,12 @@ func endHelper(ctx context.Context, said *tail, copied error, fed <-chan error, 
 	select {
 	case err := <-fed:
 		if errors.As(err, &input) {
-			return failed(input.error)
+			return input.error
 		}
+		return nil
 	case <-ctx.Done():
+		return context.Cause(ctx)
 	}
-	return failed(nil)
 }
 
 // cleanHelper removes a helper whatever became of its call. One that may be
