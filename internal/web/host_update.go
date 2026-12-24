@@ -125,8 +125,8 @@ type UpdateReview struct {
 
 // updateDiscover asks the host, without saving anything, what an update would
 // pull. The plan's checks, an unresolved request among them, apply before any
-// image is fetched.
-func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes *[]string) (in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, takeOver, err error) {
+// image is fetched. rec is that plan.
+func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes *[]string) (in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, rec *hostdeploy.Record, err error) {
 	var none hostdeploy.UpdatePulls
 	// An update pulls before its plan is seen, and with saved logins, so nothing
 	// that only an agent has named is pulled, for a person neither.
@@ -149,7 +149,7 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 	// A plain up, so that the plan reports each image's own pull policy.
 	probe := in
 	probe.Transient, probe.Action = true, hostdeploy.ActionUp
-	rec, err := h.hostDeploy.Plan(ctx, probe)
+	rec, err = h.hostDeploy.Plan(ctx, probe)
 	if err != nil {
 		return in, none, nil, err
 	}
@@ -169,7 +169,7 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 	if err := h.hostDeploy.AgentSourceHeld(name); err != nil {
 		return in, none, nil, err
 	}
-	return in, pulls, rec.ConfirmTakeOver(ctx), nil
+	return in, pulls, rec, nil
 }
 
 func registryOf(ref string) string {
@@ -369,7 +369,7 @@ func (p *layerProgress) Write(b []byte) (int, error) {
 // containers back if it fails, and remove makes it delete the expired snapshots
 // it lists; a host that cannot do what is asked is refused before any pull.
 func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []engine.RegistryPullCredentials, rollback, remove bool) (UpdateReview, error) {
-	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
+	in, pulls, probe, err := h.updateDiscover(ctx, name, actor, nil)
 	if err != nil {
 		return UpdateReview{}, err
 	}
@@ -393,8 +393,8 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 		}
 		in.Rollback = true
 	}
-	if takeOver != nil { // nobody here to confirm it, so nothing is pulled either
-		return UpdateReview{}, takeOver
+	if err := probe.ConfirmTakeOver(ctx); err != nil { // nobody here to confirm it, so nothing is pulled either
+		return UpdateReview{}, err
 	}
 	rec, err := h.updatePlan(ctx, in, pulls, logins, func(string) {})
 	if err != nil {
@@ -413,13 +413,19 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 // stops it, as there is nobody to give one. It sends nothing when nothing is
 // newer.
 func (h *Handler) AutomateUnattendedUpdate(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
+	return h.automateUpdate(ctx, name, actor, nil, before)
+}
+
+// automateUpdate is AutomateUnattendedUpdate. adjust, when set, may refuse or
+// change what is pulled and planned, knowing the plan of the stack as it is.
+func (h *Handler) automateUpdate(ctx context.Context, name, actor string, adjust func(probe *hostdeploy.Record, in *hostdeploy.PlanInput, pulls *hostdeploy.UpdatePulls) error, before func() error) (hostdeploy.AutomateResult, error) {
 	var out hostdeploy.AutomateResult
-	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
+	in, pulls, probe, err := h.updateDiscover(ctx, name, actor, nil)
 	if err != nil {
 		return out, err
 	}
-	if takeOver != nil {
-		return out, takeOver
+	if err := probe.ConfirmTakeOver(ctx); err != nil {
+		return out, err
 	}
 	stack, err := h.store.Get(name)
 	if err != nil {
@@ -436,6 +442,11 @@ func (h *Handler) AutomateUnattendedUpdate(ctx context.Context, name, actor stri
 		}
 	}
 	in.RemoveSnapshotsIfSupported, in.SkipUnchanged = true, true
+	if adjust != nil {
+		if err := adjust(probe, &in, &pulls); err != nil {
+			return out, err
+		}
+	}
 	if in, err = h.updateImages(ctx, in, pulls, nil, func(string) {}); err != nil {
 		return out, err
 	}

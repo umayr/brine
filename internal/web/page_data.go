@@ -98,6 +98,7 @@ type stackDetailData struct {
 	NeededSecrets []string
 	// Updates is nil for a stack never deployed.
 	Updates         *updateView
+	UpdateRule      updateRuleView
 	GitRevision     string
 	GitState        string
 	GitStateDetail  string

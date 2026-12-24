@@ -95,6 +95,7 @@ func (s *Service) RunTriggers(ctx context.Context, dispatcher TriggerDispatcher)
 		return ErrConflict
 	}
 	s.incomingRunning = true
+	s.updates, _ = dispatcher.(UpdateChooser)
 	ctx, s.incomingCancel = context.WithCancel(ctx)
 	s.incomingDone = make(chan struct{})
 	done := s.incomingDone
@@ -180,7 +181,7 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 		r.Reason = "trigger_revoked"
 	} else if late {
 		r.Status = "cancelled"
-		r.Reason = "queued_too_long"
+		r.Reason, _ = t.late(r.CreatedAt, s.now())
 	}
 	if _, e = tx.ExecContext(ctx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=?", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
 		return r, t, errStorage
@@ -218,7 +219,7 @@ func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigge
 		if rows.Scan(&record, &binding, &held, &running) != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &t) != nil {
 			return r, t, false, errStorage
 		}
-		late = s.now().Sub(r.CreatedAt) > LateLimit
+		_, late = t.late(r.CreatedAt, s.now())
 		if !late && (held || t.Action != ActionBackup && running >= perTarget || t.Schedule != nil && busy != nil && busy(t)) {
 			continue
 		}
@@ -330,8 +331,18 @@ func (s *Service) finishIncoming(r IncomingRequest, t Trigger, result TriggerRes
 	r.UpdatedAt = s.now()
 	saveCtx, stop := context.WithTimeout(context.Background(), 3*time.Second)
 	defer stop()
-	_, e := s.db.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status='running'", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID)
+	tx, e := s.db.BeginTx(saveCtx, nil)
 	if e != nil {
+		return errStorage
+	}
+	defer tx.Rollback()
+	if _, e = tx.ExecContext(saveCtx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND status='running'", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID); e != nil {
+		return errStorage
+	}
+	if e = holdFailed(saveCtx, tx, r, t); e != nil {
+		return e
+	}
+	if tx.Commit() != nil {
 		return errStorage
 	}
 	if r.Status == "rejected" {

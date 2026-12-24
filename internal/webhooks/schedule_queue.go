@@ -48,6 +48,12 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		if !t.Enabled || t.Expired(now) {
 			continue
 		}
+		if t.Action == ActionAutoUpdate {
+			if e := s.queueUpdate(ctx, tx, t, now); e != nil {
+				return e
+			}
+			continue
+		}
 		slot, skipped, e := t.Schedule.Latest(now)
 		if e != nil {
 			return errStorage
@@ -91,8 +97,8 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 				r.BackupID = backupID(now, r.ID)
 			}
 		}
-		if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(t), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(now)); e != nil {
-			return errStorage
+		if e = insertRequest(ctx, tx, r); e != nil {
+			return e
 		}
 		if r.Status == "cancelled" {
 			if e = s.publishSkipped(ctx, tx, r, t); e != nil {
@@ -101,6 +107,13 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		}
 	}
 	if tx.Commit() != nil {
+		return errStorage
+	}
+	return nil
+}
+
+func insertRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
+	if _, e := tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt)); e != nil {
 		return errStorage
 	}
 	return nil

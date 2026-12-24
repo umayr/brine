@@ -78,7 +78,7 @@ test.describe('deployed revision on the stack status line', () => {
     await expect(deployed(page)).toHaveText(/^deployed r1/);
     await expect(ahead(page)).toContainText('r2 not deployed');
     await expect(page.locator('#stack-news')).toContainText('Last deploy failed');
-    await page.locator('#stack-details summary').click();
+    await page.locator('#stack-details > summary').click();
     await expect(page.locator('#stack-deploy-facts')).toContainText('last deploy failed');
   });
 
@@ -159,7 +159,7 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
     }
     await page.goto(base + '/stacks/homepage');
     await expect(ahead(page)).toBeVisible();
-    await page.locator('#stack-details summary').click();
+    await page.locator('#stack-details > summary').click();
     await expect(deployed(page)).toBeVisible();
     await noOverflow(page);
     // Stack actions stay visible on narrow screens.

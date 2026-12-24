@@ -19,6 +19,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	h.mountHosts(r, timeouts)
 	h.mountHostDeploys(r)
 	h.mountStackBackups(r)
+	h.mountUpdateRule(r)
 	h.mountAgents(r)
 	h.mountRepositories(r, timeouts)
 	h.mountRuns(r)

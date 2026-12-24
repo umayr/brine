@@ -32,6 +32,7 @@ import (
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -212,6 +213,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		s.gitDeployer = newGitAutoDeployer(s.web, s.store)
 		s.gitDeployer.tell = s.alertAutoDeploy
 	}
+	// Also before it, as an update rule acts on what the checks found.
+	var checker *updates.Checker
+	if s.store != nil && s.cfg.DataDir != "" {
+		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
 	}
@@ -237,8 +243,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		defer func() { stopWorkers(); <-watched }()
 	}
 	// Newer images are looked for in the background, through each stack's host.
-	if s.store != nil && s.cfg.DataDir != "" {
-		checker := s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+	if checker != nil {
 		s.web.PublishUpdates()
 		checkedUpdates := make(chan struct{})
 		go func() { defer close(checkedUpdates); checker.Run(workerCtx) }()

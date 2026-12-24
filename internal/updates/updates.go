@@ -499,6 +499,17 @@ var reasons = map[agentapi.UpdateReason]string{
 	agentapi.UpdateReason_UPDATE_REASON_TOO_MANY_TAGS:  "the repository has too many tags to list",
 }
 
+// Passing reports whether a service's reason for not telling ends by itself: the
+// registry did not answer, or is asked too often.
+func (s Service) Passing() bool { return passing(s.Reason) }
+
+// Passing is Service.Passing for its versions.
+func (v Version) Passing() bool { return passing(v.Reason) }
+
+func passing(reason string) bool {
+	return reason == reasons[agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED] || reason == reasons[agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER]
+}
+
 const loginRefused = agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED
 
 // registry is who a check of ref asks, as saved logins name it.

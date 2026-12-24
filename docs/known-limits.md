@@ -17,10 +17,13 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- Notifications are outgoing webhooks only. A [later
-  version](deploying.md#later-versions) sends none.
+- A [later version](deploying.md#later-versions) sends no alert.
 - A version is judged by its number, not by when it was published. An old tag
-  with a higher number is offered as newer: check the plan and release notes.
+  with a higher number is offered as newer: check the plan and release notes. An
+  [update rule](deploying.md#updates-by-themselves) would take it.
+- An update rule knows an update as bad only when the deploy fails, so give
+  services a health check. A rollback does not undo what the new version did to
+  data.
 - Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
   be edited in Brine, and a repository's settings cannot be changed: to change
   one, delete its stacks and connect it again.

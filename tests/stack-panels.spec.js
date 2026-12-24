@@ -5,7 +5,7 @@ test('stack workspace separates source, runtime and variables without hiding act
  const tab=name=>page.getByRole('tab',{name,exact:true});
  await expect(tab('Overview')).toHaveAttribute('aria-selected','true');
  await expect(page.locator('#stack-containers')).toBeVisible(); await expect(page.locator('.pk-panel:visible')).toHaveCount(0);
- await page.locator('#stack-details summary').click();
+ await page.locator('#stack-details > summary').click();
  const fact=name=>page.locator('#stack-details dt',{hasText:new RegExp('^'+name+'$')}).locator('..').locator('dd');
  await expect(fact('Source')).toContainText('Git');
  await expect(fact('Target')).toContainText('this host');

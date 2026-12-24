@@ -51,8 +51,8 @@ func (s *Service) queueNow(ctx context.Context, t Trigger, reason, busy string) 
 	if t.Action == ActionBackup {
 		r.BackupID = backupID(now, r.ID)
 	}
-	if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(t), marshal(r), r.Status, encodeTime(now), encodeTime(now)); e != nil {
-		return none, errStorage
+	if e = insertRequest(ctx, tx, r); e != nil {
+		return none, e
 	}
 	if tx.Commit() != nil {
 		return none, errStorage

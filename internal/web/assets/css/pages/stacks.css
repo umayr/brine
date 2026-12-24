@@ -132,6 +132,15 @@
 .stack-details .stack-host-target { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-1); }
 .stack-details .stack-host-target .ui-input { width: auto; min-width: 12rem; }
 .stack-updates { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.stack-update-rule { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.stack-update-rule-edit > summary { list-style: none; cursor: pointer; }
+.stack-update-rule-edit > summary::-webkit-details-marker { display: none; }
+.stack-update-rule-edit[open] { flex-basis: 100%; }
+.stack-update-rule-edit form { display: grid; gap: var(--space-3); max-width: 40rem; margin-block: var(--space-2); }
+.stack-update-rule-edit fieldset { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); min-width: 0; margin: 0; padding: 0; border: 0; }
+.stack-update-rule-edit legend { padding: 0 0 var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
+.stack-update-rule-hours { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.stack-update-rule-hours .ui-field { flex: 1 1 8rem; min-width: 0; }
 .stack-drift-note { display: block; }
 .stack-logs-pick label { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; }
 .stack-logs-pick span { color: var(--text-dim); }

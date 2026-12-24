@@ -35,12 +35,17 @@ func backupID(now time.Time, requestID string) string {
 
 // BackupTrigger is the backup schedule of a stack, or nil.
 func (s *Service) BackupTrigger(ctx context.Context, stackID string) (*Trigger, error) {
+	return s.stackTrigger(ctx, stackID, ActionBackup)
+}
+
+// stackTrigger is a stack's one trigger of an action, or nil.
+func (s *Service) stackTrigger(ctx context.Context, stackID, action string) (*Trigger, error) {
 	all, e := s.Triggers(ctx)
 	if e != nil {
 		return nil, e
 	}
 	for i := range all {
-		if all[i].Action == ActionBackup && all[i].StackID == stackID {
+		if all[i].Action == action && all[i].StackID == stackID {
 			return &all[i], nil
 		}
 	}

@@ -93,11 +93,12 @@ repository and share one version.
 
 ## What you can do
 
-- Write a stack in the editor, or clone it from Git, and [review a plan before anything changes](docs/deploying.md).
-- Update images, roll back a failed deploy, [go back](docs/going-back.md) to an earlier one.
+- Write a stack in the editor, pick one from the [app catalog](docs/catalog.md), [bring in](docs/deploying.md#bring-in-a-running-app) an app that already runs, or [add every stack](docs/git.md#a-repository-with-many-stacks) of a Git repository.
+- [Review a plan](docs/deploying.md) before anything changes.
+- Update images, by hand or [by a rule for each stack](docs/deploying.md#updates-by-themselves), roll back a failed deploy, [go back](docs/going-back.md) to an earlier one.
 - Save a service's data before an update and [restore it](docs/snapshots.md); [back up a stack daily](docs/stack-backups.md).
 - Deploy to [other hosts](docs/hosts.md) through an agent that needs no open port.
-- [Deploy on push](docs/git.md), schedule actions and send [webhooks](docs/webhooks.md).
+- [Deploy on push](docs/git.md), schedule actions, [run one over several stacks](docs/runs.md) and get [alerts](docs/alerts.md).
 - Read [containers, logs, images, networks and volumes](docs/containers.md), and open a console.
 - Write [secrets](docs/secrets.md) from Vault or Infisical to the target.
 - Scrape [Prometheus metrics](docs/metrics.md), read the [audit log](docs/audit-log.md).
@@ -106,7 +107,8 @@ One owner has a password. Others sign in [through a provider](docs/sign-in.md) a
 viewer, deployer or owner, and a stack can
 [need a second person](docs/deploying.md#needs-a-second-person) to approve a deploy.
 
-Working with a coding agent? Give it the [guide for agents](docs/agents.md).
+Working with a coding agent? Give it the [guide for agents](docs/agents.md). It can
+propose changes with a token or over MCP; only a person deploys them.
 
 ## Requirements
 

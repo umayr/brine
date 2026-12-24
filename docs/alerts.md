@@ -23,9 +23,10 @@ and a private address (ntfy at home) needs `--webhooks-allow-private-cidr`.
 On by default: a deploy failed or its outcome is unknown (a partly failed deploy
 counts as failed), an update was rolled back, a paired host is gone for five
 minutes and is back, a backup failed (a stack's or Brine's own), a snapshot
-save failed, a scheduled run was skipped, an automatic deploy (Git or trigger)
-is waiting for you: refused before anything was sent, with the reason's word as
-the page shows it. A trigger refused because [an agent wrote the
+save failed, a scheduled run was skipped, an automatic deploy (Git, trigger or
+[update rule](deploying.md#updates-by-themselves)) is waiting for you: refused
+before anything was sent, with the reason's word as the page shows it. A trigger
+refused because [an agent wrote the
 source](security.md#agents) is told whatever its action, a stop with the words that the
 app keeps running. Optional: successful deploys.
 

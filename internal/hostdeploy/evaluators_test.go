@@ -40,7 +40,7 @@ var evaluators = map[string]string{
 	"hostdeploy.Service.AskUnknown":        refused,
 	"web.Handler.automate":                 refused + ": trigger, schedule, token, plan of either, and one container's button",
 	"web.Handler.AutomateUnattendedDeploy": refused,
-	"web.Handler.AutomateUnattendedUpdate": refused,
+	"web.Handler.automateUpdate":           refused,
 	"web.Handler.AutomateHostUp":           refused,
 	"web.Handler.AutomateHostJob":          refused,
 	"web.Handler.AutomateHostBackup":       refused,

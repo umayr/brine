@@ -50,7 +50,7 @@ func (d *webhookDispatcher) localViaAgent() bool {
 
 // agentActions are what a trigger for this machine runs through its own agent
 // when it deploys that way. Git sync stays where it was.
-var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionBackup}
+var agentActions = []string{"plan", "deploy", webhooks.ActionUpdate, "start", "stop", "restart", webhooks.ActionBackup, webhooks.ActionAutoUpdate}
 
 // localAgentTrigger is whether a trigger targets this machine and runs through
 // its own agent. The trigger's target ID is the same with the switch on or off,
@@ -113,8 +113,9 @@ func (d *webhookDispatcher) localAdmits(st *store.Stack, action string) error {
 // Whether the host lists start, stop or restart is checked when it runs, not
 // here.
 func (d *webhookDispatcher) hostAdmits(st *store.Stack, action string) error {
-	// A backup is offered on the stack's page, not among a trigger's actions.
-	if action != webhooks.ActionBackup && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
+	// A backup and an update rule are offered on the stack's page, not among a
+	// trigger's actions.
+	if action != webhooks.ActionBackup && action != webhooks.ActionAutoUpdate && !slices.Contains(hostActions(st, d.s.git != nil, anyAction), action) {
 		return webhooks.ErrUnsupported
 	}
 	return nil
@@ -199,7 +200,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	} else if cur, err := d.findStack(ctx, t.StackID); err == nil {
 		name = cur.Name
 	}
-	op, err := d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: webhooks.Resource{ID: t.TargetID, Name: hostName, Kind: targetKind}, Action: t.Action})
+	op, err := d.s.webhooks.BeginOperation(ctx, webhooks.Event{ID: request.ID, Stack: webhooks.Resource{ID: t.StackID, Name: name, Kind: "stack"}, Source: webhooks.Resource{Kind: source}, Target: webhooks.Resource{ID: t.TargetID, Name: hostName, Kind: targetKind}, Action: t.EventAction()})
 	if err != nil {
 		if errors.Is(err, webhooks.ErrCapacity) || errors.Is(err, webhooks.ErrInvalid) {
 			return webhooks.TriggerResult{Status: "rejected", Reason: "operation_journal_capacity", OperationID: request.ID}
@@ -260,10 +261,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	}
 	// The operation is already open, so the deploy it sends does not open another.
 	runCtx = context.WithValue(runCtx, webhookObservedOperationKey{}, true)
-	actor := "webhook: " + t.Name
-	if t.Schedule != nil {
-		actor = web.ScheduleActor + t.Name
-	}
+	actor := triggerActor(t)
 	before := func() error {
 		if e := op.Started(runCtx); e != nil {
 			return errHostHistory
@@ -279,6 +277,11 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 			return d.s.web.AutomateUnattendedDeploy(runCtx, st.Name, actor, before)
 		case webhooks.ActionUpdate:
 			return d.s.web.AutomateUnattendedUpdate(runCtx, st.Name, actor, before)
+		case webhooks.ActionAutoUpdate:
+			if request.Change == nil {
+				return hostdeploy.AutomateResult{}, hostdeploy.ErrNothingToUpdate
+			}
+			return d.s.web.AutomateRuleUpdate(runCtx, st.Name, actor, t.Steps, *request.Change, before)
 		}
 		return d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
 	})
@@ -308,6 +311,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	if sent, ok := sentResult(st.Name, out); ok {
 		return sent
 	}
+	d.settleRule(runCtx, t, request, out.Record)
 	ended, kind, outcome, effects, reason := recordResult(out.Record)
 	result.Status, result.Outcome, result.Reason = ended.Status, ended.Outcome, ended.Reason
 	if out.Sent && out.Record != nil {
@@ -316,6 +320,13 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 	op.Report(eventSnapshots(out.Record))
 	finish(kind, outcome, effects, reason)
 	return result
+}
+
+func triggerActor(t webhooks.Trigger) string {
+	if t.Schedule != nil {
+		return web.ScheduleActor + t.Name
+	}
+	return "webhook: " + t.Name
 }
 
 // hostBusyPause is between tries at a host that is taking two other uploads.
@@ -389,8 +400,11 @@ func hostRefusalReason(w *web.Handler, err error) string {
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
 	var fallback *hostdeploy.FallbackError
+	var stop *web.RuleStop
 	held, _ := hostdeploy.HeldReason(err)
 	switch {
+	case errors.As(err, &stop):
+		return stop.Reason
 	case errors.As(err, &blocked):
 		// A request this process is still driving is busy, as a local stack is when
 		// its lock is held. One left by an earlier process, like an unknown

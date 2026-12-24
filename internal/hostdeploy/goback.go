@@ -38,7 +38,7 @@ func RunningNow(records []*Record) *Record {
 		case ActionJob, ActionStart, ActionStop, ActionRestart:
 			continue
 		}
-		if r.State == StateReviewed || r.Outcome == OutcomeDeclined || r.Fenced || leftNoChange(r) {
+		if r.State == StateReviewed || r.LeftNoChange() {
 			continue
 		}
 		if out == nil || r.CreatedAt.After(out.CreatedAt) {
@@ -56,9 +56,13 @@ func Unsettled(records []*Record) bool {
 	return r != nil && IsDeploy(r.ActionName()) && !r.Succeeded()
 }
 
-// leftNoChange reports whether Dill says a failed or cancelled request left the
-// containers as they were: nothing was attempted, or what was is put back.
-func leftNoChange(r *Record) bool {
+// LeftNoChange reports whether a request that was sent certainly left the
+// containers as they were: it was fenced or declined, or it failed or was
+// cancelled and Dill says nothing was attempted, or what was is put back.
+func (r *Record) LeftNoChange() bool {
+	if r.Fenced || r.Outcome == OutcomeDeclined {
+		return true
+	}
 	if r.Outcome != OutcomeFailed && r.Outcome != OutcomeCancelled {
 		return false
 	}

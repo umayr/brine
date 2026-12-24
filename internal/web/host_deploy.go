@@ -1105,22 +1105,7 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 		// before the files are listed and again once the archive is read, and
 		// dropped if they differ.
 		rev := h.RetainedRevisionOf(ctx, stack)
-		return hostdeploy.Source{Kind: "workspace", Revision: rev, Archive: func() (io.ReadCloser, error) {
-			// The files are listed when the archive is made, strictly: one that
-			// cannot be opened, a link among them, is a source that cannot be read,
-			// not a file the deploy quietly lacks.
-			names, left, err := h.store.SourceReport(stack.Name)
-			if err != nil {
-				return nil, err
-			}
-			if notes != nil {
-				*notes = append(*notes, left...)
-			}
-			if !slices.Contains(names, stack.EffectiveEntrypoint()) {
-				return nil, missingEntrypoint(stack)
-			}
-			return hostdeploy.ArchiveFiles(names, func(n string) (string, error) { return h.store.ReadSourceFile(stack.Name, n) })
-		}, Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
+		return hostdeploy.Source{Kind: "workspace", Revision: rev, Archive: h.workspaceArchive(stack, notes, nil), Verify: func() bool { return h.RetainedRevisionOf(ctx, stack) == rev }}, nil
 	}
 	repo, err := h.store.RepoDir(stack.Name)
 	if err != nil {
@@ -1159,6 +1144,31 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 		}
 		return hostdeploy.ArchiveDir(repo, stack.Git.Folder, append(files, own...))
 	}}, nil
+}
+
+// workspaceArchive reads the stack's files when it is called, strictly: one that
+// cannot be opened, a link among them, is a source that cannot be read, not a
+// file the deploy quietly lacks. changed are files to read as if they held this
+// instead.
+func (h *Handler) workspaceArchive(stack *store.Stack, notes *[]string, changed map[string]string) func() (io.ReadCloser, error) {
+	return func() (io.ReadCloser, error) {
+		names, left, err := h.store.SourceReport(stack.Name)
+		if err != nil {
+			return nil, err
+		}
+		if notes != nil {
+			*notes = append(*notes, left...)
+		}
+		if !slices.Contains(names, stack.EffectiveEntrypoint()) {
+			return nil, missingEntrypoint(stack)
+		}
+		return hostdeploy.ArchiveFiles(names, func(n string) (string, error) {
+			if content, ok := changed[n]; ok {
+				return content, nil
+			}
+			return h.store.ReadSourceFile(stack.Name, n)
+		})
+	}
 }
 
 // missingEntrypoint is the source error of a stack whose entrypoint is not
@@ -1554,6 +1564,9 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		Blocking        *hostRecordView
 		// Unreadable names the records that are not among Rows.
 		Unreadable string
+		// Refusals are the updates the stack's rule left to a person.
+		Refusals       []ruleRefusal
+		RefusalsUnread bool
 	}{Stack: stack.Name, HostName: h.hostName(host)}
 	if unreadable != nil {
 		data.Unreadable = h.hostMessage(err).Text
@@ -1590,6 +1603,8 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		v := h.recordView(rec, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
+	refusals, err := h.ruleRefusals(r.Context(), stack)
+	data.Refusals, data.RefusalsUnread = refusals, err != nil
 	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
 	for _, v := range data.Rows {
 		v.limit(mayOf(r))

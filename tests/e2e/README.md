@@ -15,6 +15,6 @@ python3 -m unittest discover -s tests/e2e                   # the harness, no en
 - The run builds this checkout's image unless `--image` names one. It needs git history and Go to find the previous release's `dill.pkl`.
 - Cases run three at a time (`--jobs`). Each has its own Brine, stacks and images, removed by name afterwards; pulled base images stay.
 - Skipped cases are listed with a reason. On Podman the paired agent needs `--paired-podman-socket` (the rootless socket beside a rootful one, or the reverse); without it that case is skipped and the upgrade case does not cover pairing.
-- Podman needs `localhost:22001` (port base + 1) configured as an insecure registry, and `localhost:22002` must not be.
+- Podman needs `localhost:22001` and `localhost:22003` (port base + 1 and + 3) configured as insecure registries, and `localhost:22002` must not be.
 
 Run `--help` for the other options.

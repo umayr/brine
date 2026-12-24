@@ -198,8 +198,8 @@ func main() {
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
-			// A check reaches the synthetic agent; the setting is the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || r.URL.Path == "/settings/general/image-updates")
+			// A check reaches the synthetic agent; the setting and the rule are the fixture's own.
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || r.URL.Path == "/settings/general/image-updates")
 			// Drafts and tokens are the fixture's own.
 			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
@@ -248,7 +248,7 @@ func main() {
 		defer closeLocal()
 		deploys = records
 	}
-	if *syntheticWebhooks {
+	if *syntheticWebhooks || *syntheticRollback {
 		svc, err := enableFixtureWebhooks(webHandler, fixtureStacks, dir)
 		if err != nil {
 			log.Fatal(err)

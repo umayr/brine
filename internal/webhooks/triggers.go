@@ -47,9 +47,18 @@ type Trigger struct {
 	// backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
+	// Steps, Days and Until are an update rule's: what it may change, and with
+	// Schedule the hours it may start in.
+	Steps []string `json:"steps,omitempty"`
+	Days  []string `json:"days,omitempty"`
+	Until string   `json:"until,omitempty"`
 	// Step marks what one step of a run was queued under; see QueueStep.
 	Step bool `json:"step,omitempty"`
 }
+
+// stackOwn is whether the trigger is set on its stack's page, one for each
+// stack.
+func (t Trigger) stackOwn() bool { return t.Action == ActionBackup || t.Action == ActionAutoUpdate }
 
 // Expired is the one test of a trigger's end date.
 func (t Trigger) Expired(now time.Time) bool {
@@ -72,6 +81,8 @@ type IncomingRequest struct {
 	// Deploy is the deploy the request sent, once it has, whose record says how
 	// the request ended.
 	Deploy *DeployRef `json:"deploy,omitempty"`
+	// Change is what an update rule's request is to update.
+	Change *UpdateChange `json:"change,omitempty"`
 }
 
 // DeployRef names a deploy record.
@@ -155,7 +166,7 @@ func validID(v string) bool {
 }
 
 func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, error) {
-	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Action == ActionBackup && t.Schedule != nil)) || len(t.Name) == 0 || len(t.Name) > 100 {
+	if !validID(t.StackID) || !validID(t.TargetID) || !(contains(Actions, t.Action) || (t.Schedule != nil && t.stackOwn())) || len(t.Name) == 0 || len(t.Name) > 100 {
 		return Trigger{}, "", ErrInvalid
 	}
 	if t.Action == ActionBackup {
@@ -168,6 +179,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 	} else if t.Job != "" || t.MaxAgeHours != 0 {
 		return Trigger{}, "", ErrInvalid
 	}
+	if !t.setRule() {
+		return Trigger{}, "", ErrInvalid
+	}
 	if t.Schedule != nil {
 		if t.Action == ActionGitPush {
 			return Trigger{}, "", ErrInvalid
@@ -177,9 +191,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		}
 	}
 	now := s.now()
-	// A trigger saved without a date has none. A backup never has one: a backup
-	// that stopped by itself would go unnoticed.
-	if t.Action == ActionBackup || t.ExpiresAt.IsZero() {
+	// A trigger saved without a date has none. A backup or an update rule never
+	// has one: one that stopped by itself would go unnoticed.
+	if t.stackOwn() || t.ExpiresAt.IsZero() {
 		t.NoEndDate, t.ExpiresAt = true, time.Time{}
 	} else if t.NoEndDate || t.Expired(now) {
 		return Trigger{}, "", ErrInvalid
@@ -247,9 +261,9 @@ func (s *Service) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string, 
 		t.Version++
 		t.CreatedAt = old.CreatedAt
 	}
-	if t.Action == ActionBackup { // one for each stack
+	if t.stackOwn() { // one for each stack
 		var others int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, ActionBackup, t.StackID).Scan(&others) != nil {
+		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM triggers WHERE id<>? AND json_extract(CAST(config AS TEXT),'$.action')=? AND json_extract(CAST(config AS TEXT),'$.stack_id')=?", t.ID, t.Action, t.StackID).Scan(&others) != nil {
 			return Trigger{}, "", errStorage
 		}
 		if others > 0 {
