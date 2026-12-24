@@ -73,7 +73,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	var features []agentapi.Feature
 	if a.rollback {
-		features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
+		features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}
 	}
 	return &agentapi.DescribeResponse{
 		Features: features,

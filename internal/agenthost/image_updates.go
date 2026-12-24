@@ -21,24 +21,32 @@ var updateReasons = []struct {
 	{registrycheck.ErrNotFound, agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND},
 	{registrycheck.ErrRateLimit, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED},
 	{registrycheck.ErrNoPlatform, agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM},
+	{registrycheck.ErrTooMany, agentapi.UpdateReason_UPDATE_REASON_TOO_MANY_TAGS},
 }
 
-// CheckImageUpdate compares what runs for a service with what the registry has
-// under its tag. It asks the registry from this host; see registrycheck.
-func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
-	stack, service, ref := request.GetStack(), request.GetService(), request.GetReference()
+func updateReason(err error) agentapi.UpdateReason {
+	for _, r := range updateReasons {
+		if errors.Is(err, r.err) {
+			return r.reason
+		}
+	}
+	return agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER
+}
+
+// imagesOf are the images that run for a stack's service.
+func (s *Service) imagesOf(ctx context.Context, stack, service, ref string) (engine.ImageOriginReader, []string, error) {
 	if stack == "" || service == "" || ref == "" || len(ref) > 512 {
-		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "a stack, a service and an image are required")
+		return nil, nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "a stack, a service and an image are required")
 	}
 	reader, ok := s.Engine.(engine.ImageOriginReader)
 	if !ok {
-		return nil, agentapi.NewError(agentapi.ReasonUnsupported, "this engine cannot say where an image came from")
+		return nil, nil, agentapi.NewError(agentapi.ReasonUnsupported, "this engine cannot say where an image came from")
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	containers, err := s.Engine.ListContainers(ctx)
 	if err != nil {
-		return nil, engineError(err)
+		return nil, nil, engineError(err)
 	}
 	var ids []string
 	for _, c := range containers {
@@ -47,19 +55,26 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		}
 	}
 	slices.Sort(ids)
-	ids = slices.Compact(ids)
+	return reader, slices.Compact(ids), nil
+}
+
+// CheckImageUpdate compares what runs for a service with what the registry has
+// under its tag. It asks the registry from this host; see registrycheck.
+func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
+	ref := request.GetReference()
+	reader, ids, err := s.imagesOf(ctx, request.GetStack(), request.GetService(), ref)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	out := &agentapi.CheckImageUpdateResponse{ImageId: strings.Join(ids, ",")}
 	if len(ids) == 0 {
 		out.State = agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING
 		return out, nil
 	}
 	cannot := func(err error) (*agentapi.CheckImageUpdateResponse, error) {
-		out.State, out.Reason = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER
-		for _, r := range updateReasons {
-			if errors.Is(err, r.err) {
-				out.Reason = r.reason
-			}
-		}
+		out.State, out.Reason = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, updateReason(err)
 		return out, nil
 	}
 	// With a digest written in the recipe, the tag is compared with that.

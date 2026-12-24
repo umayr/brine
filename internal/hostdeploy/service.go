@@ -484,6 +484,8 @@ type Support struct {
 	SnapshotRemoval bool
 	// ImageUpdates says it can ask registries for newer images.
 	ImageUpdates bool
+	// ImageVersions says it can also look for later version tags.
+	ImageVersions bool
 }
 
 // Supports asks the host what its agent supports.
@@ -506,6 +508,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
 		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
 		ImageUpdates:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_UPDATES),
+		ImageVersions:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_VERSIONS),
 	}
 }
 

@@ -145,7 +145,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		out.Engine = &agentapi.EngineInfo{Kind: s.Kind, Version: details.Version, Id: id, Rootless: details.Rootless}
 	}
 	if out.Access == agentapi.Access_ACCESS_DEPLOY && engine.Offers[engine.ImageOriginReader](s.Engine) {
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
 	}
 	s.describeDeploy(ctx, out)
 	return out, nil
