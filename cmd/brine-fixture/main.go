@@ -182,8 +182,8 @@ func main() {
 				(strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/backups") && r.Method == http.MethodPost))
 			backupOnly := *syntheticBackup != "" && r.Method == http.MethodPost && r.URL.Path == "/settings/backup/run"
 			bindingsOnly := *syntheticManaged && r.Method == http.MethodPost && (r.URL.Path == "/stacks/homepage/managed-secrets" || r.URL.Path == "/stacks/homepage/managed-secrets/typed")
-			// Git credentials and alert destinations go to temporary folders of the fixture.
-			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
+			// Git credentials, registry logins and alert destinations go to temporary folders of the fixture.
+			gitOnly := *syntheticWebhooks && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/settings/git") || strings.HasPrefix(r.URL.Path, "/settings/registries") || strings.HasPrefix(r.URL.Path, "/settings/alerts"))
 			// Validation changes nothing; the synthetic Dill stub reports diagnostics for homepage.
 			validateOnly := r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/validate" || r.URL.Path == "/web/stacks/homepage/validate/saved")
 			// Planning sends nothing: it only saves a review no one applies. An

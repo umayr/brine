@@ -35,7 +35,8 @@
   {{else}}
   <section class="set-section" aria-labelledby="reg-add">
     <h3 id="reg-add" class="set-subhead">Add a login</h3>
-    <form class="ui-form" hx-post="/settings/registries" hx-target="#reg-add-result">
+    {{/* method keeps the password out of the address if htmx has not loaded. */ -}}
+    <form class="ui-form" method="post" hx-post="/settings/registries" hx-target="#reg-add-result">
       <label for="reg-registry">Address</label>
       <input class="ui-input ui-mono" id="reg-registry" name="registry" placeholder="ghcr.io" required maxlength="259" autocomplete="off" autocapitalize="off" spellcheck="false">
       <label for="reg-user">User name</label>
