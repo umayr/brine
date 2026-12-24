@@ -27,6 +27,7 @@ step() {
   image-lock) build_dill && IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER=yes bash dill/scripts/image-lock-pilot.sh ;;
   private-pull-docker) build_dill && DILL_TEST_PRIVATE_PULL=yes bash dill/scripts/qualify-private-pull.sh docker ;;
   private-pull-podman) build_dill && DILL_TEST_PRIVATE_PULL=yes bash dill/scripts/qualify-private-pull.sh podman ;;
+  move) bash dill/scripts/qualify-move.sh ;; # uses all three engines
   integration-docker)
     DILL_TEST_ENGINE=docker DOCKER_HOST=unix:///var/run/docker.sock DILL_TEST_TIMEOUT=2m make integration-test
     ;;
@@ -106,6 +107,7 @@ integration-podman-rootful|f|f
 realstack-podman-rootful|f|f
 privileged-podman|f|f
 e2e-podman-rootful|f|fr
+move|f|dfr
 integration-podman-rootless|r|r
 realstack-podman-rootless|r|r
 private-pull-podman|r|dr
@@ -271,7 +273,7 @@ export DILL_PREBUILT=1 DILL_BINARY=$PWD/bin/dill BRINE_DISPOSABLE_ENGINE=yes
 part() {
   local name=$1
   case $name in
-  *-podman-rootful | privileged-podman)
+  *-podman-rootful | privileged-podman | move)
     export PODMAN_SOCKET=unix://$rootful PAIRED_SOCKET=unix://$rootless E2E_PORT_BASE=23000 ;;
   *-podman-rootless | private-pull-podman)
     export PODMAN_SOCKET=unix://$rootless PAIRED_SOCKET=unix://$rootful E2E_PORT_BASE=24000 ;;
@@ -320,7 +322,7 @@ reason() {
 # run Dill on their own are skipped. Brine under test claims what it likes.
 claimed_engine() { # part, engines
   local e engines=$2
-  [[ $1 != e2e-* && $1 != image ]] || return 0
+  [[ $1 != e2e-* && $1 != image && $1 != move ]] || return 0
   if [[ $1 == private-pull-podman ]]; then engines=r; fi # Docker only holds its registry
   for e in d f r; do
     [[ $engines == *$e* && -n $(engine_cli "$e" volume ls -q --filter label=dill.state-marker) ]] && echo "$e" && return

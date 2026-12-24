@@ -49,6 +49,8 @@ type VolumeResource struct {
 	Stack string `json:"-"`
 	// ComposeProject is the Compose project that labelled the volume.
 	ComposeProject string `json:"-"`
+	// MoveID is the move that made the volume, if one did.
+	MoveID string `json:"-"`
 }
 
 func (r NetworkResource) UsageSignal() string { return usageSignal(r.UnusedCandidate) }
@@ -196,6 +198,10 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 				break
 			}
 			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name]), ComposeProject: v.Labels["com.docker.compose.project"]}
+			// The mark of a move names it too, but holds nothing.
+			if v.Labels["dill.move-mark"] == "" {
+				r.MoveID = v.Labels["dill.move"]
+			}
 			if v.Labels["dill.managed"] == "true" {
 				r.Stack = v.Labels["dill.stack"]
 			}

@@ -102,7 +102,7 @@ func runAgent(args []string) error {
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
-	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, pairedBindRoot(*deployDir), true)
+	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, pairedBindRoot(*deployDir), true, service.HelperImage(publishedImage()))
 	if err != nil {
 		// An agent that cannot deploy can still read.
 		log.Printf("deploying is off: %v", err)
@@ -177,8 +177,9 @@ func bindPath(deployDir string) func(string) (string, error) {
 // as it is, since others may write it too. bindRoot is the folder a stack's
 // relative bind mounts resolve against; nil leaves them in the uploaded copy.
 // ship has Dill put the project's bound files into that folder on each up, for a
-// folder that is the agent's own rather than the stack's project folder.
-func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error), ship bool) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+// folder that is the agent's own rather than the stack's project folder. image
+// is what copies data when a stack moves.
+func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error), ship bool, image func(context.Context) (string, error)) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("--deploy-dir must be an absolute path")
 	}
@@ -215,7 +216,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 	open = func(ctx context.Context) (*agenthost.Deploying, error) {
 		h, err := host.Open(ctx, host.Options{
 			Engine: kind, Socket: "unix://" + socket, StateDir: folders["state"], SecretsDir: folders["secrets"],
-			PklPath: pklPath, PklCacheDir: folders["pkl-cache"], KeepImages: keepImages,
+			PklPath: pklPath, PklCacheDir: folders["pkl-cache"], KeepImages: keepImages, MoveImage: image,
 		})
 		if err != nil {
 			return nil, err
@@ -226,7 +227,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 		fetch := func(ctx context.Context, entrypoint string) {
 			schemas.FetchSchema(ctx, host.ValidateOptions{PklPath: pklPath, PklCacheDir: folders["pkl-cache"]}, entrypoint)
 		}
-		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship, FetchSchema: fetch}, nil
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship, FetchSchema: fetch, Mover: h}, nil
 	}
 	return open, func() {
 		mu.Lock()

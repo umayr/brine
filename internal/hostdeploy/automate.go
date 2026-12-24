@@ -175,7 +175,7 @@ func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID str
 		if err != nil {
 			return out, err
 		}
-		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = stackVolumes(ctx, client, rec.Stack, plan, nil)
+		rec.TakeOverVolumes, rec.OtherVolumes, rec.VolumesUnknown = s.stackVolumes(ctx, client, rec.Host, rec.Stack, plan, nil)
 	}
 	if err := rec.ConfirmTakeOver(ctx); err != nil {
 		return out, err

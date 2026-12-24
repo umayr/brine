@@ -305,8 +305,16 @@ var releaseVersion = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+$`)
 // agentImage is the image that other hosts run, or "" when none is set and this
 // build is not a release, so has no published one.
 func agentImage(cfg *config.Config) string {
-	if cfg.AgentImage != "" || !releaseVersion.MatchString(version) {
+	if cfg.AgentImage != "" {
 		return cfg.AgentImage
+	}
+	return publishedImage()
+}
+
+// publishedImage is the image of this release, or "" for another build.
+func publishedImage() string {
+	if !releaseVersion.MatchString(version) {
+		return ""
 	}
 	return "ghcr.io/umayr/brine:" + version
 }

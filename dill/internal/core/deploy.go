@@ -235,9 +235,6 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	defer engine.Close()
-	if err := orchestrator.CheckNotMoving(ctx, engine, o.Stack); err != nil {
-		return err
-	}
 	for _, svc := range selected {
 		if svc.RequiresPrivilege() {
 			if !o.AllowPrivileged {
@@ -273,6 +270,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		c, stop := dag.NewClock(ctx, o.Timeout)
 		defer stop()
 		return f(c)
+	}
+	if err := reading(func(ctx context.Context) error { return orchestrator.CheckNotMoving(ctx, engine, o.Stack) }); err != nil {
+		return err
 	}
 	compute := func() (computed *plan.Plan, err error) {
 		err = reading(func(ctx context.Context) error {

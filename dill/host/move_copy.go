@@ -513,6 +513,9 @@ func (c *moveCall) measure(ctx context.Context, mount orchestrator.HelperMount, 
 			return errors.New("the list of files cannot be read")
 		}
 		u.maxID = max(u.maxID, uint32(n[0]), uint32(n[1]))
+		if f[2] == "d" {
+			n[3] = 1 // its links are the folders in it
+		}
 		// A file with several names is in the list as often.
 		blocks += float64(n[2]) / float64(n[3])
 		u.bytes = uint64(blocks * 512)
