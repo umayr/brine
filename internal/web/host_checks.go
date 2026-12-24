@@ -67,8 +67,9 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			if c.GetId() == "bind.source" {
 				v.Tone, v.Label = "neutral", "not checked"
 			}
-			// A running container was seen writing the data.
-			if c.GetId() == "data.in-use" {
+			// A running container was seen writing the data, and the engine said
+			// that it does not start these after a reboot.
+			if c.GetId() == "data.in-use" || c.GetId() == "restart.boot" {
 				v.Label, v.Mark = "warning", "wrong"
 			}
 			// Dill says what is left, and has no remedy of its own for it.
