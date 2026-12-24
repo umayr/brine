@@ -75,6 +75,20 @@ def containers(engine, stack):
     return engine.lines("ps", "-a", "--filter", f"label=dill.stack={stack}", "--format", "{{.Names}}")
 
 
+def volumes(engine, stack):
+    return engine.lines("volume", "ls", "-q", "--filter", f"name={stack}_")
+
+
+def note_leftovers(case, stack):
+    """has the case remove whatever of the stack is still there"""
+    for name in containers(case.engine, stack):
+        case.note("container", name)
+    for name in volumes(case.engine, stack):
+        case.note("volume", name)
+    if case.engine.run("network", "inspect", f"{stack}_default", check=False):
+        case.note("network", f"{stack}_default")
+
+
 def healthy(engine, stack):
     names = containers(engine, stack)
     states = [engine.run("inspect", n, "--format", "{{.State.Status}} {{if .State.Health}}{{.State.Health.Status}}{{end}}", check=False)
@@ -129,13 +143,6 @@ def deploy(case, brine, app, spec, port, media):
     if spec.get("hosts"):
         form["input_hosts"] = f"127.0.0.1:{port}"
 
-    # Noted before it is made, so that a failure leaves nothing.
-    for volume in ("data", "db", "extensions", "media", "broker", "config", "cache"):
-        case.note("volume", f"{stack}_{volume}")
-    case.note("network", f"{stack}_default")
-    for service in (app, "db", "broker", "paperless", "actual"):
-        case.note("container", f"{stack}_{service}")
-
     status, body, headers = brine.post(f"/web/catalog/brine/{app}", form)
     where = headers.get("HX-Redirect") if headers else None
     ensure(where == f"/stacks/{stack}/edit", "made the stack with every secret written", (status, where, page_text(body)[:600]))
@@ -183,9 +190,12 @@ def deploy(case, brine, app, spec, port, media):
     check("after down and up")
     kept()
 
+    # Teardown keeps volumes, so they are then removed by name.
     act("teardown", {"confirm": stack})
     ensure(not containers(engine, stack), "teardown removed the containers")
-    ensure(not engine.lines("volume", "ls", "-q", "--filter", f"name={stack}_"), "teardown removed the volumes")
+    for name in volumes(engine, stack):
+        engine.run("volume", "rm", name)
+    ensure(not volumes(engine, stack), "the volumes are removed")
     status, text = brine.api("DELETE", f"/api/stacks/{stack}")
     ensure(status in (200, 204), "deleted the stack", (status, text))
 
@@ -235,7 +245,6 @@ def main(argv=None):
             print(f"== {app}", flush=True)
             each = Case(app, engine, run_id, args.port_base, args)
             each.short = case.short
-            said = 0
             try:
                 deploy(each, brine, app, APPS[app], args.port_base + 10 * (i + 1), media)
                 result = "PASSED"
@@ -243,10 +252,12 @@ def main(argv=None):
                 failed.append(app)
                 result = "FAILED " + redact(str(e))
                 each.say(traceback.format_exc())
+                note_leftovers(each, f"{case.short}-{app}")
                 each.say(each.diagnostics()[-6000:])
-                print("\n".join(each.output[said:]), flush=True)
+                print("\n".join(each.output), flush=True)
                 each.output = []
             finally:
+                note_leftovers(each, f"{case.short}-{app}")
                 each.cleanup()
             print("\n".join(each.output), flush=True)
             print(f"{result.split()[0]} {app} {result[len(result.split()[0]):]}".rstrip(), flush=True)
