@@ -71,7 +71,10 @@ typealias Cidr = String(matches(Regex(#"[0-9A-Fa-f:.]+/(12[0-8]|1[01]\d|[1-9]?\d
 
 /// A unicast MAC address, such as `02:42:ac:11:00:02`.
 typealias MacAddress =
-  String(matches(Regex(#"[0-9A-Fa-f][02468ACEace](:[0-9A-Fa-f]{2}){5}"#)), this != "00:00:00:00:00:00")
+  String(
+    matches(Regex(#"[0-9A-Fa-f][02468ACEace](:[0-9A-Fa-f]{2}){5}"#)),
+    this != "00:00:00:00:00:00",
+  )
 
 /// A network interface of the host, such as `eth0` or `enp1s0.20`.
 typealias InterfaceName = String(length <= 15, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
@@ -450,10 +453,46 @@ local const function ipv4Number(address: String): Int =
 local const function inIpv4Subnet(address: String, subnet: String): Boolean =
   let (parts = subnet.split("/"))
   let (bits = parts[1].toInt())
-  let (size = List(2147483648, 1073741824, 536870912, 268435456, 134217728, 67108864, 33554432,
-    16777216, 8388608, 4194304, 2097152, 1048576, 524288, 262144, 131072, 65536, 32768, 16384,
-    8192, 4096, 2048, 1024, 512, 256, 128, 64, 32, 16, 8, 4, 2, 1))
-  bits >= 1 && bits <= 32 && ipv4Number(address) ~/ size[bits - 1] == ipv4Number(parts[0]) ~/ size[bits - 1]
+  let (
+    size =
+      List(
+        2147483648,
+        1073741824,
+        536870912,
+        268435456,
+        134217728,
+        67108864,
+        33554432,
+        16777216,
+        8388608,
+        4194304,
+        2097152,
+        1048576,
+        524288,
+        262144,
+        131072,
+        65536,
+        32768,
+        16384,
+        8192,
+        4096,
+        2048,
+        1024,
+        512,
+        256,
+        128,
+        64,
+        32,
+        16,
+        8,
+        4,
+        2,
+        1,
+      )
+  )
+    bits >= 1
+      && bits <= 32
+      && ipv4Number(address) ~/ size[bits - 1] == ipv4Number(parts[0]) ~/ size[bits - 1]
 
 /// The addresses of one IP family on a managed network.
 class Subnet {
@@ -500,8 +539,10 @@ class Network {
   /// macvlan: "bridge" (the default), "private", "vepa" or "passthru". ipvlan:
   /// "l2" (the default), "l3" or "l3s".
   mode: ("bridge" | "private" | "vepa" | "passthru" | "l2" | "l3" | "l3s")(
-    if (driver == "macvlan") List("bridge", "private", "vepa", "passthru").contains(this)
-    else driver == "ipvlan" && List("l2", "l3", "l3s").contains(this),
+    if (driver == "macvlan")
+      List("bridge", "private", "vepa", "passthru").contains(this)
+    else
+      driver == "ipvlan" && List("l2", "l3", "l3s").contains(this),
   )?
 
   /// The IPv4 addresses of a managed network. Omitted: the engine picks them.
@@ -549,14 +590,26 @@ local const function fixedAddressesFit(services: Mapping, networks: Listing<Netw
   let (attachments = services.toMap().values.flatMap((s) -> s.networks?.toList() ?? List()))
   let (fixed4 = attachments.map((a) -> a.ipv4Address).filterNonNull())
   let (fixed6 = attachments.map((a) -> a.ipv6Address).filterNonNull())
-  fixed4.isDistinct && fixed6.isDistinct && attachments.every((a) ->
-    let (network = networks.toList().findOrNull((n) -> n.name == a.network))
-    let (isExternal = network?.ownership == "external")
-    (a.ipv4Address == null || isExternal ||
-      (network?.ipv4 != null && a.ipv4Address != network.ipv4.gateway
-        && inIpv4Subnet(a.ipv4Address, network.ipv4.subnet))) &&
-    (a.ipv6Address == null || isExternal ||
-      (network?.ipv6 != null && a.ipv6Address != network.ipv6.gateway)))
+    fixed4.isDistinct
+      && fixed6.isDistinct
+      && attachments.every((a) ->
+        let (network = networks.toList().findOrNull((n) -> n.name == a.network))
+        let (isExternal = network?.ownership == "external")
+          (
+            a.ipv4Address == null
+              || isExternal
+              || (
+                network?.ipv4 != null
+                  && a.ipv4Address != network.ipv4.gateway
+                  && inIpv4Subnet(a.ipv4Address, network.ipv4.subnet)
+              )
+          )
+            && (
+              a.ipv6Address == null
+                || isExternal
+                || (network?.ipv6 != null && a.ipv6Address != network.ipv6.gateway)
+            )
+      )
 
 /// Linux capability names accepted by `capAdd` and `capDrop`, without the CAP_ prefix.
 typealias Capability =
