@@ -779,7 +779,9 @@ func TestRestoreAfterAnAgentIsHeld(t *testing.T) {
 	restore(s, 1, "x = 1\n")
 	held(s, false)
 	entry := sourceTestReview(t, s).Entrypoint
-	sourceTestOK(t, s.MarkAgentSource(sourceTestName, map[string]string{entry: store.SourceMark("x = 1\n", true)}))
+	before, err := s.SourceDigest(sourceTestName)
+	sourceTestOK(t, err)
+	sourceTestOK(t, s.MarkAgentSource(sourceTestName, before))
 	sourceTestOK(t, s.WriteFile(sourceTestName, entry, "x = 2 // agent\n"))
 	held(s, true)
 	restore(s, 2, "x = 1\n")

@@ -61,8 +61,9 @@ type Findings struct {
 	host.Validation
 	NotSet []string
 	// Asks are what the draft asks of the host that the stack's files do not
-	// yet. Compared is false when those could not be evaluated, and Asks is
-	// then everything the draft asks for.
+	// yet. Compared is false when those could not be evaluated, or an agent wrote
+	// them and no person has deployed them, and Asks is then everything the draft
+	// asks for.
 	Asks     []host.Need
 	Compared bool
 	// Logins names, for each image in Asks that a deploy would pull with a saved
@@ -104,7 +105,8 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 		return out, nil
 	}
 	out.Asks, out.Compared = c.Needs, d.New
-	if !d.New {
+	// Nothing evaluates files that an agent wrote and no person has deployed.
+	if held, err := s.Stacks.AgentUnseen(d.Stack); !d.New && err == nil && !held {
 		saved := got
 		saved.Draft.Files = nil
 		if now, err := s.check(ctx, saved, true); err == nil && now.Valid {
@@ -200,11 +202,9 @@ func (s *Service) replace(d drafts.Draft, by string) error {
 	}
 	// Before and after, as every save does: see web's changing. The mark comes
 	// first, so that these files are never there without it.
-	before := map[string]string{}
-	for name, text := range d.Files {
-		if old, was := source[name]; !was || old != text {
-			before[name] = store.SourceMark(old, was)
-		}
+	before, err := s.Stacks.SourceDigest(d.Stack)
+	if err != nil {
+		return errNotSaved
 	}
 	record := func() error { return errors.Join(s.Stacks.MarkAgentSource(d.Stack, before), s.recordAuthors(d, by)) }
 	if record() != nil {

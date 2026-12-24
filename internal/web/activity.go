@@ -320,6 +320,12 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			}
 		case "rejected":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
+			if strings.HasPrefix(r.Reason, "agent_source_") {
+				rec.Note = "Refused, because an agent wrote the stack's source and no person has deployed it since."
+				if b.Action == "stop" {
+					rec.Note += " The app was not stopped and keeps running."
+				}
+			}
 		case "cancelled":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Cancelled before it started (trigger changed or revoked)."
 		default:

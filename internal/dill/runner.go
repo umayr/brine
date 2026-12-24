@@ -20,6 +20,9 @@ type Runner struct {
 	ResolveStack func(string) (string, error)
 	CheckSource  func(string) error
 	Variables    *configvars.Store // non-secret evaluation variables
+	// Held, when set, says why nothing may evaluate the stack's source with its
+	// variables or the network, or nil. Set at startup.
+	Held func(stack string) error
 
 	// InProcess is how Validate, ValidateContent and Fmt open Dill's host
 	// package. Without it they answer that validation is unavailable. Set at
@@ -84,13 +87,42 @@ func (r *Runner) validate(ctx context.Context, pklPath string, content *string) 
 // Jobs evaluates the .pkl file and returns the names of its jobs. An error means
 // they are not known, which is not the same as there being none.
 func (r *Runner) Jobs(ctx context.Context, pklPath string) ([]string, error) {
-	if err := r.checkSource(pklPath); err != nil {
+	c, err := r.Copy(pklPath)
+	if err != nil {
 		return nil, err
 	}
-	if r.InProcess == nil {
-		return nil, errNoHostPackage
+	defer c.Close()
+	result, err := c.evaluate(ctx, nil, false)
+	if err != nil {
+		return nil, err
 	}
-	return r.validateInProcess(ctx, pklPath, nil)
+	return answer(result, c.folder)
+}
+
+// ConfinedSecrets are the secret files the services of the .pkl file need, as
+// far as it says without the network and with stand-ins for its variables. So
+// it may be asked of source that is held.
+func (r *Runner) ConfinedSecrets(ctx context.Context, pklPath string) ([]host.SecretGrant, error) {
+	c, err := r.copy(pklPath)
+	if err != nil {
+		return nil, err
+	}
+	defer c.Close()
+	for name, value := range c.variables {
+		c.variables[name] = configvars.StandIn(name, value)
+	}
+	c.memory = host.DraftMemoryLimit
+	result, err := c.evaluate(ctx, nil, true)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := answer(result, c.folder); err != nil {
+		return nil, err
+	}
+	if result.SecretsConflict {
+		return nil, errors.New("a secret is granted with different ownership or mode")
+	}
+	return result.Secrets, nil
 }
 
 // Fmt formats content with Dill's host package. pklPath names the file the

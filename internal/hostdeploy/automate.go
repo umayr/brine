@@ -52,13 +52,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, ErrRemoveServicesRequest
 	}
 	a, _ := normalAction(in.Action)
-	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
-	if runsSource(a) {
+	labels := in.deletes(a)
+	if a != ActionRecover && !labels {
 		if err := s.AgentSourceHeld(in.Stack); err != nil {
-			if !labels {
-				return out, err
-			}
-			withoutSource(&in)
+			return out, err
 		}
 	}
 	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {

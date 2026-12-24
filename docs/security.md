@@ -95,14 +95,25 @@ agent; they are sent marked as data.
   draft or the source changed since. Where a stack [needs a second
   person](deploying.md#needs-a-second-person), whoever made the token and whoever
   accepted both count as authors.
-- **Nothing an agent wrote is deployed before a person has seen its plan on the
-  host.** After Accept, schedules, triggers, auto-deploy, backups, jobs, start, restart
-  and every call of the API are refused (`agent_source_not_planned`) until a
-  signed-in person presses **Plan** and **Apply** on the stack's page, or puts every
-  file back as it was. An edit on top is not enough. The page's own **Update** is
-  refused as well, since it pulls before you see a plan. If Brine cannot read whether it
-  holds, they are refused too (`agent_source_unknown`). Once an agent has written
-  source of a stack, a **Restore** from its History is held the same way.
+- **After Accept the stack is held: only a signed-in person's own Plan or Apply
+  evaluates its source with variables or the network.** A recipe can send a variable
+  to an address when it is merely evaluated. So schedules, triggers, auto-deploy,
+  backups, jobs and every call of the API are refused (`agent_source_not_planned`),
+  a plan and a stop too: **a scheduled stop then leaves the app running**. The pages
+  say "Not checked" and list no jobs. The page's own **Update** and a single
+  service's buttons are refused as well.
+  - **What ends it:** an **Apply** on the stack's page that succeeds, or putting the
+    whole source back as it was. One that was declined, failed, did part of it or whose
+    end is unknown does not, nor does an edit on top or a file's new name.
+  - **What still works:** your **Stop** and **Down** of the whole stack, and deleting
+    it. They find the containers by their labels and read none of the source, so no
+    hooks run.
+  - **Secret files:** a typed value has to be on the host before you can plan, so Brine
+    looks up which files the source asks for, without the network and with made-up
+    variables. After a restart a host gets the files of the last deploy.
+  - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). Once
+    an agent has written source of a stack, a **Restore** from its History is held the
+    same way.
 - **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
   check and plan send none to a host, and an agent is not told of any. The draft's page tells
   you which new images would be pulled with one.

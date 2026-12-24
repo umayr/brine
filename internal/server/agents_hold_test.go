@@ -5,14 +5,20 @@ package server
 import (
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/store"
@@ -27,6 +33,7 @@ type holdRig struct {
 	*proposeRig
 	d                         *webhookDispatcher
 	nightly, ci, update, dump webhooks.Trigger
+	look, bedtime             webhooks.Trigger // a plan and a stop
 	bot, api                  string
 	calls                     int
 }
@@ -41,6 +48,8 @@ func newHoldRig(t *testing.T) *holdRig {
 	rig.ci = rig.trigger(rig.d, webhooks.Trigger{Name: "ci", Action: "deploy", Enabled: true})
 	rig.update = rig.trigger(rig.d, webhooks.Trigger{Name: "update", Action: webhooks.ActionUpdate, Enabled: true})
 	rig.dump = rig.trigger(rig.d, webhooks.Trigger{Name: "dump", Action: webhooks.ActionBackup, Enabled: true, Schedule: daily, Job: "save", MaxAgeHours: 26})
+	rig.look = rig.trigger(rig.d, webhooks.Trigger{Name: "look", Action: "plan", Enabled: true})
+	rig.bedtime = rig.trigger(rig.d, webhooks.Trigger{Name: "bedtime", Action: "stop", Enabled: true, Schedule: daily})
 	rig.bot = rig.agent("bot", auth.Proposal{Stacks: rig.bound("app"), New: true})
 	rig.api = rig.token(t, "deployer", auth.RoleOwner)
 	return rig
@@ -65,14 +74,26 @@ func (rig *holdRig) accept(files map[string]string) {
 // not even asked for a plan.
 func (rig *holdRig) held(why string) {
 	rig.t.Helper()
+	// A plan is refused earlier while an apply has no answer.
+	const unresolved = "unresolved_request"
 	sent := rig.host.syntheticHost.sent()
-	for _, tr := range []webhooks.Trigger{rig.nightly, rig.ci, rig.update, rig.dump} {
-		if got := rig.execute(tr); got.Status != "rejected" || got.Reason != why {
+	for _, tr := range []webhooks.Trigger{rig.nightly, rig.ci, rig.update, rig.dump, rig.look, rig.bedtime} {
+		got := rig.execute(tr)
+		if got.Reason == unresolved && tr.Action == "plan" {
+			got.Reason = why
+		}
+		if got.Status != "rejected" || got.Reason != why {
 			rig.t.Errorf("%s: %+v", tr.Name, got)
 		}
 	}
-	for _, path := range []string{"up", "start", "restart", "update/pull"} {
-		if w := rig.do(rig.api, "POST", "/api/stacks/app/"+path, map[string]any{}); w.Code/100 == 2 || !strings.Contains(w.Body.String(), why) {
+	for _, way := range []string{"POST up", "POST start", "POST stop", "POST restart", "POST down", "POST update/pull", "GET plan"} {
+		method, path, _ := strings.Cut(way, " ")
+		var body any
+		if method == "POST" {
+			body = map[string]any{}
+		}
+		w := rig.do(rig.api, method, "/api/stacks/app/"+path, body)
+		if text := w.Body.String(); w.Code/100 == 2 || !strings.Contains(text, why) && (path != "plan" || !strings.Contains(text, unresolved)) {
 			rig.t.Errorf("a token's %s: %d %s", path, w.Code, w.Body)
 		}
 	}
@@ -91,10 +112,19 @@ var reviewRequest = regexp.MustCompile(`name="request" value="([0-9a-f]{32})"`)
 // apply.
 func (rig *proposeRig) plan() (request string) {
 	rig.t.Helper()
-	body := rig.send(rig.post(rig.owner, "/web/stacks/app/host/plan", url.Values{})).Body.String()
-	found := reviewRequest.FindStringSubmatch(body)
+	return rig.request(rig.review(url.Values{}))
+}
+
+func (rig *proposeRig) review(form url.Values) string {
+	rig.t.Helper()
+	return rig.send(rig.post(rig.owner, "/web/stacks/app/host/plan", form)).Body.String()
+}
+
+func (rig *proposeRig) request(review string) string {
+	rig.t.Helper()
+	found := reviewRequest.FindStringSubmatch(review)
 	if found == nil {
-		rig.t.Fatal("no Apply:", body)
+		rig.t.Fatal("no Apply:", review)
 	}
 	return found[1]
 }
@@ -240,20 +270,189 @@ func TestAnUnreadableMarkHolds(t *testing.T) {
 	rig.held("agent_source_unknown")
 }
 
-// Stopping deploys nothing, and deleting the stack takes nothing from its source.
+// A person's Stop and Down, and deleting the stack, go by the containers' labels:
+// the host is sent nothing an agent wrote, and the review says so.
 func TestAHeldStackCanBeStoppedAndDeleted(t *testing.T) {
 	rig := newHoldRig(t)
+	rig.host.existing = []*agentapi.Container{{Id: "id-app", Name: "app-web", Stack: "app", State: "running"}}
 	rig.apply(rig.plan())
 	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
-	if w := rig.do(rig.api, "POST", "/api/stacks/app/stop", map[string]any{}); w.Code/100 != 2 {
-		t.Error("stop:", w.Code, w.Body)
+	bare := func(action string) {
+		t.Helper()
+		rig.host.syntheticHost.mu.Lock()
+		defer rig.host.syntheticHost.mu.Unlock()
+		if last := rig.host.last; last.GetRecipe() != nil || strings.ToLower(last.GetAction().String()) != "deploy_action_"+action {
+			t.Errorf("%s sent %v", action, last)
+		}
+	}
+	for _, action := range []string{"stop", "down"} {
+		review := rig.review(url.Values{"action": {action}})
+		if !strings.Contains(review, "so nothing reads them") {
+			t.Errorf("the review of %s does not say so: %s", action, review)
+		}
+		rig.apply(rig.request(review))
+		bare(action)
+		rig.held(agentHeld)
+	}
+	// One service would need the source to be told from the others.
+	if w := rig.send(rig.post(rig.owner, "/containers/id-app/stop", url.Values{})); w.Code/100 == 2 && !strings.Contains(w.Body.String(), "Stop on the stack") {
+		t.Error("one container's stop:", w.Code, w.Body)
 	}
 	if w := rig.do(rig.api, "DELETE", "/api/stacks/app", map[string]any{"remove_containers": true, "confirm": "app"}); w.Code/100 != 2 {
 		t.Fatal("delete:", w.Code, w.Body)
 	}
+	bare("down")
+}
+
+// Only an apply that succeeded ends the hold: not one that deployed nothing, or
+// some of it, or whose end nobody knows, whatever happened to Brine meanwhile.
+func TestOnlyASuccessfulApplyEndsTheHold(t *testing.T) {
+	for _, outcome := range []string{"declined", "failed", "partial", "unknown", ""} {
+		t.Run("outcome "+outcome, func(t *testing.T) {
+			rig := newHoldRig(t)
+			rig.apply(rig.plan())
+			rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
+			rig.host.outcome = outcome
+			request := rig.plan()
+			rig.apply(request)
+			rig.held(agentHeld)
+			rig.restart()
+			rig.held(agentHeld)
+			if outcome != "unknown" && outcome != "" {
+				return
+			}
+			// The host answers later what became of it.
+			ask := func(status string) {
+				rig.host.syntheticHost.mu.Lock()
+				rig.host.status = status
+				rig.host.syntheticHost.mu.Unlock()
+				rig.page("GET", "/web/stacks/app/host/status?request="+request, nil)
+			}
+			ask("unknown")
+			rig.held(agentHeld)
+			ask("succeeded")
+			rig.host.outcome = "succeeded"
+			rig.deploys(rig.nightly)
+		})
+	}
+}
+
+// Nor does an apply that succeeded late end the hold of a draft accepted since.
+func TestALateSuccessIsOfItsOwnSource(t *testing.T) {
+	rig := newHoldRig(t)
+	rig.apply(rig.plan())
+	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)})
+	rig.host.outcome = ""
+	request := rig.plan()
+	rig.apply(request)
+	rig.accept(map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:3"`)})
 	rig.host.syntheticHost.mu.Lock()
-	defer rig.host.syntheticHost.mu.Unlock()
-	if rig.host.last.GetRecipe() != nil {
-		t.Error("the down was sent the agent's recipe")
+	rig.host.outcome, rig.host.status = "succeeded", "succeeded"
+	rig.host.syntheticHost.mu.Unlock()
+	rig.page("GET", "/web/stacks/app/host/status?request="+request, nil)
+	rig.held(agentHeld)
+}
+
+// The mark is of the stack, not of the names its files had.
+func TestMovingAnAgentsFileKeepsTheHold(t *testing.T) {
+	rig := newHoldRig(t)
+	rig.apply(rig.plan())
+	const text = "x = 1\n"
+	rig.accept(map[string]string{"extra.pkl": text})
+	rig.held(agentHeld)
+	if err := errors.Join(rig.stacks.WriteFile("app", "moved.pkl", text), rig.stacks.DeleteFile("app", "extra.pkl")); err != nil {
+		t.Fatal(err)
+	}
+	rig.held(agentHeld)
+	rig.apply(rig.plan())
+	rig.deploys(rig.ci)
+}
+
+// Brine evaluates recipes itself as well, some of it as soon as a page opens.
+// While a stack is held it does so for none of these, so what an agent wrote sends
+// no variable anywhere.
+func TestBrineDoesNotEvaluateAHeldSource(t *testing.T) {
+	rig := newHoldRig(t)
+	runner := rig.s.agent.Dill()
+	runner.ResolveStack = func(path string) (string, error) { return filepath.Base(filepath.Dir(path)), nil }
+	// Each start of Pkl leaves a line.
+	runs, real := filepath.Join(t.TempDir(), "runs"), runner.InProcess.PklPath
+	counted := filepath.Join(t.TempDir(), "pkl")
+	if err := os.WriteFile(counted, fmt.Appendf(nil, "#!/bin/sh\necho run >> '%s'\nexec '%s' \"$@\"\n", runs, real), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	runner.InProcess.PklPath = counted
+	started := func() int {
+		data, _ := os.ReadFile(runs)
+		return strings.Count(string(data), "\n")
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	var connections atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			c.Close()
+		}
+	}()
+
+	recipe := proposeRecipe(`read("https://` + ln.Addr().String() + `/" + read("env:BRINE_VAR_IMAGE")).text`)
+	ways := map[string]func() *httptest.ResponseRecorder{
+		"a token's validate": func() *httptest.ResponseRecorder {
+			return rig.do(rig.api, "GET", "/api/stacks/app/validate", nil)
+		},
+		"the page's saved check": func() *httptest.ResponseRecorder {
+			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate/saved", url.Values{}))
+		},
+		"the page's own saved check": func() *httptest.ResponseRecorder {
+			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate/saved", url.Values{"live": {"1"}}))
+		},
+		"the editor's Validate": func() *httptest.ResponseRecorder {
+			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate", url.Values{"pkl_content": {recipe}, "active_file": {"compose.pkl"}}))
+		},
+		"the editor's live check": func() *httptest.ResponseRecorder {
+			return rig.send(rig.post(rig.owner, "/web/stacks/app/validate", url.Values{"live": {"1"}, "pkl_content": {recipe}, "active_file": {"compose.pkl"}}))
+		},
+		"the list of jobs": func() *httptest.ResponseRecorder { return rig.page("GET", "/web/stacks/app/jobs", nil) },
+	}
+	// They do evaluate a person's own.
+	for name, ask := range ways {
+		before := started()
+		if w := ask(); started() == before {
+			t.Fatalf("%s does not evaluate at all: %d %s", name, w.Code, w.Body)
+		}
+	}
+	rig.apply(rig.plan())
+	rig.accept(map[string]string{"compose.pkl": recipe})
+	before, reached := started(), connections.Load()
+	for name, ask := range ways {
+		w := ask()
+		if !strings.Contains(w.Body.String(), "nobody has applied a plan of it yet") {
+			t.Errorf("%s does not say why: %d %s", name, w.Code, w.Body)
+		}
+		if n := started(); n != before {
+			t.Errorf("%s evaluated the held source", name)
+			before = n
+		}
+	}
+	for _, path := range []string{"/stacks/app", "/web/stacks/app/history", "/stacks"} {
+		if w := rig.page("GET", path, nil); w.Code != http.StatusOK || started() != before {
+			t.Errorf("%s: %d, evaluated %d times", path, w.Code, started()-before)
+		}
+	}
+	// A second draft on top is checked against it, without the network.
+	id := rig.saveDraft(rig.bot, draftOf("app", map[string]string{"extra.pkl": "x = 1\n"}))
+	if w := rig.page("GET", "/drafts/"+id, nil); w.Code != http.StatusOK {
+		t.Error(w.Code, w.Body)
+	}
+	if n := connections.Load(); n != reached {
+		t.Errorf("%d connections were made", n-reached)
 	}
 }

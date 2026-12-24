@@ -37,9 +37,11 @@ unknown body key is `400`.
 Where the stack [needs a second person](deploying.md#needs-a-second-person), a
 call that deploys or removes anything is refused with `waiting_for_approval` and
 its plan is left for a person to approve. A token never approves.
-Where an [agent](security.md#agents) wrote the source, every one but `/stop` is refused
-with `agent_source_not_planned` until a person has applied a plan of it on the
-stack's page, and with `agent_source_unknown` when that cannot be read.
+Where an [agent](security.md#agents) wrote the source, every one is refused, `/stop`
+and `/down` included, and so are `GET .../plan` and `GET .../validate`:
+`agent_source_not_planned` until a person's apply of it on the stack's page has
+succeeded, and `agent_source_unknown` when that cannot be read. Only `/recover` and
+deleting the stack by its typed name still work.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
 

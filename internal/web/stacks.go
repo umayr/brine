@@ -1091,6 +1091,10 @@ func alertStart(level string) string {
 // open in the draft editor) are buttons that move the editor caret, all others
 // are plain text with their file name. Everything is escaped.
 func (h *Handler) renderValidationFailure(w http.ResponseWriter, prefix string, err error, editorFile string, draft bool) {
+	if _, held := hostdeploy.HeldReason(err); held != "" {
+		h.renderAlert(w, "warning", "Not checked: "+held+".")
+		return
+	}
 	var ev *dill.EvaluatorError
 	if !errors.As(err, &ev) || len(ev.Diagnostics) == 0 {
 		h.renderAlert(w, "error", prefix+err.Error())

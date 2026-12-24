@@ -221,16 +221,20 @@ func jobName(r *Record) string {
 	return name
 }
 
-// settleChanges ends the record of who changed what, once a deploy that a second
-// person approved has succeeded with all of the stack as it then was: not an
-// earlier version, and not some of its services.
-func (s *Service) settleChanges(r *Record) {
-	if s.ChangesDeployed == nil || r.Outcome != OutcomeSucceeded || r.ApprovedBy == "" || !IsDeploy(r.ActionName()) ||
-		r.GoBack != "" || r.Base != "" || r.ReadAt.IsZero() {
-		return
+// deployedAll reports a deploy that succeeded with all of the stack as it was at
+// r.ReadAt: not an earlier version, and not some of its services.
+func deployedAll(r *Record) bool {
+	if r.Outcome != OutcomeSucceeded || !IsDeploy(r.ActionName()) || r.GoBack != "" || r.Base != "" || r.ReadAt.IsZero() {
+		return false
 	}
 	var request agentapi.DeployRequest
-	if protojson.Unmarshal(r.Request, &request) != nil || len(request.GetServices()) > 0 {
+	return protojson.Unmarshal(r.Request, &request) == nil && len(request.GetServices()) == 0
+}
+
+// settleChanges ends the record of who changed what, once a deploy that a second
+// person approved has succeeded.
+func (s *Service) settleChanges(r *Record) {
+	if s.ChangesDeployed == nil || r.ApprovedBy == "" || !deployedAll(r) {
 		return
 	}
 	if err := s.ChangesDeployed(r.Stack, r.ReadAt); err != nil {

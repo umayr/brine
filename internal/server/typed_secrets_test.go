@@ -5,11 +5,14 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 )
@@ -418,5 +421,62 @@ func TestTypingASecretCountsForTheSecondPerson(t *testing.T) {
 				t.Fatalf("applied %v: %s", applied, body)
 			}
 		})
+	}
+}
+
+// While a stack is held its host evaluates none of its source for a secret file.
+// Brine finds what it needs without the network and the variables' values, because
+// a typed value has to be there before a person can plan the stack. What runs gets
+// its files again by what was last deployed.
+func TestHeldStacksSecretsAskTheHostNothing(t *testing.T) {
+	pkl, err := exec.LookPath("pkl")
+	if err != nil {
+		t.Skip("pkl is not installed")
+	}
+	f := typedServer(t)
+	f.bind(t)
+	if result := f.webhook(t, "deploy", "req_first"); result.Status != "completed" {
+		t.Fatalf("%+v", result)
+	}
+	schema, err := os.ReadFile("../../dill/dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := f.st.Get("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := f.st.SourceDigest("example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const recipe = `amends "dill.pkl"
+config {
+  name = "example"
+  engine = "docker"
+  secrets { new { name = "db-password" } }
+  services { ["web"] { image = "busybox"; secrets { new { name = "db-password"; target = "/run/secrets/db"; uid = 7; gid = 8; mode = 288 } } } }
+}
+`
+	if err := errors.Join(f.st.MarkAgentSource("example", before), f.st.WriteFile("example", "dill.pkl", string(schema)), f.st.WriteFile("example", st.EffectiveEntrypoint(), recipe)); err != nil {
+		t.Fatal(err)
+	}
+	f.runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
+	f.log(t)
+
+	f.s.rewriteSecrets(t.Context())
+	if calls := f.log(t); calls != "secrets write db-password" {
+		t.Errorf("at startup:\n%s", calls)
+	}
+	panel := request(f.s, http.MethodGet, "/web/stacks/example/managed-secrets", "", map[string]string{"Cookie": f.cookie})
+	if panel.Code != http.StatusOK || !strings.Contains(panel.Body.String(), "db-password") {
+		t.Errorf("the panel: %d %s", panel.Code, panel.Body)
+	}
+	if calls := f.log(t); strings.Contains(calls, "requirements") {
+		t.Errorf("the panel:\n%s", calls)
+	}
+	f.save(t, "typed")
+	if calls := f.log(t); strings.Contains(calls, "requirements") || !strings.Contains(calls, "secrets write db-password") {
+		t.Errorf("a typed value:\n%s", calls)
 	}
 }

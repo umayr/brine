@@ -225,6 +225,9 @@ type Service struct {
 	// Agents, when set, says whether an agent wrote the stack's source and nobody
 	// has applied a plan of it.
 	Agents AgentSources
+	// Confined, when set, evaluates the stack's source in Brine for the secret
+	// files it asks for, with neither its variables nor the network.
+	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -330,6 +333,9 @@ type PlanInput struct {
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
+	// Seen says a person's own press of Plan asks, and the page shows them the
+	// answer. It lets them evaluate source that is held: see AgentSourceHeld.
+	Seen bool
 	// Confirm is the stack name typed to confirm a teardown. Automate passes it
 	// to Apply, which checks it; a trigger never has one.
 	Confirm string
@@ -630,6 +636,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	approval, err := s.approval(in.Stack)
 	if err != nil {
 		return nil, err
+	}
+	// Before the host is asked anything. upload asks again, once the files are
+	// read.
+	if action != ActionRecover && !in.byLabels(ctx, action) {
+		if err := s.mayEvaluate(ctx, in); err != nil {
+			return nil, err
+		}
 	}
 	planner, byToken, person := auth.Who(ctx)
 	if !person {
@@ -1007,11 +1020,12 @@ func NeedsRetry(err error, job string) bool {
 const (
 	FallbackSource   = "source_unreadable"
 	FallbackEvaluate = "project_does_not_evaluate"
+	FallbackHeld     = "agent_source_not_planned"
 )
 
 // planRemoval plans a stop or down with the project, falling back to the stack's
-// labels when the files cannot be read or the host cannot evaluate them. Any
-// other refusal is the host's answer and is returned as it is.
+// labels when the files are held or cannot be read, or the host cannot evaluate
+// them. Any other refusal is the host's answer and is returned as it is.
 func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, action string) (*agentapi.UploadProjectResponse, *agentapi.DeployRequest, *agentapi.DeployPlan, string, error) {
 	bare := request(&in, action, "")
 	fallback := FallbackSource
@@ -1033,6 +1047,8 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 			// The host refused or dropped the upload. That is its answer, not a
 			// project Brine could not read.
 			return nil, nil, nil, "", err
+		} else if isHeld(err) {
+			fallback = FallbackHeld
 		}
 	}
 	plan, err := s.planAsk(ctx, c, bare)
@@ -1141,11 +1157,19 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 			err = ErrHostBusy
 		}
 	}()
+	// Everything that has the host evaluate the current source comes by here.
+	if err := s.mayEvaluate(ctx, in); err != nil {
+		return nil, &SourceError{err}
+	}
 	archive, err := in.Source.Archive()
 	if err != nil {
 		return nil, &SourceError{err}
 	}
 	defer archive.Close()
+	// A draft may have been accepted while the files were read.
+	if err := s.mayEvaluate(ctx, in); err != nil {
+		return nil, &SourceError{err}
+	}
 	stream, err := c.UploadProject(ctx)
 	if err != nil {
 		return nil, err
@@ -1459,6 +1483,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	}
 	s.settleSecrets(r)
 	s.settleChanges(r)
+	s.settleAgentSource(r)
 	return nil
 }
 
@@ -1602,12 +1627,12 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	rec.State = StateSending
 	rec.Actor = in.Actor
 	rec.ApprovedBy = approver
+	rec.AppliedByPerson = in.Seen && personHere(ctx)
 	sent := time.Now().UTC()
 	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
-	s.agentSourceSeen(ctx, rec, in.Seen)
 	var done func(*Record)
 	if s.Journal != nil {
 		done = s.Journal.Begin(ctx, rec)

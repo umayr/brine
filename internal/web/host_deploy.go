@@ -55,6 +55,9 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 	if svc != nil && svc.Agents == nil && h.store != nil {
 		svc.Agents = h.store
 	}
+	if svc != nil && svc.Confined == nil && h.agent != nil && h.agent.Dill() != nil {
+		svc.Confined = h.confinedSecrets
+	}
 	if svc != nil && svc.Current == nil {
 		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
 			st, err := h.store.Get(name)
@@ -66,6 +69,23 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 		}
 	}
 	h.hostDeploy = svc
+}
+
+// confinedSecrets is hostdeploy.Service.Confined.
+func (h *Handler) confinedSecrets(ctx context.Context, name string) ([]secretfiles.Requirement, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := h.agent.Dill().ConfinedSecrets(ctx, stack.PklPath)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]secretfiles.Requirement, len(grants))
+	for i, g := range grants {
+		out[i] = secretfiles.Requirement{Name: g.Name, UID: uint32(g.UID), GID: uint32(g.GID), Mode: fmt.Sprintf("%04o", g.Mode)}
+	}
+	return out, nil
 }
 
 func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
@@ -216,8 +236,10 @@ func (h *Handler) RemoveSecretFiles(ctx context.Context, stack *store.Stack) err
 
 type stackJobsData struct {
 	Jobs []string
-	// Problem says why the jobs are not known.
+	// Problem says why the jobs are not known. Held says that nothing evaluated
+	// the recipe, because an agent wrote it.
 	Problem string
+	Held    bool
 }
 
 // stackJobs lists the jobs of the stack's recipe for Run job, evaluated from the
@@ -235,7 +257,8 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 		data.Jobs, err = h.agent.Dill().Jobs(r.Context(), stack.PklPath)
 	}
 	if err != nil {
-		data.Problem = err.Error()
+		_, held := hostdeploy.HeldReason(err)
+		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
 	}
 	h.renderPartial(w, r, "stack-jobs", data)
 }
@@ -676,6 +699,8 @@ func fallbackText(f string) string {
 		return "Brine could not read this stack's files, so the host found its containers by their labels, without the project. No hooks run and no dependency order is known."
 	case hostdeploy.FallbackEvaluate:
 		return "The host could not evaluate this stack's files, so it found its containers by their labels, without the project. No hooks run and no dependency order is known."
+	case hostdeploy.FallbackHeld:
+		return "An agent wrote this stack's files, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
 	}
 	return ""
 }
@@ -920,16 +945,15 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var secret *secretfiles.Error
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
+	_, held := hostdeploy.HeldReason(err)
 	switch {
 	case errors.Is(err, hostdeploy.ErrNeedsApproval):
 		n.Title = "Waiting for approval"
 		n.Text = approvalWhy(err) + " Nothing was sent."
 	case errors.Is(err, hostdeploy.ErrApprovalOff):
 		n.Text = approvalWhy(err) + " Nothing was sent."
-	case errors.Is(err, hostdeploy.ErrAgentSource):
-		n.Text = sentence(hostdeploy.ErrAgentSource.Error()) + ". Nothing was sent."
-	case errors.Is(err, hostdeploy.ErrAgentSourceUnknown):
-		n.Text = sentence(hostdeploy.ErrAgentSourceUnknown.Error()) + ". Nothing was sent."
+	case held != "":
+		n.Text = sentence(held) + ". Nothing was sent."
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
 		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
@@ -1217,6 +1241,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		Recover: r.PostFormValue("recover"), GoBack: goBack,
 		// Only this review asks to delete data, and only a teardown can.
 		DeleteData: r.PostFormValue("volumes") == "delete",
+		// A stop or down does without source that is held.
+		Seen: hostdeploy.NeedsProject(action),
 	}
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})

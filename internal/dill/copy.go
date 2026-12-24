@@ -35,10 +35,25 @@ type Copy struct {
 	variables map[string]string
 	// partial says that some files were left out.
 	partial bool
+	memory  uint64 // host.ValidateOptions.MemoryLimit
 }
 
-// Copy copies the folder of the recipe at pklPath. Close removes the copy.
+// Copy copies the folder of the recipe at pklPath, unless the stack's source is
+// held. Close removes the copy.
 func (r *Runner) Copy(pklPath string) (*Copy, error) {
+	c, err := r.copy(pklPath)
+	if err != nil || r.Held == nil {
+		return c, err
+	}
+	// Asked once the files are read, so that these are the ones it is about.
+	if err := r.Held(c.stack); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
+func (r *Runner) copy(pklPath string) (*Copy, error) {
 	if err := r.checkSource(pklPath); err != nil {
 		return nil, err
 	}

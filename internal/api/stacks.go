@@ -789,6 +789,10 @@ func (h *stackHandler) validate(w http.ResponseWriter, r *http.Request) {
 	}
 	copied, err := h.agent.Dill().Copy(stack.PklPath)
 	release()
+	if held, words := hostdeploy.HeldReason(err); held != "" {
+		writeError(w, http.StatusConflict, refusalText("not checked", held, words+".", "Nothing was evaluated."))
+		return
+	}
 	if err == nil {
 		defer copied.Close()
 		err = copied.Validate(r.Context(), nil)

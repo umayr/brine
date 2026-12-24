@@ -68,6 +68,11 @@ type Validation struct {
 	NeedsNetwork bool
 	// Needs are what a valid recipe asks of the host and the engine, sorted.
 	Needs []Need
+	// Secrets are the files a valid recipe's services need, as
+	// [Host.SecretRequirements] lists them. SecretsConflict says instead that one
+	// is granted with different ownership or mode, which only a host refuses.
+	Secrets         []SecretGrant
+	SecretsConflict bool
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
@@ -119,7 +124,8 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		}
 	}
 	if err == nil {
-		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs)), Needs: needs(cfg)}, nil
+		grants, conflict := secretGrants(cfg)
+		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs)), Needs: needs(cfg), Secrets: grants, SecretsConflict: conflict != nil}, nil
 	}
 
 	return invalidity(ctx, err, recipe, evaluator)

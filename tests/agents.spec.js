@@ -119,6 +119,12 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await expect(page.locator('#host-plan-button')).toBeFocused();
   await expect(page.getByRole('main')).toContainText('homepage-with-a-long-name');
   await fitsEverywhere(page, 'accepted');
+  // A person's own Stop works meanwhile, without the files.
+  await page.locator('#host-stop-button').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#plan-result')).toContainText('An agent wrote this stack\'s files');
+  await expect(page.locator('#plan-result')).toContainText('found the stack\'s containers by their labels');
+  await fitsEverywhere(page, 'stop while held');
   // The other draft was made from the files before.
   await expect(alert).toContainText('Draft to review');
   await alert.getByRole('link', { name: 'Review' }).click();

@@ -83,7 +83,7 @@ type Handler struct {
 
 // New creates a Handler.
 func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runner, engine string, dev bool, authn *auth.Authenticator, deployTimeout time.Duration) *Handler {
-	return &Handler{
+	h := &Handler{
 		agent:         ag,
 		store:         st,
 		recipes:       rs,
@@ -94,6 +94,15 @@ func New(ag agent.Agent, st store.StackStore, rs store.RecipeStore, gr *git.Runn
 		devFS:         os.DirFS("internal/web"),
 		deployTimeout: deployTimeout,
 	}
+	if ag != nil && ag.Dill() != nil && st != nil {
+		ag.Dill().Held = func(stack string) error {
+			if h.hostDeploy != nil {
+				return h.hostDeploy.AgentSourceHeld(stack)
+			}
+			return hostdeploy.HeldBy(st, stack)
+		}
+	}
+	return h
 }
 
 // EnableAudit is startup-only, before requests are served.

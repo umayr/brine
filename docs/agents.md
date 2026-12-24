@@ -197,8 +197,8 @@ a stack that does not exist yet add `"new":true`. Then give the person the
   `read?("env:BRINE_VAR_NAME")`, exactly so. The word `read` in any other form, even in
   a comment, `import(`, `import*`, `uri` and `pkl:reflect` are shown to the person as a
   warning, and without the right to values the first three also stop your plan.
-- **A plan is not a deploy.** After the person accepts, nothing deploys the stack
-  until they have applied its plan on the stack's page.
+- **A plan is not a deploy.** After the person accepts, nothing deploys, plans or
+  stops the stack on its own until their Apply on the stack's page has succeeded.
 - **Checks have no network.** A package Brine has not downloaded cannot be used: keep
   the stack's own `amends` line.
 - `409`: the files changed, so read the stack again. `429`: wait, then try again.

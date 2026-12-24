@@ -7,8 +7,8 @@ import (
 	"time"
 )
 
-// The mark holds until a person applied a plan that read what the agent wrote,
-// or every file is again as it was before the first draft, whatever lies between.
+// The mark holds until a person's apply of what the agent wrote succeeded, or the
+// whole source is again as it was before the first draft, whatever lies between.
 func TestAgentUnseen(t *testing.T) {
 	dir := t.TempDir()
 	s, err := NewFSStore(dir)
@@ -22,6 +22,12 @@ func TestAgentUnseen(t *testing.T) {
 		}
 	}
 	write := func(name, text string) { t.Helper(); ok(s.WriteFile("app", name, text)) }
+	mark := func() {
+		t.Helper()
+		before, err := s.SourceDigest("app")
+		ok(err)
+		ok(s.MarkAgentSource("app", before))
+	}
 	unseen := func(want bool, why string) {
 		t.Helper()
 		// Asked of a new process, as after a restart.
@@ -35,22 +41,27 @@ func TestAgentUnseen(t *testing.T) {
 	ok(err)
 	unseen(false, "a person's stack")
 
-	one, none := SourceMark("a", true), SourceMark("", false)
 	planned := time.Now()
-	ok(s.MarkAgentSource("app", map[string]string{"compose.pkl": one, "new.pkl": none}))
+	mark()
 	unseen(false, "marked, not written yet")
-	write("compose.pkl", "agent one")
-	unseen(true, "the first draft")
 	write("new.pkl", "agent one")
+	unseen(true, "the first draft")
 	// A second one on top, and a person's edit, change nothing about that.
-	ok(s.MarkAgentSource("app", map[string]string{"compose.pkl": SourceMark("agent one", true)}))
+	mark()
 	write("compose.pkl", "agent two")
 	unseen(true, "the second draft")
-	write("compose.pkl", "agent one")
-	unseen(true, "back to the first draft")
 	write("compose.pkl", "a")
 	unseen(true, "one file back")
+	// Nor does what the agent wrote under another name.
+	write("moved.pkl", "agent one")
 	ok(s.DeleteFile("app", "new.pkl"))
+	unseen(true, "its file moved")
+	ok(s.SetEntrypoint("app", "moved.pkl"))
+	ok(s.DeleteFile("app", "compose.pkl"))
+	unseen(true, "its file is the entrypoint")
+	write("compose.pkl", "a")
+	ok(s.SetEntrypoint("app", "compose.pkl"))
+	ok(s.DeleteFile("app", "moved.pkl"))
 	unseen(false, "a person put everything back")
 	write("compose.pkl", "agent two")
 	unseen(true, "the agent's text again")
@@ -63,13 +74,41 @@ func TestAgentUnseen(t *testing.T) {
 	unseen(false, "a person's edit after that")
 
 	// What cannot be read is not taken for seen.
-	ok(s.MarkAgentSource("app", map[string]string{"compose.pkl": one}))
+	mark()
 	ok(os.WriteFile(filepath.Join(dir, "stacks", "app", "meta.json"), []byte("{"), 0o600))
 	if _, err := s.AgentUnseen("app"); err == nil {
 		t.Fatal("unreadable metadata has an answer")
 	}
 	if _, err := s.AgentUnseen("gone"); err == nil {
 		t.Fatal("a missing stack has an answer")
+	}
+}
+
+// An apply that ends while a draft is being saved ends no hold of that draft.
+func TestAgentSourceSeenWhileADraftIsSaved(t *testing.T) {
+	s, err := NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create("app", "a"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.SourceDigest("app")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []func() error{
+		func() error { return s.MarkAgentSource("app", before) },
+		func() error { return s.WriteFile("app", "compose.pkl", "agent") },
+		func() error { return s.AgentSourceSeen("app", time.Now().Add(time.Millisecond)) },
+		func() error { time.Sleep(2 * time.Millisecond); return s.MarkAgentSource("app", before) },
+	} {
+		if err := step(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got, err := s.AgentUnseen("app"); err != nil || !got {
+		t.Fatal(got, err)
 	}
 }
 

@@ -5,7 +5,6 @@ import (
 	"context"
 	"io"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
@@ -68,25 +67,6 @@ func shortNames(names []string) []string {
 	return out
 }
 
-var (
-	number = regexp.MustCompile(`^-?[0-9]+(\.[0-9]+)?$`)
-	digit  = regexp.MustCompile(`[0-9]`)
-)
-
-// standIn takes a variable's place in a check for a token that may not read
-// values: it has the same form, so that a recipe that converts it still
-// evaluates. A recipe can say whatever it reads, in any form, so what it is not
-// to say it must not be given.
-func standIn(name, value string) string {
-	switch {
-	case number.MatchString(value):
-		return digit.ReplaceAllString(value, "1")
-	case strings.EqualFold(value, "true"), strings.EqualFold(value, "false"):
-		return "true"
-	}
-	return "<" + strings.TrimPrefix(name, configvars.Prefix) + ">"
-}
-
 // check evaluates a draft: with the variables' values, or with stand-ins for
 // whoever may not know them.
 func (s *Service) check(ctx context.Context, p proposal, values bool) (checked, error) {
@@ -100,7 +80,7 @@ func (s *Service) check(ctx context.Context, p proposal, values bool) (checked, 
 	standIns := !values && len(given) > 0
 	if standIns {
 		for name, value := range given {
-			given[name] = standIn(name, value)
+			given[name] = configvars.StandIn(name, value)
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, checkTime)
