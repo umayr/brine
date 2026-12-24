@@ -29,8 +29,8 @@ func TestMoveGitSource(t *testing.T) {
 	ok(s.MarkAgentSource("drafted", ""))
 	to := GitSource{URL: "https://b.example.invalid/y.git", Branch: "next", Folder: "two", Repository: "x", PollInterval: "9m", Submodules: true}
 	for range 2 { // as after a crash
-		ok(s.MoveGitSource("app", to))
-		ok(s.MoveGitSource("drafted", to))
+		ok(s.MoveGitSource("app", to, nil))
+		ok(s.MoveGitSource("drafted", to, nil))
 	}
 	want := to
 	want.ReadOnly, want.AutoDeploy = true, true
@@ -56,6 +56,22 @@ func TestMoveGitSource(t *testing.T) {
 	ok(s.MarkAgentSource("app", ""))
 	held("app", true, false)
 
+	// The same files change nothing about who holds it.
+	same := &SameFiles{Commit: "b", Earlier: []string{"a"}}
+	ok(s.MoveGitSource("app", to, same))
+	held("app", true, false)
+	ok(s.AgentSourceSeen("app", time.Now().Add(time.Second)))
+	ok(s.MoveGitSource("app", to, same))
+	held("app", false, false)
+	if st, err = s.Get("app"); err != nil || !st.AtCommit("a", "b") || !st.AtCommit("c", "c") || st.AtCommit("a", "c") || st.AtCommit("c", "b") {
+		t.Fatal(st, err)
+	}
+	ok(s.MoveGitSource("app", to, nil))
+	held("app", true, true)
+	if st, err = s.Get("app"); err != nil || st.AtCommit("a", "b") {
+		t.Fatal(st, err)
+	}
+
 	ok(s.SetPollInterval("app", "3m"))
 	if st, err = s.Get("app"); err != nil || st.Git.PollInterval != "3m" {
 		t.Fatal(st.Git, err)
@@ -67,8 +83,8 @@ func TestMoveGitSource(t *testing.T) {
 	outside := to
 	outside.Folder = "../out"
 	for name, err := range map[string]error{
-		"a workspace stack": s.MoveGitSource("own", to), "its interval": s.SetPollInterval("own", "3m"), "no stack": s.MoveGitSource("none", to),
-		"another repository's": s.MoveGitSource("app", other), "a folder outside": s.MoveGitSource("app", outside),
+		"a workspace stack": s.MoveGitSource("own", to, nil), "its interval": s.SetPollInterval("own", "3m"), "no stack": s.MoveGitSource("none", to, nil),
+		"another repository's": s.MoveGitSource("app", other, nil), "a folder outside": s.MoveGitSource("app", outside, nil),
 	} {
 		if err == nil {
 			t.Error("moved", name)

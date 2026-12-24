@@ -7,9 +7,10 @@ import (
 )
 
 // MoveGitSource gives a stack of a connected repository its source at the
-// repository's new place. Whether it deploys by itself stays as it is set, and is
-// held until a person has applied a plan: see AgentSource. Repeating it is fine.
-func (s *FSStore) MoveGitSource(name string, to GitSource) error {
+// repository's new place. With same, its files there are those it had, and it goes
+// on as it is. Else whatever deploys it by itself is held until a person has
+// applied a plan: see AgentSource. Repeating it is fine.
+func (s *FSStore) MoveGitSource(name string, to GitSource, same *SameFiles) error {
 	if err := validateFolder(to.Folder); err != nil {
 		return err
 	}
@@ -20,6 +21,9 @@ func (s *FSStore) MoveGitSource(name string, to GitSource) error {
 		to.ReadOnly, to.AutoDeploy = stack.Git.ReadOnly, stack.Git.AutoDeploy
 		stack.Git = &to
 		stack.PklPath = filepath.Join(s.filesDir(name, &to), stack.EffectiveEntrypoint())
+		if stack.SameFiles = same; same != nil {
+			return nil
+		}
 		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Moved
 		stack.agentWrote("")
 		stack.Agent.Moved = !agents

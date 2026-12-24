@@ -115,12 +115,13 @@ func (h *Handler) apiRepositoryPlaceReview(w http.ResponseWriter, r *http.Reques
 		Folder    string    `json:"folder"`
 		NewFolder string    `json:"new_folder"`
 		Gone      bool      `json:"gone"`
+		Held      bool      `json:"held"`
 		Note      string    `json:"note,omitempty"`
 		Files     []apiDiff `json:"files"`
 	}
 	stacks := make([]stack, 0, len(view.Stacks))
 	for _, st := range view.Stacks {
-		stacks = append(stacks, stack{st.Stack, st.From, st.Folder, st.Gone, st.Note, apiDiffs(st.Files)})
+		stacks = append(stacks, stack{st.Stack, st.From, st.Folder, st.Gone, st.Held, st.Note, apiDiffs(st.Files)})
 	}
 	to := view.Repository.Redacted()
 	repositoryJSON(w, http.StatusOK, map[string]any{

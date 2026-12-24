@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/repos"
+	"github.com/umayr/brine/internal/store"
 )
 
 const repoRecipe = "amends \"dill.pkl\"\n"
@@ -130,62 +132,161 @@ func TestRepositoryStackAutoDeploy(t *testing.T) {
 	}
 }
 
-// A repository's new place never deploys by itself, however it changed: the first
-// deploy from it is a person's, and then auto-deploy goes on.
+// move gives the repository the address to, as alice.
+func (r *repoDeployRig) move(to string) repos.StackMove {
+	r.t.Helper()
+	to = "file://" + to
+	change := repos.PlaceChange{URL: &to}
+	review, err := r.service.ReviewPlace(context.Background(), r.repo, change)
+	if err == nil {
+		err = r.service.ChangePlace(context.Background(), r.repo, change, review.Token, "alice")
+	}
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	return review.Stacks[0]
+}
+
+func (r *repoDeployRig) apply(sends int) {
+	r.t.Helper()
+	id := requestID(r.t, r.post("/web/stacks/g/host/plan", nil).Body.String())
+	if w := r.post("/web/stacks/g/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.applies != sends {
+		r.t.Fatal(w.Code, w.Body)
+	}
+}
+
+// approving has the stack need a second person, and backs it up with the job
+// "save". What was sent before counts as approved.
+func (r *repoDeployRig) approving() (backup func() error) {
+	r.host.actions = append(r.host.actions, "job")
+	set := &store.Approval{Required: true, By: "alice", At: time.Now().UTC()}
+	r.svc.Approval = func(string) (*store.Approval, error) { return set, nil }
+	return func() error {
+		sent := r.host.applies
+		out, err := r.handler.AutomateHostBackup(context.Background(), "g", "save", "id", nil)
+		if out.Sent != (err == nil) || r.host.applies != sent && err != nil {
+			r.t.Fatal(out.Sent, err)
+		}
+		return err
+	}
+}
+
+// Other files at the new place are a person's to deploy first, and then
+// auto-deploy goes on.
 func TestMovedRepositoryWaitsForAPerson(t *testing.T) {
-	for name, text := range map[string]string{"other files": repoRecipe + "// elsewhere\n", "the same files": repoRecipe} {
-		t.Run(name, func(t *testing.T) {
-			r := newRepoDeployRig(t)
-			ctx := context.Background()
-			r.pass(1)
-			other := filepath.Join(t.TempDir(), "other")
-			r.commit(other, "README", "another repository, so another commit\n")
-			r.commit(other, "g/compose.pkl", text)
-			to := "file://" + other
-			change := repos.PlaceChange{URL: &to}
-			review, err := r.service.ReviewPlace(ctx, r.repo, change)
-			if err == nil {
-				err = r.service.ChangePlace(ctx, r.repo, change, review.Token, "alice")
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
+	r := newRepoDeployRig(t)
+	ctx := context.Background()
+	r.pass(1)
+	other := filepath.Join(t.TempDir(), "other")
+	text := repoRecipe + "// elsewhere\n"
+	r.commit(other, "g/compose.pkl", text)
+	if m := r.move(other); m.Same || !m.Held {
+		t.Fatal(m)
+	}
 
-			held := func() {
-				t.Helper()
-				if _, err := r.service.Sync(ctx, r.repo); err != nil {
-					t.Fatal(err)
-				}
-				if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.applies != 1 {
-					t.Fatal(err, r.host.applies)
-				}
-			}
-			held()
-			r.commit(other, "g/compose.pkl", text+"// later\n")
-			held()
-			if page := r.page("/stacks/g"); !strings.Contains(page, `id="stack-moved-source"`) {
-				t.Fatal("the stack's page does not say so")
-			}
+	held := func() {
+		t.Helper()
+		if _, err := r.service.Sync(ctx, r.repo); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, hostdeploy.ErrMovedSource) || r.host.applies != 1 {
+			t.Fatal(err, r.host.applies)
+		}
+		if _, err := r.handler.AutomateHostBackup(ctx, "g", "save", "id", nil); !errors.Is(err, hostdeploy.ErrMovedSource) {
+			t.Fatal(err)
+		}
+	}
+	held()
+	r.commit(other, "g/compose.pkl", text+"// later\n")
+	held()
+	if page := r.page("/stacks/g"); !strings.Contains(page, `id="stack-moved-source"`) {
+		t.Fatal("the stack's page does not say so")
+	}
 
-			// Nor is there a plan while the new place is only half there.
-			unfinished := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), "repositories", r.repo, "next")
-			if err := os.Mkdir(unfinished, 0o700); err != nil {
-				t.Fatal(err)
-			}
-			if w := r.post("/web/stacks/g/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") {
-				t.Fatal("planned", w.Body)
-			}
-			if err := os.Remove(unfinished); err != nil {
-				t.Fatal(err)
-			}
+	// Nor is there a plan while the new place is only half there.
+	unfinished := filepath.Join(filepath.Dir(filepath.Dir(filepath.Dir(r.at))), "repositories", r.repo, "next")
+	if err := os.Mkdir(unfinished, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if w := r.post("/web/stacks/g/host/plan", nil); strings.Contains(w.Body.String(), "data-request=") {
+		t.Fatal("planned", w.Body)
+	}
+	if err := os.Remove(unfinished); err != nil {
+		t.Fatal(err)
+	}
+	r.apply(2)
+	r.commit(other, "g/compose.pkl", text+"// last\n")
+	r.pass(3)
+}
 
-			id := requestID(t, r.post("/web/stacks/g/host/plan", nil).Body.String())
-			held()
-			if w := r.post("/web/stacks/g/host/apply", url.Values{"request": {id}, "take_over": {"on"}}); w.Code != 200 || r.host.applies != 2 {
-				t.Fatal(w.Code, w.Body)
-			}
-			r.commit(other, "g/compose.pkl", text+"// last\n")
-			r.pass(3)
-		})
+// A stack with the same files goes on: its backup runs, also where that wants the
+// files last approved, and auto-deploy sends the next change and not these again.
+func TestMovedRepositoryWithTheSameFilesGoesOn(t *testing.T) {
+	r := newRepoDeployRig(t)
+	for name, text := range map[string]string{"g/conf/site.conf": "a", "g/run.sh": "#!/bin/sh\n"} {
+		r.commit(r.origin, name, text)
+	}
+	if err := errors.Join(os.Chmod(filepath.Join(r.origin, "g/run.sh"), 0o700), os.Symlink("conf/site.conf", filepath.Join(r.origin, "g/link"))); err != nil {
+		t.Fatal(err)
+	}
+	r.commit(r.origin, "g/more", "x")
+	r.svc.BackupJob = func(context.Context, string) (string, error) { return "save", nil }
+	r.pass(1)
+	// Its files are older than the new copy will be.
+	old := time.Now().Add(-48 * time.Hour)
+	for _, name := range []string{"g/compose.pkl", "g/conf/site.conf", "g/conf"} {
+		if err := os.Chtimes(filepath.Join(r.at, name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.apply(2)
+	backup := r.approving()
+	if err := backup(); err != nil {
+		t.Fatal(err)
+	}
+
+	last := r.host.applies
+	for _, name := range []string{"second", "third"} { // and once more from there
+		other := filepath.Join(t.TempDir(), name)
+		if out, err := exec.Command("git", "clone", "-q", r.origin, other).CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		r.commit(other, "README", name)
+		r.commit(other, "g/README", name)
+		if out, err := exec.Command("git", "-C", other, "rm", "-q", "g/README").CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		r.commit(other, "README", name+" again")
+		if m := r.move(other); !m.Same || m.Held {
+			t.Fatal(m)
+		}
+		r.pass(last) // these files were sent
+		if err := backup(); err != nil {
+			t.Fatal(name, err)
+		}
+		last++
+		r.origin = other
+	}
+	if page := r.page("/stacks/g"); strings.Contains(page, `id="stack-moved-source"`) {
+		t.Fatal("it is held")
+	}
+
+	r.svc.Approval = nil
+	r.commit(r.origin, "g/compose.pkl", repoRecipe+"// next\n")
+	r.pass(last + 1)
+}
+
+// The names and contents alone are not all of it.
+func TestMovedRepositoryWithAnotherModeIsHeld(t *testing.T) {
+	r := newRepoDeployRig(t)
+	r.pass(1)
+	other := filepath.Join(t.TempDir(), "other")
+	r.commit(other, "g/compose.pkl", repoRecipe)
+	if err := os.Chmod(filepath.Join(other, "g/compose.pkl"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	r.commit(other, "README", "x")
+	if m := r.move(other); m.Same || !m.Held || m.Note == "" {
+		t.Fatal(m)
 	}
 }

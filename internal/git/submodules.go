@@ -812,6 +812,32 @@ func (r *Runner) tracked(ctx context.Context, repoDir, folder string) ([]tracked
 	return files, nil
 }
 
+// Refresh has Git take the times that the checkout's files now have for theirs.
+func (r *Runner) Refresh(ctx context.Context, repoDir string) error {
+	return r.run(ctx, repoDir, "--git-dir=.git", "--work-tree=.", "update-index", "-q", "--refresh")
+}
+
+// SameTracked reports whether the folders of two checkouts track the same: names,
+// modes and contents, and the commits of submodules.
+func (r *Runner) SameTracked(ctx context.Context, repoDir, folder, otherDir, otherFolder string) (bool, error) {
+	list := func(repoDir, folder string) ([]trackedFile, error) {
+		files, err := r.tracked(ctx, repoDir, folder)
+		if folder = cleanFolder(folder); folder != "" {
+			for i := range files {
+				files[i].path = strings.TrimPrefix(files[i].path, folder+"/")
+			}
+		}
+		slices.SortFunc(files, func(a, b trackedFile) int { return strings.Compare(a.path, b.path) })
+		return files, err
+	}
+	a, err := list(repoDir, folder)
+	if err != nil {
+		return false, err
+	}
+	b, err := list(otherDir, otherFolder)
+	return err == nil && slices.Equal(a, b), err
+}
+
 // modulesEdited names a file of a submodule that is not as its commit has it.
 // With "--others" one that it does not track counts too.
 func (r *Runner) modulesEdited(ctx context.Context, repoDir string, more ...string) (string, error) {

@@ -520,6 +520,14 @@ func TestCopyTakesSubmodules(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	same := func(want bool) {
+		t.Helper()
+		if got, err := r.SameTracked(ctx, web, "web", source, "web"); err != nil || got != want {
+			t.Fatalf("same %v, want %v: %v", got, want, err)
+		}
+	}
+	same(true)
+
 	// What the commit does not hold so is named, in a submodule too.
 	extra := func(want string) {
 		t.Helper()
@@ -549,7 +557,11 @@ func TestCopyTakesSubmodules(t *testing.T) {
 		}
 		return changed
 	}
-	if !pull(each, source) || !r.FolderChanged(ctx, source, web) || !pull(ctx, web) || read(t, filepath.Join(web, "web/lib/a")) != "a2" {
+	if !pull(each, source) {
+		t.Fatal("the repository did not follow")
+	}
+	same(false)
+	if !r.FolderChanged(ctx, source, web) || !pull(ctx, web) || read(t, filepath.Join(web, "web/lib/a")) != "a2" {
 		t.Fatal("the copy did not follow")
 	}
 	if r.FolderChanged(ctx, source, web) || pull(ctx, web) {

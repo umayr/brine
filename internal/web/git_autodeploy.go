@@ -190,7 +190,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if out.Commit == "" {
 		return out, ErrGitRevision
 	}
-	if out.Sent, err = h.gitCommitSent(name, host, out.Commit); err != nil || out.Sent != nil {
+	if out.Sent, err = h.gitCommitSent(stack, host, out.Commit); err != nil || out.Sent != nil {
 		out.AlreadySent = out.Sent != nil
 		return out, err
 	}
@@ -201,7 +201,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 		return out, err
 	}
 	if slices.ContainsFunc(waiting, func(w *hostdeploy.Record) bool {
-		return w.PlannedBy == hostdeploy.AutomaticPlanner && w.Host == host && w.Revision == out.Commit
+		return w.PlannedBy == hostdeploy.AutomaticPlanner && w.Host == host && stack.AtCommit(w.Revision, out.Commit)
 	}) {
 		out.Waiting = true
 		return out, nil
@@ -243,15 +243,15 @@ const gitCommitTries = 3
 // the next deploy waits for a new commit or a person. The exception is one
 // auto-deploy sent itself that the host declined, so changed nothing, for a
 // passing reason every time, fewer than gitCommitTries times.
-func (h *Handler) gitCommitSent(name, host, commit string) (*hostdeploy.Record, error) {
-	records, err := h.ownRecords(name)
+func (h *Handler) gitCommitSent(stack *store.Stack, host, commit string) (*hostdeploy.Record, error) {
+	records, err := h.ownRecords(stack.Name)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", hostdeploy.ErrUnreadable, err)
 	}
 	var newest *hostdeploy.Record
 	tries, again := 0, true
 	for _, r := range records { // newest first
-		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || r.Revision != commit || r.SentAt == nil {
+		if r.Host != host || !hostdeploy.IsDeploy(r.ActionName()) || !stack.AtCommit(r.Revision, commit) || r.SentAt == nil {
 			continue
 		}
 		if newest == nil {

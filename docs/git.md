@@ -58,10 +58,14 @@ refuses if anything did since the review.
 - A stack is looked for in the same folder below the new **Folder to look in**, and
   else in the folder it has.
 - Stacks keep their name, variables, secrets, history, host and settings, and
-  **nothing is deployed**. Every stack of the repository is then held, also one with
-  the same files: auto-deploy, schedules, triggers, backups, jobs and the API are
-  refused (`repository_moved`) until a person's **Apply** on the stack's page has
-  succeeded. After that they go on as set.
+  **nothing is deployed**. The review says of each stack which of these it is:
+  - **Goes on as before**: its files there are exactly those it has, by name, content
+    and mode, and so are its submodules' commits. Backups, schedules, update rule and
+    auto-deploy go on as set, and auto-deploy does not send the same files again.
+  - **Held until you apply its plan**: anything differs, cannot be compared or is
+    gone, or the stack was held already. Auto-deploy, schedules, triggers, backups,
+    jobs and the API are refused (`repository_moved`) until a person's **Apply** on the
+    stack's page has succeeded. After that they go on as set.
 - A stack whose recipe is not at the new place is kept as **gone**. What runs goes
   on, but it has no files, so it cannot be planned until the recipe is there.
 - The change is refused as a whole, naming the stack and the reason, while one has a

@@ -35,8 +35,9 @@ func TestRepositoryPlaceInTheBrowser(t *testing.T) {
 	other := f.place()
 	const review, change = "/web/repositories/homelab/place/review", "/web/repositories/homelab/place"
 	f.web(http.MethodGet, "/repositories/homelab", nil, `hx-post="`+review+`"`, `value="`+f.origin+`"`)
+	f.web(http.MethodPost, review, url.Values{"folder": {"web"}}, "Goes on as before")
 	form := url.Values{"url": {other}, "branch": {"main"}, "folder": {""}, "poll_interval": {"5m"}, "submodules": {"off"}}
-	page := f.web(http.MethodPost, review, form, "// elsewhere", "<code>new</code>", ">gone<", `name="token"`).Body.String()
+	page := f.web(http.MethodPost, review, form, "// elsewhere", "<code>new</code>", ">gone<", "Held until you apply its plan", `name="token"`).Body.String()
 	f.api(http.MethodGet, "/api/repositories/homelab", "", 200, f.origin)
 
 	f.says(f.web(http.MethodPost, change, form).Body.String(), "ui-alert-wrong")
@@ -68,6 +69,7 @@ func TestRepositoryPlaceByAPI(t *testing.T) {
 		Stacks []struct {
 			Stack string
 			Gone  bool
+			Held  bool
 			Files []struct{ Path, Change string }
 		}
 		New []struct{ Path string }
@@ -76,7 +78,7 @@ func TestRepositoryPlaceByAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatal(err)
 	}
-	if len(got.Stacks) != 2 || got.Stacks[0].Stack != "db" || !got.Stacks[0].Gone || got.Stacks[1].Gone || len(got.Stacks[1].Files) != 1 || got.Stacks[1].Files[0].Path != "compose.pkl" ||
+	if len(got.Stacks) != 2 || got.Stacks[0].Stack != "db" || !got.Stacks[0].Gone || !got.Stacks[0].Held || got.Stacks[1].Gone || !got.Stacks[1].Held || len(got.Stacks[1].Files) != 1 || got.Stacks[1].Files[0].Path != "compose.pkl" ||
 		len(got.New) != 1 || got.New[0].Path != "new" || got.Commit == "" {
 		t.Fatalf("%+v", got)
 	}

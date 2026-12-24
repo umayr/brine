@@ -80,7 +80,7 @@ type Stacks interface {
 	store.StackStore
 	CreateGitAttempt(context.Context, string, *store.GitSource, string, func(context.Context, string) error) (*store.Stack, error)
 	SwitchToGit(string, *store.GitSource, string) error
-	MoveGitSource(string, store.GitSource) error
+	MoveGitSource(string, store.GitSource, *store.SameFiles) error
 	SetPollInterval(string, string) error
 	Unreadable() ([]store.UnreadableStack, error)
 }

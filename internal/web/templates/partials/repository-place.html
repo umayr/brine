@@ -4,14 +4,15 @@
   {{with .Submodules}}<h3 class="ui-section-title">Submodules</h3>{{template "ui/submodules" .}}{{end}}
   {{range .Stacks}}<section class="repo-place-stack" aria-label="{{.Stack}}">
     <h3><a href="/stacks/{{.Stack}}">{{.Stack}}</a> <span class="ui-cell-sub ui-mono">{{or .From "(top)"}}{{if ne .From .Folder}} → {{or .Folder "(top)"}}{{end}}</span>
-      {{if .Gone}}{{template "ui/state" (dict "Tone" "warn" "Label" "gone")}}{{else if .Files}}{{template "ui/state" (dict "Tone" "run" "Label" "differs")}}{{else if not .Note}}{{template "ui/state" (dict "Tone" "ok" "Label" "same files")}}{{end}}</h3>
+      {{if .Gone}}{{template "ui/state" (dict "Tone" "warn" "Label" "gone")}}{{else if not .Same}}{{template "ui/state" (dict "Tone" "run" "Label" "differs")}}{{else}}{{template "ui/state" (dict "Tone" "ok" "Label" "same files")}}{{end}}</h3>
     {{if .Gone}}<p class="ui-note">There is no <code>{{.Entrypoint}}</code> in that folder. The stack is kept and what runs goes on running, but it has no files and cannot be planned until the folder is there.</p>{{end}}
+    <p class="ui-note">{{if .Held}}Held until you apply its plan{{else}}Goes on as before{{end}}.</p>
     {{with .Note}}<p class="ui-note">Not all of it can be shown: {{.}}.</p>{{end}}
     {{with .Files}}{{template "ui/source-diffs" .}}{{end}}
   </section>{{else}}<p class="ui-note">No stack uses this repository.</p>{{end}}
   {{with .New}}<p class="ui-note">New, and added only if you tick them afterwards: {{range $i, $f := .}}{{if $i}}, {{end}}<code>{{or $f.Path "(top)"}}</code>{{end}}.</p>{{end}}
   {{with $to.Partial}}<p class="ui-note">Not everything was searched: {{.}}.</p>{{end}}
-  <p class="ui-note">Stacks keep their name, variables, secrets, history, host and settings. Nothing is deployed, also where auto-deploy is on: each stack waits until a person has applied a plan of it, and auto-deploy then goes on.</p>
+  <p class="ui-note">Stacks keep their name, variables, secrets, history, host and settings. Nothing is deployed. While a stack is held, nothing deploys it by itself, and its schedules and backups do not run. Applying its plan ends that.</p>
   <form hx-post="/web/repositories/{{$to.ID}}/place" hx-target="#repo-place-result" hx-disabled-elt="find button">
     <input type="hidden" name="url" value="{{.Repository.URL}}"><input type="hidden" name="branch" value="{{$to.Branch}}"><input type="hidden" name="folder" value="{{$to.Folder}}"><input type="hidden" name="submodules" value="{{if $to.Submodules}}on{{else}}off{{end}}"><input type="hidden" name="token" value="{{.Token}}">
     <div class="repo-actions"><button type="submit" class="ui-button ui-button-primary">Change</button></div>

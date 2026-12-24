@@ -95,6 +95,7 @@ test('another address is reviewed and then changed, by keyboard', async ({ page 
   await review('at the new address');
   await expect(place).toContainText('Nothing has changed yet');
   await expect(place).toContainText('apps/new');
+  await expect(place.getByRole('region', { name: 'web' })).toContainText('Held until you apply its plan');
   for (const [width, theme] of [[1440, 'light'], [1440, 'dark'], [390, 'light'], [390, 'dark']]) {
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize({ width, height: 900 });

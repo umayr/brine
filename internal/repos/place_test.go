@@ -42,7 +42,7 @@ type placeRig struct {
 }
 
 // newPlaceRig has the stacks web, db and old added from a repository, and
-// another repository that has web changed, db elsewhere, no old, and new.
+// another repository that has web changed, db as it is, no old, and new.
 func newPlaceRig(t *testing.T) *placeRig {
 	t.Helper()
 	other := newRig(t, map[string]string{
@@ -75,8 +75,8 @@ func newPlaceRig(t *testing.T) *placeRig {
 		t.Fatal(err)
 	}
 	for _, name := range []string{"web", "db", "old"} {
-		if err := r.stacks.AgentSourceSeen(name, time.Now().Add(time.Second)); err != nil {
-			t.Fatal(err)
+		if held, err := r.stacks.AgentUnseen(name); err != nil || held {
+			t.Fatal(name, "is held for another folder to look in", err)
 		}
 	}
 	return p
@@ -142,8 +142,11 @@ func (r *placeRig) atNew() {
 		if g := st.Git; g.URL != r.other || g.Folder != "stacks/"+name || g.AutoDeploy != auto || g.PollInterval != "9m" || g.Repository != r.id || !g.ReadOnly || st.Host != "host-1" {
 			r.t.Fatalf("%s: %+v", name, g)
 		}
-		if held, err := r.stacks.SourceMoved(name); err != nil || !held {
-			r.t.Fatal(name, "is not held", err)
+		if held, err := r.stacks.SourceMoved(name); err != nil || held != (name != "db") {
+			r.t.Fatal(name, "held:", held, err)
+		}
+		if same := st.SameFiles; (same != nil) != (name == "db") || same != nil && len(same.Earlier) != 2 {
+			r.t.Fatal(name, same)
 		}
 	}
 	if r.read("web", "compose.pkl") != recipe+"// moved\n" {
@@ -197,6 +200,9 @@ func TestPlaceIsReviewedAndThenChanged(t *testing.T) {
 	if err := r.s.ChangePlace(ctx, r.id, c, review.Token, "owner"); !errors.Is(err, ErrStale) {
 		t.Fatal(err)
 	}
+	if web.Same || !web.Held || !db.Same || db.Held || old.Same || !old.Held {
+		t.Fatalf("%+v", review.Stacks)
+	}
 	r.open.held = nil
 	if err := r.s.ChangePlace(ctx, r.id, r.change(), review.Token, "owner"); err != nil {
 		t.Fatal(err)
@@ -213,6 +219,33 @@ func TestPlaceIsReviewedAndThenChanged(t *testing.T) {
 	}
 	if held, err := r.stacks.AgentUnseen("web"); err != nil || held {
 		t.Fatal("still held after a person's apply", err)
+	}
+}
+
+// A stack that is held for an agent stays so, whatever its files are.
+func TestPlaceKeepsAnAgentsHold(t *testing.T) {
+	t.Parallel()
+	r := newPlaceRig(t)
+	for _, name := range []string{"web", "db"} {
+		if err := r.stacks.MarkAgentSource(name, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	review := r.review(r.change())
+	for _, m := range review.Stacks {
+		if !m.Held {
+			t.Fatal(m.Stack, "is said to go on")
+		}
+	}
+	if err := r.s.ChangePlace(context.Background(), r.id, r.change(), review.Token, "owner"); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"web", "db"} {
+		held, err := r.stacks.AgentUnseen(name)
+		moved, e := r.stacks.SourceMoved(name)
+		if err != nil || e != nil || !held || moved {
+			t.Fatal(name, held, moved, err, e)
+		}
 	}
 }
 

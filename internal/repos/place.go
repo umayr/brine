@@ -1,6 +1,7 @@
 package repos
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -56,6 +58,8 @@ type StackMove struct {
 	From, Folder      string
 	Gone              bool   // the new place has no recipe there
 	Note              string // why its files cannot all be shown or planned
+	Same              bool   // its files are exactly those it has
+	Held              bool   // nothing deploys it by itself until a person has applied a plan
 	Current, Incoming map[string][]byte
 	// Commit and Submodules are of the files it has now.
 	Commit     string
@@ -133,8 +137,9 @@ func (s *Service) ReviewPlace(ctx context.Context, id string, c PlaceChange) (*P
 }
 
 // ChangePlace makes the change that ReviewPlace showed as token, for by. A
-// change of the interval alone needs no review. Nothing is deployed, and until a
-// person has applied a plan of it, nothing deploys any of the stacks by itself.
+// change of the interval alone needs no review. Nothing is deployed. A stack with
+// the same files goes on as before, and until a person has applied a plan of any
+// other, nothing deploys that by itself.
 func (s *Service) ChangePlace(ctx context.Context, id string, c PlaceChange, token, by string) error {
 	r, err := s.Get(id)
 	if err != nil {
@@ -358,6 +363,19 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 		if err != nil {
 			m.Note = store.RedactURLs(err.Error())
 		}
+		if m.Note == "" && !m.Gone && maps.EqualFunc(m.Current, m.Incoming, bytes.Equal) {
+			if m.Same, err = s.git.SameTracked(ctx, repo, m.From, checkout, m.Folder); err != nil {
+				return nil, &BusyError{st.Name, "its files cannot be read"}
+			}
+			if !m.Same {
+				m.Note = "only file modes or submodule commits differ"
+			}
+		}
+		held, err := s.stacks.AgentUnseen(st.Name)
+		if err != nil {
+			return nil, &BusyError{st.Name, "whether an agent wrote its files cannot be read"}
+		}
+		m.Held = held || !m.Same
 		out.Stacks = append(out.Stacks, m)
 	}
 	for _, f := range to.Found {
@@ -383,6 +401,8 @@ func (s *Service) reviewPlace(ctx context.Context, from, to Repository, stage st
 type placed struct {
 	Stack  string          `json:"stack"`
 	Source store.GitSource `json:"source"`
+	// Same is nil when it has other files there.
+	Same *store.SameFiles `json:"same,omitempty"`
 }
 
 // take makes the reviewed change. The caller holds the stacks and the
@@ -409,7 +429,14 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 				return &BusyError{m.Stack, "its files could not be copied"}
 			}
 		}
-		all = append(all, placed{m.Stack, src})
+		var same *store.SameFiles
+		if m.Same {
+			var err error
+			if same, err = s.keep(ctx, m, dest); err != nil {
+				return &BusyError{m.Stack, "its files could not be copied"}
+			}
+		}
+		all = append(all, placed{m.Stack, src, same})
 		if err := s.stacks.RecordChange(m.Stack, by); err != nil {
 			return &BusyError{m.Stack, "who changes it could not be saved"}
 		}
@@ -433,6 +460,59 @@ func (s *Service) take(ctx context.Context, review *PlaceReview, by string) erro
 		return ErrUnfinished
 	}
 	return nil
+}
+
+// keep makes the new copy at dest of a stack with the same files go on as the one
+// it has: which commits those files are of, and the times and permissions they
+// have on this disk, which are part of the digest that a backup and the stack's
+// page compare with the last deploy's.
+func (s *Service) keep(ctx context.Context, m StackMove, dest string) (*store.SameFiles, error) {
+	st, err := s.stacks.Get(m.Stack)
+	if err != nil {
+		return nil, err
+	}
+	repo, err := s.stacks.RepoDir(m.Stack)
+	if err != nil {
+		return nil, err
+	}
+	was, err := s.git.ShortRef(ctx, repo)
+	if err != nil {
+		return nil, err
+	}
+	now, err := s.git.ShortRef(ctx, dest)
+	if err != nil {
+		return nil, err
+	}
+	same := &store.SameFiles{Commit: now, Earlier: []string{was}}
+	if st.SameFiles != nil && st.SameFiles.Commit == was {
+		same.Earlier = append(same.Earlier, st.SameFiles.Earlier...)
+	}
+	names := map[string]bool{}
+	for name := range m.Current {
+		for ; name != "."; name = path.Dir(name) {
+			names[name] = true
+		}
+	}
+	for name := range names {
+		from, to := filepath.Join(repo, filepath.FromSlash(path.Join(m.From, name))), filepath.Join(dest, filepath.FromSlash(path.Join(m.Folder, name)))
+		info, err := os.Lstat(from)
+		if err != nil {
+			return nil, err
+		}
+		if info.Mode()&fs.ModeSymlink == 0 {
+			if err := os.Chmod(to, info.Mode().Perm()); err != nil {
+				return nil, err
+			}
+		}
+		at, err := unix.TimeToTimespec(info.ModTime())
+		if err != nil {
+			return nil, err
+		}
+		if err := unix.UtimesNanoAt(unix.AT_FDCWD, to, []unix.Timespec{at, at}, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+			return nil, err
+		}
+	}
+	return same, s.git.Refresh(ctx, dest)
 }
 
 // finish brings the repository and its stacks to the place in "next". Any part
@@ -462,7 +542,7 @@ func (s *Service) finish(id string) error {
 		if err := s.swap(filepath.Join(next, "stacks", p.Stack), repo, filepath.Join(old, p.Stack)); err != nil {
 			return err
 		}
-		if err := s.stacks.MoveGitSource(p.Stack, p.Source); err != nil {
+		if err := s.stacks.MoveGitSource(p.Stack, p.Source, p.Same); err != nil {
 			return err
 		}
 	}

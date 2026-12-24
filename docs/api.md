@@ -26,7 +26,7 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `GET/DELETE /api/repositories/{id}` | Its folders, each `added`, `not added`, `gone` or `unknown`; or remove it |
 | `POST /api/repositories/{id}/sync` | Fetch now; answers the stacks that `moved`. `{"use_remote":true}` takes a rewritten branch |
 | `POST /api/repositories/{id}/stacks` | `{"stacks":[{"folder":"web","name":"web","host":""}]}`; each answers with its own `error` |
-| `POST /api/repositories/{id}/place/review` | What [another address](git.md#another-address-branch-or-folder) would do: `{"url","branch","folder","poll_interval","submodules"}`, each optional. Answers a `token`, the `stacks` with the files that differ, and the `new` folders. Changes nothing |
+| `POST /api/repositories/{id}/place/review` | What [another address](git.md#another-address-branch-or-folder) would do: `{"url","branch","folder","poll_interval","submodules"}`, each optional. Answers a `token`, the `stacks`, each with the files that differ and whether it is then `held`, and the `new` folders. Changes nothing |
 | `POST /api/repositories/{id}/place` | The same body with that `token` makes the change. `409` changed nothing: something is open on a stack, or it is not what was reviewed; or, if it says so, the change is made and Brine is still completing it. `poll_interval` alone needs no token |
 | `GET/POST /api/repositories/{id}/switch` | `GET ?stack=&folder=` shows the difference and a `token`; `POST {"stack","folder","token"}` switches |
 | `PUT /api/repositories/{id}/changes` | `{"allow_changes":true}` allows [changes from Brine](git.md#changes-from-brine). Only an owner's browser session, no token |
@@ -53,8 +53,8 @@ Where an [agent](security.md#agents) wrote the source, every one is refused, `/s
 and `/down` included, and so are `GET .../plan` and `GET .../validate`:
 `agent_source_not_planned` until a person's apply of it on the stack's page has
 succeeded, and `agent_source_unknown` when that cannot be read. After a repository's
-[address changed](git.md#another-address-branch-or-folder) its stacks are refused the
-same way, with `repository_moved`. Only `/recover` and
+[address changed](git.md#another-address-branch-or-folder), a stack that has other files
+there is refused the same way, with `repository_moved`. Only `/recover` and
 deleting the stack by its typed name still work.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
