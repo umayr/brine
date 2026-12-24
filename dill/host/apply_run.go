@@ -60,6 +60,9 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	if err := checkShip(r); err != nil {
 		return Result{}, err
 	}
+	if err := checkLogins(request.Logins); err != nil {
+		return Result{}, err
+	}
 	fingerprint := marshal(struct {
 		Request Request
 		Digest  string

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -21,6 +22,7 @@ import (
 	imagetypes "github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/registry"
 	"github.com/docker/docker/api/types/strslice"
 	volumetypes "github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
@@ -64,7 +66,15 @@ func (d *DockerEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 	}
 	defer pullSlots.Release(1)
 	logger.Debug("pulling image", "image", img)
-	rc, err := d.cli.ImagePull(ctx, img, imagetypes.PullOptions{Platform: PlatformFrom(ctx)})
+	options := imagetypes.PullOptions{Platform: PlatformFrom(ctx)}
+	if l, ok := loginFrom(ctx); ok {
+		auth, err := registry.EncodeAuthConfig(registry.AuthConfig{Username: l.username, Password: l.password, ServerAddress: l.registry})
+		if err != nil {
+			return errors.New("the login cannot be sent to the engine")
+		}
+		options.RegistryAuth = auth
+	}
+	rc, err := d.cli.ImagePull(ctx, img, options)
 	if err != nil {
 		return fmt.Errorf("pull %s: %w", img, err)
 	}
