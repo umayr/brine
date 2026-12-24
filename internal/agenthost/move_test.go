@@ -362,6 +362,33 @@ func TestStoppingEndsCopies(t *testing.T) {
 }
 
 // The caller's own limit on a silent stream is the one Dill keeps.
+func TestCancelEndsTheCopiesOfItsMove(t *testing.T) {
+	c, mover, _ := moving(t)
+	mover.hold = true
+	read := make(chan error, 1)
+	go func() {
+		_, _, err := readAll(t, c)
+		read <- err
+	}()
+	<-mover.started
+	if _, err := c.CancelMove(t.Context(), &agentapi.CancelMoveRequest{Stack: "app", MoveId: "fedcba9876543210fedcba9876543210"}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-read:
+		t.Fatal("the cancel of another move ended the copy:", err)
+	case <-time.After(100 * time.Millisecond):
+	}
+	if _, err := c.CancelMove(t.Context(), &agentapi.CancelMoveRequest{Stack: "app", MoveId: moveID}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-read:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the copy goes on")
+	}
+}
+
 func TestMoveStallIsTheSameOnBothSides(t *testing.T) {
 	if host.MoveStall != agentapi.MoveStall {
 		t.Errorf("Dill gives up after %s, the caller after %s", host.MoveStall, agentapi.MoveStall)

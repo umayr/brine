@@ -460,6 +460,21 @@ func TestMoveCallsWithoutARecord(t *testing.T) {
 }
 
 // A new host that lost its record cannot say that everything was copied.
+// The volumes of a finished move are the stack's data: its ID cannot come back
+// and take them along in a cancel, not even when the record is gone.
+func TestMoveIDIsNotUsedAgainOverItsVolumes(t *testing.T) {
+	target := newMoveHost(t, "new")
+	target.engine.add("app_data", map[string]string{orchestrator.MoveLabel: testMove, "dill.stack": "app"})
+	mark := MoveMark{Stack: "app", ID: testMove, Role: MoveTarget, BindRoot: target.bind, Items: []MoveItem{{Kind: Volume, Name: "app_data"}}}
+	_, err := target.MarkMove(t.Context(), mark)
+	wantReason(t, "mark with a used ID", err, ReasonMoveState)
+	_, err = target.CancelMove(t.Context(), "app", testMove)
+	wantReason(t, "cancel", err, ReasonNotFound)
+	if target.engine.volumes["app_data"] == nil {
+		t.Fatal("the data was deleted")
+	}
+}
+
 func TestMoveFinishNeedsTheRecord(t *testing.T) {
 	_, target, _ := movePair(t)
 	fresh := newMoveHost(t, "new")

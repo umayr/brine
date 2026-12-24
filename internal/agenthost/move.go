@@ -63,10 +63,11 @@ func (s *Service) mover() (Mover, *Deploying, error) {
 }
 
 // startMove registers a call that works on a stack's data. Unlike an Apply it
-// ends with its stream and as soon as the agent stops: it is safe to repeat.
-func (s *Service) startMove(ctx context.Context, stack string) (context.Context, func(), error) {
+// ends with its stream and as soon as the agent stops: it is safe to repeat. One
+// that copies names its move, whose cancel ends it too.
+func (s *Service) startMove(ctx context.Context, stack, move string) (context.Context, func(), error) {
 	ctx, cancel := context.WithCancel(ctx)
-	op := &operation{cancel: cancel, done: make(chan struct{}), stack: stack}
+	op := &operation{cancel: cancel, done: make(chan struct{}), stack: stack, move: move}
 	s.deploying.mu.Lock()
 	defer s.deploying.mu.Unlock()
 	if s.deploying.draining || len(s.deploying.moves) >= maxOperations {
@@ -95,6 +96,27 @@ func (st *deployState) cancelMoves() []*operation {
 		out = append(out, op)
 	}
 	return out
+}
+
+// endCopies ends this move's copies and waits until they have undone what they
+// wrote.
+func (s *Service) endCopies(ctx context.Context, stack, move string) {
+	var ended []*operation
+	s.deploying.mu.Lock()
+	for op := range s.deploying.moves {
+		if move != "" && op.stack == stack && op.move == move {
+			op.cancel()
+			ended = append(ended, op)
+		}
+	}
+	s.deploying.mu.Unlock()
+	for _, op := range ended {
+		select {
+		case <-op.done:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // reporting calls send every so often until the function it returns is called,
@@ -132,7 +154,7 @@ func (s *Service) SurveyMove(in *agentapi.SurveyMoveRequest, stream agentapi.Hos
 	if request.Recipe == nil {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "a survey needs a recipe")
 	}
-	ctx, end, err := s.startMove(stream.Context(), request.Stack)
+	ctx, end, err := s.startMove(stream.Context(), request.Stack, "")
 	if err != nil {
 		return err
 	}
@@ -183,7 +205,7 @@ func (s *Service) CheckMoveTarget(ctx context.Context, in *agentapi.CheckMoveTar
 	if request.Recipe == nil || in.GetSource() == nil {
 		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the check needs a recipe and a survey")
 	}
-	ctx, end, err := s.startMove(ctx, request.Stack)
+	ctx, end, err := s.startMove(ctx, request.Stack, "")
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +236,7 @@ func (s *Service) moveAnswer(ctx context.Context, stack string, call func(contex
 	if err != nil {
 		return nil, err
 	}
-	ctx, end, err := s.startMove(ctx, stack)
+	ctx, end, err := s.startMove(ctx, stack, "")
 	if err != nil {
 		return nil, err
 	}
@@ -275,6 +297,7 @@ func (s *Service) FinishMove(ctx context.Context, in *agentapi.FinishMoveRequest
 
 func (s *Service) CancelMove(ctx context.Context, in *agentapi.CancelMoveRequest) (*agentapi.CancelMoveResponse, error) {
 	answer, err := s.moveAnswer(ctx, in.GetStack(), func(ctx context.Context, m Mover, _ *Deploying) (host.MoveState, error) {
+		s.endCopies(ctx, in.GetStack(), in.GetMoveId())
 		return m.CancelMove(ctx, in.GetStack(), in.GetMoveId())
 	})
 	if err != nil {
@@ -309,7 +332,7 @@ func (s *Service) ReadMoveData(in *agentapi.ReadMoveDataRequest, stream agentapi
 	if err != nil {
 		return err
 	}
-	ctx, end, err := s.startMove(stream.Context(), in.GetItem().GetStack())
+	ctx, end, err := s.startMove(stream.Context(), in.GetItem().GetStack(), in.GetItem().GetMoveId())
 	if err != nil {
 		return err
 	}
@@ -377,7 +400,7 @@ func (s *Service) WriteMoveData(stream agentapi.HostService_WriteMoveDataServer)
 	if first.GetBegin() == nil {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "a copy begins with the item it is of")
 	}
-	ctx, end, err := s.startMove(stream.Context(), first.GetBegin().GetStack())
+	ctx, end, err := s.startMove(stream.Context(), first.GetBegin().GetStack(), first.GetBegin().GetMoveId())
 	if err != nil {
 		return err
 	}
@@ -398,7 +421,7 @@ func (s *Service) VerifyMoveData(in *agentapi.VerifyMoveDataRequest, stream agen
 	if err != nil {
 		return err
 	}
-	ctx, end, err := s.startMove(stream.Context(), in.GetItem().GetStack())
+	ctx, end, err := s.startMove(stream.Context(), in.GetItem().GetStack(), in.GetItem().GetMoveId())
 	if err != nil {
 		return err
 	}

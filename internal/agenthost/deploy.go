@@ -85,6 +85,7 @@ type operation struct {
 	done     chan struct{}
 	snapshot string // snapshot ID the request uses, or ""
 	stack    string
+	move     string // the move whose data the call copies, or ""
 }
 
 // EnableDeploy lets the agent deploy. Describe lists FEATURE_DEPLOY only after
