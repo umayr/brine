@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -39,6 +40,7 @@ type Handler struct {
 	metrics           metricsData
 	imageUpdates      imageUpdates
 	gitCredentials    *gitcred.Store
+	catalogSources    *catalog.Sources
 	registryLogins    *registrylogin.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher

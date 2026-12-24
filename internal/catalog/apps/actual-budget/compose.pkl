@@ -1,0 +1,28 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  services {
+    ["actual"] {
+      image = "docker.io/actualbudget/actual-server:26.12.0"
+      restart = "unless-stopped"
+      ports {
+        new Port { target = 5006; published = (read?("env:BRINE_VAR_PORT") ?? "5006").toInt() }
+      }
+      mounts {
+        new VolumeMount { volume = "data"; target = "/data" }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("node", "scripts/health-check.js") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["data"] {}
+  }
+}

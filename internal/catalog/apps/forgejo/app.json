@@ -1,0 +1,5 @@
+{"format": 1, "name": "Forgejo", "about": "Git hosting with issues and pull requests, on SQLite.", "website": "https://forgejo.org", "inputs": [
+    {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "3000", "required": true},
+    {"name": "ssh-port", "label": "SSH port", "type": "port", "variable": "SSH_PORT", "default": "2222", "required": true},
+    {"name": "url", "label": "Address it is reached at", "type": "address", "variable": "ROOT_URL", "required": false}
+]}
