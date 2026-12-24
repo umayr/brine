@@ -20,7 +20,7 @@
             {{else}}<select class="ui-select reg-from" name="host" aria-label="Test {{$l.Registry}} from">{{range $l.Test}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}
             <button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Test {{$l.Registry}}">Test</button>
           </form>{{end}}
-          <form hx-post="/settings/registries/delete" hx-target="#reg-result-{{$i}}" hx-confirm="Remove the login for {{$l.Registry}}?">
+          <form hx-post="/settings/registries/delete" hx-target="#reg-result-{{$i}}" data-ask="Remove login" hx-confirm="Remove the login for {{$l.Registry}}?">
             <input type="hidden" name="registry" value="{{$l.Registry}}">
             <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$l.Registry}}">Remove</button>
           </form>

@@ -299,6 +299,15 @@
     });
   });
 
+  // An hx-confirm on an element with data-ask (its title and button) is asked
+  // in Brine's own dialog, not the browser's.
+  document.addEventListener('htmx:confirm', event => {
+    const { elt, question, issueRequest } = event.detail;
+    if (!question || !elt.dataset.ask) return;
+    event.preventDefault();
+    confirmAction(elt.dataset.ask, question, () => issueRequest(true), { confirmLabel: elt.dataset.ask });
+  });
+
   // What a delete question says of the stack's volumes. Anything but Brine's
   // own sentence is unknown, never "none". A second press waits for the first.
   let askingVolumes = false;

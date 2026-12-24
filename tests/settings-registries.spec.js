@@ -81,11 +81,12 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
     }
   }
 
-  page.on('dialog', d => d.accept());
+  page.on('dialog', () => { throw new Error('the browser\'s own dialog'); });
   for (const name of ['ghcr.io', 'registry.example.com:5000']) {
     const remove = page.getByRole('button', { name: `Remove ${name}` });
     await remove.focus();
     await page.keyboard.press('Enter');
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Remove login' }).press('Enter');
     await expect(remove).toHaveCount(0);
   }
   await expect(saved).toContainText('No logins saved.');

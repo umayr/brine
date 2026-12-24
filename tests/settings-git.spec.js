@@ -51,9 +51,9 @@ test('Git credentials are saved, never shown again, and removed', async ({ page 
     await page.screenshot({ path: test.info().outputPath(`settings-git-${width}.png`), fullPage: true });
   }
 
-  page.on('dialog', d => d.accept());
   for (const kind of ['https', 'ssh']) {
     await page.getByRole('button', { name: `Remove git.example.test ${kind}` }).click();
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Remove credential' }).click();
     await expect(page.getByRole('button', { name: `Remove git.example.test ${kind}` })).toHaveCount(0);
   }
   await expect(saved).toContainText('No credentials saved.');

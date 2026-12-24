@@ -52,7 +52,7 @@
           {{if and (not .ReadOnlyFile) (ne .ActiveFile .Stack.Entrypoint)}}
           <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
             hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
-            onclick="return confirm('Delete {{.ActiveFile}}?')">{{icon "trash-2"}}<span>Delete file</span></button>
+            data-ask="Delete file" hx-confirm="Delete {{.ActiveFile}}?">{{icon "trash-2"}}<span>Delete file</span></button>
           {{end}}
           <a href="/stacks/{{.Stack.Name}}" class="ui-button ui-button-ghost ui-button-sm">Cancel</a>
         </div>
@@ -94,7 +94,7 @@
           {{else if ne .ActiveFile .Stack.Entrypoint}}
           <button type="button" class="ui-button ui-button-ghost ui-button-xs nf-danger"
             hx-delete="/web/stacks/{{.Stack.Name}}/files/{{.ActiveFileURL}}" hx-target="#edit-result" hx-swap="innerHTML"
-            onclick="return confirm('Delete {{.ActiveFile}}?')">{{icon "trash-2"}}<span>Delete file</span></button>
+            data-ask="Delete file" hx-confirm="Delete {{.ActiveFile}}?">{{icon "trash-2"}}<span>Delete file</span></button>
           {{else}}
           <span class="set-note nf-entrypoint">{{icon "star"}}entrypoint</span>
           {{end}}

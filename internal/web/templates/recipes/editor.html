@@ -54,7 +54,7 @@ document.addEventListener('DOMContentLoaded', () => {
     {{if .Recipe}}
     <button id="recipe-delete" type="button" class="ui-button ui-button-ghost ui-button-sm lib-danger"
       hx-delete="/web/recipes/{{.Recipe.Slug}}" hx-target="body"
-      onclick="return confirm('Delete building block {{.Recipe.Name}}?')">{{icon "trash-2"}}<span>Delete</span></button>
+      data-ask="Delete building block" hx-confirm="Delete building block {{.Recipe.Name}}?">{{icon "trash-2"}}<span>Delete</span></button>
     {{end}}
     <div class="nf-actions-end"><a href="/recipes" class="ui-button ui-button-ghost">Cancel</a></div>
   </div>

@@ -120,6 +120,7 @@ func (h *Handler) recipeRows(w http.ResponseWriter, r *http.Request) {
       hx-delete="/web/recipes/%s"
       hx-target="#recipe-%s"
       hx-swap="outerHTML"
+      data-ask="Delete recipe"
       hx-confirm="Delete recipe %s?"
     >Delete</button>
   </td>

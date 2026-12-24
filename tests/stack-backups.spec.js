@@ -62,8 +62,8 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await row.getByRole('link', { name: 'Backups' }).click();
     await expect(page).toHaveURL(root + '/stacks/homepage?tab=backups');
 
-    page.on('dialog', dialog => dialog.accept());
     await panel.getByRole('button', { name: 'Remove' }).click();
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Remove schedule' }).click();
     await expect(panel).toContainText('Schedule removed.');
     await expect(panel).toContainText('No backup is scheduled.');
     expect(errors).toEqual([]);
