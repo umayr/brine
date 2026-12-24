@@ -171,9 +171,12 @@ func TestTwoPeopleAcceptingAtOnce(t *testing.T) {
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app", "other")})
 	race := func(ids []string) (won int) {
 		codes := make([]int, len(ids))
-		var wg sync.WaitGroup
+		requests := make([]*http.Request, len(ids))
 		for i, id := range ids {
-			r := rig.submit(rig.owner, "/drafts/"+id+"/accept", url.Values{"digest": {rig.digest(id)}})
+			requests[i] = rig.submit(rig.owner, "/drafts/"+id+"/accept", url.Values{"digest": {rig.digest(id)}})
+		}
+		var wg sync.WaitGroup
+		for i, r := range requests {
 			wg.Go(func() { codes[i] = rig.send(r).Code })
 		}
 		wg.Wait()
