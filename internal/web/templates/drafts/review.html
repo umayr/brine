@@ -39,11 +39,8 @@
   </section>{{end}}
   <section aria-labelledby="draft-files">
     <h2 id="draft-files" class="ui-section-title">Files</h2>
-    {{range .Files}}<div class="draft-file"><h3><code>{{.Path}}</code> <span class="ui-cell-sub">{{if .New}}new file{{else}}changed{{end}}</span></h3>
-    {{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>This file holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-close"}}{{end}}
-    {{with .Unshown}}<p class="set-note">{{.}}</p>{{else}}{{if .Whole}}<p class="set-note">Too much changed to compare line by line: this is all of the old text (−), then all of the new (+).</p>{{end}}{{end}}
-    {{if .Lines}}<pre class="ui-diff-src" tabindex="0" aria-label="Difference in {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{else if not .Unshown}}<p class="set-note">{{if .New}}The file is empty.{{else}}Everything in it is removed.{{end}}</p>{{end}}</div>
-    {{else}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
+    {{template "ui/file-diffs" .Files}}
+    {{if not .Files}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
   </section>
   {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other drafts for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{.Author}}, {{.Saved.UTC.Format "2 Jan 15:04 UTC"}}</a></li>{{end}}</ul></section>{{end}}
   <script src="/static/draft-review.js" defer></script>

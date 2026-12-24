@@ -297,6 +297,10 @@ func (s *Service) Push(ctx context.Context, st *store.Stack, token, message stri
 	} else {
 		c.Sent = ""
 	}
+	if errors.Is(err, gitpkg.ErrSignIn) {
+		// The fetch just before it was allowed.
+		err = fmt.Errorf("nothing was pushed: the saved credential may lack write access: %w", err)
+	}
 	// If this is not saved, the next sync finds it out.
 	if s.saveChange(st, c) != nil {
 		log.Print("How a push of a stack's change ended could not be saved")
