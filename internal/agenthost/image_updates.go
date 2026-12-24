@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/registrycheck"
@@ -21,6 +22,9 @@ var updateReasons = []struct {
 	{registrycheck.ErrNotFound, agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND},
 	{registrycheck.ErrRateLimit, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED},
 	{registrycheck.ErrNoPlatform, agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM},
+	{host.ErrLoginRefused, agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED},
+	{registrycheck.ErrNoAccess, agentapi.UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS},
+	{host.ErrLoginPrivate, agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS},
 }
 
 // CheckImageUpdate compares what runs for a service with what the registry has
@@ -30,6 +34,10 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 	if stack == "" || service == "" || ref == "" || len(ref) > 512 {
 		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "a stack, a service and an image are required")
 	}
+	if c := request.GetLogin(); c != nil && (!complete(c) || host.LoginRegistry(host.Docker, ref) != c.GetRegistry()) {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the login is not for this image's registry")
+	}
+	login := checkLogin(request.GetLogin())
 	reader, ok := s.Engine.(engine.ImageOriginReader)
 	if !ok {
 		return nil, agentapi.NewError(agentapi.ReasonUnsupported, "this engine cannot say where an image came from")
@@ -58,7 +66,11 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		for _, r := range updateReasons {
 			if errors.Is(err, r.err) {
 				out.Reason = r.reason
+				return out, nil
 			}
+		}
+		if host.LoginBlock(err.Error()) != nil {
+			out.Reason, out.NotSent = agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT, err.Error()
 		}
 		return out, nil
 	}
@@ -86,7 +98,7 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		}
 		images = append(images, local)
 	}
-	out.Digest, err = registrycheck.Head(ctx, ref)
+	out.Digest, err = registrycheck.Head(ctx, ref, login)
 	if err != nil {
 		return cannot(err)
 	}
@@ -96,7 +108,7 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 	}
 	out.State = agentapi.UpdateState_UPDATE_STATE_CURRENT
 	for _, local := range images {
-		current, err := registrycheck.Current(ctx, ref, out.Digest, local)
+		current, err := registrycheck.Current(ctx, ref, out.Digest, local, login)
 		if err != nil {
 			return cannot(err)
 		}
