@@ -281,7 +281,10 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		target := "Unknown target"
 		switch {
 		case names.LocalTarget != "" && b.TargetID == names.LocalTarget:
-			target = "Local"
+			target = "this host"
+			if names.HostNames != nil {
+				target = names.HostNames(hostdeploy.LocalHost)
+			}
 		case strings.HasPrefix(b.TargetID, "host_"):
 			target = "Host"
 			if names.HostNames != nil {

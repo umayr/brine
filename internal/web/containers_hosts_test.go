@@ -116,8 +116,8 @@ func TestContainersPageGroupsByHost(t *testing.T) {
 	if iLocal < 0 || iA < iLocal || iB < iA {
 		t.Fatalf("groups are not this host, alpha, beta: %d %d %d", iLocal, iA, iB)
 	}
-	if !strings.Contains(page, "This host") || strings.Contains(page, "<th>Host</th>") {
-		t.Error("This host is not named, or there is a Host column")
+	if !strings.Contains(page, "synthetic") || strings.Contains(page, "<th>Host</th>") {
+		t.Error("Brine's own host is not named, or there is a Host column")
 	}
 	// Every group is a skeleton: the page reads nobody.
 	if strings.Count(page, `data-host-state="loading"`) != 3 {

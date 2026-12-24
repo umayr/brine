@@ -76,9 +76,6 @@ func (h *Handler) hostMetricsHistory(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(body)
 }
 
-// localHostName is how the pages name Brine's own machine.
-const localHostName = "This machine"
-
 // localDescribeFor is how long a description of Brine's own machine is reused:
 // the Hosts list refreshes every few seconds, and a description asks the engine.
 const localDescribeFor = 10 * time.Second
@@ -102,7 +99,7 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	}
 	// A failed description is kept as long as a good one, so an agent that is
 	// down does not make every refresh wait for the timeout under the lock.
-	host := hosts.Host{ID: hostdeploy.LocalHost, Name: localHostName}
+	host := hosts.Host{ID: hostdeploy.LocalHost, Name: thisHost}
 	h.localCache.host, h.localCache.at = host, time.Now()
 	client, err := h.deployClient(hostdeploy.LocalHost)
 	if err != nil {
@@ -117,6 +114,7 @@ func (h *Handler) localHost(ctx context.Context) (hosts.Host, bool) {
 	now := time.Now()
 	host.Connected, host.ConnectedAt, host.LastSeen = true, now, now
 	host.Description, host.DescribedAt = d, now
+	host.Name = machineNameOf(d.GetHost().GetHostname())
 	h.localCache.host, h.localCache.at = host, now
 	return host, true
 }

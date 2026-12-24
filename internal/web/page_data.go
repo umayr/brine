@@ -22,6 +22,8 @@ type pageData struct {
 	// HostsLabel and HostsPath name the Hosts navigation entry (see hosts.go).
 	HostsLabel string
 	HostsPath  string
+	// Scope is the host filter of the filtered pages (see host_scope.go).
+	Scope hostScope
 	may
 }
 
@@ -112,6 +114,8 @@ type stackDetailData struct {
 	State       StackSummary
 	LastAttempt *lastAttempt
 	Deployed    deployedRevision
+	// LocalName is the name of Brine's own machine.
+	LocalName string
 	// HostName is the target host's name for a stack that deploys to one.
 	// HostChoices are the paired hosts it can be given, empty without hosts.
 	HostName    string
@@ -227,8 +231,7 @@ type recipeEditorData struct {
 type containerListData struct {
 	pageData
 	// Groups is empty unless hosts are paired; the page is then the plain list.
-	Groups      []hostGroup
-	HostChoices []hostChoice
+	Groups []hostGroup
 }
 
 type containerDetailData struct {
@@ -247,7 +250,7 @@ type imageListData struct {
 	RegistryCredentials bool
 	// Groups is empty unless hosts are paired; the page is then the plain list.
 	Groups      []hostGroup
-	HostChoices []hostChoice
+	HostChoices []scopeChoice
 	// PullHosts is the Host select of the pull dialog, only when groups are on.
 	PullHosts []pullHost
 }

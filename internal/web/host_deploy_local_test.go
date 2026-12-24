@@ -56,7 +56,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	r, dir := newLocalDeployRig(t)
 	w := r.post("/web/stacks/web/host/plan", nil)
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Apply to this machine") || strings.Contains(review, "Not deployed by Brine") {
+	if w.Code != 200 || !strings.Contains(review, "Apply to this host") || strings.Contains(review, "Not deployed by Brine") {
 		t.Fatalf("plan: %d %s", w.Code, review)
 	}
 	id := requestID(t, review)
@@ -77,7 +77,7 @@ func TestLocalStackDeploysThroughBrinesOwnAgent(t *testing.T) {
 	if w = r.do("GET", "/web/stacks/web/host/status?request="+id, r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Succeeded") {
 		t.Fatalf("status: %d %s", w.Code, w.Body.String())
 	}
-	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Requests to this machine") {
+	if w = r.do("GET", "/web/stacks/web/host/history", r.session, nil); w.Code != 200 || !strings.Contains(w.Body.String(), "Requests to this host") {
 		t.Fatalf("history: %d %s", w.Code, w.Body.String())
 	}
 	// Moving between targets needs paired hosts.
@@ -277,7 +277,7 @@ func TestLocalStackDeleteNamesTheDataFolderThatStays(t *testing.T) {
 	r.handler.SetLocalStackData("/srv/brine/local-agent/stacks")
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
 	// The text is in a JavaScript string, where the slashes are escaped.
-	if !strings.Contains(body, `The folder \/srv\/brine\/local-agent\/stacks\/web, with its bound files and the data its containers wrote, stays on this machine.`) {
+	if !strings.Contains(body, `The folder \/srv\/brine\/local-agent\/stacks\/web, with its bound files and the data its containers wrote, stays on Brine\'s own host.`) {
 		i := strings.Index(body, "Delete stack")
 		t.Fatalf("no mention of the data folder in: %s", body[max(0, i-40):min(len(body), i+500)])
 	}

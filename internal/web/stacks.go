@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -31,27 +32,21 @@ import (
 )
 
 func (h *Handler) stackList(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.scoped(w, r); !ok {
+		return
+	}
 	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}})
 }
 
 func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
+	scope, ok := h.scoped(w, r)
+	if !ok {
+		return
+	}
 	stacks, err := h.store.List()
 	if err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
-	}
-	type stackRow struct {
-		*store.Stack
-		StackSummary
-		// HostName names the target of a stack that deploys to a host.
-		HostName string
-		// AutoDeploys is set when Git auto-deploy runs for the stack, and
-		// AutoStatus is its last pass.
-		AutoDeploys bool
-		AutoStatus  *GitAutoDeployStatus
-		// Updates counts the services with a newer image, PinOutdated those
-		// whose tag moved past the pinned digest.
-		Updates, PinOutdated int
 	}
 	type chipCounts struct{ All, Running, Attention, Stopped int }
 	data := struct {
@@ -62,12 +57,14 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		LocalDeploys bool
 		// LocalDeploysOff says why local stacks cannot deploy, when they cannot.
 		LocalDeploysOff string
-		Target, Engine  string
-		Counts          chipCounts
+		Engine          string
+		// HostName names the host the list is filtered to.
+		HostName string
+		Counts   chipCounts
 		// Unreadable are the stacks whose data cannot be read.
 		Unreadable []store.UnreadableStack
 		may
-	}{may: mayOf(r), LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Target: "Unconfirmed", Engine: h.engine}
+	}{may: mayOf(r), LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Engine: h.engine}
 	if data.Unreadable, err = h.unreadableStacks(); err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
@@ -75,38 +72,10 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 	if data.Engine == "" {
 		data.Engine = "docker"
 	}
-	if h.agent != nil && h.agent.Dill() != nil {
-		data.Target = h.agent.Dill().TargetIdentity().Location()
-	}
-	var observed []engine.ContainerInfo
-	if h.agent != nil && len(stacks) > 0 {
-		var err error
-		observed, err = h.agent.Engine().ListContainers(r.Context())
-		data.RuntimeAvailable = err == nil
-	}
-	byStack := make(map[string][]engine.ContainerInfo, len(stacks))
-	for _, c := range observed {
-		byStack[c.Stack] = append(byStack[c.Stack], c)
-	}
-	hostRead := map[string]map[string][]engine.ContainerInfo{}
-	hostErr := map[string]error{}
-	for _, stack := range stacks {
-		row := stackRow{Stack: stack, StackSummary: summarizeStack(stack.Name, byStack[stack.Name], data.RuntimeAvailable), AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack)}
-		row.Updates, row.PinOutdated = h.updateCounts(stack)
-		if stack.Host != "" {
-			// This machine's engine says nothing about another host's stack.
-			row.StackSummary = summarizeStack(stack.Name, nil, false)
-			row.HostName = h.hostName(stack.Host)
-			if h.hostDeployOn() {
-				if _, read := hostRead[stack.Host]; !read {
-					hostRead[stack.Host], hostErr[stack.Host] = h.hostContainers(r.Context(), stack.Host)
-				}
-				if hostErr[stack.Host] == nil {
-					row.StackSummary = summarizeStack(stack.Name, hostRead[stack.Host][stack.Name], true)
-				}
-			}
-		}
-		data.Rows = append(data.Rows, row)
+	stacks = slices.DeleteFunc(stacks, func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
+	data.HostName = scope.Name
+	data.Rows, data.RuntimeAvailable = h.stackRows(r, stacks)
+	for _, row := range data.Rows {
 		data.Counts.All++
 		switch row.Chip {
 		case chipRunning:
@@ -297,6 +266,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	h.addHostTarget(r.Context(), detail, stack)
+	detail.LocalName = h.machineName(r.Context())
 	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
 		detail.Updates = h.shownUpdates(stack)
 		if detail.Updates != nil {
@@ -862,7 +832,7 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		// host does. It reads even when it cannot deploy.
 		all, err := h.hostContainers(r.Context(), hostdeploy.LocalHost)
 		if err != nil {
-			unavailable("This machine's agent could not list the stack's containers. Nothing is known about them from here.")
+			unavailable("Brine's agent could not list the stack's containers on " + h.machineName(r.Context()) + ". Nothing is known about them from here.")
 			return
 		}
 		h.renderLocalContainers(w, r, name, all[name])
@@ -870,12 +840,12 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	}
 	// Without Brine's own agent, this machine's engine is read directly.
 	if h.agent == nil || h.agent.Engine() == nil {
-		unavailable("This machine's engine cannot be read. Nothing is known about the stack's containers from here.")
+		unavailable("The engine cannot be read on " + h.machineName(r.Context()) + ". Nothing is known about the stack's containers from here.")
 		return
 	}
 	all, err := h.agent.Engine().ListContainers(r.Context())
 	if err != nil {
-		unavailable("This machine's engine could not list the stack's containers. Nothing is known about them from here.")
+		unavailable("The engine could not list the stack's containers on " + h.machineName(r.Context()) + ". Nothing is known about them from here.")
 		return
 	}
 	containers := []engine.ContainerInfo{}

@@ -20,7 +20,7 @@
 {{/* ui/attention-queue: the queue with its paired hosts (web.attentionQueue). With Reread it reads the hosts' containers
      once, when the page opens, and replaces itself; the answer never asks again. A host whose containers were not
      read is named, so the list never reads as all of them being fine. */ -}}
-{{define "ui/attention-queue"}}<div class="attention-queue" id="attention-queue"{{if .Reread}} hx-get="/web/attention/hosts?view={{.View}}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"{{end}}>
+{{define "ui/attention-queue"}}<div class="attention-queue" id="attention-queue"{{if .Reread}} hx-get="/web/attention/hosts?view={{.View}}{{with .Host}}&amp;host={{.}}{{end}}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"{{end}}>
   {{if .Items}}{{template "ui/attention" (dict "Items" .Items "Summary" .Summary "Limit" .Limit "More" .More "MoreHref" "/attention")}}{{else}}{{template "ui/attention-clear"}}{{end}}
   {{if .NotRead}}<p class="attention-unread" role="status">{{if .Reread}}Reading the containers on {{.NotRead}}…{{else}}The containers on {{.NotRead}} were not read in the last 10 minutes, so their problems are not listed here.{{end}}</p>{{end}}
 </div>{{end}}

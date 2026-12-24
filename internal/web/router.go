@@ -78,6 +78,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		// Full-page routes
 		r.Get("/", h.dashboard)
 		r.Get("/attention", h.attentionPage)
+		r.Get("/web/dashboard/load", h.dashboardLoad)
 		r.Get("/activity", h.activityList)
 		r.Get("/activity/{id}", h.activityDetail)
 		r.Get("/settings", h.settingsAppearance)
@@ -150,6 +151,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 			// Stack partials
 			r.Get("/stacks", h.stackInventory)
+			r.Get("/stacks/{name}/usage", h.stackUsage)
 			r.Post("/stacks", h.stackCreate)
 			// Not under /stacks, so that no stack name is shadowed.
 			r.Post("/compose", h.stackCompose)

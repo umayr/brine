@@ -158,7 +158,7 @@ func (h *stackHandler) refuseUnreachable(w http.ResponseWriter, stack *store.Sta
 	}
 	reason := h.localDeploysOff
 	if reason == "" {
-		reason = "Brine's own agent is not running, so stacks on this machine cannot deploy"
+		reason = "Brine's own agent is not running, so stacks on Brine's own host cannot deploy"
 	}
 	writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": reason + ". Nothing was run.", "code": "local_deploys_off"})
 	return true
@@ -364,7 +364,7 @@ func hostRefusalStatus(reason string) int {
 // wording apply, as for ?host=.
 func (h *stackHandler) hostContainers(w http.ResponseWriter, r *http.Request, name, id string) {
 	if h.hostReads == nil {
-		writeError(w, http.StatusConflict, "This stack deploys to a host, and hosts are not enabled here. Nothing was read from this machine.")
+		writeError(w, http.StatusConflict, "This stack deploys to a host, and hosts are not enabled here. Nothing was read from Brine's own host.")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -26,7 +27,7 @@ func (s *Server) alertName(_ context.Context, stack, target webhooks.Resource) w
 			out.Host = name
 		}
 	} else if target.ID != "" {
-		out.Host = "this machine"
+		out.Host = s.web.HostName(hostdeploy.LocalHost)
 	}
 	return out
 }

@@ -586,10 +586,11 @@
     const current = $(selector);
     if (!current) return false;
     try {
-      const response = await fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' }, cache: 'no-store' });
+      const response = await fetch(page.dataset.regionSrc || location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' }, cache: 'no-store' });
       if (!response.ok || new URL(response.url).pathname === '/login') throw new Error(String(response.status));
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      const next = $(selector, doc);
+      // A source of its own answers the region's content, not a page.
+      const next = page.dataset.regionSrc ? Object.assign(document.createElement('div'), { id: 'hosts-region', innerHTML: doc.body.innerHTML }) : $(selector, doc);
       if (!next) throw new Error('missing');
       const before = liveHosts().join(',');
       current.replaceWith(document.importNode(next, true));

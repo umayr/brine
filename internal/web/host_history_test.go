@@ -170,7 +170,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
-	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, "This machine") || !strings.Contains(body, "Pairing needs sign-in") || !strings.Contains(body, `data-href="/containers"`) || !strings.Contains(body, "/static/hosts.js") {
+	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">this host<") || !strings.Contains(body, "Pairing needs sign-in") || !strings.Contains(body, `data-href="/containers"`) || !strings.Contains(body, "/static/hosts.js") {
 		t.Fatalf("Hosts index: %d", list.Code)
 	}
 	// Live cells wait visibly for their first sample, not blank.
@@ -185,7 +185,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 	if n := strings.Count(body, `<span class="ui-meta-l">Agent</span>`); n != 1 {
 		t.Errorf("/hosts/local names its agent %d times", n)
 	}
-	for _, want := range []string{"This machine", "Brine's own", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers"`} {
+	for _, want := range []string{">this host<", "Brine's own", "Docker 27.4", `data-host-metrics="live"`, `data-range="24h"`, `href="/containers"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("/hosts/local lacks %q", want)
 		}
@@ -209,10 +209,10 @@ func TestThisMachineIsAHost(t *testing.T) {
 	// and a paired host is unaffected.
 	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
 	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
-	if strings.Index(body, "This machine") > strings.Index(body, ">own<") || !strings.Contains(body, ">own<") {
-		t.Error("This machine is not listed first")
+	if strings.Index(body, ">this host<") > strings.Index(body, ">own<") || !strings.Contains(body, ">own<") {
+		t.Error("Brine's own host is not listed first")
 	}
-	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), url.Values{"confirm": {"This machine"}}); w.Code != http.StatusNotFound {
+	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), url.Values{"confirm": {">this host<"}}); w.Code != http.StatusNotFound {
 		t.Fatalf("revoke local: %d", w.Code)
 	}
 	if _, ok := rig.lab.Manager().Get(pairedID(t, rig.lab.Manager(), "own")); !ok {

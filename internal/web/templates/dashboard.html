@@ -7,18 +7,30 @@
   <header class="ui-head">
     <h1 class="ui-head-title">Dashboard</h1>
     <span class="ui-head-spacer"></span>
+    {{template "ui/host-filter" .}}
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary ui-button-sm" data-palette-action="New stack">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </header>
 
   {{template "ui/attention-queue" .Queue}}
 
   <nav class="dash-summary" aria-label="Inventory summary">
-    <a href="/stacks">{{if .StacksUnavailable}}<b>—</b> stacks <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Stacks}}</b> {{if eq .Stats.Stacks 1}}stack{{else}}stacks{{end}}{{end}}</a>
-    <a href="/containers">{{if .ContainersUnavailable}}<b>—</b> containers <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Running}}/{{.Stats.Containers}}</b> containers running{{end}}</a>
-    <a href="/images">{{if .ImagesUnavailable}}<b>—</b> images <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Images}}</b> {{if eq .Stats.Images 1}}image{{else}}images{{end}}{{end}}</a>
-    {{if .HostsOn}}<span id="dash-hosts" class="dash-hosts" role="status" hx-get="/web/dashboard/hosts" hx-trigger="load" hx-swap="innerHTML" hx-on::response-error="this.textContent='The hosts could not be read.'" hx-on::send-error="this.textContent='The hosts could not be read.'">Reading the hosts…</span>{{end}}
+    <a href="{{.At "/stacks"}}">{{if .StacksUnavailable}}<b>—</b> stacks <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Stacks}}</b> {{if eq .Stats.Stacks 1}}stack{{else}}stacks{{end}}{{end}}</a>
+    {{if .LocalShown}}<a href="{{.At "/containers"}}">{{if .ContainersUnavailable}}<b>—</b> containers <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Running}}/{{.Stats.Containers}}</b> containers running{{end}}</a>
+    <a href="/images">{{if .ImagesUnavailable}}<b>—</b> images <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Images}}</b> {{if eq .Stats.Images 1}}image{{else}}images{{end}}{{end}}</a>{{end}}
+    {{if .HostsOn}}<span id="dash-hosts" class="dash-hosts" role="status" hx-get="{{.At "/web/dashboard/hosts"}}" hx-trigger="load" hx-swap="innerHTML" hx-on::response-error="this.textContent='The hosts could not be read.'" hx-on::send-error="this.textContent='The hosts could not be read.'">Reading the hosts…</span>{{end}}
   </nav>
-  <p class="dash-note">{{if .HostsOn}}Container and image counts here are from this host. Paired hosts are counted beside them as they answer; a host that did not answer is not counted as zero.{{else}}Container and image counts are from the local engine.{{end}}</p>
+  {{if .LocalShown}}<p class="dash-note">{{if .HostsOn}}Container and image counts here are from {{.LocalName}}. Paired hosts are counted beside them as they answer; a host that did not answer is not counted as zero.{{else}}Container and image counts are from the local engine.{{end}}</p>{{end}}
+
+  <section class="dash-load" aria-labelledby="dash-load-heading" data-hosts-page="list" data-region-src="{{.At "/web/dashboard/load"}}">
+    <header class="ui-head">
+      <h2 class="ui-section-title" id="dash-load-heading">Host load</h2>
+      <span class="ui-head-spacer"></span>
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
+    </header>
+    <p class="hosts-live" data-hosts-live role="status"></p>
+    <div id="hosts-region">{{template "ui/hosts-table" (dict "Hosts" .Load "Compact" true)}}</div>
+  </section>
+  <script src="/static/hosts.js" defer></script>
 
   {{if and (not .StacksUnavailable) (not .Stats.Stacks)}}
   {{if .CanOwn}}{{template "ui/empty" (dict "Title" "No stacks yet" "Icon" "layers" "Text" "Create a stack from Pkl or a Git repository to see it here." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Title" "No stacks yet" "Icon" "layers")}}{{end}}

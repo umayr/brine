@@ -106,7 +106,7 @@ func (h *containerHandler) managed(w http.ResponseWriter, r *http.Request, id, a
 		return true
 	}
 	if stack.Host != "" {
-		writeError(w, http.StatusConflict, "Owning stack deploys to a host, not this machine; no action was taken")
+		writeError(w, http.StatusConflict, "Owning stack deploys to a host, not Brine's own; no action was taken")
 		return true
 	}
 	if h.stacks == nil || h.stacks.refuseUnreachable(w, stack) {

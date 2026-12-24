@@ -37,7 +37,7 @@ func TestActivityWebhookRecords(t *testing.T) {
 			t.Errorf("%s: outcome %q, want %q", status, r.Outcome, want)
 		}
 	}
-	if r := webhookRecords([]webhooks.IncomingRequest{req("a", "completed", "success")}, names)[0]; r.Outcome != outSucceeded || r.Stack != "alpha" || r.Target != "Local" || r.Source != "Webhook" || r.Actor != "webhook: nightly" {
+	if r := webhookRecords([]webhooks.IncomingRequest{req("a", "completed", "success")}, names)[0]; r.Outcome != outSucceeded || r.Stack != "alpha" || r.Target != "this host" || r.Source != "Webhook" || r.Actor != "webhook: nightly" {
 		t.Errorf("success record %+v", r)
 	}
 	if r := webhookRecords([]webhooks.IncomingRequest{req("b", "completed", "failure")}, names)[0]; r.Outcome != outFailed {

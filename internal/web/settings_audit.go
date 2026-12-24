@@ -112,6 +112,10 @@ func (h *Handler) settingsAudit(w http.ResponseWriter, r *http.Request) {
 			data.Total = page.Total
 			for _, e := range page.Entries {
 				tone, label := auditTone(e.Result)
+				// The log keeps the stable ID; only the page names it.
+				if e.Host == audit.LocalHost {
+					e.Host = h.machineName(r.Context())
+				}
 				data.Rows = append(data.Rows, auditRow{Entry: e, Tone: tone, Label: label,
 					ISO: e.Time.Format(time.RFC3339), Exact: e.Time.UTC().Format("2006-01-02 15:04:05 UTC"), ShortRevision: shortRevision(e.Revision)})
 			}

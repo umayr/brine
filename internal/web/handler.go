@@ -54,6 +54,14 @@ type Handler struct {
 	metricsHistory metricshistory.History
 	// localCache reuses a description of Brine's own machine for a moment.
 	localCache localHostCache
+	// machine is the engine's own name, when Brine's agent does not run.
+	machine machineCache
+	// lastSamples are each host's newest live metrics, and lastDeploys what
+	// the deploy records last said of each stack.
+	lastSamples sampleCache
+	lastDeploys deployCache
+	// usage shares one read of a stack's CPU and memory between pages.
+	usage usageCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.
 	localStackData string
 	// pairingOff, when set, says why no host can be paired. loopbackOnly says

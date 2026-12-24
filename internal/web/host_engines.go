@@ -254,6 +254,19 @@ func (e *hostEngines) lastContainers(host hosts.Host) hostContainers {
 	return out
 }
 
+// lastKnown is the newest read of the containers of the engine the host last
+// reported, however old, for a page to show as last reported.
+func (e *hostEngines) lastKnown(host hosts.Host) ([]engine.ContainerInfo, time.Time, bool) {
+	engineID := host.Description.GetEngine().GetId()
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	last := e.last[flightKey(host.ID, kindContainers)]
+	if last == nil || engineID == "" || last.engine != engineID {
+		return nil, time.Time{}, false
+	}
+	return last.val.([]engine.ContainerInfo), last.at, true
+}
+
 // containersReadAt is when the host's containers were last read, or zero.
 func (e *hostEngines) containersReadAt(id string) time.Time {
 	e.mu.Lock()
@@ -392,8 +405,8 @@ func (e *hostEngines) skeleton(host hosts.Host, kind string) hostGroup {
 	return hostGroup{ID: host.ID, Name: host.Name, Kind: kind, Noun: kindNoun[kind], State: groupLoading, Count: "—", Poll: true, Timeout: int(e.timeout / time.Second)}
 }
 
-func localSkeleton(kind string) hostGroup {
-	return hostGroup{ID: localGroupID, Name: "This host", Kind: kind, Noun: kindNoun[kind], Local: true, State: groupLoading, Count: "—", Poll: true}
+func localSkeleton(kind, name string) hostGroup {
+	return hostGroup{ID: localGroupID, Name: name, Kind: kind, Noun: kindNoun[kind], Local: true, State: groupLoading, Count: "—", Poll: true}
 }
 
 // groupOf reads one kind of a paired host's inventory and says what to show.
@@ -565,7 +578,7 @@ func localRow(c engine.ContainerInfo) groupRowView {
 
 // localGroupOf reads this host's engine for one kind of inventory.
 func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
-	g := hostGroup{ID: localGroupID, Name: "This host", Local: true, Kind: kind, Noun: kindNoun[kind], Count: "—"}
+	g := hostGroup{ID: localGroupID, Name: h.machineName(ctx), Local: true, Kind: kind, Noun: kindNoun[kind], Count: "—"}
 	if h.agent == nil {
 		g.State = groupUnavailable
 		return g
@@ -575,7 +588,7 @@ func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
 	case kindImages:
 		images, err := eng.ListImages(ctx)
 		if err != nil {
-			g.State, g.Message = groupFailed, "This host's engine could not be read."
+			g.State, g.Message = groupFailed, "The engine of " + g.Name + " could not be read."
 			return g
 		}
 		containers, cerr := eng.ListContainers(ctx)
@@ -583,19 +596,19 @@ func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
 		g.Count = fmt.Sprint(len(images))
 	case kindResources:
 		if !engine.Offers[engine.ResourceInventoryReader](eng) {
-			g.State, g.Message = groupFailed, "This host's engine does not report networks and volumes."
+			g.State, g.Message = groupFailed, "The engine of " + g.Name + " does not report networks and volumes."
 			return g
 		}
 		inv := eng.(engine.ResourceInventoryReader).ReadResourceInventory(ctx)
 		if inv.Networks == nil && inv.Volumes == nil {
-			g.State, g.Message = groupFailed, "This host's engine could not be read."
+			g.State, g.Message = groupFailed, "The engine of " + g.Name + " could not be read."
 			return g
 		}
 		g.Resources, g.Count = inv, resourceCount(inv)
 	default:
 		rows, err := eng.ListContainers(ctx)
 		if err != nil {
-			g.State, g.Message = groupFailed, "This host's engine could not be read."
+			g.State, g.Message = groupFailed, "The engine of " + g.Name + " could not be read."
 			return g
 		}
 		engine.AttachRestartCounts(ctx, eng, rows)

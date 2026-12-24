@@ -10,7 +10,6 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/metricshistory"
 )
 
@@ -108,11 +107,8 @@ func (h *Handler) clearHosts(ctx context.Context) ([]clearOption, error) {
 }
 
 func (h *Handler) historyHostName(ctx context.Context, id string) string {
-	if id == hostdeploy.LocalHost {
-		return localHostName
-	}
-	if host, ok := h.hostDirectory(ctx).Get(id); ok && host.Name != "" {
-		return host.Name
+	if name := h.hostNames(ctx)[id]; name != "" {
+		return name
 	}
 	return "Not paired (" + id + ")"
 }

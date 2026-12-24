@@ -1,0 +1,5 @@
+{{/* ui/host-filter: the page data. Absent with one host. */ -}}
+{{define "ui/host-filter"}}{{if .Scope.Choices}}<form method="get" class="ui-host-select" data-host-filter>
+  <select class="ui-select" name="host" aria-label="Host" onchange="this.form.submit()">{{range .Scope.Choices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}{{if .Here}} (here){{end}}</option>{{end}}</select>
+  <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
+</form>{{end}}{{end}}

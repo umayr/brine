@@ -42,7 +42,7 @@ type managedSecretRow struct {
 
 type managedSecretsData struct {
 	Name, CSRF string
-	// Where names the machine whose file status is shown: "this host", or the
+	// Where names the machine whose file status is shown: Brine's own, or the
 	// paired host a stack deploys to.
 	Where       string
 	Revision    int64
@@ -86,7 +86,7 @@ func (h *Handler) managedSecrets(w http.ResponseWriter, r *http.Request) {
 // secretsPanel is the stack's Secrets panel. The caller holds the stack.
 func (h *Handler) secretsPanel(r *http.Request, stack *store.Stack) managedSecretsData {
 	name := stack.Name
-	d := managedSecretsData{Name: name, Where: "this host", NameRefused: secretsNameRefused(name)}
+	d := managedSecretsData{Name: name, Where: h.machineName(r.Context()), NameRefused: secretsNameRefused(name)}
 	if h.auth != nil {
 		d.CSRF = h.auth.CSRFFor(r)
 	}

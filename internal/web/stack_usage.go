@@ -1,0 +1,247 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
+)
+
+// CPU and memory of one stack's services, read only when asked: a page asks
+// while it is open and visible. A reading takes the engine a second or two per
+// container, so the number and time are bounded and every page that asks at
+// once shares one read.
+
+const (
+	// usageContainers is how many of a stack's containers are read.
+	usageContainers = 32
+	usageParallel   = 8
+	// usageTimeout ends a read; what it did not get is not available.
+	usageTimeout = 6 * time.Second
+	// usageFor is how long a reading is served again.
+	usageFor = 4 * time.Second
+)
+
+// serviceUsage is one service's share. CPU and Memory are empty when they are
+// not available: a sum that lacks a running container is not shown as a total.
+type serviceUsage struct {
+	Service string
+	// Containers is how many the service has, Running how many of them run.
+	Containers, Running int
+	CPU, Memory         string
+	// CPUPercent is of one core. MemoryBytes and MemoryLimit are sums.
+	CPUPercent               *float64
+	MemoryBytes, MemoryLimit *uint64
+}
+
+type stackUsageView struct {
+	Name     string
+	Services []serviceUsage
+	// Note says why readings are not available.
+	Note string
+	At   time.Time
+}
+
+type usageRead struct {
+	done chan struct{}
+	view stackUsageView
+	at   time.Time
+}
+
+type usageCache struct {
+	mu sync.Mutex
+	by map[string]*usageRead // by stack and host
+}
+
+// read shares one read per key, and serves it again for usageFor.
+func (c *usageCache) read(ctx context.Context, key string, fn func(context.Context) stackUsageView) (stackUsageView, bool) {
+	c.mu.Lock()
+	call := c.by[key]
+	if call != nil {
+		select {
+		case <-call.done:
+			if time.Since(call.at) >= usageFor {
+				call = nil
+			}
+		default:
+		}
+	}
+	if call == nil {
+		call = &usageRead{done: make(chan struct{})}
+		if c.by == nil {
+			c.by = map[string]*usageRead{}
+		}
+		for k, old := range c.by {
+			select {
+			case <-old.done:
+				if time.Since(old.at) >= usageFor {
+					delete(c.by, k)
+				}
+			default:
+			}
+		}
+		c.by[key] = call
+		go func() {
+			// Not the first asker's request: others wait for this read too.
+			bounded, cancel := context.WithTimeout(context.WithoutCancel(ctx), usageTimeout)
+			defer cancel()
+			view := fn(bounded)
+			c.mu.Lock()
+			call.view, call.at = view, time.Now()
+			close(call.done)
+			c.mu.Unlock()
+		}()
+	}
+	c.mu.Unlock()
+	select {
+	case <-call.done:
+		return call.view, true
+	case <-ctx.Done():
+		return stackUsageView{}, false
+	}
+}
+
+func (h *Handler) stackUsage(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	name := chi.URLParam(r, "name")
+	stack, err := h.store.Get(name)
+	if err != nil {
+		http.Error(w, "Stack not found", http.StatusNotFound)
+		return
+	}
+	host := hostdeploy.LocalHost
+	var eng engine.Engine
+	note := ""
+	if stack.Host != "" {
+		// A paired host's readings are for the same readers as its pages.
+		if !h.hostsReadAllowed(w, r) {
+			return
+		}
+		host = stack.Host
+		if paired, ok := h.hosts.dir.Get(host); !ok {
+			note = "This stack's host is no longer paired."
+		} else if !paired.Connected {
+			note = hostDownText(paired)
+		} else if eng = h.hosts.engines.Engine(host); !remoteMetrics(paired, eng) {
+			eng, note = nil, "The agent or engine on "+h.hostName(host)+" does not report container readings."
+		}
+	} else if h.hasContainerMetrics() {
+		eng = h.agent.Engine()
+	} else {
+		note = "The engine on " + h.machineName(r.Context()) + " does not report container readings."
+	}
+	view := stackUsageView{Name: name, Note: note}
+	if eng != nil {
+		got, ok := h.usage.read(r.Context(), name+"\x00"+host, func(ctx context.Context) stackUsageView {
+			return readStackUsage(ctx, name, eng)
+		})
+		if !ok {
+			return
+		}
+		view = got
+	}
+	h.renderPartial(w, r, "stack-usage", view)
+}
+
+// readStackUsage reads the running containers of one stack, and no others.
+func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUsageView {
+	view := stackUsageView{Name: name, At: time.Now()}
+	all, err := eng.ListContainers(ctx)
+	reader, ok := eng.(engine.ContainerMetricsReader)
+	if err != nil || !ok {
+		view.Note = "The stack's containers could not be read."
+		return view
+	}
+	mine := serviceContainers(name, slices.DeleteFunc(slices.Clone(all), func(c engine.ContainerInfo) bool { return c.Stack != name }))
+	samples := make([]*engine.ContainerMetrics, len(mine))
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, usageParallel)
+	asked := 0
+	for i, c := range mine {
+		if c.State != "running" || asked == usageContainers {
+			continue
+		}
+		asked++
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case slots <- struct{}{}:
+				defer func() { <-slots }()
+			case <-ctx.Done():
+				return
+			}
+			if m, err := reader.ReadContainerMetrics(ctx, c.ID); err == nil {
+				samples[i] = &m
+			}
+		}()
+	}
+	wg.Wait()
+	view.Services = sumUsage(name, mine, samples)
+	return view
+}
+
+// sumUsage adds the containers of each service. containers are in service order.
+func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine.ContainerMetrics) []serviceUsage {
+	var out []serviceUsage
+	var cpuMissing, memoryMissing []bool
+	for i, c := range containers {
+		service := serviceOf(c, stack)
+		if len(out) == 0 || out[len(out)-1].Service != service {
+			out = append(out, serviceUsage{Service: service})
+			cpuMissing, memoryMissing = append(cpuMissing, false), append(memoryMissing, false)
+		}
+		n := len(out) - 1
+		u := &out[n]
+		u.Containers++
+		if c.State != "running" {
+			continue
+		}
+		u.Running++
+		m := samples[i]
+		if m == nil || m.CPUPercent == nil {
+			cpuMissing[n] = true
+		} else {
+			u.CPUPercent = add(u.CPUPercent, *m.CPUPercent)
+		}
+		if m == nil || m.MemoryUsage == nil {
+			memoryMissing[n] = true
+		} else {
+			u.MemoryBytes = add(u.MemoryBytes, *m.MemoryUsage)
+			if m.MemoryLimit != nil {
+				u.MemoryLimit = add(u.MemoryLimit, *m.MemoryLimit)
+			}
+		}
+	}
+	for i := range out {
+		u := &out[i]
+		if cpuMissing[i] {
+			u.CPUPercent = nil
+		}
+		if memoryMissing[i] {
+			u.MemoryBytes, u.MemoryLimit = nil, nil
+		}
+		if u.CPUPercent != nil {
+			u.CPU = fmt.Sprintf("%.1f%%", *u.CPUPercent)
+		}
+		if u.MemoryBytes != nil {
+			u.Memory = strings.TrimSpace(hostBytes(*u.MemoryBytes))
+		}
+	}
+	return out
+}
+
+func add[T float64 | uint64](sum *T, v T) *T {
+	if sum != nil {
+		v += *sum
+	}
+	return &v
+}

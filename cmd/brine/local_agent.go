@@ -113,9 +113,9 @@ var errNotUnixSocket = errors.New("the engine is not reached through a local Uni
 
 // Why local stacks cannot deploy, in the pages' words. The log has the detail.
 const (
-	localDeploysNeedUnixSocket = "Local deploys need a unix:// engine socket. With this engine address, Brine only reads the stacks on this machine"
+	localDeploysNeedUnixSocket = "Local deploys need a unix:// engine socket. With this engine address, Brine only reads the stacks on its own host"
 	localDeploysCannotOpen     = "Brine's own agent cannot deploy. Brine's log says why"
-	localAgentDidNotStart      = "Brine's own agent did not start, so stacks on this machine cannot deploy. Brine's log says why"
+	localAgentDidNotStart      = "Brine's own agent did not start, so stacks on Brine's own host cannot deploy. Brine's log says why"
 )
 
 // localDeploysOffReason is why local stacks cannot deploy, in fixed words.

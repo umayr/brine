@@ -39,16 +39,17 @@
       </tr>
       {{end}}
       {{range .Rows}}
-      <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-expand-target="stack-exp-{{.Name}}" aria-expanded="false" data-stack-name="{{.Name}}" data-chip="{{.Chip}}" data-filter-text="{{.Name}} {{if .Git}}git {{.Git.Branch}}{{else}}workspace{{end}} {{if .Host}}{{.HostName}}{{else}}{{$.Target}}{{end}}">
+      <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-expand-target="stack-exp-{{.Name}}" aria-expanded="false" data-stack-name="{{.Name}}" data-chip="{{.Chip}}" data-level="{{.Level}}" data-filter-text="{{.Name}} {{if .Git}}git {{.Git.Branch}}{{else}}workspace{{end}} {{.HostName}}">
         <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-expand-toggle aria-label="Show containers of {{.Name}}" aria-controls="stack-exp-{{.Name}}" aria-expanded="false">{{icon "chevron-right"}}</button></td>
         <td class="ui-cell-name">
           <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a>
           {{if .Git}}{{if .Git.AutoDeploy}}{{if .AutoDeploys}}{{with .AutoStatus}}{{if ne .State "succeeded"}}<span class="ui-status {{if eq .State "unknown"}}ui-status-unknown{{else if eq .State "failed"}}ui-status-error{{else}}ui-status-warning{{end}} ui-status-xs" title="Last auto-deploy: {{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}} {{.Label}}{{if .Reason}} ({{.Reason}}){{end}}, {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">auto-deploy {{.State}}</span>{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Last auto-deploy: {{.Commit}} succeeded, {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">auto-deploy</span>{{end}}{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Pulls on its poll interval and deploys each new commit once">auto-deploy</span>{{end}}{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Saved preference only; background auto-deploy is paused">auto-deploy paused</span>{{end}}{{end}}{{end}}
+          <div class="ui-cell-sub" data-stack-facts>{{if .Words}}<span data-stack-words>{{.Words}}{{if .More}}, +{{.More}}{{end}}</span> · {{end}}{{if .Address.URL}}<a href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-stack-address>{{.Address.Text}}</a> · {{else if .Address.Port}}<span data-stack-port>{{.Address.Port}}</span> · {{end}}{{with .Version}}<span data-stack-version>{{.}}</span> · {{end}}{{with .Deployed}}deployed {{template "stack-time" .At}}{{with .Who}} by <bdi>{{.}}</bdi>{{end}}{{end}}</div>
         </td>
         <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}{{if .Updates}} <span class="ui-status ui-status-warning ui-status-xs" data-stack-update title="A newer image exists for {{.Updates}} {{if eq .Updates 1}}service{{else}}services{{end}}. Open the stack to review an update.">update</span>{{end}}{{if .PinOutdated}} <span class="ui-status ui-status-warning ui-status-xs" data-stack-pin title="The tag has a newer image than the digest the recipe pins. Update will not fetch it: edit the recipe.">pin outdated</span>{{end}}</td>
         <td data-col="services" data-l="">{{template "stack-services" .StackSummary}}</td>
         <td data-col="source" data-l="">{{if .Git}}Git <span class="ui-cell-sub">{{.Git.Branch}}{{if .Git.ReadOnly}} · ro{{end}}</span>{{else}}Workspace{{end}}</td>
-        <td data-col="target" class="ui-cell-muted" data-l="">{{if .Host}}{{.HostName}}{{else}}{{$.Target}}{{end}}</td>
+        <td data-col="target" class="ui-cell-muted" data-l="">{{.HostName}}</td>
         <td data-col="updated" class="ui-cell-muted" data-l="updated">{{template "stack-time" .UpdatedAt}}</td>
         <td data-col="revision" class="ui-cell-num" data-l="revision">{{if and .Git .Git.LastCommit}}{{.Git.LastCommit}}{{else}}<span class="ui-cell-muted" title="Workspace sources have no revision number outside source History">—</span>{{end}}</td>
         <td data-col="engine" class="ui-cell-muted" data-l="engine">{{$.Engine}}</td>
@@ -103,6 +104,6 @@
 <p class="ui-table-foot" data-stack-summary>{{.Counts.All}} stack{{if ne .Counts.All 1}}s{{end}}</p>
 {{else if not .Unreadable}}
 <div data-stack-empty>
-  {{if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet")}}{{end}}
+  {{if .HostName}}{{template "ui/empty" (dict "Icon" "layers" "Title" (printf "No stacks on %s" .HostName))}}{{else if .CanOwn}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet" "Text" "A stack is a Pkl project deployed to this target." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks yet")}}{{end}}
 </div>
 {{end}}

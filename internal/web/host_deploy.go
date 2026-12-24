@@ -85,7 +85,7 @@ func (h *Handler) localDeploysOffReason() string {
 	case h.localDeploysOff != "":
 		return h.localDeploysOff
 	}
-	return "Brine's own agent is not running, so stacks on this machine cannot deploy"
+	return "Brine's own agent is not running, so stacks on Brine's own host cannot deploy"
 }
 
 // EnableLocalDeploys is startup-only, after EnableHostDeploys. Local stacks then
@@ -490,16 +490,13 @@ type hostNoticeData struct {
 // name left, and its ID says nothing to a person.
 func (h *Handler) hostName(id string) string {
 	if id == hostdeploy.LocalHost {
-		return "this machine"
+		return h.machineName(context.Background())
 	}
 	if h.hosts != nil {
-		host, ok := h.hosts.dir.Get(id)
-		switch {
-		case !ok:
-			return "its removed host"
-		case host.Name != "":
-			return host.Name
+		if name, ok := h.hostNames(context.Background())[id]; ok {
+			return name
 		}
+		return "its removed host"
 	}
 	return id
 }
@@ -1861,15 +1858,15 @@ func (h *Handler) hostTargetRefusal(ctx context.Context, stack *store.Stack, to 
 	// target is not moved: they would be left behind unmanaged.
 	if stack.Host == "" {
 		if h.agent == nil || h.agent.Engine() == nil {
-			return "This machine's containers cannot be read, so Brine cannot tell the stack has none."
+			return "The containers on " + h.hostName(hostdeploy.LocalHost) + " cannot be read, so Brine cannot tell the stack has none."
 		}
 		all, err := h.agent.Engine().ListContainers(ctx)
 		if err != nil {
-			return "This machine's containers cannot be read, so Brine cannot tell the stack has none."
+			return "The containers on " + h.hostName(hostdeploy.LocalHost) + " cannot be read, so Brine cannot tell the stack has none."
 		}
 		for _, c := range all {
 			if c.Stack == stack.Name {
-				return "The stack has containers on this machine. Take them down first: moving a stack never removes anything."
+				return "The stack has containers on " + h.hostName(hostdeploy.LocalHost) + ". Take them down first: moving a stack never removes anything."
 			}
 		}
 		return ""

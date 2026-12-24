@@ -53,7 +53,7 @@
         <pre class="hosts-command" data-command tabindex="0" aria-label="Command to run on the host"></pre>
       </div>
       <p class="ui-dialog-text hosts-hint">It is shown only here and only now. It contains a secret: do not paste it into chat or tickets. If you close this dialog, create another command.</p>
-      <p class="ui-dialog-text" data-result-status role="status">Waiting for the command to be run. {{if eq .Mode "edit"}}When it has, this host is updated with the new name and access.{{else}}The host appears in the list once it connects. If this machine is already paired, it is renamed and its access changed instead.{{end}}</p>
+      <p class="ui-dialog-text" data-result-status role="status">Waiting for the command to be run. {{if eq .Mode "edit"}}When it has, this host is updated with the new name and access.{{else}}The host appears in the list once it connects. If that machine is already paired, it is renamed and its access changed instead.{{end}}</p>
       <div class="ui-dialog-actions">
         <button type="button" class="ui-button ui-button-outline" data-host-copy>{{icon "copy"}}<span>Copy command</span></button>
         <button type="button" class="ui-button ui-button-primary" data-host-close>Done</button>

@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -220,7 +221,12 @@ func (h *Handler) dashboardHosts(w http.ResponseWriter, r *http.Request) {
 	if !h.hostsReadAllowed(w, r) {
 		return
 	}
-	h.renderPartial(w, r, "dashboard-hosts", totalFleet(h.readFleet(r.Context())))
+	scope, ok := h.scoped(w, r)
+	if !ok {
+		return
+	}
+	fleet := slices.DeleteFunc(h.readFleet(r.Context()), func(f fleetHost) bool { return !scope.Covers(f.Host.ID) })
+	h.renderPartial(w, r, "dashboard-hosts", totalFleet(fleet))
 }
 
 // ---------------------------------------------------------------- host summary
@@ -279,7 +285,7 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 	}
 	s := hostSummary{ID: host.ID, Containers: "—", Images: "—", Resources: "—"}
 	if !host.Connected {
-		s.Note = host.Name + " is disconnected, so nothing was counted."
+		s.Note = h.hostName(host.ID) + " is disconnected, so nothing was counted."
 		h.renderPartial(w, r, "host-summary", s)
 		return
 	}
@@ -299,19 +305,21 @@ func (h *Handler) hostSummaryPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if !s.ContainersKnown || !s.ImagesKnown {
-		s.Note = host.Name + " did not give every count. A dash means not read, not zero."
+		s.Note = h.hostName(host.ID) + " did not give every count. A dash means not read, not zero."
 	}
 	h.renderPartial(w, r, "host-summary", s)
 }
 
 // hostPalette is the palette's entry for each paired host and each inventory.
-func (h *Handler) hostPalette() []palettePage {
+func (h *Handler) hostPalette(ctx context.Context) []palettePage {
 	var out []palettePage
+	names := h.hostNames(ctx)
 	for _, host := range h.hosts.dir.List() {
+		name := names[host.ID]
 		out = append(out,
-			palettePage{"Containers on " + host.Name, "/containers?host=" + host.ID, "Go to", nil},
-			palettePage{"Images on " + host.Name, "/images?host=" + host.ID, "Go to", nil},
-			palettePage{"Networks & volumes on " + host.Name, "/resources?host=" + host.ID, "Go to", nil})
+			palettePage{"Containers on " + name, "/containers?host=" + host.ID, "Go to", nil},
+			palettePage{"Images on " + name, "/images?host=" + host.ID, "Go to", nil},
+			palettePage{"Networks & volumes on " + name, "/resources?host=" + host.ID, "Go to", nil})
 	}
 	return out
 }

@@ -107,10 +107,7 @@ document.body.addEventListener('htmx:beforeRequest', event => {
       <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
       <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
     </div>
-    <form method="get" action="/containers" class="ui-host-select">
-      <select class="ui-select" name="host" aria-label="Host" onchange="this.form.submit()">{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
-      <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
-    </form>
+    {{template "ui/host-filter" .}}
     <span class="ui-grow"></span>
     <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
     <details class="ui-menu" data-columns="containers">
