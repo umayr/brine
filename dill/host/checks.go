@@ -609,7 +609,7 @@ func dataChecks(cfg *config.DillConfig, stack string, changes []Change, composed
 					}
 				}
 				if resource.Name != "" {
-					status, which, remedy := CheckFail, ", the same service,", "stop and remove that container, keeping its volumes"
+					status, which, remedy := CheckFail, ", the same service,", "stop that container, keeping its volumes"
 					if !same {
 						status, which, remedy = CheckUnknown, ", service "+other.Service+",", remedy+", unless both are meant to share it"
 					}

@@ -1,0 +1,30 @@
+{{template "layout.html" .}}
+
+{{define "title"}}New Stack — Brine{{end}}
+{{define "header"}}{{end}}
+
+{{define "content"}}
+{{template "ui/crumbs" (dict "Items" (crumbs "Containers" "/containers" "New stack" ""))}}
+<div class="ui-head"><h1 class="ui-head-title">New stack</h1></div>
+<p class="bring-lead">From the running containers of <b class="ui-mono">{{.Project}}</b> on {{.HostName}}. Nothing there is stopped or changed.</p>
+
+<form id="bring" class="ui-form" hx-post="/web/compose/running" hx-target="#bring-result" hx-swap="innerHTML" hx-trigger="load, submit" hx-sync="this:replace"
+  hx-on::send-error="document.getElementById('bring-result').textContent = 'Brine could not be reached. Nothing was stored.'"
+  hx-on::response-error="document.getElementById('bring-result').textContent = 'The project could not be read. Nothing was stored.'"
+  hx-on:input="document.getElementById('bring-result').textContent = ''">
+  <input type="hidden" name="host" value="{{.Host}}">
+  <input type="hidden" name="project" value="{{.Project}}">
+  <label for="bring-name">Stack name</label>
+  <input id="bring-name" type="text" name="name" class="ui-input" value="{{.Name}}" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+  <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">{{icon "refresh-cw"}}<span>Read again</span></button></div>
+</form>
+<div id="bring-result" class="nf-compose-result" aria-live="polite"><p class="ui-form-hint">Reading the containers…</p></div>
+
+<script type="module">
+import { createBrinePklEditor } from '/static/vendor/editor.js';
+document.getElementById('bring-result').addEventListener('htmx:afterSwap', (event) => {
+  const recipe = event.target.querySelector('[data-bring-recipe]');
+  if (recipe) createBrinePklEditor(recipe, { minHeight: 'var(--editor-new-min-height)', schema: '{{dillSchema}}' });
+});
+</script>
+{{end}}

@@ -50,6 +50,37 @@ still writes to a volume or folder of the stack. If the app then starts empty,
 the Compose folder was wrong: the data is still where it was. See [Move from Compose](../dill/docs/move-from-compose.md)
 for the checks and the way back.
 
+## Bring in a running app
+
+For an app already running under Compose or Portainer, you do not need its file.
+On **Containers**, **Bring into Brine** on the app's group opens New stack with
+the recipe written from its containers. It needs the owner, a host that allows
+deploys and an up-to-date agent.
+
+- It writes what differs from each image's own settings. Existing volumes and
+  folders are used by name and path, as they are.
+- Environment values are saved as variables; the page shows only their names.
+  Variables are [not for passwords](stack-files.md): the ones that look like a
+  password, key or token are listed so you can move them to
+  [secrets](secrets.md).
+- What Dill cannot do is listed first, and what was left out is in the notes. Read
+  both: **Create stack** is still offered.
+- A recipe holds no file from the app's folder. A mounted folder stays where it
+  is on the host.
+
+Creating the stack changes nothing on the host. Then:
+
+1. Back up the volumes and folders.
+2. Stop the app where it runs now: in Portainer, or with
+   `docker compose -p NAME stop`. Never `down -v`.
+3. Plan and Apply.
+4. Check the app and its data.
+
+To go back, **Stop** the stack, then start the old app in Portainer or with
+`docker compose -p NAME start`. Once you are sure, remove the old containers and
+**keep the volumes**: a container with restart `always` starts again after a
+reboot.
+
 ## Plan and apply
 
 1. **Plan** uploads the project and asks Dill on the target for a plan. Nothing
