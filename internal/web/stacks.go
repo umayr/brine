@@ -121,7 +121,7 @@ config {
   engine = "%s"
   services {
     ["web"] {
-      image = "nginx:alpine"
+      image = "docker.io/library/nginx:alpine"
       ports {
         new Port { target = 80; published = 8081 }
       }
