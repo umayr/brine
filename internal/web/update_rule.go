@@ -37,6 +37,7 @@ var ruleReasons = map[string]string{
 	"agent_source_unknown":     "Whether an agent wrote the stack's source cannot be read.",
 	"went_back":                "The stack was taken back to an earlier deploy. Deploy it once for updates to go on.",
 	"check_cannot_tell":        "The check cannot tell whether an image is newer.",
+	"registry_unavailable":     "The registry could not be asked again before the pull.",
 	"image_not_plain":          "The recipe does not write this image as one string of this service alone, so change it by hand.",
 	"plan_has_more":            "The plan would change more than this service's image and container.",
 	"image_not_pulled":         "The host's agent cannot pull this image beforehand, so what would change is not known.",
@@ -53,6 +54,181 @@ func ruleReason(reason string) string {
 		return why
 	}
 	return backupReason(&webhooks.IncomingRequest{Reason: reason})
+}
+
+// waitingUpdate is a version a rule has not taken yet, as it has not been out
+// long enough.
+type waitingUpdate struct {
+	Service string `json:"service"`
+	// Step is "same" for a newer image of the tag the service runs, else the
+	// step to the later tag in Image.
+	Step  string `json:"step"`
+	Image string `json:"image"`
+	// Since is when Brine first saw it.
+	Since time.Time `json:"since"`
+	Until time.Time `json:"until"`
+}
+
+// Tag is the later tag that waits, or "" for a newer image of the same one.
+func (w waitingUpdate) Tag() string {
+	if w.Step == webhooks.StepSame {
+		return ""
+	}
+	return imageTag(w.Image)
+}
+
+// waitDays is how long the rule waits.
+func (h *Handler) waitDays(own *int) int {
+	if own != nil {
+		return *own
+	}
+	if c := h.imageUpdates.checker; c != nil {
+		return c.DefaultWait()
+	}
+	return 0
+}
+
+// stackWait is how long the stack's rule waits, 0 without one. It tells the
+// checker whether to ask about versions offered before the newest.
+func (h *Handler) stackWait(ctx context.Context, s updates.Stack) int {
+	if h.webhooks == nil {
+		return 0
+	}
+	t, err := h.webhooks.UpdateRule(ctx, webhooks.StackID(s.Name, s.Created))
+	if err != nil || t == nil {
+		return 0
+	}
+	return h.waitDays(t.WaitDays)
+}
+
+// ruleOffers is what the last check of a stack holds for its rule.
+type ruleOffers struct {
+	due     []webhooks.UpdateChange
+	waiting []waitingUpdate
+	// confirm is, for a change made after a wait, what the registry has to still
+	// say of each of its images, by the change's Key.
+	confirm map[string][]updates.Service
+}
+
+// DueUpdates are what the stack's last check offers the rule, best first: a
+// later tag before a newer image of the same one, and a minor step before a
+// patch. It asks nobody. Nothing is due while checks are off or the stack's
+// current deploy has not been checked.
+func (h *Handler) DueUpdates(st *store.Stack, t webhooks.Trigger) []webhooks.UpdateChange {
+	return h.ruleOffers(st, t).due
+}
+
+func (h *Handler) ruleOffers(st *store.Stack, t webhooks.Trigger) (out ruleOffers) {
+	out = ruleOffers{confirm: map[string][]updates.Service{}, waiting: []waitingUpdate{}}
+	wait := h.waitDays(t.WaitDays)
+	c := h.imageUpdates.checker
+	if c == nil || !c.Enabled() || c.Err() != nil {
+		return out
+	}
+	r, ok := c.Result(updateStack(st))
+	deployed, err := updateSource{h}.Deploy(updateStack(st))
+	if !ok || r.Note != "" || err != nil {
+		return out
+	}
+	// ripe says whether ref's digest has waited long enough, and lists it as
+	// waiting when show and it has not.
+	ripe := func(service, step, ref, digest string, show bool) bool {
+		if wait == 0 {
+			return true
+		}
+		since := c.FirstSeen(ref, digest)
+		until := since.AddDate(0, 0, wait)
+		if !time.Now().Before(until) {
+			return true
+		}
+		if show {
+			out.waiting = append(out.waiting, waitingUpdate{Service: service, Step: step, Image: ref, Since: since.UTC(), Until: until.UTC()})
+		}
+		return false
+	}
+	// The recipe says that these stay as they are.
+	kept := map[string]bool{}
+	for _, image := range deployed.Images {
+		_, _, tagged := updates.Tagged(image.Reference)
+		kept[image.Service] = image.Never || !tagged
+	}
+	steps := t.Steps
+	same := webhooks.UpdateChange{Step: webhooks.StepSame}
+	var sameImages []updates.Service
+	unclear := webhooks.UpdateChange{Step: webhooks.StepUnclear}
+	blind := false
+	for _, s := range r.Services {
+		if kept[s.Service] || s.State == updates.NotRunning {
+			continue
+		}
+		if slices.Contains(steps, webhooks.StepSame) {
+			switch {
+			case s.State == updates.Available:
+				if ripe(s.Service, webhooks.StepSame, s.Image, s.Digest, true) {
+					same.Images = append(same.Images, s.Service+" "+s.Image+"@"+s.Digest)
+					sameImages = append(sameImages, s)
+				}
+			case s.State == updates.CannotTell:
+				blind = true
+				if !s.Passing() {
+					unclear.Images = append(unclear.Images, s.Service+" "+s.Image)
+				}
+			}
+		}
+		if s.Versions == nil {
+			continue
+		}
+		later := []string{webhooks.StepMinor, webhooks.StepPatch}
+		if s.Versions.State == updates.CannotTell && !s.Versions.Passing() && (slices.Contains(steps, later[0]) || slices.Contains(steps, later[1])) {
+			unclear.Images = append(unclear.Images, s.Service+" "+s.Image+" versions")
+		}
+		for _, step := range later {
+			if !slices.Contains(steps, step) {
+				continue
+			}
+			// The newest, else one offered before it that has waited.
+			earlier := slices.DeleteFunc(slices.Clone(s.Versions.Past), func(n updates.Newer) bool { return !n.Listed })
+			for i, n := range slices.Concat(s.Versions.Newer, earlier) {
+				to, ok := retag(s.Image, n.Tag, n.Digest)
+				if n.Step != step || !ok || !ripe(s.Service, step, to, n.Digest, i < len(s.Versions.Newer)) {
+					continue
+				}
+				change := webhooks.UpdateChange{Step: step, Service: s.Service, From: s.Image, To: to, Images: []string{s.Service + " " + to}}
+				out.due = append(out.due, change)
+				// A pinned digest is written with the tag, so it cannot move.
+				if wait > 0 && !strings.Contains(to, "@") {
+					out.confirm[change.Key()] = []updates.Service{{Service: s.Service, Image: to, Digest: n.Digest, ImageID: s.ImageID}}
+				}
+				break
+			}
+		}
+	}
+	// An update of the same tags pulls for every service, or after a wait for
+	// those that have waited.
+	if len(same.Images) > 0 && !blind {
+		out.due = append(out.due, same)
+		if wait > 0 {
+			out.confirm[same.Key()] = sameImages
+		}
+	}
+	if len(unclear.Images) > 0 {
+		out.due = append(out.due, unclear)
+	}
+	return out
+}
+
+// onlyPull leaves of pulls the images that have waited, so that none is fetched
+// that has not.
+func onlyPull(pulls *hostdeploy.UpdatePulls, ripe []updates.Service) {
+	held := func(ref string) bool {
+		return !slices.ContainsFunc(ripe, func(s updates.Service) bool { return s.Image == ref })
+	}
+	pulls.Images = slices.DeleteFunc(pulls.Images, func(p hostdeploy.Pull) bool { return held(p.Ref) })
+	for ref := range pulls.Users {
+		if held(ref) {
+			delete(pulls.Users, ref)
+		}
+	}
 }
 
 // AutomateRuleUpdate makes one change of a stack's rule as its unattended
@@ -75,14 +251,16 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 	case change.Step == webhooks.StepUnclear:
 		return none, ruleStop("check_cannot_tell")
 	}
-	// A tag that moved since the check has not waited. It is asked once more,
-	// and a registry that does not answer leaves it for later. A host that does
-	// not is tried again in the same window.
+	// A tag that moved since the check has not waited, so it is asked once more.
+	// A host or a registry that does not answer is tried again in the same
+	// window.
 	confirm := offers.confirm[change.Key()]
 	for _, s := range confirm {
 		switch still, err := h.imageUpdates.checker.Still(ctx, updateStack(st), s.Service, s.Image, s.Digest, s.ImageID); {
 		case errors.Is(err, updates.ErrHost):
 			return none, ruleStop("host_unavailable")
+		case errors.Is(err, updates.ErrRegistry):
+			return none, ruleStop("registry_unavailable")
 		case !still:
 			return none, hostdeploy.ErrNothingToUpdate
 		}
@@ -109,7 +287,7 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 			if err := edit.plan(probe, in, pulls); err != nil {
 				return err
 			}
-		} else if offers.wait > 0 {
+		} else if len(confirm) > 0 {
 			onlyPull(pulls, confirm)
 		}
 		in.Check = func(rec *hostdeploy.Record) error {

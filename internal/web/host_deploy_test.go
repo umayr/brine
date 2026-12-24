@@ -147,12 +147,12 @@ type deployHost struct {
 	updateState agentapi.UpdateState
 	// newer are the later versions of the web service's tag.
 	newer []*agentapi.NewerTag
-	// also are those of the asked earlier tags that are still listed. made is
-	// when a newer image says it was made, and moved the references whose tag
-	// no longer has the digest that was checked.
-	also  []*agentapi.NewerTag
-	made  int64
-	moved map[string]bool
+	// also are those of the asked earlier tags that are still listed, and moved
+	// the references whose tag no longer has the digest that was checked.
+	// checksFile holds the update checks.
+	also       []*agentapi.NewerTag
+	moved      map[string]bool
+	checksFile string
 	// checkErr is a host that cannot be asked for a newer image.
 	checkErr error
 	// asked are the requests for later versions.

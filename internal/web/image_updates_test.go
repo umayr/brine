@@ -27,21 +27,22 @@ func (d *deployHost) CheckImageUpdate(_ context.Context, r *agentapi.CheckImageU
 	}
 	// What is asked just before a rule's update.
 	if r.GetKnownDigest() != "" && !d.moved[r.GetReference()] && d.moved != nil {
-		return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_UNCHANGED, Digest: r.GetKnownDigest(), ImageId: r.GetKnownImageId(), MadeAsked: r.GetWantMade(), Made: d.made}, nil
+		return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_UNCHANGED, Digest: r.GetKnownDigest(), ImageId: r.GetKnownImageId()}, nil
 	}
 	if d.updateState != 0 {
-		return &agentapi.CheckImageUpdateResponse{State: d.updateState, Digest: "sha256:newer", ImageId: "sha256:run", MadeAsked: r.GetWantMade(), Made: d.made}, nil
+		return &agentapi.CheckImageUpdateResponse{State: d.updateState, Digest: "sha256:newer", ImageId: "sha256:run"}, nil
 	}
 	if r.GetService() == "db" {
 		return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, Reason: agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED}, nil
 	}
-	return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Digest: "sha256:newer", ImageId: "sha256:run", MadeAsked: r.GetWantMade(), Made: d.made}, nil
+	return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Digest: "sha256:newer", ImageId: "sha256:run"}, nil
 }
 
 // deployOnce deploys the rig's stack, so that there is something to check.
 func deployOnce(t *testing.T, r *deployRig) *updates.Checker {
 	t.Helper()
-	checker := r.handler.EnableImageUpdates(filepath.Join(t.TempDir(), "checks.json"))
+	r.host.checksFile = filepath.Join(t.TempDir(), "checks.json")
+	checker := r.handler.EnableImageUpdates(r.host.checksFile)
 	review := r.post("/web/stacks/web/host/plan", nil).Body.String()
 	if w := r.post("/web/stacks/web/host/apply", map[string][]string{"request": {requestID(t, review)}, "take_over": {"on"}}); w.Code != 200 || r.host.applies != 1 {
 		t.Fatalf("apply: %d %s", w.Code, w.Body)

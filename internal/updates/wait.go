@@ -1,7 +1,7 @@
 package updates
 
 // An update rule may wait some days before it takes a new version. Here is what
-// that rests on: when each digest was first seen or says it was made, and which
+// that rests on: when Brine first saw each digest, the default days, and which
 // later versions were offered before the newest.
 
 import (
@@ -9,7 +9,6 @@ import (
 	"errors"
 	"maps"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/distribution/reference"
@@ -28,16 +27,9 @@ const (
 	maxPast = MaxWaitDays + 1
 )
 
-// imagesBegan is before any image was made: a date before it, such as the 1970
-// or 1980 of a reproducible build, says nothing.
-var imagesBegan = time.Date(2013, 3, 1, 0, 0, 0, 0, time.UTC)
-
-// sighting is what is known of the age of one digest of a repository.
+// sighting is when a digest of a repository was first and last seen.
 type sighting struct {
 	First time.Time `json:"first"`
-	// Made is when the image says it was made; Asked is set once that was asked.
-	Made  time.Time `json:"made,omitzero"`
-	Asked bool      `json:"asked,omitempty"`
 	Last  time.Time `json:"last"`
 }
 
@@ -72,24 +64,19 @@ func (c *Checker) SetDefaultWait(days int) error {
 	return c.save()
 }
 
-// Age is since when the digest of ref's repository counts as out: what the image
-// says, when that can be so, and else when Brine first saw it. A digest not seen
-// has none.
-func (c *Checker) Age(ref, digest string) (since time.Time, published, ok bool) {
+// FirstSeen is when Brine first saw the digest of ref's repository, which its
+// age counts from. One it has no record of is seen only now.
+func (c *Checker) FirstSeen(ref, digest string) time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	s, ok := c.st.Seen[repository(ref)+"@"+digest]
-	if !ok {
-		return time.Time{}, false, false
+	if s, ok := c.st.Seen[repository(ref)+"@"+digest]; ok {
+		return s.First
 	}
-	if s.Made.After(imagesBegan) && !s.Made.After(s.First) {
-		return s.Made, true, true
-	}
-	return s.First, false, true
+	return c.now()
 }
 
-// see keeps that the digest is out, and what was answered of when it was made.
-func (c *Checker) see(ref, digest string, first time.Time, asked bool, made int64) {
+// see records that the digest is out, whether or not a rule waits.
+func (c *Checker) see(ref, digest string, first time.Time) {
 	if digest == "" {
 		return
 	}
@@ -100,30 +87,11 @@ func (c *Checker) see(ref, digest string, first time.Time, asked bool, made int6
 	if !ok {
 		s.First = first
 	}
-	if asked {
-		s.Asked = true
-		if made != 0 {
-			s.Made = time.Unix(made, 0).UTC()
-		}
-	}
 	s.Last = c.now()
 	if c.st.Seen == nil {
 		c.st.Seen = map[string]sighting{}
 	}
 	c.st.Seen[key] = s
-}
-
-// dated are the digests of ref's repository whose date was asked for.
-func (c *Checker) dated(ref string) (out []string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	prefix := repository(ref) + "@"
-	for key, s := range c.st.Seen {
-		if digest, ok := strings.CutPrefix(key, prefix); ok && s.Asked {
-			out = append(out, digest)
-		}
-	}
-	return out
 }
 
 // pruneSeen drops what no check has seen for long; c.mu is held.
@@ -148,25 +116,29 @@ func (c *Checker) fallbacks(ref string, past []Newer, days int) (tags []string) 
 	by := c.now().Add(versionsEvery)
 	done := map[string]bool{}
 	for _, n := range slices.Backward(past) {
-		since, _, ok := c.Age(ref, n.Digest)
-		if !done[n.Step] && ok && !since.AddDate(0, 0, days).After(by) {
+		if !done[n.Step] && !c.FirstSeen(ref, n.Digest).AddDate(0, 0, days).After(by) {
 			done[n.Step], tags = true, append(tags, n.Tag)
 		}
 	}
 	return tags
 }
 
-// remember is the offers so far, oldest first, after a listing: asked tags that
-// the registry did not answer for are gone from it.
-func remember(past, newer, also []Newer, asked []string) []Newer {
-	listed := append(slices.Clone(newer), also...)
-	out := slices.DeleteFunc(slices.Clone(past), func(n Newer) bool {
-		return slices.Contains(asked, n.Tag) && !slices.ContainsFunc(listed, func(l Newer) bool { return l.Tag == n.Tag })
-	})
+// remember is the offers after a listing that answered for listed: asked tags
+// it did not answer for are gone from the registry. One of listed with no step
+// was asked for, and keeps the step it was offered as.
+func remember(past, listed []Newer, asked []string) []Newer {
+	answered := func(tag string) bool {
+		return slices.ContainsFunc(listed, func(l Newer) bool { return l.Tag == tag })
+	}
+	out := slices.DeleteFunc(slices.Clone(past), func(n Newer) bool { return slices.Contains(asked, n.Tag) && !answered(n.Tag) })
+	for i := range out {
+		out[i].Listed = false
+	}
 	for _, n := range listed {
 		if at := slices.IndexFunc(out, func(o Newer) bool { return o.Tag == n.Tag }); at >= 0 {
-			out[at].Digest = n.Digest
+			out[at].Digest, out[at].Listed = n.Digest, true
 		} else if n.Step != "" {
+			n.Listed = true
 			out = append(out, n)
 		}
 	}
@@ -180,8 +152,9 @@ func remember(past, newer, also []Newer, asked []string) []Newer {
 }
 
 // Still asks the registry whether the tag of ref still has the digest, for a
-// service that runs the image imageID. Only a clear yes is one, and the error is
-// that of a host that could not be asked.
+// service that runs the image imageID. Only a clear yes is one. The error says
+// that the host could not be asked, or with ErrRegistry that the host could not
+// tell.
 func (c *Checker) Still(ctx context.Context, s Stack, service, ref, digest, imageID string) (bool, error) {
 	d, err := c.source.Deploy(s)
 	if err != nil {
@@ -190,5 +163,8 @@ func (c *Checker) Still(ctx context.Context, s Stack, service, ref, digest, imag
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	answer, err := c.source.Ask(ctx, d.Host, &agentapi.CheckImageUpdateRequest{Stack: s.Name, Service: service, Reference: ref, KnownDigest: digest, KnownImageId: imageID})
+	if err == nil && answer.GetState() == agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL {
+		err = ErrRegistry
+	}
 	return err == nil && answer.GetState() == agentapi.UpdateState_UPDATE_STATE_UNCHANGED, err
 }

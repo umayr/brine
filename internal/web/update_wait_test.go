@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"os"
 	"slices"
 	"strings"
 	"testing"
@@ -41,6 +42,32 @@ func (r *deployRig) waiting(t *testing.T) (out []waitingUpdate) {
 	return view.Waiting
 }
 
+// age has every digest first seen days earlier, as if that long had passed.
+func (r *deployRig) age(t *testing.T, days int) {
+	t.Helper()
+	data, err := os.ReadFile(r.host.checksFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var state map[string]any
+	if err := json.Unmarshal(data, &state); err != nil {
+		t.Fatal(err)
+	}
+	for _, seen := range state["seen"].(map[string]any) {
+		entry := seen.(map[string]any)
+		first, err := time.Parse(time.RFC3339Nano, entry["first"].(string))
+		if err != nil {
+			t.Fatal(err)
+		}
+		entry["first"] = first.AddDate(0, 0, -days)
+	}
+	data, err = json.Marshal(state)
+	if err != nil || os.WriteFile(r.host.checksFile, data, 0o600) != nil {
+		t.Fatal(err)
+	}
+	r.handler.EnableImageUpdates(r.host.checksFile)
+}
+
 func offered(changes []webhooks.UpdateChange) (out []string) {
 	for _, c := range changes {
 		out = append(out, strings.TrimSpace(c.Step+" "+imageTag(c.To)))
@@ -50,10 +77,17 @@ func offered(changes []webhooks.UpdateChange) (out []string) {
 
 func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 	r, svc := waitRig(t)
-	checker := r.handler.imageUpdates.checker
-	if err := checker.SetDefaultWait(3); err != nil {
-		t.Fatal(err)
+	// Checked while no rule waits, which records when this was first seen.
+	r.host.updateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
+	r.host.newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:v9"}}
+	r.post("/web/stacks/web/updates", nil)
+	setDefault := func(days int) {
+		t.Helper()
+		if err := r.handler.imageUpdates.checker.SetDefaultWait(days); err != nil {
+			t.Fatal(err)
+		}
 	}
+	setDefault(3)
 	if w := r.post("/web/stacks/web/update-rule", waitForm); !strings.Contains(w.Body.String(), "waits 3 days, as in Settings") {
 		t.Fatal(w.Body.String())
 	}
@@ -66,16 +100,11 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 		t.Helper()
 		return offered(r.handler.DueUpdates(mustStack(t, r), rule))
 	}
-	r.host.updateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
-	r.host.newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:v9"}}
-	r.post("/web/stacks/web/updates", nil)
-
-	// Nothing says when they were made, so they count from now.
 	if got := due(); got != nil {
 		t.Fatal("taken at once", got)
 	}
 	waiting := r.waiting(t)
-	if len(waiting) != 3 || waiting[0].Published || waiting[0].Until.Sub(waiting[0].Since) != 72*time.Hour {
+	if len(waiting) != 3 || waiting[0].Until.Sub(waiting[0].Since) != 72*time.Hour {
 		t.Fatalf("%+v", waiting)
 	}
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
@@ -84,19 +113,17 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 			t.Fatalf("missing %q", want)
 		}
 	}
-
-	// The registry's date counts, for the tag offered before the newest too.
-	old := time.Now().AddDate(0, 0, -10).Unix()
-	r.host.newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:v9", MadeAsked: true, Made: old}}
-	r.host.made = old
-	r.post("/web/stacks/web/updates", nil)
+	r.age(t, 4)
 	if got := due(); !slices.Equal(got, []string{"minor 9.9", "same"}) || len(r.waiting(t)) != 0 {
-		t.Fatal("made ten days ago", got)
+		t.Fatal("four days on", got)
 	}
-	r.host.newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.10", Digest: "sha256:v910"}}
-	if err := checker.SetDefaultWait(0); err != nil {
-		t.Fatal(err)
+	// A tag that changed in place starts again.
+	r.host.newer = []*agentapi.NewerTag{{Step: "minor", Tag: "9.9", Digest: "sha256:v9-rebuilt"}}
+	r.post("/web/stacks/web/updates", nil)
+	if got := due(); !slices.Equal(got, []string{"same"}) {
+		t.Fatal("a rebuilt tag is taken at once", got)
 	}
+	setDefault(0)
 	if got := due(); !slices.Equal(got, []string{"minor 9.9", "same"}) {
 		t.Fatal("no wait", got)
 	}
@@ -126,25 +153,22 @@ func TestARuleWaitsForAVersionToBeOut(t *testing.T) {
 // again, while the newest is too new.
 func TestARuleTakesTheNewestThatHasWaited(t *testing.T) {
 	r, _ := waitRig(t)
-	checker := r.handler.imageUpdates.checker
-	if err := checker.SetDefaultWait(3); err != nil {
+	if err := r.handler.imageUpdates.checker.SetDefaultWait(3); err != nil {
 		t.Fatal(err)
 	}
 	r.post("/web/stacks/web/update-rule", waitForm)
 	rule := webhooks.Trigger{Steps: []string{"minor"}}
-	long := func(tag string) *agentapi.NewerTag {
+	tag := func(tag string) *agentapi.NewerTag {
 		return &agentapi.NewerTag{Step: "minor", Tag: tag, Digest: "sha256:" + tag}
 	}
 	r.host.updateState = agentapi.UpdateState_UPDATE_STATE_CURRENT
-	// 9.9 was seen when its image already said it was ten days old.
-	first := long("9.9")
-	first.MadeAsked, first.Made = true, time.Now().AddDate(0, 0, -10).Unix()
-	r.host.newer = []*agentapi.NewerTag{first}
+	r.host.newer = []*agentapi.NewerTag{tag("9.9")}
 	r.post("/web/stacks/web/updates", nil)
+	r.age(t, 10)
 	if got := offered(r.handler.DueUpdates(mustStack(t, r), rule)); !slices.Equal(got, []string{"minor 9.9"}) {
 		t.Fatal(got)
 	}
-	r.host.newer, r.host.also = []*agentapi.NewerTag{long("9.10")}, []*agentapi.NewerTag{{Tag: "9.9", Digest: "sha256:9.9"}}
+	r.host.newer, r.host.also = []*agentapi.NewerTag{tag("9.10")}, []*agentapi.NewerTag{{Tag: "9.9", Digest: "sha256:9.9"}}
 	r.post("/web/stacks/web/updates", nil)
 	if last := r.host.asked[len(r.host.asked)-1]; !slices.Equal(last.GetAlsoTags(), []string{"9.9"}) {
 		t.Fatal(last.GetAlsoTags())
@@ -172,10 +196,9 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 	}
 	r.post("/web/stacks/web/update-rule", waitForm)
 	r.host.updateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
-	r.host.made = time.Now().AddDate(0, 0, -10).Unix()
 	r.host.moved = map[string]bool{}
-	// Each was made ten days ago, so it has waited.
 	r.post("/web/stacks/web/updates", nil)
+	r.age(t, 4)
 	rule := webhooks.Trigger{Steps: []string{"same"}}
 	due := r.handler.DueUpdates(mustStack(t, r), rule)
 	if len(due) != 1 || due[0].Step != webhooks.StepSame || len(due[0].Images) != 2 {
@@ -189,7 +212,13 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	r.host.checkErr = nil
-	r.host.moved[webImage] = true
+	// A registry that does not answer is not a tag with nothing newer.
+	r.host.moved[webImage] = true // so the fake answers with updateState
+	r.host.updateState = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL
+	if out, err := run(); stopReason(err) != "registry_unavailable" || out.Sent {
+		t.Fatal(out, err)
+	}
+	r.host.updateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 	applies := r.host.applies
 	if out, err := run(); !errors.Is(err, hostdeploy.ErrNothingToUpdate) || out.Sent || r.host.applies != applies {
 		t.Fatal(out, err)

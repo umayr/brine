@@ -33,9 +33,7 @@ type Version struct {
 	// holds the link to the release notes made from it.
 	Source string  `json:"release_notes,omitempty"`
 	Newer  []Newer `json:"newer,omitempty"`
-	// Also are versions offered before the newest that are still listed, and
-	// Past all offers remembered; see wait.go.
-	Also    []Newer   `json:"also,omitempty"`
+	// Past are the offers so far, oldest first; see wait.go.
 	Past    []Newer   `json:"past,omitempty"`
 	Checked time.Time `json:"checked_at,omitzero"`
 	Due     time.Time `json:"due,omitzero"`
@@ -46,6 +44,8 @@ type Newer struct {
 	Step   string `json:"step"`
 	Tag    string `json:"tag"`
 	Digest string `json:"digest,omitempty"`
+	// Listed, in Past, is one the registry answered for at the last listing.
+	Listed bool `json:"listed,omitempty"`
 }
 
 // Tagged is the "repository:tag" and the tag of a reference. There is none for
@@ -84,7 +84,7 @@ func (c *Checker) attach(host string, image Image) *Version {
 	if !ok {
 		return &Version{State: CannotTell, Reason: "not checked yet"}
 	}
-	v.Newer, v.Also, v.Past = slices.Clone(v.Newer), slices.Clone(v.Also), nil
+	v.Newer, v.Past = slices.Clone(v.Newer), slices.Clone(v.Past)
 	v.Due = time.Time{}
 	return &v
 }
@@ -122,9 +122,6 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	ask, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	request := &agentapi.CheckImageVersionsRequest{Stack: s.Name, Service: image.Service, Reference: image.Reference, AlsoTags: c.fallbacks(image.Reference, old.Past, wait)}
-	if wait > 0 {
-		request.WantMade, request.Dated = true, c.dated(image.Reference)
-	}
 	answer, err := c.source.AskVersions(ask, host, request)
 	if errors.Is(err, ErrUnsupported) {
 		return false
@@ -135,7 +132,7 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	}
 	v := Version{Source: answer.GetSource(), Checked: now, Due: now.Add(versionsEvery), Past: old.Past}
 	seen := func(n *agentapi.NewerTag) Newer {
-		c.see(image.Reference, n.GetDigest(), now, n.GetMadeAsked(), n.GetMade())
+		c.see(image.Reference, n.GetDigest(), now)
 		return Newer{Step: n.GetStep(), Tag: n.GetTag(), Digest: n.GetDigest()}
 	}
 	switch answer.GetState() {
@@ -148,18 +145,15 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 		for _, n := range answer.GetNewer() {
 			v.Newer = append(v.Newer, seen(n))
 		}
-		for _, n := range answer.GetAlso() {
-			also := seen(n)
-			if at := slices.IndexFunc(old.Past, func(p Newer) bool { return p.Tag == also.Tag }); at >= 0 {
-				also.Step = old.Past[at].Step
-				v.Also = append(v.Also, also)
-			}
-		}
 	default:
 		v.State, v.Reason = CannotTell, reasonText(answer.GetReason(), answer.GetNotSent())
 	}
 	if v.State != CannotTell {
-		v.Past = remember(old.Past, v.Newer, v.Also, request.AlsoTags)
+		listed := slices.Clone(v.Newer)
+		for _, n := range answer.GetAlso() {
+			listed = append(listed, seen(n))
+		}
+		v.Past = remember(old.Past, listed, request.AlsoTags)
 	}
 	// The login changed while this was asked.
 	if !c.noteRegistry("tags "+failures, answer.GetReason(), logins) {

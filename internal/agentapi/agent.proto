@@ -626,10 +626,6 @@ message CheckImageUpdateRequest {
   string known_image_id = 5;
   // login, for the reference's registry, is used for this check only.
   RegistryCredentials login = 6;
-  // want_made asks when the image the tag names now was made, unless that digest
-  // is one of dated. It costs up to two requests more for such a digest.
-  bool want_made = 7;
-  repeated string dated = 8;
 }
 
 message CheckRegistryLoginRequest {
@@ -701,10 +697,6 @@ message CheckImageUpdateResponse {
   // not_sent is set with UPDATE_REASON_LOGIN_NOT_SENT: why, as host.LoginBlock
   // reads it.
   string not_sent = 5;
-  // made_asked says the date of digest was asked for, and made is it in Unix
-  // seconds, 0 when the registry does not say.
-  bool made_asked = 6;
-  int64 made = 7;
 }
 
 message CheckImageVersionsRequest {
@@ -714,13 +706,9 @@ message CheckImageVersionsRequest {
   string reference = 3;
   // login, for the reference's registry, is used for this check only.
   RegistryCredentials login = 4;
-  // want_made and dated are as in CheckImageUpdateRequest, of every tag
-  // answered with.
-  bool want_made = 5;
-  repeated string dated = 6;
   // also_tags are later tags answered before, to be answered in also while the
   // registry still lists them.
-  repeated string also_tags = 7;
+  repeated string also_tags = 5;
 }
 
 // NewerTag is a later version of the deployed tag.
@@ -730,9 +718,6 @@ message NewerTag {
   string tag = 2;
   // digest is what the registry has under tag.
   string digest = 3;
-  // made_asked and made are as in CheckImageUpdateResponse.
-  bool made_asked = 4;
-  int64 made = 5;
 }
 
 message CheckImageVersionsResponse {

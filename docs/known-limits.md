@@ -25,9 +25,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.
-- A [waiting rule](deploying.md#waiting-before-a-new-version) trusts the date an
-  image gives itself, so one built long ago and newly tagged does not wait. It
-  checks that a tag has not moved just before it updates, not while it pulls.
+- A [waiting rule](deploying.md#waiting-before-a-new-version) counts from when
+  Brine first saw a version, not from its release. It checks that a tag has not
+  moved just before it updates, not while it pulls.
 - An update rule knows an update as bad only when the deploy fails, so give
   services a health check. A rollback does not undo what the new version did to
   data.

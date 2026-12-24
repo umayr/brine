@@ -59,6 +59,8 @@ var (
 	ErrUnsupported = errors.New("the host's agent cannot check for updates")
 	// ErrHost is a host that could not be asked.
 	ErrHost = errors.New("the host could not be asked")
+	// ErrRegistry is a host that was asked and could not tell from the registry.
+	ErrRegistry = errors.New("the registry could not be asked")
 	// ErrLogins is a registry not asked, as whether Brine has a login for it is
 	// not known.
 	ErrLogins = errors.New("the saved registry logins cannot be read")
@@ -156,8 +158,8 @@ type state struct {
 	Stacks map[string]Result `json:"stacks,omitempty"`
 	// Versions are by "host repository:tag", with no host for this machine.
 	Versions map[string]Version `json:"versions,omitempty"`
-	// WaitDays is the default wait of update rules, and Seen the ages of
-	// digests by "repository@digest"; see wait.go.
+	// WaitDays is the default wait of update rules, and Seen when digests were
+	// first seen, by "repository@digest"; see wait.go.
 	WaitDays int                 `json:"wait_days,omitempty"`
 	Seen     map[string]sighting `json:"seen,omitempty"`
 }
@@ -179,7 +181,7 @@ type Checker struct {
 	// as "repository:tag".
 	PublishVersion func(ctx context.Context, stack Stack, version string) error
 	// Wait, when set, is how many days the stack's update rule waits: only then
-	// is a registry asked when an image was made.
+	// is a registry asked about versions offered before the newest.
 	Wait func(context.Context, Stack) int
 
 	now    func() time.Time
@@ -414,7 +416,6 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		failed, logins := c.failed[key], c.logins
 		c.mu.Unlock()
 		tagged, _, pinned := registrycheck.Pin(image.Reference)
-		var answer *agentapi.CheckImageUpdateResponse
 		switch {
 		case pinned && tagged == "":
 			next.State, next.Reason = CannotTell, reasons[agentapi.UpdateReason_UPDATE_REASON_PINNED]
@@ -437,11 +438,8 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			if was.State == Available || was.State == Current || was.State == PinOutdated {
 				request.KnownDigest, request.KnownImageId = was.Digest, was.ImageID
 			}
-			if wait > 0 {
-				request.WantMade, request.Dated = true, c.dated(image.Reference)
-			}
 			ask, cancel := context.WithTimeout(ctx, askTimeout)
-			answer, err = c.source.Ask(ask, d.Host, request)
+			answer, err := c.source.Ask(ask, d.Host, request)
 			cancel()
 			if ctx.Err() != nil {
 				return ctx.Err() // a stopping Brine learns nothing
@@ -480,13 +478,12 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			}
 			next.Checked = &now
 		}
-		if next.State == Available || next.State == PinOutdated {
-			first := now
-			if next.Since != nil {
-				first = *next.Since
-			}
-			c.see(image.Reference, next.Digest, first, answer.GetMadeAsked(), answer.GetMade())
+		// Since is older than this check for what was found before.
+		first := now
+		if next.Since != nil {
+			first = *next.Since
 		}
+		c.see(image.Reference, next.Digest, first)
 		if next.State != NotRunning && !r.NoVersions {
 			r.NoVersions = !c.versions(ctx, s, d.Host, image, wait, asked, turned, refused)
 			if ctx.Err() != nil {

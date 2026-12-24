@@ -3991,11 +3991,7 @@ type CheckImageUpdateRequest struct {
 	KnownDigest  string `protobuf:"bytes,4,opt,name=known_digest,json=knownDigest,proto3" json:"known_digest,omitempty"`
 	KnownImageId string `protobuf:"bytes,5,opt,name=known_image_id,json=knownImageId,proto3" json:"known_image_id,omitempty"`
 	// login, for the reference's registry, is used for this check only.
-	Login *RegistryCredentials `protobuf:"bytes,6,opt,name=login,proto3" json:"login,omitempty"`
-	// want_made asks when the image the tag names now was made, unless that digest
-	// is one of dated. It costs up to two requests more for such a digest.
-	WantMade      bool     `protobuf:"varint,7,opt,name=want_made,json=wantMade,proto3" json:"want_made,omitempty"`
-	Dated         []string `protobuf:"bytes,8,rep,name=dated,proto3" json:"dated,omitempty"`
+	Login         *RegistryCredentials `protobuf:"bytes,6,opt,name=login,proto3" json:"login,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4068,20 +4064,6 @@ func (x *CheckImageUpdateRequest) GetKnownImageId() string {
 func (x *CheckImageUpdateRequest) GetLogin() *RegistryCredentials {
 	if x != nil {
 		return x.Login
-	}
-	return nil
-}
-
-func (x *CheckImageUpdateRequest) GetWantMade() bool {
-	if x != nil {
-		return x.WantMade
-	}
-	return false
-}
-
-func (x *CheckImageUpdateRequest) GetDated() []string {
-	if x != nil {
-		return x.Dated
 	}
 	return nil
 }
@@ -4194,11 +4176,7 @@ type CheckImageUpdateResponse struct {
 	ImageId string `protobuf:"bytes,4,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
 	// not_sent is set with UPDATE_REASON_LOGIN_NOT_SENT: why, as host.LoginBlock
 	// reads it.
-	NotSent string `protobuf:"bytes,5,opt,name=not_sent,json=notSent,proto3" json:"not_sent,omitempty"`
-	// made_asked says the date of digest was asked for, and made is it in Unix
-	// seconds, 0 when the registry does not say.
-	MadeAsked     bool  `protobuf:"varint,6,opt,name=made_asked,json=madeAsked,proto3" json:"made_asked,omitempty"`
-	Made          int64 `protobuf:"varint,7,opt,name=made,proto3" json:"made,omitempty"`
+	NotSent       string `protobuf:"bytes,5,opt,name=not_sent,json=notSent,proto3" json:"not_sent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4268,20 +4246,6 @@ func (x *CheckImageUpdateResponse) GetNotSent() string {
 	return ""
 }
 
-func (x *CheckImageUpdateResponse) GetMadeAsked() bool {
-	if x != nil {
-		return x.MadeAsked
-	}
-	return false
-}
-
-func (x *CheckImageUpdateResponse) GetMade() int64 {
-	if x != nil {
-		return x.Made
-	}
-	return 0
-}
-
 type CheckImageVersionsRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	Stack   string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
@@ -4290,13 +4254,9 @@ type CheckImageVersionsRequest struct {
 	Reference string `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`
 	// login, for the reference's registry, is used for this check only.
 	Login *RegistryCredentials `protobuf:"bytes,4,opt,name=login,proto3" json:"login,omitempty"`
-	// want_made and dated are as in CheckImageUpdateRequest, of every tag
-	// answered with.
-	WantMade bool     `protobuf:"varint,5,opt,name=want_made,json=wantMade,proto3" json:"want_made,omitempty"`
-	Dated    []string `protobuf:"bytes,6,rep,name=dated,proto3" json:"dated,omitempty"`
 	// also_tags are later tags answered before, to be answered in also while the
 	// registry still lists them.
-	AlsoTags      []string `protobuf:"bytes,7,rep,name=also_tags,json=alsoTags,proto3" json:"also_tags,omitempty"`
+	AlsoTags      []string `protobuf:"bytes,5,rep,name=also_tags,json=alsoTags,proto3" json:"also_tags,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4359,20 +4319,6 @@ func (x *CheckImageVersionsRequest) GetLogin() *RegistryCredentials {
 	return nil
 }
 
-func (x *CheckImageVersionsRequest) GetWantMade() bool {
-	if x != nil {
-		return x.WantMade
-	}
-	return false
-}
-
-func (x *CheckImageVersionsRequest) GetDated() []string {
-	if x != nil {
-		return x.Dated
-	}
-	return nil
-}
-
 func (x *CheckImageVersionsRequest) GetAlsoTags() []string {
 	if x != nil {
 		return x.AlsoTags
@@ -4387,10 +4333,7 @@ type NewerTag struct {
 	Step string `protobuf:"bytes,1,opt,name=step,proto3" json:"step,omitempty"`
 	Tag  string `protobuf:"bytes,2,opt,name=tag,proto3" json:"tag,omitempty"`
 	// digest is what the registry has under tag.
-	Digest string `protobuf:"bytes,3,opt,name=digest,proto3" json:"digest,omitempty"`
-	// made_asked and made are as in CheckImageUpdateResponse.
-	MadeAsked     bool  `protobuf:"varint,4,opt,name=made_asked,json=madeAsked,proto3" json:"made_asked,omitempty"`
-	Made          int64 `protobuf:"varint,5,opt,name=made,proto3" json:"made,omitempty"`
+	Digest        string `protobuf:"bytes,3,opt,name=digest,proto3" json:"digest,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4444,20 +4387,6 @@ func (x *NewerTag) GetDigest() string {
 		return x.Digest
 	}
 	return ""
-}
-
-func (x *NewerTag) GetMadeAsked() bool {
-	if x != nil {
-		return x.MadeAsked
-	}
-	return false
-}
-
-func (x *NewerTag) GetMade() int64 {
-	if x != nil {
-		return x.Made
-	}
-	return 0
 }
 
 type CheckImageVersionsResponse struct {
@@ -9507,45 +9436,35 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x17CheckImageAccessRequest\x12\x1c\n" +
 	"\treference\x18\x01 \x01(\tR\treference\"O\n" +
 	"\x18CheckImageAccessResponse\x123\n" +
-	"\x06access\x18\x01 \x01(\x0e2\x1b.brine.agent.v1.ImageAccessR\x06access\"\x9e\x02\n" +
+	"\x06access\x18\x01 \x01(\x0e2\x1b.brine.agent.v1.ImageAccessR\x06access\"\xeb\x01\n" +
 	"\x17CheckImageUpdateRequest\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x1c\n" +
 	"\treference\x18\x03 \x01(\tR\treference\x12!\n" +
 	"\fknown_digest\x18\x04 \x01(\tR\vknownDigest\x12$\n" +
 	"\x0eknown_image_id\x18\x05 \x01(\tR\fknownImageId\x129\n" +
-	"\x05login\x18\x06 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\x12\x1b\n" +
-	"\twant_made\x18\a \x01(\bR\bwantMade\x12\x14\n" +
-	"\x05dated\x18\b \x03(\tR\x05dated\"V\n" +
+	"\x05login\x18\x06 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\"V\n" +
 	"\x19CheckRegistryLoginRequest\x129\n" +
 	"\x05login\x18\x01 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\"i\n" +
 	"\x1aCheckRegistryLoginResponse\x120\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1a.brine.agent.v1.LoginStateR\x05state\x12\x19\n" +
-	"\bnot_sent\x18\x02 \x01(\tR\anotSent\"\x84\x02\n" +
+	"\bnot_sent\x18\x02 \x01(\tR\anotSent\"\xd1\x01\n" +
 	"\x18CheckImageUpdateResponse\x121\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1b.brine.agent.v1.UpdateStateR\x05state\x124\n" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1c.brine.agent.v1.UpdateReasonR\x06reason\x12\x16\n" +
 	"\x06digest\x18\x03 \x01(\tR\x06digest\x12\x19\n" +
 	"\bimage_id\x18\x04 \x01(\tR\aimageId\x12\x19\n" +
-	"\bnot_sent\x18\x05 \x01(\tR\anotSent\x12\x1d\n" +
-	"\n" +
-	"made_asked\x18\x06 \x01(\bR\tmadeAsked\x12\x12\n" +
-	"\x04made\x18\a \x01(\x03R\x04made\"\xf4\x01\n" +
+	"\bnot_sent\x18\x05 \x01(\tR\anotSent\"\xc1\x01\n" +
 	"\x19CheckImageVersionsRequest\x12\x14\n" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x18\n" +
 	"\aservice\x18\x02 \x01(\tR\aservice\x12\x1c\n" +
 	"\treference\x18\x03 \x01(\tR\treference\x129\n" +
 	"\x05login\x18\x04 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\x12\x1b\n" +
-	"\twant_made\x18\x05 \x01(\bR\bwantMade\x12\x14\n" +
-	"\x05dated\x18\x06 \x03(\tR\x05dated\x12\x1b\n" +
-	"\talso_tags\x18\a \x03(\tR\balsoTags\"{\n" +
+	"\talso_tags\x18\x05 \x03(\tR\balsoTags\"H\n" +
 	"\bNewerTag\x12\x12\n" +
 	"\x04step\x18\x01 \x01(\tR\x04step\x12\x10\n" +
 	"\x03tag\x18\x02 \x01(\tR\x03tag\x12\x16\n" +
-	"\x06digest\x18\x03 \x01(\tR\x06digest\x12\x1d\n" +
-	"\n" +
-	"made_asked\x18\x04 \x01(\bR\tmadeAsked\x12\x12\n" +
-	"\x04made\x18\x05 \x01(\x03R\x04made\"\x96\x02\n" +
+	"\x06digest\x18\x03 \x01(\tR\x06digest\"\x96\x02\n" +
 	"\x1aCheckImageVersionsResponse\x121\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1b.brine.agent.v1.UpdateStateR\x05state\x124\n" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1c.brine.agent.v1.UpdateReasonR\x06reason\x12.\n" +

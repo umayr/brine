@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -186,75 +185,27 @@ func platformDigest(ctx context.Context, ref name.Digest, local Local, login *Lo
 	if err != nil {
 		return "", true, ErrNoAnswer
 	}
-	m, err := ofPlatform(index, local)
-	if err != nil {
-		return "", true, err
-	}
-	return m.String(), true, nil
-}
-
-// ofPlatform is the manifest of local's platform in an index.
-func ofPlatform(index v1.ImageIndex, local Local) (v1.Hash, error) {
-	var none v1.Hash
 	manifest, err := index.IndexManifest()
 	if err != nil {
-		return none, ErrNoAnswer
+		return "", true, ErrNoAnswer
 	}
-	var best *v1.Hash
+	best := ""
 	for _, m := range manifest.Manifests {
 		p := m.Platform
 		if p == nil || p.OS != local.OS || p.Architecture != local.Architecture {
 			continue
 		}
 		if variant(*p) == variant(v1.Platform{Architecture: local.Architecture, Variant: local.Variant}) {
-			return m.Digest, nil
+			return m.Digest.String(), true, nil
 		}
-		if local.Variant == "" && best == nil {
-			best = &m.Digest
+		if local.Variant == "" && best == "" {
+			best = m.Digest.String()
 		}
 	}
-	if best == nil {
-		return none, ErrNoPlatform
+	if best == "" {
+		return "", true, ErrNoPlatform
 	}
-	return *best, nil
-}
-
-// Made is when the image under digest, for local's platform, says it was made:
-// the date in its configuration, which its builder chose and may be none. It
-// reads a manifest, two for a multi-platform image, and the configuration.
-func Made(ctx context.Context, ref, digest string, local Local, login *Login) (time.Time, error) {
-	_, tag, err := parse(ref)
-	if err != nil {
-		return time.Time{}, err
-	}
-	at := tag.Context().Digest(digest)
-	options, explain := asking(ctx, at.RegistryStr(), login)
-	d, err := remote.Get(at, options...)
-	if err != nil {
-		return time.Time{}, explain(err)
-	}
-	var image v1.Image
-	if d.MediaType.IsIndex() {
-		index, err := d.ImageIndex()
-		if err != nil {
-			return time.Time{}, explain(err)
-		}
-		m, err := ofPlatform(index, local)
-		if err != nil {
-			return time.Time{}, err
-		}
-		image, err = index.Image(m)
-		if err != nil {
-			return time.Time{}, explain(err)
-		}
-	} else if image, err = d.Image(); err != nil {
-		return time.Time{}, explain(err)
-	}
-	config, err := image.ConfigFile()
-	if err != nil {
-		return time.Time{}, explain(err)
-	}
-	return config.Created.Time, nil
+	return best, true, nil
 }
 
 func variant(p v1.Platform) string {

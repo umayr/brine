@@ -70,15 +70,6 @@ func TestCheckImageUpdate(t *testing.T) {
 	if out := ask(request); out.State != agentapi.UpdateState_UPDATE_STATE_AVAILABLE || out.Digest != second {
 		t.Fatal(out)
 	}
-	// The date is asked for once: these images say none.
-	request.WantMade = true
-	if out := ask(request); !out.MadeAsked || out.Made != 0 {
-		t.Fatal(out)
-	}
-	request.Dated = []string{second}
-	if out := ask(request); out.MadeAsked {
-		t.Fatal(out)
-	}
 	if out := ask(&agentapi.CheckImageUpdateRequest{Stack: "shop", Service: "gone", Reference: repo}); out.State != agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING {
 		t.Fatal(out)
 	}
@@ -141,8 +132,8 @@ func TestCheckImageVersions(t *testing.T) {
 		t.Fatal(out)
 	}
 	// An earlier tag is answered while the registry lists it.
-	out, err := service.CheckImageVersions(context.Background(), &agentapi.CheckImageVersionsRequest{Stack: "shop", Service: "web", Reference: repo + ":1.4.2", AlsoTags: []string{"1.4.3", "1.4.9", "latest"}, WantMade: true})
-	if err != nil || len(out.Also) != 1 || out.Also[0].Tag != "latest" || !out.Also[0].MadeAsked || !out.Newer[0].MadeAsked {
+	out, err := service.CheckImageVersions(context.Background(), &agentapi.CheckImageVersionsRequest{Stack: "shop", Service: "web", Reference: repo + ":1.4.2", AlsoTags: []string{"1.4.3", "1.4.9", "latest"}})
+	if err != nil || len(out.Also) != 1 || out.Also[0].Tag != "latest" || out.Also[0].Digest != digests["latest"] {
 		t.Fatal(out, err)
 	}
 	if out := ask("web", repo+":latest"); out.Reason != agentapi.UpdateReason_UPDATE_REASON_TAG_UNCLEAR {

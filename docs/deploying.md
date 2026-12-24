@@ -321,29 +321,26 @@ the next day is not taken. **Settings → Updates** holds the default (0, no wai
 until you set it; 3 is a good start), up to 30. A rule's own **Wait, in days**
 overrides it; empty means as in Settings.
 
-- A version's age counts from when its image says it was **published** (made),
-  else from when Brine **first saw** it, and the page says which. That date is
-  the builder's: an image built long ago and only now put under a tag counts from
-  the build. A date before 2013, or later than Brine first saw the image, is
-  ignored.
+- A version's age counts from when Brine **first saw** it, not from its release.
+  Every check records that, also while no rule waits. A newly connected stack's
+  first versions therefore wait the full time; **Update now** takes one at once.
 - A tag that moves starts the wait again. While a newer version waits, the rule
   takes the newest one that has waited, among those Brine has seen offered for
-  that step.
-  Tags are listed once a day, so this can be a day late.
+  that step. Tags are listed once a day, so this can be a day late.
 - The rule's line on the stack page lists what waits and until when, with
   **Update now**, which is the usual update or **Change version**, with its
   review. `GET .../update-rule` lists the same.
 - Of the same tags, a waiting rule pulls only the images that have waited, not
-  those of jobs. Just before, it asks the registry that each tag still has that
-  image, and leaves the update if not or if there is no answer.
-- A host with an older agent says no dates, so ages count from first seen there,
-  and no earlier version is taken while a newer one waits.
+  those of jobs.
+- Just before a waited update, the registry is asked once more whether the tag
+  still has that image. If it has moved, the update is left. With no answer it is
+  tried again, like an update of a busy host.
+- On a host with an older agent no earlier version is taken while a newer one
+  waits.
 
-Only for stacks whose rule waits, each new digest costs a manifest request (two
-for a multi-platform image) and one for the image's configuration, once; Docker
-Hub counts manifest requests as pulls. A day's listing also asks for up to three
-earlier tags (`HEAD`), and an update that is about to be made one `HEAD` per
-image. Without a wait nothing changes.
+Only a rule that waits asks more of a registry, and only `HEAD` requests: up to
+three earlier tags when tags are listed, once a day, and one per image for an
+update about to be made.
 
 Inside those hours Brine makes the updates its check has already found, one stack
 at a time on each host. Each is the stack's ordinary update: it saves data first

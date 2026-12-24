@@ -42,22 +42,6 @@ func updateReason(err error) (agentapi.UpdateReason, string) {
 	return agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER, ""
 }
 
-// madeOf asks when the image was made, unless dated holds the digest. It was not
-// asked when the registry could not be, so that a later check tries again.
-func madeOf(ctx context.Context, ref, digest string, local registrycheck.Local, login *registrycheck.Login, dated []string) (bool, int64) {
-	if slices.Contains(dated, digest) {
-		return false, 0
-	}
-	made, err := registrycheck.Made(ctx, ref, digest, local, login)
-	switch {
-	case errors.Is(err, registrycheck.ErrRateLimit), errors.Is(err, registrycheck.ErrNoAnswer):
-		return false, 0
-	case err != nil || made.IsZero():
-		return true, 0
-	}
-	return true, made.Unix()
-}
-
 // loginFor is the request's login, refused unless it is complete and for the
 // image's own registry.
 func loginFor(ref string, c *agentapi.RegistryCredentials) (*registrycheck.Login, error) {
@@ -143,10 +127,6 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 	out.Digest, err = registrycheck.Head(ctx, ref, login)
 	if err != nil {
 		return cannot(err)
-	}
-	// The running image's own date says nothing new.
-	if request.GetWantMade() && !slices.Contains(registrycheck.Held(ref, images[0]), out.Digest) {
-		out.MadeAsked, out.Made = madeOf(ctx, ref, out.Digest, images[0], login, request.GetDated())
 	}
 	if out.Digest == request.GetKnownDigest() && out.ImageId == request.GetKnownImageId() {
 		out.State = agentapi.UpdateState_UPDATE_STATE_UNCHANGED
