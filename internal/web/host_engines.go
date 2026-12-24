@@ -367,11 +367,11 @@ type rowAction struct {
 // hostGroup is what one host shows on the Containers, Images or Networks &
 // volumes page.
 type hostGroup struct {
-	ID, Name   string
-	Local      bool
-	Kind       string // containers, images or resources
-	Noun       string // what the page lists: "Containers"
-	State      string
+	ID, Name string
+	Local    bool
+	Kind     string // containers, images or resources
+	Noun     string // what the page lists: "Containers"
+	State    string
 	// Containers is the containers page's read, and Tree the same by stack.
 	Containers []engine.ContainerInfo
 	Tree       ctrTree
