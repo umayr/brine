@@ -300,9 +300,24 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 	pullCtx := gitpkg.WithPullObserver(ctx, &webhookPullObserver{observed})
 	// The pull observer receives the same error through Finished and is the
 	// sole source of the journaled outcome; an unobserved return stays unknown.
+	if err := d.fetchRepository(ctx, st); err != nil {
+		result.Reason = "git_pull_failed"
+		finish("operation.rejected", "unavailable", "none", result.Reason)
+		return webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: result.Reason, OperationID: request.ID}
+	}
 	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git.Branch)
 	if observed.finished {
 		return observed.result
 	}
 	return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
+}
+
+// fetchRepository fetches the repository a stack was added from: the stack's
+// checkout is a copy, which a pull only brings up to what that holds.
+func (d *webhookDispatcher) fetchRepository(ctx context.Context, st *store.Stack) error {
+	if st.Git == nil || st.Git.Repository == "" || d.s.repos == nil {
+		return nil
+	}
+	_, err := d.s.repos.Fetch(ctx, st.Git.Repository)
+	return err
 }

@@ -175,7 +175,7 @@ func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", incomingCopies, "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.registry-logins-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
+	for _, pattern := range []string{"data/brine.lock", incomingCopies, "data/stacks/.git-attempt-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.registry-logins-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}
@@ -255,7 +255,7 @@ func scan(ctx context.Context, src Source, destination string) ([]Entry, error) 
 			}
 			// Repositories may carry database files; anywhere else they are state
 			// without an online-copy owner.
-			if ext := filepath.Ext(path); !d.IsDir() && (ext == ".db" || ext == ".sqlite") && !strings.HasPrefix(name, "data/stacks/") && !strings.HasPrefix(name, projectCopies) {
+			if ext := filepath.Ext(path); !d.IsDir() && (ext == ".db" || ext == ".sqlite") && !strings.HasPrefix(name, "data/stacks/") && !strings.HasPrefix(name, "data/repositories/") && !strings.HasPrefix(name, projectCopies) {
 				return fmt.Errorf("%s is a database that cannot be captured safely while Brine runs", name)
 			}
 			info, err := d.Info()
