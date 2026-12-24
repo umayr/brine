@@ -902,6 +902,107 @@ def rule(case):
     engine.run("rm", "-f", "-v", registry)  # Podman removes it before the container whose network it has
 
 
+POSTGRES = "docker.io/library/postgres:17-alpine"
+
+
+def move(case):
+    """a database moves to the paired host and back, with Brine killed while it copies"""
+    brine = Brine(case, case.options.image, agents=True)
+    host = Paired(case, brine)  # skips where there is no second engine
+    brine.start()
+    host.start()
+    host.beside_its_stacks()
+    host.pair(case.options.image)
+    case.engine.pull(POSTGRES)
+    case.engine.copy_images(host.engine, [POSTGRES])
+    # The same stack, as each engine has it.
+    old, new = case.stack(brine), case.stack(brine, engine=host.engine)
+    status, body = brine.api("POST", "/api/stacks", {"name": old.name, "pkl_content": f'''amends "dill.pkl"
+
+config {{
+  name = "{old.name}"
+  engine = "{case.engine.kind}"
+  volumes {{ ["data"] {{}} ["bak"] {{}} }}
+  services {{
+    ["app"] {{
+      image = "{POSTGRES}"
+      pullPolicy = "never"
+      environment {{ ["POSTGRES_HOST_AUTH_METHOD"] = "trust" }}
+      mounts {{
+        {mount("data", "/var/lib/postgresql/data")}
+        {mount("bak")}
+      }}
+    }}
+  }}
+}}
+'''})
+    ensure(status == 201, "created the stack", (status, body))
+    old.schema(case.options.dill_pkl)
+
+    def sql(s, query):
+        return s.engine.run("exec", f"{s.name}_app", "psql", "-h", "127.0.0.1", "-U", "postgres", "-v", "ON_ERROR_STOP=1", "-tAc", query)
+
+    def serves(s):
+        wait_for(lambda: s.running() and s.engine.succeeds("exec", f"{s.name}_app", "psql", "-h", "127.0.0.1", "-U", "postgres", "-c", "select 1"),
+                 90, f"the database on {s.engine.kind}")
+
+    def post(action, **form):
+        status, body, _ = brine.post(f"/web/stacks/{old.name}/move/{action}", form)
+        ensure(status == 200, f"{action} is accepted", (status, page_text(body)[:600]))
+
+    def last():
+        return json.loads(brine.api("GET", f"/api/stacks/{old.name}/move")[1])
+
+    def ends(state):
+        wait_for(lambda: last()["state"] == state or last().get("waits_for_person"), 300, f"the move to be {state}", every=0.5)
+        ensure(last()["state"] == state, f"the move is {state}", last())
+
+    def target(at):
+        status, body, _ = brine.post(f"/web/stacks/{old.name}/host", {"host": at})
+        ensure(status in (200, 204), "changed the target", (status, page_text(body)[:300]))
+        page = brine.get(f"/stacks/{old.name}")
+        ensure(re.search(rf'<option value="{at}" selected', page), "the page shows the new target")
+
+    old.ok()
+    serves(old)
+    sql(old, "create table notes as select i, md5(i::text) as words from generate_series(1, 200000) i")
+    content = "select count(*), md5(string_agg(words, '' order by i)) from notes"
+    want = sql(old, content)
+    old.in_volume("bak", "head -c 400000000 /dev/urandom > /d/blob", write=True)
+    blob = old.checksums("bak")
+
+    post("review", host=host.host)
+    page = wait_for(lambda: (lambda b: b if 'id="move-reviewed"' in b else None)(brine.get(f"/stacks/{old.name}/move")), 120, "the review")
+    review = re.search(r'name="review" value="([^"]+)"', page)
+    ensure(review, "the review offers to move", page_text(page)[:1500])
+    post("start", review=review.group(1), confirm=old.name)
+    wait_for(lambda: last().get("bytes") or last()["state"] != "moving", 120, "the copy to go on", every=0.1)
+    ensure(last()["step"] == "copy", "it copies", last())
+    ensure(old.op()["outcome"] != "success" and not old.containers(), "a deploy is refused while it moves")
+    brine.kill()
+    brine.resume()
+    ends("done")
+    ensure(not old.containers() and not new.containers(), "neither host has started it")
+
+    target("")  # this machine
+    answer = old.op()
+    ensure(not old.containers() and not new.containers() and "stack_moving" in answer["raw"], "the old host does not start it", answer["raw"])
+    target(host.host)
+    new.ok()
+    serves(new)
+    ensure(sql(new, content) == want, "the database has every row on the new host")
+    ensure(new.checksums("bak") == blob and old.checksums("bak") == blob, "both hosts have the file")
+    sql(new, "insert into notes values (0, 'new')")
+
+    post("return", move=last()["id"], confirm=old.name)
+    ends("returned")
+    ensure(not old.containers() and not new.containers(), "it is down on both")
+    old.ok()
+    serves(old)
+    ensure(sql(old, content) == want, "the old copy is as it was")
+    ensure(new.checksums("bak") == blob, "the new host keeps its data")
+
+
 # Name, function. The order is the order they start in: the slowest first.
 CASES = {
     "git": git,
@@ -910,6 +1011,7 @@ CASES = {
     "failed-restore": failed_restore,
     "killed-restore": killed_restore,
     "paired": paired,
+    "move": move,
     "recipes": recipes,
     "remade": remade,
     "remove": remove,

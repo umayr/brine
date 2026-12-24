@@ -28,7 +28,7 @@
     </form></details>{{end}}
   {{end}}
   {{if eq .State "done" "cancelled" "returned"}}<div class="ui-actions"><a class="ui-button {{if eq .State "done"}}ui-button-primary{{else}}ui-button-outline{{end}}" id="move-plan" href="/stacks/{{$stack}}">Open the stack to plan on {{if eq .State "done"}}{{.To.Name}}{{else}}{{.From.Name}}{{end}}</a></div>{{end}}
-  {{if and .Steps .Active}}<ol class="move-steps" aria-label="Steps">{{range .Steps}}<li class="move-step move-step-{{.State}}"{{if eq .State "now"}} aria-current="step"{{end}}>{{template "ui/mark" (dict "Kind" (index (dict "done" "ok" "now" "waiting" "next" "off") .State) "Label" (index (dict "done" "Done" "now" "Now" "next" "Not yet") .State))}}<span>{{.Label}}</span></li>{{end}}</ol>{{end}}
+  {{if .Steps}}<ol class="move-steps" aria-label="Steps">{{range .Steps}}<li class="move-step move-step-{{.State}}"{{if eq .State "now"}} aria-current="step"{{end}}>{{template "ui/mark" (dict "Kind" (index (dict "done" "ok" "now" "waiting" "next" "off") .State) "Label" (index (dict "done" "Done" "now" "Now" "next" "Not yet") .State))}}<span>{{.Label}}</span></li>{{end}}</ol>{{end}}
   {{if and .Copies (not (eq .State "refused" "returned"))}}{{template "move-copies" (dict "Copies" .Copies "Label" "What is copied" "States" true)}}{{end}}
 </section>
 {{if eq .State "done"}}

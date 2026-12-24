@@ -4,6 +4,7 @@ package web
 // what it needs of the stack, its pages and its API.
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -538,19 +539,11 @@ func (h *Handler) moveView(ctx context.Context, stack *store.Stack, m moves.View
 	}
 	v.App = moveApp(m)
 	v.CanUnasked = m.State == moves.Cancelling && !m.Unasked && (m.Trouble != "" || m.Why != nil)
-	at := slices.Index(moves.Steps, m.Step)
-	for i, step := range moves.Steps {
-		s := moveStep{Label: moveStepLabels[step], State: "next"}
-		switch {
-		case i < at || m.State == moves.Done || at < 0:
-			s.State = "done"
-		case i == at && m.State == moves.Moving:
-			s.State = "now"
+	if m.State == moves.Moving {
+		at := slices.Index(moves.Steps, m.Step)
+		for i, step := range moves.Steps {
+			v.Steps = append(v.Steps, moveStep{Label: moveStepLabels[step], State: [...]string{"done", "now", "next"}[cmp.Compare(i, at)+1]})
 		}
-		v.Steps = append(v.Steps, s)
-	}
-	if m.State == moves.Returning || m.State == moves.Returned {
-		v.Steps = nil
 	}
 	v.Progress = moveProgress(m)
 	if m.State != moves.Done {
@@ -581,7 +574,9 @@ func moveApp(m moves.View) string {
 			return "The app still runs on " + from + "."
 		case moves.Down:
 			return "The app is being taken down on " + from + "."
-		case moves.Mark, moves.Copy:
+		case moves.Mark:
+			return "The app is down, and is being locked on both hosts. " + from + " still has all of the data."
+		case moves.Copy:
 			return locked + " " + from + " still has all of the data."
 		}
 		return locked + " The data is on " + to + ", and " + from + " still has its copy."

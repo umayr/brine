@@ -718,9 +718,10 @@ class Paired:
         self.case.note("volume", self.state, self.runner)
         self.case.note("container", self.agent, self.runner)
         args = ["run", "-d", "--name", self.agent, "--stop-timeout", "30", "-v", f"{self.state}:/var/lib/brine-agent"]
-        if self.runner is self.outer:
+        if self.outer.kind == "docker":
             flags = ["--engine-socket", "/dsock/docker.sock"]
-            args += ["--no-healthcheck", "--network", f"container:{self.dind}", "-v", f"{self.dsock}:/dsock"]
+            args += ["--no-healthcheck"] + (["--network", f"container:{self.dind}", "-v", f"{self.dsock}:/dsock"] if self.runner is self.outer
+                                            else ["--network", "host", "-v", "/dsock:/dsock"])
         else:
             socket_path = self.runner.host_socket
             flags = ["--engine", "podman", "--engine-socket", socket_path]
@@ -730,6 +731,12 @@ class Paired:
             args += ["-e", "BRINE_JOIN"]
         args += ["--entrypoint", "brine", image, "agent", "--state-dir", "/var/lib/brine-agent"] + flags
         self.runner.run(*args, env={"BRINE_JOIN": join} if join else None)
+
+    def beside_its_stacks(self):
+        """have the agent run on the engine it serves, as a real one does: it
+        copies data with the image of its own container"""
+        if self.runner is self.outer:
+            self.runner = self.engine
 
     def connected(self, host=None):
         """Brine's page says Connected while it is still checking the host, too. A fine host has the word on its mark only; releases up to v0.35.0 print it"""
