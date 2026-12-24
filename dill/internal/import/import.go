@@ -91,6 +91,12 @@ type Options struct {
 	// for a caller that stores variables: their values are then not written into
 	// the recipe but returned in [Result.Values]. Nil refuses env_file.
 	EnvFiles map[string]string
+	// Environment holds values an engine reports, by service and name, for a
+	// file that leaves them out. They become variables as those of EnvFiles do.
+	// A name may be any an engine takes, such as "discovery.type".
+	Environment map[string]map[string]string
+	// Comments are written above the recipe's services, so Result.Notes has them.
+	Comments []string
 }
 
 // ComposeProjectName matches the names Compose accepts for a project.
@@ -269,12 +275,15 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	if len(c.found) > 0 {
 		return failed()
 	}
-	values := useEnvFiles(order, services, envRefs, read)
+	values, secrets, err := useValues(order, services, envRefs, read, opts.Environment)
+	if err != nil {
+		return none, err
+	}
 	stack = cmp.Or(opts.Name, stack)
 	if err := validateConverted(stack, services, declarations, networks); err != nil {
 		return none, fmt.Errorf("compose: translated configuration failed Dill runtime validation")
 	}
-	recipe := render(recipeHead{schema, stack, opts.Engine, extensions}, place, services, declarations, networks, pinned)
+	recipe := render(recipeHead{schema, stack, opts.Engine, extensions, opts.Comments}, place, services, declarations, networks, pinned)
 	if opts.VariablePrefix != "" {
 		// Only the recipe's own expressions hold an unescaped quote like this.
 		for _, read := range []string{`read("env:`, `read?("env:`} {
@@ -287,6 +296,7 @@ func ConvertReport(r io.Reader, schema string, opts Options) (Result, error) {
 	for _, name := range slices.Sorted(maps.Keys(services)) {
 		out.Secrets = append(out.Secrets, findSecrets(name, services[name], lines[name])...)
 	}
+	out.Secrets = append(out.Secrets, secrets...)
 	return out, nil
 }
 
@@ -792,6 +802,7 @@ func pklString(s string) string { return `"` + pklEscape(s) + `"` }
 type recipeHead struct {
 	schema, stack, engine string
 	extensions            bool
+	comments              []string
 }
 
 func render(head recipeHead, place bindPlace, services map[string]service, declarations map[string]config.VolumeDeclaration, networks []config.NetworkDeclaration, pinned map[string]pinNote) []byte {
@@ -806,6 +817,10 @@ func render(head recipeHead, place bindPlace, services map[string]service, decla
 	}
 	if engine != "" {
 		fmt.Fprintf(&b, "  engine = %s\n", pklString(engine))
+	}
+	for _, comment := range head.comments {
+		// Each is one note: it ends with a full stop, as comments() expects.
+		writeComment(&b, "  ", "%s.", strings.TrimSuffix(comment, "."))
 	}
 	b.WriteString("  services {\n")
 	names := make([]string, 0, len(services))

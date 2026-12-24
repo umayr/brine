@@ -86,6 +86,7 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 	g.limit(mayOf(r))
 	if kind == kindContainers {
 		g.Tree = containerTree(g.ID, g.Name, g.Containers, h.brineStacks(), g.State == groupStale)
+		g.Tree.offerBring(mayOf(r))
 	}
 	h.renderPartial(w, r, "container-group", g)
 }

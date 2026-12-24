@@ -67,7 +67,9 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "container-list-error", err.Error())
 		return
 	}
-	h.renderPartial(w, r, "container-tree", containerTree(localGroupID, h.machineName(r.Context()), containers, h.brineStacks(), false))
+	tree := containerTree(localGroupID, h.machineName(r.Context()), containers, h.brineStacks(), false)
+	tree.offerBring(mayOf(r))
+	h.renderPartial(w, r, "container-tree", tree)
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action

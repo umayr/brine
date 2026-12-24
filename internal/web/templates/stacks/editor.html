@@ -16,6 +16,7 @@
       <li>Open the <a href="/stacks/{{.Stack.Name}}">stack page</a>, Plan, read the review, then Apply. Check the application and its data. If it starts empty, the Compose folder or project name was wrong: your data is still where it was. Take the stack down and correct the recipe.</li>
     </ol>
     <div>To go back, take the stack down and deploy it from Compose again. More in <a href="https://github.com/umayr/brine/blob/main/dill/docs/move-from-compose.md" rel="noreferrer noopener" target="_blank">Move a Compose stack to Dill</a>.</div>{{template "ui/alert-end"}}{{end}}
+{{if .BroughtProject}}{{template "ui/bring-steps" .}}{{end}}
 {{if .ComposeVariables}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>The recipe reads these variables. Set them on the <a href="/stacks/{{.Stack.Name}}/variables">Variables tab</a> before you plan: {{range $i, $v := .ComposeVariables}}{{if $i}}, {{end}}<span class="ui-mono">{{$v}}</span>{{end}}.</span>{{template "ui/alert-close"}}{{end}}
 <div class="nf-layout">
 
