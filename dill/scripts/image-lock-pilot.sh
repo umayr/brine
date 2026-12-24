@@ -18,7 +18,7 @@ a=""; b=""
 cleanup() {
   set +e
   # The random project name is unique to this invocation; never prune globally.
-  docker rm -f "${id}_web" "$registry" >/dev/null 2>&1
+  docker rm -f -v "${id}_web" "$registry" >/dev/null 2>&1
   docker network rm "$id" >/dev/null 2>&1
   [[ -z $repo ]] || docker image rm "$repo:latest" "$repo:a" "$repo:b" >/dev/null 2>&1
   [[ -z $a ]] || docker image rm "$a" >/dev/null 2>&1

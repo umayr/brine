@@ -20,7 +20,8 @@ fi
 cleanup() {
   # The hosted VM is discarded; do not prune shared image or volume stores.
   "$engine" rm -f "${stack}_app" >/dev/null 2>&1 || :
-  docker rm -f "${stack}-registry" >/dev/null 2>&1 || :
+  docker rm -f -v "${stack}-registry" >/dev/null 2>&1 || :
+  "$engine" network rm "$stack" >/dev/null 2>&1 || :
   rm -rf -- "$d"
 }
 trap cleanup EXIT

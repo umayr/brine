@@ -172,10 +172,41 @@ inventory() {
          $1 !~ /^(docker\.io\/|ghcr\.io\/|quay\.io\/)/ && $1 ~ /^(localhost|127\.|brine:)/ {print "image " $1}'
 }
 
+# A part that does not remove what it made is a finding, and an interrupted one
+# cannot: say what is left, then remove it by name.
+left='' baseline='' lanes=()
+sweep() {
+  local e new kind name
+  [[ -n $baseline ]] || return 0
+  baseline=
+  for e in d f r; do
+    new=$(comm -13 "$run/before-$e" <(inventory "$e" | sort))
+    [[ -n $new ]] || continue
+    while read -r kind name; do
+      left+="$e: $kind $name"$'\n'
+      case $kind in
+      container) engine_cli "$e" rm -f -v "$name" ;;
+      volume) engine_cli "$e" volume rm "$name" ;;
+      network) engine_cli "$e" network rm "$name" ;;
+      image) engine_cli "$e" rmi "$name" ;;
+      esac >/dev/null 2>&1 || left+="  (could not remove it)"$'\n'
+    done <<<"$(sort -k1,1 <<<"$new")" # containers, images, networks, volumes
+  done
+}
+stop_tree() {
+  local child
+  for child in $(pgrep -P "$1"); do stop_tree "$child"; done
+  kill -TERM "$1" 2>/dev/null || :
+}
+
 started_services=
 cleanup() {
   status=$?
   trap - EXIT
+  trap '' INT TERM HUP
+  local lane
+  for lane in ${lanes[@]+"${lanes[@]}"}; do stop_tree "$lane"; done
+  sweep || echo "full-checks: could not look for leftovers" >&2
   if [[ -n $started_services ]]; then
     # By the socket's path, which only these two processes have.
     sudo pkill -f -- "system service --time=0 unix://$rootful" || :
@@ -205,6 +236,7 @@ for e in d f r; do
   [[ -z $(engine_cli "$e" ps -aq) ]] || refuse "an engine ($e) has containers; use one with nothing to keep"
   inventory "$e" | sort >"$run/before-$e"
 done
+baseline=1
 
 # The rootful tests call "podman" themselves.
 printf '#!/bin/sh\nexec %s --remote --url unix://%s "$@"\n' "$(command -v podman)" "$rootful" >"$run/bin/podman"
@@ -303,28 +335,14 @@ lane() {
 }
 
 begun=$SECONDS
-lanes=()
 for l in d f r; do
   lane "$l" &
   lanes+=($!)
 done
 wait "${lanes[@]}" # not the services, which run until cleanup
+lanes=()
 
-# A part that does not remove what it made is a finding: say it, then remove it.
-left=
-for e in d f r; do
-  new=$(comm -13 "$run/before-$e" <(inventory "$e" | sort))
-  [[ -n $new ]] || continue
-  while read -r kind name; do
-    left+="$e: $kind $name"$'\n'
-    case $kind in
-    container) engine_cli "$e" rm -f -v "$name" ;;
-    volume) engine_cli "$e" volume rm "$name" ;;
-    network) engine_cli "$e" network rm "$name" ;;
-    image) engine_cli "$e" rmi "$name" ;;
-    esac >/dev/null 2>&1 || left+="  (could not remove it)"$'\n'
-  done <<<"$(sort -k1,1 <<<"$new")" # containers, images, networks, volumes
-done
+sweep
 
 echo
 printf '| Part | Result | Seconds | Why or what was left out |\n|---|---|---|---|\n'
