@@ -58,6 +58,7 @@ func (c *Checker) DefaultWait() int {
 
 var ErrWait = errors.New("the wait is between 0 and 30 days")
 
+// SetDefaultWait keeps the days that rules without their own wait.
 func (c *Checker) SetDefaultWait(days int) error {
 	if days < 0 || days > MaxWaitDays {
 		return ErrWait
@@ -77,10 +78,6 @@ func (c *Checker) SetDefaultWait(days int) error {
 func (c *Checker) Age(ref, digest string) (since time.Time, published, ok bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.age(ref, digest)
-}
-
-func (c *Checker) age(ref, digest string) (time.Time, bool, bool) {
 	s, ok := c.st.Seen[repository(ref)+"@"+digest]
 	if !ok {
 		return time.Time{}, false, false

@@ -284,6 +284,7 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 		s.ImageID = ""
 		if s.Versions != nil {
 			s.Versions.Source = releaseNotes(s.Versions.Source)
+			s.Versions.Also = nil // only the rule's to take
 			if len(s.Versions.Newer) > 0 {
 				v.Newer = append(v.Newer, s.Service)
 			}
