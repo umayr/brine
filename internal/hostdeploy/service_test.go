@@ -634,7 +634,7 @@ func TestSetTargetWaitsForTheLockAndRefusesWhileBlocked(t *testing.T) {
 	s, in := setup(t, f)
 	rec, _ := s.Plan(context.Background(), in)
 	ran := false
-	if err := s.SetTarget("web", func() error { ran = true; return nil }); err != nil || !ran {
+	if err := s.SetTarget(t.Context(), "web", func() error { ran = true; return nil }); err != nil || !ran {
 		t.Fatalf("set target: %v", err)
 	}
 	f.apply = &applyStream{end: errors.New("lost")}
@@ -642,7 +642,7 @@ func TestSetTargetWaitsForTheLockAndRefusesWhileBlocked(t *testing.T) {
 	wait(t, run)
 	ran = false
 	var blocked *BlockedError
-	if err := s.SetTarget("web", func() error { ran = true; return nil }); !errors.As(err, &blocked) || ran {
+	if err := s.SetTarget(t.Context(), "web", func() error { ran = true; return nil }); !errors.As(err, &blocked) || ran {
 		t.Fatalf("set target while blocked: %v ran=%v", err, ran)
 	}
 }

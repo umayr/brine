@@ -35,6 +35,9 @@ func CreateFailure(err error) string {
 	if errors.Is(err, ErrNoEntrypoint) {
 		return ErrNoEntrypoint.Error()
 	}
+	if module := (*SubmoduleError)(nil); errors.As(err, &module) {
+		return "The stack was not created: " + module.Error()
+	}
 	if errors.Is(err, ErrClone) {
 		return "Git could not clone the repository; check the URL, the branch and the credential in Settings → Git, then retry"
 	}
@@ -63,9 +66,12 @@ func CreateStack(ctx context.Context, st store.StackStore, runner *Runner, name 
 		return nil, err
 	}
 	return attempts.CreateGitAttempt(ctx, name, src, entrypoint, func(ctx context.Context, dest string) error {
-		if err := runner.Clone(ctx, src.URL, src.Branch, dest); err != nil {
+		if err := runner.Clone(SourceContext(ctx, src), src.URL, src.Branch, dest); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
+			}
+			if module := (*SubmoduleError)(nil); errors.As(err, &module) {
+				return module
 			}
 			for _, known := range []error{ErrSignIn, ErrNoBranch} {
 				if errors.Is(err, known) {

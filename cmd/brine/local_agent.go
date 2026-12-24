@@ -72,15 +72,15 @@ func startLocalAgent(dataDir, secretsDir, engineName, engineHost string, contain
 	warnf := logf
 	logf = prefixed("Brine's own agent: ", logf)
 	deployOff := ""
-	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost)
-	if err != nil {
-		logf("deploying is off: %v", err)
-		deployOff = localDeploysOffReason(err)
-	}
 	service := &agenthost.Service{
 		Version: version, DillVersion: version, Self: ownContainerID(),
 		Access: deployAccess, Engine: containers, Kind: engineKind(engineName), Logf: logf,
 		OwnDataFolder: true,
+	}
+	open, closeDeploy, err := localDeployOpener(dataDir, secretsDir, engineName, engineHost, service.HelperImage(publishedImage()))
+	if err != nil {
+		logf("deploying is off: %v", err)
+		deployOff = localDeploysOffReason(err)
 	}
 	a, err := serveLocalAgent(service, open, closeDeploy, logf)
 	if a != nil {
@@ -140,7 +140,7 @@ func prefixed(prefix string, logf func(format string, args ...any)) func(format 
 // localDeployOpener is deployOpener for Brine's own host: Dill's state, the Pkl
 // cache and uploaded projects in <data>/local-agent, the secret files folder of
 // local operations, and a folder for each stack's relative bind mounts.
-func localDeployOpener(dataDir, secretsDir, engineName, engineHost string) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
+func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, image func(context.Context) (string, error)) (func(context.Context) (*agenthost.Deploying, error), func(), error) {
 	socket, isUnix := strings.CutPrefix(engineHost, "unix://")
 	if !isUnix {
 		return nil, nil, errNotUnixSocket
@@ -153,7 +153,7 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string) (func
 		secretsDir = secretfiles.DefaultDir
 	}
 	dir := filepath.Join(data, "local-agent")
-	return deployOpener(dir, secretsDir, "pkl", engineName, socket, pairedBindRoot(dir), true)
+	return deployOpener(dir, secretsDir, "pkl", engineName, socket, pairedBindRoot(dir), true, image)
 }
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and

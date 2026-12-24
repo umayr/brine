@@ -105,10 +105,12 @@ func (s *Service) copyFolder(ctx context.Context, r Repository, f Folder, name, 
 	if err := s.dropChange(r.ID, name); err != nil {
 		return err
 	}
-	// Relative, so that a moved or restored data folder still works.
-	remote := "../../../repositories/" + r.ID + "/checkout"
-	return s.git.CopyFolder(ctx, s.checkout(r.ID), dest, remote, r.Branch, f.Path, f.File)
+	return s.git.CopyFolder(ctx, s.checkout(r.ID), dest, origin(r.ID), r.Branch, f.Path, f.File)
 }
+
+// origin is where a stack's copy pulls from: relative, so that a moved or
+// restored data folder still works.
+func origin(id string) string { return "../../../repositories/" + id + "/checkout" }
 
 // Add makes a stack of a listed folder, on host ("" is Brine's own machine).
 // The caller checks that the host is paired. Nothing is deployed, and
@@ -185,13 +187,6 @@ func (s *Service) compare(ctx context.Context, id, name, folder string) (Reposit
 	}
 	c.EntryCurrent, c.EntryIncoming = st.EffectiveEntrypoint(), f.File
 	total := 0
-	keep := func(into map[string][]byte, file string, data []byte) error {
-		if total += len(data); total > maxCompareBytes || len(into) == maxCompareFiles {
-			return errors.New("the files are too many or too large to compare, so the stack cannot be switched")
-		}
-		into[file] = data
-		return nil
-	}
 	mine, err := s.stacks.SourceFiles(name)
 	if err != nil {
 		return r, f, c, errors.New("the stack's files cannot be read")
@@ -201,44 +196,18 @@ func (s *Service) compare(ctx context.Context, id, name, folder string) (Reposit
 		if err != nil {
 			return r, f, c, errors.New("the stack's files cannot be read")
 		}
-		if err := keep(c.Current, file, []byte(data)); err != nil {
-			return r, f, c, err
+		if total += len(data); total > maxCompareBytes || len(c.Current) == maxCompareFiles {
+			return r, f, c, errTooMuch
 		}
+		c.Current[file] = []byte(data)
 	}
 	checkout := s.checkout(id)
-	theirs, err := s.git.TrackedFiles(ctx, checkout, f.Path)
+	c.Candidate, err = s.folderFiles(ctx, checkout, f.Path)
 	if err == nil {
 		err = s.git.Unfetched(ctx, checkout, f.Path)
 	}
 	if err != nil {
 		return r, f, c, err
-	}
-	root, err := os.OpenRoot(checkout)
-	if err != nil {
-		return r, f, c, errors.New("the repository's files cannot be read")
-	}
-	defer root.Close()
-	for _, file := range theirs {
-		full := path.Join(f.Path, file)
-		var data []byte
-		info, err := root.Lstat(full)
-		switch {
-		case err != nil:
-		case info.Mode()&fs.ModeSymlink != 0:
-			var target string
-			target, err = root.Readlink(full)
-			data = []byte("link to " + target + "\n")
-		case info.Size() > maxCompareBytes:
-			err = errors.New("too large")
-		default:
-			data, err = root.ReadFile(full)
-		}
-		if err != nil {
-			return r, f, c, fmt.Errorf("%s cannot be compared", full)
-		}
-		if err := keep(c.Candidate, file, data); err != nil {
-			return r, f, c, err
-		}
 	}
 	// Maps marshal with their keys sorted.
 	sealed, err := json.Marshal([]any{id, name, f, c.EntryCurrent, c.Current, c.Candidate})
@@ -248,6 +217,46 @@ func (s *Service) compare(ctx context.Context, id, name, folder string) (Reposit
 	sum := sha256.Sum256(sealed)
 	c.Token = hex.EncodeToString(sum[:])
 	return r, f, c, nil
+}
+
+var errTooMuch = errors.New("the files are too many or too large to compare")
+
+// folderFiles reads what Git tracks in folder of a checkout, to be compared.
+func (s *Service) folderFiles(ctx context.Context, checkout, folder string) (map[string][]byte, error) {
+	names, err := s.git.TrackedFiles(ctx, checkout, folder)
+	if err != nil {
+		return nil, err
+	}
+	root, err := os.OpenRoot(checkout)
+	if err != nil {
+		return nil, errors.New("the repository's files cannot be read")
+	}
+	defer root.Close()
+	files, total := map[string][]byte{}, 0
+	for _, file := range names {
+		full := path.Join(folder, file)
+		var data []byte
+		info, err := root.Lstat(full)
+		switch {
+		case err != nil:
+		case info.Mode()&fs.ModeSymlink != 0:
+			var target string
+			target, err = root.Readlink(full)
+			data = []byte("link to " + target + "\n")
+		case info.Size() > maxCompareBytes:
+			return nil, errTooMuch
+		default:
+			data, err = root.ReadFile(full)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("%s cannot be compared", full)
+		}
+		if total += len(data); total > maxCompareBytes || len(files) == maxCompareFiles {
+			return nil, errTooMuch
+		}
+		files[file] = data
+	}
+	return files, nil
 }
 
 // Switch changes a workspace stack's source to the repository folder, if it

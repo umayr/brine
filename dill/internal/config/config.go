@@ -51,6 +51,7 @@ type Service struct {
 	NamespaceID    string                         `json:"-"` // runtime-only inspected owner ID; not part of source or hash
 	CarriedVolumes []VolumeMount                  `json:"-"` // runtime-only anonymous volumes of the replaced container
 	CarriedHeld    bool                           `json:"-"` // runtime-only: the replaced container still holds them, so a failed one is removed
+	Holds          []VolumeMount                  `json:"-"` // runtime-only storage it must not start without; not part of the hash. See HoldStorage
 	NetworkMode    string                         `json:"networkMode"`
 	Networks       []NetworkAttachment            `json:"networks,omitempty"`
 	HealthCheck    *HealthCheck                   `json:"healthcheck"`

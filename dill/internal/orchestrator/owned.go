@@ -198,6 +198,11 @@ func ReviewOwned(ctx context.Context, engine Engine, scope OwnedScope) ([]Owned,
 	if !ok {
 		return nil, nil
 	}
+	if scope.Data {
+		if err := CheckNotMoving(ctx, engine, scope.Stack); err != nil {
+			return nil, err
+		}
+	}
 	d, volumes, err := recipeNames(scope.Recipe, scope.Stack)
 	if err != nil {
 		return nil, err

@@ -23,7 +23,7 @@ func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) 
 	if err != nil {
 		return nil
 	}
-	return d.s.web.DueUpdates(st, t.Steps)
+	return d.s.web.DueUpdates(st, t)
 }
 
 // settleRule ends the change of recipe of an update rule's request, whose deploy

@@ -356,3 +356,43 @@ func TestDeclinedDeployStillAsksOnAPairedHost(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// The volumes and files that a stack's own move wrote are not an earlier
+// stack's. Anything else there is asked about as before.
+func TestMovedDataNeedsNoTakeOver(t *testing.T) {
+	const move = "0123456789abcdef0123456789abcdef"
+	changes := []*agentapi.PlannedChange{
+		{Verb: "none", Resource: &agentapi.DeployResource{Kind: "volume", Name: "web_data"}},
+		{Verb: "none", Resource: &agentapi.DeployResource{Kind: "file", Name: "conf/app.conf"}},
+	}
+	for name, tc := range map[string]struct {
+		moved string
+		extra []*agentapi.Volume
+		want  []string
+		asks  bool
+	}{
+		"moved":           {moved: move},
+		"never moved":     {want: []string{"web_data"}, asks: true},
+		"another move":    {moved: "ffffffffffffffffffffffffffffffff", want: []string{"web_data"}, asks: true},
+		"one more volume": {moved: move, extra: []*agentapi.Volume{{Name: "web_old", Stack: "web"}}, want: []string{"web_old"}, asks: true},
+	} {
+		for _, host := range []string{"h1", LocalHost} {
+			t.Run(name+"/"+host, func(t *testing.T) {
+				f := newFake()
+				f.resources = hostVolumes(append(tc.extra, &agentapi.Volume{Name: "web_data", Stack: "web", MoveId: move})...)
+				f.plan.GetPlan().Changes = append(f.plan.GetPlan().Changes, changes...)
+				s, in := setup(t, f)
+				in.Host = host
+				s.Moved = func(stack, on string) string {
+					if stack != in.Stack || on != host {
+						t.Errorf("asked about %s on %s", stack, on)
+					}
+					return tc.moved
+				}
+				if rec := mustPlan(t, s, in); rec.TakeOver != tc.asks || !slices.Equal(rec.TakeOverVolumes, tc.want) {
+					t.Fatalf("take over %v, volumes %v, resources %v", rec.TakeOver, rec.TakeOverVolumes, rec.TakeOverResources)
+				}
+			})
+		}
+	}
+}

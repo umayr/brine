@@ -152,6 +152,13 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 		return err
 	}
 	defer unlock()
+	if !d.New {
+		if hosts := s.Deploy(); hosts != nil {
+			if err := hosts.NotMoving(ctx, d.Stack); err != nil {
+				return &Problem{409, err.Error()}
+			}
+		}
+	}
 	return s.Drafts.Accept(id, digest, func(d drafts.Draft) error {
 		var err error
 		if d.New {

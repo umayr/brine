@@ -107,6 +107,7 @@ func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
 		SnippetCompletions: h.snippetCompletions(),
 		Recipes:            recipes.All(),
 		LocalDeploys:       h.localDeployOn(),
+		Defaults:           h.gitDefaults(),
 	})
 }
 
@@ -182,10 +183,12 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 
 	var revision, gitState, gitStateDetail, gitUnpushed string
 	var gitCanCommit bool
+	var gitModules submodulesView
 	if stack.Git != nil {
 		repoDir, err := h.store.RepoDir(name)
 		if err == nil {
 			revision, err = h.git.ShortRef(r.Context(), repoDir)
+			gitModules.List, gitModules.Err = h.git.Submodules(repoDir, stack.Git.Folder)
 		}
 		if err == nil {
 			var dirty bool
@@ -219,6 +222,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		Deployed:         deployed,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
 		GitRevision:      revision,
+		GitModules:       gitModules,
 		GitState:         gitState,
 		GitStateDetail:   gitStateDetail,
 		GitUnpushed:      gitUnpushed,
@@ -248,6 +252,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	}
 	if auth.IsAccount(r) {
 		detail.UpdateRule = h.updateRuleView(r.Context(), stack)
+		reliability := h.stackReliabilityOf(r.Context(), stack)
+		detail.Reliability = &reliability
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.Waiting = h.waitingOf(name)
@@ -985,6 +991,7 @@ func (h *Handler) stackGitCreate(w http.ResponseWriter, r *http.Request) {
 		ReadOnly:     readOnly,
 		AutoDeploy:   autoDeploy,
 		PollInterval: pollInterval,
+		Submodules:   r.FormValue("git_submodules") == "on",
 	}
 
 	ctx, cancel := gitpkg.CreateContext(r.Context(), h.deployTimeout)
@@ -1038,7 +1045,7 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "The repository could not be fetched: "+store.RedactURLs(err.Error()))
 		return
 	}
-	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git)
 	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
 		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
 		return
@@ -1083,13 +1090,14 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	src.ReadOnly = r.FormValue("git_read_only") == "on"
 	src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
 	src.PollInterval = r.FormValue("git_poll_interval")
+	src.Submodules = r.FormValue("git_submodules") == "on"
 	// Its repository decides the rest, so the form sends only auto-deploy.
 	if src.Repository != "" {
 		src = *stack.Git
 		src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
 	}
 
-	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder {
+	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder || src.Submodules != stack.Git.Submodules {
 		made, ok := h.changing(w, r, name)
 		if !ok {
 			return

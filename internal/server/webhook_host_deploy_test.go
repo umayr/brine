@@ -94,6 +94,12 @@ type syntheticHost struct {
 	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
 	status string
+	// storage answers CheckStorage.
+	storage *agentapi.CheckStorageResponse
+}
+
+func (h *syntheticHost) CheckStorage(context.Context, *agentapi.CheckStorageRequest, ...grpc.CallOption) (*agentapi.CheckStorageResponse, error) {
+	return h.storage, nil
 }
 
 func (h *syntheticHost) Status(context.Context, *agentapi.StatusRequest, ...grpc.CallOption) (*agentapi.StatusResponse, error) {

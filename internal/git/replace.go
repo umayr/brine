@@ -101,6 +101,14 @@ func (r *Runner) UseRemote(ctx context.Context, repoDir, branch, token string, b
 	if now.Token != token {
 		return "", ErrReviewStale
 	}
+	remote, err := r.output(ctx, repoDir, "--git-dir=.git", "ls-remote", "--get-url", "origin")
+	if err != nil {
+		return "", err
+	}
+	modules, err := r.modulesAt(ctx, repoDir, now.to, strings.TrimSpace(remote))
+	if err != nil {
+		return "", err
+	}
 	if before != nil {
 		if err := before(); err != nil {
 			return "", err
@@ -110,15 +118,20 @@ func (r *Runner) UseRemote(ctx context.Context, repoDir, branch, token string, b
 	if err := r.run(ctx, repoDir, "--git-dir=.git", "update-ref", name, now.keep); err != nil {
 		return "", err
 	}
-	for _, args := range [][]string{
-		{"checkout", "--quiet", "--force", "-B", branch, now.to},
-		{"config", "branch." + branch + ".remote", "origin"},
-		{"config", "branch." + branch + ".merge", "refs/heads/" + branch},
-		{"remote", "set-branches", "origin", branch},
-	} {
-		if err := r.run(ctx, repoDir, append([]string{"--git-dir=.git", "--work-tree=."}, args...)...); err != nil {
-			return "", err
+	if _, err := r.withModules(ctx, repoDir, modulesDir(repoDir), modules, func() error {
+		for _, args := range [][]string{
+			{"checkout", "--quiet", "--force", "-B", branch, now.to},
+			{"config", "branch." + branch + ".remote", "origin"},
+			{"config", "branch." + branch + ".merge", "refs/heads/" + branch},
+			{"remote", "set-branches", "origin", branch},
+		} {
+			if err := r.run(ctx, repoDir, append([]string{"--git-dir=.git", "--work-tree=."}, args...)...); err != nil {
+				return err
+			}
 		}
+		return nil
+	}); err != nil {
+		return "", err
 	}
 	return now.ShortTo, nil
 }
@@ -183,13 +196,13 @@ func (r *Runner) refuseOverwrites(ctx context.Context, repoDir string, names []s
 	if len(names) == 0 {
 		return nil
 	}
-	list, err := r.output(ctx, repoDir, "--git-dir=.git", "ls-files", "-z")
+	list, err := r.tracked(ctx, repoDir, "")
 	if err != nil {
 		return fmt.Errorf("list tracked files: %w", err)
 	}
-	tracked := map[string]bool{}
-	for _, name := range split(list) {
-		tracked[name] = true
+	tracked, submodule := map[string]bool{}, map[string]bool{}
+	for _, f := range list {
+		tracked[f.path], submodule[f.path] = true, f.mode == "160000"
 	}
 	root, err := os.OpenRoot(repoDir)
 	if err != nil {
@@ -201,16 +214,31 @@ func (r *Runner) refuseOverwrites(ctx context.Context, repoDir string, names []s
 		for i := range parts {
 			prefix := strings.Join(parts[:i+1], "/")
 			info, err := root.Lstat(prefix)
+			if err == nil && submodule[prefix] && info.IsDir() && i < len(parts)-1 {
+				continue // what is in it is not Git's
+			}
 			if errors.Is(err, fs.ErrNotExist) || (err == nil && tracked[prefix]) {
 				break // nothing there, or Git's own to replace
 			}
 			if err != nil {
 				return fmt.Errorf("blocked: cannot check %s, which would be added: %w", name, err)
 			}
-			if i == len(parts)-1 || !info.IsDir() {
+			if last := i == len(parts)-1; last && info.IsDir() && allTracked(root, prefix, tracked) {
+				break // a folder of Git's becomes a file or a submodule
+			} else if last || !info.IsDir() {
 				return fmt.Errorf("blocked: it would overwrite %s, which Git does not track; move it, or remove it from the repository", prefix)
 			}
 		}
 	}
 	return nil
+}
+
+// allTracked reports whether folder holds nothing but tracked files.
+func allTracked(root *os.Root, folder string, tracked map[string]bool) bool {
+	return fs.WalkDir(root.FS(), folder, func(name string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && !tracked[name] {
+			err = fs.ErrExist
+		}
+		return err
+	}) == nil
 }

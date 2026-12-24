@@ -43,6 +43,12 @@ type LiveConfig struct {
 	Env            map[string]string // KEY → value; only user-set vars
 	Ports          []config.PortBinding
 	Volumes        []config.VolumeMount
+	// Holds are the marker files the container has under config.StorageHoldDir,
+	// which are not among Volumes: each is the storage and the file in it.
+	Holds []config.VolumeMount `json:"-"`
+	// StartError is what the engine says of the last start of a container that
+	// does not run, or empty.
+	StartError string `json:"-"`
 	// AddedPropagation is the targets of the binds whose propagation the engine
 	// chose itself, whatever was asked.
 	AddedPropagation map[string]bool `json:",omitempty"`

@@ -21,7 +21,9 @@ type Rule struct {
 var Routes = map[string]Rule{
 	// Authentication and sessions.
 	"POST /login":                  {"auth.login", nil},
+	"POST /login/factor":           {"auth.factor", nil},
 	"POST /logout":                 {"auth.logout", nil},
+	"POST /settings/second-factor": {"second-factor.update", nil},
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
@@ -53,7 +55,8 @@ var Routes = map[string]Rule{
 	"POST /settings/people/remove-waiting": {"person.remove_waiting", nil},
 
 	// Checks for newer images.
-	"POST /settings/general/image-updates":    {"settings.image-updates", nil},
+	"POST /settings/updates/checks":           {"settings.image-updates", nil},
+	"POST /settings/updates/wait":             {"settings.update-wait", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},
 	"POST /stacks/{name}/recipe":              {"stack.recipe.review", []string{"name"}},
@@ -62,6 +65,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/update-rule":     {"stack.update-rule.set", []string{"name"}},
 	"POST /web/stacks/{name}/update-rule/off": {"stack.update-rule.off", []string{"name"}},
+	"POST /web/stacks/{name}/reliability":     {"stack.reliability.set", []string{"name"}},
 	"PUT /api/stacks/{name}/update-rule":      {"stack.update-rule.set", []string{"name"}},
 	"DELETE /api/stacks/{name}/update-rule":   {"stack.update-rule.off", []string{"name"}},
 
@@ -84,6 +88,10 @@ var Routes = map[string]Rule{
 	"POST /api/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
 	"POST /api/repositories/{id}/stacks":         {"repository.stacks.add", []string{"id"}},
 	"POST /api/repositories/{id}/switch":         {"repository.stack.switch", []string{"id"}},
+	"POST /api/repositories/{id}/place/review":   {"repository.place.review", []string{"id"}},
+	"POST /api/repositories/{id}/place":          {"repository.place.set", []string{"id"}},
+	"POST /web/repositories/{id}/place/review":   {"repository.place.review", []string{"id"}},
+	"POST /web/repositories/{id}/place":          {"repository.place.set", []string{"id"}},
 	"POST /web/repositories":                     {"repository.connect", nil},
 	"POST /web/repositories/{id}/remove":         {"repository.remove", []string{"id"}},
 	"POST /web/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
@@ -153,6 +161,12 @@ var Routes = map[string]Rule{
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
+	"POST /web/stacks/{name}/move/review":             {"stack.move.review", []string{"name"}},
+	"POST /web/stacks/{name}/move/start":              {"stack.move.start", []string{"name"}},
+	"POST /web/stacks/{name}/move/cancel":             {"stack.move.cancel", []string{"name"}},
+	"POST /web/stacks/{name}/move/continue":           {"stack.move.continue", []string{"name"}},
+	"POST /web/stacks/{name}/move/return":             {"stack.move.return", []string{"name"}},
+	"POST /web/stacks/{name}/move/unmark":             {"stack.move.unmark", []string{"name"}},
 	"POST /web/stacks/{name}/host/plan":               {"stack.host_plan", []string{"name"}},
 	"POST /web/stacks/{name}/host/apply":              {"stack.host_deploy", []string{"name"}},
 	"POST /web/stacks/{name}/host/update-pull":        {"stack.host_update_pull", []string{"name"}},
@@ -204,12 +218,14 @@ var Routes = map[string]Rule{
 	"POST /settings/source-history": {"settings.source-history", nil},
 	// Git credentials: the form is never recorded, only that it was sent.
 	"POST /settings/git":             {"git.credential.save", nil},
+	"POST /settings/git/defaults":    {"git.defaults.save", nil},
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
 	// Registry logins: likewise.
 	"POST /settings/registries":        {"registry.login.save", nil},
 	"POST /settings/registries/delete": {"registry.login.delete", nil},
 	"POST /settings/registries/test":   {"registry.login.test", nil},
+	"POST /settings/reliability":       {"reliability.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},
