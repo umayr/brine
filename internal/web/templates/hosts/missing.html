@@ -2,6 +2,7 @@
 
 {{define "title"}}Host not found — Brine{{end}}
 {{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" .HostsPath "Label" .HostsLabel)}}{{end}}
 
 {{define "content"}}
 <div class="hosts">
