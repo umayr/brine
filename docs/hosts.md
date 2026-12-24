@@ -184,10 +184,10 @@ cancelled there. A move never deletes a volume of the old host.
 Data is read and written by short-lived containers, named
 `dill-move-…-helper`, from the image the agent itself runs in. An agent that runs
 as a plain program uses `ghcr.io/umayr/brine` of its own version, which has to be
-on that host's engine; a development build cannot move data. The same containers read
-[a stack's files](stack-data.md), so only one of
-the two runs for a stack at a time. A helper left by an
-agent that was killed is removed when the agent starts again.
+on that host's engine; a development build cannot move data. The same containers
+read [a stack's files](stack-data.md), so only one of the two runs for a stack at a
+time. A helper left by an agent that was killed is removed when the agent starts
+again.
 
 ## Hosts and their pages
 
