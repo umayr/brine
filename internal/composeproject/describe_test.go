@@ -169,7 +169,7 @@ func TestAFixedAddressIsKeptOnASharedNetwork(t *testing.T) {
 func TestWhatDillCannotDoIsSaid(t *testing.T) {
 	web := member("web", base(), container.Config{}, container.HostConfig{
 		SecurityOpt: []string{"seccomp={\"long\":1}"}, IpcMode: "host", Runtime: "nvidia",
-		Resources: container.Resources{DeviceRequests: []container.DeviceRequest{{}}},
+		Resources: container.Resources{DeviceRequests: []container.DeviceRequest{{Driver: "other", Count: 1}}},
 	})
 	second := member("web", base(), container.Config{}, container.HostConfig{})
 	out, err := Describe(input(web, second))
@@ -177,13 +177,54 @@ func TestWhatDillCannotDoIsSaid(t *testing.T) {
 		t.Fatal(err)
 	}
 	blockers := strings.Join(out.Blockers, "\n")
-	for _, want := range []string{"2 copies", "security option seccomp,", "GPUs", "(ipc)", "nvidia runtime"} {
+	for _, want := range []string{"2 copies", "security option seccomp,", "other than NVIDIA GPUs", "(ipc)", "nvidia runtime"} {
 		if !strings.Contains(blockers, want) {
 			t.Errorf("missing %q in\n%s", want, blockers)
 		}
 	}
 	if strings.Contains(blockers, "long") {
 		t.Fatal(blockers)
+	}
+}
+
+func TestGPUsAreConverted(t *testing.T) {
+	gpu := func(r container.DeviceRequest) container.HostConfig {
+		if r.Capabilities == nil {
+			r.Capabilities = [][]string{{"gpu"}}
+		}
+		return container.HostConfig{Resources: container.Resources{DeviceRequests: []container.DeviceRequest{r}}}
+	}
+	withRuntime := gpu(container.DeviceRequest{Driver: "nvidia", Count: -1})
+	withRuntime.Runtime = "nvidia"
+	for name, tc := range map[string]struct {
+		host container.HostConfig
+		want string
+	}{
+		"all":          {gpu(container.DeviceRequest{Count: -1}), `gpus = "all"`},
+		"a number":     {gpu(container.DeviceRequest{Driver: "nvidia", Count: 2}), "gpus = 2"},
+		"named":        {gpu(container.DeviceRequest{DeviceIDs: []string{"0", "GPU-3a23c669"}}), `gpus { "0"; "GPU-3a23c669" }`},
+		"by CDI name":  {gpu(container.DeviceRequest{Driver: "cdi", DeviceIDs: []string{"nvidia.com/gpu=1"}}), `gpus { "1" }`},
+		"capabilities": {gpu(container.DeviceRequest{Count: 1, Capabilities: [][]string{{"gpu", "video"}}}), "NVIDIA_DRIVER_CAPABILITIES"},
+		"runtime":      {withRuntime, `gpus = "all"`},
+	} {
+		out, err := Describe(input(member("web", base(), container.Config{}, tc.host)))
+		if err != nil || len(out.Blockers) != 0 {
+			t.Errorf("%s: %v %v", name, out.Blockers, err)
+			continue
+		}
+		result, err := host.ConvertCompose(out.Compose, "", host.ComposeOptions{Name: "app", Engine: "docker"})
+		if err != nil || !strings.Contains(string(result.Pkl), tc.want) {
+			t.Errorf("%s: %v\n%s\n%s", name, err, out.Compose, result.Pkl)
+		}
+	}
+
+	// Podman shows only the device nodes the request became.
+	in := input(member("web", base(), container.Config{}, container.HostConfig{Resources: container.Resources{Devices: []container.DeviceMapping{
+		{PathOnHost: "/dev/nvidia0", PathInContainer: "/dev/nvidia0"}, {PathOnHost: "/dev/dri/card0", PathInContainer: "/dev/dri/card0"}}}}))
+	in.Podman = true
+	out, err := Describe(in)
+	if err != nil || strings.Contains(out.Compose, "nvidia") || !strings.Contains(out.Compose, "/dev/dri/card0") || len(out.Notes) != 1 || !strings.Contains(out.Notes[0], "add gpus") {
+		t.Fatal(out, err)
 	}
 }
 

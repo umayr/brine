@@ -23,7 +23,7 @@ func TestConformanceCapabilityDiscovery(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &caps); err != nil {
 		t.Fatalf("discovery JSON: %v: %s", err, out)
 	}
-	if caps.Engine != env.engine || caps.Devices != (env.engine == "docker") || caps.Unpublished != (env.engine == "docker") {
+	if caps.Engine != env.engine || !caps.Devices || caps.Unpublished != (env.engine == "docker") {
 		t.Fatalf("unexpected adapter capabilities: %s", out)
 	}
 	want := "host,none"

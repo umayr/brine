@@ -673,6 +673,35 @@ class Device {
   permissions: DevicePermissions = "rwm"
 }
 
+/// NVIDIA GPUs: "all", how many, or which ones, each by its index (`"0"`) or
+/// UUID (`"GPU-3a23c669-…"`) as `nvidia-smi -L` lists them.
+typealias Gpus = "all" | Int | *Listing<String>
+
+/// Whether `gpus` can be asked of an engine; what cannot is refused in words.
+local const function gpusFit(gpus): Boolean =
+  if (gpus is String)
+    true
+  else if (gpus is Int)
+    gpus.isBetween(1, 128)
+      || throw(
+        "gpus: \(gpus) is not a number of GPUs. Write 1 to 128 or \"all\", or leave gpus out for none."
+      )
+  else if (gpus.isEmpty)
+    throw(
+      "gpus names no GPU. Name one, such as { \"0\" }, write \"all\" or a number, or leave gpus out for none."
+    )
+  else if (!gpus.isDistinct)
+    throw("gpus names a GPU twice.")
+  else
+    gpus
+      .toList()
+      .every((id) ->
+        id is String && id.matches(Regex(#"[0-9]+(:[0-9]+)?|(GPU|MIG)-[0-9A-Za-z-]+"#))
+          || throw(
+            "gpus: \(id) is not the name of a GPU. Write its index in quotes, such as \"0\", or its UUID, as nvidia-smi -L lists them."
+          )
+      )
+
 /// An /etc/hosts entry.
 class ExtraHost {
   /// Host name to add to /etc/hosts.
@@ -917,6 +946,11 @@ class Service {
   /// Host devices to map into the container. Host paths must be absolute
   /// normalized paths under /dev/. Container paths must be distinct.
   devices: Listing<Device>(isDistinctBy((d) -> d.containerPath ?? d.hostPath))?
+
+  /// NVIDIA GPUs the container may use: `"all"`, a number of them, or named ones,
+  /// such as `gpus { "0" }`. The host needs the driver and the NVIDIA Container
+  /// Toolkit. AMD and Intel GPUs are `devices`, such as /dev/dri.
+  gpus: Gpus(gpusFit(this))?
 
   /// CPUs the container may run on: CPU numbers and inclusive ranges, for
   /// example `new Listing { 0; 2; new CpuRange { first = 4; last = 7 } }`

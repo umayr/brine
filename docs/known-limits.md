@@ -32,14 +32,14 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,
-  a GPU, a network driver other than bridge, a fixed address on the app's own
+  a GPU that is not NVIDIA's, a network driver other than bridge, a fixed address on the app's own
   network, `container_name`.
 - **Why:** Dill has no such setting, the recipe needs a subnet of its own first,
   or the old container still holds the name, which becomes a network alias here.
 - **Do:** read both lists before **Create stack**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
-- Rootless Podman does not report a container's devices: add them to the recipe
-  yourself.
+- Podman does not say which GPUs a container asked for, and rootless Podman none
+  of its devices: add `gpus` or `devices` to the recipe yourself.
 
 ## A macvlan or ipvlan container is cut off from its own host
 

@@ -549,10 +549,6 @@ func httpBody(port int) (string, error) {
 	return strings.TrimSpace(string(body)), err
 }
 
-func noDevices(engine engineFacts, service string) string {
-	return fmt.Sprintf("service %q: %s adapter does not support device mappings", service, engine.name)
-}
-
 func TestRealStacks(t *testing.T) {
 	set := os.Getenv("DILL_REALSTACK")
 	switch set {
@@ -604,12 +600,8 @@ func realStackMedia(t *testing.T, s *realStack) {
 	if err := os.WriteFile(filepath.Join(s.dir, "media", "marker"), []byte(s.name+"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if s.engine.name == "podman" {
-		s.refuse(stackRequest{action: "up"}, noDevices(s.engine, "media"))
-		return
-	}
 	device := "/dev/media0"
-	if s.engine.rootless {
+	if s.engine.name == "docker" && s.engine.rootless {
 		// Rootless Docker cannot give a device another path: runc fails to
 		// create it, as it does for docker run.
 		if out, err := s.runner.Do(s.vars, stackRequest{action: "up"}); err == nil || !strings.Contains(out, "configuring container /dev") {
@@ -668,21 +660,11 @@ func (s *realStack) vpnUp(port int) {
 func vpnVars(t *testing.T, s *realStack) int {
 	port := freeHostPort(t)
 	s.vars["RS_PORT"] = strconv.Itoa(port)
-	if s.engine.name == "docker" {
-		s.vars["RS_DEVICE"] = "yes"
-	}
 	return port
 }
 
 func realStackVPN(t *testing.T, s *realStack) {
 	port := vpnVars(t, s)
-	if s.engine.name == "podman" {
-		s.vars["RS_DEVICE"] = "yes"
-		s.refuse(stackRequest{action: "up"}, noDevices(s.engine, "vpn"))
-		// The rest of the case runs without the device, to cover the shared
-		// namespace on Podman.
-		delete(s.vars, "RS_DEVICE")
-	}
 	services := []string{"downloader", "indexer", "vpn"}
 	s.run(lifecycle{
 		services: services,
@@ -696,9 +678,7 @@ func realStackVPN(t *testing.T, s *realStack) {
 				if !s.startedAt(service).After(s.startedAt("vpn")) {
 					t.Fatalf("%s started before its owner", service)
 				}
-				if s.engine.name == "docker" {
-					s.exec("vpn", "test -c /dev/net/tun")
-				}
+				s.exec("vpn", "test -c /dev/net/tun")
 			}
 		},
 	})

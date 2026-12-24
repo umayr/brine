@@ -249,6 +249,13 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 				return nil, err
 			}
 		}
+		if c, ok := engine.(interface {
+			CheckDevices(context.Context, string, []config.Device) error
+		}); ok {
+			if err := c.CheckDevices(ctx, name, cfg.Services[name].Devices); err != nil {
+				return nil, err
+			}
+		}
 		for _, r := range nets {
 			if r.Implicit || seen[r.EngineName] {
 				continue
@@ -1116,6 +1123,22 @@ func diffProcessFields(svc *config.Service, live *orchestrator.LiveConfig) []Fie
 	}
 	if svc.NoNewPrivileges != live.NoNewPrivileges {
 		diffs = append(diffs, FieldDiff{Field: "noNewPrivileges", Before: fmt.Sprint(live.NoNewPrivileges), After: fmt.Sprint(svc.NoNewPrivileges)})
+	}
+	if live.DevicesKnown {
+		var want []string
+		for _, d := range svc.Devices {
+			want = append(want, d.String())
+		}
+		if !stringSetsEqual(want, live.Devices) {
+			diffs = append(diffs, FieldDiff{Field: "devices", Before: strings.Join(sortedStrings(live.Devices), ","), After: strings.Join(sortedStrings(want), ",")})
+		}
+		gpus := ""
+		if svc.GPUs != nil {
+			gpus = svc.GPUs.String()
+		}
+		if gpus != live.GPUs {
+			diffs = append(diffs, FieldDiff{Field: "gpus", Before: live.GPUs, After: gpus})
+		}
 	}
 	if (svc.PidMode == "host") != (live.PIDMode == "host") {
 		diffs = append(diffs, FieldDiff{Field: "pidMode", Before: pidModeText(live.PIDMode), After: pidModeText(svc.PidMode)})

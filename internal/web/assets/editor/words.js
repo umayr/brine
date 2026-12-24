@@ -33,6 +33,7 @@ export const BLOCKS = {
 export const PROPERTY = {
   healthcheck: 'healthcheck {\n\ttest = new ShellTest { script = "${curl -fsS http://localhost/ || exit 1}" }\n\tinterval = ${30}.s\n\ttimeout = ${5}.s\n\tretries = ${3}\n}',
   snapshot: 'snapshot = new ContainerSnapshot {\n\timage = "${alpine}"\n\tsave = List("${sh}", "-c", "${tar czf /backup/data.tgz /data}")\n\tkeep { count = ${5} }\n}',
+  gpus: 'gpus = "${all}"',
 };
 
 // A new entry of a mapping, by the mapping's name.
@@ -52,7 +53,7 @@ export const COMPOSE = {
     stop_grace_period: ['stopGracePeriod', 'write 30.s'], stop_signal: ['stopSignal'], working_dir: ['workingDir'], shm_size: ['shmSize'], stdin_open: ['stdinOpen'],
     mem_reservation: ['memReservation'], pids_limit: ['pidsLimit'], cpu_shares: ['cpuShares'], group_add: ['groupAdd'], read_only: ['readOnlyRootFilesystem'],
     dns_search: ['dnsSearch'], dns_opt: ['dnsOptions'], tmpfs: ['mounts', 'TmpfsMount'], security_opt: ['noNewPrivileges', 'only no-new-privileges'],
-    pid: ['pidMode'], restart_policy: ['restart'], expose: ['ports', 'a Port without published'],
+    runtime: ['gpus', '"all", a number, or names'], pid: ['pidMode'], restart_policy: ['restart'], expose: ['ports', 'a Port without published'],
   },
   HealthCheck: { start_period: ['startPeriod'] },
   DillConfig: { version: ['engine', 'no version line here; say which engine'] },
