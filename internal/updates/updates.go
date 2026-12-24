@@ -317,6 +317,16 @@ func (c *Checker) Pass(ctx context.Context) {
 func (c *Checker) Check(ctx context.Context, s Stack) error {
 	c.work.Lock()
 	defer c.work.Unlock()
+	if err := c.check(ctx, s, true); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	of := c.st.Stacks[s.Name].Deploy
+	c.mu.Unlock()
+	// A deploy that ended meanwhile leaves an answer about the one before it.
+	if d, err := c.source.Deploy(s); of == "" || err != nil || d.ID == of {
+		return nil
+	}
 	return c.check(ctx, s, true)
 }
 
