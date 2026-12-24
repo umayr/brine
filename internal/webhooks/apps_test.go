@@ -62,6 +62,15 @@ func (r *appRig) want(got, want string) {
 	}
 }
 
+// A destination saved before there was such a kind keeps its choices.
+func TestBrokenAppIsToldOnlyToThoseWhoChoseIt(t *testing.T) {
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example/topic", Kinds: []string{"deploy_failed"}})
+	r := &appRig{t: t, s: s, f: f, now: now}
+	r.sample(0, broken)
+	r.want(r.sample(2*time.Minute, broken), "")
+}
+
 var (
 	broken = AppSample{Broken: []string{"web", "db", "web"}}
 	fine   = AppSample{Running: []string{"web", "db"}}

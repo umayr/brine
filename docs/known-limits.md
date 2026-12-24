@@ -17,7 +17,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- A [later version](deploying.md#later-versions) sends no alert.
+- A container that ended with exit 137 counts as crashed unless Brine stopped the
+  stack: a kill cannot be told from a `docker stop` of a program that ignores it,
+  or from an emergency stop. [Alerts](alerts.md#an-app-broke) and Needs attention
+  both say so.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.

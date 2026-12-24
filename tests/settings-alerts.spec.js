@@ -22,6 +22,8 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
   await add.getByLabel('Name').fill('Home ntfy');
   await expect(add.getByRole('checkbox', { name: 'A deploy succeeded' })).not.toBeChecked();
   await expect(add.getByRole('checkbox', { name: 'A backup failed' })).toBeChecked();
+  await expect(add.getByRole('checkbox', { name: 'An app broke, and is fine again' })).toBeChecked();
+  await expect(add.getByRole('checkbox', { name: 'A later version exists' })).not.toBeChecked();
   await add.getByRole('button', { name: 'Add', exact: true }).click();
   const home = saved.getByRole('article', { name: 'Home ntfy' });
   await expect(home).toContainText('https://192.168.77.1/alerts');
