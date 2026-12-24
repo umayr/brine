@@ -166,7 +166,11 @@ test('a refused push says why, and an unknown one is settled by asking', async (
 
   // As Brine leaves it when it ends between the commit and the push.
   const kept = path.join(dir, 'data/repositories/homelab/changes/web.json');
-  fs.writeFileSync(kept, JSON.stringify({ ...JSON.parse(fs.readFileSync(kept)), sent: 'c'.repeat(40) }));
+  const leave = as => fs.writeFileSync(kept, JSON.stringify({ ...JSON.parse(fs.readFileSync(kept)), sent: 'c'.repeat(40), ...as }));
+  leave({ taken: true });
+  await page.reload();
+  await expect(page.locator('#change-unknown')).toContainText('The change is pushed');
+  leave({ taken: false });
   await page.reload();
   await expect(page.locator('#change-unknown')).toContainText('Whether the push arrived is not known');
   await expect(page.getByRole('button', { name: 'Commit and push' })).toHaveCount(0);
