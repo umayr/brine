@@ -20,6 +20,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   which becomes a network alias here.
 - **Do:** read both lists before **Create stack**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
+- Rootless Podman does not report a container's devices: add them to the recipe
+  yourself.
 
 ## Pruning deletes what Dill keeps
 

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
@@ -30,6 +31,11 @@ func (e *DockerEngine) ReadComposeProject(ctx context.Context, project string) (
 	if len(list) > maxProjectContainers {
 		return in, ErrProjectTooLarge
 	}
+	about, err := e.cli.Info(ctx)
+	if err != nil {
+		return in, err
+	}
+	in.Rootless = slices.Contains(about.SecurityOptions, "name=rootless")
 	for _, listed := range list {
 		info, err := e.cli.ContainerInspect(ctx, listed.ID)
 		if cerrdefs.IsNotFound(err) {

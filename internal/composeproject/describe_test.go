@@ -175,6 +175,10 @@ func TestPodmansOwnDefaultsAreNotWritten(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	in.Rootless = true
+	if rootless, err := Describe(in); err != nil || len(rootless.Notes) != 1 || !strings.Contains(rootless.Notes[0], "devices") {
+		t.Fatal(rootless.Notes, err)
+	}
 	if want := "services:\n    web:\n        image: example/web:1\n"; out.Compose != want || len(out.Environment) != 0 {
 		t.Fatalf("%q %v", out.Compose, out.Environment)
 	}

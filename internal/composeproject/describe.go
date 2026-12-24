@@ -51,9 +51,9 @@ type Container struct {
 type Input struct {
 	Project string
 	// Stack is the name of the stack to be made.
-	Stack      string
-	Podman     bool
-	Containers []Container
+	Stack            string
+	Podman, Rootless bool
+	Containers       []Container
 	// Networks are those the containers are on, by engine name.
 	Networks map[string]network.Inspect
 }
@@ -135,6 +135,10 @@ func Describe(in Input) (Description, error) {
 			d.block("it runs %d copies, and Dill runs one.", len(containers))
 		}
 		services[name] = d.describe(containers[0])
+	}
+	// It reports none, even for a container that has some.
+	if in.Podman && in.Rootless {
+		d.out.Notes = append(d.out.Notes, "Rootless Podman does not say which devices a container has: add any the app uses under devices.")
 	}
 	doc := object{"services": services}
 	if len(d.volumes) > 0 {
@@ -611,7 +615,7 @@ func (d *describer) limits(s object, host *container.HostConfig) {
 		s["sysctls"] = sysctls
 	}
 	if host.OomScoreAdj != 0 {
-		d.note("its out-of-memory score is left out.")
+		d.note("its out-of-memory score, %d, is left out.", host.OomScoreAdj)
 	}
 	if host.OomKillDisable != nil && *host.OomKillDisable {
 		d.note("it turns the out-of-memory killer off, which is left out.")
