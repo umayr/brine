@@ -1,0 +1,25 @@
+{{/* ui/log-viewer: the one log viewer, filled by static/log-viewer.js. Label names the log box. URL is the stream it
+     opens with; with Manual the page chooses the stream (window.brineLogs.show) once the viewer is on screen. */ -}}
+{{define "ui/log-viewer"}}<section id="container-logs" class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading"{{if .URL}} data-log-url="{{.URL}}"{{end}}{{if .Manual}} data-log-manual{{end}}>
+    <header class="cd-panel-head cd-logs-head">
+      <h2 id="container-logs-heading">Logs</h2>
+      <span id="log-status" class="ui-state" role="status"><span class="ui-mark ui-mark-waiting" aria-hidden="true"></span><span class="ui-word ui-word-waiting">connecting</span></span>
+      <span class="ui-head-spacer"></span>
+      <div class="cd-log-tools">
+        <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
+        <label class="cd-log-field"><span>tail</span>
+          <select id="tail-select" class="ui-select">
+            <option value="100" selected>100</option>
+            <option value="500">500</option>
+            <option value="1000">1000</option>
+          </select>
+        </label>
+        <label class="cd-log-field"><span>follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
+        <button type="button" data-log-reload class="cd-log-button">reload</button>
+        <button type="button" data-log-clear class="cd-log-button">clear</button>
+      </div>
+    </header>
+    <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
+    <p id="log-empty" class="cd-log-note" role="status" hidden></p>
+    <div id="log-container" class="cd-log-body" aria-label="{{.Label}}" role="region" tabindex="0"></div>
+  </section>{{end}}
