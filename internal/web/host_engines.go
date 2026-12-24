@@ -125,6 +125,14 @@ func newHostEngines(dir hosts.Directory) *hostEngines {
 // Engine is the host's engine.
 func (e *hostEngines) Engine(id string) engine.Engine { return e.open(id) }
 
+// failing is whether the newest read of the host's containers failed.
+func (e *hostEngines) failing(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	_, failed := e.failed[flightKey(id, kindContainers)]
+	return failed
+}
+
 // read lists one kind of a host's inventory, once at a time for each host and
 // kind. A read that arrives while another is running shares its answer. The
 // read ends after the timeout whatever the caller does.

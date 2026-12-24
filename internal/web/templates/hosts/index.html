@@ -4,23 +4,26 @@
 {{define "header"}}{{end}}
 
 {{define "content"}}
-<div class="hosts" data-hosts-page="list">
-  <header class="ui-head">
-    <h1 id="hosts-heading" class="sr-only" tabindex="-1">{{.HostsLabel}}<span class="ui-head-count">{{len .Hosts}}</span></h1>
-    <span class="ui-head-spacer"></span>
-    {{template "ui/host-filter" .}}
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
-    {{if and .CSRF .CanOwn (not .PairingOff)}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
+<div class="hosts home" data-hosts-page="list">
+  <header class="home-top">
+    <div id="hosts-head" data-region><h1 id="hosts-heading" class="ui-headline-text" tabindex="-1">{{.Headline}}</h1></div>
+    <span class="ui-grow"></span>
+    <button type="button" class="ui-live" data-hosts-refresh data-tip="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
+    {{if and .CSRF .CanOwn (not .PairingOff)}}<button type="button" class="ui-button ui-button-outline" data-host-open data-palette-action="Pair a host">{{icon "plus"}}<span>Pair a host</span></button>{{end}}
   </header>
 
   <p class="hosts-live" data-hosts-live role="status"></p>
 
   {{with .PairingOff}}<p class="ui-action-note" id="hosts-pairing-off">{{icon "info"}}<span>{{.}}</span></p>{{end}}
-  <div id="hosts-region">{{template "ui/hosts-table" (dict "Hosts" .Hosts "Compact" .Compact)}}</div>
-  <p class="hosts-foot">Charts show what each host reports while this page is open; a host's page also charts what Brine recorded, when metrics history is on. A host that has not reported yet, has metrics off or is disconnected shows a dash.</p>
+  <div id="hosts-region" data-region{{if .Reading}} data-still-reading{{end}}>
+    {{if .Alerts}}<div class="ui-alerts" role="list" aria-label="What needs you">
+      {{range $i, $a := .Alerts}}{{template "ui/alert" (dict "Level" $a.Level "Subject" $a.Subject "Href" $a.Href "Text" $a.Text "At" $a.At "AtLabel" $a.AtLabel "Tip" $a.Tip "Role" "listitem" "Actions" $a.Actions "Attr" (attr "data-attention" $a.Sev "data-row" "" "data-href" $a.Href "id" (printf "alert-%d" $i)))}}{{end}}
+    </div>{{end}}
+    {{template "ui/host-rows" (dict "Hosts" .Hosts "Full" true "History" .History)}}
+  </div>
   {{if and (not .Paired) (not .PairingOff)}}
   {{if .LoopbackOnly}}<p class="ui-action-note" id="hosts-loopback">{{icon "info"}}<span>Brine listens only on this computer, so another host reaches it only through a proxy or tunnel, or after a restart with --bind.</span></p>{{end}}
-  {{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Add a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}
+  {{template "ui/empty" (dict "Title" "No hosts paired" "Icon" "layers" "Text" "Pair a host to get a command that starts Brine's agent on it. The agent connects back to Brine." )}}
   {{end}}
 </div>
 {{if and .CSRF .CanOwn (not .PairingOff)}}{{template "ui/host-dialog" (dict "Mode" "add")}}{{end}}

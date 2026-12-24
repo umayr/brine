@@ -262,16 +262,15 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 	return out
 }
 
-func serviceMark(c engine.ContainerInfo) string {
-	switch classifyContainer(c).Class {
-	case "running":
+// serviceMark is one container's mark, by the rule of the stack's row.
+func serviceMark(c engine.ContainerInfo, stopped bool) string {
+	switch state, level, _ := containerSays(c, stopped); {
+	case level != "":
+		return level
+	case state == "run":
 		return levelOK
-	case "unhealthy", "restarting", "failed", "aside":
-		return levelWrong
-	case "stopped", "completed", "paused":
-		return levelOff
 	}
-	return levelUnknown
+	return levelOff
 }
 
 func add[T float64 | uint64](sum *T, v T) *T {

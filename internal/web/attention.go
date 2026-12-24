@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"net/http"
@@ -28,13 +29,18 @@ const (
 	attentionWarn    = "warn"
 )
 
+// kindUnavailable is the item for an inventory that could not be read.
+const kindUnavailable = "Inventory unavailable"
+
 // attentionItem is one row of the "needs attention" queue. Reason is text the
 // system reported (engine status, sync error, delivery error), not Brine's guess.
 type attentionItem struct {
 	Sev, Title, Kind, Reason, Meta string
 	Href, Action                   string
-	At                             time.Time // zero when no event time was reported
-	AtLabel                        string    // prefix for At, e.g. "last sync"
+	// Since is the engine's own "12 minutes ago" for a container that ended.
+	Since   string
+	At      time.Time // zero when no event time was reported
+	AtLabel string    // prefix for At, e.g. "last sync"
 }
 
 func severityRank(sev string) int {
@@ -185,8 +191,15 @@ type attentionInput struct {
 	Now time.Time
 
 	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
-	Stacks                                                      []*store.Stack
-	Containers                                                  []engine.ContainerInfo
+	// Stopped is the stacks Brine's records say were stopped, Changed those
+	// changed outside Brine, and AutoFailed a failed or unknown auto-deploy.
+	Stopped    map[string]bool
+	Changed    []string
+	AutoFailed map[string]GitAutoDeployStatus
+	// LocalName is Brine's own host's name, set when more than one is shown.
+	LocalName  string
+	Stacks     []*store.Stack
+	Containers []engine.ContainerInfo
 	// Unreadable are the stacks that are not in Stacks, as their data cannot
 	// be read.
 	Unreadable []store.UnreadableStack
@@ -253,7 +266,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		name, route string
 	}{{in.StacksUnavailable, "Stacks", "/stacks"}, {in.ContainersUnavailable, "Containers", "/containers"}, {in.ImagesUnavailable, "Images", "/images"}} {
 		if src.unavailable {
-			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: "Inventory unavailable", Reason: "No current inventory was returned.",
+			add(attentionItem{Sev: attentionErr, Title: src.name, Kind: kindUnavailable, Reason: "No current inventory was returned.",
 				Href: src.route, Action: "Open", At: in.Now})
 		}
 	}
@@ -310,7 +323,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 		items = append(items, containerAttention(in.Containers, known, containerPlace{
 			Href: func(c engine.ContainerInfo) string { return "/containers/" + url.PathEscape(c.ID) },
-			Told: in.toldJobs,
+			Told: in.toldJobs, Stopped: in.Stopped, Named: in.LocalName,
 		})...)
 	}
 
@@ -323,6 +336,19 @@ func buildAttention(in attentionInput) []attentionItem {
 			item.At, item.AtLabel = *s.Git.LastSyncAt, "last sync"
 		}
 		add(item)
+	}
+
+	for _, name := range in.Changed {
+		add(attentionItem{Sev: attentionErr, Title: name, Kind: "changed outside Brine", Reason: "The last check found containers that differ from what Brine deployed.", Href: stackHref(name), Action: "Open"})
+	}
+	for _, s := range in.Stacks {
+		if status, ok := in.AutoFailed[s.Name]; ok {
+			sev := attentionUnknown
+			if status.State == "failed" {
+				sev = attentionErr
+			}
+			add(attentionItem{Sev: sev, Title: s.Name, Kind: "auto-deploy " + status.State, Reason: status.Reason, Href: stackHref(s.Name), Action: "Open", At: status.At})
+		}
 	}
 
 	for _, w := range in.Waiting {
@@ -418,58 +444,76 @@ func buildAttention(in attentionInput) []attentionItem {
 
 type containerProblem struct {
 	Sev, Kind, Name, Status string
+	Words, Since            string
 }
 
-// problemOf reports whether a container belongs in the queue. An unmanaged container
-// that exited 0 is not a problem; a managed one that is not running is shown as an
-// observed state, not as a verdict.
-func problemOf(c engine.ContainerInfo) (containerProblem, bool) {
+// problemOf reports whether a container belongs in the queue: what containerSays
+// finds wrong or not known. One that was stopped is no problem.
+func problemOf(c engine.ContainerInfo, stopped bool) (containerProblem, bool) {
+	_, level, words := containerSays(c, stopped)
+	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c), Since: since(c), Words: saidOfOne[words]}
+	if level == "" {
+		return p, false
+	}
 	cl := classifyContainer(c)
-	p := containerProblem{Name: c.Name, Status: c.Status + healthNote(c) + restartNote(c)}
+	p.Sev, p.Kind = attentionWarn, cl.Label
 	switch {
 	case cl.Class == "failed":
-		p.Sev, p.Kind = attentionErr, cl.Label
-	case cl.Class == "restarting" || cl.Class == "unhealthy":
-		p.Sev, p.Kind = attentionWarn, cl.Label
-	case c.State == "exited" && cl.Class == "unknown":
-		p.Sev, p.Kind = attentionUnknown, "Exit code unknown"
-	case c.State == "exited" && c.Stack != "":
-		p.Sev, p.Kind = attentionWarn, "Exited"
-	case cl.Class == "unknown" && (c.State == "unknown" || c.State == "unreachable"):
-		p.Sev, p.Kind = attentionUnknown, "State unknown"
-	default:
-		return p, false
+		p.Sev = attentionErr
+	case level == levelUnknown:
+		p.Sev = attentionUnknown
+		if c.State == "exited" {
+			p.Kind = "Exit code unknown"
+		} else if c.State == "unknown" || c.State == "unreachable" {
+			p.Kind = "State unknown"
+		}
 	}
 	return p, true
 }
 
+// since is when a container ended, in the engine's words, or empty. The uptime
+// of a running container says nothing of when it turned unhealthy.
+func since(c engine.ContainerInfo) string {
+	i := strings.LastIndex(c.Status, ") ")
+	if i < 0 || !strings.HasSuffix(c.Status, " ago") || (c.State != "exited" && c.State != "restarting") {
+		return ""
+	}
+	rest := c.Status[i+2:]
+	return strings.ToLower(rest[:1]) + rest[1:]
+}
+
 // containerPlace is where a list of containers was read: this host (no Host),
-// or a paired host and when Brine read it.
+// or a paired host.
 type containerPlace struct {
 	Host string // the paired host's name; empty for this host
-	Href func(engine.ContainerInfo) string
-	At   time.Time
+	// Named is this host's name, set when more than one host is shown.
+	Named string
+	Href  func(engine.ContainerInfo) string
+	// Stopped is the stacks Brine's records say were stopped.
+	Stopped map[string]bool
 	// Told is each stack and job, joined by a NUL, that a request's own item
 	// already names.
 	Told map[string]bool
 }
 
-// containerAttention is an item for each stack with a container problem, with
-// its worst one, and for each other container with one. known names the stacks
-// whose containers are grouped.
+// containerAttention is an item for each stack with a container problem, in the
+// words of the stack's row, and for each other container with one. known names
+// the stacks whose containers are grouped.
 func containerAttention(containers []engine.ContainerInfo, known map[string]bool, place containerPlace) []attentionItem {
 	type stackProblems struct {
-		problems     []containerProblem
-		running, all int
+		problems   []containerProblem
+		containers []engine.ContainerInfo
+		running    int
 	}
 	byStack := map[string]*stackProblems{}
 	var stackOrder []string
 	var items []attentionItem
-	add := func(item attentionItem) {
-		if place.Host != "" {
-			item.Meta = place.Host + " · " + item.Meta
-			item.At, item.AtLabel = place.At, "read"
+	host := cmp.Or(place.Host, place.Named)
+	add := func(item attentionItem, parts ...string) {
+		if host != "" {
+			parts = append(parts, "on "+host)
 		}
+		item.Meta = strings.Join(parts, " ")
 		items = append(items, item)
 	}
 	for _, c := range containers {
@@ -479,12 +523,12 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			continue
 		}
 		if stack, job := c.Labels["dill.job-stack"], c.Labels["dill.job-name"]; stack != "" && job != "" {
-			if p, ok := problemOf(c); ok && !place.Told[stack+"\x00"+job] {
+			if p, ok := problemOf(c, false); ok && !place.Told[stack+"\x00"+job] {
 				kind := "Job " + strings.ToLower(p.Kind)
 				if classifyContainer(c).Class == "failed" {
 					kind = "Job failed"
 				}
-				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Meta: "Job " + job, Href: place.Href(c), Action: "Inspect"})
+				add(attentionItem{Sev: p.Sev, Title: stack, Kind: kind, Reason: p.Status, Since: p.Since, Href: place.Href(c), Action: "Inspect"}, "Job "+job)
 			}
 			continue
 		}
@@ -496,12 +540,12 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 				byStack[c.Stack] = sp
 				stackOrder = append(stackOrder, c.Stack)
 			}
-			sp.all++
+			sp.containers = append(sp.containers, c)
 			if c.State == "running" {
 				sp.running++
 			}
 		}
-		p, ok := problemOf(c)
+		p, ok := problemOf(c, managedKnown && place.Stopped[c.Stack])
 		if !ok {
 			continue
 		}
@@ -509,8 +553,12 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 			byStack[c.Stack].problems = append(byStack[c.Stack].problems, p)
 			continue
 		}
-		add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Kind, Reason: p.Status, Meta: c.Image,
-			Href: place.Href(c), Action: "Inspect"})
+		var of []string
+		if c.Stack != "" {
+			of = []string{"in " + c.Stack}
+		}
+		add(attentionItem{Sev: p.Sev, Title: c.Name, Kind: p.Words, Reason: p.Status, Since: p.Since,
+			Href: place.Href(c), Action: "Inspect"}, of...)
 	}
 	for _, name := range stackOrder {
 		sp := byStack[name]
@@ -527,12 +575,23 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		if n := len(sp.problems) - 1; n > 0 {
 			reason += fmt.Sprintf(" (+%d more)", n)
 		}
-		kind := "Degraded"
-		if sp.running == 0 {
-			kind = "Not running"
+		shown := serviceContainers(name, sp.containers)
+		reason += fmt.Sprintf(". %d of %d running", sp.running, len(shown))
+		_, said := pipsOf(name, shown, false, place.Stopped[name], nil)
+		_, kind, more := verdict(said)
+		// Since when is said only of the container the words name.
+		ended := ""
+		for _, c := range shown {
+			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, serviceOf(c, name)+" ") {
+				ended = since(c)
+				break
+			}
 		}
-		add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason,
-			Meta: fmt.Sprintf("%d/%d running", sp.running, sp.all), Href: stackHref(name), Action: "Open"})
+		if more > 0 {
+			kind += fmt.Sprintf(", +%d", more)
+		}
+		add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason, Since: ended,
+			Href: stackHref(name), Action: "Open"})
 	}
 	return items
 }
@@ -694,47 +753,6 @@ func restartNote(c engine.ContainerInfo) string {
 	return fmt.Sprintf(" · restarted %d times", *c.RestartCount)
 }
 
-// recentAttempt is one row of the dashboard's recent section.
-type recentAttempt struct {
-	Stack, Action, Actor, Tone, Outcome string
-	At                                  time.Time
-	// Href is where the record is shown: the stack's History.
-	Href string
-}
-
-// recentLifecycle is the newest limit deploy records, by when they were sent.
-func recentLifecycle(deploys []stackDeploy, now time.Time, pendingAfter time.Duration, limit int) []recentAttempt {
-	var out []recentAttempt
-	for _, d := range deploys {
-		r := d.Record
-		row := recentAttempt{Stack: d.Stack, Action: capitalize(recordAction(r)), Actor: r.Actor, At: d.sentAt(), Href: stackHref(d.Stack) + "?tab=history"}
-		switch {
-		case r.Fenced:
-			row.Tone, row.Outcome = "err", "Fenced"
-		case r.Outcome == hostdeploy.OutcomeSucceeded:
-			row.Tone, row.Outcome = "ok", "Succeeded"
-		case r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning:
-			if now.Sub(d.sentAt()) <= pendingAfter {
-				row.Tone, row.Outcome = "run", "In progress"
-			} else {
-				row.Tone, row.Outcome = "unknown", "No outcome yet"
-			}
-		case r.Outcome == hostdeploy.OutcomeUnknown:
-			row.Tone, row.Outcome = "unknown", "Outcome unknown"
-		case r.RollbackState() == hostdeploy.RolledBack:
-			row.Tone, row.Outcome = "err", capitalize(r.Outcome)+", restored"
-		default: // failed, declined, cancelled, as Dill said
-			row.Tone, row.Outcome = "err", capitalize(r.Outcome)
-		}
-		out = append(out, row)
-	}
-	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
-	if len(out) > limit {
-		out = out[:limit]
-	}
-	return out
-}
-
 // attentionSnapshot is one read of every source the dashboard and the header pill use.
 type attentionSnapshot struct {
 	Stacks     []*store.Stack
@@ -742,7 +760,6 @@ type attentionSnapshot struct {
 	Images     []engine.ImageInfo
 	Input      attentionInput
 	Items      []attentionItem
-	Recent     []recentAttempt
 	// NotRead names the paired hosts whose containers Brine has no current
 	// read of; Reread is whether a page someone opens should read them.
 	NotRead []string
@@ -752,7 +769,10 @@ type attentionSnapshot struct {
 // readAttention reads the sources and builds the queue. Recorded outcomes need an
 // interactive browser session, as on their own pages; without one they are not read
 // and not reported.
-func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
+//
+// reading names paired hosts that have not answered this request: nothing is
+// said of their containers.
+func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
 	if h.deployTimeout > 0 {
@@ -769,8 +789,14 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
 	}
 	if h.agent != nil {
-		snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
-		in.ContainersUnavailable = err != nil
+		live := liveOf(r.Context())
+		if live != nil {
+			// One that has not answered yet is not one that failed.
+			snap.Containers, err = live.containers, live.containersErr
+		} else {
+			snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
+		}
+		in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
 		// A restart count costs one inspect per container, so read it only for the
 		// containers that are restarting right now (the cache cap bounds the rest).
 		var looping []int
@@ -789,8 +815,12 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				snap.Containers[i].RestartCount = subset[j].RestartCount
 			}
 		}
-		snap.Images, err = h.agent.Engine().ListImages(r.Context())
-		in.ImagesUnavailable = err != nil
+		if live != nil {
+			snap.Images, err = live.images, live.imagesErr
+		} else {
+			snap.Images, err = h.agent.Engine().ListImages(r.Context())
+		}
+		in.ImagesUnavailable = err != nil && (live == nil || !live.reading)
 	}
 	if in.StacksUnavailable {
 		snap.Stacks = nil
@@ -799,15 +829,29 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		snap.Containers = nil
 	}
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
+	in.Stopped, in.AutoFailed = map[string]bool{}, map[string]GitAutoDeployStatus{}
+	for _, s := range in.Stacks {
+		if h.stoppedByBrine(s) {
+			in.Stopped[s.Name] = true
+		}
+		if st := h.gitAutoStatusFor(s); st != nil && (st.State == "failed" || st.State == "unknown") && (s.Git == nil || s.Git.SyncError == "") {
+			in.AutoFailed[s.Name] = *st
+		}
+	}
 	if h.fleetOn(r) {
 		in.Hosts = h.hosts.dir.List()
 		names := h.hostNames(r.Context())
 		for i := range in.Hosts {
 			in.Hosts[i].Name = names[in.Hosts[i].ID]
 		}
+		if len(in.Hosts) > 0 {
+			in.LocalName = names[hostdeploy.LocalHost]
+		}
 		in.HostContainers = map[string]hostContainers{}
 		for _, host := range in.Hosts {
-			in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+			if !slices.Contains(reading, host.ID) {
+				in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+			}
 		}
 	}
 
@@ -816,6 +860,7 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 			defer release()
 			if h.hostDeploy != nil && !in.StacksUnavailable {
 				in.Deploys, in.DeploysUnavailable = h.readDeploys(snap.Stacks)
+				in.Changed = h.changedStacks(snap.Stacks)
 				noted, unreadable := h.readNoted(snap.Stacks)
 				in.Noted, in.DeploysUnavailable = noted, in.DeploysUnavailable || unreadable
 			}
@@ -889,7 +934,6 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		}
 	}
 	snap.NotRead, snap.Reread = hostsNotRead(in, in.Now)
-	snap.Recent = recentLifecycle(in.Deploys, in.Now, in.PendingAfter, 5)
 	return snap
 }
 
@@ -905,7 +949,7 @@ func (h *Handler) attentionPage(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "attention.html", &attentionPageData{
 		pageData: pageData{Page: "dashboard", ParentHref: "/"},
 		Crumbs:   []Crumb{{Label: "Dashboard", Href: "/"}, {Label: "Needs attention"}},
-		Queue:    queueOf(snap, "page"),
+		Queue:    queueOf(snap),
 	})
 }
 

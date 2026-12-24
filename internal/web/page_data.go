@@ -68,7 +68,8 @@ type unreadableStackData struct {
 
 type stackListData struct {
 	pageData
-	Stacks []*store.Stack
+	// View is "list" or "table", as the browser chose.
+	View string
 }
 
 type stackNewData struct {

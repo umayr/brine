@@ -29,7 +29,7 @@ async function open(browser, path, { theme = 'dark', width = 1440 } = {}) {
   return { page, context };
 }
 
-const row = (page, name) => page.locator('tr[data-host]', { has: page.locator('.hosts-name', { hasText: new RegExp(`^${name}$`) }) });
+const row = (page, name) => page.locator('[data-host-rows] [data-host]', { has: page.locator('.hosts-name', { hasText: new RegExp(`^${name}$`) }) });
 const card = (page, key) => page.locator(`[data-chart-card="${key}"]`);
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 
@@ -43,11 +43,11 @@ async function hoverAt(page, share) {
 
 test('Brine\'s own host is listed first, with live metrics', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
-  const first = page.locator('tr[data-host]').first();
+  const first = page.locator('[data-host-rows] [data-host]').first();
   await expect(first).toHaveAttribute('data-host', 'local');
   await expect(first.locator('.hosts-name')).toHaveText('synthetic');
   await expect(first).toContainText('Docker 28.0.1');
-  await expect(first.locator('[data-spark="cpu"] svg.ui-spark path.ui-chart-line')).toBeVisible();
+  await expect(first.locator('[data-spark="cpu"] svg.ui-spark path.ui-chart-line').first()).toBeVisible();
   await expect(row(page, 'media')).toBeVisible();
   await first.locator('.hosts-name').click();
   await expect(page).toHaveURL(new URL('/hosts/local', base).href);

@@ -93,7 +93,7 @@ func (h *Handler) stackReading(ctx context.Context, stack *store.Stack) (on host
 		if !h.hostDeployOn() {
 			return hostReading{words: "not read"}, "Host deploys are off, so this stack's host cannot be read."
 		}
-		on = h.readHost(ctx, stack.Host)
+		on = h.readHost(ctx, stack.Host, 0)
 		if !on.known && on.stale == nil {
 			return on, "The host's containers could not be read. Nothing is known about them from here."
 		}
@@ -132,15 +132,16 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
 	}
+	stopped := h.stoppedByBrine(stack)
 	toRow := func(c engine.ContainerInfo) serviceRow {
 		cv := newContainerView(c, name)
 		id := url.PathEscape(c.ID)
 		out := serviceRow{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Service: cv.Service, Image: c.Image, Tag: imageTag(c.Image),
-			Ports: c.Ports, Running: cv.Running, Problem: cv.Problem, Stale: v.Stale, State: c.State, Restarts: cv.Restarts,
+			Ports: c.Ports, Running: cv.Running, Problem: cv.Problem && serviceMark(c, stopped) != levelOff, Stale: v.Stale, State: c.State, Restarts: cv.Restarts,
 			StreamURL: "/web" + prefix + "/containers/" + id + "/logs",
 			Href:      prefix + "/containers/" + id, LogsHref: "/stacks/" + url.PathEscape(name) + "?tab=logs&service=" + url.QueryEscape(strings.TrimPrefix(c.Name, "/"))}
 		cl := classifyContainer(c)
-		out.Mark = serviceMark(c)
+		out.Mark = serviceMark(c, stopped)
 		out.MarkLabel = out.Service + " " + strings.ToLower(cl.Label)
 		if cl.Class != "running" || v.Stale {
 			out.Raw = strings.TrimSpace(cmp.Or(c.Status, c.State) + healthNote(c) + restartNote(c))
@@ -167,7 +168,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 			v.Services = append(v.Services, serviceView{Name: row.Service})
 		}
 		v.Services[i].Rows = append(v.Services[i].Rows, row)
-		pipList = append(pipList, pip{State: pipState(c, v.Stale), Name: row.Service})
+		pipList = append(pipList, pip{State: pipState(c, v.Stale, stopped), Name: row.Service})
 	}
 	for _, c := range containers {
 		if !slices.ContainsFunc(shown, func(s engine.ContainerInfo) bool { return s.ID == c.ID }) {
@@ -228,21 +229,13 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 	return v
 }
 
-func pipState(c engine.ContainerInfo, stale bool) string {
+// pipState is containerSays' reading, or stale.
+func pipState(c engine.ContainerInfo, stale, stopped bool) string {
 	if stale {
 		return "stale"
 	}
-	switch classifyContainer(c).Class {
-	case "running":
-		return "run"
-	case "unhealthy", "restarting":
-		return "warn"
-	case "failed":
-		return "err"
-	case "stopped", "completed", "paused", "aside":
-		return "stop"
-	}
-	return "unknown"
+	state, _, _ := containerSays(c, stopped)
+	return state
 }
 
 // serviceAlerts is how many services are named one by one.
