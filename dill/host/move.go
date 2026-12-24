@@ -1,7 +1,6 @@
 package host
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -530,7 +529,10 @@ func (h *Host) FinishMove(ctx context.Context, stack, id string) (MoveState, err
 		return MoveState{}, err
 	}
 	defer c.close()
-	if err := cmp.Or(c.adopt(ctx), c.owns(id)); err != nil {
+	if err := c.adopt(ctx); err != nil {
+		return MoveState{}, err
+	}
+	if err := c.owns(id); err != nil {
 		return MoveState{}, err
 	}
 	r := c.record
@@ -587,7 +589,10 @@ func (h *Host) CancelMove(ctx context.Context, stack, id string) (MoveState, err
 		return MoveState{}, err
 	}
 	defer c.close()
-	if err := cmp.Or(c.adopt(ctx), c.owns(id)); err != nil {
+	if err := c.adopt(ctx); err != nil {
+		return MoveState{}, err
+	}
+	if err := c.owns(id); err != nil {
 		return MoveState{}, err
 	}
 	r := c.record

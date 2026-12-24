@@ -257,8 +257,8 @@ func (h *Host) ReadMoveData(ctx context.Context, ref MoveRef, w io.Writer) (Move
 // WriteMoveData writes the archive that r gives into a new volume or folder.
 // end is called once r has ended, for what the old host said of it. An earlier
 // copy of the item that was not verified is deleted first, and so is this one
-// if it fails. After an error r may still be read, until it ends. The answer has the item as written: only [Host.VerifyMoveData]
-// says that it is right.
+// if it fails. After an error r may still be read, until it ends. The answer has
+// the item as written: only [Host.VerifyMoveData] says that it is right.
 func (h *Host) WriteMoveData(ctx context.Context, ref MoveRef, r io.Reader, end func() MoveDataEnd) (MoveState, error) {
 	c, i, err := h.openCopy(ctx, ref, MoveTarget)
 	if err != nil {
