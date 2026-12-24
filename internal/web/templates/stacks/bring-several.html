@@ -8,7 +8,7 @@
 <div class="ui-head"><h1 class="ui-head-title">New stacks</h1></div>
 <p class="bring-lead">From the running containers of {{len .Projects}} apps on {{.HostName}}. Nothing there is stopped or changed.</p>
 <div id="bring-several" class="nf-compose-result" aria-live="polite">
-  <form method="post" hx-post="/web/compose/several" hx-target="#bring-several" hx-swap="innerHTML settle:0ms" hx-trigger="load, submit"
+  <form hx-post="/web/compose/several" hx-target="#bring-several" hx-swap="innerHTML" hx-trigger="load, submit"
     hx-on::send-error="document.getElementById('bring-several-state').textContent = 'Brine could not be reached. Nothing was stored.'"
     hx-on::response-error="document.getElementById('bring-several-state').textContent = 'The apps could not be read. Nothing was stored.'">
     <input type="hidden" name="host" value="{{.Host}}">
