@@ -34,7 +34,7 @@ var (
 	UpdateDays  = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
 	// changeRefusals are the refusals of one change. Any other is the stack's,
 	// and would meet its other changes too.
-	changeRefusals = []string{"check_cannot_tell", "image_not_plain", "plan_has_more", "removes_snapshot"}
+	changeRefusals = []string{"check_cannot_tell", "image_not_plain", "plan_has_more"}
 )
 
 // UpdateChange is one update a rule may make: of every service with a newer
