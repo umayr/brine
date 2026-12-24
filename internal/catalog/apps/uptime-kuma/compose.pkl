@@ -7,6 +7,10 @@ config {
     ["uptime-kuma"] {
       image = "docker.io/louislam/uptime-kuma:2.5.13"
       restart = "unless-stopped"
+      environment {
+        // Without it the first visit asks which database to use.
+        ["UPTIME_KUMA_DB_TYPE"] = "sqlite"
+      }
       ports {
         new Port { target = 3001; published = (read?("env:BRINE_VAR_PORT") ?? "3001").toInt() }
       }

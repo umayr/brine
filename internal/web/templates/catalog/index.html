@@ -11,13 +11,12 @@
 {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-close"}}{{end}}
 <table class="ui-table ui-table-cards" aria-label="Apps">
   <thead>
-    <tr><th scope="col">Name</th><th scope="col">About</th><th scope="col">From</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+    <tr><th scope="col">App</th><th scope="col">From</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
   </thead>
   <tbody>
     {{range .Apps}}
     <tr class="ui-row">
-      <td class="ui-cell-name">{{.Name}}</td>
-      <td class="ui-cell-muted" data-l="">{{.About}}</td>
+      <td class="ui-cell-name">{{.Name}}<div class="ui-cell-sub">{{.About}}</div></td>
       <td class="ui-cell-muted" data-l="From">{{.From}}</td>
       <td class="ui-cell-right ui-cell-act"><a href="/catalog/{{.Source}}/{{.ID}}" aria-label="Use {{.Name}} from {{.From}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "plus"}}<span>Use</span></a></td>
     </tr>
