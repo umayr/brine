@@ -69,3 +69,17 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     expect(errors).toEqual([]);
   });
 }
+
+// The answer replaces the panel, button and all.
+test('saving the schedule and backing up keep the keyboard where it was', async ({ page }) => {
+  await page.goto(root + '/stacks/homepage?tab=backups');
+  const panel = page.locator('[data-stack-backups]');
+  await panel.getByLabel('Job').fill('backup');
+  await panel.getByLabel('Daily at').fill('03:00');
+  const save = panel.getByRole('button', { name: 'Save schedule' });
+  await save.press('Enter');
+  await expect(panel.getByText('Schedule saved.')).toBeVisible();
+  await expect(save).toBeFocused();
+  await panel.getByRole('button', { name: 'Refresh' }).press('Enter');
+  await expect(panel.getByRole('button', { name: 'Refresh' })).toBeFocused();
+});
