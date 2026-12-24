@@ -2,7 +2,6 @@ package web
 
 import (
 	"regexp"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -92,16 +91,6 @@ func containerHealth(c engine.ContainerInfo) string {
 		return "No health check"
 	}
 	return "Not reported"
-}
-
-// problemsFirst orders a copy of the list so containers that need attention come
-// first; engine order is kept within each rank.
-func problemsFirst(list []engine.ContainerInfo) []engine.ContainerInfo {
-	out := append([]engine.ContainerInfo(nil), list...)
-	sort.SliceStable(out, func(i, j int) bool {
-		return classifyContainer(out[i]).Problem() && !classifyContainer(out[j]).Problem()
-	})
-	return out
 }
 
 // restartCount formats a restart count. Nil (not reported) is "", never "0".

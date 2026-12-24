@@ -37,7 +37,7 @@ func TestParseTemplates(t *testing.T) {
 	}
 
 	wantPartials := []string{
-		"container-rows",
+		"container-tree",
 		"stack-containers",
 		"image-rows",
 	}

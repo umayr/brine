@@ -342,16 +342,6 @@ func (e *hostEngines) fetch(ctx context.Context, id, kind string) (any, error) {
 	return eng.ListContainers(ctx)
 }
 
-// groupRowView is a container in a group, with what its buttons may do.
-type groupRowView struct {
-	engine.ContainerInfo
-	RowID, Href, Base string
-	Remote            bool
-	Actions           []rowAction
-	Why               string // why a button is off for the whole host, or ""
-	WhyID             string
-}
-
 // allowedActions are the buttons an account may press: none for a viewer, and
 // no emergency stop for a deployer.
 func allowedActions(actions []rowAction, m may) []rowAction {
@@ -362,14 +352,10 @@ func allowedActions(actions []rowAction, m may) []rowAction {
 }
 
 // limit takes from a group what the account may not do with it.
-func (g *hostGroup) limit(m may) {
-	g.Images.may = m
-	for i := range g.Rows {
-		g.Rows[i].Actions = allowedActions(g.Rows[i].Actions, m)
-	}
-}
+func (g *hostGroup) limit(m may) { g.Images.may = m }
 
-// rowAction is one button of a row. A button that is off has no request.
+// rowAction is one button of a container's page. A button that is off has no
+// request.
 type rowAction struct {
 	Label, Verb string
 	Emergency   bool
@@ -386,7 +372,9 @@ type hostGroup struct {
 	Kind       string // containers, images or resources
 	Noun       string // what the page lists: "Containers"
 	State      string
-	Rows       []groupRowView
+	// Containers is the containers page's read, and Tree the same by stack.
+	Containers []engine.ContainerInfo
+	Tree       ctrTree
 	Images     imageRowsData // the images page's rows
 	Resources  engine.ResourceInventory
 	Count      string // "—" when the host cannot be counted
@@ -498,8 +486,8 @@ func (e *hostEngines) groupOf(ctx context.Context, host hosts.Host, kind string)
 func (e *hostEngines) fill(g *hostGroup, host hosts.Host, val any, why string) {
 	switch v := val.(type) {
 	case []engine.ContainerInfo:
-		g.Rows = e.rows(host, problemsFirst(v), why)
-		g.Count = fmt.Sprint(len(g.Rows))
+		g.Containers = v
+		g.Count = fmt.Sprint(len(v))
 	case imagesRead:
 		g.Images = imageRowsData{Images: imageUsers(v.images, v.containers), UsedByUnavailable: v.usedByDown, Host: host.ID, HostName: host.Name, Remote: true, Why: why}
 		g.Count = fmt.Sprint(len(v.images))
@@ -516,85 +504,6 @@ func resourceCount(inv engine.ResourceInventory) string {
 		return "—"
 	}
 	return fmt.Sprint(len(inv.Networks) + len(inv.Volumes))
-}
-
-// rows turns a host's containers into what a group shows.
-func (e *hostEngines) rows(host hosts.Host, list []engine.ContainerInfo, why string) []groupRowView {
-	if list == nil {
-		return nil
-	}
-	out := make([]groupRowView, 0, len(list))
-	for _, c := range list {
-		out = append(out, remoteRow(host, c, why, e.serviceOK != nil && e.serviceOK(host, &c)))
-	}
-	return out
-}
-
-// service is whether a managed container's start and restart go through the
-// agent; its stop stays the emergency one, as for a container on this machine.
-func remoteRow(host hosts.Host, c engine.ContainerInfo, why string, service bool) groupRowView {
-	base := "/web/hosts/" + host.ID + "/containers/" + c.ID
-	row := groupRowView{
-		ContainerInfo: c, Remote: true, Why: why,
-		RowID: "hc-" + host.ID + "-" + c.ID, Href: "/hosts/" + host.ID + "/containers/" + c.ID, Base: base,
-	}
-	row.WhyID = "why-" + row.RowID
-	managed := engine.DillAssociated(&c)
-	off := func(label, verb, reason string) rowAction {
-		return rowAction{Label: label, Verb: verb, Off: true, Why: reason}
-	}
-	add := func(a rowAction) {
-		if why != "" {
-			a.Off, a.Why = true, why
-		}
-		row.Actions = append(row.Actions, a)
-	}
-	if c.State == "running" || c.State == "restarting" {
-		switch {
-		case managed:
-			add(rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true})
-			if service {
-				add(rowAction{Label: "Restart", Verb: "restart"})
-			} else {
-				add(off("Restart", "restart", textManaged))
-			}
-		default:
-			add(rowAction{Label: "Stop", Verb: "stop"})
-			add(rowAction{Label: "Restart", Verb: "restart"})
-		}
-	} else if managed && !service {
-		add(off("Start", "start", textManaged))
-	} else {
-		add(rowAction{Label: "Start", Verb: "start"})
-	}
-	// The agent refuses both for itself, so neither is offered.
-	for i, a := range row.Actions {
-		if c.Self && a.Verb != "start" {
-			row.Actions[i] = off(a.Label, a.Verb, textSelf)
-		}
-	}
-	if why != "" {
-		for i := range row.Actions {
-			row.Actions[i].Off, row.Actions[i].Why = true, why
-		}
-	}
-	return row
-}
-
-// localRow is a container of this host's engine. Its actions are the ones the
-// list has always had.
-func localRow(c engine.ContainerInfo) groupRowView {
-	row := groupRowView{ContainerInfo: c, RowID: "container-" + c.ID, Href: "/containers/" + c.ID, Base: "/web/containers/" + c.ID}
-	if c.State == "running" || c.State == "restarting" {
-		stop := rowAction{Label: "Stop", Verb: "stop"}
-		if c.Stack != "" {
-			stop = rowAction{Label: "Emergency stop", Verb: "stop", Emergency: true}
-		}
-		row.Actions = []rowAction{stop, {Label: "Restart", Verb: "restart"}}
-	} else {
-		row.Actions = []rowAction{{Label: "Start", Verb: "start"}}
-	}
-	return row
 }
 
 // localGroupOf reads this host's engine for one kind of inventory.
@@ -632,11 +541,7 @@ func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
 			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
-		engine.AttachRestartCounts(ctx, eng, rows)
-		for _, c := range problemsFirst(rows) {
-			g.Rows = append(g.Rows, localRow(c))
-		}
-		g.Count = fmt.Sprint(len(g.Rows))
+		g.Containers, g.Count = rows, fmt.Sprint(len(rows))
 	}
 	g.State = groupRows
 	g.ReadAt, g.HasReadAt = hostStampOf(time.Now())
