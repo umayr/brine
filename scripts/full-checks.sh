@@ -238,7 +238,10 @@ docker context rm -f brine-full-checks >/dev/null 2>&1 || :
 docker context create brine-full-checks --docker host=unix:///var/run/docker.sock >/dev/null
 
 # Everything a run adds is removed, so it starts only where nothing runs.
+used=$(awk -F'|' -v wanted="$(echo $wanted)" 'BEGIN {n = split(wanted, w, " "); for (i = 1; i <= n; i++) want[w[i]] = 1}
+  $1 in want {print $3}' <<<"$PARTS")
 for e in d f r; do
+  [[ $used == *$e* ]] || continue
   [[ -z $(engine_cli "$e" ps -aq) ]] || refuse "an engine ($e) has containers; use one with nothing to keep"
   inventory "$e" | sort >"$run/before-$e"
 done

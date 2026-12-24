@@ -19,15 +19,22 @@ has containers. It needs Linux, Go, Node, Docker, Podman, the pinned Pkl, `jq`,
 and `sudo` without a password. Without Git history it reads the last release from
 the public repository.
 
-A full run takes well over an hour, most of it Dill's integration tests.
-`DILL_TEST_RUN` narrows those, to run them in pieces:
+A full run takes well over an hour, most of it Dill's integration tests (on
+GitHub 27 minutes on Docker and 44 on Podman). The end-to-end cases take 15 to 20
+minutes on each engine, the image and real stacks a few each. On a busy machine
+all of it takes longer and some tests run out of time: run those again alone.
+`DILL_TEST_RUN` narrows the integration tests, to run them in pieces:
 `DILL_TEST_RUN='^TestHost'` and `DILL_TEST_RUN='^Test([^H]|H[^o])'` are about
 half each.
 
 It starts its own two Podman services and Docker context and removes them. The
-three engines run side by side; a part holds its engines for itself. What a part
-left behind is named and removed, so run nothing else on the engines meanwhile.
-Pulled base images and the build cache stay.
+three engines run side by side; a part holds its engines for itself, as some
+tests compare everything an engine has. What a part left behind is named and
+removed, so run nothing else on the engines meanwhile. Pulled base images and the
+build cache stay.
+
+A `dill-state` volume on an engine means a Dill host agent claims it. The parts
+that run Dill there are skipped. Remove the volume only if no agent uses it.
 
 It ends with a table: passed, failed or skipped, and why. Exit status 0 is all
 passed, 1 a failure, 2 something skipped. Logs stay in the folder it prints.
