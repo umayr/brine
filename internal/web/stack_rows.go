@@ -125,52 +125,57 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack) (rows []stac
 			}
 			on = cached
 		}
-		row := stackRow{Stack: stack, AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
-			StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
-		row.Updates, row.PinOutdated = h.updateCounts(stack)
-		row.HostID, row.HostName, row.Here = id, cmp.Or(names[id], "its removed host"), stack.Host == "" && h.machineIsHere()
-
-		containers, stale := on.by[stack.Name], false
-		if !on.known {
-			containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
-		}
-		var said []saying
-		if !on.known {
-			said = append(said, saying{levelUnknown, on.words})
-		}
-		containers = serviceContainers(stack.Name, containers)
-		row.Pips, said = pipsOf(stack.Name, containers, stale, said)
-		if on.known {
-			said = append(said, runningSayings(containers)...)
-		}
-		row.Address = addressOf(containers)
-		if main, ok := mainContainer(containers); ok {
-			row.Version, row.Image = imageTag(main.Image), main.Image
-		}
-		if history {
-			row.Deployed, said = h.deployFacts(stack, row.HostName, said)
-		}
-		if row.Updates > 0 {
-			said = append(said, saying{levelWaiting, "update"})
-		}
-		if row.PinOutdated > 0 {
-			said = append(said, saying{levelWaiting, "pin outdated"})
-		}
-		if h.waitingOf(stack.Name) != nil {
-			said = append(said, saying{levelWaiting, "waits for approval"})
-		}
-		if s := row.AutoStatus; s != nil && row.AutoDeploys {
-			switch s.State {
-			case "failed":
-				said = append(said, saying{levelWrong, "auto-deploy failed"})
-			case "unknown":
-				said = append(said, saying{levelUnknown, "auto-deploy unknown"})
-			}
-		}
-		row.Level, row.Words, row.More = verdict(said)
-		rows = append(rows, row)
+		rows = append(rows, h.stackRowOf(stack, on, id, names[id], history))
 	}
 	return rows, local.known
+}
+
+// stackRowOf is one stack's row from one reading of the host it is on.
+func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
+	row := stackRow{Stack: stack, AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
+		StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
+	row.Updates, row.PinOutdated = h.updateCounts(stack)
+	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
+
+	containers, stale := on.by[stack.Name], false
+	if !on.known {
+		containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
+	}
+	var said []saying
+	if !on.known {
+		said = append(said, saying{levelUnknown, on.words})
+	}
+	containers = serviceContainers(stack.Name, containers)
+	row.Pips, said = pipsOf(stack.Name, containers, stale, said)
+	if on.known {
+		said = append(said, runningSayings(containers)...)
+	}
+	row.Address = addressOf(containers)
+	if main, ok := mainContainer(containers); ok {
+		row.Version, row.Image = imageTag(main.Image), main.Image
+	}
+	if history {
+		row.Deployed, said = h.deployFacts(stack, row.HostName, said)
+	}
+	if row.Updates > 0 {
+		said = append(said, saying{levelWaiting, "update"})
+	}
+	if row.PinOutdated > 0 {
+		said = append(said, saying{levelWaiting, "pin outdated"})
+	}
+	if h.waitingOf(stack.Name) != nil {
+		said = append(said, saying{levelWaiting, "waits for approval"})
+	}
+	if s := row.AutoStatus; s != nil && row.AutoDeploys {
+		switch s.State {
+		case "failed":
+			said = append(said, saying{levelWrong, "auto-deploy failed"})
+		case "unknown":
+			said = append(said, saying{levelUnknown, "auto-deploy unknown"})
+		}
+	}
+	row.Level, row.Words, row.More = verdict(said)
+	return row
 }
 
 // readHost reads a paired host's containers once, sharing a read that is

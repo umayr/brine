@@ -1,9 +1,11 @@
 package web
 
 import (
+	"net/http/httptest"
 	"testing"
 
 	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/store"
 )
 
 func ci(name, service, state, status string) engine.ContainerInfo {
@@ -90,8 +92,8 @@ func TestSummarizeBigStackTopProblemsAndGroups(t *testing.T) {
 	if !s.Big || len(s.TopProblems) != maxTopProblems || s.MoreProblems != 2 {
 		t.Fatalf("big summary: big=%v top=%d more=%d", s.Big, len(s.TopProblems), s.MoreProblems)
 	}
-	groups := groupByService(problemViewsFirst(s.Containers))
-	if len(groups) != 2 || groups[0].Name != "bad" {
-		t.Fatalf("problem group must come first: %+v", groups)
+	page := (&Handler{}).stackOverviewOf(httptest.NewRequest("GET", "/", nil), &store.Stack{Name: "s"}, hostReading{known: true, by: map[string][]engine.ContainerInfo{"s": in}}, stackRow{})
+	if len(page.Services) != 2 || page.Services[0].Name != "bad" || !page.Services[0].Open || len(page.Services[0].Rows) != 8 {
+		t.Fatalf("problem group must come first: %+v", page.Services)
 	}
 }

@@ -45,7 +45,8 @@ for (const theme of ['dark', 'light']) {
 
       test('an earlier version is reviewed as not restoring data', async ({ page }, info) => {
         await open(page);
-        await page.getByRole('tab', { name: 'History' }).click();
+        const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+        await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         const back = page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / });
         await expect(back.first()).toBeVisible();
         expect(await overflow(page)).toBeLessThanOrEqual(0);
@@ -67,7 +68,8 @@ for (const theme of ['dark', 'light']) {
 test('going back is applied and the stack says an earlier version runs', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await open(page);
-  await page.getByRole('tab', { name: 'History' }).click();
+  const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+  await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
   await page.locator('#stack-host-history').getByRole('button', { name: /^Go back to / }).last().click();
   const review = page.locator('[data-host-review]');
   await review.locator('[data-host-apply-button]').click();

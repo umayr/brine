@@ -19,7 +19,7 @@ test('actions that cannot do anything are off and say why, only when the state i
 
   await observe(page, 2, 2);
   await expect(button(page, 'Start')).toHaveAttribute('aria-disabled', 'true');
-  await expect(button(page, 'Start')).toHaveAttribute('title', 'Every container is already running.');
+  await expect(button(page, 'Start')).toHaveAttribute('data-tip', 'Every container is already running.');
   for (const name of ['Stop', 'Restart', 'Down']) await expect(button(page, name)).not.toHaveAttribute('aria-disabled');
 
   await observe(page, 0, 0);
