@@ -576,10 +576,18 @@ func containerAttention(containers []engine.ContainerInfo, known map[string]bool
 		reason += fmt.Sprintf(". %d of %d running", sp.running, len(shown))
 		_, said := pipsOf(name, shown, false, place.Stopped[name], nil)
 		_, kind, more := verdict(said)
+		// Since when is said only of the container the words name.
+		ended := ""
+		for _, c := range shown {
+			if _, level, _ := containerSays(c, place.Stopped[name]); level != "" && strings.HasPrefix(kind, serviceOf(c, name)+" ") {
+				ended = since(c)
+				break
+			}
+		}
 		if more > 0 {
 			kind += fmt.Sprintf(", +%d", more)
 		}
-		add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason, Since: worst.Since,
+		add(attentionItem{Sev: worst.Sev, Title: name, Kind: kind, Reason: reason, Since: ended,
 			Href: stackHref(name), Action: "Open"})
 	}
 	return items

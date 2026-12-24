@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
+const big = process.env.BRINE_BIG_FIXTURE_BASE_URL;
 
 for (const colorScheme of ['light', 'dark']) {
   for (const width of [320, 390, 768, 1440]) {
@@ -8,13 +9,11 @@ for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
       await page.goto(base + '/');
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-      // The headline says it first, then what needs you, then the stacks.
+      // A stack that someone stopped is in the list and is no alert.
       const headline = page.getByRole('heading', { level: 1 });
-      await expect(headline).toHaveText('media needs you.');
-      const attention = page.getByRole('list', { name: 'What needs you' });
-      await expect(attention).toBeVisible();
-      expect((await headline.boundingBox()).y).toBeLessThan((await attention.boundingBox()).y);
-      expect((await attention.boundingBox()).y).toBeLessThan((await page.locator('[data-stack-list]').boundingBox()).y);
+      await expect(headline).toHaveText('2 are fine, 1 stopped.');
+      await expect(page.getByRole('list', { name: 'What needs you' })).toHaveCount(0);
+      await expect(page.locator('[data-stack="media"]')).toHaveAttribute('data-level', 'off');
       // The counts behind the sentence open with the keyboard.
       const counts = page.getByText('3 of 4 containers run.');
       await expect(counts).toBeHidden();
@@ -22,16 +21,23 @@ for (const colorScheme of ['light', 'dark']) {
       await page.keyboard.press('Enter');
       await expect(counts).toBeVisible();
       await page.keyboard.press('Enter');
-      const link = attention.getByRole('link', { name: 'Open: media Not running' });
+      // One that ended with an error is: the headline says it first, then what needs you, then the stacks.
+      await page.goto(big + '/');
+      await expect(headline).toContainText(/need(s)? you\./);
+      const attention = page.getByRole('list', { name: 'What needs you' });
+      await expect(attention).toBeVisible();
+      expect((await headline.boundingBox()).y).toBeLessThan((await attention.boundingBox()).y);
+      expect((await attention.boundingBox()).y).toBeLessThan((await page.locator('[data-stack-list]').boundingBox()).y);
+      const link = attention.getByRole('link', { name: 'Open: sandbox db crashed' });
       await expect(link).toBeVisible();
-      await expect(attention).toContainText('jellyfin: Exited (0) 2 hours ago');
+      await expect(attention).toContainText('Exited (1) 40 minutes ago');
       await link.focus();
       await expect(link).toBeFocused();
       await expect(link).toHaveCSS('outline-style', 'solid');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true });
       await page.keyboard.press('Enter');
-      await expect(page).toHaveURL(new URL('/stacks/media', base).href);
+      await expect(page).toHaveURL(new URL('/stacks/sandbox', big).href);
     });
   }
 }

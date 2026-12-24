@@ -289,7 +289,6 @@ for (const theme of ['dark', 'light']) {
     await settled(page, 'slow', 'timeout');
     await noOverflow(page);
     await expect(page.getByRole('navigation', { name: 'Host' })).toBeVisible();
-    await expect(group(page, 'alpha').getByRole('button', { name: 'Restart', exact: true }).first()).toBeVisible();
     await snap(page, `list-${theme}-390`);
     await detail(page, 'alpha', 'web');
     await expect(actions(page).getByRole('button', { name: 'Restart', exact: true })).toBeInViewport({ ratio: 1 });

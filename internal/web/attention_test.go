@@ -67,7 +67,7 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
 				{ID: "3", Name: "cache", State: "restarting", Status: "Restarting", Stack: "media"},
 			}},
-			want: []string{"err:media:cache is restarting, +1"},
+			want: []string{"err:media:indexer crashed, +1"},
 		},
 		{
 			name: "a managed stack that was stopped is no news",

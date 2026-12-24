@@ -6,7 +6,7 @@ const fixtureBase = process.env.BRINE_FIXTURE_BASE_URL;
 // Scenario fixtures (cmd/brine-fixture --scenario) on the ports assigned to this page group.
 let fixtures;
 test.describe.configure({ mode: 'serial' });
-test.beforeAll(async () => { fixtures = await startScenarios({ busy: testPort(112), clear: testPort(113), unavailable: testPort(114) }); });
+test.beforeAll(async () => { fixtures = await startScenarios({ busy: testPort(112), clear: testPort(113), one: testPort(115), unavailable: testPort(114) }); });
 test.afterAll(() => fixtures?.stop());
 
 // The alerts of the Dashboard and of the Needs attention page.
@@ -24,7 +24,7 @@ test('attention is ordered wrong, then not known, and capped at six with a show-
   // Every one of those is drawn as wrong: a restarting or unhealthy container is.
   await expect(panel.locator('.ui-alert-wrong')).toHaveCount(6);
   await expect(rows.locator('.ui-alert-text > b').first()).toContainText('observability');
-  await expect(item(page, 'observability')).toContainText('Degraded');
+  await expect(item(page, 'observability')).toContainText('prometheus crashed, +1 18 minutes ago');
   await expect(item(page, 'observability')).toContainText('prometheus: Exited (137) 18 minutes ago');
   // An unmanaged container that exited 0 is a finished job, not a problem.
   await expect(page.locator(alerts).filter({ hasText: 'adhoc-job' })).toHaveCount(0);
@@ -38,7 +38,7 @@ test('attention is ordered wrong, then not known, and capped at six with a show-
   // Unknown is its own level, after what is wrong, with the reported text kept raw.
   const levels = await page.locator('.attention-needs .ui-alert').evaluateAll(els => els.map(el => el.dataset.attention));
   expect(levels.slice(-2)).toEqual(['unknown', 'unknown']);
-  await expect(item(page, 'mystery')).toContainText('Exit code unknown');
+  await expect(item(page, 'mystery')).toContainText('state not known');
   await expect(item(page, 'mystery')).toHaveClass(/ui-alert-unknown/);
   await expect(item(page, 'edge')).toContainText('Engine did not report a state');
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Dashboard');
@@ -61,8 +61,8 @@ test('attention rows open from the keyboard and by click, with one named action 
   await rows.filter({ hasText: 'scratch' }).locator('.ui-alert-text > i, .ui-alert-text > span:not(.sr-only)').first().click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
-  await expect(page.getByRole('link', { name: 'Open: observability Degraded' })).toHaveAttribute('href', '/stacks/observability');
-  await expect(page.getByRole('link', { name: 'Inspect: old-cron Exited' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open: observability prometheus crashed, +1' })).toHaveAttribute('href', '/stacks/observability');
+  await expect(page.getByRole('link', { name: 'Inspect: old-cron crashed' })).toBeVisible();
 });
 
 test('the header pill shows the count, with error styling when anything failed', async ({ page }) => {
@@ -88,7 +88,7 @@ test('a single problem keeps its count; a calm inventory shows All clear and no 
   await page.goto(fixtures.urls.clear + '/attention');
   await expect(page.getByText('All clear')).toBeVisible();
 
-  await page.goto(fixtures.urls.default ?? fixtureBase + '/');
+  await page.goto(fixtures.urls.one + '/');
   const pill = page.locator('#attention-pill');
   await expect(pill).toContainText('1');
   await expect(pill).toHaveAttribute('data-level', 'wrong');

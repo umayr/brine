@@ -315,6 +315,16 @@ var saidOfOne = map[string]string{
 	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "not known": "state not known",
 }
 
+func saidRank(s saying) int {
+	switch {
+	case s.words == "crashed":
+		return 0
+	case s.level == levelWrong:
+		return 1
+	}
+	return 2
+}
+
 // pipsOf is one pip per container, and what its containers have to say that is
 // wrong or not known.
 func pipsOf(stack string, containers []engine.ContainerInfo, stale, stopped bool, said []saying) ([]stackPip, []saying) {
@@ -335,6 +345,8 @@ func pipsOf(stack string, containers []engine.ContainerInfo, stale, stopped bool
 		}
 		pips = append(pips, stackPip{State: state, Label: label, Name: service})
 	}
+	// What ended with an error is named before what still runs badly.
+	slices.SortStableFunc(order, func(a, b saying) int { return saidRank(a) - saidRank(b) })
 	for _, s := range order {
 		switch services := bad[s.words]; {
 		case len(services) > 1:
