@@ -1,6 +1,7 @@
 package host
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -67,7 +68,7 @@ func (a *applyRun) signedPull(ctx context.Context, image string, pull func(conte
 	if i < 0 {
 		err := pull(ctx)
 		if err != nil && pullCause(err.Error()) == causeRefused {
-			return fmt.Errorf("%s refused it, and no saved login was used: %w", registryName(image), err)
+			return fmt.Errorf("%s refused it, and no saved login was used: %w", cmp.Or(registry, "the registry"), err)
 		}
 		return err
 	}
@@ -77,13 +78,6 @@ func (a *applyRun) signedPull(ctx context.Context, image string, pull func(conte
 		return nil
 	}
 	return &signedPullError{text: fmt.Sprintf("pull %s with the saved login for %s: %s", image, registry, pullCause(err.Error())), err: err}
-}
-
-func registryName(image string) string {
-	if named, err := reference.ParseNormalizedNamed(image); err == nil {
-		return reference.Domain(named)
-	}
-	return "the registry"
 }
 
 // signedPullError stands for the engine's error of a pull with a login. That
