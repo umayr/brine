@@ -77,6 +77,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		// The engine's disk usage call is slow on a big engine.
 		r.Get("/web/disk", h.diskUsage)
 		r.Post("/web/disk/remove", h.diskRemove)
+		// The host checks, then asks its engine.
+		r.Post("/web/networks", h.networkCreate)
+		r.Post("/web/networks/remove", h.networkRemove)
 	})
 
 	// Git creation supplies its own bounded request-cancellable deadline.
@@ -149,6 +152,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/images", h.imageList)
 		r.Get("/images/disk", h.diskPage)
 		r.Get("/resources", h.resourceInventory)
+		r.Get("/web/networks/new", h.networkForm)
+		r.Post("/settings/general/network-range", h.settingsNetworkRange)
 		r.Get("/recipes", h.recipeList)
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)

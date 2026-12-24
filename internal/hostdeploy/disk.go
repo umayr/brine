@@ -32,7 +32,7 @@ import (
 var (
 	// ErrDiskUnsupported is a host whose agent predates disk usage.
 	ErrDiskUnsupported = errors.New("this host's agent cannot report disk usage; update the agent")
-	// ErrReadOnlyHost is a removal on a host that only lets Brine read.
+	// ErrReadOnlyHost is a change asked of a host that only lets Brine read.
 	ErrReadOnlyHost = errors.New("this host's agent is read-only; nothing was sent")
 	// ErrImageSelection is a removal that names nothing or too much.
 	ErrImageSelection = errors.New("choose between 1 and 500 images")

@@ -930,6 +930,7 @@ func ranToCompletion(cfg *config.DillConfig, service, state string) bool {
 func planError(ctx context.Context, err error, values []string) error {
 	var failure *Error
 	var lacking *orchestrator.CapabilityError
+	var missing *orchestrator.MissingNetworkError
 	var moving *orchestrator.MovingError
 	switch {
 	case ctx.Err() != nil:
@@ -955,6 +956,14 @@ func planError(ctx context.Context, err error, values []string) error {
 	// Compute and the broker check say only this of a stack a broker manages.
 	case errors.Is(err, config.ErrSecretUnavailable):
 		return &Error{Reason: ReasonBrokerManaged}
+	case errors.As(err, &missing):
+		out := &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values)}
+		// A name made of a variable's value is not repeated.
+		if remove(missing.Name, values) == missing.Name {
+			out.Checks = []Check{{ID: CheckExternalNetwork, Status: CheckFail, Resource: Resource{Kind: Network, Name: missing.Name},
+				Detail: "the external network does not exist", Remedy: "make the network on the engine's host"}}
+		}
+		return out
 	case errors.As(err, &lacking):
 		return &Error{Reason: ReasonEngineError, Detail: detail(err.Error(), values), Checks: capabilityChecks(lacking, values)}
 	}

@@ -59,6 +59,8 @@ module.exports = defineConfig({
     fixture('--scenario compose --synthetic-local-deploys --synthetic-recipes', 100, ''),
     // Its own: it adds a catalog, and accepting takes a signed-in browser.
     fixture('--auth --synthetic-recipes', 102),
+    // Its own: it makes and removes networks.
+    fixture('--auth --synthetic-local-deploys --synthetic-networks', 131),
     fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),

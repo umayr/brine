@@ -520,6 +520,9 @@ type hostNoticeData struct {
 	Recover         bool
 	// Unknown are the services a data_unknown refusal is over, with the ways on.
 	Unknown []unknownView
+	// Network is an external network the host does not have, which may be made
+	// there before the same Plan is asked for again.
+	Network *missingNetwork
 }
 
 // hostName is how the pages name a stack's host. One that was revoked has no
@@ -1297,6 +1300,11 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 			offerWithoutRollback(&n, action, err)
 		}
 		n.GoBack, n.Remove = goBack, r.PostFormValue("remove")
+		if name := missingExternalNetwork(err); name != "" {
+			n.Network = &missingNetwork{Host: host, Name: name, Action: action, Rollback: rollback}
+			n.Text = "The host has no network " + name + ", which the recipe names as external. Nothing was sent."
+			n.Diagnostics = nil
+		}
 		h.hostNotice(w, r, n)
 		return
 	}

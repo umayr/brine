@@ -19,7 +19,7 @@ func image(tag string, size int64) engine.ImageInfo {
 
 func TestImagesAndResourcesPagesAreUnchangedWithoutPairedHosts(t *testing.T) {
 	rig := newGroupsRig(t)
-	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": "Read-only inventory from the configured local engine"} {
+	for path, want := range map[string]string{"/images": `id="images-body"`, "/resources": "Networks and volumes of the configured local engine"} {
 		page := rig.get(path).Body.String()
 		if !strings.Contains(page, want) || strings.Contains(page, "data-host-group") || strings.Contains(page, "ui-host-select") || strings.Contains(page, "pull-host") {
 			t.Errorf("%s changed without paired hosts", path)

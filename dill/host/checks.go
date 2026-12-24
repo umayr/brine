@@ -63,6 +63,10 @@ const (
 	CheckBoot = "restart.boot"
 )
 
+// CheckExternalNetwork is the ID of the check in [Error.Checks] that names a
+// missing external network in its Resource.
+const CheckExternalNetwork = "network.external"
+
 // The IDs of the checks in [Error.Checks] of a recipe that needs what the engine
 // lacks.
 const (

@@ -52,6 +52,7 @@ func main() {
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
+	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
 	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
@@ -146,6 +147,9 @@ func main() {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
+	if *syntheticNetworks {
+		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}}}}
+	}
 	if *syntheticRollback {
 		eng.extra = append(append(eng.extra, setAsideContainers()...), storageContainers()...)
 	}
@@ -217,8 +221,10 @@ func main() {
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
 			// The synthetic agent's images are removed only in its answer.
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
+			// Networks are only kept in the fixture's memory.
+			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
 			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -242,6 +248,9 @@ func main() {
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
+	if *syntheticNetworks {
+		webHandler.EnableNetworkRange(filepath.Join(dir, "network-range.json"))
+	}
 	gr.Settings = git.OpenSettings(dir)
 	if *syntheticRecipes {
 		webHandler.EnableCatalog(catalog.NewSources(dir, gr))
@@ -390,6 +399,8 @@ type fixtureEngine struct {
 	restarts bool
 	scenario string
 	extra    []engine.ContainerInfo
+	// networks is set when the fixture makes and removes them.
+	networks *fixtureNetworks
 }
 
 // syntheticBigStack returns a 46-container "ingest" stack (some failing) and a "sandbox"
@@ -513,9 +524,10 @@ func (f *fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.
 	}
 	return nil, errdefs.NotFound(fmt.Errorf("fixture container not found"))
 }
-func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInventory {
+func (f *fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInventory {
 	flagged, notFlagged := true, false
-	return engine.ResourceInventory{
+	out := engine.ResourceInventory{
+		AttachmentsComplete: f.networks != nil,
 		Networks: []engine.NetworkResource{
 			{ID: "a1111111111111111111111111111111", Name: "fixture-net", Driver: "bridge", Scope: "local", Containers: []string{"grafana"}, Subnets: []string{"192.0.2.0/24"}, UnusedCandidate: &notFlagged},
 		},
@@ -525,6 +537,10 @@ func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInve
 			{Name: "fixture-unknown", Driver: "local", Scope: "local"},
 		},
 	}
+	if f.networks != nil {
+		out.Networks = append(out.Networks, f.networks.list()...)
+	}
+	return out
 }
 
 func (f *fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {

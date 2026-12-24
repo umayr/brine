@@ -92,6 +92,8 @@ type Handler struct {
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
+	// networkRange is the file of Settings → General's range for new networks.
+	networkRange string
 }
 
 // New creates a Handler.

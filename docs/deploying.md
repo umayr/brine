@@ -128,6 +128,11 @@ remove one.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
+## A missing shared network
+
+A plan of a recipe that names an external network the host does not have is
+refused, with **Make this network** ([shared networks](containers.md#shared-networks)).
+
 ## A container with its own address
 
 A recipe can give a container an address in your home network, with a

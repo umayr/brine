@@ -8,10 +8,12 @@
 <div class="ui-head">
   <h1 class="sr-only">Networks &amp; volumes</h1>
   <span class="ui-head-spacer"></span>
+  {{if .CanRun}}<button type="button" class="ui-button ui-button-outline" hx-get="/web/networks/new" hx-target="#network-dialog-slot">{{icon "plus"}}<span>New network</span></button>{{end}}
   <a class="ui-button ui-button-outline" href="/resources">{{icon "rotate-cw"}}<span>Refresh inventory</span></a>
 </div>
-<p class="set-lead">Read-only inventory from the configured local engine ({{.RuntimeEngine}}).</p>
-<p class="ui-note">Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</p>
+<p class="set-lead">Networks and volumes of the configured local engine ({{.RuntimeEngine}}).</p>
+<p class="ui-note">Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No volume can be changed here.</p>
+<div id="network-notice"></div>
 {{if not .Inventory.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachment information is incomplete or unavailable.</span>{{template "ui/alert-close"}}{{end}}
 
 <div class="ui-toolbar lib-toolbar">
@@ -26,20 +28,8 @@
     {{else if not .Inventory.Networks}}
     <p class="set-empty">No networks reported.</p>
     {{else}}
-    <div class="lib-scroll" role="region" aria-label="Scrollable network table" tabindex="0">
-      <table class="ui-table ui-table-cards lib-table" aria-labelledby="networks-title">
-        <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
-        <tbody>{{range .Inventory.Networks}}
-          <tr class="ui-row" data-row>
-            <th scope="row"><strong>{{.Name}}</strong><br><span class="ui-mono ui-cell-sub" title="{{.ID}}">{{shortID .ID}}</span></th>
-            <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
-            <td class="ui-cell-muted" data-l="Subnets">{{template "resource-observations" .Subnets}}</td>
-            <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}</td>
-            <td class="ui-cell-state">{{template "resource-usage" .UsageSignal}}</td>
-          </tr>
-        {{end}}</tbody>
-      </table>
-    </div>
+    {{if and .Net.Off .CanRun}}<p class="ui-note">{{.Net.Off}}</p>{{end}}
+    <div class="lib-scroll" role="region" aria-label="Scrollable network table" tabindex="0">{{template "resource-networks" .Net}}</div>
     {{end}}
   </section>
 
@@ -68,6 +58,7 @@
   <p id="resources-none" class="ui-table-empty" role="status" hidden>No networks or volumes match the filter.</p>
 </div>
 {{end}}
+{{if .CanRun}}{{template "network-slot"}}{{end}}
 {{end}}
 
 {{define "resources-grouped"}}
@@ -75,7 +66,8 @@
   <header class="ui-head">
     <h1 id="resources-heading" class="sr-only" tabindex="-1">Networks &amp; volumes<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
   </header>
-  <p class="ui-note">Read-only inventory from each host's engine. Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</p>
+  <p class="ui-note">Networks and volumes of each host's engine. Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No volume can be changed here.</p>
+  <div id="network-notice"></div>
   <div class="ui-toolbar" data-inventory-controls="resources-groups">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search networks and volumes</span><input type="search" data-inventory-search data-filter placeholder="Filter networks and volumes" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <form method="get" action="/resources" class="ui-host-select">
@@ -83,6 +75,7 @@
       <noscript><button type="submit" class="ui-button ui-button-outline ui-button-sm">Show</button></noscript>
     </form>
     <span class="ui-grow"></span>
+    {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/networks/new" hx-target="#network-dialog-slot">{{icon "plus"}}<span>New network</span></button>{{end}}
     <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
   </div>
   <div id="resources-groups" class="inv-groups" data-groups>

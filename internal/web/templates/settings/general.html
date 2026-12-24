@@ -100,6 +100,18 @@
   </section>
   {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-close"}}
   {{end}}
+{{with .NetworkRange}}
+  <section class="set-section" aria-labelledby="networks-heading">
+    <h3 id="networks-heading" class="set-subhead">Networks</h3>
+    <p class="set-lead">A new network with no subnet of its own takes a free /24 from this range. Left empty, the engine picks.</p>
+    <form class="ui-form" hx-post="/settings/general/network-range" hx-target="#network-range-status" hx-swap="innerHTML">
+      <label for="network-range">Address range for new networks</label>
+      <input class="ui-input" id="network-range" name="range" value="{{.Range}}" placeholder="10.200.0.0/16" spellcheck="false" autocomplete="off">
+      <div class="ui-form-actions"><button class="ui-button ui-button-outline" type="submit">Save range</button></div>
+    </form>
+    <div id="network-range-status">{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved range cannot be read. Save it again.</span>{{template "ui/alert-close"}}{{end}}</div>
+  </section>
+{{end}}
 </div></div>
 {{if .BrowserSession}}
 <dialog class="ui-dialog" id="general-confirmation" aria-labelledby="general-confirmation-title" aria-describedby="general-confirmation-message">
