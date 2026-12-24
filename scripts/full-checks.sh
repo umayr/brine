@@ -240,8 +240,6 @@ docker context create brine-full-checks --docker host=unix:///var/run/docker.soc
 # Everything a run adds is removed, so it starts only where nothing runs.
 for e in d f r; do
   [[ -z $(engine_cli "$e" ps -aq) ]] || refuse "an engine ($e) has containers; use one with nothing to keep"
-  [[ -z $(engine_cli "$e" volume ls -q --filter label=dill.state-marker) ]] ||
-    refuse "a Dill state folder claims an engine ($e); remove its dill-state volume if no host agent uses it"
   inventory "$e" | sort >"$run/before-$e"
 done
 
@@ -314,9 +312,21 @@ reason() {
   if [[ -f $summary ]]; then grep -E '\| skipped \|' "$summary" | awk -F'|' '{printf "skipped:%s(%s) ", $2, $5}'; fi
 }
 
+# Where a Dill state folder claims an engine, dill refuses to run from outside
+# it. Such a volume may be a host agent's, so it is not removed; the parts that
+# run Dill on their own are skipped. Brine under test claims what it likes.
+claimed_engine() { # part, engines
+  local e
+  [[ $1 != e2e-* && $1 != image ]] || return 0
+  for e in d f r; do
+    [[ $2 == *$e* && -n $(engine_cli "$e" volume ls -q --filter label=dill.state-marker) ]] && echo "$e" && return
+  done
+  return 0
+}
+
 # A lane holds its part's engines, always taken in one order.
 lane() {
-  local name engines e log started state status fds fd
+  local name engines e log started state status fds fd claimed why
   while IFS='|' read -r name _ engines; do
     grep -qx -- "$name" <<<"$(tr ' ' '\n' <<<"$wanted")" || continue
     log=$logs/$name.log
@@ -327,21 +337,28 @@ lane() {
       flock "$fd"
       fds+=("$fd")
     done
-    echo "started $name"
     started=$SECONDS
-    status=0
-    # Not in a condition, so that set -e holds inside the part.
-    set +e
-    (set -e; part "$name") >"$log" 2>&1 </dev/null
-    status=$?
-    set -e
-    state=passed
-    ((status == 0)) || state=failed
-    for e in d f r; do
-      if [[ $engines == *$e* ]]; then sweep "$e" "$name"; fi
-    done
+    claimed=$(claimed_engine "$name" "$engines")
+    if [[ -n $claimed ]]; then
+      state=skipped
+      why="engine $claimed has a dill-state volume; remove it if no host agent uses that engine"
+    else
+      echo "started $name"
+      status=0
+      # Not in a condition, so that set -e holds inside the part.
+      set +e
+      (set -e; part "$name") >"$log" 2>&1 </dev/null
+      status=$?
+      set -e
+      state=passed
+      ((status == 0)) || state=failed
+      why=$(reason "$state" "$log" "$logs/$name/summary.md")
+      for e in d f r; do
+        if [[ $engines == *$e* ]]; then sweep "$e" "$name"; fi
+      done
+    fi
     for fd in "${fds[@]}"; do exec {fd}>&-; done
-    echo "$name|$state|$((SECONDS - started))|$(reason "$state" "$log" "$logs/$name/summary.md")" >>"$run/results"
+    echo "$name|$state|$((SECONDS - started))|$why" >>"$run/results"
     echo "${state^^} $name ($((SECONDS - started))s)"
   done <<<"$(awk -F'|' -v lane="$1" '$2 == lane' <<<"$PARTS")"
 }
