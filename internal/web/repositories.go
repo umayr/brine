@@ -69,6 +69,8 @@ func repositoryFailure(err error) (int, string) {
 		return http.StatusBadRequest, err.Error()
 	case errors.Is(err, repos.ErrNotFound):
 		return http.StatusNotFound, err.Error()
+	case errors.Is(err, errOwnerSession):
+		return http.StatusForbidden, err.Error()
 	case errors.Is(err, repos.ErrInUse), errors.Is(err, repos.ErrUnknownUse), errors.Is(err, repos.ErrStale):
 		return http.StatusConflict, err.Error()
 	case errors.Is(err, gitpkg.ErrClone):
@@ -201,7 +203,8 @@ func repositoryBody(w http.ResponseWriter, r *http.Request, v any) bool {
 
 type repositoryView struct {
 	repos.Repository
-	Folders []repos.Row `json:"folders"`
+	AllowChanges bool        `json:"allow_changes"` // also when off
+	Folders      []repos.Row `json:"folders"`
 }
 
 func (h *Handler) repositoryView(id string) (repositoryView, error) {
@@ -215,7 +218,7 @@ func (h *Handler) repositoryView(id string) (repositoryView, error) {
 	}
 	repo = repo.Redacted()
 	repo.Found = nil
-	return repositoryView{repo, rows}, nil
+	return repositoryView{repo, repo.AllowChanges, rows}, nil
 }
 
 func (h *Handler) apiRepositoryList(w http.ResponseWriter, _ *http.Request) {
@@ -379,6 +382,8 @@ type repositoryDetailData struct {
 	Workspace []string
 	Every     string
 	Crumbs    []Crumb
+	// MayAllow is a browser session, which alone turns changes from Brine on.
+	MayAllow bool
 }
 
 func (h *Handler) repositoryList(w http.ResponseWriter, r *http.Request) {
@@ -412,7 +417,7 @@ func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d := &repositoryDetailData{pageData: pageData{Page: "stacks", ParentHref: "/repositories"}, Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min",
-		Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}}
+		Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}, MayAllow: auth.CookieAuthenticated(r)}
 	for _, st := range stacks {
 		if st.Git == nil {
 			d.Workspace = append(d.Workspace, st.Name)

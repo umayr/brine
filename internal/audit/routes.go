@@ -87,6 +87,8 @@ var Routes = map[string]Rule{
 	"POST /web/repositories/{id}/stacks":         {"repository.stacks.add", []string{"id"}},
 	"POST /web/repositories/{id}/switch":         {"repository.stack.compare", []string{"id"}},
 	"POST /web/repositories/{id}/switch/apply":   {"repository.stack.switch", []string{"id"}},
+	"POST /web/repositories/{id}/changes":        {"repository.changes.set", []string{"id"}},
+	"PUT /api/repositories/{id}/changes":         {"repository.changes.set", []string{"id"}},
 	"POST /api/catalog/stacks":                   {"stack.create", nil},
 	"POST /web/catalog/{source}/{app}":           {"stack.create", []string{"source", "app"}},
 	"POST /settings/catalogs":                    {"catalog.add", nil},
@@ -228,6 +230,16 @@ var Routes = map[string]Rule{
 	// Hosts (agent connection).
 	"POST /hosts/join":        {"host.join.create", nil},
 	"POST /hosts/{id}/revoke": {"host.revoke", []string{"id"}},
+
+	// The pending change of a repository's stack. Its commit message is not recorded.
+	"POST /web/stacks/{name}/change/push":               {"stack.change.push", []string{"name"}},
+	"POST /web/stacks/{name}/change/keep":               {"stack.change.keep", []string{"name"}},
+	"POST /web/stacks/{name}/change/discard":            {"stack.change.discard", []string{"name"}},
+	"POST /api/stacks/{name}/change/push":               {"stack.change.push", []string{"name"}},
+	"POST /api/stacks/{name}/change/keep":               {"stack.change.keep", []string{"name"}},
+	"DELETE /api/stacks/{name}/change":                  {"stack.change.discard", []string{"name"}},
+	"PUT /api/stacks/{name}/change/files/{filename}":    {"stack.change.file.write", []string{"name", "filename"}},
+	"DELETE /api/stacks/{name}/change/files/{filename}": {"stack.change.file.delete", []string{"name", "filename"}},
 }
 
 // LocalHost is the host recorded for an action on this machine.

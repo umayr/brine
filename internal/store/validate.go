@@ -119,6 +119,10 @@ func validateFilenameFor(stack *Stack, filename string) error {
 // a .pkl file, or the PklProject that names its dependencies.
 func isPklName(name string) bool { return strings.HasSuffix(name, ".pkl") || name == "PklProject" }
 
+// ValidateGitFile is the rule for a file the editor writes in a Git stack's
+// folder.
+func ValidateGitFile(filename string) error { return validateFilename(filename) }
+
 // IsPklFile reports whether a stack file is Pkl, which Dill validates and
 // formats, and not a plain file the stack binds.
 func IsPklFile(name string) bool { return isPklName(name) }

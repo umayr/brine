@@ -30,8 +30,9 @@ auto-deploy is off. Then:
 - The repository is fetched once per interval for all its stacks. A stack changes
   only when a file in its folder does, and deploys only if you turn auto-deploy
   on for it. A failed fetch is tried less often, down to once an hour.
-- The stacks are **read-only**: change them in the repository. Each takes the
-  repository's address and branch.
+- The stacks are **read-only**: change them in the repository, or
+  [from Brine](#changes-from-brine). Each takes the repository's address and
+  branch.
 - A folder or recipe that goes away is listed as **gone**. Its stack keeps
   running, with the last files, and shows why.
 - If the branch's history is rewritten, nothing is taken until you press **Use
@@ -44,6 +45,32 @@ workspace's files stay, unused, in `<data-dir>/stacks/<name>/`. There is no
 switching back, and Source history does not show them.
 
 Stacks made with their own address are not affected.
+
+### Changes from Brine
+
+**Allow changes from Brine**, on the repository's page, is off until an owner
+turns it on in the browser. The saved credential then needs write access.
+
+The stack's Pkl files can then be edited in Brine, also by **Change version**. What
+is typed is a **pending change**: plans, deploys and auto-deploy go on using the
+repository's files. The stack's page says so and offers **Review**, which shows
+the difference, a commit message and **Commit and push**.
+
+- The push is one commit of that stack's files on the connected branch, by the Git
+  identity of Brine's user, or `Brine`. It is never forced and nothing is merged.
+  The stack then takes the commit as after any fetch: auto-deploy deploys it if it
+  is on, and nothing else does.
+- If the repository changed one of the same files meanwhile, nothing is pushed.
+  **Keep mine** puts yours in the place of the repository's; the push is still
+  yours to press. Commits of other files do not matter.
+- A refused push (a protected branch, a credential without write access) changes
+  nothing and says why. If its end is unknown, the change cannot be edited or
+  pushed until a check of the repository has shown whether the branch has the
+  commit: **Check now**, or the next interval.
+- Turning the setting off keeps a pending change, which can then only be
+  discarded. Deleting the stack forgets it.
+- Only `.pkl` files directly in the stack's folder can be changed. An
+  agent's draft, an update rule and another entrypoint stay refused.
 
 ## Private repositories
 

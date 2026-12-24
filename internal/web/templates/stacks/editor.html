@@ -102,14 +102,14 @@
         </div>
       </div>
 
-      {{if and (not .NestedFile) (not .PlainFile) (ne .ActiveFile .Stack.Entrypoint)}}
+      {{if and (not .NestedFile) (not .PlainFile) (not .Pending) (ne .ActiveFile .Stack.Entrypoint)}}
       <div class="nf-actions nf-actions-rule">
         <button type="button" class="ui-button ui-button-ghost ui-button-xs"
           hx-post="/web/stacks/{{.Stack.Name}}/entrypoint" hx-vals='{"filename":"{{.ActiveFile}}"}' hx-sync="this:drop" hx-target="#edit-result" hx-swap="innerHTML">{{icon "star"}}<span>Set as entrypoint</span></button>
       </div>
       {{end}}
 
-      <p class="set-note">Validate checks this draft with Dill as a configuration, not as a replacement in other files' imports. Save does not deploy.</p>
+      <p class="set-note">Validate checks this draft with Dill as a configuration, not as a replacement in other files' imports. {{if .Pending}}Save keeps your text as the stack's pending change, which nothing deploys before it is pushed to the repository.{{if .Changed}} <a href="/stacks/{{.Stack.Name}}/change">Review the pending change</a>.{{end}}{{else}}Save does not deploy.{{end}}</p>
       <div id="edit-result" class="nf-result" role="status" aria-live="polite"></div>
     </form>
     {{end}}
@@ -125,8 +125,8 @@
     <form id="new-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files" hx-target="#new-file-result" hx-swap="innerHTML">
       <div class="ui-field">
         <label class="ui-label" for="new-file-name"><span class="ui-label-text">Filename</span></label>
-        <input id="new-file-name" type="text" name="filename" class="ui-input ui-mono" placeholder="nginx.conf or conf/nginx.conf" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255" required>
-        <label class="ui-label"><span class="ui-label-hint">A Pkl file, or a text file the stack binds, such as nginx.conf</span></label>
+        <input id="new-file-name" type="text" name="filename" class="ui-input ui-mono" placeholder="{{if .Pending}}db.pkl{{else}}nginx.conf or conf/nginx.conf{{end}}" pattern="[a-zA-Z0-9][a-zA-Z0-9._ \-\/]*" maxlength="255" required>
+        <label class="ui-label"><span class="ui-label-hint">{{if .Pending}}A Pkl file in the stack's folder{{else}}A Pkl file, or a text file the stack binds, such as nginx.conf{{end}}</span></label>
       </div>
       <div id="new-file-result" role="status" aria-live="polite"></div>
       <div class="ui-dialog-actions">
@@ -135,7 +135,7 @@
       </div>
     </form>
   </div>
-  <div class="ui-dialog-panel">
+  {{if not .Pending}}<div class="ui-dialog-panel">
     <h3 class="ui-dialog-title">Upload a file</h3>
     <form id="upload-file-form" hx-post="/web/stacks/{{.Stack.Name}}/files/upload" hx-encoding="multipart/form-data" hx-target="#upload-file-result" hx-swap="innerHTML">
       <div class="ui-field">
@@ -148,7 +148,7 @@
       <div id="upload-file-result" role="status" aria-live="polite"></div>
       <div class="ui-dialog-actions"><button type="submit" class="ui-button ui-button-primary">Upload</button></div>
     </form>
-  </div>
+  </div>{{end}}
   <form method="dialog" class="ui-dialog-backdrop"><button aria-label="Close dialog">close</button></form>
 </dialog>{{end}}
 
