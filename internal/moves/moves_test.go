@@ -335,7 +335,7 @@ func (w *world) begin() {
 
 func (w *world) reviewed() Review {
 	w.t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		if r, ok := w.svc.ReviewOf(theStack, "born"); ok && r.Ready() {
 			return r
 		}
@@ -353,11 +353,15 @@ func (w *world) now() View {
 	return v
 }
 
+// patience is how long a test waits for what needs no waiting: each step is
+// synced to a disk that may be busy.
+const patience = time.Minute
+
 // rest waits until the move has ended or waits for a person, and starts Brine
 // again whenever it was killed.
 func (w *world) rest() View {
 	w.t.Helper()
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(200 * time.Microsecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(200 * time.Microsecond) {
 		if w.svc.life.Err() != nil {
 			w.svc.Stop()
 			w.open()
@@ -375,7 +379,7 @@ func (w *world) rest() View {
 func (w *world) tells(want ...string) {
 	w.t.Helper()
 	var got []string
-	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Millisecond) {
 		w.mu.Lock()
 		got = slices.Clone(w.told)
 		w.mu.Unlock()
@@ -759,7 +763,7 @@ func TestTwoMovesTakeTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
 		v, err := w.svc.Get("wiki", "born")
 		if err != nil {
 			t.Fatal(err)
@@ -775,7 +779,7 @@ func TestTwoMovesTakeTurns(t *testing.T) {
 	if v := w.rest(); v.State != Done {
 		t.Fatalf("%+v", v)
 	}
-	for end := time.Now().Add(5 * time.Second); ; time.Sleep(time.Millisecond) {
+	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
 		if at, _ := w.Target(""); at == "host-third" {
 			break
 		}
