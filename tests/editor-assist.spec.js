@@ -260,7 +260,12 @@ test('390 px holds the list and the touch buttons', async ({ browser }) => {
 });
 
 test('suggestions follow the version the file amends, and say when they cannot', async ({ page }) => {
+  // The fixture's Dill check reports made-up problems for any draft the quick
+  // checks pass. This test is about the quick checks, so Dill finds nothing, and
+  // its line shows that they have run and left nothing.
+  await page.route('**/web/stacks/*/validate', route => route.fulfill({ json: { verdict: 'clean' } }));
   await open(page);
+  const clean = () => expect(page.locator('.ed-dill')).toHaveText('Checked by Dill: no problems.');
   const version = page.locator('.ed-version');
   const misspelt = service('image = "nginx"\n      restrat = "always"|');
   await draft(page, misspelt.replace('@0.32.0', '@0.23.0'));
@@ -268,9 +273,11 @@ test('suggestions follow the version the file amends, and say when they cannot',
   await expect(problems(page)).toHaveCount(1);
   await draft(page, misspelt.replace('@0.32.0', '@9.9.9'));
   await expect(version).toContainText('Schema 9.9.9 could not be read');
+  await clean();
   await expect(problems(page)).toHaveCount(0);
   await draft(page, misspelt.replace('pkg.ushd.ca', 'packages.example.test'));
   await expect(version).toContainText('Only the published schema package is read');
+  await clean();
   await expect(problems(page)).toHaveCount(0);
 });
 
