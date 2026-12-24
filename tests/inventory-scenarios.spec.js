@@ -320,7 +320,7 @@ test('containers: loading, empty and error states keep their messages in both th
     await page.route('**/web/containers', route => route.fulfill({ status: 503 }));
     await page.goto(fixtures.urls.busy + '/containers');
     await expect(page.locator('#containers-body').getByRole('alert')).toContainText('Inventory is unavailable');
-    await expect(page.locator('#containers-body .inv-error')).toHaveCSS('color', /rgb/);
+    await expect(page.locator('#containers-body .ui-alert-unknown .ui-mark-unknown')).toBeVisible();
     await expect(page.locator('[data-inventory-controls]')).toBeHidden();
     await page.unroute('**/web/containers');
   }

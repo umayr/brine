@@ -12,7 +12,7 @@
       <p class="set-lead">Start Brine with <code>--metrics-history-enabled</code> to record the CPU, memory, disk and load of this machine and every connected host once a minute, for the 1 h, 24 h and 7 d charts on each host page. A week of one host takes about 1 MB. It changes only at restart; turning it off keeps what was recorded.</p>
     {{else}}
       {{if .Recording}}<p><strong>Recording</strong> this machine and every connected host once a minute.</p>
-      {{else}}<p role="alert" id="metrics-history-stopped"><strong>Not recording.</strong> {{.Reason}}</p>{{end}}
+      {{else}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}<b>Not recording.</b> <span>{{.Reason}}</span>{{template "ui/alert-close"}}{{end}}
       <dl class="bak-facts">
         <div class="ui-field-row"><div><dt class="ui-field-row-label">File</dt><dd class="ui-field-row-desc bak-dd"><code>{{.Path}}</code></dd></div></div>
         <div class="ui-field-row"><div><dt class="ui-field-row-label">Size</dt><dd class="ui-field-row-desc" id="metrics-history-size">{{if .SizeKnown}}{{.Size}}{{else}}<span title="The file could not be read">—</span>{{end}}, about 1 MB a week for each host</dd></div></div>

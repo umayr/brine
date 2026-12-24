@@ -368,7 +368,7 @@
     </div>
     <div id="stack-variables-content">
     {{if .Variables.Unavailable}}
-    <div class="variables-empty" role="alert">Variables could not be loaded. No empty configuration has been confirmed.</div>
+    <div class="variables-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Variables could not be loaded. No empty configuration has been confirmed.</span>{{template "ui/alert-close"}}</div>
     {{else}}
       {{if .Variables.Disabled}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>Variables are unavailable for Alpha and strict secret operations; the saved values below are not supplied to those operations.</span>{{template "ui/alert-close"}}{{end}}
       {{if .Variables.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Variables.Error}}</span>{{template "ui/alert-close"}}{{end}}
@@ -451,9 +451,12 @@
       const field = form.elements.namedItem('value');
       if (field) field.value = '';
       let result = form.querySelector('[data-typed-result]');
-      if (!result) { result = document.createElement('p'); result.className = 'ui-action-note'; result.setAttribute('role', 'alert'); form.append(result); }
+      if (!result) { result = document.createElement('div'); result.setAttribute('data-typed-result', ''); result.setAttribute('role', 'alert'); form.append(result); }
       const xhr = event.detail.xhr;
-      result.textContent = type === 'htmx:responseError' && xhr.status < 500 ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
+      const said = type === 'htmx:responseError' && xhr.status < 500;
+      const { box, text } = BrineUI.alert(document, said ? 'wrong' : 'unknown', '');
+      text.textContent = said ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
+      result.replaceChildren(box);
       result.hidden = false;
     });
   }

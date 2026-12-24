@@ -38,7 +38,7 @@
     hx-on::response-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }">
     <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
   </div>
-  <template id="stacks-request-error"><div class="stacks-state" data-stack-error><div role="alert" class="stacks-state-title">Stacks could not be loaded. Inventory is unavailable.</div><button class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks" hx-target="#stack-inventory" hx-swap="innerHTML" hx-sync="#stack-inventory:replace">Retry</button></div></template>
+  <template id="stacks-request-error"><div class="stacks-state" data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}<button class="ui-button ui-button-outline ui-button-sm" hx-get="/web/stacks" hx-target="#stack-inventory" hx-swap="innerHTML" hx-sync="#stack-inventory:replace">Retry</button></div></template>
 </div>
 <script src="/static/stack-list.js" defer></script>
 

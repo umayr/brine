@@ -128,9 +128,8 @@
         // A failed read never leaves a previously running service presented as current.
         // Keep an existing error/retry control (and its focus) through a failed retry.
         if (!inventory.querySelector('[role="alert"]')) {
-          const error = document.createElement('p');
-          error.setAttribute('role','alert'); error.className = 'stack-inv-error';
-          error.textContent = metrics ? 'Container metrics are unavailable. Use Refresh metrics to try again.' : 'Stack container inventory is unavailable. Use Refresh to read it again.';
+          const { box: error, text } = BrineUI.alert(document, 'unknown', 'alert');
+          text.textContent = metrics ? 'Container metrics are unavailable. Use Refresh metrics to try again.' : 'Stack container inventory is unavailable. Use Refresh to read it again.';
           inventory.replaceChildren(error);
         }
       }

@@ -1,5 +1,5 @@
 {{if .Unavailable}}
-<p class="cd-empty" role="alert">Container metrics are unavailable. Use Refresh metrics to try again.</p>
+{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Container metrics are unavailable. Use Refresh metrics to try again.</span>{{template "ui/alert-close"}}
 {{else}}
 <div class="cd-metrics">
   {{if .Stale}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Stale sample or unreliable engine clock. These are not current usage readings.</span>{{template "ui/alert-close"}}{{end}}

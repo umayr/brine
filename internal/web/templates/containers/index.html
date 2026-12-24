@@ -68,7 +68,7 @@
     <p role="status" data-inventory-summary></p>
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
   </div>
-  <template id="containers-request-error"><tr><td colspan="10" class="ui-table-empty"><div role="alert" class="inv-error">Containers could not be loaded. Inventory is unavailable.</div><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button></td></tr></template>
+  <template id="containers-request-error"><tr><td colspan="10" class="ui-table-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Containers could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button></td></tr></template>
 </div>
 <script>
 document.body.addEventListener('htmx:beforeRequest', event => {
