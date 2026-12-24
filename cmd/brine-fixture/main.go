@@ -199,12 +199,14 @@ func main() {
 			// fixture's own temporary folder.
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
 			// A check reaches the synthetic agent; the setting is the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/settings/general/image-updates")
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || r.URL.Path == "/settings/general/image-updates")
 			// Drafts and tokens are the fixture's own.
 			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			// The synthetic agent's images are removed only in its answer.
+			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

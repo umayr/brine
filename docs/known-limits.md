@@ -7,8 +7,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - One engine per Brine or agent process; a stack has one target.
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
-- No prune. No container stats where the engine reports none (Podman without
-  cgroups).
+- No prune: only [unused images](containers.md#disk-usage) are removed, after a
+  review. Volumes, containers and build cache are not.
+- No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
@@ -16,7 +17,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- Notifications are outgoing webhooks only.
+- Notifications are outgoing webhooks only. A [later
+  version](deploying.md#later-versions) sends none.
+- A version is judged by its number, not by when it was published. An old tag
+  with a higher number is offered as newer: check the plan and release notes.
 - Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
   be edited in Brine, and a repository's settings cannot be changed: to change
   one, delete its stacks and connect it again.
@@ -24,13 +28,28 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,
-  a GPU, a network driver other than bridge, a fixed address, `container_name`.
-- **Why:** Dill has no such setting, or the old container still holds the name,
-  which becomes a network alias here.
+  a GPU, a network driver other than bridge, a fixed address on the app's own
+  network, `container_name`.
+- **Why:** Dill has no such setting, the recipe needs a subnet of its own first,
+  or the old container still holds the name, which becomes a network alias here.
 - **Do:** read both lists before **Create stack**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
 - Rootless Podman does not report a container's devices: add them to the recipe
   yourself.
+
+## A macvlan or ipvlan container is cut off from its own host
+
+- **You see:** the host, and Brine or a proxy running on it, cannot reach the
+  container; other machines can.
+- **Why:** Linux does not pass traffic between a parent interface and its macvlan
+  or ipvlan children.
+- **Do:** attach a second, bridge network for what the host must reach.
+
+## A fixed address can already be in use
+
+- **You see:** a container that answers only sometimes.
+- **Why:** nothing can tell whether another machine uses an address.
+- **Do:** keep fixed addresses out of the router's DHCP pool.
 
 ## Pruning deletes what Dill keeps
 
@@ -41,6 +60,25 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Do:** never run `docker system prune -a`, `docker container prune` or
   `docker volume prune` on a Dill host. A pruned image does not return; a marker
   volume returns when the agent next opens its folder or deploys.
+
+## Disk usage cannot see every use of an image
+
+- **You see:** an image removed that was about to be used again.
+- **Why:** engines do not say when an image was last used. A pull of the very
+  same image by another tool, a `dill` run on an engine without a Brine agent,
+  or a stack that was stopped before its host noted recipe images, leaves no
+  trace.
+- **Do:** pull it again; untick images other tools rely on.
+
+## Docker 29 drops an image you build over
+- **You see:** after a build on the host, containers show a bare image ID, and
+  **Go back to this version** says the image is not there.
+- **Why:** with the containerd image store, building over a tag deletes the old
+  image, even while a container runs it. The container still restarts, so
+  rollback works, but Dill cannot keep the image.
+- **Do:** give each build its own tag, or tag the running image before you build.
+- **May:** such a build also looks pulled, so the update check asks a registry
+  for it and cannot tell, where it would have said the image is local.
 
 ## A clock far ahead expires snapshots
 

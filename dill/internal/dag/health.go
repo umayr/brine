@@ -88,6 +88,9 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 			return err
 		}
 	}
+	if err := ensureAddressedNetworks(ctx, engine, stackName, changing); err != nil {
+		return err
+	}
 	if err := probeSpecs(ctx, engine, stackName, changing); err != nil {
 		return err
 	}
@@ -132,4 +135,32 @@ func probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName strin
 		}
 	}
 	return nil
+}
+
+// ensureAddressedNetworks creates, before anything is removed or started, the
+// networks with a driver or subnets that the changing services join: an engine
+// may refuse one, as for a parent interface only it can see.
+func ensureAddressedNetworks(ctx context.Context, engine orchestrator.Engine, stack string, changing []*node) error {
+	var nets []config.ResolvedNetwork
+	for _, n := range changing {
+		resolved, err := n.svc.ResolveNetworks(stack, n.name)
+		if err != nil {
+			return fmt.Errorf("service %q: %w", n.name, err)
+		}
+		for _, r := range resolved {
+			if r.Settings != nil {
+				nets = append(nets, r)
+			}
+		}
+	}
+	if len(nets) == 0 {
+		return nil
+	}
+	e, ok := engine.(interface {
+		EnsureAddressedNetworks(context.Context, string, []config.ResolvedNetwork) error
+	})
+	if !ok {
+		return fmt.Errorf("cannot create declared networks")
+	}
+	return e.EnsureAddressedNetworks(ctx, stack, nets)
 }

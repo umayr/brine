@@ -11,7 +11,7 @@ const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', tim
 
 async function main() {
   assert.equal(process.platform, 'linux');
-  assert.equal(process.env.GITHUB_ACTIONS, 'true');
+  assert.ok(process.env.BRINE_DISPOSABLE_ENGINE === 'yes' || process.env.GITHUB_ACTIONS === 'true');
   assert.equal(docker('context', 'show'), 'default');
   assert.equal(docker('context', 'inspect', 'default', '--format', '{{.Endpoints.docker.Host}}'), 'unix:///var/run/docker.sock');
   assert.ok(!process.env.DOCKER_HOST && !process.env.DOCKER_CONTEXT, 'engine overrides are not allowed');

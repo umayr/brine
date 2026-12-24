@@ -128,6 +128,15 @@ remove one.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
+## A container with its own address
+
+A recipe can give a container an address in your home network, with a
+[macvlan or ipvlan network](../dill/docs/networks.md#give-a-container-its-own-address-at-home),
+or fix its address on a bridge network. Read the notes there first: the host
+cannot reach a macvlan container, and nothing can tell whether another machine
+already uses an address. A host whose agent is older than this refuses such a
+recipe before changing anything, and Brine says to upgrade the agent.
+
 ## Needs a second person
 
 An owner turns this on for a stack, under **Details**. Whoever applies a plan
@@ -266,8 +275,33 @@ that runs: on the stack list and stack page, in
   have, too) or does not answer. **Not
   known**: not checked yet, or the host's agent is too old or read-only. Neither
   means up to date.
-- Only the tag the recipe names is compared. A newer version tag (`1.5.0` for a
-  pinned `1.4.2`) is not looked for.
+
+## Later versions
+
+For a tag that is a version, the stack's Overview also says when the registry
+has a later one (**Newer version**, listed under **Details**): at most the newest **patch**, **minor** and **major** step. The same
+check, setting and host are used, but a repository's tags are listed only once a
+day for each image on a host, or with **Check now**.
+
+- Only tags of the same shape are compared: the same `v` or `version-` prefix,
+  the same number of parts and the same suffix. `16-alpine` is compared with
+  `17-alpine`, never `17.2`; `-alpine3.19` never with `-alpine3.20`; a release
+  never with its `-rc1`. The numbers in `-ls245`, `-r2` or `-rc1` count up.
+- **Cannot tell**: dates, commit hashes, other tags with a number that are not of
+  this form (`17rc1`), and a repository with more than 50,000 tags. Nothing is
+  said of `latest`, `stable` and other tags without a number.
+- **Release notes** links to the releases page of the image's
+  `org.opencontainers.image.source` label (GitHub, GitLab, Codeberg), else to
+  that address. Brine does not open it.
+- **Change version** (owner) edits the image in the recipe, saves it and opens
+  the plan. Nothing is deployed until you apply it. A pinned digest is replaced
+  by the new tag's. It writes only when the image is one string, assigned once in
+  the stack's Pkl files; otherwise, and for a stack from Git, it shows what to
+  change and where.
+- An agent that is older or read-only cannot list tags, and the page says so.
+- Tags are listed with the [saved login](#private-registries) of the image's
+  registry, as the update check reads it. An agent too old to take one lists
+  public images only, and says a login is needed for others.
 
 ## Jobs
 

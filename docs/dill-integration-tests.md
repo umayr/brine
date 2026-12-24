@@ -22,7 +22,8 @@ BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker
 Plain `go` commands need the build tags in the `Makefile`. The workflow
 **Brine's agent on real Docker** runs both on every pull request and fails if one
 skips. Dill's own engine tests are in [its README](../dill/README.md#testing), and
-the end-to-end suite in [tests/e2e](../tests/e2e/README.md).
+the end-to-end suite in [tests/e2e](../tests/e2e/README.md). [Full checks on one
+machine](full-checks.md) runs all of them.
 
 ## The boundary
 

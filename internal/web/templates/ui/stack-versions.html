@@ -1,0 +1,39 @@
+{{define "stack-versions"}}
+{{template "stack-versions-list" .}}
+<script>
+// A saved change of version is followed by its plan, once the page shows it.
+(() => {
+  const key = 'brine-plan-after-save';
+  document.addEventListener('htmx:beforeOnLoad', event => {
+    if (event.detail.elt.matches('[data-change-version]') && event.detail.xhr.getResponseHeader('HX-Redirect')) sessionStorage.setItem(key, location.pathname);
+  });
+  addEventListener('load', () => {
+    if (sessionStorage.getItem(key) !== location.pathname) return;
+    sessionStorage.removeItem(key);
+    document.getElementById('host-plan-button')?.click();
+  });
+})();
+</script>
+{{end}}
+
+{{define "stack-versions-list"}}
+<div id="stack-versions" class="stack-versions"{{if .OOB}} hx-swap-oob="true"{{end}}>
+  {{$current := false}}{{$said := false}}
+  {{if .NoVersions}}<p>Newer versions: not available, the host’s agent is older.</p>{{end}}
+  {{range $s := .Services}}{{with $s.Versions}}
+    {{if .Newer}}{{$said = true}}<div class="stack-version">
+      <span>{{$s.Service}}</span><span class="stack-mono stack-break">{{$s.Image}}</span>
+      {{range .Newer}}<span class="stack-version-step">{{.Step}} <span class="stack-mono">{{.Tag}}</span>
+        {{if $.MayChange}}<form data-change-version hx-post="/web/stacks/{{$.Stack}}/version" hx-target="#stack-version-result" hx-swap="innerHTML" hx-disabled-elt="find button">
+          <input type="hidden" name="service" value="{{$s.Service}}"><input type="hidden" name="tag" value="{{.Tag}}">
+          <button type="submit" class="ui-button ui-button-ghost ui-button-xs" aria-label="Change {{$s.Service}} to {{.Tag}}">Change version</button>
+        </form>{{end}}</span>{{end}}
+      {{with .Source}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">Release notes</a>{{end}}
+    </div>
+    {{else if eq .State "cannot_tell"}}{{$said = true}}<p>{{$s.Service}}: cannot tell whether there is a newer version: {{.Reason}}</p>
+    {{else}}{{$current = true}}{{end}}
+  {{end}}{{end}}
+  {{if and $current (not $said)}}<p>No newer version tags.</p>{{end}}
+  <div id="stack-version-result" role="status"></div>
+</div>
+{{end}}

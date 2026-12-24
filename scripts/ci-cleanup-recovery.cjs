@@ -9,8 +9,7 @@ const path = require('node:path');
 const { setTimeout: sleep } = require('node:timers/promises');
 const { chromium } = require('playwright');
 
-assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
+assert.ok(process.env.BRINE_DISPOSABLE_ENGINE === 'yes' || (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'));
 assert.equal(process.platform, 'linux');
 assert.equal(process.arch, 'x64');
 for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) {

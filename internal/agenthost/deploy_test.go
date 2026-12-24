@@ -25,6 +25,10 @@ import (
 // fakeDeployer stands in for Dill's host package. Apply starts, then waits for
 // release or for its context to end.
 type fakeDeployer struct {
+	held         map[string]host.ImageUse
+	holdErr      error
+	keptErr      error
+	holds        int
 	mu           sync.Mutex
 	info         host.Info
 	infoErr      error
@@ -46,6 +50,18 @@ func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.saved, f.planErr
+}
+
+func (f *fakeDeployer) KeptImages(context.Context) (map[string]host.ImageUse, error) {
+	return f.held, f.keptErr
+}
+
+func (f *fakeDeployer) HoldImages(context.Context) (map[string]host.ImageUse, func(), error) {
+	f.holds++
+	if f.holdErr != nil {
+		return nil, nil, f.holdErr
+	}
+	return f.held, func() {}, nil
 }
 
 func newFakeDeployer() *fakeDeployer {

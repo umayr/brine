@@ -387,6 +387,9 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 			out = append(out, stackAlert{Level: levelWaiting, Text: "Image update waiting", Tip: "A newer image exists for " + strings.Join(u.Available, ", ") + ".",
 				Buttons: planButtons("update", "Update")})
 		}
+		if len(u.Newer) > 0 {
+			out = append(out, stackAlert{Level: levelWaiting, Text: "Newer version of " + strings.Join(u.Newer, ", "), Tip: "A later version tag exists. Details offers the change."})
+		}
 		if len(u.Pinned) > 0 {
 			out = append(out, stackAlert{Level: levelWaiting, Text: "Pin outdated", Tip: "The tag has a newer image than the digest the recipe pins. Details has the new digest."})
 		}

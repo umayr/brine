@@ -44,6 +44,10 @@ const (
 	ReasonSecretFileExternal     Reason = "secret_file_external" // not written by Dill
 	ReasonSecretFilesUnsupported Reason = "secret_files_unsupported"
 	ReasonStateUnavailable       Reason = "state_unavailable"
+	// ReasonImagesUnknown is [Host.KeptImages] where a stack has containers and
+	// Dill has not noted the images its recipe names; Detail names the stack.
+	// Planning it once notes them.
+	ReasonImagesUnknown Reason = "images_unknown"
 	// ReasonBindConflict is a file Dill would ship into BindRoot that the host
 	// has with other content that Dill did not put there, or a path that is the
 	// wrong kind. Nothing is changed. Detail names the paths, relative to

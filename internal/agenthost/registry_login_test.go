@@ -173,3 +173,61 @@ func TestDescribeOffersSavedLogins(t *testing.T) {
 		}
 	}
 }
+
+// A listing takes the login by the same rules as an update check, and a page
+// link to another address does not take it along.
+func TestCheckImageVersionsUsesTheLogin(t *testing.T) {
+	t.Setenv("DOCKER_CONFIG", t.TempDir())
+	const registry = "registry.example.com"
+	digest, next, leaked := "sha256:"+strings.Repeat("a", 64), "", false
+	hosttest.Network(t, map[string]http.HandlerFunc{
+		"https://" + registry: func(w http.ResponseWriter, r *http.Request) {
+			if _, password, _ := r.BasicAuth(); password != loginPassword {
+				w.Header().Set("WWW-Authenticate", `Basic realm="test"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/tags/list") {
+				if next != "" {
+					w.Header().Set("Link", "<"+next+`>; rel="next"`)
+				}
+				_, _ = w.Write([]byte(`{"name":"app","tags":["1.0","1.1"]}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
+			w.Header().Set("Docker-Content-Digest", digest)
+			w.Header().Set("Content-Length", "2")
+		},
+		"https://elsewhere.example.com": func(w http.ResponseWriter, r *http.Request) {
+			leaked = leaked || r.Header.Get("Authorization") != ""
+			_, _ = w.Write([]byte(`{"name":"app","tags":[]}`))
+		},
+	})
+	web := engine.ContainerInfo{Stack: "shop", ImageID: "sha256:run", Labels: map[string]string{"dill.service": "web"}}
+	service := &agenthost.Service{Engine: originEngine{Engine: hosttest.NewEngine("one", web),
+		origins: map[string]registrycheck.Local{"sha256:run": {RepoDigests: []string{registry + "/app@" + digest}}}}}
+	ask := func(login *agentapi.RegistryCredentials) (*agentapi.CheckImageVersionsResponse, error) {
+		return service.CheckImageVersions(context.Background(), &agentapi.CheckImageVersionsRequest{Stack: "shop", Service: "web", Reference: registry + "/app:1.0", Login: login})
+	}
+	login := func(password string) *agentapi.RegistryCredentials {
+		return &agentapi.RegistryCredentials{Registry: registry, Username: "reader", Password: password}
+	}
+	if out, err := ask(nil); err != nil || out.GetReason() != agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED {
+		t.Error("without a login: ", out, err)
+	}
+	if out, err := ask(login(loginPassword)); err != nil || len(out.GetNewer()) != 1 || out.GetNewer()[0].GetTag() != "1.1" {
+		t.Error("with it: ", out, err)
+	}
+	if out, err := ask(login("wrong")); err != nil || out.GetReason() != agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED {
+		t.Error("with a wrong one: ", out, err)
+	}
+	other := login(loginPassword)
+	other.Registry = "ghcr.io"
+	if _, err := ask(other); agentapi.ReasonOf(err) != agentapi.ReasonInvalidArgument {
+		t.Error("another registry's login was taken: ", err)
+	}
+	next = "https://elsewhere.example.com/v2/app/tags/list"
+	if out, err := ask(login(loginPassword)); err != nil || leaked || strings.Contains(out.String(), loginPassword) {
+		t.Error("the login went to another address: ", out, err)
+	}
+}

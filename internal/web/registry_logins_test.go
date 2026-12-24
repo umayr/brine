@@ -4,6 +4,7 @@ import (
 	"errors"
 	"html"
 	"net/url"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -147,6 +148,36 @@ func TestTheRegistriesPageSaysWhereALoginIsNotUsed(t *testing.T) {
 	for host, want := range map[string]string{"h1": "No login is saved that this host may use.", "h2": "takes no saved logins"} {
 		if out := r.post("/settings/registries/test", url.Values{"registry": {"registry.example.com"}, "host": {host}}).Body.String(); !strings.Contains(out, want) {
 			t.Errorf("%s: %s", host, out)
+		}
+	}
+}
+
+// A listing of tags is sent the saved login as an update check is, and only to
+// a host whose agent takes one.
+func TestListingTagsSendsTheSavedLogin(t *testing.T) {
+	for name, c := range map[string]struct {
+		features []agentapi.Feature
+		want     string
+	}{"takes logins": {takesLogins, "saved-password"}, "older agent": {nil, ""}} {
+		r := loginRig(t, append([]agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS}, c.features...), true)
+		r.handler.EnableImageUpdates(filepath.Join(t.TempDir(), "checks.json"))
+		deployOnce(t, r)
+		page := r.post("/web/stacks/web/updates", nil).Body.String()
+		if len(r.host.asked) != 2 {
+			t.Fatalf("%s: %d listings: %s", name, len(r.host.asked), page)
+		}
+		// The web service is the one on the registry with a saved login.
+		for _, ask := range r.host.asked {
+			want := ""
+			if ask.GetService() == "web" {
+				want = c.want
+			}
+			if ask.GetLogin().GetPassword() != want {
+				t.Errorf("%s: wrong login for %s", name, ask.GetService())
+			}
+		}
+		if strings.Contains(page, "saved-password") {
+			t.Errorf("%s: the page holds the password", name)
 		}
 	}
 }

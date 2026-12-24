@@ -143,6 +143,29 @@ func TestNetworksKeepTheirPlace(t *testing.T) {
 	}
 }
 
+func TestAFixedAddressIsKeptOnASharedNetwork(t *testing.T) {
+	web := member("web", base(), container.Config{}, container.HostConfig{NetworkMode: "app_back"})
+	web.Inspect.NetworkSettings.Networks["app_back"].IPAMConfig = &network.EndpointIPAMConfig{IPv4Address: "172.30.0.5"}
+	web.Inspect.NetworkSettings.Networks["proxy"] = &network.EndpointSettings{IPAMConfig: &network.EndpointIPAMConfig{IPv4Address: "172.31.0.5"}}
+	in := input(web)
+	in.Stack = "app"
+	in.Networks = map[string]network.Inspect{"app_back": composeNetwork("back"), "proxy": {Name: "proxy", Driver: "bridge"}}
+	out, err := Describe(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Compose, "ipv4_address: 172.31.0.5") || strings.Contains(out.Compose, "172.30.0.5") {
+		t.Error(out.Compose)
+	}
+	if !slices.ContainsFunc(out.Notes, func(n string) bool { return strings.Contains(n, "its fixed address on app_back is left out") }) {
+		t.Error(out.Notes)
+	}
+	result, err := host.ConvertCompose(out.Compose, "", host.ComposeOptions{Name: "app", Engine: "docker"})
+	if err != nil || !strings.Contains(string(result.Pkl), `ipv4Address = "172.31.0.5"`) {
+		t.Error(err, string(result.Pkl))
+	}
+}
+
 func TestWhatDillCannotDoIsSaid(t *testing.T) {
 	web := member("web", base(), container.Config{}, container.HostConfig{
 		SecurityOpt: []string{"seccomp={\"long\":1}"}, IpcMode: "host", Runtime: "nvidia",

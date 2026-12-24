@@ -22,31 +22,49 @@ var updateReasons = []struct {
 	{registrycheck.ErrNotFound, agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND},
 	{registrycheck.ErrRateLimit, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED},
 	{registrycheck.ErrNoPlatform, agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM},
+	{registrycheck.ErrTooMany, agentapi.UpdateReason_UPDATE_REASON_TOO_MANY_TAGS},
 	{host.ErrLoginRefused, agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED},
 	{registrycheck.ErrNoAccess, agentapi.UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS},
 	{host.ErrLoginPrivate, agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS},
 }
 
-// CheckImageUpdate compares what runs for a service with what the registry has
-// under its tag. It asks the registry from this host; see registrycheck.
-func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
-	stack, service, ref := request.GetStack(), request.GetService(), request.GetReference()
-	if stack == "" || service == "" || ref == "" || len(ref) > 512 {
-		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "a stack, a service and an image are required")
+// updateReason is why a registry could not be asked, and for a login that was
+// not sent the words host.LoginBlock reads. Nothing else of the error is told.
+func updateReason(err error) (agentapi.UpdateReason, string) {
+	for _, r := range updateReasons {
+		if errors.Is(err, r.err) {
+			return r.reason, ""
+		}
 	}
-	if c := request.GetLogin(); c != nil && (!complete(c) || host.LoginRegistry(host.Docker, ref) != c.GetRegistry()) {
+	if host.LoginBlock(err.Error()) != nil {
+		return agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT, err.Error()
+	}
+	return agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER, ""
+}
+
+// loginFor is the request's login, refused unless it is complete and for the
+// image's own registry.
+func loginFor(ref string, c *agentapi.RegistryCredentials) (*registrycheck.Login, error) {
+	if c != nil && (!complete(c) || host.LoginRegistry(host.Docker, ref) != c.GetRegistry()) {
 		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the login is not for this image's registry")
 	}
-	login := checkLogin(request.GetLogin())
+	return checkLogin(c), nil
+}
+
+// imagesOf are the images that run for a stack's service.
+func (s *Service) imagesOf(ctx context.Context, stack, service, ref string) (engine.ImageOriginReader, []string, error) {
+	if stack == "" || service == "" || ref == "" || len(ref) > 512 {
+		return nil, nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "a stack, a service and an image are required")
+	}
 	reader, ok := s.Engine.(engine.ImageOriginReader)
 	if !ok {
-		return nil, agentapi.NewError(agentapi.ReasonUnsupported, "this engine cannot say where an image came from")
+		return nil, nil, agentapi.NewError(agentapi.ReasonUnsupported, "this engine cannot say where an image came from")
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
 	containers, err := s.Engine.ListContainers(ctx)
 	if err != nil {
-		return nil, engineError(err)
+		return nil, nil, engineError(err)
 	}
 	var ids []string
 	for _, c := range containers {
@@ -55,23 +73,31 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		}
 	}
 	slices.Sort(ids)
-	ids = slices.Compact(ids)
+	return reader, slices.Compact(ids), nil
+}
+
+// CheckImageUpdate compares what runs for a service with what the registry has
+// under its tag. It asks the registry from this host; see registrycheck.
+func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
+	ref := request.GetReference()
+	login, err := loginFor(ref, request.GetLogin())
+	if err != nil {
+		return nil, err
+	}
+	reader, ids, err := s.imagesOf(ctx, request.GetStack(), request.GetService(), ref)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
 	out := &agentapi.CheckImageUpdateResponse{ImageId: strings.Join(ids, ",")}
 	if len(ids) == 0 {
 		out.State = agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING
 		return out, nil
 	}
 	cannot := func(err error) (*agentapi.CheckImageUpdateResponse, error) {
-		out.State, out.Reason = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER
-		for _, r := range updateReasons {
-			if errors.Is(err, r.err) {
-				out.Reason = r.reason
-				return out, nil
-			}
-		}
-		if host.LoginBlock(err.Error()) != nil {
-			out.Reason, out.NotSent = agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT, err.Error()
-		}
+		out.State = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL
+		out.Reason, out.NotSent = updateReason(err)
 		return out, nil
 	}
 	// With a digest written in the recipe, the tag is compared with that.

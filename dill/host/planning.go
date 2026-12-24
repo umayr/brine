@@ -183,6 +183,10 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 	if err := checkRestore(cfg, request); err != nil {
 		return nil, err
 	}
+	// What is planned or run may name an image nothing uses yet.
+	if err := h.state.NoteImages(ctx, stack, cfg.ImageRefs(), false); err != nil {
+		return nil, journalError(err)
+	}
 	return ev, nil
 }
 

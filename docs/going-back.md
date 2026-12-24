@@ -99,7 +99,8 @@ The agent keeps replaced images under `localhost/dill-kept/`: 2 per service
 (`--keep-images`, `0` keeps none). The image of each snapshot is kept under
 `localhost/dill-snapshot/` until the snapshot expires or its save fails,
 whatever `--keep-images` says. **Images** marks them and offers no Remove;
-`DELETE /api/images/{id}` needs `kept=true`. **Do not prune a Dill host**
+`DELETE /api/images/{id}` needs `kept=true`.
+[Disk usage](containers.md#disk-usage) never removes them. **Do not prune a Dill host**
 ([known limits](known-limits.md)).
 
 API: `POST /api/stacks/{name}/goback` with `{"request":"<request_id>"}`, with the

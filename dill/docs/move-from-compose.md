@@ -58,7 +58,7 @@ dill --env-file env -f compose.pkl plan
 ## 5. Switch
 
 1. **Back up** the volumes and bind-mounted paths. Dill does not back up data.
-2. Stop and remove the Compose containers through their owner. **Keep the volumes**: do not delete the stack with its volumes, do not run `docker compose down -v`, do not prune.
+2. Stop and remove the Compose containers through their owner. **Keep the volumes**: do not delete the stack with its volumes, do not run `docker compose down -v`, do not prune. If the recipe declares a subnet, remove Compose's network too: its subnet is refused while that exists.
 3. Run `cutover` again until it says `Ready for cutover`.
 4. Deploy and check the application and its data:
 
@@ -148,7 +148,8 @@ The import fails on any of these; nothing is silently dropped.
 | `~` bind sources; for a new stack, ones leading outside its folder or `.` itself | Absolute paths, or a folder such as `./data` |
 | Volume options `z`, `Z`, `nocopy`; anonymous volumes; long-form binds without `create_host_path: false` | Declared volume or short-form bind |
 | Ports without a host port, ranges, IPv6 host, long form | `"HOST:CONTAINER[/udp]"`, optionally with an IPv4 address first |
-| Network `ipam`, `driver_opts`, `labels`, `attachable`, `enable_ipv6`, static addresses, `priority`, non-bridge drivers, a configured `default` | Declare an external network made with the engine |
+| Network `driver_opts`, `labels`, `attachable`, `priority`, `ipam` options and `aux_addresses`, non-bridge drivers, a configured `default` | Declare an external network made with the engine, or write a [macvlan or ipvlan network](networks.md#give-a-container-its-own-address-at-home) in the recipe |
+| A service-level `mac_address` | Set `macAddress` on its network in the recipe |
 | `network_mode: container:…` or other modes; a `service:` consumer with ports, networks, hostname or DNS settings, or privileged | Set ports on the owner |
 | Shell-string `entrypoint`; empty `entrypoint` or `command` | A list |
 | Unquoted `${VAR}` or `; & \| < > ( )` in a string `command` | A list, or quote the variable |

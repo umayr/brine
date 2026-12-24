@@ -44,7 +44,7 @@ jobs:
             echo dill=true >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          if grep -E '^(dill/|go\.(mod|sum)$|Makefile$|internal/(agent|agentapi|agenthost|agentlink|hostdeploy|hostengine)/|cmd/brine/(local_)?agent|\.github/workflows/dill\.yml$)' <<< "$files"; then
+          if grep -E '^(dill/|go\.(mod|sum)$|Makefile$|internal/(agent|agentapi|agenthost|agentlink|hostdeploy|hostengine)/|cmd/brine/(local_)?agent|scripts/(full-checks|ci-registry-mirror)\.sh$|\.github/workflows/dill\.yml$)' <<< "$files"; then
             echo dill=true >> "$GITHUB_OUTPUT"
           else
             echo dill=false >> "$GITHUB_OUTPUT"
@@ -92,22 +92,16 @@ jobs:
           "$RUNNER_TEMP/pkl" --version
       - name: Verify Docker
         run: docker version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Qualify local privileged approval on rootful Docker
-        run: make dill && bash dill/scripts/qualify-privileged.sh docker
+        run: scripts/full-checks.sh step privileged-docker
       - name: Qualify image lock across tag movement on a disposable engine
-        env:
-          IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER: "yes"
-        run: make dill && bash dill/scripts/image-lock-pilot.sh
+        run: scripts/full-checks.sh step image-lock
       - name: Verify explicit private digest preparation
-        env:
-          DILL_TEST_PRIVATE_PULL: "yes"
-        run: make dill && bash dill/scripts/qualify-private-pull.sh docker
+        run: scripts/full-checks.sh step private-pull-docker
       - name: Run integration tests
-        env:
-          DILL_TEST_ENGINE: docker
-          DOCKER_HOST: unix:///var/run/docker.sock
-          DILL_TEST_TIMEOUT: 2m
-        run: make integration-test
+        run: scripts/full-checks.sh step integration-docker
       - name: Dump Docker state on failure
         if: failure()
         run: |
@@ -139,8 +133,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman
           podman version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh podman
       - name: Qualify local privileged approval on rootful Podman
-        run: make dill && bash dill/scripts/qualify-privileged.sh podman
+        run: scripts/full-checks.sh step privileged-podman
       - name: Start Podman API socket
         run: |
           rm -f /tmp/dill-podman.sock
@@ -153,14 +149,12 @@ jobs:
           exit 1
       - name: Verify explicit private digest preparation
         env:
-          DILL_TEST_PRIVATE_PULL: "yes"
-        run: make dill && bash dill/scripts/qualify-private-pull.sh podman
+          PODMAN_SOCKET: unix:///tmp/dill-podman.sock
+        run: scripts/full-checks.sh step private-pull-podman
       - name: Run integration tests
         env:
-          DILL_TEST_ENGINE: podman
           PODMAN_SOCKET: unix:///tmp/dill-podman.sock
-          DILL_TEST_TIMEOUT: 2m
-        run: make integration-test
+        run: scripts/full-checks.sh step integration-podman
       - name: Dump Podman state on failure
         if: failure()
         run: |
@@ -187,12 +181,10 @@ jobs:
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Run real stacks
-        env:
-          DILL_TEST_ENGINE: docker
-          DOCKER_HOST: unix:///var/run/docker.sock
-          DILL_TEST_TIMEOUT: 2m
-        run: make realstack-test
+        run: scripts/full-checks.sh step realstack-docker
 
   realstack-podman:
     name: Dill real stacks / Podman
@@ -214,6 +206,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman
           podman version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh podman
       - name: Start Podman API socket
         run: |
           podman system service --time=0 unix:///tmp/dill-podman.sock &
@@ -225,10 +219,8 @@ jobs:
           exit 1
       - name: Run real stacks
         env:
-          DILL_TEST_ENGINE: podman
           PODMAN_SOCKET: unix:///tmp/dill-podman.sock
-          DILL_TEST_TIMEOUT: 2m
-        run: make realstack-test
+        run: scripts/full-checks.sh step realstack-podman
 
   schema:
     name: Dill schema

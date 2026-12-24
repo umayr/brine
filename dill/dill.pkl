@@ -66,6 +66,19 @@ typealias IPv6 = String(matches(Regex(#"[0-9A-Fa-f:.]+"#)), contains(":"))
 /// An IPv4 or IPv6 address.
 typealias IpAddress = IPv4 | IPv6
 
+/// A subnet or address range in CIDR form, such as `192.168.1.0/24` or `fd00:1::/64`.
+typealias Cidr = String(matches(Regex(#"[0-9A-Fa-f:.]+/(12[0-8]|1[01]\d|[1-9]?\d)"#)))
+
+/// A unicast MAC address, such as `02:42:ac:11:00:02`.
+typealias MacAddress =
+  String(
+    matches(Regex(#"[0-9A-Fa-f][02468ACEace](:[0-9A-Fa-f]{2}){5}"#)),
+    this != "00:00:00:00:00:00",
+  )
+
+/// A network interface of the host, such as `eth0` or `enp1s0.20`.
+typealias InterfaceName = String(length <= 15, matches(Regex(#"[A-Za-z0-9][A-Za-z0-9_.-]*"#)))
+
 /// A supplementary group name: at most 32 characters, starting with a letter or
 /// `_`, then letters, digits, `_`, `.` or `-`, with an optional trailing `$`.
 typealias GroupName = String(length <= 32, matches(Regex(#"[A-Za-z_][A-Za-z0-9_.-]*\$?"#)))
@@ -432,8 +445,71 @@ class Dependency {
 
 typealias NetworkOwnership = "managed" | "external"
 
+/// An IPv4 address as a number.
+local const function ipv4Number(address: String): Int =
+  address.split(".").fold(0, (sum, part) -> sum * 256 + part.toInt())
+
+/// Whether an IPv4 address is in a subnet. IPv6 is left to Dill's own checks.
+local const function inIpv4Subnet(address: String, subnet: String): Boolean =
+  let (parts = subnet.split("/"))
+  let (bits = parts[1].toInt())
+  let (
+    size =
+      List(
+        2147483648,
+        1073741824,
+        536870912,
+        268435456,
+        134217728,
+        67108864,
+        33554432,
+        16777216,
+        8388608,
+        4194304,
+        2097152,
+        1048576,
+        524288,
+        262144,
+        131072,
+        65536,
+        32768,
+        16384,
+        8192,
+        4096,
+        2048,
+        1024,
+        512,
+        256,
+        128,
+        64,
+        32,
+        16,
+        8,
+        4,
+        2,
+        1,
+      )
+  )
+    bits >= 1
+      && bits <= 32
+      && ipv4Number(address) ~/ size[bits - 1] == ipv4Number(parts[0]) ~/ size[bits - 1]
+
+/// The addresses of one IP family on a managed network.
+class Subnet {
+  /// The network's addresses, such as `192.168.1.0/24`.
+  subnet: Cidr
+
+  /// The router's address in the subnet. On a macvlan or ipvlan network this is
+  /// your home router.
+  gateway: IpAddress
+
+  /// The part of the subnet the engine hands out to services without a fixed
+  /// address. Omitted: the whole subnet.
+  ipRange: Cidr?
+}
+
 /// A stack-level network declaration. Managed networks are created by Dill
-/// (bridge driver only), labelled with Dill ownership labels and prefixed with the
+/// (`bridge`, `macvlan` or `ipvlan`), labelled with Dill ownership labels and prefixed with the
 /// stack name: `<stack>_<name>`, or `engineName` when set. External networks (`ownership = "external"`) must
 /// already exist on the target; Dill never creates, modifies or deletes them.
 class Network {
@@ -449,8 +525,36 @@ class Network {
   /// `engineName` is still created and reused only with matching Dill labels.
   engineName: ResourceName(!List("bridge", "host", "none", "default").contains(this))?
 
-  /// Managed networks support only "bridge" (the default). Not allowed on external networks.
-  driver: "bridge"?
+  /// "bridge" (the default), "macvlan" or "ipvlan". With the last two a
+  /// container has its own address on the parent interface's network. Not
+  /// allowed on external networks.
+  driver: ("bridge" | "macvlan" | "ipvlan")(
+    ownership == "managed",
+    if (this == "bridge") parent == null else parent != null && ipv4 != null && !internal,
+  )?
+
+  /// The host interface a macvlan or ipvlan network is on.
+  parent: InterfaceName?
+
+  /// macvlan: "bridge" (the default), "private", "vepa" or "passthru". ipvlan:
+  /// "l2" (the default), "l3" or "l3s".
+  mode: ("bridge" | "private" | "vepa" | "passthru" | "l2" | "l3" | "l3s")(
+    if (driver == "macvlan")
+      List("bridge", "private", "vepa", "passthru").contains(this)
+    else
+      driver == "ipvlan" && List("l2", "l3", "l3s").contains(this),
+  )?
+
+  /// The IPv4 addresses of a managed network. Omitted: the engine picks them.
+  ipv4: Subnet(
+    !subnet.contains(":"),
+    !gateway.contains(":"),
+    inIpv4Subnet(gateway, subnet),
+    ownership == "managed",
+  )?
+
+  /// The IPv6 addresses of a managed network, which turns IPv6 on.
+  ipv6: Subnet(subnet.contains(":"), gateway.contains(":"), ownership == "managed")?
 
   /// Create the managed network without external connectivity. Not allowed on
   /// external networks. An existing network that differs is refused, never
@@ -467,7 +571,45 @@ class NetworkAttachment {
   /// Extra DNS aliases on this network. Managed networks also resolve the
   /// service name; external networks only resolve the aliases listed here. Distinct.
   aliases: Listing<ResourceName>(isDistinct) = new {}
+
+  /// A fixed IPv4 address. A managed network must declare `ipv4` holding it; an
+  /// external one must have a subnet holding it.
+  ipv4Address: IPv4?
+
+  /// A fixed IPv6 address, as `ipv4Address`.
+  ipv6Address: IPv6?
+
+  /// A fixed MAC address. Not allowed on ipvlan, whose containers share the
+  /// parent's.
+  macAddress: MacAddress?
 }
+
+/// Whether the fixed addresses of a stack fit its networks: each in a declared
+/// range or on an external network, not the gateway, and used once.
+local const function fixedAddressesFit(services: Mapping, networks: Listing<Network>): Boolean =
+  let (attachments = services.toMap().values.flatMap((s) -> s.networks?.toList() ?? List()))
+  let (fixed4 = attachments.map((a) -> a.ipv4Address).filterNonNull())
+  let (fixed6 = attachments.map((a) -> a.ipv6Address).filterNonNull())
+    fixed4.isDistinct
+      && fixed6.isDistinct
+      && attachments.every((a) ->
+        let (network = networks.toList().findOrNull((n) -> n.name == a.network))
+        let (isExternal = network?.ownership == "external")
+          (
+            a.ipv4Address == null
+              || isExternal
+              || (
+                network?.ipv4 != null
+                  && a.ipv4Address != network.ipv4.gateway
+                  && inIpv4Subnet(a.ipv4Address, network.ipv4.subnet)
+              )
+          )
+            && (
+              a.ipv6Address == null
+                || isExternal
+                || (network?.ipv6 != null && a.ipv6Address != network.ipv6.gateway)
+            )
+      )
 
 /// Linux capability names accepted by `capAdd` and `capDrop`, without the CAP_ prefix.
 typealias Capability =
@@ -884,7 +1026,7 @@ class DillConfig {
   /// Commands that run and finish, by job name.
   jobs: Mapping<ResourceName, Job> = new {}
   /// The containers of the stack, by service name.
-  services: Mapping<ResourceName, Service>
+  services: Mapping<ResourceName, Service>(fixedAddressesFit(this, networks))
   /// Specify the container engine to use for this deployment
   engine: "podman" | "docker" = "podman"
 }

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Run on a disposable GitHub-hosted runner: make dill && bash dill/scripts/image-lock-pilot.sh
+# Run on a disposable engine (a GitHub-hosted runner, or BRINE_DISPOSABLE_ENGINE=yes): make dill && bash dill/scripts/image-lock-pilot.sh
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && ${RUNNER_ARCH:-} == X64 && $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'Requires a GitHub-hosted Linux x86_64 runner' >&2; exit 1; }
+[[ ${BRINE_DISPOSABLE_ENGINE:-} == yes || ( ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ) ]] || { echo 'Requires a GitHub-hosted runner or a disposable engine' >&2; exit 1; }
+[[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] || { echo 'Requires Linux x86_64' >&2; exit 1; }
 [[ ${IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER:-} == yes ]] || { echo 'Set IMAGE_LOCK_PILOT_DISPOSABLE_DOCKER=yes only for a disposable Docker daemon' >&2; exit 1; }
 [[ -z ${DOCKER_HOST:-} && -z ${DOCKER_CONTEXT:-} && -z ${DOCKER_TLS_VERIFY:-} && -z ${DOCKER_CERT_PATH:-} ]] || { echo 'Docker endpoint overrides are forbidden' >&2; exit 1; }
 [[ $(docker context show) == default && $(docker context inspect default --format '{{.Endpoints.docker.Host}}') == unix:///var/run/docker.sock ]] || { echo 'Requires the local default Docker context' >&2; exit 1; }
@@ -17,7 +18,7 @@ a=""; b=""
 cleanup() {
   set +e
   # The random project name is unique to this invocation; never prune globally.
-  docker rm -f "${id}_web" "$registry" >/dev/null 2>&1
+  docker rm -f -v "${id}_web" "$registry" >/dev/null 2>&1
   docker network rm "$id" >/dev/null 2>&1
   [[ -z $repo ]] || docker image rm "$repo:latest" "$repo:a" "$repo:b" >/dev/null 2>&1
   [[ -z $a ]] || docker image rm "$a" >/dev/null 2>&1

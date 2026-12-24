@@ -127,6 +127,15 @@
 // themselves. Records are in the state folder, one file for a stack on an
 // engine, and no removal deletes them. They hold no output or values.
 //
+// # Removing images by hand
+//
+// [Host.KeptImages] names what Dill keeps. For that it notes, in the state
+// folder, every image a stack's recipes name: services, jobs and snapshot
+// commands, of the last Up of the whole stack that succeeded and of every
+// recipe evaluated since. A program removes one image at a time under
+// [Host.HoldImages]; an Apply that arrives then waits, within its context, for
+// that one image.
+//
 // # Images of snapshots
 //
 // The image of each saved snapshot, safety ones included, stays on the engine

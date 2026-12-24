@@ -9,6 +9,7 @@
   <header class="ui-head">
     <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
+    {{template "images-disk-link" .}}
     {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
 
@@ -66,6 +67,8 @@ function reportImagePullUnconfirmed() {
 }
 </script>
 {{end}}
+
+{{define "images-disk-link"}}<a class="ui-button ui-button-ghost" href="{{.At "/images/disk"}}">Disk usage</a>{{end}}
 
 {{define "images-pull-dialog"}}
   <!-- Pull modal -->
@@ -131,6 +134,7 @@ function reportImagePullUnconfirmed() {
   <header class="ui-head">
     <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
+    {{template "images-disk-link" .}}
     {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
   {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}

@@ -29,7 +29,7 @@ func removals(req *agentapi.DeployRequest) []*agentapi.PlannedRemoval {
 	at := timestamppb.New(time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC))
 	return []*agentapi.PlannedRemoval{{Service: "web", Waiting: 1, Why: "1 was saved with other mounts than the recipe has now", Snapshots: []*agentapi.RemovableSnapshot{
 		{Id: fixtureStuck, Kind: "update", Created: at, ImageId: "sha256:" + hexRun("c", 64), Retry: true},
-		{Id: fixtureSafety, Kind: "safety", Created: at, ImageId: "sha256:" + hexRun("e", 64)},
+		{Id: fixtureSafety, Kind: "safety", Created: at, ImageId: "sha256:" + hexRun("f", 64)},
 	}}}
 }
 
@@ -47,7 +47,7 @@ func (a fixtureAgent) ListDataSnapshots(ctx context.Context, in *agentapi.ListDa
 		}
 		items = []*agentapi.DataSnapshot{
 			{Id: fixtureSaved, Service: "web", State: "saved", Created: at, ImageId: "sha256:" + hexRun("a", 64), Kind: "update", RequestId: request},
-			{Id: fixtureSafety, Service: "web", State: "expired", Created: at, ImageId: "sha256:" + hexRun("e", 64), Kind: "safety", RequestId: request},
+			{Id: fixtureSafety, Service: "web", State: "expired", Created: at, ImageId: "sha256:" + hexRun("f", 64), Kind: "safety", RequestId: request},
 		}
 		if in.GetStack() == earlierStack { // one no record of the stack saved
 			items = append(items, &agentapi.DataSnapshot{Id: hexRun("6", 32), Service: "web", State: "saved", Created: at,

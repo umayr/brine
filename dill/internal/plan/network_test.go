@@ -291,3 +291,34 @@ func TestHostnameAliasIsNotDrift(t *testing.T) {
 		t.Errorf("unrelated alias ignored: %+v", p.Changes[0])
 	}
 }
+
+func TestFixedAddressPlan(t *testing.T) {
+	lan := []config.NetworkDeclaration{{Name: "back", Ownership: config.NetworkManaged,
+		IPv4: &config.Subnet{Subnet: "10.0.0.0/24", Gateway: "10.0.0.1"}}}
+	cfg := declCfg(lan, config.NetworkAttachment{Network: "back", IPv4Address: "10.0.0.5", MACAddress: "02:00:00:00:00:01"})
+	applied := att("lab_back", "web")
+	applied.IPv4Address, applied.MACAddress = "10.0.0.5", "02:00:00:00:00:01"
+	const want = "attached ipv4Address=10.0.0.5 macAddress=02:00:00:00:00:01"
+
+	for name, live := range map[string]orchestrator.NetworkAttachment{
+		"as applied": applied,
+		// A stopped container reports no address.
+		"unreported": att("lab_back", "web"),
+	} {
+		if ch := planFor(t, cfg, &networkEngine{live: liveFor(t, cfg, live)}).Changes[0]; ch.Kind != KindNoop {
+			t.Errorf("%s: %+v", name, ch)
+		}
+	}
+	other := applied
+	other.IPv4Address = "10.0.0.9"
+	ch := planFor(t, cfg, &networkEngine{live: liveFor(t, cfg, other)}).Changes[0]
+	if got := fields(ch)["network.lab_back"]; got != [2]string{"attached ipv4Address=10.0.0.9 macAddress=02:00:00:00:00:01", want} {
+		t.Errorf("changed outside Dill: %v", got)
+	}
+	// Adding the addresses to a running recipe is named in the plan.
+	before := declCfg(lan, config.NetworkAttachment{Network: "back"})
+	ch = planFor(t, cfg, &networkEngine{live: liveFor(t, before, att("lab_back", "web"))}).Changes[0]
+	if got := fields(ch)["network.lab_back"]; ch.Kind != KindRecreate || got != [2]string{"attached", want} {
+		t.Errorf("addresses added: %v %+v", got, ch)
+	}
+}

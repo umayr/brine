@@ -54,6 +54,8 @@ func (p *progress) line(e *agentapi.DeployEvent) string {
 		if r != nil {
 			return "Waiting for " + name
 		}
+		// Of no resource: what the whole request waits for.
+		return text
 	case "resource_started":
 		if r != nil && known {
 			return words[0] + " " + name
