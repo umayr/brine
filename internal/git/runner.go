@@ -408,6 +408,8 @@ func (r *Runner) command(ctx context.Context, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, r.Binary, args...)
 	// Without optional locks, reading the status never leaves an index.lock.
 	cmd.Env = append(append(env, "GIT_ALLOW_PROTOCOL=https:ssh:file", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C"), auth.env...)
+	extra, _ := ctx.Value(envContextKey{}).([]string)
+	cmd.Env = append(cmd.Env, extra...)
 	if h, _ := ctx.Value(holdKey{}).(*hold); h != nil {
 		cmd.ExtraFiles = []*os.File{h.file}
 	}
