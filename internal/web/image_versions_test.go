@@ -120,7 +120,7 @@ func TestChangeVersionWritesOnlyTheImageString(t *testing.T) {
 			t.Fatalf("missing %q: %s", want, out)
 		}
 	}
-	if page := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, `aria-label="Change web to 9.9"`) {
+	if page := r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, `aria-label="Change web to 9.9"`) || !strings.Contains(page, "Newer version") {
 		t.Fatal("the page does not offer it")
 	}
 	if api := r.do("GET", "/api/stacks/web/updates", hostsBearer(), nil).Body.String(); !strings.Contains(api, `"tag":"9.9"`) || !strings.Contains(api, `"release_notes":"https://github.com/acme/app/releases"`) {

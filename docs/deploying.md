@@ -203,8 +203,8 @@ that runs: on the stack list and stack page, in
 
 ## Later versions
 
-For a tag that is a version, the stack page also says when the registry has a
-later one: at most the newest **patch**, **minor** and **major** step. The same
+For a tag that is a version, the stack's Overview also says when the registry
+has a later one (**Newer version**, listed under **Details**): at most the newest **patch**, **minor** and **major** step. The same
 check, setting and host are used, but a repository's tags are listed only once a
 day for each image on a host, or with **Check now**.
 

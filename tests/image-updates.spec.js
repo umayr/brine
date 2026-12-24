@@ -59,6 +59,7 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
 test('a later version is written into the recipe and planned, by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });
   await open(page, '/stacks/library');
+  await page.locator('#stack-details summary').click();
   await page.getByRole('button', { name: 'Check now' }).click();
   const versions = page.locator('#stack-versions');
   await expect(versions).toContainText('minor 16.3');

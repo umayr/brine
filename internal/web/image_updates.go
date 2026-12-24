@@ -246,9 +246,11 @@ type updateView struct {
 	// Current is set when a service was found to run what the registry has.
 	Current bool `json:"-"`
 	// Available names the services with an update.
-	Available []string          `json:"-"`
-	Pinned    []updates.Service `json:"-"`
-	Unclear   []updates.Service `json:"-"`
+	Available []string `json:"-"`
+	// Newer names the services whose tag has a later version.
+	Newer   []string          `json:"-"`
+	Pinned  []updates.Service `json:"-"`
+	Unclear []updates.Service `json:"-"`
 }
 
 func (h *Handler) updateViewOf(st *store.Stack) *updateView {
@@ -270,6 +272,9 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 		s.ImageID = ""
 		if s.Versions != nil {
 			s.Versions.Source = releaseNotes(s.Versions.Source)
+			if len(s.Versions.Newer) > 0 {
+				v.Newer = append(v.Newer, s.Service)
+			}
 		}
 		v.Services = append(v.Services, s)
 		switch s.State {
