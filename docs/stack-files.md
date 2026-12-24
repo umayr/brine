@@ -86,9 +86,14 @@ new BindMount {
 
 The review says **checked when deploying**. A missing or wrong marker declines
 the deploy with `check_failed` before any container changes (images may be
-pulled), and Git auto-deploy does not retry that commit. It is **not** checked
-when a container is only started or restarted or when storage disappears while
-running, and a copy of the storage passes. A restore that empties the folder
-deletes the marker, so exclude it.
+pulled), and Git auto-deploy does not retry that commit. Start and restart check it
+too, and after a reboot the app
+[waits for its storage](reliability.md#storage-that-is-late-after-a-reboot). A copy
+of the storage passes. A restore that empties the folder deletes the marker, so
+exclude it.
+
+On Podman, `expect` on a volume with a `device`, such as an NFS export, fails: Podman
+reads one only while a running container has it mounted. Mount the storage on the
+host and use a folder on it.
 
 Needs `dill@0.32.0` or later in the recipe's `amends` line.
