@@ -11,9 +11,12 @@ import (
 // busyRequests counts what holds a stack on a target.
 const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
 
-// lateLimit is how long after its time a schedule may still be queued, and how
+// LateLimit is how long after its time a schedule may still be queued, and how
 // long any queued request waits for its stack before it is recorded as not run.
-const lateLimit = time.Hour
+const (
+	LateLimit = time.Hour
+	lateLimit = LateLimit
+)
 
 // Called once per newly observed UTC minute by the single trigger worker. Each
 // schedule's latest time gets one record: queued, or not run and why. Insert the
@@ -48,7 +51,7 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		if !t.Enabled || t.Expired(now) {
 			continue
 		}
-		slot, skipped, e := t.Schedule.latest(now)
+		slot, skipped, e := t.Schedule.Latest(now)
 		if e != nil {
 			return errStorage
 		}

@@ -1,7 +1,6 @@
 package webhooks
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -68,12 +67,10 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 		return false, errStorage
 	}
 	defer tx.Rollback()
-	var current []byte
-	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", t.ID).Scan(&current)
-	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return false, errStorage
+	allowed, e := grantStands(ctx, tx, t, s.now())
+	if e != nil {
+		return false, e
 	}
-	allowed := e == nil && bytes.Equal(current, marshal(t)) && t.Enabled && !t.Expired(s.now())
 	r.UpdatedAt = s.now()
 	if allowed && r.UpdatedAt.Sub(r.CreatedAt) > lateLimit {
 		allowed = false

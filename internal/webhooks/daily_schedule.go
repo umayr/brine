@@ -15,6 +15,12 @@ type DailySchedule struct {
 	Zone string `json:"zone"`
 }
 
+// Valid reports whether the time and zone are ones a schedule can have.
+func (s DailySchedule) Valid() bool {
+	_, e := s.location()
+	return e == nil
+}
+
 func (s DailySchedule) location() (*time.Location, error) {
 	at, e := time.Parse("15:04", s.At)
 	if e != nil || at.Format("15:04") != s.At || len(s.Zone) > 100 || s.Zone == "" || s.Zone == "Local" || path.Clean(s.Zone) != s.Zone || strings.HasPrefix(s.Zone, "/") || strings.Contains(s.Zone, "..") {
@@ -32,9 +38,9 @@ func (s DailySchedule) location() (*time.Location, error) {
 	return loc, nil
 }
 
-// latest is the newest of the daily times that is not after now. skipped means
+// Latest is the newest of the daily times that is not after now. skipped means
 // the clocks went forward over that day's time, so it has no such minute.
-func (s DailySchedule) latest(now time.Time) (slot time.Time, skipped bool, e error) {
+func (s DailySchedule) Latest(now time.Time) (slot time.Time, skipped bool, e error) {
 	loc, e := s.location()
 	if e != nil {
 		return slot, false, e
