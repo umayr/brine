@@ -1,0 +1,7 @@
+/* Bringing a running app into Brine: its link on the Containers page and New stack's facts. */
+.ctr-head .ctr-bring { margin-left: auto; }
+.ui-app .ctr-head .ctr-bring { min-block-size: var(--control-height-xs); padding-block: 0; }
+.bring-lead { margin: 0 0 var(--space-4); color: var(--text-muted); }
+.bring-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--space-1-5) var(--space-4); margin: var(--space-4) 0; }
+.bring-facts dt { color: var(--text-muted); }
+.bring-facts dd { display: flex; flex-wrap: wrap; gap: 0 var(--space-4); margin: 0; min-width: 0; overflow-wrap: anywhere; }

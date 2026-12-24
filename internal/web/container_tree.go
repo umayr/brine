@@ -42,7 +42,9 @@ type ctrGroup struct {
 	// Key names the group across reads, so a page keeps it open or closed.
 	Key, ID, Name string
 	// Href is the stack's page; only Brine's own stacks have one.
-	Href        string
+	Href string
+	// Bring is where to bring another tool's Compose project into Brine from.
+	Bring       string
 	Level, Mark string // Mark is the mark's sentence
 	Words       []ctrWord
 	Pips        pipsView
@@ -93,6 +95,7 @@ func containerTree(host, hostName string, list []engine.ContainerInfo, stacks []
 	for k, members := range grouped {
 		g := ctrGroupOf(host, k.name, k.other, members, stale)
 		if k.other {
+			g.Bring = bringLink(host, k.name, members, stale)
 			tree.Others = append(tree.Others, g)
 		} else {
 			g.Href = "/stacks/" + k.name
