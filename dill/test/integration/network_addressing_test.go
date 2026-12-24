@@ -129,7 +129,7 @@ config {
 			}
 
 			write(parent, gateway, subnet+".11", image)
-			if out := must("plan"); !strings.Contains(out, "ipv4Address="+subnet+".11") {
+			if out := must("diff"); !strings.Contains(out, "ipv4Address="+subnet+".11") {
 				t.Fatalf("plan does not name the address:\n%s", out)
 			}
 			must("up", "--rollback")
