@@ -104,6 +104,7 @@ type Config struct {
 	AllowPrivateCIDRs []string // Explicit operator egress allowlist, not browser-controlled.
 	MaxPending        int
 	Retention         time.Duration
+	Now               func() time.Time // for tests; nil is the clock
 }
 
 // Publisher persists an idempotently identified event before returning success.
