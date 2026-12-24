@@ -2,6 +2,7 @@ name: Dill real stacks (full set)
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   docker:
@@ -17,6 +18,8 @@ jobs:
         run: |
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Run real stacks
         env:
           DILL_REALSTACK: full
@@ -42,6 +45,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman
           podman version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh podman
       # A systemd unit, so that the engine restart case has a service to restart.
       # KillMode as in the packaged podman.service: a restart must not kill the
       # port forwarders.

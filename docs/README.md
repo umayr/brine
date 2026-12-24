@@ -37,4 +37,5 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 
 - [UI components](ui-components.md)
 - [Dill tests in Brine](dill-integration-tests.md)
+- [Full checks on one machine](full-checks.md)
 - [Roadmap](../ROADMAP.md)

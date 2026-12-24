@@ -1320,18 +1320,24 @@ func realStackTakeover(t *testing.T, s *realStack) {
 	}
 }
 
-// releasedDill is the v0.24.0 release binary for this platform, with the
-// checksum from its SHA256SUMS. DILL_REALSTACK_OLD_BINARY supplies a copy.
+// The upgrade case starts from the newest release. At each release, set
+// releasedDillVersion to it and releasedDillSums to the dill-* lines of its
+// SHA256SUMS (gh release download v<version> -R umayr/brine -p SHA256SUMS -O -).
+const releasedDillVersion = "0.36.0"
+
+var releasedDillSums = map[string]string{
+	"darwin-amd64": "392cd8bc09ce207c422bfeb2740d72b2dc81dc68779b3f6e1a2e6a44aba73da0",
+	"darwin-arm64": "2f29d77c8c80091d15d657d42709cb6c97c61aac2f212efcd39a02bc16c815b5",
+	"linux-amd64":  "1de1b7be6ce7ed6099843b8f5f9dc58447af5e708f75f9fc74fbf8d85d563f60",
+	"linux-arm64":  "009c6db722693fac806420939ebfb3cb701af1345d68624c7be97b2e78cdd1ba",
+}
+
+// releasedDill is that release's binary for this platform.
+// DILL_REALSTACK_OLD_BINARY supplies a copy.
 func releasedDill(t *testing.T) string {
 	t.Helper()
-	sums := map[string]string{
-		"darwin-amd64": "26e0995706ea18b26cfe81c07be72d6189dc2922535946f384c3d0abd370c467",
-		"darwin-arm64": "55a49c0959a282681ab1dd19d14389f8ad0bef25c94864fd0c30ac93d6ee55ff",
-		"linux-amd64":  "cb77d58984bef5d9ac9c6d6b4567b57a1ff66a8ebbcac66de0386fce7469037d",
-		"linux-arm64":  "efb10f2028596863f2802266d0120e56240a8b9a7a5a509897e9bb3242b4417e",
-	}
 	platform := runtime.GOOS + "-" + runtime.GOARCH
-	want := sums[platform]
+	want := releasedDillSums[platform]
 	if want == "" {
 		t.Fatalf("no released binary is pinned for %s", platform)
 	}
@@ -1344,21 +1350,21 @@ func releasedDill(t *testing.T) string {
 		}
 	} else {
 		client := http.Client{Timeout: 5 * time.Minute}
-		response, err := client.Get("https://github.com/umayr/dill/releases/download/v0.24.0/dill-" + platform)
+		response, err := client.Get("https://github.com/umayr/brine/releases/download/v" + releasedDillVersion + "/dill-" + platform)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer response.Body.Close()
 		if body, err = io.ReadAll(response.Body); err != nil || response.StatusCode != http.StatusOK {
-			t.Fatalf("download v0.24.0: %s %v", response.Status, err)
+			t.Fatalf("download v%s: %s %v", releasedDillVersion, response.Status, err)
 		}
-		path = filepath.Join(t.TempDir(), "dill-v0.24.0")
+		path = filepath.Join(t.TempDir(), "dill-v"+releasedDillVersion)
 		if err := os.WriteFile(path, body, 0o755); err != nil {
 			t.Fatal(err)
 		}
 	}
 	if got := fmt.Sprintf("%x", sha256.Sum256(body)); got != want {
-		t.Fatalf("v0.24.0 checksum = %s, want %s", got, want)
+		t.Fatalf("v%s checksum = %s, want %s", releasedDillVersion, got, want)
 	}
 	return path
 }
@@ -1387,27 +1393,33 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	}
 
 	if s.engine.name == "podman" && s.engine.major < 5 {
-		// The current build refuses two attachments on Podman 4, as v0.24.0
-		// did, before anything is created. The upgrade then runs on one network.
+		// Dill refuses two attachments on Podman 4, before anything is
+		// created. The upgrade then runs on one network.
 		s.refuse(stackRequest{action: "up"}, fmt.Sprintf(`service "app": 2 network attachments need Podman 5 or newer for name resolution across networks (server is Podman %s)`, s.engineRun("version", "--format", "{{.Server.Version}}")))
 		s.vars["RS_ONE_NETWORK"] = "yes"
 	}
 
-	s.runner = released
-	s.engineRun("pull", "docker.io/library/postgres:17-alpine")
-	// Only for the released binary: it cannot start as root where Podman's
-	// storage.conf names no runroot. The current build runs without this.
-	if s.engine.name == "podman" && !s.engine.rootless {
-		conf := filepath.Join(t.TempDir(), "storage.conf")
-		body := fmt.Sprintf("[storage]\ndriver=%q\nrunroot=%q\ngraphroot=%q\n",
-			s.engineRun("info", "--format", "{{.Store.GraphDriverName}}"),
-			s.engineRun("info", "--format", "{{.Store.RunRoot}}"),
-			s.engineRun("info", "--format", "{{.Store.GraphRoot}}"))
-		if err := os.WriteFile(conf, []byte(body), 0o600); err != nil {
+	// The released binary reads the recipe with its own published schema, the
+	// current build with the checkout's, at the same path.
+	recipe := filepath.Join(s.dir, "upgrade.pkl")
+	body, err := os.ReadFile(recipe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const local = `amends "dill.pkl"`
+	published := fmt.Sprintf(`amends "package://pkg.ushd.ca/dill@%s#/dill.pkl"`, releasedDillVersion)
+	if !bytes.Contains(body, []byte(local)) {
+		t.Fatalf("upgrade.pkl does not say %s", local)
+	}
+	write := func(body []byte) {
+		t.Helper()
+		if err := os.WriteFile(recipe, body, 0o644); err != nil {
 			t.Fatal(err)
 		}
-		s.runner = envRunner{released, map[string]string{"CONTAINERS_STORAGE_CONF": conf}}
 	}
+	write(bytes.Replace(body, []byte(local), []byte(published), 1))
+	s.runner = released
+	s.engineRun("pull", "docker.io/library/postgres:17-alpine")
 	s.migrateUp()
 	s.query("insert into notes values ('" + s.name + "')")
 	markers := []marker{{"app", "/data"}, {"app", "/config"}, {"legacy", "/var/lib/postgresql/data"}}
@@ -1423,6 +1435,7 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 		s.eventually("published port", func() error { _, err := httpBody(port); return err })
 	}
 
+	write(body)
 	s.runner = current
 	s.expectPlan(nil)
 	s.up()
@@ -1437,7 +1450,7 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	s.expectPlan(nil)
 	check()
 
-	// The current build replaces a container v0.24.0 created and keeps the
+	// The current build replaces a container the release created and keeps the
 	// anonymous volume the image declares.
 	legacyVolume := s.inspect("legacy", "{{(index .Mounts 0).Name}}")
 	s.vars["RS_LEGACY_VERSION"] = "two"
@@ -1459,22 +1472,6 @@ func realStackUpgrade(t *testing.T, s *realStack) {
 	s.migrateUp()
 	check()
 	s.down()
-}
-
-// envRunner adds variables that dill itself, not the recipe, reads.
-type envRunner struct {
-	cliRunner
-	env map[string]string
-}
-
-func (r envRunner) Do(vars map[string]string, request stackRequest) (string, error) {
-	merged := map[string]string{}
-	for _, from := range []map[string]string{vars, r.env} {
-		for name, value := range from {
-			merged[name] = value
-		}
-	}
-	return r.cliRunner.Do(merged, request)
 }
 
 func realStackKilled(t *testing.T, s *realStack) {

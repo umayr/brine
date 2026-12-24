@@ -73,6 +73,11 @@ def newest_release(tags):
     return next((t for t in tags.split() if re.fullmatch(r"v\d+\.\d+\.\d+", t)), None)
 
 
+def markers(engine):
+    """the volumes by which a Dill state folder claims an engine"""
+    return set(engine.lines("volume", "ls", "-q", "--filter", "label=dill.state-marker"))
+
+
 def previous_release(args):
     """fills in the released image and its schema; leaves both unset when unknown"""
     tag = None
@@ -147,6 +152,7 @@ def main(argv=None):
         if "upgrade" in names:
             previous_release(args)
         engine.pull(BUSYBOX)
+        claimed = [(e, markers(e)) for e in (engine, args.paired) if e]
         if not args.image:
             built = f"localhost/brine-e2e-{run_id}:new"
             print("building " + built, flush=True)
@@ -163,6 +169,11 @@ def main(argv=None):
             futures = [pool.submit(run_case, n, engine, run_id, order.index(n), args) for n in names]
             results = [f.result() for f in futures]
     finally:
+        # Brine's agent claims its engine with a volume that all cases share, and
+        # that would stop any later dill there.
+        for e, before in claimed:
+            for name in markers(e) - before:
+                e.run("volume", "rm", name, check=False)
         if built:
             engine.run("rmi", built, check=False)
     table = summary(results)
