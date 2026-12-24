@@ -273,7 +273,6 @@ part() {
     export PODMAN_SOCKET=unix://$rootless PAIRED_SOCKET=unix://$rootful E2E_PORT_BASE=24000 ;;
   esac
   export E2E_LOGS=$logs/$name E2E_CONTEXT=brine-full-checks E2E_PORT_BASE=${E2E_PORT_BASE:-22000}
-  if [[ $name == e2e-* && -n $history ]]; then export GIT_DIR=$history; fi
   case $name in
   integration-podman-rootful) PATH=$run/bin:$PATH step integration-podman ;;
   realstack-podman-rootful) PATH=$run/bin:$PATH step realstack-podman ;;
@@ -281,16 +280,19 @@ part() {
   realstack-podman-rootless) step realstack-podman ;;
   e2e-podman-*)
     step e2e-harness
+    if [[ -n $history ]]; then export GIT_DIR=$history; fi # not for the harness's own tests
     step e2e-podman
     ;;
   e2e-docker)
     step e2e-harness
+    if [[ -n $history ]]; then export GIT_DIR=$history; fi
     step e2e-docker
     ;;
   image)
     make docker IMAGE=brine TAG=ci VERSION=ci
     step image-smoke
     step image-browser
+    docker rmi brine:ci
     ;;
   *) step "$name" ;;
   esac
