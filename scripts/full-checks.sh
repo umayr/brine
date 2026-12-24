@@ -309,7 +309,7 @@ reason() {
   fi
   n=$(grep -c -- '--- SKIP' "$log" || :)
   if ((n > 0)); then echo -n "$n tests skipped (see log) "; fi
-  if [[ -f $summary ]]; then grep -E '\| skipped \|' "$summary" | awk -F'|' '{printf "skipped:%s(%s) ", $2, $5}'; fi
+  if [[ -f $summary ]]; then awk -F'|' '$3 == " skipped " {printf "skipped:%s(%s) ", $2, $5}' "$summary"; fi
 }
 
 # Where a Dill state folder claims an engine, dill refuses to run from outside
