@@ -53,7 +53,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, managed secret bindings and typed secret values, Git credentials, pairing and
+key, source history, managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), changes to People, and changes to webhooks. The token does deploy,
 stop and tear down stacks through [the API](api.md#actions), and starts
@@ -144,8 +144,8 @@ after a successful deploy.
 ## Backups
 
 Restoring a backup also restores `people.json`, so **revoked tokens work again**
-until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials and
-the webhook key with its signing secrets. **Treat it as secret** and encrypt it
+until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials,
+registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a
 restore, regenerate the API token and revoke the metrics key.
 
@@ -159,6 +159,7 @@ restore, regenerate the API token and revoke the metrics key.
 | `<data-dir>/hosts` | Restore it, or remove it and pair every host again |
 | Webhook secrets | Rotate the endpoint or trigger |
 | Git credential | Save a new one in **Settings → Git** and revoke the old one at the server |
+| Registry login | Save a new one in **Settings → Registries** and revoke the old one at the registry |
 
 ## Data folder
 

@@ -127,7 +127,7 @@ func planMessage(p host.Plan) *agentapi.DeployPlan {
 		out.Images = &agentapi.PlanImages{}
 		for _, i := range p.Images {
 			out.Images.Items = append(out.Images.Items, &agentapi.PlannedImage{
-				Reference: i.Reference, Platform: i.Platform, Pull: string(i.Pull), Id: i.ID, Services: i.Services, Jobs: i.Jobs,
+				Reference: i.Reference, Platform: i.Platform, Pull: string(i.Pull), Id: i.ID, Services: i.Services, Jobs: i.Jobs, Snapshots: i.Snapshots,
 			})
 		}
 	}

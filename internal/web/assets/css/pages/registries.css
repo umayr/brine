@@ -1,0 +1,4 @@
+/* Settings / Registries */
+.reg-from { width: auto; min-width: 8rem; max-width: 100%; }
+/* Single hosts are chosen only once "All" is off. */
+.reg-hosts:has([name="all_hosts"]:checked) .reg-host { display: none; }

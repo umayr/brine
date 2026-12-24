@@ -10,6 +10,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -422,6 +423,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "plan_refused"
 	case errors.As(err, &secret):
 		return "secrets_unavailable"
+	case errors.Is(err, registrylogin.ErrUnreadable):
+		return "registry_logins_unreadable"
 	case errors.Is(err, web.ErrHostVariables):
 		return "variables_unavailable"
 	case errors.Is(err, web.ErrHostEngine):

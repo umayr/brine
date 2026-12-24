@@ -184,13 +184,45 @@ It does not protect against:
   changes nothing in Brine can approve the plan of it. The review says so.
 - One human with both the local password and a provider account.
 
+## Private registries
+
+Save a login under **Settings → Registries**: the address as images name it
+(`ghcr.io`, `registry.example.com:5000`, `docker.io`), a user name, a password or
+token, and the hosts that may use it. Only an owner can. It is never shown again.
+
+- Deploys, updates and update checks use it for images of exactly that registry.
+  The review says "with the saved login for ghcr.io". On Podman, `nginx` or
+  `docker.io` alone names no registry, so write `docker.io/library/nginx`.
+- Before it pulls, the host asks each registry once. It sends the login over
+  HTTPS only, to the registry and to the token service that names. If the
+  registry has no HTTPS, names a token service that uses http, or sends the login
+  on, the deploy ends with "The login for … was not sent", before any change.
+- The engine then asks the registry by itself. A registry that answers it
+  differently is not caught, so save logins only for registries you trust.
+- The host must trust the registry's certificate, also where the engine has its
+  own setting for it. A token service at a private IP address cannot be asked by
+  **Test**, a deploy with a saved login or an update check. For such a registry,
+  save no login and log in on the host.
+- An address such as `localhost:5000` or `registry:5000` is another registry on
+  each host, so you choose the hosts for it.
+- It goes to the target with each request that needs it, and is kept there
+  nowhere. If a deploy is cut off, plan and apply again.
+- Where Brine has no login for a registry, one the host has works as before.
+- **Test** tries it from a host you choose: it works, is refused, or the
+  registry could not be asked.
+- A refused pull names the registry and says whether a saved login was used.
+- An older agent takes no saved logins. The page names those hosts.
+- Logins are in `<data-dir>/registry-logins.json`, owner only. **Backups contain
+  them.**
+
 ## Update images
 
 **Update** pulls first, then reviews.
 
 1. Brine lists the images the update uses. **Pull images** pulls them on the
-   target. For a registry other than Docker Hub you can give a user name and
-   password or token, used for those pulls only and never stored or logged.
+   target. For a registry with no saved login, other than Docker Hub, you can give
+   a user name and password or token, used for those pulls only and never stored
+   or logged.
 2. The review pulls nothing more and shows old and new image IDs. If a tag moved
    on the host since, Dill refuses; update again.
 
@@ -217,9 +249,12 @@ that runs: on the stack list and stack page, in
 - Deployed stacks are checked every six hours or so, again after a deploy, and
   with **Check now**. **Settings → General** turns the background checks off. A
   registry that does not answer is left alone for longer each time.
-- The stack's host asks the registry itself, from the agent, with the logins in
-  the agent's Docker `config.json` or containers `auth.json`, if it has any.
-  Engine settings such as mirrors or insecure registries are not used.
+- The stack's host asks the registry itself, from the agent, with the
+  [saved login](#private-registries), or else those in the agent's Docker
+  `config.json` or containers `auth.json`. Engine settings such as mirrors or
+  insecure registries are not used.
+- A saved login that is refused is not tried again in the background for a day, or
+  until you save it again. **Check now** tries it once.
 - A check is a `HEAD` request, which Docker Hub does not count as a pull. When a
   multi-platform tag has moved, up to three manifests are read once, to see
   whether this platform's image changed; those do count.

@@ -150,6 +150,10 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
 	}
 	if out.Access == agentapi.Access_ACCESS_DEPLOY {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_LOGINS)
+		if !details.RegistryMirrors {
+			out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN)
+		}
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
 	}
 	s.describeDeploy(ctx, out)

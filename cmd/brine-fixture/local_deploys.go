@@ -16,6 +16,7 @@ import (
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -71,9 +72,9 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	if a.rollback {
 		actions = append(actions, "recover")
 	}
-	var features []agentapi.Feature
+	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS}
 	if a.rollback {
-		features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
+		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
 	}
 	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
 		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
@@ -163,6 +164,15 @@ func (fixtureAgent) CheckImageUpdate(context.Context, *agentapi.CheckImageUpdate
 	return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Digest: "sha256:" + hexRun("9", 64), ImageId: "sha256:" + hexRun("1", 64)}, nil
 }
 
+// CheckRegistryLogin takes any login but the user name "refused". No registry
+// is asked.
+func (fixtureAgent) CheckRegistryLogin(_ context.Context, r *agentapi.CheckRegistryLoginRequest) (*agentapi.CheckRegistryLoginResponse, error) {
+	if r.GetLogin().GetUsername() == "refused" {
+		return &agentapi.CheckRegistryLoginResponse{State: agentapi.LoginState_LOGIN_STATE_REFUSED}, nil
+	}
+	return &agentapi.CheckRegistryLoginResponse{State: agentapi.LoginState_LOGIN_STATE_WORKS}, nil
+}
+
 const fixtureUpdateImage = "registry.example.com/synthetic/dashboard:stable"
 
 // PullImage answers with a synthetic pull. Nothing is fetched.
@@ -248,7 +258,7 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 	return os.WriteFile(filepath.Join(repo, "data.db"), []byte("a container's\n"), 0o600)
 }
 
-func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager) (func(), *hostdeploy.Store, error) {
+func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *hostdeploy.Store, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack} {
 			if _, err := st.Create(name, fixturePkl(name)); err != nil {
@@ -289,6 +299,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	}
 	records := hostdeploy.NewStore(filepath.Join(dir, "host-deploys"))
 	svc := hostdeploy.New(fixtureLocalDir{local}, records, secrets)
+	svc.Login = logins.For
 	if rollback {
 		if err := seedUnknownData(records); err != nil {
 			local.Close()
