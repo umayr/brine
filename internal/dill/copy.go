@@ -85,6 +85,26 @@ func (r *Runner) copy(pklPath string) (*Copy, error) {
 	return c, nil
 }
 
+// Replace makes text what the copy holds for the file beside the recipe, or
+// removes the file.
+func (c *Copy) Replace(name, text string, remove bool) error {
+	at := filepath.Join(c.root, filepath.Base(name))
+	err := os.Remove(at) // first, as it may be a link
+	if errors.Is(err, fs.ErrNotExist) {
+		err = nil
+	}
+	if err == nil && !remove {
+		err = os.WriteFile(at, []byte(text), 0o600)
+	}
+	if err != nil {
+		return errors.New("the stack's files could not be copied for checking")
+	}
+	return nil
+}
+
+// Check makes the file beside the recipe the one that is checked.
+func (c *Copy) Check(name string) { c.file = filepath.Base(name) }
+
 // Close removes the copy.
 func (c *Copy) Close() { _ = os.RemoveAll(c.temp) }
 

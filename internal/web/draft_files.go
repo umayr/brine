@@ -13,14 +13,28 @@ import (
 // adds. Nothing of that is left out: where a line by line comparison would be too
 // much work, all of the old text comes before all of the new.
 type draftFile struct {
-	Path  string
-	New   bool // there is no such file yet
-	Lines []sourceLine
+	Path string
+	New  bool // there is no such file yet
+	// Deleted and Conflict are set for the change of a repository's stack.
+	Deleted  bool
+	Conflict bool
+	Lines    []sourceLine
 	// Whole says that Lines are the two texts and no comparison.
 	Whole bool
 	// Unshown is why Lines are not all there is. The draft cannot be accepted.
 	Unshown string
 	Hidden  bool // the new text holds characters that do not show
+}
+
+// How is what becomes of the file, in a word.
+func (f draftFile) How() string {
+	switch {
+	case f.Deleted:
+		return "deleted"
+	case f.New:
+		return "new"
+	}
+	return "changed"
 }
 
 const (
@@ -55,7 +69,7 @@ func draftFiles(before, after map[string]string) (out []draftFile) {
 			size += len(l.Text)
 		}
 		if lines > maxReviewLines || size > maxReviewBytes {
-			f.Lines, f.Unshown = nil, "There is too much text to show on one page. Have the agent split the draft."
+			f.Lines, f.Unshown = nil, "There is too much text to show on one page. It has to be split."
 		}
 		out = append(out, f)
 	}

@@ -283,43 +283,28 @@ func (r *Runner) CommitAndPush(ctx context.Context, repoDir, branch, token, mess
 	// Without file changes there is nothing to commit, only commits to push.
 	commit := review.head
 	if len(review.Files) > 0 {
-		identity := []string{"--git-dir=.git"}
-		if _, err := r.output(ctx, repoDir, "--git-dir=.git", "var", "GIT_COMMITTER_IDENT"); err != nil {
-			identity = append(identity, "-c", "user.name=Brine", "-c", "user.email=brine@localhost")
-		}
-		out, err := r.output(ctx, repoDir, append(identity, "commit-tree", review.tree, "-p", review.head, "-m", message)...)
-		if err != nil {
+		if commit, err = r.commitTree(ctx, repoDir, review.tree, review.head, message); err != nil {
 			return err
 		}
-		commit = strings.TrimSpace(out)
 	}
 
-	var report bytes.Buffer
-	out2 := &lockedWriter{w: io.MultiWriter(w, &report)}
-	pushErr := r.runWriter(pushCtx, repoDir, out2, "push", "--porcelain", "origin", commit+":refs/heads/"+review.Branch)
-	if pushErr != nil {
-		// A line starting with ! is the remote's own refusal.
-		if refused := refusal(report.String()); refused != "" {
-			if strings.Contains(refused, "fetch first") || strings.Contains(refused, "non-fast-forward") {
-				if len(review.ahead) > 0 {
-					return errors.New("the remote has commits this checkout lacks. Nothing was pushed, and the files are as before. Use Pull latest, which offers the remote's version")
-				}
-				return errors.New("the remote has commits this checkout lacks. Nothing was committed or pushed, and the files are as before. Pull first")
-			}
-			return fmt.Errorf("the remote refused the push: %s. Nothing new was committed, and the files are as before", refused)
-		}
-		if errors.Is(pushErr, ErrSignIn) {
-			return fmt.Errorf("nothing was committed or pushed: %w", pushErr)
-		}
+	pushErr := r.send(pushCtx, repoDir, "origin", commit, review.Branch, w)
+	var refused *Refused
+	switch {
+	case errors.As(pushErr, &refused) && refused.Moved() && len(review.ahead) > 0:
+		return errors.New("the remote has commits this checkout lacks. Nothing was pushed, and the files are as before. Use Pull latest, which offers the remote's version")
+	case refused != nil && refused.Moved():
+		return errors.New("the remote has commits this checkout lacks. Nothing was committed or pushed, and the files are as before. Pull first")
+	case refused != nil:
+		return fmt.Errorf("%w. Nothing new was committed, and the files are as before", refused)
+	case errors.Is(pushErr, ErrSignIn):
+		return fmt.Errorf("nothing was committed or pushed: %w", pushErr)
 	}
 
 	// Pushed, or perhaps pushed: the checkout takes the commit, even when the
 	// request has run out of time.
 	if len(review.Files) == 0 {
-		if pushErr != nil {
-			return fmt.Errorf("%w: %w", ErrPushUnknown, pushErr)
-		}
-		return nil
+		return pushErr
 	}
 	paths := make([]string, len(review.Files))
 	for i, f := range review.Files {
@@ -332,19 +317,9 @@ func (r *Runner) CommitAndPush(ctx context.Context, repoDir, branch, token, mess
 	}
 	switch {
 	case pushErr != nil:
-		return fmt.Errorf("%w: %w", ErrPushUnknown, pushErr)
+		return pushErr
 	case err != nil:
 		return fmt.Errorf("the commit was pushed, but the checkout could not be updated: %w", err)
 	}
 	return nil
-}
-
-// refusal is why `git push --porcelain` says the remote did not take a ref.
-func refusal(report string) string {
-	for line := range strings.Lines(report) {
-		if fields := strings.Split(strings.TrimSpace(line), "\t"); fields[0] == "!" {
-			return fields[len(fields)-1]
-		}
-	}
-	return ""
 }
