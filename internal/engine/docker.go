@@ -441,11 +441,11 @@ func (e *DockerEngine) Close() error {
 	return e.cli.Close()
 }
 
-// toContainerInfo converts a Docker API container summary to our ContainerInfo type.
 // holdsStorage reports whether a mount is a marker file that Dill gives a
 // container so that it does not start without its storage.
 func holdsStorage(target string) bool { return strings.HasPrefix(target, "/.dill/storage/") }
 
+// toContainerInfo converts a Docker API container summary to our ContainerInfo type.
 func toContainerInfo(c container.Summary) ContainerInfo {
 	name := ""
 	if len(c.Names) > 0 {

@@ -3,8 +3,8 @@ package webhooks
 import "context"
 
 // DeleteStackTriggers deletes every schedule and trigger of a stack, and
-// cancels what they had queued, and forgets the updates its rule held back and what it did for
-// reliability.
+// cancels what they had queued, and forgets the updates its rule held back and
+// its reliability settings and tries.
 func (s *Service) DeleteStackTriggers(ctx context.Context, stackID string) error {
 	triggers, err := s.Triggers(ctx)
 	if err != nil {
