@@ -9248,8 +9248,12 @@ type MoveItem struct {
 	// without the stack's labels, so that Dill never deletes it.
 	External bool `protobuf:"varint,6,opt,name=external,proto3" json:"external,omitempty"`
 	// labels are those the recipe declares for a volume.
-	Labels        map[string]string `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
-	Services      []string          `protobuf:"bytes,8,rep,name=services,proto3" json:"services,omitempty"`
+	Labels   map[string]string `protobuf:"bytes,7,rep,name=labels,proto3" json:"labels,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
+	Services []string          `protobuf:"bytes,8,rep,name=services,proto3" json:"services,omitempty"`
+	// delivered are the files in a folder that came with the project and that
+	// the stack has not changed, relative to the folder. Give them back unchanged
+	// in MarkMove: the new host then knows them as its own at the next deploy.
+	Delivered     []string `protobuf:"bytes,9,rep,name=delivered,proto3" json:"delivered,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -9336,6 +9340,13 @@ func (x *MoveItem) GetLabels() map[string]string {
 func (x *MoveItem) GetServices() []string {
 	if x != nil {
 		return x.Services
+	}
+	return nil
+}
+
+func (x *MoveItem) GetDelivered() []string {
+	if x != nil {
+		return x.Delivered
 	}
 	return nil
 }
@@ -11751,7 +11762,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\"F\n" +
 	"\x0eCancelResponse\x124\n" +
-	"\x06answer\x18\x01 \x01(\v2\x1c.brine.agent.v1.RecordAnswerR\x06answer\"\xf0\x02\n" +
+	"\x06answer\x18\x01 \x01(\v2\x1c.brine.agent.v1.RecordAnswerR\x06answer\"\x8e\x03\n" +
 	"\bMoveItem\x12\x12\n" +
 	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\"\n" +
@@ -11762,7 +11773,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x06max_id\x18\x05 \x01(\rH\x02R\x05maxId\x88\x01\x01\x12\x1a\n" +
 	"\bexternal\x18\x06 \x01(\bR\bexternal\x12<\n" +
 	"\x06labels\x18\a \x03(\v2$.brine.agent.v1.MoveItem.LabelsEntryR\x06labels\x12\x1a\n" +
-	"\bservices\x18\b \x03(\tR\bservices\x1a9\n" +
+	"\bservices\x18\b \x03(\tR\bservices\x12\x1c\n" +
+	"\tdelivered\x18\t \x03(\tR\tdelivered\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\r\n" +
