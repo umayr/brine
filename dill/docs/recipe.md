@@ -143,7 +143,8 @@ Mounts (every `target` is an absolute container path other than `/`):
 | `pidsLimit` | positive, or -1 (unlimited) | |
 | `ulimits` | Mapping: name to number or `Ulimit { soft; hard }` | -1 is unlimited. Names: `core cpu data fsize locks memlock msgqueue nice nofile nproc rss rtprio rttime sigpending stack` |
 | `sysctls` | Mapping | Only `net.*`, `kernel.shm*`, `kernel.msg*`, `kernel.sem`, `fs.mqueue.*`; no `net.*` with host mode or `networkOwner` |
-| `devices` | Listing of `Device { hostPath; containerPath; permissions }` | `hostPath` under `/dev/`; permissions from `r w m`, default `rwm`. Docker only |
+| `devices` | Listing of `Device { hostPath; containerPath; permissions }` | `hostPath` under `/dev/`; permissions from `r w m`, default `rwm`. A folder such as `/dev/dri` gives all in it |
+| `gpus` | `"all"`, a number from 1 to 128, or Listing of names | NVIDIA only; see [GPUs](#gpus) |
 | `capAdd` | distinct capabilities | |
 | `capDrop` | distinct capabilities or `"ALL"` | A named capability cannot be in both lists |
 | `noNewPrivileges` | Boolean (false) | |
@@ -160,6 +161,40 @@ dill up --allow-privileged --engine-socket /run/podman/podman.sock
 ```
 
 Do not use the flag in unattended deploys. Rootless Podman cannot run these services. Brine deploys never get this authority.
+
+## GPUs
+
+`gpus` gives a service NVIDIA GPUs: `"all"`, the first few by number, or some by index or UUID as `nvidia-smi -L` lists them (`gpus { "0" }`). The host needs the driver and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html), set up for the engine: for Docker its runtime, for Podman a CDI file. `up` finds out before it stops anything, and refuses with the engine's reason.
+
+```pkl
+["ollama"] {
+  image = "docker.io/ollama/ollama:latest"
+  gpus = "all"
+  ports { new Port { target = 11434; published = 11434; hostIp = "127.0.0.1" } }
+  mounts { new VolumeMount { volume = "ollama"; target = "/root/.ollama" } }
+}
+```
+
+On Docker an image gets compute and `nvidia-smi` unless it asks for more. For video encoding, as in Jellyfin or Immich, set `environment { ["NVIDIA_DRIVER_CAPABILITIES"] = "compute,video,utility" }`. Podman gives everything.
+
+AMD and Intel GPUs are `devices`. The user in the container must be allowed to open them: `groupAdd` takes the number of the host's group, from `stat -c %g /dev/dri/renderD128`.
+
+```pkl
+["jellyfin"] {
+  image = "docker.io/jellyfin/jellyfin:latest"
+  user = "1000:1000"
+  devices { new { hostPath = "/dev/dri" } }
+  groupAdd { 992 }
+  ports { new Port { target = 8096; published = 8096 } }
+  mounts {
+    new VolumeMount { volume = "jellyfin-config"; target = "/config" }
+    new VolumeMount { volume = "jellyfin-cache"; target = "/cache" }
+    new BindMount { source = "/srv/media"; target = "/media"; readOnly = true }
+  }
+}
+```
+
+Compute on AMD (ROCm) needs `/dev/kfd` as well. With rootless Podman `groupAdd` does not help: the user that runs Podman must be able to open the device itself.
 
 ## Volume
 

@@ -13,11 +13,11 @@ Partial cleanup is never success: `down`, `stop`, `rm`, `teardown` and pruning t
 
 ## `up` fails before it disrupts
 
-Before it stops, removes or creates anything, `up` resolves images per `pullPolicy`, then creates a never-started **probe** container for each service it will change, with its mounts, devices and options, and removes it. It also reads [storage markers](data.md#storage-markers). A failed pull, probe or marker stops the run with no container, network or named volume changed; the error names the service and field, not its value. Pulled images remain. `plan` and `--dry-run` do not probe.
+Before it stops, removes or creates anything, `up` resolves images per `pullPolicy`, then creates a never-started **probe** container for each service it will change, with its mounts, devices and options, and removes it. For `gpus`, and on Docker for `devices`, it starts a second one with a program that does not exist, since only a start looks for them: nothing of the image runs. It also reads [storage markers](data.md#storage-markers). A failed pull, probe or marker stops the run with no container, network or named volume changed; the error names the service and field, not its value. Pulled images remain. `plan` and `--dry-run` do not probe.
 
 Probes are named `dill-probe-<random>`, labelled `dill.probe=<stack>`, and invisible to `plan` and `ps`. The next `up` removes leftovers.
 
-**A probe cannot catch** what only a start can: a busy host port, a command that cannot start, host permissions or kernel limits, a missing host device on Docker, a volume its driver cannot create, or a service that never becomes ready. Then the old container may already be gone and that service stays down.
+**A probe cannot catch** what only a start can: a busy host port, a command that cannot start, host permissions or kernel limits, a volume its driver cannot create, or a service that never becomes ready. Then the old container may already be gone and that service stays down.
 
 ## After a failed `up`
 

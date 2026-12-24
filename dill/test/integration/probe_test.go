@@ -204,11 +204,11 @@ func TestConformanceMissingDeviceStopsNothing(t *testing.T) {
 func TestConformanceDevices(t *testing.T) {
 	s := newProbeStack(t, "devices")
 	const image = `image = "docker.io/library/busybox:1.36"; `
-	apply := func(devices, want, present, absent string) {
+	apply := func(devices, present, absent string) {
 		t.Helper()
 		s.change(t, image+devices)
-		if out := runDill(t, true, s.bin, "-f", s.cfg, "plan"); !strings.Contains(out, want) {
-			t.Fatalf("plan: want %q: %s", want, out)
+		if out := runDill(t, false, s.bin, "-f", s.cfg, "plan"); !strings.Contains(out, "1 to recreate") {
+			t.Fatalf("plan: %s", out)
 		}
 		runDill(t, true, s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up")
 		runEngine(t, s.engine, "exec", s.stack+"_app", "sh", "-c", "test -c "+present+" && test ! -e "+absent)
@@ -216,8 +216,8 @@ func TestConformanceDevices(t *testing.T) {
 			t.Fatalf("plan after up: %s", out)
 		}
 	}
-	apply(`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/one" }; new { hostPath = "/dev/net/tun" } }`, "1 to recreate", "/dev/one -a -c /dev/net/tun", "/dev/two")
-	apply(`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/two"; permissions = "rw" } }`, "1 to recreate", "/dev/two", "/dev/one")
+	apply(`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/one" }; new { hostPath = "/dev/net/tun" } }`, "/dev/one -a -c /dev/net/tun", "/dev/two")
+	apply(`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/two"; permissions = "rw" } }`, "/dev/two", "/dev/one")
 
 	// Only a rootful engine holds a container to less.
 	s.change(t, image+`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/two"; permissions = "r" } }`)
