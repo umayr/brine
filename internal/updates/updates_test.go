@@ -21,6 +21,21 @@ type fake struct {
 	err     error
 	asked   []*agentapi.CheckImageUpdateRequest
 	during  func()
+	// What a listing answers, and how often one was asked for.
+	versions    *agentapi.CheckImageVersionsResponse
+	versionsErr error
+	listed      int
+}
+
+func (f *fake) AskVersions(context.Context, string, *agentapi.CheckImageVersionsRequest) (*agentapi.CheckImageVersionsResponse, error) {
+	f.listed++
+	if f.versionsErr != nil {
+		return nil, f.versionsErr
+	}
+	if f.versions == nil {
+		return &agentapi.CheckImageVersionsResponse{State: current}, nil
+	}
+	return f.versions, nil
 }
 
 func (f *fake) Stacks() ([]Stack, error)       { return f.stacks, nil }

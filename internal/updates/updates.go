@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -88,6 +89,7 @@ type Source interface {
 	Stacks() ([]Stack, error)
 	Deploy(Stack) (Deploy, error)
 	Ask(ctx context.Context, host string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error)
+	AskVersions(ctx context.Context, host string, r *agentapi.CheckImageVersionsRequest) (*agentapi.CheckImageVersionsResponse, error)
 }
 
 // Service is what is known of one service.
@@ -103,6 +105,8 @@ type Service struct {
 	// Since is when this digest was first seen to differ.
 	Since   *time.Time `json:"since,omitempty"`
 	ImageID string     `json:"image_id,omitempty"`
+	// Versions is filled in by Result and saved apart, under the image.
+	Versions *Version `json:"versions,omitempty"`
 }
 
 // Result is the last check of a stack.
@@ -114,8 +118,10 @@ type Result struct {
 	Checked time.Time `json:"checked"`
 	Due     time.Time `json:"due"`
 	// Note says why nothing is known of the stack's services.
-	Note     string    `json:"note,omitempty"`
-	Services []Service `json:"services,omitempty"`
+	Note string `json:"note,omitempty"`
+	// NoVersions says the host's agent cannot look for later versions.
+	NoVersions bool      `json:"no_versions,omitempty"`
+	Services   []Service `json:"services,omitempty"`
 	// Notified are the digests an event was published for.
 	Notified []string `json:"notified,omitempty"`
 }
@@ -144,6 +150,8 @@ func (r Result) Asked() (oldest *time.Time) {
 type state struct {
 	Off    bool              `json:"off,omitempty"`
 	Stacks map[string]Result `json:"stacks,omitempty"`
+	// Versions are by "host repository:tag", with no host for this machine.
+	Versions map[string]Version `json:"versions,omitempty"`
 }
 
 type failure struct {
@@ -215,6 +223,7 @@ func (c *Checker) SetEnabled(on bool) error {
 	c.st.Off = !on
 	c.turned++
 	if !on {
+		c.st.Versions = nil
 		for name, r := range c.st.Stacks {
 			c.st.Stacks[name] = Result{Created: r.Created, Host: r.Host, Notified: r.Notified}
 		}
@@ -231,8 +240,18 @@ func (c *Checker) Result(s Stack) (Result, bool) {
 	if !ok || r.Checked.IsZero() || !r.Created.Equal(s.Created) || r.Host != s.Host {
 		return Result{}, false
 	}
-	if d, err := c.source.Deploy(s); err != nil || d.ID != r.Deploy {
+	d, err := c.source.Deploy(s)
+	if err != nil || d.ID != r.Deploy {
 		return Result{}, false
+	}
+	r.Services = slices.Clone(r.Services)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, service := range r.Services {
+		at := slices.IndexFunc(d.Images, func(image Image) bool { return image.Service == service.Service })
+		if at >= 0 && service.State != NotRunning && !r.NoVersions {
+			r.Services[i].Versions = c.attach(s.Host, d.Images[at])
+		}
 	}
 	return r, true
 }
@@ -297,7 +316,9 @@ func (c *Checker) prune(stacks []Stack) {
 			delete(c.st.Stacks, name)
 		}
 	}
-	if len(c.st.Stacks) != before {
+	stale := len(c.st.Versions)
+	maps.DeleteFunc(c.st.Versions, func(_ string, v Version) bool { return c.now().Sub(v.Checked) > versionsKept })
+	if len(c.st.Stacks) != before || len(c.st.Versions) != stale {
 		if err := c.save(); err != nil {
 			log.Printf("update checks: %v", err)
 		}
@@ -418,6 +439,12 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			}
 			next.Checked = &now
 		}
+		if next.State != NotRunning && !r.NoVersions {
+			r.NoVersions = !c.versions(ctx, s, d.Host, image, asked, turned)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
 		r.Services = append(r.Services, next)
 	}
 	c.mu.Lock()
@@ -438,6 +465,8 @@ var reasons = map[agentapi.UpdateReason]string{
 	agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER:      "the registry did not answer",
 	agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM:    "the registry has no image for this platform",
 	agentapi.UpdateReason_UPDATE_REASON_ENGINE:         "the engine could not say where the image came from",
+	agentapi.UpdateReason_UPDATE_REASON_TAG_UNCLEAR:    "the tag cannot be read as a version",
+	agentapi.UpdateReason_UPDATE_REASON_TOO_MANY_TAGS:  "the repository has too many tags to list",
 }
 
 func registry(ref string) string {
