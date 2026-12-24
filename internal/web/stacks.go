@@ -233,6 +233,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if role.CanOwn() {
 		detail.Variables = h.stackVariables(name, variableError)
 		detail.ManagedSecrets = h.usesManagedSecrets(name)
+		detail.NewerRecipe = h.recipeOf(stack).State == recipeNewer
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	h.addHostTarget(r.Context(), detail, stack)
