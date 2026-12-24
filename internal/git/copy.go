@@ -10,8 +10,8 @@ import (
 )
 
 // ErrFolderGone means the repository no longer has the recipe of a stack added
-// from it. The stack keeps the files it has.
-var ErrFolderGone = errors.New("the repository no longer has this stack's recipe; the stack keeps its last files")
+// from it. A pull leaves the stack the files it has.
+var ErrFolderGone = errors.New("the repository no longer has this stack's recipe")
 
 // recipeKey marks a stack's copy of a repository's folder, and names the recipe
 // there.

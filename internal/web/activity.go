@@ -320,8 +320,11 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 			}
 		case "rejected":
 			rec.Outcome, rec.Label, rec.Note = outRefused, "Refused", "Rejected before anything was started."
-			if strings.HasPrefix(r.Reason, "agent_source_") {
+			if moved := r.Reason == "repository_moved"; moved || strings.HasPrefix(r.Reason, "agent_source_") {
 				rec.Note = "Refused, because an agent wrote the stack's source and no person has deployed it since."
+				if moved {
+					rec.Note = "Refused, because the stack's repository has another address, branch or folder and no person has deployed it since."
+				}
 				if b.Action == "stop" {
 					rec.Note += " The app was not stopped and keeps running."
 				}

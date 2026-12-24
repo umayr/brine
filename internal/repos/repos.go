@@ -21,11 +21,6 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-const (
-	DefaultPoll = 5 * time.Minute
-	MinimumPoll = time.Minute
-)
-
 // Repository is a connected repository. Its credential is the one saved for
 // the address's host, as for any Git stack.
 type Repository struct {
@@ -35,11 +30,13 @@ type Repository struct {
 	Folder       string `json:"folder,omitempty"` // where to look; empty is all of it
 	PollInterval string `json:"poll_interval,omitempty"`
 	// AllowChanges lets an owner push changes of its stacks' files. See Change.
-	AllowChanges bool       `json:"allow_changes,omitempty"`
-	CreatedAt    time.Time  `json:"created_at"`
-	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"`
-	LastCommit   string     `json:"last_commit,omitempty"`
-	SyncError    string     `json:"sync_error,omitempty"`
+	AllowChanges bool `json:"allow_changes,omitempty"`
+	// Submodules has a fetch take the repository's submodules too.
+	Submodules bool       `json:"submodules,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	LastSyncAt *time.Time `json:"last_sync_at,omitempty"`
+	LastCommit string     `json:"last_commit,omitempty"`
+	SyncError  string     `json:"sync_error,omitempty"`
 	// Rewritten is set when the branch no longer continues what Brine has, and
 	// nothing is taken from it until the owner says so.
 	Rewritten bool     `json:"rewritten,omitempty"`
@@ -52,9 +49,9 @@ type Repository struct {
 func (r *Repository) Interval() time.Duration {
 	d, err := time.ParseDuration(strings.TrimSpace(r.PollInterval))
 	if err != nil || d <= 0 {
-		return DefaultPoll
+		return gitpkg.DefaultPoll
 	}
-	return max(d, MinimumPoll)
+	return max(d, gitpkg.MinimumPoll)
 }
 
 // Redacted is r as it is shown: without a password in its address.
@@ -83,6 +80,8 @@ type Stacks interface {
 	store.StackStore
 	CreateGitAttempt(context.Context, string, *store.GitSource, string, func(context.Context, string) error) (*store.Stack, error)
 	SwitchToGit(string, *store.GitSource, string) error
+	MoveGitSource(string, store.GitSource) error
+	SetPollInterval(string, string) error
 	Unreadable() ([]store.UnreadableStack, error)
 }
 
@@ -93,7 +92,10 @@ type Service struct {
 	git    *gitpkg.Runner
 	// lock takes a stack's operation lock. A caller that needs both takes it
 	// before the repository's.
-	lock func(context.Context, string) (func(), error)
+	lock     func(context.Context, string) (func(), error)
+	requests Requests
+	// renameFault lets a test stop a change of place between any two steps.
+	renameFault func() error
 
 	mu    sync.Mutex
 	locks map[string]*sync.Mutex
@@ -136,7 +138,7 @@ func (s *Service) Get(id string) (Repository, error) {
 		return r, fmt.Errorf("repository %s cannot be read", id)
 	}
 	r.ID = id
-	return r, nil
+	return r, s.Settled(id)
 }
 
 // List reads every repository. One that cannot be read is listed with that as
@@ -178,8 +180,12 @@ func (s *Service) save(dir string, r Repository) error {
 	return os.Rename(tmp, filepath.Join(dir, "repository.json"))
 }
 
-// Spec is a repository to connect.
-type Spec struct{ URL, Branch, Folder, PollInterval string }
+// Spec is a repository to connect. Without PollInterval or Submodules it gets
+// the default in Settings → Git.
+type Spec struct {
+	URL, Branch, Folder, PollInterval string
+	Submodules                        *bool
+}
 
 func (s *Spec) check() error {
 	s.URL, s.Branch = strings.TrimSpace(s.URL), strings.TrimSpace(s.Branch)
@@ -199,10 +205,9 @@ func (s *Spec) check() error {
 	if strings.HasPrefix(s.Branch, "-") {
 		return &FieldError{"branch", "is not a branch name"}
 	}
-	if v := strings.TrimSpace(s.PollInterval); v != "" {
-		if d, err := time.ParseDuration(v); err != nil || d < MinimumPoll {
-			return &FieldError{"poll_interval", "use a duration of at least 1m, such as 5m"}
-		}
+	s.PollInterval = strings.TrimSpace(s.PollInterval)
+	if err := gitpkg.CheckInterval(s.PollInterval); err != nil {
+		return &FieldError{"poll_interval", err.Error()}
 	}
 	return nil
 }
@@ -213,29 +218,16 @@ func (s *Service) Connect(ctx context.Context, spec Spec) (Repository, error) {
 	if err := spec.check(); err != nil {
 		return r, err
 	}
-	if err := os.MkdirAll(s.root, 0o700); err != nil {
-		return r, errors.New("the repository cannot be stored")
+	r = Repository{URL: spec.URL, Branch: spec.Branch, Folder: spec.Folder, CreatedAt: time.Now().UTC()}
+	var err error
+	if r.PollInterval, r.Submodules, err = s.git.Settings.New(spec.PollInterval, spec.Submodules); err != nil {
+		return r, err
 	}
-	stage, err := os.MkdirTemp(s.root, ".new-")
+	stage, err := s.clone(ctx, &r)
 	if err != nil {
-		return r, errors.New("the repository cannot be stored")
+		return r, err
 	}
 	defer os.RemoveAll(stage)
-	checkout := filepath.Join(stage, "checkout")
-	if err := s.git.Clone(ctx, spec.URL, spec.Branch, checkout); err != nil {
-		for _, known := range []error{gitpkg.ErrSignIn, gitpkg.ErrNoBranch} {
-			if errors.Is(err, known) {
-				return r, errors.Join(gitpkg.ErrClone, known)
-			}
-		}
-		return r, gitpkg.ErrClone
-	}
-	now := time.Now().UTC()
-	r = Repository{URL: spec.URL, Branch: spec.Branch, Folder: spec.Folder, PollInterval: strings.TrimSpace(spec.PollInterval), CreatedAt: now, LastSyncAt: &now}
-	r.LastCommit, _ = s.git.ShortRef(ctx, checkout)
-	if r.Found, r.Partial, err = scan(checkout, r.Folder); err != nil {
-		return r, &FieldError{"folder", err.Error()}
-	}
 	base := slug(strings.TrimSuffix(path.Base(strings.TrimRight(filepath.ToSlash(spec.URL), "/")), ".git"), "repository")
 	for i := 1; ; i++ {
 		r.ID = base
@@ -255,6 +247,49 @@ func (s *Service) Connect(ctx context.Context, spec Spec) (Repository, error) {
 		return r, errors.New("the repository cannot be stored")
 	}
 	return r, nil
+}
+
+// clone makes a checkout of r in a new folder, which the caller removes, and
+// fills in what it holds. The folder's name says that it is no repository.
+func (s *Service) clone(ctx context.Context, r *Repository) (stage string, err error) {
+	if err := os.MkdirAll(s.root, 0o700); err != nil {
+		return "", errors.New("the repository cannot be stored")
+	}
+	if stage, err = os.MkdirTemp(s.root, newPrefix); err != nil {
+		return "", errors.New("the repository cannot be stored")
+	}
+	defer func() {
+		if err != nil {
+			_ = os.RemoveAll(stage)
+		}
+	}()
+	checkout := filepath.Join(stage, "checkout")
+	if err := s.git.Clone(fetching(ctx, r, true), r.URL, r.Branch, checkout); err != nil {
+		for _, known := range []error{gitpkg.ErrSignIn, gitpkg.ErrNoBranch} {
+			if errors.Is(err, known) {
+				return "", errors.Join(gitpkg.ErrClone, known)
+			}
+		}
+		return "", gitpkg.ErrClone
+	}
+	now := time.Now().UTC()
+	r.LastSyncAt, r.SyncError, r.Rewritten = &now, "", false
+	r.LastCommit, _ = s.git.ShortRef(ctx, checkout)
+	if r.Found, r.Partial, err = s.search(checkout, r.Folder); err != nil {
+		return "", &FieldError{"folder", err.Error()}
+	}
+	return stage, nil
+}
+
+const newPrefix = ".new-"
+
+// fetching has Git fetch what r's settings say. again asks for a submodule that
+// failed without waiting.
+func fetching(ctx context.Context, r *Repository, again bool) context.Context {
+	if r.Submodules {
+		return gitpkg.WithEachSubmodule(ctx, again)
+	}
+	return ctx
 }
 
 // slug makes a stack or repository name of a folder's or repository's name.
@@ -309,11 +344,12 @@ func (quietPull) Finished(bool, error) {}
 // it changed. It touches no stack.
 func (s *Service) Fetch(ctx context.Context, id string) (Repository, error) {
 	defer s.hold(id)()
-	return s.fetch(ctx, id)
+	return s.fetch(ctx, id, true)
 }
 
-// fetch is Fetch for a caller that holds the repository.
-func (s *Service) fetch(ctx context.Context, id string) (Repository, error) {
+// fetch is Fetch for a caller that holds the repository. again is as fetching
+// has it.
+func (s *Service) fetch(ctx context.Context, id string, again bool) (Repository, error) {
 	r, err := s.Get(id)
 	if err != nil {
 		return r, err
@@ -322,7 +358,7 @@ func (s *Service) fetch(ctx context.Context, id string) (Repository, error) {
 	ctx = gitpkg.WithPullObserver(ctx, quietPull{})
 	changed := false
 	if err = s.git.CheckBranch(ctx, dir, r.Branch); err == nil {
-		changed, err = s.git.Pull(ctx, dir)
+		changed, err = s.git.Pull(fetching(ctx, &r, again), dir)
 	}
 	return r, s.fetched(ctx, &r, changed, err)
 }
@@ -352,7 +388,7 @@ func (s *Service) UseRemote(ctx context.Context, id string) error {
 	dir := s.checkout(id)
 	review, err := s.git.ReviewRemote(ctx, dir, r.Branch)
 	if err == nil {
-		_, err = s.git.UseRemote(ctx, dir, r.Branch, review.Token, nil)
+		_, err = s.git.UseRemote(fetching(ctx, &r, true), dir, r.Branch, review.Token, nil)
 	}
 	return s.fetched(ctx, &r, true, err)
 }
@@ -363,7 +399,7 @@ func (s *Service) fetched(ctx context.Context, r *Repository, changed bool, err 
 	r.LastSyncAt = &now
 	if err == nil && (changed || r.SyncError != "") {
 		r.LastCommit, _ = s.git.ShortRef(ctx, s.checkout(r.ID))
-		r.Found, r.Partial, err = scan(s.checkout(r.ID), r.Folder)
+		r.Found, r.Partial, err = s.search(s.checkout(r.ID), r.Folder)
 		// The folder to look in went away: nothing is found there, and the
 		// stacks still have to be told.
 		if errors.Is(err, errNoFolder) {
@@ -384,7 +420,14 @@ func (s *Service) fetched(ctx context.Context, r *Repository, changed bool, err 
 // changed. It names the stacks that moved. It deploys nothing. Its error is the
 // repository's: a stack that cannot be moved says why itself.
 func (s *Service) Sync(ctx context.Context, id string) ([]string, error) {
-	if _, err := s.Fetch(ctx, id); err != nil {
+	return s.sync(ctx, id, true)
+}
+
+func (s *Service) sync(ctx context.Context, id string, again bool) ([]string, error) {
+	release := s.hold(id)
+	_, err := s.fetch(ctx, id, again)
+	release()
+	if err != nil {
 		return nil, err
 	}
 	using, err := s.Using(id)
@@ -421,4 +464,9 @@ func (s *Service) pull(ctx context.Context, name, repo string) bool {
 	}
 	changed, _, err := gitpkg.PullAndRecord(ctx, s.git, s.stacks, name, repo, st.Git)
 	return err == nil && changed
+}
+
+// Submodules lists the repository's submodules at its commit.
+func (s *Service) Submodules(id string) ([]gitpkg.Submodule, error) {
+	return s.git.Submodules(s.checkout(id), "")
 }

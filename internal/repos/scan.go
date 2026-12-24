@@ -35,10 +35,21 @@ var (
 	errNoFolder = errors.New("the repository has no such folder")
 )
 
-// scan lists the folders under folder of the checkout at dir that hold a file
+// search lists the folders under folder of the checkout at dir that hold a file
 // amending Dill's schema. It reads those files and evaluates nothing. Links are
-// neither followed nor read. partial says what it left out.
-func scan(dir, folder string) (found []Folder, partial string, err error) {
+// neither followed nor read, nor are submodules. partial says what it left out.
+func (s *Service) search(dir, folder string) (found []Folder, partial string, err error) {
+	modules, err := s.git.Submodules(dir, "")
+	if err != nil {
+		return nil, "", err
+	}
+	submodule := map[string]bool{}
+	for _, m := range modules {
+		submodule[m.Path] = true
+		if strings.HasPrefix(folder+"/", m.Path+"/") {
+			return nil, "", errNoFolder
+		}
+	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, "", errors.New("the checkout cannot be read")
@@ -61,7 +72,7 @@ func scan(dir, folder string) (found []Folder, partial string, err error) {
 			return errStop
 		}
 		if d.IsDir() {
-			if d.Name() == ".git" || strings.Count(p, "/") >= maxDepth {
+			if d.Name() == ".git" || submodule[p] || strings.Count(p, "/") >= maxDepth {
 				return fs.SkipDir
 			}
 			return nil

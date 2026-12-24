@@ -66,7 +66,7 @@ func CreateStack(ctx context.Context, st store.StackStore, runner *Runner, name 
 		return nil, err
 	}
 	return attempts.CreateGitAttempt(ctx, name, src, entrypoint, func(ctx context.Context, dest string) error {
-		if err := runner.Clone(sourceContext(ctx, src), src.URL, src.Branch, dest); err != nil {
+		if err := runner.Clone(SourceContext(ctx, src), src.URL, src.Branch, dest); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}

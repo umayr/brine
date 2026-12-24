@@ -104,7 +104,7 @@
           </div></div>{{end}}
       </div>{{end}}
     </div>
-    {{else}}{{if $.Unsettled}}<div class="ui-cell-sub" data-host-unsettled>Nothing to change, but the last deploy is not known to have succeeded. Applying starts what is stopped and waits until every service is ready.</div>{{else if $.AgentSource}}<div class="ui-cell-sub" data-host-agent-source>Nothing to change. Applying it says that you have seen the plan of what an agent wrote; triggers and schedules then deploy the stack again.</div>{{else if not (or $.Update $.Recover)}}<div class="ui-cell-sub">The host reports nothing to change.</div>{{end}}{{end}}
+    {{else}}{{if $.Unsettled}}<div class="ui-cell-sub" data-host-unsettled>Nothing to change, but the last deploy is not known to have succeeded. Applying starts what is stopped and waits until every service is ready.</div>{{else if $.AgentSource}}<div class="ui-cell-sub" data-host-agent-source>Nothing to change. Applying it says that you have seen the plan of source that is held; triggers and schedules then deploy the stack again.</div>{{else if not (or $.Update $.Recover)}}<div class="ui-cell-sub">The host reports nothing to change.</div>{{end}}{{end}}
     {{range .Kept}}
     <div class="ui-diff-svc" data-host-kept>
       <div class="ui-diff-head">

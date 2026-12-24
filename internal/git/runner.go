@@ -263,7 +263,8 @@ func (r *Runner) hasTrackedChanges(ctx context.Context, repoDir string) (bool, e
 	if strings.TrimSpace(out) != "" {
 		return true, nil
 	}
-	return r.modulesEdited(ctx, repoDir)
+	edited, err := r.modulesEdited(ctx, repoDir)
+	return edited != "", err
 }
 
 // HeadRef returns the full SHA of the current HEAD commit.

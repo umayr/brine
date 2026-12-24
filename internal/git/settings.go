@@ -1,6 +1,7 @@
 package git
 
 import (
+	"cmp"
 	"errors"
 	"path/filepath"
 	"slices"
@@ -93,4 +94,17 @@ func (f *SettingsFile) Save(s Settings) error {
 		return errors.New("the Git settings could not be saved")
 	}
 	return nil
+}
+
+// New is how often a new repository or Git stack is fetched, and whether with its
+// submodules: as asked for, or as the settings say.
+func (f *SettingsFile) New(interval string, submodules *bool) (string, bool, error) {
+	s, err := f.Read()
+	if err != nil {
+		return "", false, err
+	}
+	if submodules != nil {
+		s.Submodules = *submodules
+	}
+	return cmp.Or(strings.TrimSpace(interval), s.PollInterval), s.Submodules, nil
 }

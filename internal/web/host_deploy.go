@@ -700,7 +700,7 @@ func fallbackText(f string) string {
 	case hostdeploy.FallbackEvaluate:
 		return "The host could not evaluate this stack's files, so it found its containers by their labels, without the project. No hooks run and no dependency order is known."
 	case hostdeploy.FallbackHeld:
-		return "An agent wrote this stack's files, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
+		return "An agent wrote this stack's files, or its repository moved, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
 	}
 	return ""
 }
@@ -1123,6 +1123,11 @@ func (h *Handler) hostSourceNoted(ctx context.Context, stack *store.Stack, notes
 	}
 	rev, _ := h.git.ShortRef(ctx, repo)
 	return hostdeploy.Source{Kind: "git", Revision: rev, Archive: func() (io.ReadCloser, error) {
+		if id := stack.Git.Repository; id != "" && h.repos != nil {
+			if err := h.repos.Settled(id); err != nil {
+				return nil, err
+			}
+		}
 		// The project is what Git tracks in the folder, and the files Brine's
 		// editor wrote there that are not committed yet. A relative bind mount
 		// keeps its data in the same folder, and that is never read or sent.

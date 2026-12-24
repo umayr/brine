@@ -101,6 +101,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/api/alerts", h.apiAlerts)
 		r.Get("/settings/git", h.settingsGit)
 		r.Post("/settings/git", h.gitSave)
+		r.Post("/settings/git/defaults", h.gitDefaultsSave)
 		r.Post("/settings/git/fingerprint", h.gitFingerprint)
 		r.Post("/settings/git/delete", h.gitDelete)
 		r.Get("/settings/registries", h.settingsRegistries)

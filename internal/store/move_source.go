@@ -1,0 +1,62 @@
+package store
+
+import (
+	"fmt"
+	"path/filepath"
+	"time"
+)
+
+// MoveGitSource gives a stack of a connected repository its source at the
+// repository's new place. Whether it deploys by itself stays as it is set, and is
+// held until a person has applied a plan: see AgentSource. Repeating it is fine.
+func (s *FSStore) MoveGitSource(name string, to GitSource) error {
+	if err := validateFolder(to.Folder); err != nil {
+		return err
+	}
+	return s.updateRepositoryStack(name, func(stack *Stack) error {
+		if stack.Git.Repository != to.Repository {
+			return fmt.Errorf("stack %q is of another repository", name)
+		}
+		to.ReadOnly, to.AutoDeploy = stack.Git.ReadOnly, stack.Git.AutoDeploy
+		stack.Git = &to
+		stack.PklPath = filepath.Join(s.filesDir(name, &to), stack.EffectiveEntrypoint())
+		held := stack.Agent != nil && stack.Agent.Held
+		stack.agentWrote("")
+		stack.Agent.Moved = stack.Agent.Moved || !held
+		return nil
+	})
+}
+
+// SetPollInterval gives a stack of a connected repository its interval.
+func (s *FSStore) SetPollInterval(name, interval string) error {
+	return s.updateRepositoryStack(name, func(stack *Stack) error {
+		stack.Git.PollInterval = interval
+		return nil
+	})
+}
+
+func (s *FSStore) updateRepositoryStack(name string, change func(*Stack) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return err
+	}
+	if stack.Git == nil || stack.Git.Repository == "" {
+		return fmt.Errorf("stack %q is of no connected repository", name)
+	}
+	if err := change(stack); err != nil {
+		return err
+	}
+	stack.UpdatedAt = time.Now()
+	return s.writeMeta(stack)
+}
+
+// SourceMoved implements [AgentSources].
+func (s *FSStore) SourceMoved(name string) (bool, error) {
+	stack, err := s.Get(name)
+	return err == nil && stack.Agent != nil && stack.Agent.Held && stack.Agent.Moved, err
+}

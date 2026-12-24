@@ -811,15 +811,15 @@ func (r *Runner) tracked(ctx context.Context, repoDir, folder string) ([]tracked
 	return files, nil
 }
 
-// modulesEdited reports whether a file of a submodule is not as its commit has
-// it. Files it does not track do not count.
-func (r *Runner) modulesEdited(ctx context.Context, repoDir string) (bool, error) {
+// modulesEdited names a file of a submodule that is not as its commit has it.
+// With "--others" one that it does not track counts too.
+func (r *Runner) modulesEdited(ctx context.Context, repoDir string, more ...string) (string, error) {
 	modules, err := r.Submodules(repoDir, "")
 	if err != nil || len(modules) == 0 {
-		return false, err
+		return "", err
 	}
 	if repoDir, err = filepath.Abs(repoDir); err != nil {
-		return false, err
+		return "", err
 	}
 	for _, m := range modules {
 		if m.Error != "" {
@@ -827,10 +827,26 @@ func (r *Runner) modulesEdited(ctx context.Context, repoDir string) (bool, error
 		}
 		folder := filepath.Join(repoDir, filepath.FromSlash(m.Path))
 		out, err := r.output(withModuleEnv(ctx, "GIT_DIR="+filepath.Join(repoDir, ".git"), "GIT_WORK_TREE="+folder, "GIT_INDEX_FILE="+moduleIndex(repoDir, m.Path)),
-			folder, "ls-files", "--modified", "--deleted")
-		if err != nil || out != "" {
-			return true, err
+			folder, append([]string{"ls-files", "-z", "--modified", "--deleted"}, more...)...)
+		if err != nil {
+			return "", err
+		}
+		if out != "" {
+			return path.Join(m.Path, split(out)[0]), nil
 		}
 	}
-	return false, nil
+	return "", nil
+}
+
+// Extra names something in the checkout's folder that its commit does not hold
+// so: an edit, an untracked or an ignored file. It is empty when there is none.
+func (r *Runner) Extra(ctx context.Context, repoDir string) (string, error) {
+	out, err := r.output(ctx, repoDir, "--git-dir=.git", "--work-tree=.", "status", "--porcelain", "-z", "--ignored")
+	if err != nil {
+		return "", err
+	}
+	if out != "" {
+		return split(out)[0][len("XY "):], nil
+	}
+	return r.modulesEdited(ctx, repoDir, "--others")
 }
