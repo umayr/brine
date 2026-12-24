@@ -733,8 +733,10 @@ class Paired:
 
     def connected(self, host=None):
         """Brine's page says Connected while it is still checking the host, too"""
-        page = page_text(self.brine.get(f"/hosts/{host or self.host}"))
-        return "Connected" in page and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
+        body = self.brine.get(f"/hosts/{host or self.host}")
+        page = page_text(body)
+        # A page shows a fine state as a mark that says it, a released one in words.
+        return ('class="ui-mark ui-mark-ok" role="img" aria-label="Connected"' in body or "Connected" in page) and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
 
     def upgrade_agent(self, image):
         self.runner.run("rm", "-f", "-v", self.agent)
