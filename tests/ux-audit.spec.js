@@ -29,16 +29,15 @@ for (const width of [390, 1440]) {
       expect(await actions.locator('#host-plan-button').evaluate(el => getComputedStyle(el).color)).not.toBe(red);
       return;
     }
-    const rule = actions.locator('.ui-actions-rule');
-    await expect(rule).toBeVisible();
-    const [t, r, d] = await Promise.all([teardown.boundingBox(), rule.boundingBox(), del.boundingBox()]);
-    expect(r.x).toBeGreaterThanOrEqual(t.x + t.width);
-    expect(d.x).toBeGreaterThan(r.x);
+    // What removes stands apart at the far end, and Delete apart from Teardown.
+    const [t, r, d] = await Promise.all([teardown.boundingBox(), actions.getByRole('button', { name: 'Restore' }).boundingBox(), del.boundingBox()]);
+    expect(t.x - (r.x + r.width)).toBeGreaterThan(100);
+    expect(d.x - (t.x + t.width)).toBeGreaterThanOrEqual(4);
   });
 }
 
 test('Git working tree shows a concise state with the raw detail in a disclosure', async ({ page }) => {
-  await page.goto(new URL('/stacks/media', base).href);
+  await page.goto(new URL('/stacks/media?tab=compose', base).href);
   const state = page.locator('[data-git-state]');
   await expect(state).toHaveText(/^(Clean|Uncommitted changes|Unavailable)$/);
   if (await state.textContent() === 'Unavailable') {
@@ -71,7 +70,7 @@ test('container console controls and stack Compose edit link have 24px touch tar
     expect(box.width).toBeGreaterThanOrEqual(24);
     expect(box.height).toBeGreaterThanOrEqual(24);
   }
-  await page.goto(new URL('/stacks/homepage', base).href);
+  await page.goto(new URL('/stacks/homepage?tab=compose', base).href);
   const box = await page.locator('#panel-Compose').getByRole('link', { name: 'edit' }).boundingBox();
   expect(box.width).toBeGreaterThanOrEqual(24);
   expect(box.height).toBeGreaterThanOrEqual(24);

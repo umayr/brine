@@ -76,43 +76,43 @@ for (const theme of ['dark', 'light']) {
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
     });
 
-    test('action bar is visible, Compose is the default tab, disabled controls say why', async ({ page }) => {
+    test('action bar is visible, Overview is the default tab, disabled controls say why', async ({ page }) => {
       await page.goto(`${base}/stacks/media`);
       const actions = page.getByRole('group', { name: 'Stack actions' });
       for (const name of ['Plan', 'Update', 'Start', 'Stop', 'Restart', 'Down', 'Restore', 'Teardown', 'Delete']) {
         await expect(actions.getByRole('button', { name: new RegExp(`^${name}( p)?$`) })).toBeVisible();
       }
-      await expect(page.getByRole('tab', { name: 'Compose', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
       await expect(actions.getByRole('button', { name: 'Restore' })).not.toContainText('…');
       const disabled = actions.locator('button:disabled');
       for (const button of await disabled.all()) {
-        expect((await button.getAttribute('title')) || '', 'disabled control explains itself').not.toBe('');
+        expect((await button.getAttribute('data-tip')) || (await button.getAttribute('aria-describedby')) || '', 'disabled control explains itself').not.toBe('');
       }
     });
 
-    test('big stack Containers tab groups by service, problems first, with show more', async ({ page }) => {
+    test('a big stack is grouped by service on the Overview, problems first and open', async ({ page }) => {
       await page.goto(`${big}/stacks/ingest?tab=containers`);
-      await expect(page.getByRole('tab', { name: 'Containers', exact: true })).toHaveAttribute('aria-selected', 'true');
+      await expect(page.getByRole('tab', { name: 'Overview', exact: true })).toHaveAttribute('aria-selected', 'true');
       const inventory = page.locator('#stack-containers');
-      const worker = inventory.locator('tr[data-ct-group-row][data-service="worker"]');
-      await expect(worker).toBeVisible();
+      const worker = inventory.locator('tr[data-group="worker"]');
+      await expect(inventory.locator('tr[data-group]').first()).toHaveAttribute('data-group', 'worker');
       await expect(worker).toHaveAttribute('aria-expanded', 'true');
-      await expect(inventory.locator('tr[data-ct-row][data-service="worker"]:visible').first()).toContainText('exited (1)');
-      await expect(inventory.locator('tr[data-ct-row][data-service="api"]:visible')).toHaveCount(0);
-      await inventory.locator('[data-ct-more="worker"] button').click();
-      await expect(inventory.locator('tr[data-ct-row][data-service="worker"]:visible')).toHaveCount(30);
-      const chips = page.locator('#stack-containers-controls');
-      await chips.getByRole('button', { name: /^Problems/ }).click();
-      await expect(inventory.locator('[data-ct-view="flat"] tr[data-ct-row]:visible')).toHaveCount(2);
-      await chips.getByRole('button', { name: /^All/ }).click();
-      await page.getByPlaceholder('Filter containers').fill('exporter');
-      await expect(inventory.locator('[data-ct-view="flat"] tr[data-ct-row]:visible')).toHaveCount(4);
+      await expect(inventory.locator('tr[data-member-of="worker"]:visible')).toHaveCount(30);
+      await expect(inventory.locator('tr[data-member-of="worker"]').first()).toContainText('exited (1)', { ignoreCase: true });
+      await expect(inventory.locator('tr[data-member-of="api"]:visible')).toHaveCount(0);
+      const toggle = worker.getByRole('button', { name: /^worker/ });
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(inventory.locator('tr[data-member-of="worker"]:visible')).toHaveCount(0);
+      await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await expect(toggle).toBeFocused();
     });
 
     test('unavailable inventory is shown as unknown on the stack page', async ({ page }) => {
       await page.goto(`${down}/stacks/homepage`);
-      await expect(page.locator('#stack-state')).toContainText('Unavailable');
-      await expect(page.locator('#stack-state')).toContainText('state unknown');
+      await expect(page.locator('#stack-state').getByRole('img')).toHaveAccessibleName(/unavailable.*unknown/i);
+      await expect(page.locator('#stack-state [data-observed]')).not.toHaveAttribute('data-total');
+      await expect(page.locator('#stack-containers').getByRole('alert')).toContainText('inventory is unavailable');
     });
   });
 }

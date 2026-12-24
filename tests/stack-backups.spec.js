@@ -26,7 +26,8 @@ for (const [theme, label, size] of [['dark', 'desktop', { width: 1440, height: 9
     await page.emulateMedia({ colorScheme: theme });
     await page.setViewportSize(size);
     await page.goto(root + '/stacks/homepage');
-    await page.getByRole('tab', { name: 'Backups' }).click();
+    const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+    await page.locator('[data-more-tab="Backups"]:visible, [role="tab"]#tab-Backups:visible').first().click();
     const panel = page.locator('[data-stack-backups]');
     const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width);
     await expect(panel.locator('[data-backup-unproven]')).toHaveText('Not proven: no restore has been tested.');

@@ -166,7 +166,7 @@
   // are.
   function keepCurrent() {
     const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts'];
-    const source = [...status, '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
+    const source = [...status, '#stack-fact-revision', '#stack-fact-synced', '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
     const wanted = new Set();
     let reading = false;
     async function read() {

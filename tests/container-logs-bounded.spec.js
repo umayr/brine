@@ -11,16 +11,15 @@ test('log viewer bounds rows and UTF-8 text, snapshots while paused, and never r
     };
   });
   await page.goto(new URL('/containers/grafana', base).href);
-  await page.evaluate(() => { for (let i = 0; i < 1001; i++) appendLog(`<div class="log-line">line ${i}</div>`); });
+  await page.evaluate(() => { for (let i = 0; i < 1001; i++) window.logStreams[0].onmessage({ data: `<div class="log-line">line ${i}</div>` }); });
   await expect(page.locator('#log-container .log-line')).toHaveCount(1000);
   await expect(page.locator('#log-container .log-line').first()).toHaveText('line 1');
   await page.locator('#log-filter').fill('line 1000');
   await expect(page.locator('#log-container .log-line').last()).toBeVisible();
   await page.locator('#log-filter').fill('');
+  await page.getByRole('button', { name: 'clear', exact: true }).click();
   await page.evaluate(() => {
-    clearLogs();
-    appendLog(`<div class="log-line">${'é'.repeat(300000)}</div>`);
-    appendLog(`<div class="log-line">${'ç'.repeat(300000)}</div>`);
+    for (const letter of ['é', 'ç']) window.logStreams[0].onmessage({ data: `<div class="log-line">${letter.repeat(300000)}</div>` });
   });
   await expect(page.locator('#log-container .log-line')).toHaveCount(1);
   await expect(page.locator('#log-retention')).toBeVisible();

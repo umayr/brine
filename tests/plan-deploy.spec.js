@@ -127,9 +127,9 @@ test('after an apply the stack header is read again', async ({ page }) => {
   await page.goto(url);
   await page.route(url, async route => {
     const response = await route.fetch();
-    return route.fulfill({ response, body: (await response.text()).replace('All activity for this stack', 'All activity for this stack, read again') });
+    return route.fulfill({ response, body: (await response.text()).replace('<dt>Last deploy</dt>', '<dt>Last deploy, read again</dt>') });
   });
   await page.locator('#host-plan-button').click();
   await page.locator('[data-host-apply-button]').click();
-  await expect(page.locator('#stack-statusline')).toContainText('read again');
+  await expect(page.locator('#stack-deploy-facts')).toContainText('read again');
 });
