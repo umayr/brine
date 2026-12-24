@@ -17,12 +17,12 @@ func (h *Handler) PlanRunStep(ctx context.Context, name, actor, action string) (
 	var out UpdateReview
 	var rec *hostdeploy.Record
 	if action == hostdeploy.ActionUpdate {
-		in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
+		in, pulls, probe, err := h.updateDiscover(ctx, name, actor, nil)
 		if err != nil {
 			return out, err
 		}
-		if takeOver != nil {
-			return out, takeOver
+		if err := probe.ConfirmTakeOver(ctx); err != nil {
+			return out, err
 		}
 		chooseRollback(&in, "")
 		if rec, err = h.updatePlan(ctx, in, pulls, nil, func(string) {}); err != nil {

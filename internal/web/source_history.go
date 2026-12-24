@@ -110,7 +110,7 @@ type historyPage struct {
 	SlotsNeeded                                                      int
 }
 
-func (h *Handler) sourceEligible(r *http.Request, st *store.Stack) bool {
+func (h *Handler) sourceEligible(st *store.Stack) bool {
 	return h.sourceHistory != nil && st != nil && st.Git == nil && !h.variableModeDisabled()
 }
 func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
@@ -150,7 +150,7 @@ func (h *Handler) stackHistory(w http.ResponseWriter, r *http.Request) {
 		return
 	case st.Git != nil:
 		p.Message = "Git manages this source. Review a revert in the upstream repository; Restore cannot overwrite a checkout."
-	case !h.sourceEligible(r, st):
+	case !h.sourceEligible(st):
 		p.Message = "Source history unavailable. Workspace eligibility or target ownership could not be verified."
 	default:
 		view, err := h.sourceHistory.workspace.ReviewSource(r.Context(), name)
@@ -379,7 +379,7 @@ func (h *Handler) sourcePost(w http.ResponseWriter, r *http.Request, confirm boo
 		http.Error(w, "Stack unavailable; no change made", 409)
 		return
 	}
-	if !h.sourceEligible(r, st) {
+	if !h.sourceEligible(st) {
 		http.Error(w, "Source change blocked. Check workspace ownership.", 409)
 		return
 	}

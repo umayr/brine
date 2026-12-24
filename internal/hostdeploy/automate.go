@@ -86,6 +86,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, err
 	}
 	out.Record = rec
+	if in.Check != nil {
+		if err := in.Check(rec); err != nil {
+			_ = s.Discard(in.Stack, rec.RequestID)
+			return out, err
+		}
+	}
 	if in.SkipUnchanged && s.unchanged(in, rec) {
 		_ = s.Discard(in.Stack, rec.RequestID)
 		return out, ErrNothingToUpdate
@@ -183,7 +189,7 @@ func (s *Service) notSent(stack string, rec *Record, why error) {
 // answer. A plan it could not send is discarded, unless it waits for approval.
 func (s *Service) send(ctx context.Context, in PlanInput, out AutomateResult) (AutomateResult, error) {
 	rec := out.Record
-	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, PerRunVariable: in.PerRunVariable})
+	run, err := s.Apply(ctx, ApplyInput{Stack: in.Stack, RequestID: rec.RequestID, Host: in.Host, Actor: in.Actor, Variables: in.Variables, Confirm: in.Confirm, TakeOver: TakeOverVolumes(ctx) != nil, RestoreUnrecorded: in.RestoreUnrecorded, BeforeSend: in.BeforeSend, WriteSource: in.WriteSource, PerRunVariable: in.PerRunVariable})
 	if err != nil {
 		// Apply saves the record as sending only after every check passed, so an
 		// error before that leaves a review nobody asked to keep. Records are only

@@ -12,7 +12,27 @@ import (
 var (
 	_ webhooks.Settler     = (*webhookDispatcher)(nil)
 	_ webhooks.BusyChecker = (*webhookDispatcher)(nil)
+
+	_ webhooks.UpdateChooser = (*webhookDispatcher)(nil)
 )
+
+// DueUpdates is what the last check of the rule's stack offers it. A stack that
+// is gone, or deploys elsewhere now, has none.
+func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) []webhooks.UpdateChange {
+	st, err := d.hostStack(ctx, t)
+	if err != nil {
+		return nil
+	}
+	return d.s.web.DueUpdates(st, t.Steps)
+}
+
+// settleRule ends the change of recipe of an update rule's request, whose deploy
+// rec is. It may run twice.
+func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest, rec *hostdeploy.Record) {
+	if t.Action == webhooks.ActionAutoUpdate && r.Change != nil {
+		d.s.web.SettleRuleUpdate(ctx, triggerActor(t), rec, *r.Change)
+	}
+}
 
 // Busy reports work of anyone's on the trigger's stack that ends by itself. A
 // stack that cannot be found is left for the run to refuse.
@@ -62,6 +82,7 @@ func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r we
 	if err != nil {
 		return webhooks.TriggerResult{}, false
 	}
+	d.settleRule(ctx, t, r, rec)
 	result, kind, outcome, effects, reason := recordResult(rec)
 	result.OperationID = r.ID
 	// A push has no operation of its own: the deploy's is journaled as any is.

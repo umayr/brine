@@ -51,7 +51,7 @@ func (h *Handler) stackAutoCheckpoint(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !sameCheckpointOverride(st.AutoCheckpoint, override) {
-		if err = h.captureSavedSource(r, st, true, override); err != nil {
+		if err = h.captureSavedSource(r, st, override); err != nil {
 			http.Error(w, "Auto-Checkpoint setting not confirmed. Check History, workspace eligibility and archive capacity before retrying.", 409)
 			return
 		}
@@ -86,23 +86,29 @@ func (h *Handler) BeginSourceSave(r *http.Request) (observe func(string) store.S
 			}
 			return ""
 		}
-		if st.Git != nil {
-			return ""
-		}
-		enabled, err := h.effectiveCheckpoint(st)
-		if err != nil {
-			return store.CheckpointNotRetained
-		}
-		if !enabled {
-			return ""
-		}
 		// Bearer/no-auth saves retain their existing permissions but do not
 		// acquire archive-write authority via the automatic policy.
-		if lease == nil {
-			return store.CheckpointNotRetained
-		}
-		return checkpointStatus(h.captureSavedSource(r.WithContext(lease), st, false, nil))
+		return h.checkpointSaved(lease, st, auth.Identity(r))
 	}, release
+}
+
+// checkpointSaved keeps a saved source under actor when the stack's
+// Auto-Checkpoint is on. Without ctx there is no authority to.
+func (h *Handler) checkpointSaved(ctx context.Context, st *store.Stack, actor string) store.SourceCheckpointStatus {
+	if st.Git != nil {
+		return ""
+	}
+	enabled, err := h.effectiveCheckpoint(st)
+	if err != nil {
+		return store.CheckpointNotRetained
+	}
+	if !enabled {
+		return ""
+	}
+	if ctx == nil {
+		return store.CheckpointNotRetained
+	}
+	return checkpointStatus(h.commitSaved(ctx, st, actor, false, nil))
 }
 
 func checkpointStatus(err error) store.SourceCheckpointStatus {
@@ -156,15 +162,21 @@ func (h *Handler) effectiveCheckpoint(st *store.Stack) (bool, error) {
 	return false, nil
 }
 
-func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, setOverride bool, override *bool) error {
-	if h.sourceHistory == nil || !auth.CookieAuthenticated(r) || r.Context().Err() != nil {
+// captureSavedSource sets the stack's Auto-Checkpoint, and keeps the source
+// when that turns it on.
+func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, override *bool) error {
+	if !auth.CookieAuthenticated(r) {
 		return store.ErrSourceUnavailable
 	}
-	if !h.sourceEligible(r, st) {
+	return h.commitSaved(r.Context(), st, auth.Identity(r), true, override)
+}
+
+func (h *Handler) commitSaved(ctx context.Context, st *store.Stack, actor string, setOverride bool, override *bool) error {
+	if ctx.Err() != nil || !h.sourceEligible(st) {
 		return store.ErrSourceUnavailable
 	}
 	s := h.sourceHistory
-	v, err := s.workspace.ReviewSource(r.Context(), st.Name)
+	v, err := s.workspace.ReviewSource(ctx, st.Name)
 	if err != nil {
 		return err
 	}
@@ -179,7 +191,6 @@ func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, setOverri
 	if !setOverride && !records {
 		return nil
 	}
-	actor := auth.Identity(r)
 	if actor == "" {
 		return errors.New("checkpoint actor unavailable")
 	}
@@ -187,12 +198,12 @@ func (h *Handler) captureSavedSource(r *http.Request, st *store.Stack, setOverri
 	if !setOverride {
 		commit = s.workspace.CommitAutomaticCheckpoint
 	}
-	return commit(r.Context(), st.Name, v.Baseline, func(current store.SourceView) (store.SourceUpdate, error) {
+	return commit(ctx, st.Name, v.Baseline, func(current store.SourceView) (store.SourceUpdate, error) {
 		update := store.SourceUpdate{SetAutoCheckpoint: setOverride, AutoCheckpoint: override}
 		if !records {
 			return update, nil
 		}
-		update, err := s.createUpdate(r.Context(), current, actor, "")
+		update, err := s.createUpdate(ctx, current, actor, "")
 		update.SetAutoCheckpoint, update.AutoCheckpoint = setOverride, override
 		return update, err
 	})

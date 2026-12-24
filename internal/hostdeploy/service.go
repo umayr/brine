@@ -394,6 +394,11 @@ type PlanInput struct {
 	unrecorded []Unrecorded
 	// BeforeSend is passed to Apply by Automate, as ApplyInput.BeforeSend.
 	BeforeSend func() error
+	// WriteSource is passed to Apply by Automate, as ApplyInput.WriteSource.
+	WriteSource func() (revision string, err error)
+	// Check, when set, is asked by Automate about the plan it made. What it
+	// refuses is discarded.
+	Check func(*Record) error
 	// SkipUnchanged makes Automate send nothing when the plan changes nothing.
 	SkipUnchanged bool
 }
@@ -1476,6 +1481,10 @@ type ApplyInput struct {
 	// BeforeSend, when set, runs once every check has passed and before the
 	// request is saved as sending. If it fails, nothing is sent.
 	BeforeSend func() error
+	// WriteSource, when set, runs after BeforeSend: it writes the planned files
+	// to the stack, which has them only now, and returns the revision they were
+	// kept as, if any. If it fails, nothing is sent.
+	WriteSource func() (revision string, err error)
 	// PerRunVariable is PlanInput's.
 	PerRunVariable string
 }
@@ -1582,6 +1591,11 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	}
 	if in.BeforeSend != nil {
 		if err := in.BeforeSend(); err != nil {
+			return nil, err
+		}
+	}
+	if in.WriteSource != nil {
+		if rec.Revision, err = in.WriteSource(); err != nil {
 			return nil, err
 		}
 	}
