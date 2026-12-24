@@ -114,6 +114,8 @@ Owner only; the metrics key gets `403`.
 | `GET /api/containers`, `/{id}`, `/{id}/logs` | List, inspect, log stream (SSE) |
 | `POST /api/containers/{id}/start`, `/stop`, `/restart` | On a Dill-managed container these run Dill for its service; `/stop?emergency=true` goes straight to the engine. On a paired host only `start` and `restart` run Dill (for a stack deployed there) and only an emergency stop is sent; otherwise `409` |
 | `GET /api/images`, `POST /api/images/pull`, `DELETE /api/images/{id}` | `?force=true` removes an image in use (not on a Podman host); `?kept=true` removes a [kept](going-back.md#kept-images) one |
+| `GET /api/disk-usage` | [Disk usage](containers.md#disk-usage), slow on a big engine. A number the engine did not report is absent. `nothing_removable` says why no image can go. Any role; `?host=` is owner only |
+| `POST /api/images/remove-unused` | `{"reviewed_at":"<read_at>","images":[{"id":"…","names":["…"]}]}`, at most 500, taken from that answer. Owner only. Answers each image's `outcome`: `removed`, `in_use`, `kept` (with `reason`) or `unknown` |
 
 - A host read waits 5 seconds (`504` timeout, `503` disconnected, `502` engine
   down). A change on a read-only host is `403`, on a disconnected one `503`, with

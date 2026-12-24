@@ -78,6 +78,8 @@ var Routes = map[string]Rule{
 	"POST /api/containers/{id}/restart":          {"container.restart", []string{"id"}},
 	"POST /api/images/pull":                      {"image.pull", nil},
 	"DELETE /api/images/{id}":                    {"image.remove", []string{"id"}},
+	"POST /api/images/remove-unused":             {"image.remove_unused", nil},
+	"POST /web/disk/remove":                      {"image.remove_unused", nil},
 	"POST /api/recipes":                          {"snippet.create", nil},
 	"PUT /api/recipes/{slug}":                    {"snippet.update", []string{"slug"}},
 	"PATCH /api/recipes/{slug}":                  {"snippet.update", []string{"slug"}},

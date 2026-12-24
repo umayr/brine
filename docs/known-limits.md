@@ -6,7 +6,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 
 - One engine per Brine or agent process; a stack has one target.
 - One owner; no other accounts or roles.
-- No prune. No container stats where the engine reports none (Podman without
+- No prune: only [unused images](containers.md#disk-usage) are removed, after a
+  review. Volumes, containers and build cache are not. No container stats where the engine reports none (Podman without
   cgroups).
 - Registry credentials are never stored. Deploys use the registry logins Dill
   already has.
@@ -21,6 +22,14 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Do:** never run `docker system prune -a`, `docker container prune` or
   `docker volume prune` on a Dill host. A pruned image does not return; a marker
   volume returns when the agent next opens its folder or deploys.
+
+## Disk usage cannot see every use of an image
+
+- **You see:** an image removed that was about to be used again.
+- **Why:** engines do not say when an image was last used. A pull of the very
+  same image by another tool, or a `dill` run on an engine without a Brine
+  agent, leaves no trace.
+- **Do:** pull it again; untick images other tools rely on.
 
 ## A clock far ahead expires snapshots
 

@@ -42,7 +42,7 @@ list shows the first published port.
 
 ## Images, networks and volumes
 
-**Images** lists, pulls and removes. For a private registry, open **Private
+**Images** lists, pulls and removes (see [Disk usage](#disk-usage)). For a private registry, open **Private
 registry credentials** in the pull dialog and give the registry host exactly as
 written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
@@ -50,6 +50,36 @@ trusted HTTPS.
 
 **Networks & volumes** (under **More**) is read-only. "Unused" is only a hint;
 there is no delete or prune.
+
+## Disk usage
+
+**Images → Disk usage** shows what takes up a host's disk: images, unused
+images, stopped containers, volumes and build cache. It asks the engine only when
+you open the view or press **Refresh**, which can take a while. What the engine
+does not report reads **not reported** (Podman's build cache, for one).
+
+An owner can remove unused images there. They are listed with their sizes, all
+chosen except those no stack here ran; untick any and press **Remove chosen
+images**. Images share layers, so a removal frees **up to** the sizes shown.
+Volumes, containers and build cache are only shown.
+
+An image stays, with its reason, when:
+
+- a container uses it, running or stopped (it is not listed at all);
+- Dill named it: [kept images](going-back.md#kept-images);
+- it is needed to restore data;
+- it is of a deploy Brine can go back to, one without a final answer, or a plan
+  less than a day old;
+- what is kept cannot be read, or a deploy is running: nothing is removed then.
+
+The host checks each image again right before removing it, by ID and without
+force, and reports **removed**, **still in use**, **kept** or **unknown**. A pull
+or deploy through that host since the list was read keeps them all: press
+**Refresh** and review again. An image with several names may need force, and
+then stays. The view shows the last removal with its names.
+
+A paired host with an older agent cannot report disk usage. A read-only agent
+reports it and removes nothing.
 
 ## Other hosts
 

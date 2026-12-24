@@ -66,6 +66,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/hosts/{host}/containers/{id}/restart", h.hostContainerChange("restart"))
 		r.Post("/web/hosts/{host}/images/pull", h.hostImagePull)
 		r.Post("/web/hosts/{host}/images/{id}/remove", h.hostImageRemove)
+		// The engine's disk usage call is slow on a big engine.
+		r.Get("/web/disk", h.diskUsage)
+		r.Post("/web/disk/remove", h.diskRemove)
 	})
 
 	// Git creation supplies its own bounded request-cancellable deadline.
@@ -131,6 +134,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/containers", h.containerList)
 		r.Get("/containers/{id}", h.containerDetail)
 		r.Get("/images", h.imageList)
+		r.Get("/images/disk", h.diskPage)
 		r.Get("/resources", h.resourceInventory)
 		r.Get("/recipes", h.recipeList)
 		r.Get("/recipes/new", h.recipeNew)

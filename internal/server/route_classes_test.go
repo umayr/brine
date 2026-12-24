@@ -60,6 +60,11 @@ var routeClasses = map[string]string{
 	"POST /api/stacks/{name}/restart":   "deployer",
 
 	"DELETE /api/images/{id}":                     "owner",
+	"POST /api/images/remove-unused":              "owner",
+	"POST /web/disk/remove":                       "owner",
+	"GET /api/disk-usage":                         "viewer",
+	"GET /images/disk":                            "viewer",
+	"GET /web/disk":                               "viewer",
 	"DELETE /api/recipes/{slug}/":                 "owner",
 	"DELETE /api/stacks/{name}/":                  "owner",
 	"DELETE /api/stacks/{name}/files/{filename}/": "owner",
