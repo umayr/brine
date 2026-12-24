@@ -520,6 +520,25 @@ func TestCopyTakesSubmodules(t *testing.T) {
 		t.Fatal(got)
 	}
 
+	// What the commit does not hold so is named, in a submodule too.
+	extra := func(want string) {
+		t.Helper()
+		if got, err := r.Extra(ctx, web); err != nil || got != want {
+			t.Fatalf("%q, want %q: %v", got, want, err)
+		}
+	}
+	extra("")
+	for _, name := range []string{"web/lib/data", "web/data"} {
+		put(t, filepath.Join(web, name), "a container's")
+		extra(name)
+		if err := os.Remove(filepath.Join(web, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put(t, filepath.Join(web, "web/lib/a"), "edited")
+	extra("web/lib/a")
+	put(t, filepath.Join(web, "web/lib/a"), "a1")
+
 	lib2 := s.push("lib", map[string]string{"a": "a2"})
 	s.push("app", map[string]string{"web/compose.pkl": "2", "db/compose.pkl": "2"}, gitlink{"web/lib", lib2, "../lib.git"})
 	pull := func(ctx context.Context, dir string) bool {
