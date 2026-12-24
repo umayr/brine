@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,7 @@ func TestNetworkAddressingRefusals(t *testing.T) {
 	keep := func(*NetworkDeclaration) {}
 	ipvlanMAC := declare(func(d *NetworkDeclaration) { d.Driver = DriverIpvlan }, NetworkAttachment{Network: "lan", MACAddress: "02:00:00:00:00:01"})
 	published := declare(keep, on("lan", ""))
-	published.Services["web"].Ports = []Port{{Target: 80, Published: intPtr(8080), Protocol: "tcp"}}
+	published.Services["web"].Ports = []json.RawMessage{json.RawMessage(`{"target":80,"published":8080,"protocol":"tcp"}`)}
 	twice := declare(keep, on("lan", "10.0.0.5"))
 	twice.Services["other"] = &Service{Image: "other", Networks: []NetworkAttachment{on("lan", "10.0.0.5")}}
 	for name, tc := range map[string]struct {
@@ -55,8 +56,6 @@ func TestNetworkAddressingRefusals(t *testing.T) {
 		}
 	}
 }
-
-func intPtr(i int) *int { return &i }
 
 func TestNetworkAddressingChangesHash(t *testing.T) {
 	hash := func(change func(*NetworkDeclaration, *NetworkAttachment)) string {
