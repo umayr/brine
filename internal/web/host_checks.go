@@ -94,12 +94,18 @@ func checkLines(checks []*agentapi.PlanCheck) []string {
 	return out
 }
 
-// unchecked counts the checks that could not be made.
-func unchecked(checks []hostCheck) (n int) {
+// unchecked are the checks that could not be made, which the plan lists on
+// request; checksShown are the others it did not pass, always in view. A check
+// that could not be made but was seen to be wrong is one of those.
+func unchecked(checks []hostCheck) []hostCheck { return checksWhere(checks, true) }
+
+func checksShown(checks []hostCheck) []hostCheck { return checksWhere(checks, false) }
+
+func checksWhere(checks []hostCheck, unmade bool) (out []hostCheck) {
 	for _, c := range checks {
-		if c.Status == "unknown" {
-			n++
+		if (c.Status == "unknown" && c.Mark == "unknown") == unmade {
+			out = append(out, c)
 		}
 	}
-	return n
+	return out
 }

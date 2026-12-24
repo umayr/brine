@@ -141,7 +141,7 @@ func TestUpdatePullsThenReviewsTheExactChange(t *testing.T) {
 			if !found || !strings.Contains(lines, "Pulling 1 of 2: "+webImage) || !strings.Contains(lines, "Pull complete 0123456789ab") || !strings.Contains(lines, "Pulled 2 of 2: "+dbImage) {
 				t.Fatalf("progress: %s", out)
 			}
-			for _, want := range []string{"Review · Update", "111111111111", "222222222222", "image_id", "Pulled images stay on the host", "data-host-apply-button"} {
+			for _, want := range []string{">Update</h2>", "111111111111", "222222222222", "image_id", "Pulled images stay on the host", "data-host-apply-button"} {
 				if !strings.Contains(review, want) {
 					t.Fatalf("review lacks %q: %s", want, review)
 				}

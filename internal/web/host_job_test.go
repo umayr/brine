@@ -61,7 +61,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 		r.host.refusal = nil
 		form.Set("retry_job", "on")
 		review := r.post("/web/stacks/web/host/plan", form).Body.String()
-		for _, want := range []string{"Review · Run job seed", "data-host-job-retry", "Run again on"} {
+		for _, want := range []string{">Run job seed</h2>", "data-host-job-retry", "Run again on"} {
 			if !strings.Contains(review, want) {
 				t.Fatalf("local=%v: review lacks %q: %s", local, want, review)
 			}

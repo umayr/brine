@@ -119,8 +119,14 @@
     document.getElementById('tab-Compose')?.click();
   });
   document.addEventListener('htmx:afterSwap', event => {
-    if (event.detail.target === result) result.querySelector('button, input, a')?.focus?.();
+    if (event.detail.target === result) focusResult();
   });
+
+  // A plan is read from its top: focus on a control further down would scroll
+  // past its changes and warnings.
+  function focusResult() {
+    result.querySelector('[data-plan-heading], button, input, a')?.focus?.();
+  }
 
   // When the record cannot be read the page says why, and never shows success.
   // Brine unreachable (a network error or a 5xx, as while it stops): the deploy
@@ -250,7 +256,7 @@
       }
       result.innerHTML = text.slice(at + marker.length);
       htmx.process(result);
-      result.querySelector('button, input, a')?.focus?.();
+      focusResult();
     })();
     return false;
   };
@@ -281,6 +287,7 @@
           refusal.textContent = (await res.text()).trim();
           refusal.hidden = false;
           submit.disabled = false;
+          refusal.scrollIntoView({ block: 'nearest' });
           return;
         }
         const reader = res.body.getReader();
