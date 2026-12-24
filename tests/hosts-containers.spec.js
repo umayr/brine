@@ -47,9 +47,9 @@ async function snap(page, name) { if (shots) { fs.mkdirSync(shots, { recursive: 
 test('the list is one group for each host, this host first, with no Host column', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
-  expect(order).toEqual(['This host', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
+  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
   await expect(page.getByRole('columnheader', { name: 'Host' })).toHaveCount(0);
-  await settled(page, 'This host', 'rows');
+  await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
   await expect(group(page, 'alpha').locator('.ui-host-group-count')).toHaveText('8');
   await expect(group(page, 'alpha').locator('tr[data-inventory-row]').nth(0)).toContainText('api');
@@ -78,7 +78,7 @@ test('the filter hides groups with no match but not groups nobody could read', a
   await page.getByPlaceholder('Filter by name, image or stack').fill('nginx');
   await expect(group(page, 'alpha')).toBeVisible();
   await expect(group(page, 'beta')).toBeHidden();
-  await expect(group(page, 'This host')).toBeHidden();
+  await expect(group(page, 'synthetic')).toBeHidden();
   for (const name of ['gone', 'never', 'noengine', 'slow']) await expect(group(page, name)).toBeVisible();
   await page.getByPlaceholder('Filter by name, image or stack').fill('');
   await page.getByRole('button', { name: /^Problems/ }).click();
@@ -99,7 +99,7 @@ test('?host= shows and contacts only that host', async ({ browser }) => {
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   expect(asked.every(p => p.endsWith(id))).toBe(true);
   await expect(page.getByLabel('Host', { exact: true })).toHaveValue(id);
-  await page.getByLabel('Host', { exact: true }).selectOption({ label: 'This host' });
+  await page.getByLabel('Host', { exact: true }).selectOption({ label: 'synthetic (here)' });
   await expect(page).toHaveURL(/host=local/);
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   await context.close();
@@ -295,5 +295,19 @@ test('a notice names a host with a non-ASCII name without garbling it', async ({
   const notice = page.locator('#host-action-notice');
   await expect(notice).toBeVisible();
   await expect(notice).toContainText(`${name}'s agent is read-only. To allow changes, open Hosts → ${name} → Edit and run the new command with deploy access.`);
+  await context.close();
+});
+
+test('the filter is kept by the links between pages, and an unknown host says so', async ({ browser }) => {
+  const { page, context } = await open(browser, '/containers?host=local', { prefs: off });
+  const nav = page.getByRole('navigation', { name: 'Main navigation', exact: true });
+  for (const [link, url] of [['Stacks', /\/stacks\?host=local$/], ['Hosts', /\/hosts\?host=local$/], ['Dashboard', /\/\?host=local$/], ['Containers', /\/containers\?host=local$/]]) {
+    await nav.getByRole('link', { name: link, exact: true }).click();
+    await expect(page).toHaveURL(url);
+    await expect(page.getByLabel('Host', { exact: true })).toHaveValue('local');
+  }
+  const answer = await page.goto(new URL('/stacks?host=nope', page.url()).href);
+  expect(answer.status()).toBe(404);
+  await expect(page.locator('main')).toContainText('not found');
   await context.close();
 });

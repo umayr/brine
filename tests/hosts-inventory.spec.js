@@ -43,8 +43,8 @@ const hostId = async (page, name) => (await group(page, name).getAttribute('data
 test('images are grouped by host, and the same image has its own size on each', async ({ browser }) => {
   const { page, context } = await open(browser, '/images');
   const order = await page.locator('[data-host-group] .ui-host-group-name').allTextContents();
-  expect(order).toEqual(['This host', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
-  for (const name of ['This host', 'alpha', 'beta']) await settled(page, name, 'rows');
+  expect(order).toEqual(['synthetic', 'alpha', 'beta', 'ephemeral', 'gone', 'never', 'noengine', 'nås-ü 🚀', 'slow']);
+  for (const name of ['synthetic', 'alpha', 'beta']) await settled(page, name, 'rows');
   await expect(group(page, 'alpha').locator('tr[data-inventory-row]', { hasText: 'nginx:1.27' })).toContainText('192.0 MB');
   await expect(group(page, 'beta').locator('tr[data-inventory-row]', { hasText: 'nginx:1.27' })).toContainText('188.0 MB');
   await settled(page, 'gone', 'disconnected');
@@ -109,7 +109,7 @@ test('a forced pull to a read-only host is refused, with a non-ASCII name intact
 
 test('networks and volumes are grouped, an unreadable list is not an empty one', async ({ browser }) => {
   const { page, context } = await open(browser, '/resources');
-  for (const name of ['This host', 'alpha', 'beta', 'nås-ü 🚀']) await settled(page, name, 'rows');
+  for (const name of ['synthetic', 'alpha', 'beta', 'nås-ü 🚀']) await settled(page, name, 'rows');
   await expect(group(page, 'alpha')).toContainText('Unused candidate');
   await expect(group(page, 'beta')).toContainText('Volume inventory unavailable.');
   await expect(group(page, 'beta')).not.toContainText('No volumes reported.');

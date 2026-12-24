@@ -205,6 +205,9 @@ func TestHostFilter(t *testing.T) {
 	}
 	for _, p := range []string{"/", "/stacks", "/containers", "/hosts"} {
 		body := rig.get(p + "?host=" + id).Body.String()
+		if !strings.Contains(body, "data-host-filter") {
+			t.Errorf("%s honours the filter and does not show it", p)
+		}
 		for _, link := range []string{`href="/?host=` + id, `href="/stacks?host=` + id, `href="/containers?host=` + id, `href="/hosts?host=` + id} {
 			if !strings.Contains(body, link) {
 				t.Errorf("%s does not keep the filter in %q", p, link)

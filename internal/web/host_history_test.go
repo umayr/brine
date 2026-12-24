@@ -209,7 +209,7 @@ func TestThisMachineIsAHost(t *testing.T) {
 	// and a paired host is unaffected.
 	rig.handler.EnableHosts(rig.lab.Manager(), rig.lab.Manager())
 	body = rig.do("GET", "/hosts", hostsBearer(), nil).Body.String()
-	if strings.Index(body, ">this host<") > strings.Index(body, ">own<") || !strings.Contains(body, ">own<") {
+	if strings.Index(body, "<bdi>this host<") > strings.Index(body, "<bdi>own<") || !strings.Contains(body, "<bdi>own<") || !strings.Contains(body, "<bdi>this host<") {
 		t.Error("Brine's own host is not listed first")
 	}
 	if w := rig.do("POST", "/hosts/local/revoke", rig.session(), url.Values{"confirm": {">this host<"}}); w.Code != http.StatusNotFound {

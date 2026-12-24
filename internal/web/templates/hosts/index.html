@@ -8,6 +8,7 @@
   <header class="ui-head">
     <h1 id="hosts-heading" class="ui-head-title" tabindex="-1">{{.HostsLabel}}<span class="ui-head-count">{{len .Hosts}}</span></h1>
     <span class="ui-head-spacer"></span>
+    {{template "ui/host-filter" .}}
     <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
     {{if and .CSRF .CanOwn (not .PairingOff)}}<button type="button" class="ui-button ui-button-primary ui-button-sm" data-host-open data-palette-action="Add host">{{icon "plus"}}<span>Add host</span></button>{{end}}
   </header>
