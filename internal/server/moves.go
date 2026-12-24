@@ -96,7 +96,8 @@ func (w moveWork) Settled(ctx context.Context, stack, request string) (*hostdepl
 }
 
 func (w moveWork) Hold(ctx context.Context, stack string) (func(), error) {
-	return w.s.deploys.Hold(ctx, stack)
+	// A return can begin while the move still holds the stack.
+	return w.s.deploys.Hold(hostdeploy.ForMove(ctx), stack)
 }
 
 // Tell records how a step ended in the audit log, in the name of whoever started

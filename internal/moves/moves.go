@@ -233,8 +233,8 @@ type Work interface {
 	Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error)
 	Target(stack string) (string, error)
 	SetTarget(ctx context.Context, m Move, host string) error
-	// Hold keeps requests of the stack from starting, and fails while one is
-	// unresolved.
+	// Hold keeps requests of the stack from starting. A move that holds the stack
+	// already does not stand in its way.
 	Hold(ctx context.Context, stack string) (func(), error)
 	// Tell records how a step ended: why is nil for a success.
 	Tell(m Move, step string, why *Reason)

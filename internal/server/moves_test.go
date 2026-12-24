@@ -27,6 +27,8 @@ type movingHost struct {
 	*syntheticHost
 	move  *hosttest.MoveHost
 	calls agentapi.HostServiceClient
+	// noFinish refuses the last step.
+	noFinish bool
 }
 
 func newMovingHost(t *testing.T, host *syntheticHost) *movingHost {
@@ -64,6 +66,9 @@ func (m *movingHost) VerifyMoveData(ctx context.Context, in *agentapi.VerifyMove
 	return m.calls.VerifyMoveData(ctx, in, o...)
 }
 func (m *movingHost) FinishMove(ctx context.Context, in *agentapi.FinishMoveRequest, o ...grpc.CallOption) (*agentapi.FinishMoveResponse, error) {
+	if m.noFinish {
+		return &agentapi.FinishMoveResponse{Answer: &agentapi.MoveAnswer{Answer: &agentapi.MoveAnswer_Refusal{Refusal: &agentapi.Refusal{Reason: "move_state", Detail: "the record is damaged"}}}}, nil
+	}
 	return m.calls.FinishMove(ctx, in, o...)
 }
 func (m *movingHost) CancelMove(ctx context.Context, in *agentapi.CancelMoveRequest, o ...grpc.CallOption) (*agentapi.CancelMoveResponse, error) {
@@ -294,6 +299,27 @@ func TestMoveOfAStackThroughItsPages(t *testing.T) {
 	}
 	if told != 1 {
 		t.Errorf("told %d times that the move waits", told)
+	}
+}
+
+// A move that the new host does not finish still holds the stack, and can be
+// returned from.
+func TestReturnFromAMoveThatWaitsAtItsEnd(t *testing.T) {
+	r := newMoveRig(t)
+	r.new.noFinish = true
+	r.start()
+	r.until("waiting", func() bool { return r.last().Waits() })
+	v := r.last()
+	if st, _ := r.s.store.Get("example"); v.Step != moves.Finish || st.Host != "h1" {
+		t.Fatalf("on %q: %+v", st.Host, v)
+	}
+	has(t, r.page("/stacks/example/move"), "Return to the old copy")
+	if w := r.form(r.owner, moveAt+"/return", url.Values{"move": {v.ID}, "confirm": {"example"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("return: %d %s", w.Code, w.Body)
+	}
+	r.until("returned", func() bool { return r.last().State == moves.Returned })
+	if st, _ := r.s.store.Get("example"); st.Host != "" || len(r.new.move.Data) != 0 {
+		t.Errorf("target %q, %d copies left on the new host", st.Host, len(r.new.move.Data))
 	}
 }
 
