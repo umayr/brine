@@ -50,8 +50,38 @@ written in the image, a user name and a password or token. Docker Hub and
 implicit names are not accepted. The credential is used once, not saved. Use
 trusted HTTPS.
 
-**Networks & volumes** (under **More**) is read-only. "Unused" is only a hint;
-there is no delete or prune.
+**Networks & volumes** (under **More**) lists both, and makes and removes
+[shared networks](#shared-networks). Volumes are only shown. "Unused" is only a
+hint; there is no prune.
+
+## Shared networks
+
+A recipe can join a network that exists outside it, by naming it
+[external](../dill/docs/recipe.md). **New network** makes one: pick the host and a
+name. Under **More** are an IPv4 subnet, a gateway, **Internal** (no way out of
+the host) and **IPv6**. It is a bridge network, labelled as made by Brine, and
+containers on it find each other by name.
+
+A subnet that overlaps another network, or a route of the host, is refused and
+says which. Without one the engine picks, unless **Settings → General** has a
+range: then the first free /24 of it is taken. To read the host's routes, an
+agent that runs in a container starts a short-lived container on the host's
+network, from its own image.
+
+Whoever may deploy can make a network. An owner can remove one, when no
+container, running or stopped, is attached to it and no stack on that host names
+it. One that Brine did not make needs its name typed. The engine's own networks,
+Brine's own and a stack's are never offered. The host checks again as it
+removes, and refuses while a deploy runs or when it cannot tell.
+
+A stack names a network here when its last deploy, or a plan since, showed it as
+external.
+
+When a **Plan** misses an external network, **Make this network** opens the same
+form for that host and then plans again. Nothing makes one by itself: the recipe
+is not changed, and automatic deploys never do it.
+
+A host with an older agent says to update it.
 
 ## Disk usage
 

@@ -80,18 +80,7 @@
     <h3 id="hg-{{.ID}}-networks" class="ui-host-group-subtitle">Networks{{if $inv.Networks}}<span class="ui-section-count">{{len $inv.Networks}}</span>{{end}}</h3>
     {{if eq $inv.Networks nil}}<p class="ui-host-group-state" role="status">Network inventory unavailable.</p>
     {{else if not $inv.Networks}}<p class="ui-host-group-state">No networks reported.</p>
-    {{else}}<table class="ui-table ui-table-cards inv-table" aria-labelledby="hg-{{.ID}}-networks">
-      <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Usage signal</th></tr></thead>
-      <tbody>{{range $inv.Networks}}
-        <tr class="ui-row" data-row data-inventory-row>
-          <th scope="row"><strong>{{.Name}}</strong><br><span class="ui-mono ui-cell-sub" title="{{.ID}}">{{shortID .ID}}</span></th>
-          <td class="ui-cell-muted" data-l="">{{if .Driver}}{{.Driver}}{{else}}Not reported{{end}} / {{if .Scope}}{{.Scope}}{{else}}Not reported{{end}}</td>
-          <td class="ui-cell-muted" data-l="Subnets">{{template "resource-observations" .Subnets}}</td>
-          <td class="ui-cell-muted" data-l="Containers">{{template "resource-observations" .Containers}}{{if not $inv.AttachmentsComplete}} <span class="ui-cell-sub">may be incomplete</span>{{end}}</td>
-          <td class="ui-cell-state">{{template "resource-usage" .UsageSignal}}</td>
-        </tr>{{end}}
-      </tbody>
-    </table>{{end}}
+    {{else}}{{with $g.Net}}{{if and .Off .CanRun}}<p class="ui-host-group-state">{{.Off}}</p>{{end}}{{template "resource-networks" .}}{{end}}{{end}}
   </section>
   <section class="ui-host-group-sub" aria-labelledby="hg-{{.ID}}-volumes">
     <h3 id="hg-{{.ID}}-volumes" class="ui-host-group-subtitle">Volumes{{if $inv.Volumes}}<span class="ui-section-count">{{len $inv.Volumes}}</span>{{end}}</h3>

@@ -1,6 +1,8 @@
 package server
 
 import (
+	"slices"
+
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
@@ -9,11 +11,15 @@ import (
 
 // appSamples is what one sample says of each stack of a target. It reads
 // nothing from the engine: the list and the health are the sample's.
-func (s *Server) appSamples(stacks map[string]*store.Stack, containers map[string][]engine.ContainerInfo, health map[string][]webhooks.Observation) []webhooks.AppSample {
+func (s *Server) appSamples(targetID string, stacks map[string]*store.Stack, containers map[string][]engine.ContainerInfo, health map[string][]webhooks.Observation) []webhooks.AppSample {
 	samples := make([]webhooks.AppSample, 0, len(stacks))
 	for name, st := range stacks {
 		sample := webhooks.AppSample{Stack: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}}
 		var stopped *bool
+		var waits []string // told as an app that waits, not as a broken one
+		if s.keeper != nil {
+			waits, _ = s.keeper.waiting(targetID, sample.Stack.ID)
+		}
 		for i, c := range containers[name] {
 			h := health[name][i]
 			if c.State == "running" && c.HealthStatus == nil {
@@ -33,6 +39,8 @@ func (s *Server) appSamples(stacks map[string]*store.Stack, containers map[strin
 				_, broken, _, _, _ = web.AppContainer(c, name, *stopped)
 			}
 			switch {
+			case slices.Contains(waits, service):
+				sample.Unknown = true
 			case broken:
 				sample.Broken = append(sample.Broken, service)
 			case unknown || c.State == "running" && h.Availability == "unavailable":

@@ -79,6 +79,8 @@ type Server struct {
 	endRunLife context.CancelFunc
 	// moves are the stacks being moved to another host with their data.
 	moves *moves.Service
+	// keeper starts and restarts apps by itself; nil without webhooks.
+	keeper *keeper
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -108,6 +110,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
+	r.Get("/login/factor", authn.HandleSignInFactor)
+	r.Post("/login/factor", authn.HandleSignInFactor)
+	r.Get("/settings/second-factor", authn.HandleFactors)
+	r.Post("/settings/second-factor", authn.HandleFactors)
 	if authn.OIDCEnabled() {
 		r.Get("/login/oidc", authn.HandleSSOStart)
 		r.Get(audit.SignInPath, authn.HandleSSOCallback)
@@ -132,6 +138,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	var catalogs *catalog.Sources
 	if gr != nil {
 		gr.Credentials = gitcred.Open(cfg.DataDir)
+		gr.Settings = git.OpenSettings(cfg.DataDir)
 		h.EnableGitCredentials(gr.Credentials)
 		catalogs = catalog.NewSources(cfg.DataDir, gr)
 		h.EnableCatalog(catalogs)
@@ -139,6 +146,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	s := &Server{catalogs: catalogs, registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	if stacks, ok := st.(repos.Stacks); ok && gr != nil {
 		s.repos = repos.New(cfg.DataDir, stacks, gr, h.LockStack)
+		s.repos.SetRequests(h)
 		h.EnableRepositories(s.repos)
 		mount.UseRepositoryFetch(func(ctx context.Context, id string) error {
 			_, err := s.repos.Fetch(ctx, id)
@@ -224,6 +232,7 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	var checker *updates.Checker
 	if s.store != nil && s.cfg.DataDir != "" {
 		checker = s.web.EnableImageUpdates(filepath.Join(s.cfg.DataDir, "update-checks.json"))
+		s.web.EnableNetworkRange(filepath.Join(s.cfg.DataDir, "network-range.json"))
 	}
 	if err := s.prepareWebhooks(workerCtx); err != nil {
 		return err
@@ -235,6 +244,10 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
+	// What it starts is noted in the webhook store too.
+	if s.keeper != nil {
+		defer func() { stopWorkers(); s.keeper.wait() }()
+	}
 	// Scheduled runs queue through the webhook store, so stop before it closes.
 	if s.runs != nil {
 		s.startRuns(workerCtx)

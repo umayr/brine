@@ -38,7 +38,7 @@ var evaluators = map[string]string{
 	// Automation, tokens and the buttons without a review.
 	"hostdeploy.Service.Automate":          refused + ", but for a recover and a deletion by typed name, which take nothing of the source",
 	"hostdeploy.Service.AskUnknown":        refused,
-	"web.Handler.automate":                 refused + ": trigger, schedule, token, plan of either, and one container's button",
+	"web.Handler.automate":                 refused + ": trigger, schedule, token, plan of either, one container's button, and what Brine starts or restarts by itself",
 	"web.Handler.AutomateUnattendedDeploy": refused,
 	"web.Handler.automateUpdate":           refused,
 	"web.Handler.AutomateHostUp":           refused,

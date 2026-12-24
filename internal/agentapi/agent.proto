@@ -75,6 +75,14 @@ service HostService {
   rpc Console(stream ConsoleRequest) returns (stream ConsoleResponse);
 
   rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
+  // CreateNetwork makes a bridge network labelled as made by Brine, after
+  // refusing one that overlaps a network or a route of the host. Served when
+  // FEATURE_NETWORKS is listed.
+  rpc CreateNetwork(CreateNetworkRequest) returns (CreateNetworkResponse);
+  // RemoveNetwork removes one network, if no container is attached and it is
+  // not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+  // listed.
+  rpc RemoveNetwork(RemoveNetworkRequest) returns (RemoveNetworkResponse);
 
   // DescribeProject reads the containers of one Compose project, running or
   // not, and describes them as Compose data for Brine's converter. It changes
@@ -184,6 +192,12 @@ service HostService {
   // ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
   // means that all of it was sent.
   rpc ReadFiles(ReadFilesRequest) returns (stream ReadFilesResponse);
+  // CheckStorage looks whether the storage is there without which containers of
+  // a stack do not start. It starts nothing and evaluates no recipe, but it
+  // makes and removes a container for each storage. One check of a stack runs at
+  // a time; another is refused as busy. Needs deploy. Served when
+  // FEATURE_STORAGE is listed.
+  rpc CheckStorage(CheckStorageRequest) returns (CheckStorageResponse);
 }
 
 enum Access {
@@ -242,12 +256,19 @@ enum Feature {
   // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
   // CheckImageVersions.
   FEATURE_IMAGE_VERSIONS = 14;
+  // FEATURE_NETWORKS is listed when the agent serves CreateNetwork and
+  // RemoveNetwork and fills in what Network says of owners.
+  FEATURE_NETWORKS = 17;
   // FEATURE_MOVE is listed with FEATURE_DEPLOY when the agent serves SurveyMove
   // and the other calls of a move. Both hosts need it.
   FEATURE_MOVE = 15;
   // FEATURE_FILES is listed with FEATURE_DEPLOY when the agent serves
   // ListFilePlaces, ListFiles and ReadFiles.
   FEATURE_FILES = 18;
+  // FEATURE_STORAGE is listed with FEATURE_DEPLOY when the agent serves
+  // CheckStorage and fills Container.holds_storage. Its Dill also gives the
+  // containers it makes what they are held back by.
+  FEATURE_STORAGE = 16;
 }
 
 message DescribeRequest {}
@@ -355,6 +376,9 @@ message Container {
   // self is the agent's own container, which it refuses to stop or restart.
   // An older agent does not say.
   bool self = 13;
+  // holds_storage says that the container does not start while storage it needs
+  // is missing. See CheckStorage. An older agent does not say.
+  bool holds_storage = 14;
 }
 
 message InspectContainerRequest {
@@ -615,6 +639,50 @@ message Network {
   repeated string containers = 6;
   // unused_candidate is the engine's hint, not permission to delete.
   optional bool unused_candidate = 7;
+  // The rest is filled in by an agent that lists FEATURE_NETWORKS.
+  // made_by_brine says that CreateNetwork made it.
+  bool made_by_brine = 8;
+  // stacks are the dill.stack labels of the containers attached to it.
+  repeated string stacks = 9;
+  // fixed says why it is never removed, as the engine's own; empty otherwise.
+  string fixed = 10;
+}
+
+message CreateNetworkRequest {
+  string name = 1;
+  // subnet is IPv4 CIDR, or empty to have one chosen; gateway needs a subnet.
+  string subnet = 2;
+  string gateway = 3;
+  bool internal = 4;
+  bool ipv6 = 5;
+  // range is the IPv4 CIDR a subnet is chosen from when none is given. Empty
+  // leaves the choice to the engine.
+  string range = 6;
+}
+
+enum NetworkOutcome {
+  // Whether it happened is not known.
+  NETWORK_OUTCOME_UNSPECIFIED = 0;
+  NETWORK_OUTCOME_DONE = 1;
+  // Nothing was changed, for the reason given.
+  NETWORK_OUTCOME_REFUSED = 2;
+}
+
+message CreateNetworkResponse {
+  NetworkOutcome outcome = 1;
+  string reason = 2;
+}
+
+message RemoveNetworkRequest {
+  string id = 1;
+  string name = 2;
+  // confirm is the name as typed, needed for a network Brine did not make.
+  string confirm = 3;
+}
+
+message RemoveNetworkResponse {
+  NetworkOutcome outcome = 1;
+  string reason = 2;
 }
 
 message Volumes {
@@ -770,6 +838,9 @@ message CheckImageVersionsRequest {
   string reference = 3;
   // login, for the reference's registry, is used for this check only.
   RegistryCredentials login = 4;
+  // also_tags are later tags answered before, to be answered in also while the
+  // registry still lists them.
+  repeated string also_tags = 5;
 }
 
 // NewerTag is a later version of the deployed tag.
@@ -792,6 +863,9 @@ message CheckImageVersionsResponse {
   string source = 4;
   // not_sent is as in CheckImageUpdateResponse.
   string not_sent = 5;
+  // also are those of also_tags that are not in newer and are still listed,
+  // with no step.
+  repeated NewerTag also = 6;
 }
 
 message StreamHostMetricsRequest {
@@ -1845,3 +1919,33 @@ message ReadFilesResponse {
 }
 
 message ReadFilesEnd {}
+// ---- Storage that is late after a reboot
+
+message CheckStorageRequest {
+  string stack = 1;
+}
+
+message CheckStorageResponse {
+  // storage is empty for a stack without containers that hold any.
+  repeated HeldStorage storage = 1;
+  // waiting names the services that are down because the engine found storage
+  // missing when it last started them. A service that someone stopped, or that
+  // ended by itself, is not among them.
+  repeated string waiting = 2;
+}
+
+// HeldStorage is one storage. Where it is stays on the host.
+message HeldStorage {
+  // services do not start without it.
+  repeated string services = 1;
+  StorageState state = 2;
+}
+
+enum StorageState {
+  STORAGE_STATE_UNSPECIFIED = 0;
+  // PRESENT says that the marker file is there. A start checks what is in it.
+  STORAGE_STATE_PRESENT = 1;
+  STORAGE_STATE_MISSING = 2;
+  // UNREADABLE is storage that could not be looked at, or not in time.
+  STORAGE_STATE_UNREADABLE = 3;
+}

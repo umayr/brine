@@ -61,9 +61,16 @@ mounts {
 }
 ```
 
-A volume declaration takes `expect` too. Before creating or recreating a container, `up` reads the file through the engine and stops, with nothing changed, if it is missing, different or unreadable. Jobs with mounts and snapshot blocks are checked too. Adding `expect` recreates nothing, and `plan` does not check.
+A volume declaration takes `expect` too. Before creating or recreating a container, `up` reads the file through the engine and stops, with nothing changed, if it is missing, different or unreadable. Jobs with mounts and snapshot blocks are checked too. `start` and `restart` look the same way before they stop or start anything. Adding `expect` recreates nothing, and `plan` does not check.
 
-- No guard while a container runs, or on `start` and `restart`. Also make the mount a boot dependency of the engine.
+**After a reboot** the engine starts containers itself, and storage can be late. So a container also gets the marker file, read-only, under `/.dill/storage`, as does each service that depends on it. While the file is missing, the engine refuses to start them. It does not try again: once the storage is there, run `dill start`, or let [Brine](../../docs/reliability.md) do it.
+
+- A container made before this version has no such file until `up` recreates it (`--force-recreate`). `plan` shows no difference.
+- The engine sees that the file exists, not which ID is in it. `start` checks the ID.
+- Not for a stack with a `privileged` service or a `networkOwner`, which `start` refuses. Not for volumes on Docker before 26 or Podman before 5.4.
+- To make Docker wait for the storage first, add `x-systemd.before=docker.service` and `x-systemd.mount-timeout=1min` to its line in `/etc/fstab`. After that minute Docker starts anyway.
+- Podman reads a volume with a `device`, such as an NFS export, only while a container that runs has it mounted, so `expect` on one fails there. Mount the storage on the host and use a folder on it.
+- No guard while a container runs.
 - It shows what is mounted, not which device: a copy of the storage carries it.
 - A volume that does not exist yet has no marker. Create and mark it first.
 - A restore that empties the folder must not delete the marker.

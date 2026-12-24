@@ -127,6 +127,6 @@ var Catalog = []string{
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"image.update_available", "image.pin_outdated", "image.version_available",
-	"stack.broken", "stack.recovered",
+	"stack.broken", "stack.recovered", StorageLate, StorageBack, RestartsSpent,
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
 }

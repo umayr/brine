@@ -62,7 +62,7 @@ var silentTypes = []string{
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
-	"stack.broken", "stack.recovered", MoveWaiting,
+	"stack.broken", "stack.recovered", MoveWaiting, StorageLate, StorageBack, RestartsSpent,
 }
 
 // approvalWaiting is the event of a plan left for a second person.
@@ -433,7 +433,7 @@ type alertChange struct {
 // it is told.
 const waitingGrace = 10 * time.Minute
 
-var passingReasons = []string{"stack_busy", "host_busy", "host_unavailable", "host_not_ready", "review_replaced", "git_pull_failed", "restart_before_execution"}
+var passingReasons = []string{"stack_busy", "host_busy", "host_unavailable", "host_not_ready", "registry_unavailable", "review_replaced", "git_pull_failed", "restart_before_execution"}
 
 func waitingPrefix(stackID string) string { return "waiting|" + stackID + "|" }
 
@@ -477,9 +477,9 @@ func alertChanges(e Event) []alertChange {
 		case e.Reason == "rolled_back":
 			state = "rolled_back"
 		}
-		// A trigger that does something else is refused so as well while an agent's
-		// source is held. A backup is told as one that failed.
-		if e.Type == "operation.rejected" && strings.HasPrefix(e.Reason, "agent_source_") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
+		// A trigger that does something else is refused so as well while the
+		// stack's source is held. A backup is told as one that failed.
+		if e.Type == "operation.rejected" && (strings.HasPrefix(e.Reason, "agent_source_") || e.Reason == "repository_moved") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
 			c := waitingChange(e.Stack, e.Target, e.Reason)
 			c.subject += "|" + e.Action
 			c.item.Action = e.Action
@@ -526,6 +526,16 @@ func alertChanges(e Event) []alertChange {
 	case "stack.recovered":
 		item.State = "fine"
 		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), back: true})
+	case StorageLate:
+		item.Services, item.State = e.Services, e.Reason
+		return one(alertChange{kinds: []string{"app_broke"}, subject: storageSubject(e.Stack.ID, e.Target.ID), state: e.Reason})
+	case StorageBack:
+		item.State = "fine"
+		return one(alertChange{kinds: []string{"app_broke"}, subject: storageSubject(e.Stack.ID, e.Target.ID), back: true})
+	case RestartsSpent:
+		// Over when the app is, which is told as it is of any broken one.
+		item.Services, item.State = e.Services, "spent"
+		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: "spent"})
 	case "schedule.skipped":
 		return one(alertChange{kinds: []string{"schedule_skipped"}, subject: "schedule|" + where + "|" + e.Action, state: "skipped"})
 	case "brine.backup_failed":

@@ -878,16 +878,28 @@ def rule(case):
     s.seeded()
     s.write("state1")
     data = s.checksums()
-    status, body, _ = brine.post(f"/web/stacks/{s.name}/update-rule", {
-        "steps": "minor", "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "from": "00:00", "until": "00:00", "zone": "UTC"})
-    ensure(status == 200 and "minor; every day" in page_text(body), "saved the rule", (status, page_text(body)[:600]))
+    def save_rule(wait):
+        status, body, _ = brine.post(f"/web/stacks/{s.name}/update-rule", {
+            "steps": "minor", "wait": wait, "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"],
+            "from": "00:00", "until": "00:00", "zone": "UTC"})
+        ensure(status == 200 and "minor; every day" in page_text(body), "saved the rule", (status, page_text(body)[:600]))
 
+    save_rule("3")
     release(2, writes=False)
     check(2)
+    status, body = brine.api("GET", f"/api/stacks/{s.name}/update-rule")
+    ensure(status == 200 and [w["image"] for w in json.loads(body)["waiting"]] == [refs[2]], "v2 waits", (status, body))
+    # As if it had been first seen years ago.
+    brine.kill()
+    engine.run("run", "--rm", "-v", f"{brine.data}:/d", BUSYBOX, "sed", "-i",
+               's/"first":"[0-9]\\{4\\}/"first":"2020/g', "/d/update-checks.json")
+    brine.resume()
+    engine.run("restart", registry)  # it has Brine's network, which was remade
     s.expect(2, 240)
     wait_for(lambda: f"Updates of {s.name}" in s.history(), 60, "History to name the rule")
     ensure(in_recipe() == [2] and s.checksums() == data, "the recipe holds the later tag and the data is as it was", in_recipe())
 
+    save_rule("0")
     release(3, writes=False, extra="touch /tmp/bad; ")
     check(3)
     starts = s.starts()

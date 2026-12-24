@@ -31,6 +31,7 @@ type Deployer interface {
 	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
 	KeptImages(context.Context) (map[string]host.ImageUse, error)
 	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
+	HoldApplies() (func(), error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -64,6 +65,9 @@ type Deploying struct {
 	Mover Mover
 	// Files reads stacks' data. Nil leaves that out.
 	Files FileReader
+	// Storage checks storage that containers do not start without. Nil leaves
+	// that out.
+	Storage StorageChecker
 }
 
 // deployState is what the agent has once it can deploy.
@@ -156,6 +160,9 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	}
 	if info.Files && d.Files != nil {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_FILES)
+	}
+	if info.Storage && d.Storage != nil {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_STORAGE)
 	}
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {

@@ -55,12 +55,15 @@ type Handler struct {
 	webhookDispatcher webhooks.TriggerDispatcher
 	runs              *runs.Service
 	moves             *moves.Service
-	backup            BackupControl
-	backupMu          sync.Mutex
-	backupOutcomes    map[string]stashedOutcome
-	secrets           *secretfiles.Manager
-	audit             *audit.Store
-	hostDeploy        *hostdeploy.Service
+	// storageWaits names the services of a stack that wait for storage, and
+	// since when; nil without webhooks.
+	storageWaits   func(*store.Stack) ([]string, time.Time)
+	backup         BackupControl
+	backupMu       sync.Mutex
+	backupOutcomes map[string]stashedOutcome
+	secrets        *secretfiles.Manager
+	audit          *audit.Store
+	hostDeploy     *hostdeploy.Service
 	// localDeploys routes local stacks through hostDeploy as hostdeploy.LocalHost.
 	// localDeploysOff, when set, says why they cannot deploy.
 	localDeploys    bool
@@ -90,6 +93,8 @@ type Handler struct {
 
 	mu sync.RWMutex
 	ts *templateSet // cached template set (nil in dev mode)
+	// networkRange is the file of Settings → General's range for new networks.
+	networkRange string
 }
 
 // New creates a Handler.

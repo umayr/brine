@@ -50,6 +50,8 @@ var requiredAccess = map[string]Access{
 	HostService_GetDiskUsage_FullMethodName:         Access_ACCESS_READ_ONLY,
 	HostService_RemoveUnusedImage_FullMethodName:    Access_ACCESS_DEPLOY,
 	HostService_ListResources_FullMethodName:        Access_ACCESS_READ_ONLY,
+	HostService_CreateNetwork_FullMethodName:        Access_ACCESS_DEPLOY,
+	HostService_RemoveNetwork_FullMethodName:        Access_ACCESS_DEPLOY,
 	HostService_DescribeProject_FullMethodName:      Access_ACCESS_DEPLOY,
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_Plan_FullMethodName:                 Access_ACCESS_DEPLOY,
@@ -87,6 +89,7 @@ var requiredAccess = map[string]Access{
 	HostService_ListFilePlaces_FullMethodName:       Access_ACCESS_DEPLOY,
 	HostService_ListFiles_FullMethodName:            Access_ACCESS_DEPLOY,
 	HostService_ReadFiles_FullMethodName:            Access_ACCESS_DEPLOY,
+	HostService_CheckStorage_FullMethodName:         Access_ACCESS_DEPLOY,
 }
 
 // Allowed reports whether an agent granted the given access may serve the call

@@ -59,6 +59,8 @@ const (
 	HostService_CheckImageVersions_FullMethodName   = "/brine.agent.v1.HostService/CheckImageVersions"
 	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
+	HostService_CreateNetwork_FullMethodName        = "/brine.agent.v1.HostService/CreateNetwork"
+	HostService_RemoveNetwork_FullMethodName        = "/brine.agent.v1.HostService/RemoveNetwork"
 	HostService_DescribeProject_FullMethodName      = "/brine.agent.v1.HostService/DescribeProject"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
@@ -88,6 +90,7 @@ const (
 	HostService_ListFilePlaces_FullMethodName       = "/brine.agent.v1.HostService/ListFilePlaces"
 	HostService_ListFiles_FullMethodName            = "/brine.agent.v1.HostService/ListFiles"
 	HostService_ReadFiles_FullMethodName            = "/brine.agent.v1.HostService/ReadFiles"
+	HostService_CheckStorage_FullMethodName         = "/brine.agent.v1.HostService/CheckStorage"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -135,6 +138,14 @@ type HostServiceClient interface {
 	// already started stops. Nothing of the session is kept. Needs deploy.
 	Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse], error)
 	ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error)
+	// CreateNetwork makes a bridge network labelled as made by Brine, after
+	// refusing one that overlaps a network or a route of the host. Served when
+	// FEATURE_NETWORKS is listed.
+	CreateNetwork(ctx context.Context, in *CreateNetworkRequest, opts ...grpc.CallOption) (*CreateNetworkResponse, error)
+	// RemoveNetwork removes one network, if no container is attached and it is
+	// not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+	// listed.
+	RemoveNetwork(ctx context.Context, in *RemoveNetworkRequest, opts ...grpc.CallOption) (*RemoveNetworkResponse, error)
 	// DescribeProject reads the containers of one Compose project, running or
 	// not, and describes them as Compose data for Brine's converter. It changes
 	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
@@ -222,6 +233,12 @@ type HostServiceClient interface {
 	// ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
 	// means that all of it was sent.
 	ReadFiles(ctx context.Context, in *ReadFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFilesResponse], error)
+	// CheckStorage looks whether the storage is there without which containers of
+	// a stack do not start. It starts nothing and evaluates no recipe, but it
+	// makes and removes a container for each storage. One check of a stack runs at
+	// a time; another is refused as busy. Needs deploy. Served when
+	// FEATURE_STORAGE is listed.
+	CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error)
 }
 
 type hostServiceClient struct {
@@ -417,6 +434,26 @@ func (c *hostServiceClient) ListResources(ctx context.Context, in *ListResources
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(ListResourcesResponse)
 	err := c.cc.Invoke(ctx, HostService_ListResources_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) CreateNetwork(ctx context.Context, in *CreateNetworkRequest, opts ...grpc.CallOption) (*CreateNetworkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateNetworkResponse)
+	err := c.cc.Invoke(ctx, HostService_CreateNetwork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveNetwork(ctx context.Context, in *RemoveNetworkRequest, opts ...grpc.CallOption) (*RemoveNetworkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveNetworkResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveNetwork_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -776,6 +813,16 @@ func (c *hostServiceClient) ReadFiles(ctx context.Context, in *ReadFilesRequest,
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type HostService_ReadFilesClient = grpc.ServerStreamingClient[ReadFilesResponse]
 
+func (c *hostServiceClient) CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckStorageResponse)
+	err := c.cc.Invoke(ctx, HostService_CheckStorage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -821,6 +868,14 @@ type HostServiceServer interface {
 	// already started stops. Nothing of the session is kept. Needs deploy.
 	Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error
 	ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error)
+	// CreateNetwork makes a bridge network labelled as made by Brine, after
+	// refusing one that overlaps a network or a route of the host. Served when
+	// FEATURE_NETWORKS is listed.
+	CreateNetwork(context.Context, *CreateNetworkRequest) (*CreateNetworkResponse, error)
+	// RemoveNetwork removes one network, if no container is attached and it is
+	// not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+	// listed.
+	RemoveNetwork(context.Context, *RemoveNetworkRequest) (*RemoveNetworkResponse, error)
 	// DescribeProject reads the containers of one Compose project, running or
 	// not, and describes them as Compose data for Brine's converter. It changes
 	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
@@ -908,6 +963,12 @@ type HostServiceServer interface {
 	// ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
 	// means that all of it was sent.
 	ReadFiles(*ReadFilesRequest, grpc.ServerStreamingServer[ReadFilesResponse]) error
+	// CheckStorage looks whether the storage is there without which containers of
+	// a stack do not start. It starts nothing and evaluates no recipe, but it
+	// makes and removes a container for each storage. One check of a stack runs at
+	// a time; another is refused as busy. Needs deploy. Served when
+	// FEATURE_STORAGE is listed.
+	CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -968,6 +1029,12 @@ func (UnimplementedHostServiceServer) Console(grpc.BidiStreamingServer[ConsoleRe
 }
 func (UnimplementedHostServiceServer) ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListResources not implemented")
+}
+func (UnimplementedHostServiceServer) CreateNetwork(context.Context, *CreateNetworkRequest) (*CreateNetworkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateNetwork not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveNetwork(context.Context, *RemoveNetworkRequest) (*RemoveNetworkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveNetwork not implemented")
 }
 func (UnimplementedHostServiceServer) DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DescribeProject not implemented")
@@ -1055,6 +1122,9 @@ func (UnimplementedHostServiceServer) ListFiles(context.Context, *ListFilesReque
 }
 func (UnimplementedHostServiceServer) ReadFiles(*ReadFilesRequest, grpc.ServerStreamingServer[ReadFilesResponse]) error {
 	return status.Error(codes.Unimplemented, "method ReadFiles not implemented")
+}
+func (UnimplementedHostServiceServer) CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckStorage not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -1354,6 +1424,42 @@ func _HostService_ListResources_Handler(srv interface{}, ctx context.Context, de
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).ListResources(ctx, req.(*ListResourcesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_CreateNetwork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateNetworkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CreateNetwork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CreateNetwork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CreateNetwork(ctx, req.(*CreateNetworkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveNetwork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveNetworkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveNetwork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveNetwork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveNetwork(ctx, req.(*RemoveNetworkRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1805,6 +1911,24 @@ func _HostService_ReadFiles_Handler(srv interface{}, stream grpc.ServerStream) e
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type HostService_ReadFilesServer = grpc.ServerStreamingServer[ReadFilesResponse]
 
+func _HostService_CheckStorage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckStorageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CheckStorage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CheckStorage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CheckStorage(ctx, req.(*CheckStorageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1867,6 +1991,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListResources",
 			Handler:    _HostService_ListResources_Handler,
+		},
+		{
+			MethodName: "CreateNetwork",
+			Handler:    _HostService_CreateNetwork_Handler,
+		},
+		{
+			MethodName: "RemoveNetwork",
+			Handler:    _HostService_RemoveNetwork_Handler,
 		},
 		{
 			MethodName: "DescribeProject",
@@ -1947,6 +2079,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListFiles",
 			Handler:    _HostService_ListFiles_Handler,
+		},
+		{
+			MethodName: "CheckStorage",
+			Handler:    _HostService_CheckStorage_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

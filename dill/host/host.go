@@ -164,4 +164,7 @@ type Info struct {
 	Moves bool
 	// Files reports that a stack's data can be looked into, see [Host.FilePlaces].
 	Files bool
+	// Storage reports that containers are held back until their storage is
+	// there, and that [Host.Storage] looks for it.
+	Storage bool
 }

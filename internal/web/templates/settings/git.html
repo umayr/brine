@@ -21,8 +21,24 @@
     {{end}}
     <div id="git-result" role="status" aria-live="polite"></div>
   </section>
-  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change credentials.</p>
+  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change these settings.</p>
   {{else}}
+  <section class="set-section" aria-labelledby="git-defaults">
+    <h3 id="git-defaults" class="set-subhead">New repositories and Git stacks</h3>
+    {{if .Defaults.Err}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>These settings cannot be read. Nothing is added from Git, and no submodule is fetched, until they are saved again.</span>{{template "ui/alert-close"}}{{end}}
+    <form class="ui-form" hx-post="/settings/git/defaults" hx-target="#git-defaults-result">
+      <label for="git-default-poll">Poll interval</label>
+      <input class="ui-input ui-mono" id="git-default-poll" name="poll_interval" value="{{.Defaults.Interval}}" placeholder="5m" autocapitalize="off" spellcheck="false">
+      <div class="set-checks ui-form-wide"><label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="submodules"{{if .Defaults.Submodules}} checked{{end}}> Fetch submodules</label></div>
+      <p class="ui-form-hint">Those already here keep what they have.</p>
+      <label for="git-submodule-hosts">Submodule hosts</label>
+      <textarea class="ui-textarea ui-mono" id="git-submodule-hosts" name="submodule_hosts" autocapitalize="off" spellcheck="false" maxlength="16384" placeholder="github.com">{{range .Defaults.Hosts}}{{.}}
+{{end}}</textarea>
+      <p class="ui-form-hint">One on a line, for every repository. A repository's own host is always allowed.</p>
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
+      <div id="git-defaults-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    </form>
+  </section>
   <section class="set-section" aria-labelledby="git-https">
     <h3 id="git-https" class="set-subhead">Add an HTTPS token</h3>
     <form class="ui-form" hx-post="/settings/git" hx-target="#git-https-result">

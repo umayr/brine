@@ -3,6 +3,7 @@ package web
 import (
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/engine"
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/target"
@@ -82,6 +83,14 @@ type stackNewData struct {
 	// LocalDeploys is set when local stacks deploy through Brine's own agent, so
 	// Git auto-deploy runs for them.
 	LocalDeploys bool
+	Defaults     gitDefaults
+}
+
+// submodulesView is the submodules at a checkout's commit. With Err they are not
+// known.
+type submodulesView struct {
+	List []gitpkg.Submodule
+	Err  error
 }
 
 type stackDetailData struct {
@@ -104,7 +113,9 @@ type stackDetailData struct {
 	// Updates is nil for a stack never deployed.
 	Updates         *updateView
 	UpdateRule      updateRuleView
+	Reliability     *stackReliability
 	GitRevision     string
+	GitModules      submodulesView
 	GitState        string
 	GitStateDetail  string
 	GitUnpushed     string

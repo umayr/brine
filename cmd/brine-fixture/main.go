@@ -52,12 +52,14 @@ func main() {
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
+	syntheticNetworks := flag.Bool("synthetic-networks", false, "with --synthetic-local-deploys, shared networks can be made and removed, and a plan misses one until it is made")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
 	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
+	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
 	flag.Parse()
-	if *syntheticAgents {
+	if *syntheticAgents || *syntheticFactors {
 		*withAuth = true
 	}
 	if *syntheticRollback {
@@ -145,8 +147,11 @@ func main() {
 		fixtureStacks.activity = newActivityFixture(*activityMode)
 	}
 	eng := &fixtureEngine{scenario: *scenario, extra: bigContainers, restarts: *syntheticDeployed}
+	if *syntheticNetworks {
+		eng.networks = &fixtureNetworks{made: []engine.NetworkResource{{ID: "b2222222222222222222222222222222", Name: "byhand", Driver: "bridge", Scope: "local", Containers: []string{}}}}
+	}
 	if *syntheticRollback {
-		eng.extra = append(eng.extra, setAsideContainers()...)
+		eng.extra = append(append(eng.extra, setAsideContainers()...), storageContainers()...)
 	}
 	runner := dill.New()
 	runner.Engine = "docker"
@@ -177,6 +182,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *syntheticFactors {
+		if err := authn.EnableFactors(dir); err != nil || !authn.Factors().Kept {
+			log.Fatal("the temporary folder cannot keep second factors: set TMPDIR to a private one")
+		}
+	}
 	r := chi.NewRouter()
 	// Allow local login, but never lifecycle mutations.
 	r.Use(func(next http.Handler) http.Handler {
@@ -203,8 +213,8 @@ func main() {
 			// and its newer recipe reviewed.
 			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
 				strings.HasPrefix(r.URL.Path, "/stacks/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/newer-") && r.Method == http.MethodPut)
-			// A check reaches the synthetic agent; the setting and the rule are the fixture's own.
-			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || r.URL.Path == "/settings/general/image-updates")
+			// A check reaches the synthetic agent; the settings and the rule are the fixture's own.
+			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || strings.HasPrefix(r.URL.Path, "/settings/updates/") || r.URL.Path == "/settings/reliability" || r.URL.Path == "/web/stacks/"+photosStack+"/reliability")
 			// Drafts and tokens are the fixture's own.
 			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
@@ -213,7 +223,10 @@ func main() {
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
 			// Its files are in memory, and the setting is the fixture's own.
 			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/data"))
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !diskOnly && !filesOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			// Networks are only kept in the fixture's memory.
+			networksOnly := *syntheticNetworks && r.Method == http.MethodPost && strings.HasPrefix(r.URL.Path, "/web/networks")
+			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !networksOnly && !filesOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -224,6 +237,10 @@ func main() {
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
+	r.Get("/login/factor", authn.HandleSignInFactor)
+	r.Post("/login/factor", authn.HandleSignInFactor)
+	r.Get("/settings/second-factor", authn.HandleFactors)
+	r.Post("/settings/second-factor", authn.HandleFactors)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
 	deployTimeout := 30 * time.Second
 	if *syntheticDeployed {
@@ -234,6 +251,10 @@ func main() {
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
 	webHandler.EnableFiles(dir)
+	if *syntheticNetworks {
+		webHandler.EnableNetworkRange(filepath.Join(dir, "network-range.json"))
+	}
+	gr.Settings = git.OpenSettings(dir)
 	if *syntheticRecipes {
 		webHandler.EnableCatalog(catalog.NewSources(dir, gr))
 	}
@@ -381,6 +402,8 @@ type fixtureEngine struct {
 	restarts bool
 	scenario string
 	extra    []engine.ContainerInfo
+	// networks is set when the fixture makes and removes them.
+	networks *fixtureNetworks
 }
 
 // syntheticBigStack returns a 46-container "ingest" stack (some failing) and a "sandbox"
@@ -504,9 +527,10 @@ func (f *fixtureEngine) InspectContainer(_ context.Context, id string) (*engine.
 	}
 	return nil, errdefs.NotFound(fmt.Errorf("fixture container not found"))
 }
-func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInventory {
+func (f *fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInventory {
 	flagged, notFlagged := true, false
-	return engine.ResourceInventory{
+	out := engine.ResourceInventory{
+		AttachmentsComplete: f.networks != nil,
 		Networks: []engine.NetworkResource{
 			{ID: "a1111111111111111111111111111111", Name: "fixture-net", Driver: "bridge", Scope: "local", Containers: []string{"grafana"}, Subnets: []string{"192.0.2.0/24"}, UnusedCandidate: &notFlagged},
 		},
@@ -516,6 +540,10 @@ func (*fixtureEngine) ReadResourceInventory(context.Context) engine.ResourceInve
 			{Name: "fixture-unknown", Driver: "local", Scope: "local"},
 		},
 	}
+	if f.networks != nil {
+		out.Networks = append(out.Networks, f.networks.list()...)
+	}
+	return out
 }
 
 func (f *fixtureEngine) ListImages(context.Context) ([]engine.ImageInfo, error) {

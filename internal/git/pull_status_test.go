@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 )
 
 type fakePullRunner struct {
@@ -64,7 +65,7 @@ func TestPullAndRecord(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			status := &fakePullStatus{err: tc.statusErr}
 			before := time.Now()
-			changed, commit, err := PullAndRecord(context.Background(), &tc.runner, status, "demo", "/repo", "main")
+			changed, commit, err := PullAndRecord(context.Background(), &tc.runner, status, "demo", "/repo", &store.GitSource{Branch: "main"})
 			if changed != tc.wantChanged || commit != tc.wantCommit || !errors.Is(err, tc.wantErr) || tc.runner.refCalled != tc.wantRef {
 				t.Fatalf("result changed=%v commit=%q err=%v refCalled=%v", changed, commit, err, tc.runner.refCalled)
 			}
@@ -91,7 +92,7 @@ func TestAPullIsRecordedOnlyAsThePersonsWhoAskedForIt(t *testing.T) {
 	none.Middleware(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { person = r.Context() })).ServeHTTP(httptest.NewRecorder(), r)
 	status := &fakePullStatus{}
 	for _, ctx := range []context.Context{person, context.Background()} {
-		if _, _, err := PullAndRecord(ctx, &fakePullRunner{changed: true, ref: "abc"}, status, "web", "/repo", "main"); err != nil {
+		if _, _, err := PullAndRecord(ctx, &fakePullRunner{changed: true, ref: "abc"}, status, "web", "/repo", &store.GitSource{Branch: "main"}); err != nil {
 			t.Fatal(err)
 		}
 	}

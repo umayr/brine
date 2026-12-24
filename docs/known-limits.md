@@ -10,6 +10,12 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
   review. Volumes, containers and build cache are not.
+- [Shared networks](containers.md#shared-networks) are bridge networks with an
+  IPv4 subnet of your choice; IPv6 addresses are the engine's. A subnet is
+  checked against the host's main route table only: routes that a VPN keeps in a
+  table of its own, as Tailscale does, are not seen.
+- That a stack names a network as external is known from its plans and deploys.
+  A recipe never planned on the host does not stop its network being removed.
 - No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
@@ -25,13 +31,31 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.
+- A [waiting rule](deploying.md#waiting-before-a-new-version) counts from when
+  Brine first saw a version, not from its release. It checks that a tag has not
+  moved just before it updates, not while it pulls.
 - An update rule knows an update as bad only when the deploy fails, so give
   services a health check. A rollback does not undo what the new version did to
   data.
-- A repository's address, branch, folder and interval
-  [cannot be changed](git.md#a-repository-with-many-stacks): delete its stacks and
-  connect it again. [Changes from Brine](git.md#changes-from-brine) reach only the
-  Pkl files directly in a stack's folder.
+- [Changes from Brine](git.md#changes-from-brine) reach only the Pkl files directly
+  in a stack's folder.
+- Git LFS files are not fetched, and a stack's folder cannot be inside a
+  [submodule](git.md#submodules).
+
+## An app stays down after a reboot
+
+- **You see:** an app with a [storage marker](stack-files.md#storage-markers) that
+  is down although its storage is there.
+- **Why:** the engine does not try again after storage was late.
+  [Brine starts the app](reliability.md), but not while Brine, or the agent on
+  a paired host, does not work.
+- **Do:** get Brine or the agent to work again, or start the app with `dill start`
+  or the engine's own start.
+
+On an older Podman, such as 5.4, an app with `restart = "unless-stopped"` stays down
+after every reboot. Plan warns; use `"always"`
+([the table](../dill/docs/recipe.md)). The catalog's apps keep `unless-stopped`:
+with `"always"`, Docker would start after a reboot what you stopped.
 
 ## Bringing a running app in misses some settings
 

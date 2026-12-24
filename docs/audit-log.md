@@ -23,6 +23,8 @@ Filter by actor, action, object, host, stack or revision.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
   usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
+- [Shared networks](containers.md#shared-networks) are `network.create` and
+  `network.remove`; `object` is the name.
 - A [move](moving-a-stack.md#with-brine) has an entry for each request of a person
   (`stack.move.start`, `.cancel`, `.continue`, `.return`, `.unmark`) and one for how
   each step ended, such as `stack.move.copy`, in the name of whoever started it.
@@ -37,6 +39,11 @@ Filter by actor, action, object, host, stack or revision.
   Reads, checks and plans that are alike leave one entry an hour: the first at
   once, then one whose `count` is how many followed. Saving and discarding a
   draft, refusals and failures have an entry each.
+- A sign-in with a [second factor](sign-in.md#a-second-factor) leaves two entries:
+  `auth.login` for the password and `auth.factor`, whose `object` is the kind of
+  factor used, or what was wrong. Someone who fails there **knows the password**:
+  change it if it was not you. Changes are `second-factor.update`, and
+  `second-factor.reset` for the command on the host. A code is never recorded.
 - A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),
   `refused` (401, 403, 429), `invalid` (other 4xx), `error` (5xx). An accepted
@@ -46,7 +53,7 @@ Operations that start work also write a `started` entry, with the same `op`,
 before running, so a crash leaves a record. Webhook deliveries are
 `webhook.ingress`; only verified ones are attributed to `webhook`.
 
-**Never recorded:** bodies, form fields, variables, secrets, tokens, cookies,
+**Never recorded:** bodies, form fields, variables, secrets, codes, tokens, cookies,
 query strings (beyond the host and options above) or file contents.
 
 ## Storage

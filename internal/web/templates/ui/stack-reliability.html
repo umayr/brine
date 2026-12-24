@@ -1,0 +1,23 @@
+{{define "stack-reliability-line"}}
+<div id="stack-reliability" class="stack-update-rule">
+  {{if .Off}}<span class="stack-help">{{.Off}}</span>
+  {{else}}{{$now := .Now}}
+  <span>Start when storage is back: <span data-reliability-start>{{.OnOff $now.StartHeld}}</span></span>
+  <span>Restart when unhealthy: <span data-reliability-restart>{{if $now.Restart}}after {{$now.Minutes}} min, {{$now.Tries}} {{if eq $now.Tries 1}}try{{else}}tries{{end}}{{else}}off{{end}}</span></span>
+  {{if .Waits}}<span class="stack-help" data-reliability-waits>Waiting for storage: {{range $i, $n := .Waits}}{{if $i}}, {{end}}{{$n}}{{end}}, since <span class="relative-time"><time data-relative datetime="{{.Since.UTC.Format "2006-01-02T15:04:05Z07:00"}}">{{.Since.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Since.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
+  {{if .CanOwn}}<details class="stack-update-rule-edit"{{if .Error}} open{{end}}>
+    <summary class="ui-button ui-button-ghost ui-button-xs" aria-label="Edit what Brine does by itself for this stack"{{if .Saved}} autofocus{{end}}>Edit</summary>
+    <form hx-post="/web/stacks/{{.Stack}}/reliability" hx-target="#stack-reliability" hx-swap="outerHTML" hx-disabled-elt="find button">
+      {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+      <div class="stack-reliability-fields">
+        {{template "stack-reliability-choice" (dict "Name" "start_held" "Label" "Start when storage is back" "On" (.Choice .Own.StartHeld) "All" (.OnOff .All.StartHeld))}}
+        {{template "stack-reliability-choice" (dict "Name" "restart" "Label" "Restart when unhealthy" "On" (.Choice .Own.Restart) "All" (.OnOff .All.Restart))}}
+        <label class="ui-field"><span class="ui-label-text">Unhealthy minutes</span><input class="ui-input" type="number" name="minutes" min="1" max="1440" value="{{with .Own.Minutes}}{{.}}{{end}}" placeholder="{{.All.Minutes}}"></label>
+        <label class="ui-field"><span class="ui-label-text">Tries</span><input class="ui-input" type="number" name="tries" min="1" max="10" value="{{with .Own.Tries}}{{.}}{{end}}" placeholder="{{.All.Tries}}"></label>
+      </div>
+      <div class="ui-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button></div>
+    </form>
+  </details>{{end}}{{end}}
+</div>
+{{end}}
+{{define "stack-reliability-choice"}}<label class="ui-field"><span class="ui-label-text">{{.Label}}</span><select class="ui-select" name="{{.Name}}"><option value="">As all stacks ({{.All}})</option><option value="on"{{if eq .On "on"}} selected{{end}}>On</option><option value="off"{{if eq .On "off"}} selected{{end}}>Off</option></select></label>{{end}}

@@ -28,6 +28,7 @@ step() {
   private-pull-docker) build_dill && DILL_TEST_PRIVATE_PULL=yes bash dill/scripts/qualify-private-pull.sh docker ;;
   private-pull-podman) build_dill && DILL_TEST_PRIVATE_PULL=yes bash dill/scripts/qualify-private-pull.sh podman ;;
   move) bash dill/scripts/qualify-move.sh ;; # uses all three engines
+  reboot) bash dill/scripts/qualify-reboot.sh ;; # engines of its own, in containers
   integration-docker)
     DILL_TEST_ENGINE=docker DOCKER_HOST=unix:///var/run/docker.sock DILL_TEST_TIMEOUT=2m make integration-test
     ;;
@@ -100,6 +101,7 @@ realstack-docker|d|d
 privileged-docker|d|d
 image-lock|d|d
 private-pull-docker|d|d
+reboot|d|d
 agent|d|d
 e2e-docker|d|d
 image|d|d

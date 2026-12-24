@@ -158,6 +158,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		cp.DownHookDigest = digest
 		copyCfg.Services[n] = &cp
 	}
+	if err := config.HoldStorage(&copyCfg); err != nil {
+		return err
+	}
 	selected := make(map[string]*config.Service)
 	var add func(string) error
 	add = func(n string) error {

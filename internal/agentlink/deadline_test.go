@@ -87,7 +87,7 @@ func TestReadOnlyHostRefusesDeployingCalls(t *testing.T) {
 		agentapi.HostService_MarkMove_FullMethodName, agentapi.HostService_MoveStatus_FullMethodName,
 		agentapi.HostService_ReadMoveData_FullMethodName, agentapi.HostService_WriteMoveData_FullMethodName,
 		agentapi.HostService_VerifyMoveData_FullMethodName, agentapi.HostService_FinishMove_FullMethodName,
-		agentapi.HostService_CancelMove_FullMethodName,
+		agentapi.HostService_CancelMove_FullMethodName, agentapi.HostService_CheckStorage_FullMethodName,
 		agentapi.HostService_ListFilePlaces_FullMethodName, agentapi.HostService_ListFiles_FullMethodName,
 		agentapi.HostService_ReadFiles_FullMethodName,
 	} {

@@ -47,7 +47,8 @@ offered. Stop, start and restart need a target that lists them.
 Nothing is retried after a refusal. Refusals appear in Activity and the log. Source
 that [an agent wrote](agents.md) is refused (`agent_source_not_planned`) until a
 person's apply of it on the stack's page has succeeded, for every action, a plan and a
-stop too. **A scheduled stop that is refused leaves the app running**; the
+stop too. So is a stack that got other files with [another address of its
+repository](git.md#another-address-branch-or-folder) (`repository_moved`). **A scheduled stop that is refused leaves the app running**; the
 [alert](alerts.md) says so. The page's own **Stop** still works.
 
 ## Schedules
@@ -144,6 +145,8 @@ Events never carry source, environment values, secrets or logs.
 | `image.pin_outdated` | As above, for a recipe that pins a digest: an update does not fetch the new one |
 | `image.version_available` | A [later version](deploying.md#later-versions) was found for a stack, once for each. Names the stack only |
 | `stack.broken`, `stack.recovered` | [An app broke](alerts.md#an-app-broke), and is fine again. `services` names up to 16 |
+| `stack.storage_late`, `stack.storage_back` | An app [waits for its storage](reliability.md) too long or lost it while running (`reason`), and it is over |
+| `stack.restarts_spent` | An app is still unhealthy after its restarts |
 | `stack.move_waiting` | A [move](moving-a-stack.md#with-brine) of the stack stopped and needs a person. `reason` says why |
 | `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed` | Observed, not commands |
 

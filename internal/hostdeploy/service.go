@@ -242,10 +242,11 @@ type Service struct {
 	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
 
-	mu      sync.Mutex
-	reviews map[string]review // of disk usage, by ID
-	locks   map[string]chan struct{}
-	runs    map[string]*Run
+	mu       sync.Mutex
+	reviews  map[string]review // of disk usage, by ID
+	external externalNames
+	locks    map[string]chan struct{}
+	runs     map[string]*Run
 }
 
 // New returns a Service.
@@ -406,6 +407,9 @@ type PlanInput struct {
 	// review sets it. Such a request has no rollback, which cannot bring them
 	// back.
 	RemoveServices bool
+	// Recreate asks a deploy to recreate every container, changed or not. Only a
+	// person's review sets it.
+	Recreate bool
 	// RestoreUnrecorded confirms, by ID, snapshots in Restore that no record of
 	// this stack saved. Automate passes it to Apply, which checks it.
 	RestoreUnrecorded []string
@@ -525,6 +529,8 @@ type Support struct {
 	Podman bool
 	// ImageVersions says it can also look for later version tags.
 	ImageVersions bool
+	// Storage says it holds apps back until their storage is there, and checks it.
+	Storage bool
 }
 
 // Supports asks the host what its agent supports.
@@ -551,6 +557,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		SavedHubLogin:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN),
 		Podman:          d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN,
 		ImageVersions:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_VERSIONS),
+		Storage:         slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_STORAGE),
 	}
 }
 
@@ -567,7 +574,7 @@ func request(in *PlanInput, action, snapshot string) *agentapi.DeployRequest {
 	req.Rollback = in.Rollback && IsDeploy(action)
 	if IsDeploy(action) {
 		req.SkipSnapshots, req.Restore, req.RemoveSnapshots = in.SkipSnapshots, in.Restore, in.RemoveSnapshots
-		req.Prune = in.RemoveServices
+		req.Prune, req.ForceRecreate = in.RemoveServices, in.Recreate
 	}
 	if IsDeploy(action) || action == ActionStart {
 		req.AcceptData = in.AcceptData
@@ -627,6 +634,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 			return nil, ErrRemoveServicesRequest
 		}
 		in.RollbackIfSupported = false
+	}
+	if in.Recreate && (action != ActionUp || in.scoped() || data > 0) {
+		return nil, ErrRecreateRequest
 	}
 	if in.DeleteData && action != ActionTeardown {
 		return nil, ErrDeleteDataRequest

@@ -20,6 +20,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	h.mountHostDeploys(r)
 	h.mountStackBackups(r)
 	h.mountUpdateRule(r)
+	h.mountReliability(r)
 	h.mountAgents(r)
 	h.mountFiles(r)
 	h.mountRepositories(r, timeouts)
@@ -77,6 +78,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		// The engine's disk usage call is slow on a big engine.
 		r.Get("/web/disk", h.diskUsage)
 		r.Post("/web/disk/remove", h.diskRemove)
+		// The host checks, then asks its engine.
+		r.Post("/web/networks", h.networkCreate)
+		r.Post("/web/networks/remove", h.networkRemove)
 	})
 
 	// Git creation supplies its own bounded request-cancellable deadline.
@@ -103,6 +107,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/api/alerts", h.apiAlerts)
 		r.Get("/settings/git", h.settingsGit)
 		r.Post("/settings/git", h.gitSave)
+		r.Post("/settings/git/defaults", h.gitDefaultsSave)
 		r.Post("/settings/git/fingerprint", h.gitFingerprint)
 		r.Post("/settings/git/delete", h.gitDelete)
 		r.Get("/settings/registries", h.settingsRegistries)
@@ -148,6 +153,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/images", h.imageList)
 		r.Get("/images/disk", h.diskPage)
 		r.Get("/resources", h.resourceInventory)
+		r.Get("/web/networks/new", h.networkForm)
+		r.Post("/settings/general/network-range", h.settingsNetworkRange)
 		r.Get("/recipes", h.recipeList)
 		r.Get("/recipes/new", h.recipeNew)
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
@@ -155,7 +162,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
 		h.mountCatalog(r)
 		h.mountCatalogPages(r)
-		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
+		r.Get("/settings/updates", h.settingsUpdates)
+		r.Post("/settings/updates/checks", h.settingsImageUpdates)
+		r.Post("/settings/updates/wait", h.settingsUpdateWait)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {
