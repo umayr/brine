@@ -144,7 +144,7 @@ func (d *DockerEngine) PullImagePlatform(ctx context.Context, ref, platform stri
 	if err != nil {
 		return nil, err
 	}
-	return changedOnClose{stream}, nil
+	return pulling(stream), nil
 }
 
 // PullImagePlatform forwards the optional capability; it never falls back to a
@@ -190,7 +190,7 @@ func (d *DockerEngine) PullImageWithRegistryCredentials(ctx context.Context, ref
 		}
 		return nil, errRegistryPull
 	}
-	return changedOnClose{stream}, nil
+	return pulling(stream), nil
 }
 
 // PullImageWithRegistryCredentials forwards only the optional capability; it

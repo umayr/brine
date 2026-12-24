@@ -202,7 +202,8 @@ func (s *Service) RemoveUnusedImage(ctx context.Context, request *agentapi.Remov
 	}
 	defer release()
 	reviewed := request.GetReviewedAt().AsTime()
-	if reviewed.Before(agentStarted) || !reviewed.After(time.Unix(0, s.imagesChangedAt.Load())) {
+	// LastPull has the pulls Brine makes itself on its own host.
+	if reviewed.Before(agentStarted) || !reviewed.After(time.Unix(0, s.imagesChangedAt.Load())) || !reviewed.After(engine.LastPull()) {
 		return kept("the host pulled or deployed since the review")
 	}
 	if held[hexID(id)] != "" {

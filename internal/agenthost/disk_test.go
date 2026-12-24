@@ -133,6 +133,14 @@ func TestRemoveUnusedImageRefuses(t *testing.T) {
 		"pulled or deployed since": {set: func(s *Service, _ *diskEngine, _ *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
 			s.imagesChanged()
 		}, want: kept, why: "since the review"},
+		"pulled by Brine itself since": {set: func(_ *Service, _ *diskEngine, _ *fakeDeployer, r *agentapi.RemoveUnusedImageRequest) {
+			puller, _ := engine.NewDockerEngineWithHost(pullServer(t))
+			stream, err := puller.PullImage(context.Background(), "nginx:1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			stream.Close()
+		}, want: kept, why: "since the review"},
 		"reviewed before the agent started": {set: func(_ *Service, _ *diskEngine, _ *fakeDeployer, r *agentapi.RemoveUnusedImageRequest) {
 			r.ReviewedAt = timestamppb.New(agentStarted.Add(-time.Second))
 		}, want: kept, why: "since the review"},
@@ -163,6 +171,13 @@ func TestRemoveUnusedImageRefuses(t *testing.T) {
 			}
 		})
 	}
+}
+
+// pullServer is the address of an engine that answers a pull.
+func pullServer(t *testing.T) string {
+	api := httptest.NewServer(enginefake.New())
+	t.Cleanup(api.Close)
+	return "tcp://" + strings.TrimPrefix(api.URL, "http://")
 }
 
 func TestRemoveUnusedImage(t *testing.T) {

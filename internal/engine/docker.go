@@ -390,13 +390,33 @@ func (e *DockerEngine) PullImage(ctx context.Context, ref string) (io.ReadCloser
 		return nil, err
 	}
 	// The pull has ended when its progress is closed.
-	return changedOnClose{progress}, nil
+	return pulling(progress), nil
+}
+
+// lastPull is when this process last began or ended a pull, for a removal to
+// tell that an image may have been pulled since its review.
+var lastPull atomic.Int64
+
+// LastPull is when this process last began or ended a pull, or zero.
+func LastPull() time.Time {
+	if n := lastPull.Load(); n != 0 {
+		return time.Unix(0, n)
+	}
+	return time.Time{}
+}
+
+func notePull() { lastPull.Store(time.Now().UnixNano()) }
+
+func pulling(stream io.ReadCloser) io.ReadCloser {
+	notePull()
+	return changedOnClose{stream}
 }
 
 type changedOnClose struct{ io.ReadCloser }
 
 func (c changedOnClose) Close() error {
 	defer Changed()
+	defer notePull()
 	return c.ReadCloser.Close()
 }
 
