@@ -52,19 +52,14 @@ func (h *Handler) EnableImageUpdates(path string) *updates.Checker {
 	return h.imageUpdates.checker
 }
 
-// PublishUpdates tells the webhooks of each new digest, once.
+// PublishUpdates tells the webhooks of each new digest and later version, once.
 func (h *Handler) PublishUpdates() {
 	if h.imageUpdates.checker == nil || h.webhooks == nil {
 		return
 	}
-	h.imageUpdates.checker.Publish = func(ctx context.Context, s updates.Stack, digest string, pinned bool) error {
+	publish := func(ctx context.Context, s updates.Stack, kind, found string) error {
 		id := webhooks.StackID(s.Name, s.Created)
-		// A pinned digest is its own event: an update would not fetch it.
-		kind := "image.update_available"
-		if pinned {
-			kind = "image.pin_outdated"
-		}
-		sum := sha256.Sum256([]byte(id + "\x00" + kind + "\x00" + digest))
+		sum := sha256.Sum256([]byte(id + "\x00" + kind + "\x00" + found))
 		err := h.webhooks.Publish(ctx, webhooks.Event{ID: "evt_update_" + hex.EncodeToString(sum[:16]), SchemaVersion: 1,
 			Type: kind, OccurredAt: time.Now().UTC(), Stack: webhooks.Resource{ID: id, Name: s.Name, Kind: "stack"}})
 		// Published before, at another time.
@@ -72,6 +67,16 @@ func (h *Handler) PublishUpdates() {
 			return nil
 		}
 		return err
+	}
+	h.imageUpdates.checker.Publish = func(ctx context.Context, s updates.Stack, digest string, pinned bool) error {
+		// A pinned digest is its own event: an update would not fetch it.
+		if pinned {
+			return publish(ctx, s, "image.pin_outdated", digest)
+		}
+		return publish(ctx, s, "image.update_available", digest)
+	}
+	h.imageUpdates.checker.PublishVersion = func(ctx context.Context, s updates.Stack, version string) error {
+		return publish(ctx, s, "image.version_available", version)
 	}
 }
 

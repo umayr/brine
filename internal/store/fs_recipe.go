@@ -308,9 +308,9 @@ func (s *FSRecipeStore) seed() error {
 			category:    "Web",
 			description: "Single HTTP service with port mapping",
 			body: `["web"] {
-  image = "nginx:alpine"
+  image = "docker.io/library/nginx:alpine"
   ports {
-    new Port { target = 80; published = 8080 }
+    new Port { target = 80; published = 8081 }
   }
 }`,
 		},
@@ -319,7 +319,7 @@ func (s *FSRecipeStore) seed() error {
 			category:    "Database",
 			description: "PostgreSQL with a persistent data volume",
 			body: `["postgres"] {
-  image = "postgres:16-alpine"
+  image = "docker.io/library/postgres:16-alpine"
   environment {
     ["POSTGRES_DB"]       = "mydb"
     ["POSTGRES_USER"]     = "user"
@@ -336,7 +336,7 @@ func (s *FSRecipeStore) seed() error {
 			category:    "Database",
 			description: "Redis with AOF persistence enabled",
 			body: `["redis"] {
-  image = "redis:7-alpine"
+  image = "docker.io/library/redis:7-alpine"
   command = List("redis-server", "--appendonly", "yes")
   // Declare the volume in the stack: config { volumes { ["redisdata"] {} } }
   mounts {

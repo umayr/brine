@@ -136,6 +136,7 @@ stacks.
 |---|---|
 | `GET /api/catalog` | The [apps](catalog.md) with their inputs, and what could not be read |
 | `POST /api/catalog/stacks` | `{"source","app","name","host"?,"values"?}` makes a stack: `201` with `name` and `secrets_needed`, or `400` with `problems`. `values` is input name to text; a secret is refused. Nothing is deployed. Owner only |
+| `GET /api/stacks/{name}/recipe` | Whether the app a stack was made from has a [newer recipe](catalog.md#a-newer-recipe): `state` is `none`, `unavailable`, `current`, `newer`, `skipped` or `unknown`, with `refused`, `difference`, `conflicts` and `new_inputs`. Accepting is in the browser. Owner only |
 
 ## Containers and images
 

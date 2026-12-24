@@ -1,0 +1,14 @@
+{{/* ui/catalog-input: the label and field of one catalog.Input, .Input, holding .Value. No secret's field holds one. */ -}}
+{{define "ui/catalog-input"}}{{$value := .Value}}{{with .Input}}{{$id := printf "catalog-input-%s" .Name}}
+    <label for="{{$id}}">{{.Label}}{{if not .Required}}{{if not .Generate}} (optional){{end}}{{end}}</label>
+    {{if eq .Type "choice"}}<select id="{{$id}}" name="input_{{.Name}}" class="ui-input"{{if .Required}} required{{end}}>
+      {{if not .Required}}<option value="">Not set</option>{{end}}{{range .Choices}}<option{{if eq . $value}} selected{{end}}>{{.}}</option>{{end}}
+    </select>
+    {{else if eq .Type "yesno"}}<select id="{{$id}}" name="input_{{.Name}}" class="ui-input"{{if .Required}} required{{end}}>
+      {{if not .Required}}<option value="">Not set</option>{{end}}<option value="true"{{if eq $value "true"}} selected{{end}}>Yes</option><option value="false"{{if eq $value "false"}} selected{{end}}>No</option>
+    </select>
+    {{else if eq .Type "secret"}}<input id="{{$id}}" type="password" name="input_{{.Name}}" class="ui-input" autocomplete="new-password"{{if .Generate}} aria-describedby="{{$id}}-help"{{else}} required{{end}}>
+    {{if .Generate}}<p id="{{$id}}-help" class="ui-form-hint">Leave empty and Brine makes one up. It is not shown.</p>{{end}}
+    {{else}}<input id="{{$id}}" name="input_{{.Name}}" value="{{$value}}" class="ui-input ui-mono" autocapitalize="off" spellcheck="false" autocomplete="off"{{if .Required}} required{{end}}
+      {{if eq .Type "port"}}type="number" min="1" max="65535"{{else if eq .Type "number"}}type="number" step="any"{{else if eq .Type "address"}}type="url" placeholder="https://"{{else if eq .Type "folder"}}type="text" placeholder="/srv/…"{{else}}type="text"{{end}}>
+    {{end}}{{end}}{{end}}

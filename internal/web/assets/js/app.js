@@ -84,6 +84,30 @@ document.addEventListener('htmx:afterSwap', () => {
   else selectedKey = '';
 });
 
+// A swap that replaces or disables the focused control would leave the keyboard
+// at the top of the page. The control that answers to the same name takes it, or
+// the region that was swapped.
+const held = new WeakMap();
+const nameOf = el => el.getAttribute('aria-label') || el.getAttribute('name') || el.textContent.trim();
+document.addEventListener('htmx:beforeRequest', event => {
+  const { elt, target, xhr } = event.detail;
+  const active = document.activeElement;
+  if (active && active !== document.body && (elt.contains(active) || target?.contains(active))) held.set(xhr, active);
+});
+document.addEventListener('htmx:afterSettle', event => {
+  const { target, xhr } = event.detail;
+  const was = held.get(xhr);
+  if (!was || !target?.isConnected) return;
+  held.delete(xhr);
+  // After whatever else moves the focus on this swap.
+  setTimeout(() => {
+    if (document.activeElement && document.activeElement !== document.body) return;
+    const again = was.isConnected ? was : $$(was.tagName, target).find(el => nameOf(el) === nameOf(was) && !el.disabled);
+    if (!again && !target.hasAttribute('tabindex')) target.tabIndex = -1;
+    (again || target).focus({ preventScroll: true });
+  });
+});
+
 // Static lists (Snippets, Networks & volumes): <input data-filter data-filter-rows="#container"
 // data-filter-empty="#message"> hides the container's [data-row] rows that do not contain the text.
 for (const input of $$('input[data-filter][data-filter-rows]')) {

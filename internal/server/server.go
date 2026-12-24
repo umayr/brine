@@ -55,6 +55,7 @@ type Server struct {
 	web          *web.Handler
 	mount        *api.Startup
 	authn        *auth.Authenticator
+	catalogs     *catalog.Sources
 	// drain, when set, runs first when Brine stops: running deploys finish
 	// while Brine still answers. See SetShutdownDrain.
 	drain func() time.Time
@@ -125,12 +126,14 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	h.EnableAudit(auditLog)
 	logins := registrylogin.Open(cfg.DataDir)
 	h.EnableRegistryLogins(logins)
+	var catalogs *catalog.Sources
 	if gr != nil {
 		gr.Credentials = gitcred.Open(cfg.DataDir)
 		h.EnableGitCredentials(gr.Credentials)
-		h.EnableCatalog(catalog.NewSources(cfg.DataDir, gr))
+		catalogs = catalog.NewSources(cfg.DataDir, gr)
+		h.EnableCatalog(catalogs)
 	}
-	s := &Server{registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
+	s := &Server{catalogs: catalogs, registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	if stacks, ok := st.(repos.Stacks); ok && gr != nil {
 		s.repos = repos.New(cfg.DataDir, stacks, gr, h.LockStack)
 		h.EnableRepositories(s.repos)

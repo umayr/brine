@@ -72,7 +72,7 @@ var evaluators = map[string]string{
 
 	// Secret files, which a stack needs before a person can plan it.
 	"web.Handler.typedSecret":             confined,
-	"web.Handler.writeSecret":             confined + "; it is for a stack just made of a catalog's app, which no agent wrote",
+	"web.Handler.writeSecret":             confined + "; it is for a catalog app's new stack, or its newer recipe, which is refused while an agent's source is held",
 	"web.Handler.declaredSecrets":         confined,
 	"web.Handler.confinedSecrets":         confined,
 	"hostdeploy.Service.requirements":     confined,

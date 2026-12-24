@@ -82,7 +82,7 @@ func (s *Server) prepareWebhooks(ctx context.Context) error {
 	s.web.EnableWebhooks(svc, s.webhookDispatcher)
 	if s.mount != nil {
 		s.mount.OnStackDeleted(func(ctx context.Context, st *store.Stack) error {
-			s.forgetDrafts(ctx, st)
+			s.forgetStack(ctx, st)
 			return svc.DeleteStackTriggers(ctx, webhookStackID(st))
 		})
 	}

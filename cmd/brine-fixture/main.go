@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
@@ -198,6 +199,10 @@ func main() {
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
+			// A catalog added from the test's own repository, a stack of it edited,
+			// and its newer recipe reviewed.
+			recipeOnly = recipeOnly || *syntheticRecipes && (strings.HasPrefix(r.URL.Path, "/settings/catalogs") ||
+				strings.HasPrefix(r.URL.Path, "/stacks/newer-") || strings.HasPrefix(r.URL.Path, "/web/stacks/newer-") && r.Method == http.MethodPut)
 			// A check reaches the synthetic agent; the setting and the rule are the fixture's own.
 			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || strings.HasPrefix(r.URL.Path, "/web/stacks/library/update-rule") || r.URL.Path == "/settings/general/image-updates")
 			// Drafts and tokens are the fixture's own.
@@ -226,6 +231,9 @@ func main() {
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
+	if *syntheticRecipes {
+		webHandler.EnableCatalog(catalog.NewSources(dir, gr))
+	}
 	logins := registrylogin.Open(dir)
 	webHandler.EnableRegistryLogins(logins)
 	var manager *secretfiles.Manager

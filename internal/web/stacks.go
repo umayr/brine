@@ -121,9 +121,9 @@ config {
   engine = "%s"
   services {
     ["web"] {
-      image = "nginx:alpine"
+      image = "docker.io/library/nginx:alpine"
       ports {
-        new Port { target = 80; published = 8080 }
+        new Port { target = 80; published = 8081 }
       }
     }
   }
@@ -234,6 +234,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if role.CanOwn() {
 		detail.Variables = h.stackVariables(name, variableError)
 		detail.ManagedSecrets = h.usesManagedSecrets(name)
+		// A stack from Git can only be refused it, so it is not told.
+		detail.NewerRecipe = stack.Git == nil && h.recipeOf(stack).State == recipeNewer
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	h.addHostTarget(r.Context(), detail, stack)

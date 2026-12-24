@@ -15,12 +15,24 @@ const steadyAfter = 2 * time.Minute
 // startedRecently reads a list's Status, "Up 4 seconds" or "Up About a
 // minute". go-units words anything from two minutes up otherwise.
 func startedRecently(status string) bool {
-	return strings.HasPrefix(status, "Up ") && (strings.Contains(status, "second") || strings.Contains(status, "About a minute"))
+	return strings.HasPrefix(status, "Up ") && recent(status)
 }
 
-// SettleState marks a listed container that is between restarts.
+func recent(status string) bool {
+	return strings.Contains(status, "second") || strings.Contains(status, "About a minute")
+}
+
+// SettleState marks a listed container that is between restarts, and says
+// exited for Podman's stopped: the process has ended and the engine has not
+// cleaned up yet, which is how a crash loop looks on it most of the time.
 func SettleState(c *ContainerInfo) {
-	if c.State == "running" && c.RestartCount != nil && *c.RestartCount > 0 && startedRecently(c.Status) {
+	again := c.RestartCount != nil && *c.RestartCount > 0
+	switch {
+	case c.State == "running" && again && startedRecently(c.Status),
+		// "Exited (1) 3 seconds ago"
+		c.State == "stopped" && again && recent(c.Status):
 		c.State = "restarting"
+	case c.State == "stopped":
+		c.State = "exited"
 	}
 }

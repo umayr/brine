@@ -87,6 +87,9 @@ type stackNewData struct {
 type stackDetailData struct {
 	// Owner is set for the signed-in owner, who alone is given deploy history.
 	Owner bool
+	// NewerRecipe is set for an owner when the catalog's app has a newer recipe
+	// than the stack took.
+	NewerRecipe bool
 	// SourceHistory is whether retained revisions are on, so that Restore has
 	// something to do.
 	SourceHistory bool

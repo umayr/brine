@@ -1,13 +1,15 @@
 package web
 
 // The app catalog: choosing an app and answering its form makes an ordinary
-// stack. Nothing is deployed, and the stack keeps no tie to the catalog.
+// stack. Nothing is deployed. The stack keeps what it was made from, so that a
+// newer recipe can be offered: see catalog_newer.go.
 
 import (
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 	"slices"
 	"time"
@@ -74,13 +76,34 @@ func (h *Handler) catalogShelves() (shelves []catalogShelf, unreadable bool) {
 	return shelves, false
 }
 
+// catalogShelfOf reads one catalog. ErrSourceNotFound says there is no such
+// one; another error says that it cannot be told.
+func (h *Handler) catalogShelfOf(id string) (catalogShelf, error) {
+	shelf := catalogShelf{ID: id}
+	if id == catalog.BuiltinSource {
+		shelf.Apps = catalog.Builtin()
+		return shelf, nil
+	}
+	if h.catalogSources == nil {
+		return shelf, catalog.ErrSourceNotFound
+	}
+	list, err := h.catalogSources.List()
+	if err != nil {
+		return shelf, err
+	}
+	i := slices.IndexFunc(list, func(c catalog.Source) bool { return c.ID == id })
+	if i < 0 {
+		return shelf, catalog.ErrSourceNotFound
+	}
+	shelf.Source = &list[i]
+	shelf.Apps, shelf.Broken, err = h.catalogSources.Read(id)
+	return shelf, err
+}
+
 // catalogApp finds one app, and the catalog it is from.
 func (h *Handler) catalogApp(sourceID, appID string) (catalog.App, catalogShelf, error) {
-	shelves, _ := h.catalogShelves()
-	for _, shelf := range shelves {
-		if shelf.ID != sourceID {
-			continue
-		}
+	shelf, err := h.catalogShelfOf(sourceID)
+	if err == nil {
 		if i := slices.IndexFunc(shelf.Apps, func(a catalog.App) bool { return a.ID == appID }); i >= 0 {
 			return shelf.Apps[i], shelf, nil
 		}
@@ -152,7 +175,7 @@ type madeStack struct {
 // makeFromApp makes a stack from an app and a form's answers, or nothing and
 // says why. Secrets are written only for a browser session, which is who may
 // type one; without typed none is taken. No problem repeats a value.
-func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
+func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, source string, app catalog.App, name, host string, value func(string) string, typed bool) (made madeStack, problems []string, ok bool) {
 	refuse := func(why ...string) (madeStack, []string, bool) { return madeStack{}, why, true }
 	if err := store.ValidateStackName(name); err != nil {
 		return refuse(err.Error())
@@ -168,11 +191,8 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, app catalo
 		return refuse(err.Error())
 	}
 	if len(needs) > 0 {
-		switch {
-		case target.NoSecrets != "":
-			return refuse("This app needs secrets. " + target.NoSecrets)
-		case h.secrets == nil || h.hostDeploy == nil || h.auth == nil:
-			return refuse("This app needs secrets, which need sign-in.")
+		if why := h.noSecrets(target); why != "" {
+			return refuse("This app needs secrets" + why)
 		}
 	}
 	answers, problems := app.Answer(target.Engine, value, typed)
@@ -210,20 +230,49 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, app catalo
 		return refuse("The stack's host or author could not be saved, so no stack was made.")
 	}
 	audit.NoteObject(r.Context(), name)
-	return madeStack{Name: name, Unwritten: h.writeSecrets(r, name, answers.Secrets)}, nil, true
-}
-
-// writeSecrets writes the secrets of a stack just made, the way a typed one is,
-// and names those it did not. The caller holds the stack.
-func (h *Handler) writeSecrets(r *http.Request, name string, secrets []catalog.Secret) []string {
-	unwritten := []string{}
+	h.keepTie(name, source, app)
 	var session context.Context
-	if len(secrets) > 0 && auth.CookieAuthenticated(r) {
+	if len(answers.Secrets) > 0 && auth.CookieAuthenticated(r) {
 		if leased, release, ok := h.auth.SubmissionLease(r); ok {
 			defer release()
 			session = leased
 		}
 	}
+	return madeStack{Name: name, Unwritten: h.writeSecrets(r, session, name, answers.Secrets)}, nil, true
+}
+
+// noSecrets says why no secret can be written for a stack on target, to follow
+// "needs secrets", or is empty.
+func (h *Handler) noSecrets(target catalogTarget) string {
+	switch {
+	case target.NoSecrets != "":
+		return ". " + target.NoSecrets
+	case h.secrets == nil || h.hostDeploy == nil || h.auth == nil:
+		return ", which need sign-in."
+	}
+	return ""
+}
+
+// keepTie keeps with a stack just made which app it is of. Without it the stack
+// is as good, and is only never told of a newer recipe.
+func (h *Handler) keepTie(name, source string, app catalog.App) {
+	if h.catalogSources == nil {
+		return
+	}
+	stack, err := h.store.Get(name)
+	if err == nil {
+		err = h.catalogSources.SaveTie(name, catalog.Tie{Stack: stack.CreatedAt, Source: source, App: app.ID, Recipe: app.Recipe, Inputs: app.Inputs})
+	}
+	if err != nil {
+		log.Printf("keep the app %s was made from: %v", name, err)
+	}
+}
+
+// writeSecrets writes the secrets a catalog's app asked for, the way a typed
+// one is, and names those it did not. The caller holds the stack, and session is
+// the browser's submission lease, nil for any other request.
+func (h *Handler) writeSecrets(r *http.Request, session context.Context, name string, secrets []catalog.Secret) []string {
+	unwritten := []string{}
 	// Once admitted a write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
 	defer cancel()
@@ -328,7 +377,7 @@ func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusBadRequest, "invalid request body", nil)
 		return
 	}
-	app, _, err := h.catalogApp(req.Source, req.App)
+	app, shelf, err := h.catalogApp(req.Source, req.App)
 	if err != nil {
 		fail(http.StatusNotFound, err.Error(), nil)
 		return
@@ -353,7 +402,7 @@ func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 		}
 		return ""
 	}
-	made, problems, ok := h.makeFromApp(w, r, app, req.Name, req.Host, value, false)
+	made, problems, ok := h.makeFromApp(w, r, shelf.ID, app, req.Name, req.Host, value, false)
 	switch {
 	case !ok:
 	case len(problems) > 0:
@@ -368,4 +417,5 @@ func (h *Handler) apiCatalogCreate(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) mountCatalog(r chi.Router) {
 	r.Get("/api/catalog", h.apiCatalog)
 	r.Post("/api/catalog/stacks", h.apiCatalogCreate)
+	r.Get("/api/stacks/{name}/recipe", h.apiStackRecipe)
 }

@@ -9,9 +9,9 @@
   <td class="ui-cell-muted ui-cell-num" data-l="">{{formatBytes .Size}}</td>
   <td class="ui-cell-muted" data-l="Created"><time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></td>
   <td class="ui-cell-right ui-cell-act">
-    {{if and $own (not .Kept)}}<span class="ui-row-actions"><button type="button" aria-describedby="image-label-{{.ID}}" class="ui-button ui-button-ghost ui-button-xs inv-danger"
+    {{if and $own (not .Kept)}}<button type="button" aria-describedby="image-label-{{.ID}}" class="ui-button ui-button-ghost ui-button-xs inv-danger"
       onclick="confirmAction('Remove image', 'Remove {{if .Tags}}{{index .Tags 0}}{{else}}{{.ID}}{{end}}?', () => removeImage('{{.ID}}'))"
-    >Remove</button></span>{{end}}
+    >Remove</button>{{end}}
   </td>
 </tr>
 {{else}}

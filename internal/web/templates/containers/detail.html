@@ -14,14 +14,14 @@
 {{if .Remote}}
     <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
       {{$base := .Remote.Base}}{{range .Remote.Actions}}
-      {{if .Off}}<button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" aria-disabled="true" aria-describedby="detail-{{.Verb}}-why" title="{{.Why}}">{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button><span id="detail-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
+      {{if .Off}}<button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" aria-disabled="true" aria-describedby="detail-{{.Verb}}-why" title="{{.Why}}">{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button><span id="detail-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
       {{else}}<button type="button" data-bar class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
         data-host-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="{{$base}}/{{.Verb}}?view=state"{{if .Emergency}}
         hx-vals='{"emergency":"1"}'{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
-      >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
+      >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-cw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
       {{if and .ConsoleAvailable .CSRF}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/hosts/{{.Remote.HostID}}/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
       {{end}}
@@ -50,7 +50,7 @@
         hx-post="/web/containers/{{.Container.ID}}/restart?view=state"
         hx-target="#container-state"
         hx-swap="innerHTML"
-      >{{icon "rotate-ccw"}}<span>Restart</span></button>
+      >{{icon "rotate-cw"}}<span>Restart</span></button>
       {{end}}
       {{if and .ConsoleAvailable .CSRF}}
       <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
