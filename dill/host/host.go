@@ -161,4 +161,7 @@ type Info struct {
 	// Moves reports that a stack can be moved from and to this host with its
 	// data, see [Host.SurveyMove].
 	Moves bool
+	// Storage reports that containers are held back until their storage is
+	// there, and that [Host.Storage] looks for it.
+	Storage bool
 }

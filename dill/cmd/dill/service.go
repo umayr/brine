@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
@@ -202,6 +203,9 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	if err := g.Preflight(ctx, engine, stack, opts.Timeout, actions, mkSink); err != nil {
 		return err
 	}
+	if err := checkStartStorage(ctx, engine, stack, cfg, selected, fs.Args(), restart); err != nil {
+		return err
+	}
 	if restart {
 		if len(fs.Args()) > 0 {
 			// The dependency/stale-name census is a safety boundary, not the
@@ -239,4 +243,24 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		}
 	}
 	return g.Run(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink)
+}
+
+// checkStartStorage looks for the storage of what the command starts, before a
+// restart stops anything. What runs already, and is not restarted, is left out.
+func checkStartStorage(ctx context.Context, engine orchestrator.Engine, stack string, cfg *config.DillConfig, selected map[string]*config.Service, requested []string, restart bool) error {
+	starting := map[string]string{}
+	for name, service := range selected {
+		container := service.EffectiveContainerName(stack, name)
+		if !restart || len(requested) > 0 && !slices.Contains(requested, name) {
+			status, err := engine.ServiceStatus(ctx, container)
+			if err != nil {
+				return err
+			}
+			if status.State == "running" {
+				continue
+			}
+		}
+		starting[name] = container
+	}
+	return core.CheckStartStorage(ctx, engine, stack, cfg, starting)
 }

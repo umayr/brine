@@ -2,6 +2,7 @@ package config
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -69,5 +70,73 @@ func TestExpectedStorage(t *testing.T) {
 	}
 	if after, err := ServiceConfigHash("s", "app", expecting); err != nil || after != before {
 		t.Fatal("the config hash changed", err)
+	}
+}
+
+func TestHoldStorage(t *testing.T) {
+	bind := func(source string) json.RawMessage {
+		return json.RawMessage(`{"type":"bind","source":"` + source + `","target":"/data","expect":{"id":"a","file":"m"}}`)
+	}
+	stack := func() *DillConfig {
+		return &DillConfig{Services: map[string]*Service{
+			"db":    {Image: "db", Mounts: []json.RawMessage{json.RawMessage(`{"type":"volume","volume":"db","target":"/db"}`), bind("/mnt/nas")}},
+			"web":   {Image: "web", DependsOn: []string{"cache", "db", "gone"}, Mounts: []json.RawMessage{bind("/mnt/nas"), bind("/mnt/photos")}[1:]},
+			"proxy": {Image: "proxy", DependsOn: []string{"web"}},
+			"cache": {Image: "cache"},
+		}, Volumes: map[string]VolumeDeclaration{"db": {Ownership: VolumeManaged, Expect: &StorageMarker{ID: "b", File: "which"}}}}
+	}
+	holds := func(cfg *DillConfig, service string) string {
+		var out []string
+		for _, h := range cfg.Services[service].Holds {
+			out = append(out, h.EngineName("app")+"/"+h.Expect.File)
+		}
+		return strings.Join(out, " ")
+	}
+	cfg := stack()
+	if err := BindVolumes(cfg); err != nil {
+		t.Fatal(err)
+	}
+	before, err := ServiceConfigHash("app", "web", cfg.Services["web"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := HoldStorage(cfg); err != nil {
+		t.Fatal(err)
+	}
+	for service, want := range map[string]string{
+		"cache": "", "db": "app_db/which /mnt/nas/m",
+		"web": "/mnt/photos/m app_db/which /mnt/nas/m", "proxy": "/mnt/photos/m app_db/which /mnt/nas/m",
+	} {
+		if got := holds(cfg, service); got != want {
+			t.Errorf("%s holds %q, want %q", service, got, want)
+		}
+	}
+	// An upgrade must not recreate a container.
+	if after, err := ServiceConfigHash("app", "web", cfg.Services["web"]); err != nil || after != before {
+		t.Error("a hold changes the hash", err)
+	}
+	// What start refuses is not held: nothing would bring it back.
+	for name, change := range map[string]func(*Service){
+		"privileged":        func(s *Service) { s.Privileged = true },
+		"shared namespaces": func(s *Service) { s.NetworkOwner = "web" },
+	} {
+		cfg := stack()
+		change(cfg.Services["cache"])
+		if err := errors.Join(BindVolumes(cfg), HoldStorage(cfg)); err != nil || holds(cfg, "db") != "" {
+			t.Error(name, err, holds(cfg, "db"))
+		}
+	}
+}
+
+func TestStorageProbe(t *testing.T) {
+	for kind, source := range map[string]string{"bind": "/mnt/nas", "volume": "photos"} {
+		probe, err := StorageProbe(kind, source, "m", "sha256:1")
+		if err != nil {
+			t.Fatal(kind, err)
+		}
+		mounts, err := probe.NormalizedVolumes()
+		if err != nil || len(mounts) != 1 || mounts[0].EngineName("app") != source || mounts[0].Expect.File != "m" || !mounts[0].ReadOnly || probe.ImageRef() != "sha256:1" {
+			t.Error(kind, err, mounts)
+		}
 	}
 }
