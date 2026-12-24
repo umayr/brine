@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/composeproject"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -46,6 +47,7 @@ type Engine interface {
 	ReadHostDetails(context.Context) (engine.HostDetails, error)
 	ReadContainerDetail(context.Context, string) (engine.ContainerDetail, error)
 	ReadPodmanStorage(context.Context) (graphRoot string, uid uint32, err error)
+	ReadComposeProject(context.Context, string) (composeproject.Input, error)
 }
 
 // Service answers Brine's calls. Calls it does not implement fail as
@@ -146,6 +148,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	}
 	if out.Access == agentapi.Access_ACCESS_DEPLOY && engine.Offers[engine.ImageOriginReader](s.Engine) {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
+	}
+	if out.Access == agentapi.Access_ACCESS_DEPLOY {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
 	}
 	s.describeDeploy(ctx, out)
 	return out, nil
