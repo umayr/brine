@@ -1,19 +1,20 @@
 /* Settings → Agents, the agent's part of the token form, and a draft's review. */
 .agent-form { max-width: 42.5rem; margin-bottom: var(--space-8); }
 .agent-tools { margin: 0; padding: 0; border: 0; min-width: 0; }
-.agent-tools legend { padding: 0; margin: var(--space-4) 0 var(--space-1); font-weight: var(--font-weight-semibold); }
+.agent-tools legend { padding: 0; margin: var(--space-5) 0 var(--space-1); font-weight: var(--font-weight-semibold); }
 .agent-tool { display: flex; align-items: flex-start; gap: var(--space-3); padding: var(--space-2) 0; cursor: pointer; }
 .agent-tool > input { flex: none; margin-top: var(--space-0-5); }
 .agent-tool > span { min-width: 0; }
 .agent-tool b { display: block; font-weight: var(--font-weight-medium); }
 .agent-save { display: grid; justify-items: start; gap: var(--space-2); margin-top: var(--space-4); }
 .agent-save > .ui-input { max-width: 26.25rem; }
-.agent-steps { display: grid; gap: var(--space-4); margin: 0 0 var(--space-4); padding-inline-start: var(--space-5); }
+.agent-steps { display: grid; list-style: decimal; gap: var(--space-4); margin: 0 0 var(--space-4); padding-inline-start: var(--space-5); }
+.agent-steps a, .draft-others a { text-decoration: underline; text-underline-offset: 2px; }
 .agent-copy { display: flex; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-2); }
 .agent-copy > code { flex: 1; min-width: 0; padding: var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-control); overflow-wrap: anywhere; }
 
 /* The stacks and choices show only while the role is Agent. */
-.agent-scope { grid-column: 1 / -1; }
+.agent-scope { grid-column: 1 / -1; display: grid; gap: var(--space-4); }
 .ui-form:not(:has(#token-role option[value="propose"]:checked)) .agent-scope { display: none; }
 .agent-stacks { max-height: 15rem; overflow: auto; }
 
@@ -22,11 +23,12 @@
 .draft-page section { display: grid; gap: var(--space-3); }
 .draft-page section > * { min-width: 0; }
 #draft-findings { display: grid; gap: var(--space-3); }
-#draft-findings ul, .draft-others { margin: 0; padding-inline-start: var(--space-5); }
+.draft-page > *, .draft-page .ui-alert, .draft-page .ui-okline, .draft-page h2 { margin-block: 0; }
+#draft-findings ul, .draft-others { margin: 0; padding: 0; }
 .draft-note { margin: 0; }
 .draft-note figcaption { color: var(--text-muted); font-size: var(--font-size-sm); }
 .draft-note blockquote { margin: var(--space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.draft-file h3 { margin: 0; font-size: var(--font-size-base); overflow-wrap: anywhere; }
+.draft-file h3 { margin: 0 0 var(--space-1); font-size: var(--font-size-base); overflow-wrap: anywhere; }
 @media (max-width: 680px) {
   .agent-copy { flex-direction: column; }
   .agent-copy > code { align-self: stretch; }

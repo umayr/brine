@@ -212,3 +212,50 @@ func TestForgetRemovesADeletedStacksDrafts(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Waiting is kept between calls, and follows every change.
+func TestWaitingFollowsEveryChange(t *testing.T) {
+	s := Open(t.TempDir())
+	names := func() string {
+		t.Helper()
+		live, damaged, err := s.Waiting()
+		if err != nil || len(damaged) != 0 {
+			t.Fatal(damaged, err)
+		}
+		var out []string
+		for _, d := range live {
+			out = append(out, d.Stack)
+		}
+		return strings.Join(out, " ")
+	}
+	save := func(stack string) Draft {
+		t.Helper()
+		d, err := s.Save(Draft{Stack: stack, New: true, Files: map[string]string{Entrypoint: "// x"}, Author: "a", AuthorID: "a"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	if names() != "" {
+		t.Fatal(names())
+	}
+	one := save("one")
+	if names() != "one" {
+		t.Fatal(names())
+	}
+	two := save("two")
+	if err := s.Discard(one.ID); err != nil || names() != "two" {
+		t.Fatal(names(), err)
+	}
+	if err := s.Accept(two.ID, two.Digest(), func(Draft) error { return nil }); err != nil || names() != "" {
+		t.Fatal(names(), err)
+	}
+	save("three")
+	if names() != "three" {
+		t.Fatal(names())
+	}
+	s.now = func() time.Time { return time.Now().Add(Life + time.Hour) }
+	if names() != "" {
+		t.Fatal("an ended draft still waits")
+	}
+}

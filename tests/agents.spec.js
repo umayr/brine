@@ -88,6 +88,10 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await expect(page.getByText('Secrets not on the host yet')).toBeVisible();
   await expect(page.getByLabel('Difference in compose.pkl')).toContainText('homepage-with-a-long-name:2.0.0');
   await fitsEverywhere(page, 'draft');
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(page.getByRole('button', { name: 'Accept' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Discard' })).toBeInViewport();
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.getByRole('button', { name: 'Accept' }).focus();
   await page.keyboard.press('Enter');

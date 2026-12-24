@@ -17,9 +17,11 @@
   {{with .Note}}<figure class="draft-note"><figcaption>The agent's note</figcaption><blockquote>{{.}}</blockquote></figure>{{end}}
   {{end}}
 
+  {{if and .Review (not .Blocked)}}<form id="draft-accept" method="post" action="/drafts/{{.ID}}/accept" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"></form>{{end}}
+  <form id="draft-discard" method="post" action="/drafts/{{.ID}}/discard" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
   <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Draft actions">
-    {{if and .Review (not .Blocked)}}<form method="post" action="/drafts/{{.ID}}/accept"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"><button type="submit" class="ui-button ui-button-primary" aria-describedby="draft-accept-note">Accept</button></form>{{end}}
-    <form method="post" action="/drafts/{{.ID}}/discard"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit" class="ui-button ui-button-outline" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button></form>
+    {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" aria-describedby="draft-accept-note">Accept</button>{{end}}
+    <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-outline" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button>
   </div>
   {{if .Review}}
   {{if not .Blocked}}<p class="set-note" id="draft-accept-note">Accepting saves these files as the stack's, as if you typed them. It deploys nothing: plan the stack afterwards.</p>
