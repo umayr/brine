@@ -11,7 +11,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
   review. Volumes, containers and build cache are not.
 - [Shared networks](containers.md#shared-networks) are bridge networks with an
-  IPv4 subnet of your choice; IPv6 addresses are the engine's.
+  IPv4 subnet of your choice; IPv6 addresses are the engine's. A subnet is
+  checked against the host's main route table only: routes that a VPN keeps in a
+  table of its own, as Tailscale does, are not seen.
 - That a stack names a network as external is known from its plans and deploys.
   A recipe never planned on the host does not stop its network being removed.
 - No container stats where the engine reports none (Podman without cgroups).

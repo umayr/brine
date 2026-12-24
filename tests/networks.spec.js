@@ -2,7 +2,7 @@ const { test, expect } = require('@playwright/test');
 const { testURL } = require('./helpers/ports.cjs');
 
 // Its own fixture: it makes and removes networks, and a plan misses one.
-const base = testURL(115, '');
+const base = testURL(131, '');
 
 test.describe.configure({ mode: 'serial' });
 
