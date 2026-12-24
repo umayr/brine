@@ -242,6 +242,13 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 				return nil, err
 			}
 		}
+		if c, ok := engine.(interface {
+			CheckNetworkAddressing(context.Context, string, []config.ResolvedNetwork) error
+		}); ok {
+			if err := c.CheckNetworkAddressing(ctx, name, nets); err != nil {
+				return nil, err
+			}
+		}
 		for _, r := range nets {
 			if r.Implicit || seen[r.EngineName] {
 				continue
@@ -741,6 +748,7 @@ func diffNetworks(name string, svc *config.Service, live *orchestrator.LiveConfi
 		return nil
 	}
 	want := map[string]string{}
+	fixed := map[string]config.ResolvedNetwork{}
 	if len(resolved) == 0 {
 		if !hashChanged {
 			return nil
@@ -748,7 +756,8 @@ func diffNetworks(name string, svc *config.Service, live *orchestrator.LiveConfi
 		want[stack] = formatAttachment(nil)
 	}
 	for _, r := range resolved {
-		want[r.EngineName] = formatAttachment(r.ExplicitAliases(name))
+		want[r.EngineName] = formatAttachment(r.ExplicitAliases(name)) + formatAddresses(r.IPv4Address, r.IPv6Address, r.MACAddress)
+		fixed[r.EngineName] = r
 	}
 	// The service name is an implicit alias everywhere except on declared external networks.
 	external := map[string]bool{}
@@ -768,7 +777,17 @@ func diffNetworks(name string, svc *config.Service, live *orchestrator.LiveConfi
 			}
 			aliases = append(aliases, alias)
 		}
-		liveMap[a.Network] = formatAttachment(aliases)
+		// Only what the recipe fixes is compared. An engine can leave it out, as
+		// for a stopped container: then an unchanged recipe is taken as applied.
+		r := fixed[a.Network]
+		same := func(want, have string) string {
+			if want == "" || have == "" && !hashChanged {
+				return want
+			}
+			return have
+		}
+		liveMap[a.Network] = formatAttachment(aliases) +
+			formatAddresses(same(r.IPv4Address, a.IPv4Address), same(r.IPv6Address, a.IPv6Address), same(r.MACAddress, strings.ToLower(a.MACAddress)))
 	}
 	if len(live.Attachments) == 0 {
 		for _, n := range live.Networks {
@@ -836,6 +855,17 @@ func normalizeRestart(r string) string {
 		return "no"
 	}
 	return r
+}
+
+// formatAddresses is the fixed addresses of an attachment as a plan shows them.
+func formatAddresses(ipv4, ipv6, mac string) string {
+	var out strings.Builder
+	for _, f := range [][2]string{{"ipv4Address", ipv4}, {"ipv6Address", ipv6}, {"macAddress", mac}} {
+		if f[1] != "" {
+			out.WriteString(" " + f[0] + "=" + f[1])
+		}
+	}
+	return out.String()
 }
 
 // normalizeNetworkMode treats Docker's default bridge mode representations as

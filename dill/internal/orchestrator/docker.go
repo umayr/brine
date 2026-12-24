@@ -452,7 +452,11 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	if len(resolvedNets) > 0 {
 		endpoints := make(map[string]*network.EndpointSettings, len(resolvedNets))
 		for _, r := range resolvedNets {
-			endpoints[r.EngineName] = &network.EndpointSettings{Aliases: r.Aliases}
+			endpoint := &network.EndpointSettings{Aliases: r.Aliases, MacAddress: r.MACAddress}
+			if r.IPv4Address != "" || r.IPv6Address != "" {
+				endpoint.IPAMConfig = &network.EndpointIPAMConfig{IPv4Address: r.IPv4Address, IPv6Address: r.IPv6Address}
+			}
+			endpoints[r.EngineName] = endpoint
 		}
 		netCfg = &network.NetworkingConfig{EndpointsConfig: endpoints}
 	} else if svc.NetworkMode == "" && svc.NetworkOwner == "" {
@@ -639,14 +643,17 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 
 	var networks []string
 	networksKnown := info.NetworkSettings.Networks != nil
-	netAliases := map[string][]string{}
+	attached := map[string]NetworkAttachment{}
 	for name, ep := range info.NetworkSettings.Networks {
 		networks = append(networks, name)
+		var a NetworkAttachment
 		if ep != nil {
-			netAliases[name] = ep.Aliases
-		} else {
-			netAliases[name] = nil
+			a.Aliases, a.MACAddress = ep.Aliases, ep.MacAddress
+			if c := ep.IPAMConfig; c != nil {
+				a.IPv4Address, a.IPv6Address = c.IPv4Address, c.IPv6Address
+			}
 		}
+		attached[name] = a
 	}
 	sort.Strings(networks)
 
@@ -806,7 +813,7 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		NetworkMode:      string(info.HostConfig.NetworkMode),
 		NetworksKnown:    networksKnown,
 		Networks:         networks,
-		Attachments:      attachmentsFromAliases(netAliases),
+		Attachments:      sortedAttachments(attached),
 		User:             info.Config.User,
 		HealthTest:       healthTest,
 		ImageHealthTest:  imageHealthTest,

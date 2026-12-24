@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"net"
 	"net/http"
 	"os"
 	"slices"
@@ -368,7 +369,20 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
 		s.Networks = map[string]nettypes.PerNetworkOptions{}
 		for _, r := range resolvedNets {
-			s.Networks[r.EngineName] = nettypes.PerNetworkOptions{Aliases: r.Aliases}
+			options := nettypes.PerNetworkOptions{Aliases: r.Aliases}
+			for _, address := range []string{r.IPv4Address, r.IPv6Address} {
+				if address != "" {
+					options.StaticIPs = append(options.StaticIPs, net.ParseIP(address))
+				}
+			}
+			if r.MACAddress != "" {
+				mac, err := net.ParseMAC(r.MACAddress)
+				if err != nil {
+					return "", fmt.Errorf("service %s: invalid macAddress", name)
+				}
+				options.StaticMAC = nettypes.HardwareAddr(mac)
+			}
+			s.Networks[r.EngineName] = options
 		}
 	} else if svc.NetworkMode != "" {
 		s.NetNS = specgen.Namespace{NSMode: specgen.NamespaceMode(svc.NetworkMode)}
@@ -774,15 +788,15 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 
 	var networks []string
 	networksKnown := data.NetworkSettings != nil && data.NetworkSettings.Networks != nil
-	netAliases := map[string][]string{}
+	attached := map[string]NetworkAttachment{}
 	if networksKnown {
 		for name, ep := range data.NetworkSettings.Networks {
 			networks = append(networks, name)
+			var a NetworkAttachment
 			if ep != nil {
-				netAliases[name] = ep.Aliases
-			} else {
-				netAliases[name] = nil
+				a = NetworkAttachment{Aliases: ep.Aliases, IPv4Address: ep.IPAddress, IPv6Address: ep.GlobalIPv6Address, MACAddress: ep.MacAddress}
 			}
+			attached[name] = a
 		}
 	}
 	sort.Strings(networks)
@@ -992,7 +1006,7 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		NetworkMode:      networkMode,
 		NetworksKnown:    networksKnown,
 		Networks:         networks,
-		Attachments:      attachmentsFromAliases(netAliases),
+		Attachments:      sortedAttachments(attached),
 		User:             user,
 		HealthTest:       healthTest,
 		ImageHealthTest:  imageHealthTest,
