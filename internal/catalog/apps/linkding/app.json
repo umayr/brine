@@ -1,0 +1,5 @@
+{"format": 1, "name": "Linkding", "about": "A bookmark manager.", "website": "https://linkding.link", "inputs": [
+    {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "9090", "required": true},
+    {"name": "admin", "label": "Admin user name", "type": "text", "variable": "ADMIN_USERNAME", "default": "admin", "required": true},
+    {"name": "admin-password", "label": "Admin password", "type": "secret", "secret": "admin-password", "required": true}
+]}

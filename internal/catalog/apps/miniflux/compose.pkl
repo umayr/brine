@@ -1,0 +1,65 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  secrets {
+    new { name = "admin-password" }
+    new { name = "db-password" }
+  }
+  services {
+    ["miniflux"] {
+      image = "docker.io/miniflux/miniflux:2.3.7"
+      restart = "unless-stopped"
+      // The database password reaches Miniflux without being on a command line.
+      command = List("sh", "-c", #"PGPASSWORD="$(cat /run/secrets/db-password)" && export PGPASSWORD && exec /usr/bin/miniflux"#)
+      dependsOn { new Dependency { service = "db"; condition = "healthy" } }
+      environment {
+        ["DATABASE_URL"] = "host=db user=miniflux dbname=miniflux sslmode=disable"
+        ["RUN_MIGRATIONS"] = "1"
+        ["CREATE_ADMIN"] = "1"
+        ["ADMIN_USERNAME"] = read?("env:BRINE_VAR_ADMIN_USERNAME") ?? "admin"
+        ["ADMIN_PASSWORD_FILE"] = "/run/secrets/admin-password"
+      }
+      ports {
+        new Port { target = 8080; published = (read?("env:BRINE_VAR_PORT") ?? "8080").toInt() }
+      }
+      secrets {
+        new SecretGrant { name = "admin-password"; target = "/run/secrets/admin-password"; uid = 65534; gid = 65534 }
+        new SecretGrant { name = "db-password"; target = "/run/secrets/db-password"; uid = 65534; gid = 65534 }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("/usr/bin/miniflux", "-healthcheck", "auto") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+    ["db"] {
+      image = "docker.io/library/postgres:18.7-alpine"
+      restart = "unless-stopped"
+      environment {
+        ["POSTGRES_USER"] = "miniflux"
+        ["POSTGRES_DB"] = "miniflux"
+        ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db-password"
+      }
+      mounts {
+        new VolumeMount { volume = "db"; target = "/var/lib/postgresql" }
+      }
+      secrets {
+        new SecretGrant { name = "db-password"; target = "/run/secrets/db-password"; uid = 65534; gid = 65534 }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("pg_isready", "-h", "127.0.0.1", "-U", "miniflux") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["db"] {}
+  }
+}

@@ -1,0 +1,31 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  services {
+    ["homepage"] {
+      image = "ghcr.io/gethomepage/homepage:v2.11.0"
+      restart = "unless-stopped"
+      environment {
+        ["HOMEPAGE_ALLOWED_HOSTS"] = read("env:BRINE_VAR_ALLOWED_HOSTS")
+      }
+      ports {
+        new Port { target = 3000; published = (read?("env:BRINE_VAR_PORT") ?? "3010").toInt() }
+      }
+      mounts {
+        new VolumeMount { volume = "config"; target = "/app/config" }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/healthcheck") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["config"] {}
+  }
+}

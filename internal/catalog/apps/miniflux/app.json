@@ -1,0 +1,6 @@
+{"format": 1, "name": "Miniflux", "about": "A small feed reader, with its PostgreSQL database.", "website": "https://miniflux.app", "inputs": [
+    {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "8080", "required": true},
+    {"name": "admin", "label": "Admin user name", "type": "text", "variable": "ADMIN_USERNAME", "default": "admin", "required": true},
+    {"name": "admin-password", "label": "Admin password, at least 6 characters", "type": "secret", "secret": "admin-password", "required": true},
+    {"name": "db-password", "label": "Database password", "type": "secret", "secret": "db-password", "required": true, "generate": true}
+]}
