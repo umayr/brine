@@ -124,7 +124,7 @@ func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
 }
 
 func TestEmergencyStopButtonsSendExplicitField(t *testing.T) {
-	for _, f := range []string{"templates/partials/container-rows.html", "templates/containers/detail.html"} {
+	for _, f := range []string{"templates/containers/detail.html"} {
 		data, err := os.ReadFile(f)
 		if err != nil || !strings.Contains(string(data), `hx-vals='{"emergency":"1"}'`) {
 			t.Fatalf("%s lacks the explicit emergency field", f)

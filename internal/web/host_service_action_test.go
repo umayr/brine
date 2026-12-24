@@ -69,21 +69,13 @@ func newServiceRig(t *testing.T, access agentapi.Access, actions []string) *serv
 // actions are. The emergency stop still goes to the engine, and nothing else does.
 func TestManagedContainerOnAHostGoesThroughTheAgent(t *testing.T) {
 	r := newServiceRig(t, agentapi.Access_ACCESS_DEPLOY, allActions)
-	group := r.get("/web/host-groups/" + r.id).Body.String()
-	for _, want := range []string{
-		`hx-post="/web/hosts/` + r.id + `/containers/` + r.web + `/restart"`,
-		`hx-post="/web/hosts/` + r.id + `/containers/` + r.old + `/start"`,
-		"Emergency stop",
-	} {
-		if !strings.Contains(group, want) {
-			t.Fatalf("the group does not offer %q: %s", want, group)
+	for container, verb := range map[string]string{r.web: "restart", r.old: "start"} {
+		detail := r.detail(r.id, container)
+		if !strings.Contains(detail, `hx-post="/web/hosts/`+r.id+`/containers/`+container+`/`+verb+`?view=state"`) || strings.Contains(detail, ">"+textManaged+"<") {
+			t.Errorf("the page does not offer %s, or says it is Dill's: %s", verb, detail)
 		}
 	}
-	if strings.Contains(group, ">"+textManaged+"<") {
-		t.Error("a container Brine can run says it is Dill's")
-	}
-	detail := r.get("/hosts/" + r.id + "/containers/" + r.web).Body.String()
-	if !strings.Contains(detail, `/restart?view=state"`) || !strings.Contains(detail, "Emergency stop") {
+	if detail := r.detail(r.id, r.web); !strings.Contains(detail, "Emergency stop") {
 		t.Errorf("the detail page: %s", detail)
 	}
 

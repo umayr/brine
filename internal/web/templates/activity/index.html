@@ -6,7 +6,7 @@
 {{define "content"}}
 <div class="inv activity" data-activity-view>
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
-  <header class="ui-head"><h1 id="activity-heading" class="ui-head-title" tabindex="-1">Activity<span class="ui-head-count" aria-hidden="true">{{.Total}}</span></h1></header>
+  <h1 id="activity-heading" class="sr-only" tabindex="-1">Activity</h1>
   <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown. “Reported OK” means a source reported success; Brine did not verify it. Webhook requests keep only the newest 200. Older operations are not listed.</p>
   {{range .Problems}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-activity-unavailable" .Key))}}

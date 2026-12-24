@@ -5,7 +5,6 @@ import (
 	"net/http"
 
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/engine"
 )
 
 // may is what the signed-in account's role lets a page offer. The routes refuse
@@ -28,36 +27,3 @@ func mayOfContext(ctx context.Context) may {
 func mayOf(r *http.Request) may { return mayOfContext(r.Context()) }
 
 func (p *pageData) setMay(m may) { p.may = m }
-
-// A list of containers carries its account's limits in its type.
-type (
-	deployerRows []engine.ContainerInfo
-	viewerRows   []engine.ContainerInfo
-)
-
-func (deployerRows) CanRun() bool { return true }
-func (deployerRows) CanOwn() bool { return false }
-func (viewerRows) CanRun() bool   { return false }
-func (viewerRows) CanOwn() bool   { return false }
-
-func containerRowsFor(rows []engine.ContainerInfo, m may) any {
-	switch {
-	case !m.CanRun():
-		return viewerRows(rows)
-	case !m.CanOwn():
-		return deployerRows(rows)
-	}
-	return rows
-}
-
-// canRun and canOwn are CanRun and CanOwn for a template's data that may carry
-// no limits.
-func canRun(data any) bool {
-	m, ok := data.(interface{ CanRun() bool })
-	return !ok || m.CanRun()
-}
-
-func canOwn(data any) bool {
-	m, ok := data.(interface{ CanOwn() bool })
-	return !ok || m.CanOwn()
-}

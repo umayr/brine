@@ -264,22 +264,6 @@ func TestRestartCountPlumbing(t *testing.T) {
 	if newContainerView(engine.ContainerInfo{ID: "b", Name: "b", State: "running"}, "s").Restarts != "" {
 		t.Fatal("unknown became a number")
 	}
-	h := &Handler{}
-	w := newRecorder()
-	h.renderPartial(w, newRequest(), "container-rows", []engine.ContainerInfo{
-		{ID: "a1", Name: "known-zero", State: "running", RestartCount: &zero},
-		{ID: "b2", Name: "known-three", State: "running", RestartCount: &three},
-		{ID: "c3", Name: "unknown", State: "running"},
-	})
-	body := w.Body.String()
-	for _, want := range []string{`data-col="restarts" class="ui-cell-muted" data-l="Restarts">0<`, `data-l="Restarts">3<`, "Restart count not reported"} {
-		if !strings.Contains(body, want) {
-			t.Errorf("container rows missing %q", want)
-		}
-	}
-	if strings.Count(body, "Restart count not reported") != 1 {
-		t.Error("only the unknown container shows the not-reported dash")
-	}
 }
 
 func TestAttentionReasonCarriesRestartCount(t *testing.T) {

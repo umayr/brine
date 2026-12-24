@@ -61,7 +61,8 @@ func TestContainerActionRendersRequestedView(t *testing.T) {
 		want            []string
 	}{
 		{"?view=state", "<tr", []string{"Running</span>", `id="container-status" hx-swap-oob="innerHTML">Up &lt;1 second`}},
-		{"", "hx-swap-oob", []string{"<tr", "Up &lt;1 second"}},
+		// A list reads itself again, so it is answered with nothing.
+		{"", "<", nil},
 	} {
 		w := httptest.NewRecorder()
 		h.containerStart(w, httptest.NewRequest(http.MethodPost, "/"+tc.query, nil))
@@ -84,8 +85,8 @@ func TestContainerRowsHandlerStates(t *testing.T) {
 		want   []string
 	}{
 		{"empty", containerListEngine{}, []string{"No containers found.", "configured engine returned no containers"}},
-		{"engine error", containerListEngine{err: errors.New("engine <offline>")}, []string{"Inventory is unavailable", "engine &lt;offline&gt;", "colspan=\"10\"", "Retry", "hx-sync=\"#containers-body:replace\""}},
-		{"populated", containerListEngine{containers: []engine.ContainerInfo{{ID: "123", Name: "example", State: "running"}}}, []string{"example", "Running", "Stop"}},
+		{"engine error", containerListEngine{err: errors.New("engine <offline>")}, []string{"Inventory is unavailable", "engine &lt;offline&gt;", "Retry", "hx-sync=\"#containers-body:replace\""}},
+		{"populated", containerListEngine{containers: []engine.ContainerInfo{{ID: "123", Name: "example", State: "running"}}}, []string{"example", "Running", `href="/containers/123"`}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &Handler{agent: agent.NewLocalAgent(tc.engine, nil)}

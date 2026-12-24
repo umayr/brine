@@ -1,5 +1,6 @@
 /* Snippets and Networks & volumes. */
 .lib-section { margin-bottom: var(--space-7); }
+.ui-table + .ui-section-title { margin-top: var(--space-7); }
 .lib-scroll { overflow-x: auto; }
 .lib-scroll:focus-visible { outline-offset: -2px; }
 .lib-toolbar { margin-top: var(--space-4); }

@@ -49,6 +49,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Container not found", http.StatusNotFound)
 		return
 	}
+	attachRestarts(r.Context(), h.agent.Engine(), c)
 	h.render(w, r, "containers/detail.html", &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
@@ -66,8 +67,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "container-list-error", err.Error())
 		return
 	}
-	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
-	h.renderPartial(w, r, "container-rows", containerRowsFor(problemsFirst(containers), mayOf(r)))
+	h.renderPartial(w, r, "container-tree", containerTree(localGroupID, h.machineName(r.Context()), containers, h.brineStacks(), false))
 }
 
 // managedContainerAction routes a Dill-associated container's lifecycle action
@@ -178,14 +178,22 @@ func (h *Handler) renderContainerRow(w http.ResponseWriter, r *http.Request, id 
 		http.Error(w, "Container action could not be confirmed", http.StatusBadGateway)
 		return
 	}
+	h.renderChanged(w, r, c)
+}
+
+// renderChanged answers a change to a container: its state for the container's
+// own page, which asks for it, and nothing for a list, which reads itself again.
+func (h *Handler) renderChanged(w http.ResponseWriter, r *http.Request, c *engine.ContainerInfo) {
 	if r.URL.Query().Get("view") == "state" {
 		h.renderPartial(w, r, "container-state", c)
-		return
 	}
-	// Render a single row as a slice of one
+}
+
+// attachRestarts fills in one container's restart count, where it is reported.
+func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerInfo) {
 	row := []engine.ContainerInfo{*c}
-	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), row)
-	h.renderPartial(w, r, "container-rows", containerRowsFor(row, mayOf(r)))
+	engine.AttachRestartCounts(ctx, eng, row)
+	*c = row[0]
 }
 
 // containerLogsSSE streams container logs as Server-Sent Events.

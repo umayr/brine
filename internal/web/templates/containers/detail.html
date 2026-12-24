@@ -8,27 +8,28 @@
 <div class="cd">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
+    {{$k := containerClass .Container}}<span id="container-mark">{{template "ui/mark" (dict "Kind" $k.Mark "Label" $k.Label)}}</span>
     <h1 class="ui-head-title">{{.Container.Name}}</h1>
     <span class="ui-head-spacer"></span>
 {{if .Remote}}
-    <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
-      {{$row := .Remote.Row}}{{range .Remote.Actions}}
-      {{if .Off}}<button type="button" class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm" aria-disabled="true" aria-describedby="detail-{{.Verb}}-why" title="{{.Why}}">{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button><span id="detail-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
-      {{else}}<button type="button" class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
+    <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
+      {{$base := .Remote.Base}}{{range .Remote.Actions}}
+      {{if .Off}}<button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" aria-disabled="true" aria-describedby="detail-{{.Verb}}-why" title="{{.Why}}">{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button><span id="detail-{{.Verb}}-why" class="sr-only">{{.Why}}</span>
+      {{else}}<button type="button" data-bar class="ui-button {{if eq .Verb "start"}}ui-button-primary{{else}}ui-button-outline{{end}} ui-button-sm"
         data-host-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
-        hx-post="{{$row.Base}}/{{.Verb}}?view=state"{{if .Emergency}}
+        hx-post="{{$base}}/{{.Verb}}?view=state"{{if .Emergency}}
         hx-vals='{"emergency":"1"}'{{end}}
         hx-target="#container-state"
         hx-swap="innerHTML"
       >{{if eq .Verb "start"}}{{icon "play"}}{{else if eq .Verb "stop"}}{{icon "square"}}{{else}}{{icon "rotate-ccw"}}{{end}}<span>{{.Label}}</span></button>{{end}}{{end}}
       {{if and .ConsoleAvailable .CSRF}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/hosts/{{.Remote.HostID}}/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/hosts/{{.Remote.HostID}}/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
       {{end}}
     </div>
 {{else}}
-    <div id="container-detail-actions" class="cd-actions" role="group" aria-label="Container actions">
+    <div id="container-detail-actions" class="cd-actions ui-bar ui-bar-actions" role="group" aria-label="Container actions">
       {{if .CanRun}}
-      <button type="button" class="ui-button ui-button-primary ui-button-sm"
+      <button type="button" data-bar class="ui-button {{if eq .Container.State "running"}}ui-button-outline{{else}}ui-button-primary{{end}} ui-button-sm"
         data-detail-action data-detail-start hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/start?view=state"
         hx-target="#container-state"
@@ -36,7 +37,7 @@
         aria-disabled="true" aria-describedby="detail-start-why" title="It is already running"{{end}}
       >{{icon "play"}}<span>Start</span></button><span id="detail-start-why" class="sr-only">It is already running</span>
       {{if or .CanOwn (not .Container.Stack)}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm"
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/stop?view=state"{{if .Container.Stack}}
         hx-vals='{"emergency":"1"}'{{end}}
@@ -44,7 +45,7 @@
         hx-swap="innerHTML"
       >{{icon "square"}}<span>{{if .Container.Stack}}Emergency stop{{else}}Stop{{end}}</span></button>
       {{end}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm"
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm"
         data-detail-action hx-disabled-elt="#container-detail-actions button" hx-sync="#container-detail-actions:drop"
         hx-post="/web/containers/{{.Container.ID}}/restart?view=state"
         hx-target="#container-state"
@@ -52,18 +53,17 @@
       >{{icon "rotate-ccw"}}<span>Restart</span></button>
       {{end}}
       {{if and .ConsoleAvailable .CSRF}}
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
+      <button type="button" data-bar class="ui-button ui-button-outline ui-button-sm" data-console-open data-console-url="/web/containers/{{.Container.ID}}/console" data-console-name="{{.Container.Name}}">{{icon "terminal"}}<span>Console</span></button>
       {{end}}
     </div>
 {{end}}
   </header>
-  {{$k := containerClass .Container}}
-  <div class="ui-statusline">
+  <div class="ui-statusline cd-status">
     <div id="container-state" role="status">{{template "ui/container-state" .Container}}</div>
     <span id="container-status" class="ui-mono">{{.Container.Status}}</span>
     <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
   </div>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Row.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-close"}}
 
   {{if .Remote}}
   {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
@@ -75,6 +75,7 @@
     <span><span class="ui-meta-l">ID</span><span title="{{.Container.ID}}">{{shortID .Container.ID}}</span></span>
     {{if .Container.Stack}}<span><span class="ui-meta-l">Stack</span>{{if .Remote}}{{.Container.Stack}}{{else}}<a href="/stacks/{{.Container.Stack}}">{{.Container.Stack}}</a>{{end}}</span>{{end}}
     <span><span class="ui-meta-l">Health</span>{{containerHealth .Container}}</span>
+    <span><span class="ui-meta-l">Restarts</span>{{with restartCount .Container.RestartCount}}{{.}}{{else}}Not reported{{end}}</span>
     <button type="button" class="ui-meta-toggle" aria-expanded="false" aria-controls="container-details" data-details-toggle>Details {{icon "chevron-down"}}</button>
   </div>
   <dl id="container-details" class="ui-details" hidden>
@@ -175,7 +176,10 @@ document.body.addEventListener('htmx:afterSettle', () => {
   const start = document.querySelector('[data-detail-start]');
   const state = document.getElementById('container-run-state');
   if (!start || !state) return;
-  if (state.dataset.state === 'running') {
+  const running = state.dataset.state === 'running';
+  start.classList.toggle('ui-button-primary', !running);
+  start.classList.toggle('ui-button-outline', running);
+  if (running) {
     start.setAttribute('aria-disabled', 'true');
     start.setAttribute('aria-describedby', 'detail-start-why');
     start.title = 'It is already running';

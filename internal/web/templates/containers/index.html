@@ -7,130 +7,57 @@
 {{if .Groups}}{{template "containers-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="containers">
   <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>{{template "ui/alert-buttons"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Refresh containers</button>{{template "ui/alert-end"}}
   <div class="ui-toolbar" data-inventory-controls="containers-body" hidden>
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter by name, image or stack" autocomplete="off">{{template "ui/kbd" "/"}}</label>
-    <div class="ui-chips" role="group" aria-label="Filter by state">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter containers" autocomplete="off">{{template "ui/kbd" "/"}}</label>
+    <div class="ui-chips" role="group" aria-label="Filter containers">
       <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count>0</span></button>
       <button type="button" class="ui-chip" data-chip="problems" aria-pressed="false">Problems<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="running" aria-pressed="false">Running<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
       <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="brine" aria-pressed="false">Brine<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="other" aria-pressed="false">Other tools<span class="ui-chip-count" data-chip-count>0</span></button>
     </div>
     <span class="ui-grow"></span>
     <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
-    <details class="ui-menu" data-columns="containers">
-      <summary class="ui-button ui-button-outline ui-button-sm" title="Choose columns">{{icon "columns-3"}}<span class="ui-label-collapse">Columns</span></summary>
-      <div class="ui-menu-pop">
-        <div class="ui-menu-title">Show columns</div>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="stack" checked>Stack</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="image" checked>Image</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="status" checked>Status</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="restarts" checked>Restarts</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="ports" checked>Ports</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="id">ID</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="health">Health</label>
-      </div>
-    </details>
   </div>
-  <table class="ui-table ui-table-cards inv-table" data-hide="id health" aria-labelledby="containers-heading">
-    <thead>
-      <tr>
-        <th>Container</th>
-        <th>State</th>
-        <th data-col="stack">Stack</th>
-        <th data-col="image">Image</th>
-        <th data-col="status">Status</th>
-        <th data-col="restarts">Restarts</th>
-        <th data-col="ports">Ports</th>
-        <th data-col="id">ID</th>
-        <th data-col="health">Health</th>
-        <th class="ui-cell-right"><span class="sr-only">Actions</span></th>
-      </tr>
-    </thead>
-    <tbody
-      id="containers-body"
-      hx-get="/web/containers"
-      hx-trigger="load, inventory-refresh"
-      hx-swap="innerHTML"
-      hx-on::send-error="if (event.detail.target === this) { this.innerHTML = document.getElementById('containers-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
-      hx-on::response-error="if (event.detail.target === this) { this.innerHTML = document.getElementById('containers-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
-    >
-      <tr>
-        <td colspan="10" class="ui-table-empty">
-          <span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span>
-          <span role="status">Loading containers…</span>
-        </td>
-      </tr>
-    </tbody>
-  </table>
-  <div class="inv-foot" data-inventory-result hidden>
-    <p role="status" data-inventory-summary></p>
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
+  <div
+    id="containers-body" class="ctr"
+    role="region" aria-labelledby="containers-heading"
+    hx-get="/web/containers"
+    hx-trigger="load, inventory-refresh"
+    hx-swap="innerHTML"
+    hx-on::send-error="if (event.detail.target === this) { this.innerHTML = document.getElementById('containers-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
+    hx-on::response-error="if (event.detail.target === this) { this.innerHTML = document.getElementById('containers-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
+  >
+    <p class="ctr-empty"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading containers…</span></p>
   </div>
-  <template id="containers-request-error"><tr><td colspan="10" class="ui-table-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Containers could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button></td></tr></template>
+  <p class="inv-foot" role="status" data-inventory-summary></p>
+  <template id="containers-request-error"><div class="ctr-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Containers could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Retry</button></div></template>
 </div>
-<script>
-document.body.addEventListener('htmx:beforeRequest', event => {
-  if (!event.detail.elt.matches('[data-container-action]')) return;
-  const xhr = event.detail.xhr;
-  xhr.addEventListener('loadend', () => {
-    // 409 is a refusal: nothing was sent, and the page already says why. Only a lost or failed request is unknown.
-    if (xhr.status === 0 || (xhr.status >= 400 && xhr.status !== 409)) document.getElementById('container-action-uncertain').hidden = false;
-  }, { once: true });
-});
-</script>
 {{end}}
 {{end}}
 
 {{define "containers-grouped"}}
 <div class="inv" data-inventory-view="containers">
   <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>{{template "ui/alert-close"}}
   <div class="ui-toolbar" data-inventory-controls="containers-groups">
-    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter by name, image or stack" autocomplete="off">{{template "ui/kbd" "/"}}</label>
-    <div class="ui-chips" role="group" aria-label="Filter by state">
+    <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter containers" autocomplete="off">{{template "ui/kbd" "/"}}</label>
+    <div class="ui-chips" role="group" aria-label="Filter containers">
       <button type="button" class="ui-chip" data-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count>0</span></button>
       <button type="button" class="ui-chip" data-chip="problems" aria-pressed="false">Problems<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="running" aria-pressed="false">Running<span class="ui-chip-count" data-chip-count>0</span></button>
-      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
       <button type="button" class="ui-chip" data-chip="unknown" aria-pressed="false">Unknown<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="brine" aria-pressed="false">Brine<span class="ui-chip-count" data-chip-count>0</span></button>
+      <button type="button" class="ui-chip" data-chip="other" aria-pressed="false">Other tools<span class="ui-chip-count" data-chip-count>0</span></button>
     </div>
     {{template "ui/host-filter" .}}
     <span class="ui-grow"></span>
     <button type="button" class="ui-live" data-live title="Refresh now"><span class="ui-live-pulse" aria-hidden="true"></span><span data-live-label>Live</span></button>
-    <details class="ui-menu" data-columns="containers">
-      <summary class="ui-button ui-button-outline ui-button-sm" title="Choose columns">{{icon "columns-3"}}<span class="ui-label-collapse">Columns</span></summary>
-      <div class="ui-menu-pop">
-        <div class="ui-menu-title">Show columns</div>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="stack" checked>Stack</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="image" checked>Image</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="status" checked>Status</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="restarts" checked>Restarts</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="ports" checked>Ports</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="id">ID</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="health">Health</label>
-      </div>
-    </details>
   </div>
-  <div id="containers-groups" class="inv-groups" data-groups data-hide="id health">
+  <div id="containers-groups" class="ctr" data-groups>
     {{range .Groups}}{{template "ui/host-group" .}}{{end}}
   </div>
-  <div class="inv-foot" data-inventory-result hidden>
-    <p role="status" data-inventory-summary></p>
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" data-inventory-more hidden>Show more</button>
-  </div>
+  <p class="inv-foot" role="status" data-inventory-summary></p>
 </div>
 <script src="/static/host-containers.js" defer></script>
-<script>
-document.body.addEventListener('htmx:beforeRequest', event => {
-  if (!event.detail.elt.matches('[data-container-action]')) return;
-  const xhr = event.detail.xhr;
-  xhr.addEventListener('loadend', () => {
-    // 409 is a refusal: nothing was sent, and the page already says why. Only a lost or failed request is unknown.
-    if (xhr.status === 0 || (xhr.status >= 400 && xhr.status !== 409)) document.getElementById('container-action-uncertain').hidden = false;
-  }, { once: true });
-});
-</script>
 {{end}}

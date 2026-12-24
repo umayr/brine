@@ -36,19 +36,6 @@ func TestClassifyContainer(t *testing.T) {
 	}
 }
 
-func TestProblemsFirstKeepsEngineOrderWithinRanks(t *testing.T) {
-	list := []engine.ContainerInfo{
-		{Name: "a", State: "running"}, {Name: "b", State: "dead"}, {Name: "c", State: "running"}, {Name: "d", State: "restarting"},
-	}
-	var got string
-	for _, c := range problemsFirst(list) {
-		got += c.Name
-	}
-	if got != "bdac" || list[0].Name != "a" {
-		t.Fatalf("order %q (input must stay untouched)", got)
-	}
-}
-
 func TestContainerHealthNeverImpliesHealthy(t *testing.T) {
 	no := false
 	healthy := "healthy"
