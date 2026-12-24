@@ -13,7 +13,7 @@
       <div>
         <h1 class="ui-head-title"><bdi>{{$h.Title}}</bdi>{{if $h.Here}} {{template "ui/here"}}{{end}}</h1>
         <div class="ui-statusline">
-          {{template "ui/state" (dict "Tone" $h.Tone "Mark" (hostMark $h.Tone $h.Label) "Label" $h.Label)}}
+          {{template "ui/state" (dict "Tone" $h.Tone "Mark" (hostMark $h.Tone $h.Label) "Label" $h.Label "Quiet" true)}}
           {{if $h.HasLastSeen}}<span>{{if $h.Connected}}last answered{{else}}last seen{{end}} <time data-relative datetime="{{$h.LastSeen.ISO}}">{{$h.LastSeen.Exact}}</time><span class="exact-time" hidden>{{$h.LastSeen.Exact}}</span></span>
           {{else}}<span>Not seen since Brine started</span>{{end}}
           {{if $h.HasPaired}}<span class="ui-statusline-sep">·</span><span>Paired <time data-relative datetime="{{$h.Paired.ISO}}">{{$h.Paired.Exact}}</time><span class="exact-time" hidden>{{$h.Paired.Exact}}</span></span>{{end}}
@@ -30,7 +30,9 @@
     {{if $h.Reason}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span class="hosts-note-line">{{$h.Reason}}</span>{{template "ui/alert-close"}}{{else}}{{with $h.Note}}{{template "ui/alert-open" (dict "Level" (noticeLevel $h.Tone $h.Label))}}<span class="hosts-note-line">{{.}}</span>{{template "ui/alert-close"}}{{end}}{{end}}
     {{if and .PairingOff (not $h.Local)}}<p class="hosts-note-line">{{.PairingOff}}</p>{{end}}
     <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
-    {{if $h.LastKnown}}{{template "ui/alert-open" (dict "Level" "unknown")}}<span class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</span>{{template "ui/alert-close"}}{{end}}
+    {{if $h.LastKnown}}{{template "ui/alert-open" (dict "Level" "unknown")}}<b><bdi>{{$h.Title}}</bdi></b> <span class="hosts-note-line">is not connected. Its details below are the last it reported, not its current state.</span>{{template "ui/alert-close"}}{{end}}
+    {{/* The engine's disk, from the live readings: hosts.js shows it from 90% full. */}}
+    {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-disk-alert" "" "hidden" ""))}}<b><bdi>{{$h.Title}}</bdi></b> <span data-disk-text></span>{{template "ui/alert-buttons"}}<a class="ui-button ui-button-xs ui-button-outline" href="/images?host={{$h.ID}}">Images</a><a class="ui-button ui-button-xs ui-button-ghost" href="#host-charts">Charts</a>{{template "ui/alert-end"}}
     <div class="ui-meta hosts-meta">
       {{if not $h.Local}}<span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>{{end}}
       <span><span class="ui-meta-l">Engine</span>{{if $h.EngineKnown}}{{$h.Engine}}{{else if $h.EngineDown}}<span class="hosts-engine-down" title="{{$h.EngineNote}}">Unavailable</span>{{else}}<span class="hosts-unknown" title="not reported">—</span>{{end}}</span>
@@ -53,7 +55,7 @@
   </nav>
   {{end}}
 
-  <div class="ui-tabs hosts-tabs">
+  <div class="ui-tabs hosts-tabs" id="host-charts">
     <span class="hosts-tabs-title">Metrics</span>
     <div class="ui-tabs-tools">
       <button type="button" class="ui-button ui-button-ghost ui-button-sm" data-hosts-refresh title="Read this host again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
