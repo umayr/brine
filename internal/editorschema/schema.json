@@ -428,8 +428,25 @@
         }
       }
     },
+    "Subnet": {
+      "doc": "The addresses of one IP family on a managed network.",
+      "props": {
+        "subnet": {
+          "type": "Cidr",
+          "doc": "The network's addresses, such as `192.168.1.0/24`."
+        },
+        "gateway": {
+          "type": "IpAddress",
+          "doc": "The router's address in the subnet. On a macvlan or ipvlan network this is\nyour home router."
+        },
+        "ipRange": {
+          "type": "Cidr?",
+          "doc": "The part of the subnet the engine hands out to services without a fixed\naddress. Omitted: the whole subnet."
+        }
+      }
+    },
     "Network": {
-      "doc": "A stack-level network declaration. Managed networks are created by Dill\n(bridge driver only), labelled with Dill ownership labels and prefixed with the\nstack name: `<stack>_<name>`, or `engineName` when set. External networks (`ownership = \"external\"`) must\nalready exist on the target; Dill never creates, modifies or deletes them.",
+      "doc": "A stack-level network declaration. Managed networks are created by Dill\n(`bridge`, `macvlan` or `ipvlan`), labelled with Dill ownership labels and prefixed with the\nstack name: `<stack>_<name>`, or `engineName` when set. External networks (`ownership = \"external\"`) must\nalready exist on the target; Dill never creates, modifies or deletes them.",
       "props": {
         "name": {
           "type": "ResourceName",
@@ -445,8 +462,24 @@
           "doc": "Engine network name. Defaults to `name` for external networks and to\n`<stack>_<name>` for managed ones. A managed network with a fixed\n`engineName` is still created and reused only with matching Dill labels."
         },
         "driver": {
-          "type": "\"bridge\"?",
-          "doc": "Managed networks support only \"bridge\" (the default). Not allowed on external networks."
+          "type": "\"bridge\"|\"macvlan\"|\"ipvlan\"?",
+          "doc": "\"bridge\" (the default), \"macvlan\" or \"ipvlan\". With the last two a\ncontainer has its own address on the parent interface's network. Not\nallowed on external networks."
+        },
+        "parent": {
+          "type": "InterfaceName?",
+          "doc": "The host interface a macvlan or ipvlan network is on."
+        },
+        "mode": {
+          "type": "\"bridge\"|\"private\"|\"vepa\"|\"passthru\"|\"l2\"|\"l3\"|\"l3s\"?",
+          "doc": "macvlan: \"bridge\" (the default), \"private\", \"vepa\" or \"passthru\". ipvlan:\n\"l2\" (the default), \"l3\" or \"l3s\"."
+        },
+        "ipv4": {
+          "type": "Subnet?",
+          "doc": "The IPv4 addresses of a managed network. Omitted: the engine picks them."
+        },
+        "ipv6": {
+          "type": "Subnet?",
+          "doc": "The IPv6 addresses of a managed network, which turns IPv6 on."
         },
         "internal": {
           "type": "Boolean",
@@ -465,6 +498,18 @@
         "aliases": {
           "type": "Listing<ResourceName>",
           "doc": "Extra DNS aliases on this network. Managed networks also resolve the\nservice name; external networks only resolve the aliases listed here. Distinct."
+        },
+        "ipv4Address": {
+          "type": "IPv4?",
+          "doc": "A fixed IPv4 address. A managed network must declare `ipv4` holding it; an\nexternal one must have a subnet holding it."
+        },
+        "ipv6Address": {
+          "type": "IPv6?",
+          "doc": "A fixed IPv6 address, as `ipv4Address`."
+        },
+        "macAddress": {
+          "type": "MacAddress?",
+          "doc": "A fixed MAC address. Not allowed on ipvlan, whose containers share the\nparent's."
         }
       }
     },
@@ -872,6 +917,9 @@
     "IPv4": "String",
     "IPv6": "String",
     "IpAddress": "IPv4|IPv6",
+    "Cidr": "String",
+    "MacAddress": "String",
+    "InterfaceName": "String",
     "GroupName": "String",
     "GroupId": "UInt32|GroupName",
     "Platform": "\"linux/amd64\"|\"linux/arm64\"|\"linux/arm/v7\"|\"linux/arm/v6\"|\"linux/386\"|\"linux/ppc64le\"|\"linux/s390x\"|\"linux/riscv64\"",
