@@ -142,7 +142,7 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 	form := bringForm("shop")
 	form["choose"], form["service"] = []string{"yes"}, []string{"db", "worker"}
 	review := f.send(f.submit(owner, "/web/compose/running", form)).Body.String()
-	contains(t, review, "outside this stack by web", "Compose made", "external")
+	contains(t, review, "outside this stack by web", "Made by Compose", "external")
 	form.Set("version", versionIn(t, review))
 	// Another choice than the one reviewed.
 	other := url.Values{}

@@ -1,7 +1,7 @@
 {{/* ui/bring-facts: what a review says of one app. Data: web.bringApp. */ -}}
 {{define "ui/bring-facts"}}{{if .Shared}}{{template "ui/alert-open" (dict "Level" (or (and .Together "wrong") "waiting") "Role" "status")}}<b>{{if .Together}}These services cannot be split{{else}}Shared with containers outside this stack{{end}}</b>{{template "ui/alert-more"}}
   <ul class="nf-compose-list">{{range .Shared}}<li>{{if .Name}}{{if eq .Kind "network"}}Network{{else}}Volume{{end}} <span class="ui-mono">{{.Name}}</span>. {{end}}{{.Text}}</li>{{end}}</ul>
-  {{if not .Together}}{{with .Made}}<div>Compose made <span class="ui-mono">{{.}}</span>. The stack uses them under these names, and Brine never deletes them. Do not run <span class="ui-mono">docker compose down</span> or delete them while something uses them.</div>{{end}}{{end}}{{template "ui/alert-end"}}{{end}}
+  {{if not .Together}}{{with .Made}}<div>Made by Compose: <span class="ui-mono">{{.}}</span>. Brine never deletes what Compose made. Do not run <span class="ui-mono">docker compose down</span> while something still uses it.</div>{{end}}{{end}}{{template "ui/alert-end"}}{{end}}
 {{if .Blockers}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<b>Dill cannot do all this app uses</b>{{template "ui/alert-more"}}
   <ul class="nf-compose-list">{{range .Blockers}}<li>{{.}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
 {{if or .Volumes .Folders .Variables}}<dl class="bring-facts">

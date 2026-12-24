@@ -116,7 +116,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await services.getByRole('checkbox', { name: 'web' }).press('Space');
       await expect(result).toContainText('Network shop_default. Used by db, worker, and outside this stack by web.');
       await expect(result).toContainText('web is left behind and depends on db');
-      await expect(result).toContainText('Compose made shop_default');
+      await expect(result).toContainText('Made by Compose: shop_default');
       await expect(result.getByRole('textbox', { name: 'Contents of compose.pkl' })).toContainText('shop_default');
       expect(await fits(page)).toBe(true);
       await shot(page, 'part');

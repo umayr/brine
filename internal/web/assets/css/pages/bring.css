@@ -12,6 +12,7 @@
 .bring-services legend { padding: 0 0 var(--space-2); font-weight: var(--font-weight-medium); }
 .bring-services small { color: var(--text-dim); }
 .bring-start { flex-direction: column; }
+.nf-editor > .bring-start { padding: 0 var(--space-4) var(--space-4); }
 .bring-start .bring-rule { display: grid; gap: var(--space-3); max-width: 40rem; padding-left: var(--space-5); }
 .bring-start:not(:has([name="rule"]:checked)) .bring-rule { display: none; }
 .bring-apps { display: grid; gap: var(--space-6); min-width: 0; }
