@@ -40,6 +40,7 @@ type AlertKind struct {
 
 var builtinAlerts = []AlertKind{
 	{"deploy_failed", "A deploy failed or its outcome is unknown", true},
+	{"app_broke", "An app broke, and is fine again", true},
 	{"rollback", "An update was rolled back", true},
 	{"host", "A host is gone for 5 minutes, and back", true},
 	{"backup_failed", "A backup failed", true},
@@ -61,6 +62,7 @@ var silentTypes = []string{
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
+	"stack.broken", "stack.recovered",
 }
 
 // approvalWaiting is the event of a plan left for a second person.
@@ -84,6 +86,8 @@ func typeWords(t string) string {
 		return "A newer image exists"
 	case "image.pin_outdated":
 		return "A pinned image is behind its tag"
+	case "image.version_available":
+		return "A later version exists"
 	case approvalWaiting:
 		return "A deploy waits for approval"
 	}
@@ -514,6 +518,12 @@ func alertChanges(e Event) []alertChange {
 			c.subject = "snapshot|" + where
 		}
 		return one(c)
+	case "stack.broken":
+		item.Services, item.State = e.Services, "broken"
+		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: strings.Join(e.Services, ",")})
+	case "stack.recovered":
+		item.State = "fine"
+		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), back: true})
 	case "schedule.skipped":
 		return one(alertChange{kinds: []string{"schedule_skipped"}, subject: "schedule|" + where + "|" + e.Action, state: "skipped"})
 	case "brine.backup_failed":

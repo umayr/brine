@@ -49,6 +49,8 @@ type Service struct {
 	metadataObserve   MetadataObservationFunc
 	sample            func(context.Context) error
 	alertNames        AlertNameFunc
+	appsMu            sync.Mutex
+	apps              map[string]map[string]*appSight // by target and stack
 	alertsLost        atomic.Bool
 	alertPause        time.Time // of the delivery worker alone
 	samplingStatus    atomic.Int32
@@ -167,8 +169,11 @@ func Open(cfg Config) (*Service, error) {
 	crypt, _ := cipher.NewGCM(block)
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
 	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
+	if cfg.Now != nil {
+		s.now = cfg.Now
+	}
 	s.sink = httpSink{s}
-	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema); e != nil {
+	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema + appSchema); e != nil {
 		s.Close()
 		return nil, errStorage
 	}

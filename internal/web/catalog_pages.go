@@ -87,7 +87,7 @@ func (h *Handler) catalogHostChoices(secrets bool) []catalogHostChoice {
 // catalogCreate makes a stack from the submitted form, or nothing.
 func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	app, _, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
+	app, shelf, err := h.catalogApp(chi.URLParam(r, "source"), chi.URLParam(r, "app"))
 	if err != nil {
 		h.renderAlert(w, "error", "No stack was created. The app is no longer in the catalog.")
 		return
@@ -99,7 +99,7 @@ func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A browser sends CRLF for each newline.
 	value := func(name string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+name), "\r\n", "\n") }
-	made, problems, ok := h.makeFromApp(w, r, app, r.PostForm.Get("stack"), r.PostForm.Get("host"), value, auth.CookieAuthenticated(r))
+	made, problems, ok := h.makeFromApp(w, r, shelf.ID, app, r.PostForm.Get("stack"), r.PostForm.Get("host"), value, auth.CookieAuthenticated(r))
 	if !ok {
 		return
 	}
@@ -203,6 +203,7 @@ func (h *Handler) mountCatalogPages(r chi.Router) {
 	r.Get("/catalog/{source}/{app}", h.catalogAppPage)
 	r.Post("/web/catalog/{source}/{app}", h.catalogCreate)
 	r.Get("/settings/catalogs", h.settingsCatalogs)
+	h.mountNewerRecipes(r)
 	r.Post("/settings/catalogs/{id}/remove", h.catalogChange(removeCatalog))
 }
 

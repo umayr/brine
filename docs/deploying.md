@@ -303,6 +303,8 @@ day for each image on a host, or with **Check now**.
 - Tags are listed with the [saved login](#private-registries) of the image's
   registry, as the update check reads it. An agent too old to take one lists
   public images only, and says a login is needed for others.
+- An [alert](alerts.md) can tell you of each later version once. It is off until
+  you tick **A later version exists**.
 
 ## Updates by themselves
 
