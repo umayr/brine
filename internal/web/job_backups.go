@@ -76,6 +76,7 @@ var backupReasons = map[string]string{
 	"project_does_not_evaluate":   "The stack's recipe does not evaluate.",
 	"variables_unavailable":       "The stack's variables could not be read.",
 	"secrets_unavailable":         "A secret of the stack could not be provided.",
+	"registry_logins_unreadable":  "The saved registry logins could not be read.",
 	"backup_source_not_approved":  "Skipped: the stack's files or variables are not those last approved and deployed.",
 	"agent_source_not_planned":    "Skipped: an agent wrote the stack's source, and nobody has applied a plan of it yet. Press Plan on the stack's page.",
 	"agent_source_unknown":        "Skipped: whether an agent wrote the stack's source could not be read.",

@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 )
@@ -29,6 +30,13 @@ func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) er
 	service := &agents.Service{Stacks: stacks, Drafts: drafts.Open(dir), Dill: checker}
 	h.EnableAgents(&agents.Server{Service: service, Settings: agents.SettingsStore{Dir: dir}, Version: func() string { return "fixture" }})
 	if _, err := stacks.Create("status", fixturePkl("status")); err != nil {
+		return err
+	}
+	login, err := registrylogin.New("registry.example.com", "synthetic-reader", "fixture-only-not-a-secret", true, nil)
+	if err == nil {
+		err = registrylogin.Open(dir).Save(login)
+	}
+	if err != nil {
 		return err
 	}
 	bot := auth.Proposer{TokenID: "fixture", Token: "coding-agent", Maker: auth.LocalOwner, Proposal: auth.Proposal{New: true}}

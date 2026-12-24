@@ -25,6 +25,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -64,6 +65,7 @@ type Server struct {
 	history           metricshistory.History // nil when metrics history is off or was not opened
 	Version           string                 // recorded in backup manifests
 	secrets           *secretfiles.Manager
+	registryLogins    *registrylogin.Store
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -112,11 +114,13 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		h.EnableConsole(cfg.Console, cfg.SecureCookies)
 	}
 	h.EnableAudit(auditLog)
+	logins := registrylogin.Open(cfg.DataDir)
+	h.EnableRegistryLogins(logins)
 	if gr != nil {
 		gr.Credentials = gitcred.Open(cfg.DataDir)
 		h.EnableGitCredentials(gr.Credentials)
 	}
-	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
+	s := &Server{registryLogins: logins, audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	// Parse the page templates before any request, so no request pays for it.
 	// Run refuses to start if they don't parse.
 	s.templatesErr = h.PrepareTemplates()

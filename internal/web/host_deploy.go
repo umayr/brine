@@ -29,6 +29,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -314,6 +315,8 @@ type hostReviewData struct {
 	Stack, HostName, RequestID, Engine string
 	Source, Revision, Digest           string
 	Changes                            []hostChange
+	// SavedLogins names the registries pulled from with a saved login.
+	SavedLogins []string
 	// Kept are resources the host leaves in place on purpose: those it plans
 	// as keep, and the networks of a down.
 	Kept []hostChange
@@ -519,6 +522,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		Action: actionLabel(rec.ActionName()), Fallback: fallbackText(rec.Fallback), Removal: !hostdeploy.IsDeploy(rec.ActionName()), Update: rec.ActionName() == hostdeploy.ActionUpdate,
 		Pulled: rec.PulledFirst(), Teardown: rec.ActionName() == hostdeploy.ActionTeardown, Foreign: rec.NotDeployedByBrine}
 	d.OwnerOnly = !mayOfContext(ctx).CanOwn()
+	d.SavedLogins = rec.SavedLogins
 	d.Approval = h.approvalOf(ctx, rec)
 	d.Job, d.Retry = rec.Job()
 	d.DeleteDataSupported, d.DeletesData, d.DeletedVolumes = rec.DeleteDataSupported, rec.DeletesData(), rec.DeletedVolumes()
@@ -990,6 +994,9 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	case errors.As(err, &refusedHost):
 		n.Title, n.Tone = "Host refused", "err"
 		n.Text = refusedHost.Reason + " Nothing was sent."
+	case errors.Is(err, registrylogin.ErrUnreadable):
+		n.Title, n.Tone = "Saved registry logins are unreadable", "err"
+		n.Text = "Brine cannot tell whether this pull has a login. Nothing was sent."
 	case errors.Is(err, hosts.ErrChecking):
 		n.Title, n.Tone = "This host is not ready yet", "unknown"
 		n.Text = "It has connected and is still being checked. Nothing was sent; try again."

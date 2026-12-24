@@ -99,9 +99,13 @@ agent; they are sent marked as data.
   host.** After Accept, schedules, triggers, auto-deploy, backups, jobs, start, restart
   and every call of the API are refused (`agent_source_not_planned`) until a
   signed-in person presses **Plan** and **Apply** on the stack's page, or puts every
-  file back as it was. An edit on top is not enough. If Brine cannot read whether it
+  file back as it was. An edit on top is not enough. The page's own **Update** is
+  refused as well, since it pulls before you see a plan. If Brine cannot read whether it
   holds, they are refused too (`agent_source_unknown`). Once an agent has written
   source of a stack, a **Restore** from its History is held the same way.
+- **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
+  check and plan send none to a host, and an agent is not told of any. The draft's page tells
+  you which new images would be pulled with one.
 - **The check and the plan say what the draft gives now.** A recipe can give
   something else later, also after you applied its plan, so mind the listed lines.
 
@@ -120,7 +124,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, managed secret bindings and typed secret values, Git credentials, pairing and
+key, source history, managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), changes to People, and changes to webhooks. The token does deploy,
 stop and tear down stacks through [the API](api.md#actions), and starts
@@ -209,8 +213,8 @@ after a successful deploy.
 
 Drafts and the settings of the MCP server are not backed up, so it is off after a
 restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
-until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials and
-the webhook key with its signing secrets. **Treat it as secret** and encrypt it
+until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials,
+registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a
 restore, regenerate the API token and revoke the metrics key.
 
@@ -224,6 +228,7 @@ restore, regenerate the API token and revoke the metrics key.
 | `<data-dir>/hosts` | Restore it, or remove it and pair every host again |
 | Webhook secrets | Rotate the endpoint or trigger |
 | Git credential | Save a new one in **Settings → Git** and revoke the old one at the server |
+| Registry login | Save a new one in **Settings → Registries** and revoke the old one at the registry |
 
 ## Data folder
 

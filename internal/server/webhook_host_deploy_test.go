@@ -64,6 +64,11 @@ type syntheticHost struct {
 	// empty.
 	actions []string
 	last    *agentapi.DeployRequest
+	// features are what Describe lists, pull is an image every plan pulls, and
+	// logins are those the last Apply came with.
+	features []agentapi.Feature
+	pull     string
+	logins   []*agentapi.RegistryCredentials
 	// engine, when set, is the engine the host last reported.
 	engine agentapi.EngineKind
 	// unevaluable answers a plan of the project as Dill does when it cannot
@@ -160,7 +165,7 @@ func (h *syntheticHost) listed() []string {
 }
 
 func (h *syntheticHost) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.CallOption) (*agentapi.DescribeResponse, error) {
-	return &agentapi.DescribeResponse{Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed(), SnapshotRemoval: h.removal}}, nil
+	return &agentapi.DescribeResponse{Features: h.features, Engine: &agentapi.EngineInfo{Id: "docker:one"}, Deploy: &agentapi.DeployInfo{Api: hostdeploy.DeployAPI, Actions: h.listed(), SnapshotRemoval: h.removal}}, nil
 }
 func (h *syntheticHost) ListContainers(context.Context, *agentapi.ListContainersRequest, ...grpc.CallOption) (*agentapi.ListContainersResponse, error) {
 	return &agentapi.ListContainersResponse{Containers: h.existing}, nil
@@ -182,13 +187,17 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if verb == "" {
 		verb = "create"
 	}
-	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: []*agentapi.PlannedChange{
+	plan := &agentapi.DeployPlan{Digest: "d", Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
-	}}}}, nil
+	}}
+	if h.pull != "" {
+		plan.Changes = append(plan.Changes, &agentapi.PlannedChange{Verb: "pull", Resource: &agentapi.DeployResource{Kind: "image", Name: h.pull}})
+	}
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: plan}}, nil
 }
 func (h *syntheticHost) Apply(_ context.Context, in *agentapi.ApplyRequest, _ ...grpc.CallOption) (grpc.ServerStreamingClient[agentapi.ApplyResponse], error) {
 	h.mu.Lock()
-	h.last = in.GetRequest()
+	h.last, h.logins = in.GetRequest(), in.GetLogins()
 	h.applies++
 	h.mu.Unlock()
 	msgs := []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Event{Event: &agentapi.DeployEvent{Seq: 1, Kind: "resource_started"}}}}
@@ -593,9 +602,10 @@ func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	for want, err := range map[string]error{
-		"take_over_needs_review: existing volumes a, b":                   &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
-		"take_over_needs_review: volumes unknown":                         &hostdeploy.TakeOverError{Unknown: true},
-		"pull_login_required: example.com/a:1 (login missing or refused)": &web.PullError{Image: "example.com/a:1", Login: true},
+		"take_over_needs_review: existing volumes a, b":                                                                                  &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
+		"take_over_needs_review: volumes unknown":                                                                                        &hostdeploy.TakeOverError{Unknown: true},
+		"pull_login_required: example.com/a:1 (example.com refused it, and no saved login was used)":                                     &web.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com"},
+		"pull_login_required: example.com/a:1 (example.com refused the saved login, or it has no access to this image)":                  &web.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com", Saved: true},
 		"platform_with_registry_login: platform set by db; registry login needed by web; pull the images on the host first, then deploy": &web.PlatformLoginError{Platform: []string{"db"}, Login: []string{"web"}},
 	} {
 		if got := apiRefusalReason(nil, err); got != want {

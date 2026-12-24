@@ -153,6 +153,10 @@ type Record struct {
 	// Plan is Dill's DeployPlan as protojson, kept to show and to send back.
 	Plan json.RawMessage `json:"plan"`
 
+	// SavedLogins names the registries whose saved login the host was to pull
+	// with at the review.
+	SavedLogins []string `json:"saved_logins,omitempty"`
+
 	// TakeOver is set when the stack was found on the host without any record
 	// of a deploy by Brine. Applying then needs the operator's explicit word.
 	TakeOver bool `json:"take_over,omitempty"`

@@ -355,7 +355,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	}
 	if held != nil {
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source. Nothing deploys it on its own until a person has applied its plan.",
-			Tip: "Triggers, schedules, auto-deploy, jobs and tokens are refused until then.", Buttons: planButtons("plan", "Plan")}
+			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then.", Buttons: planButtons("plan", "Plan")}
 		if !errors.Is(held, hostdeploy.ErrAgentSource) {
 			a.Level, a.Text = levelUnknown, "Whether an agent wrote its source cannot be read, so nothing deploys it on its own."
 		}

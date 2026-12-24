@@ -101,6 +101,7 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await expect(page.locator('#draft-plan')).toContainText('homepage-web');
   await asks.getByText('Newly asks for').click();
   await expect(asks).toContainText('/var/run/docker.sock');
+  await expect(asks).toContainText('would pull with your saved login for registry.example.com');
   await expect(page.getByText('Secrets not on the host yet')).toBeVisible();
   await expect(page.getByLabel('Difference in compose.pkl')).toContainText('homepage-with-a-long-name:2.0.0');
   await fitsEverywhere(page, 'draft');

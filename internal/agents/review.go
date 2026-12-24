@@ -1,6 +1,7 @@
 package agents
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log"
@@ -64,6 +65,10 @@ type Findings struct {
 	// then everything the draft asks for.
 	Asks     []host.Need
 	Compared bool
+	// Logins names, for each image in Asks that a deploy would pull with a saved
+	// login, its registry. LoginsErr is why that is not known. No agent is told.
+	Logins    map[string]string
+	LoginsErr error
 	// Plan is nil when the host planned nothing, and PlanErr is then why, unless
 	// the recipe is not valid.
 	Plan    *agentapi.DeployPlan
@@ -108,6 +113,15 @@ func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, e
 		}
 	}
 	out.Plan, out.PlanErr = s.plan(ctx, got, c.given)
+	var images []string
+	for _, n := range out.Asks {
+		if n.Kind == host.NeedImage {
+			images = append(images, n.Value)
+		}
+	}
+	if hosts, where, err := s.deploy(cmp.Or(got.stack, &store.Stack{Name: got.Stack})); err == nil && len(images) > 0 {
+		out.Logins, out.LoginsErr = hosts.LoginRegistries(ctx, where, images)
+	}
 	return out, nil
 }
 

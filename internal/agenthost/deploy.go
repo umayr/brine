@@ -235,7 +235,7 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 		defer close(op.done)
 		defer s.endOperation(id)
 		defer cancel()
-		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest()}, func(e host.Event) {
+		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest(), Logins: hostLogins(in.GetLogins())}, func(e host.Event) {
 			select {
 			case events <- e:
 			default: // a caller that falls behind misses events; seq shows the gap

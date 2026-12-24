@@ -331,7 +331,7 @@ type draftFindingsData struct {
 }
 
 // draftAsk is one thing a draft asks of the host, in words.
-type draftAsk struct{ What, Value, Of string }
+type draftAsk struct{ What, Value, Of, Login string }
 
 // draftFindings checks and plans a draft. The page asks for it once it is open.
 func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
@@ -361,7 +361,15 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 		data.Unchecked = "the recipe is not valid"
 	}
 	for _, n := range found.Asks {
-		data.Asks = append(data.Asks, askOf(n))
+		ask := askOf(n)
+		if n.Kind == host.NeedImage {
+			if registry := found.Logins[n.Value]; registry != "" {
+				ask.Login = "would pull with your saved login for " + registry
+			} else if found.LoginsErr != nil {
+				ask.Login = "whether you saved a login for its registry cannot be read"
+			}
+		}
+		data.Asks = append(data.Asks, ask)
 	}
 	if found.PlanErr != nil {
 		why, detail := agents.PlanProblem(found.PlanErr)
@@ -413,7 +421,7 @@ func askOf(n host.Need) draftAsk {
 	if !ok {
 		what = string(n.Kind)
 	}
-	return draftAsk{what, n.Value, n.Workload}
+	return draftAsk{What: what, Value: n.Value, Of: n.Workload}
 }
 
 func draftError(err error) string {

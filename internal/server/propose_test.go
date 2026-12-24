@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agent"
@@ -57,6 +58,7 @@ type proposeHost struct {
 	mu     sync.Mutex
 	drafts bool
 	sent   []*agentapi.PlanDraftBegin
+	wire   [][]byte // every message of a draft
 	logs   []*agentapi.StreamContainerLogsRequest
 	answer *agentapi.PlanDraftResponse
 }
@@ -80,12 +82,14 @@ type proposeStream struct {
 }
 
 func (s *proposeStream) Send(m *agentapi.PlanDraftRequest) error {
+	raw, err := proto.Marshal(m)
+	s.h.mu.Lock()
+	defer s.h.mu.Unlock()
+	s.h.wire = append(s.h.wire, raw)
 	if b := m.GetBegin(); b != nil {
-		s.h.mu.Lock()
 		s.h.sent = append(s.h.sent, b)
-		s.h.mu.Unlock()
 	}
-	return nil
+	return err
 }
 func (s *proposeStream) CloseAndRecv() (*agentapi.PlanDraftResponse, error) { return s.h.answer, nil }
 

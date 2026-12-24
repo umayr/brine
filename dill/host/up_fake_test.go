@@ -53,6 +53,9 @@ type upEngine struct {
 	missing   map[string]bool
 	pullTakes time.Duration
 	pullHangs bool
+	// pulls, if set, gets each pull's image and login header, and returns the
+	// error the engine reports of it, if any.
+	pulls func(image, auth string) string
 }
 
 type fault string
@@ -274,6 +277,8 @@ func (e *upEngine) serve(w http.ResponseWriter, r *http.Request, body []byte) {
 		default:
 			notFound(w, "endpoint")
 		}
+	case part[0] == "images" && path == "/images/create" && e.pulls != nil:
+		reply(map[string]any{"status": "Pull complete", "error": e.pulls(r.URL.Query().Get("fromImage"), r.Header.Get("X-Registry-Auth"))})
 	case part[0] == "images" && path == "/images/create":
 		reply(map[string]any{"status": "Pull complete"})
 	case part[0] == "images" && path == "/images/json":
