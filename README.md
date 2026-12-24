@@ -84,7 +84,7 @@ run, and hosts connect out to Brine, so they open no port.
 - You want to keep your Compose files as they are. Brine
   [converts them](docs/deploying.md#start-from-a-compose-file), once, and does
   not run them.
-- You need several users, image builds, Swarm or Kubernetes.
+- You need image builds, Swarm or Kubernetes.
 - You need something long proven. Brine is young: try it on a stack you can
   afford to lose first, and keep backups.
 
@@ -102,7 +102,11 @@ repository and share one version.
 - Write [secrets](docs/secrets.md) from Vault or Infisical to the target.
 - Scrape [Prometheus metrics](docs/metrics.md), read the [audit log](docs/audit-log.md).
 
-One owner account. No other users or roles.
+One owner has a password. Others sign in [through a provider](docs/sign-in.md) as
+viewer, deployer or owner, and a stack can
+[need a second person](docs/deploying.md#needs-a-second-person) to approve a deploy.
+
+Working with a coding agent? Give it the [guide for agents](docs/agents.md).
 
 ## Requirements
 
@@ -252,9 +256,10 @@ flag or environment is changed there instead.
    }
    ```
 
-   Keep `config.name` equal to the stack's name, and `engine` equal to the
-   target's engine; Brine refuses to plan a mismatch. Change `published` if
-   Brine is on port 8080.
+   `engine` must be the target's engine, or Brine refuses to plan. Keep
+   `config.name` equal to the stack's name: Brine deploys under the stack's name
+   either way, but refuses a different one when the stack has secrets. Change
+   `published` if Brine is on port 8080.
 
    **Coming from Compose or Portainer?** Choose **From Compose**, paste the file
    and say whether the stack is running. Brine shows the recipe and what needs

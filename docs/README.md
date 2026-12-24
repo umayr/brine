@@ -21,6 +21,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 
 - [Other hosts](hosts.md): pair, upgrade, move, revoke, proxy.
 - [REST API](api.md): routes and request bodies.
+- [Guide for coding agents](agents.md): how an agent writes a stack and hands it over.
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.
 - [Alerts](alerts.md): ntfy, Pushover, Discord, Slack.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
