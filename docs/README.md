@@ -16,6 +16,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Secrets](secrets.md): Vault, Infisical and your own files.
 - [Containers, images and console](containers.md): inventory, logs, API.
 - [Recipes](recipes.md): ready-made stacks and snippets.
+- [App catalog](catalog.md): choose an app, fill in a form, get a stack.
 - [Source history](source-history.md): restore earlier files.
 
 ## Operate

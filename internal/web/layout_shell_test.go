@@ -95,7 +95,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 }
 
 func TestSettingsSideNav(t *testing.T) {
-	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "General /settings/general", "API tokens /settings/tokens", "Secrets /settings/secrets", "Git /settings/git", "Registries /settings/registries", "Source History /settings/source-history", "Metrics History /settings/metrics-history", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Audit log /settings/audit", "Backup /settings/backup", "Variables /variables"}
+	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "General /settings/general", "API tokens /settings/tokens", "Secrets /settings/secrets", "Git /settings/git", "Catalogs /settings/catalogs", "Registries /settings/registries", "Source History /settings/source-history", "Metrics History /settings/metrics-history", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Audit log /settings/audit", "Backup /settings/backup", "Variables /variables"}
 	pages := map[string]struct {
 		page, current string
 		data          any
