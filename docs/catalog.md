@@ -3,8 +3,7 @@
 **Stacks → New stack → choose an app from the catalog** (`/catalog`): pick an
 app, fill in its form, and you get an ordinary stack with that recipe, its
 variables and its secrets. **Nothing is deployed.** Edit, **Plan** and deploy it
-as any other stack; it keeps no tie to the catalog, so a later change there
-never reaches it. Only an owner can use the catalog.
+as any other stack. Only an owner can use the catalog.
 
 Built in: Actual Budget, Forgejo, FreshRSS, Homepage, Jellyfin, Linkding,
 Mealie, Miniflux (with PostgreSQL), n8n, Paperless-ngx, Uptime Kuma and
@@ -24,6 +23,34 @@ health check and none is privileged. Ports are published on all addresses.
 - A volume or secret file left by an earlier stack of the same name is found
   again. A new database password does not open an old database.
 
+## A newer recipe
+
+A stack keeps which app it was made from, and that app's recipe and inputs as
+they were, with no value or secret. When the catalog's differ, the stack's
+**Details** say **The catalog has a newer recipe for this app**, with
+**Review**. Built-in apps change with a new Brine, added catalogs when you press
+**Refresh**; apps have no version, so "newer" only means different. Nothing is
+said of an app or catalog that is gone, and stacks made before Brine kept this
+are never told.
+
+**Review** puts what the app changed onto the stack's entrypoint, line by line
+(`git merge-file`). Where your edits and the app's meet, you keep yours or take
+the catalog's, and can then edit the result by hand. The page shows the
+difference to your file, and asks new settings in the form. A value the stack
+already has stays, also when the app's default changed.
+
+- **Accept** saves the file, the new variables and secrets, and deploys nothing.
+  It is an ordinary edit, kept in [Source history](source-history.md) if
+  Auto-Checkpoint is on.
+- **Skip this one** hides the offer until the recipe changes again.
+- Restoring an earlier revision does not bring an accepted offer back.
+- It is refused for a stack from Git, one whose entrypoint is gone, and one with
+  [an agent's source](security.md#agents) nobody has applied.
+- New secrets need the same host as making the stack does.
+
+`GET /api/stacks/{name}/recipe` (owner) says whether there is one and what it
+would change. Accepting needs a browser session.
+
 ## Other catalogs
 
 **Settings → Catalogs** adds a Git repository by address and branch, with the
@@ -33,7 +60,7 @@ folder at the top level holding the two files below; up to 100 apps a catalog,
 10 catalogs. Its texts are shown as text, and its page says whose it is. No
 recipe is evaluated until you make a stack from it, but **read it before you
 deploy it**: it can ask for anything a recipe can, such as folders of the host.
-Removing a catalog keeps the stacks made from it.
+Removing a catalog keeps the stacks made from it; they are offered nothing more.
 
 ## Write an app
 
