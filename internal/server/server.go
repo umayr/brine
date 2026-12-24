@@ -18,6 +18,7 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/backup"
+	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
@@ -113,6 +114,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	if gr != nil {
 		gr.Credentials = gitcred.Open(cfg.DataDir)
 		h.EnableGitCredentials(gr.Credentials)
+		h.EnableCatalog(catalog.NewSources(cfg.DataDir, gr))
 	}
 	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
 	// Parse the page templates before any request, so no request pays for it.

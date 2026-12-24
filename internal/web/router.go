@@ -137,6 +137,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/recipes/{slug}/edit", h.recipeEditor)
 		r.Get("/recipe-stacks/{id}", h.recipeStackForm)
 		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
+		h.mountCatalog(r)
 		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
 
 		// HTMX partial routes
