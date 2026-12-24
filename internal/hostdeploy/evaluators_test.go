@@ -4,11 +4,13 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
 	"maps"
+	"os"
+	"path"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,6 +18,10 @@ import (
 // evaluating are the calls that evaluate a stack's source, or lead to one that
 // does: in Brine, on the stack's host, and by the service's own operations. Seen
 // is the field that says a person pressed Plan or Apply, listed where it is set.
+//
+// They are found by the type they are of, called or only named. Not seen are a
+// call by reflection, and another function of its own package that evaluates under
+// a name not among these: what it uses itself is listed instead.
 var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
 	Plan Apply PlanDraft SecretRequirements upload
 	Automate ApplyReviewedUpdate AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
@@ -60,6 +66,7 @@ var evaluators = map[string]string{
 	"web.Handler.confinedSecrets":         confined,
 	"hostdeploy.Service.requirements":     confined,
 	"hostdeploy.Service.heldRequirements": confined,
+	"web.Handler.EnableHostDeploys":       "gives the service confinedSecrets",
 	"hostdeploy.Service.RewriteSecrets":   lastDeploy,
 	"web.Handler.RewriteSecrets":          lastDeploy,
 	"server.Server.rewriteSecrets":        lastDeploy,
@@ -107,25 +114,27 @@ const (
 )
 
 func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {
-	const root = "../.."
+	brine := &brineTypes{root: "../..", fset: token.NewFileSet(), done: map[string]*typedPackage{}}
 	found := map[string][]string{}
 	for _, dir := range []string{"internal", "cmd"} {
-		if err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
-			if err != nil || entry.IsDir() || filepath.Ext(path) != ".go" || strings.HasSuffix(path, "_test.go") || strings.HasSuffix(path, ".pb.go") {
+		if err := filepath.WalkDir(filepath.Join(brine.root, dir), func(folder string, entry fs.DirEntry, err error) error {
+			if err != nil || !entry.IsDir() || entry.Name() == "agentapi" { // generated
 				return err
 			}
-			file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+			name, err := filepath.Rel(brine.root, folder)
 			if err != nil {
 				return err
 			}
-			pkg, err := filepath.Rel(root, filepath.Dir(path))
+			p, err := brine.load(module + filepath.ToSlash(name))
 			if err != nil {
 				return err
 			}
-			for _, decl := range file.Decls {
-				if calls := evaluatingCalls(file, decl); len(calls) > 0 {
-					name := strings.TrimPrefix(filepath.ToSlash(pkg), "internal/") + "." + declName(decl)
-					found[name] = append(found[name], calls...)
+			for _, file := range p.files {
+				for _, decl := range file.Decls {
+					if uses := p.evaluating(decl); len(uses) > 0 {
+						of := strings.TrimPrefix(filepath.ToSlash(name), "internal/") + "." + declName(decl)
+						found[of] = append(found[of], uses...)
+					}
 				}
 			}
 			return nil
@@ -135,7 +144,7 @@ func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {
 	}
 	for _, name := range slices.Sorted(maps.Keys(found)) {
 		if evaluators[name] == "" {
-			t.Errorf("%s calls %s: say in evaluators what it does while an agent's source is held", name, strings.Join(found[name], ", "))
+			t.Errorf("%s uses %s: say in evaluators what it does while an agent's source is held", name, strings.Join(found[name], ", "))
 		}
 	}
 	for name := range evaluators {
@@ -145,58 +154,158 @@ func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {
 	}
 }
 
-// evaluatingCalls are the calls of evaluating in decl, function values included.
-func evaluatingCalls(file *ast.File, decl ast.Decl) (calls []string) {
-	// A function of another package is none, but for Dill's.
-	packages := map[string]bool{}
-	for _, spec := range file.Imports {
-		path, _ := strconv.Unquote(spec.Path.Value)
-		name := path[strings.LastIndex(path, "/")+1:]
-		if spec.Name != nil {
-			name = spec.Name.Name
-		}
-		packages[name] = !strings.HasSuffix(path, "/dill/host")
+// However a caller names its receiver, and whether it calls or passes on, it is
+// found; a field of the same name is not one.
+func TestEvaluatorsAreFoundByType(t *testing.T) {
+	brine := &brineTypes{root: "../..", fset: token.NewFileSet(), done: map[string]*typedPackage{}}
+	file, err := parser.ParseFile(brine.fset, "x.go", `package x
+import (
+	"io"
+	"maps"
+	"example.test/other"
+	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/webhooks"
+)
+func call(d *dill.Copy) { d.Validate(nil, nil) }
+func value(r *dill.Runner) any { return r.Jobs }
+func expression() any { return (*hostdeploy.Service).Plan }
+func inferred(s *hostdeploy.Service) { d := s; for range 1 { f := d.Automate; _ = f } }
+func unknown(x other.Thing) { x.Plan() }
+func seen() any { return hostdeploy.PlanInput{Seen: true} }
+func field(d *hostdeploy.Record) any { return d.Plan }
+func trigger(d webhooks.TriggerDispatcher) { d.Validate(nil, webhooks.Trigger{}) }
+func library() { io.Copy(nil, nil); maps.Copy(map[int]int{}, nil) }
+`, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
 	}
+	p := &typedPackage{files: []*ast.File{file}, info: types.Info{Uses: map[*ast.Ident]types.Object{}}}
+	brine.check("x", p)
+	got := map[string]string{}
+	for _, decl := range file.Decls {
+		if uses := p.evaluating(decl); len(uses) > 0 {
+			got[declName(decl)] = strings.Join(uses, " ")
+		}
+	}
+	want := map[string]string{"call": "Validate", "value": "Jobs", "expression": "Plan", "inferred": "Automate", "unknown": "Plan", "seen": "Seen"}
+	if !maps.Equal(got, want) {
+		t.Errorf("found %v, want %v", got, want)
+	}
+}
+
+const module = "github.com/umayr/brine/"
+
+// brineTypes finds the types of Brine's own packages from their files, those for
+// every system at once. Anybody else's package is empty to it, and the errors that
+// gives are ignored: what they leave without a type counts as evaluating.
+type brineTypes struct {
+	root string
+	fset *token.FileSet
+	done map[string]*typedPackage
+}
+
+type typedPackage struct {
+	files []*ast.File
+	types *types.Package
+	info  types.Info
+}
+
+func (b *brineTypes) Import(name string) (*types.Package, error) {
+	if strings.HasPrefix(name, module+"internal/") || name == module+"dill/host" {
+		p, err := b.load(name)
+		if err != nil {
+			return nil, err
+		}
+		return p.types, nil
+	}
+	empty := types.NewPackage(name, path.Base(name))
+	empty.MarkComplete()
+	return empty, nil
+}
+
+func (b *brineTypes) load(name string) (*typedPackage, error) {
+	if p := b.done[name]; p != nil {
+		return p, nil
+	}
+	folder := filepath.Join(b.root, strings.TrimPrefix(name, module))
+	entries, err := os.ReadDir(folder)
+	if err != nil {
+		return nil, err
+	}
+	p := &typedPackage{info: types.Info{Uses: map[*ast.Ident]types.Object{}}}
+	for _, e := range entries {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".go" || strings.HasSuffix(e.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(b.fset, filepath.Join(folder, e.Name()), nil, parser.SkipObjectResolution)
+		if err != nil {
+			return nil, err
+		}
+		p.files = append(p.files, file)
+	}
+	b.check(name, p)
+	b.done[name] = p
+	return p, nil
+}
+
+func (b *brineTypes) check(name string, p *typedPackage) {
+	config := types.Config{Importer: b, Error: func(error) {}}
+	p.types, _ = config.Check(name, b.fset, p.files, &p.info)
+}
+
+// evaluating is what decl uses of the names in evaluating: called, or only
+// named, to be called by somebody else.
+func (p *typedPackage) evaluating(decl ast.Decl) (uses []string) {
 	add := func(name string) {
-		if !slices.Contains(calls, name) {
-			calls = append(calls, name)
+		if !slices.Contains(uses, name) {
+			uses = append(uses, name)
 		}
 	}
-	ofService := file.Name.Name == "hostdeploy"
-	_, imported := packages["hostdeploy"]
+	setsSeen := func(id *ast.Ident) {
+		if of := p.info.Uses[id]; id.Name == "Seen" && (of == nil || of.Pkg() != nil && of.Pkg().Path() == module+"internal/hostdeploy") {
+			add("Seen")
+		}
+	}
 	ast.Inspect(decl, func(n ast.Node) bool {
 		switch n := n.(type) {
-		case *ast.CallExpr:
-			f, ok := n.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
+		case *ast.SelectorExpr:
+			if n.Sel.Name != "Seen" && slices.Contains(evaluating, n.Sel.Name) && p.runs(n) {
+				add(n.Sel.Name)
 			}
-			on := ""
-			switch x := f.X.(type) {
-			case *ast.Ident:
-				on = x.Name
-			case *ast.SelectorExpr:
-				on = x.Sel.Name
-			}
-			// The settings and a trigger are validated too.
-			if !slices.Contains(evaluating, f.Sel.Name) || packages[on] || f.Sel.Name == "Validate" && slices.Contains([]string{"cfg", "d", "dispatcher", "webhookDispatcher"}, on) {
-				return true
-			}
-			add(f.Sel.Name)
 		case *ast.KeyValueExpr:
-			if key, ok := n.Key.(*ast.Ident); ok && key.Name == "Seen" && (ofService || imported) {
-				add("Seen")
+			if key, ok := n.Key.(*ast.Ident); ok {
+				setsSeen(key)
 			}
 		case *ast.AssignStmt:
 			for _, to := range n.Lhs {
-				if to, ok := to.(*ast.SelectorExpr); ok && to.Sel.Name == "Seen" && (ofService || imported) {
-					add("Seen")
+				if to, ok := to.(*ast.SelectorExpr); ok {
+					setsSeen(to.Sel)
 				}
 			}
 		}
 		return true
 	})
-	return calls
+	return uses
+}
+
+// runs reports whether n is a function of Brine or of Dill, or may be one, and
+// not a field that holds a plan, say, or what validates settings and triggers.
+func (p *typedPackage) runs(n *ast.SelectorExpr) bool {
+	if x, ok := n.X.(*ast.Ident); ok {
+		if of, ok := p.info.Uses[x].(*types.PkgName); ok && !strings.HasPrefix(of.Imported().Path(), module) {
+			return false
+		}
+	}
+	of := p.info.Uses[n.Sel]
+	if of == nil || of.Pkg() == nil {
+		return true
+	}
+	if n.Sel.Name == "Validate" && slices.Contains([]string{module + "internal/config", module + "internal/webhooks", module + "internal/server"}, of.Pkg().Path()) {
+		return false
+	}
+	_, function := of.Type().Underlying().(*types.Signature)
+	return function
 }
 
 func declName(decl ast.Decl) string {

@@ -145,6 +145,12 @@ func (s *Service) stillOfStack(ctx context.Context, rec *Record) error {
 	if s.Current == nil || rec.ArchiveDigest == "" || rec.GoBack != "" || rec.Base != "" {
 		return nil
 	}
+	return s.stillItsFiles(ctx, rec)
+}
+
+// stillItsFiles is ErrFilesChanged when the stack has other files or another
+// entrypoint than rec was planned with.
+func (s *Service) stillItsFiles(ctx context.Context, rec *Record) error {
 	var request agentapi.DeployRequest
 	if err := protojson.Unmarshal(rec.Request, &request); err != nil {
 		return ErrUnreadable

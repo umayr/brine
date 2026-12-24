@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net/http/httptest"
@@ -22,11 +23,19 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-type upStream struct{ grpc.ClientStream }
+type upStream struct {
+	grpc.ClientStream
+	digest string // of the project, as its sender says
+}
 
-func (upStream) Send(*agentapi.UploadProjectRequest) error { return nil }
-func (upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
-	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: "0123456789abcdef"}, nil
+func (u *upStream) Send(m *agentapi.UploadProjectRequest) error {
+	if end := m.GetEnd(); end != nil {
+		u.digest = hex.EncodeToString(end.GetSha256())
+	}
+	return nil
+}
+func (u *upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: u.digest}, nil
 }
 
 type applyStream struct {
@@ -176,7 +185,7 @@ func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRe
 	return &agentapi.ListSnapshotsResponse{}, nil
 }
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
-	return upStream{}, nil
+	return &upStream{}, nil
 }
 func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	h.plans++

@@ -83,8 +83,7 @@ func TestAuditRecordsActionsWithoutSecrets(t *testing.T) {
 			continue
 		}
 		seen[e.Action] = true
-		// The synthetic host reports a short archive digest.
-		if e.Host != "local" || e.Revision != "sha256:0123456789abcdef" {
+		if e.Host != "local" || !strings.HasPrefix(e.Revision, "sha256:") || len(e.Revision) < len("sha256:")+12 {
 			t.Errorf("%s %s: actor %q via %q host %q revision %q", e.Action, e.Result, e.Actor, e.Via, e.Host, e.Revision)
 		}
 	}

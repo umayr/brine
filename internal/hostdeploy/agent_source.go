@@ -118,9 +118,18 @@ func personHere(ctx context.Context) bool {
 }
 
 // settleAgentSource ends the hold once a person's apply of all of the stack's
-// own source has succeeded, however late that was learned.
+// own source has succeeded, however late that was learned, if the stack still has
+// that source. Whatever was changed since, nobody has planned.
 func (s *Service) settleAgentSource(r *Record) {
-	if s.Agents == nil || !r.AppliedByPerson || !deployedAll(r) {
+	if s.Agents == nil || s.Current == nil || r.ArchiveDigest == "" || !r.AppliedByPerson || !deployedAll(r) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), PlanAnswerTimeout)
+	defer cancel()
+	if err := s.stillItsFiles(ctx, r); err != nil {
+		if !errors.Is(err, ErrFilesChanged) {
+			log.Print("Whether a stack still has the source a person deployed could not be read; if an agent wrote it, it is still not deployed on its own")
+		}
 		return
 	}
 	if err := s.Agents.AgentSourceSeen(r.Stack, r.ReadAt); err != nil {

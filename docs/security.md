@@ -104,7 +104,8 @@ agent; they are sent marked as data.
   service's buttons are refused as well.
   - **What ends it:** an **Apply** on the stack's page that succeeds, or putting the
     whole source back as it was. One that was declined, failed, did part of it or whose
-    end is unknown does not, nor does an edit on top or a file's new name.
+    end is unknown does not, nor does an edit on top or a file's new name. If the files
+    or the entrypoint changed after **Plan**, plan and apply once more.
   - **What still works:** your **Stop** and **Down** of the whole stack, and deleting
     it. They find the containers by their labels and read none of the source, so no
     hooks run.

@@ -237,6 +237,12 @@ func TestOwnSourceEndsTheHold(t *testing.T) {
 		t.Fatal(err)
 	}
 	rig.deploys(rig.ci)
+	// Once they have applied it, their next edit is not held either.
+	rig.apply(rig.plan())
+	if err := rig.stacks.WriteFile("app", "compose.pkl", own+"// mine\n"); err != nil {
+		t.Fatal(err)
+	}
+	rig.deploys(rig.ci)
 }
 
 // A draft that changes nothing of what runs has a plan all the same, and a person
@@ -351,6 +357,42 @@ func TestALateSuccessIsOfItsOwnSource(t *testing.T) {
 	rig.host.syntheticHost.mu.Unlock()
 	rig.page("GET", "/web/stacks/app/host/status?request="+request, nil)
 	rig.held(agentHeld)
+}
+
+// Nor does one of a plan of other files than the stack has by then: nobody has
+// planned those.
+func TestAnEditAfterThePlanKeepsTheHold(t *testing.T) {
+	const wrote, without = "x = 1 // agent\n", "x = 1\n"
+	for name, step := range map[string]struct{ before, after func(rig *holdRig) error }{
+		"the agent's line is saved back": {
+			func(rig *holdRig) error { return rig.stacks.WriteFile("app", "extra.pkl", without) },
+			func(rig *holdRig) error { return rig.stacks.WriteFile("app", "extra.pkl", wrote) },
+		},
+		"the entrypoint is switched": {
+			func(rig *holdRig) error {
+				return rig.stacks.WriteFile("app", "other.pkl", proposeRecipe(`"example.test/web:1"`))
+			},
+			func(rig *holdRig) error { return rig.stacks.SetEntrypoint("app", "other.pkl") },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rig := newHoldRig(t)
+			rig.apply(rig.plan())
+			rig.accept(map[string]string{"extra.pkl": wrote})
+			if err := step.before(rig); err != nil {
+				t.Fatal(err)
+			}
+			request := rig.plan()
+			if err := step.after(rig); err != nil {
+				t.Fatal(err)
+			}
+			rig.apply(request)
+			rig.held(agentHeld)
+			// The plan of what is there now ends it.
+			rig.apply(rig.plan())
+			rig.deploys(rig.ci)
+		})
+	}
 }
 
 // The mark is of the stack, not of the names its files had.
