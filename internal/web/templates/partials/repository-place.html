@@ -4,7 +4,7 @@
   {{with .Submodules}}<h3 class="ui-section-title">Submodules</h3>{{template "ui/submodules" .}}{{end}}
   {{range .Stacks}}<section class="repo-place-stack" aria-label="{{.Stack}}">
     <h3><a href="/stacks/{{.Stack}}">{{.Stack}}</a> <span class="ui-cell-sub ui-mono">{{or .From "(top)"}}{{if ne .From .Folder}} → {{or .Folder "(top)"}}{{end}}</span>
-      {{if .Gone}}{{template "ui/state" (dict "Tone" "warn" "Label" "gone")}}{{else if not .Same}}{{template "ui/state" (dict "Tone" "run" "Label" "differs")}}{{else}}{{template "ui/state" (dict "Tone" "ok" "Label" "same files")}}{{end}}</h3>
+      {{if .Gone}}{{template "ui/state" (dict "Tone" "warn" "Label" "gone")}}{{else if not (and .Current .Incoming)}}{{template "ui/state" (dict "Tone" "unknown" "Label" "unknown")}}{{else if not .Same}}{{template "ui/state" (dict "Tone" "run" "Label" "differs")}}{{else}}{{template "ui/state" (dict "Tone" "ok" "Label" "same files")}}{{end}}</h3>
     {{if .Gone}}<p class="ui-note">There is no <code>{{.Entrypoint}}</code> in that folder. The stack is kept and what runs goes on running, but it has no files and cannot be planned until the folder is there.</p>{{end}}
     <p class="ui-note">{{if .Held}}Held until you apply its plan{{else}}Goes on as before{{end}}.</p>
     {{with .Note}}<p class="ui-note">Not all of it can be shown: {{.}}.</p>{{end}}
