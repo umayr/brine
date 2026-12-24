@@ -223,6 +223,39 @@ func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
 	}
 }
 
+func TestRuleTriesAgainAfterARefusalThatPasses(t *testing.T) {
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
+	s, now := ruleService(t, d)
+	saved := saveRule(t, s, rule("p"))
+	*now = now.Add(time.Hour)
+	for n := range maxPassing + 1 {
+		if got := queued(t, s, saved.ID); len(got) != n+1 || got[0].Status != "accepted" || got[0].Change.To != "db:1.1" {
+			t.Fatal("not tried again", n, got)
+		}
+		finish(t, s, TriggerResult{Status: "rejected", Reason: "host_not_ready"})
+		pause := time.Minute << n
+		*now = now.Add(pause - time.Second)
+		if got := queued(t, s, saved.ID); len(got) != n+1 {
+			t.Fatal("tried again without a pause", n, got)
+		}
+		*now = now.Add(time.Second)
+	}
+	if got := queued(t, s, saved.ID); len(got) != maxPassing+1 {
+		t.Fatal("tried without end", len(got))
+	}
+	// The next window begins anew, and a try that got through is the last.
+	*now = time.Date(2030, 1, 2, 2, 0, 0, 0, time.UTC)
+	queued(t, s, saved.ID)
+	finish(t, s, TriggerResult{Status: "rejected", Reason: "host_busy"})
+	*now = now.Add(time.Minute)
+	queued(t, s, saved.ID)
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "success"})
+	*now = now.Add(time.Hour)
+	if got := queued(t, s, saved.ID); len(got) != maxPassing+3 {
+		t.Fatal("tried again after it was done", len(got))
+	}
+}
+
 func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
 	ctx := context.Background()
 	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
