@@ -18,8 +18,6 @@
 .ui-item-app { flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-control); color: var(--text-dim); }
 .ui-item-app:hover { color: var(--text-default); background: var(--line-subtle); }
 .ui-item-app svg { width: 0.9375rem; height: 0.9375rem; }
-.ui-stacks-none { margin: 0; color: var(--text-dim); font-size: var(--font-size-sm); }
-.ui-stacks-none a { color: var(--text-dim); }
 .ui-stacks-nomatch { color: var(--text-muted); }
 
 /* The table: no boxes, one hairline under the heads. */
@@ -56,7 +54,6 @@
   /* A long name ends in dots beside its mark, never on the line below it. */
   .ui-item-name { max-width: calc(100% - 1.375rem); }
   .ui-item-app { width: 2.75rem; height: 2.75rem; margin-right: calc(-1 * var(--space-2-5)); }
-  .ui-stacks-none a { display: inline-flex; align-items: center; min-height: 2.75rem; }
   /* The table becomes a two-line row, with no sideways scroll. The heads stay for screen readers. */
   .ui-tv, .ui-tv tbody, .ui-tv tr, .ui-tv td { display: block; }
   .ui-tv thead { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

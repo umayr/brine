@@ -27,13 +27,13 @@
 {{else}}
 {{range .Groups}}
 {{if $.Multi}}<h2 class="ui-stacks-group" data-group-head>{{.Name}}</h2>{{end}}
-{{if .Items}}<ul class="ui-list">
+<ul class="ui-list">
   {{range .Items}}<li id="stack-row-{{.Name}}" class="ui-row ui-item{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
     <a class="ui-item-open" id="stack-open-{{.Name}}" href="{{.Href}}" data-tip="{{.Tip}}">{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span class="ui-item-name">{{.Name}}</span>{{template "ui/pips" .Pips}}{{template "ui/stack-words" .}}</a>
     {{if .Address.URL}}<a class="ui-item-app" id="stack-app-{{.Name}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-tip="Open {{.Address.Text}}" data-stack-address>{{icon "external-link"}}</a>{{end}}
   </li>
   {{end}}
-</ul>{{else}}<p class="ui-stacks-none" data-group-empty>{{if $.CanOwn}}<a href="/stacks/new">+ New stack</a>{{else}}empty{{end}}</p>{{end}}
+</ul>
 {{end}}
 {{end}}
 <p class="ui-stacks-nomatch" data-stack-nomatch hidden>No stacks match the filter.</p>

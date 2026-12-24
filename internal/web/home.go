@@ -222,7 +222,7 @@ func unreadableItem(name string) stackItem {
 }
 
 // buildStacks arranges the rows for a page. groups name the hosts in view, in
-// order; a host with no stacks still has its head.
+// order; one with no stacks is left out.
 func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []stackGroup, view string, role may) stacksView {
 	v := stacksView{View: view, may: role}
 	for _, s := range unreadable {
@@ -248,7 +248,9 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []s
 				g.Items = append(g.Items, i)
 			}
 		}
-		v.Groups = append(v.Groups, g)
+		if len(g.Items) > 0 {
+			v.Groups = append(v.Groups, g)
+		}
 	}
 	// Stacks of a removed host, and those nothing is known of, are not dropped.
 	rest := map[string][]stackItem{}
@@ -266,7 +268,7 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []s
 	for _, name := range order {
 		v.Groups = append(v.Groups, stackGroup{Name: name, Items: rest[name]})
 	}
-	v.Multi = len(v.Groups) > 1
+	v.Multi = max(len(groups), len(v.Groups)) > 1
 	return v
 }
 
