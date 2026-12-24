@@ -134,7 +134,7 @@ docker run -d --name brine --restart unless-stopped --stop-timeout 200 \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /var/lib/brine:/var/lib/brine \
   -v /var/lib/dill/secrets:/var/lib/dill/secrets \
-  ghcr.io/umayr/brine:v0.36.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.37.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --webhooks-enabled
 docker logs brine   # the generated password and API token, printed once
 ```
@@ -183,7 +183,7 @@ podman run -d --name brine --restart always --stop-timeout 200 \
   -p 127.0.0.1:8080:8080 \
   -v "/run/user/$(id -u)/podman/podman.sock:/run/podman/podman.sock" \
   -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.36.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
+  ghcr.io/umayr/brine:v0.37.0 --bind 0.0.0.0 --data-dir /var/lib/brine \
   --engine podman --engine-socket unix:///run/podman/podman.sock \
   --webhooks-enabled
 ```
@@ -230,7 +230,7 @@ brine --reset-owner-password --data-dir /var/lib/brine
 ```sh
 docker stop brine
 docker run --rm --entrypoint brine -v /var/lib/brine:/var/lib/brine \
-  ghcr.io/umayr/brine:v0.36.0 --reset-owner-password --data-dir /var/lib/brine
+  ghcr.io/umayr/brine:v0.37.0 --reset-owner-password --data-dir /var/lib/brine
 docker start brine
 ```
 
@@ -244,7 +244,7 @@ flag or environment is changed there instead.
    one ([recipes](docs/recipes.md)).
 
    ```pkl
-   amends "package://pkg.ushd.ca/dill@0.36.0#/dill.pkl"
+   amends "package://pkg.ushd.ca/dill@0.37.0#/dill.pkl"
 
    config {
      name = "my-app"
