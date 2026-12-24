@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // The host filter is ?host=<id>, "local" for Brine's own machine. The
@@ -85,6 +87,27 @@ func (p pageData) At(path string) string {
 		return path
 	}
 	return path + "?host=" + url.QueryEscape(p.Scope.ID)
+}
+
+// Scoped is this page filtered to the host id, or unfiltered with "".
+func (p pageData) Scoped(id string) string {
+	path := "/"
+	if p.Page != "dashboard" {
+		path += p.Page
+	}
+	if id == "" {
+		return path
+	}
+	return path + "?host=" + url.QueryEscape(id)
+}
+
+// HostCount is how many hosts the filter offers.
+func (p pageData) HostCount() int { return max(len(p.Scope.Choices)-1, 0) }
+
+// ShowsEngine is whether the line about Brine's own engine is about what the
+// page shows: no other host is shown beside it.
+func (p pageData) ShowsEngine() bool {
+	return len(p.Scope.Choices) == 0 || p.Scope.ID == hostdeploy.LocalHost
 }
 
 type scopedPageData interface{ setScope(hostScope) }

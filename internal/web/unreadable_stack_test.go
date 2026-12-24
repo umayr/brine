@@ -23,7 +23,7 @@ func TestUnreadableStackIsListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := r.do("GET", "/web/stacks", r.session, nil).Body.String()
-	if !strings.Contains(body, `data-unreadable-stack="half"`) || !strings.Contains(body, "deleteUnreadableStack(") || strings.Contains(body, "No stacks yet") {
+	if !strings.Contains(body, `data-unreadable-stack="half"`) || !strings.Contains(body, `href="/stacks/half"`) || strings.Contains(body, "No stacks yet") {
 		t.Fatalf("inventory: %s", body)
 	}
 	// Every count includes it.
@@ -33,7 +33,7 @@ func TestUnreadableStackIsListed(t *testing.T) {
 	if body := r.do("GET", "/attention", r.session, nil).Body.String(); !strings.Contains(body, "Stack data unreadable") || !strings.Contains(body, `href="/stacks/half"`) {
 		t.Fatalf("attention: %s", body)
 	}
-	if body := r.do("GET", "/", r.session, nil).Body.String(); !strings.Contains(body, "<b>1</b> stack<") || strings.Contains(body, "<b>0</b> stack") {
+	if body := r.do("GET", "/web/dashboard", r.session, nil).Body.String(); !strings.Contains(body, `data-total="1"`) || !strings.Contains(body, `id="stack-row-half"`) || strings.Contains(body, "No stacks yet") {
 		t.Fatalf("dashboard: %s", body)
 	}
 	// Its own page is in the shell, says what is wrong and offers Delete.

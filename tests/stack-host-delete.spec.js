@@ -63,19 +63,17 @@ for (const theme of ['dark', 'light']) {
       await context.close();
     });
 
-    test(`host stack list Delete, ${theme} ${width}px`, async ({ browser }) => {
+    test(`the host stack list offers no Delete; the row leads to it, ${theme} ${width}px`, async ({ browser }) => {
       const { page, context, sent } = await open(browser, '/stacks', theme, width);
-      const remove = page.locator('#stack-inventory-delete-media');
-      await remove.scrollIntoViewIfNeeded();
-      await remove.click();
-      const dialog = page.getByRole('dialog');
-      await expect(dialog).toContainText('nothing on the host is changed');
-      await expect(dialog).toBeInViewport({ ratio: 1 });
+      const link = page.locator('#stack-open-media');
+      await expect(link).toBeVisible();
+      await expect(page.locator('#stack-inventory').getByRole('button', { name: /delete/i })).toHaveCount(0);
       await noOverflow(page);
       await snap(page, `list-${theme}-${width}`);
-      await dialog.getByRole('button', { name: /confirm|delete/i }).click();
-      await expect(page.getByText('Delete failed: ' + remains)).toBeVisible();
-      expect(sent).toEqual([{ remove_containers: false }]);
+      await link.click();
+      await expect(page).toHaveURL(new URL('/stacks/media', base).href);
+      await expect(page.locator('#stack-delete-button')).toBeAttached();
+      expect(sent).toEqual([]);
       await context.close();
     });
   }

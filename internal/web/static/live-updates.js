@@ -18,7 +18,7 @@
     const auto = byId('auto-refresh'), interval = byId('refresh-interval');
     const row = byId('interval-row'), feedback = byId('refresh-feedback');
     const metrics = byId('container-metrics');
-    const panel = byId('panel-Containers') || byId('container-metrics-panel');
+    const panel = byId('panel-Overview') || byId('container-metrics-panel');
     const inventory = byId('stack-containers') || metrics;
     let prefs = stored(), timer = 0, first = true, paused = false, request;
     let inView = !metrics;

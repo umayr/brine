@@ -169,7 +169,9 @@ for (const [label, width, theme] of [['wide', 1280, 'light'], ['narrow, dark', 3
     await expect(page).toHaveURL(new RegExp(`/stacks/${name}/edit\\?secret=api-token$`));
     expect(page.url()).not.toContain('synthetic');
     await page.goto(new URL(`/stacks/${name}#variables`, base).href);
-    await page.getByRole('tab', { name: 'Variables' }).or(page.getByRole('link', { name: 'Variables' })).first().click();
+    const more = page.locator('.stack-more-tabs > summary');
+    if (await more.isVisible()) await more.click();
+    await page.locator('[data-more-tab="Variables"]:visible, #tab-Variables:visible').first().click();
     await expect(page.locator('input[value="synthetic-env-value"]')).toBeVisible();
   });
 }
