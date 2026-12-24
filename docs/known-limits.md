@@ -8,8 +8,11 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - One owner; no other accounts or roles.
 - No prune. No container stats where the engine reports none (Podman without
   cgroups).
-- Registry credentials are never stored. Deploys use the registry logins Dill
-  already has.
+- [Saved registry logins](deploying.md#private-registries) are for deploys,
+  updates and update checks. A pull from the **Images** page and the `dill`
+  program do not use them. A Docker Hub login is not used to pull where Docker has
+  registry mirrors, which would see it. On Podman it is used only for images
+  written with `docker.io/`.
 - Notifications are outgoing webhooks only.
 
 ## Pruning deletes what Dill keeps

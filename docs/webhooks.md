@@ -26,8 +26,9 @@ Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
 engine has, pulling only missing ones (or all with `pullPolicy = "always"`).
 **Update** fetches newer images first, then deploys as a reviewed update does:
 data is saved before it is replaced, and the stack's rollback setting applies.
-It sends nothing when nothing is newer, and cannot use a registry login. Down and teardown are never offered. Stop, start
-and restart need a target that lists them.
+It sends nothing when nothing is newer. A private registry needs a
+[saved login](deploying.md#private-registries). Down and teardown are never
+offered. Stop, start and restart need a target that lists them.
 
 - A trigger runs only on the target it was made for. If the stack moved, it is
   refused (`trigger_target_changed`), and never runs elsewhere instead.
