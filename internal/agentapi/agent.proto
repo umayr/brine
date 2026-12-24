@@ -73,6 +73,12 @@ service HostService {
   // Plan changes nothing on the engine, but it evaluates the project on the
   // host, and Pkl can read files and the network. Needs deploy.
   rpc Plan(PlanRequest) returns (PlanResponse);
+  // PlanDraft plans an up of a project nobody has accepted: without the network,
+  // in a private folder that is gone when the call ends. It stores nothing,
+  // writes no secret file, and its plan has no digest, so nothing can apply it.
+  // It is a call of its own so that an agent that does not know it refuses it
+  // and never plans a draft as a normal request. Needs deploy.
+  rpc PlanDraft(stream PlanDraftRequest) returns (PlanDraftResponse);
   // Apply runs a plan. Needs deploy. Brine never repeats it by itself.
   rpc Apply(ApplyRequest) returns (stream ApplyResponse);
   // Cancel stops a running Apply by request ID. Closing the Apply stream never
@@ -190,6 +196,8 @@ message DeployInfo {
   // delete_volumes is host.Info.DeleteVolumes: a teardown takes
   // DeployRequest.delete_volumes.
   bool delete_volumes = 9;
+  // plan_drafts says that PlanDraft answers.
+  bool plan_drafts = 10;
 }
 
 message HostInfo {
@@ -777,6 +785,29 @@ message PlanResponse {
   }
 }
 
+message PlanDraftRequest {
+  oneof part {
+    PlanDraftBegin begin = 1;
+    // chunk continues the archive, as in UploadProjectRequest.
+    bytes chunk = 2;
+    UploadEnd end = 3;
+  }
+}
+
+message PlanDraftBegin {
+  string stack = 1;
+  // entrypoint and variables are as in DeployRecipe.
+  string entrypoint = 2;
+  map<string, string> variables = 3 [debug_redact = true];
+}
+
+message PlanDraftResponse {
+  oneof answer {
+    DeployPlan plan = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // DeployPlan is host.Plan. Brine stores it with the exact DeployRequest, because
 // Apply needs that request, timeout included, to match the digest.
 message DeployPlan {
@@ -796,6 +827,8 @@ message DeployPlan {
   // removals are of an up, one for each service whose snapshot block has a
   // remove command and expired snapshots.
   repeated PlannedRemoval removals = 10;
+  // unchecked_secrets is host.Plan.UncheckedSecrets, only of a PlanDraft.
+  repeated string unchecked_secrets = 11;
 }
 
 // PlannedRemoval is host.SnapshotRemoval.

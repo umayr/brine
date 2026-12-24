@@ -100,7 +100,7 @@ func resourceMessage(r host.Resource) *agentapi.DeployResource {
 }
 
 func planMessage(p host.Plan) *agentapi.DeployPlan {
-	out := &agentapi.DeployPlan{Stack: p.Stack, Action: string(p.Action), Digest: p.Digest}
+	out := &agentapi.DeployPlan{Stack: p.Stack, Action: string(p.Action), Digest: p.Digest, UncheckedSecrets: p.UncheckedSecrets}
 	for _, c := range p.Changes {
 		change := &agentapi.PlannedChange{
 			Resource: resourceMessage(c.Resource), Verb: string(c.Verb), External: c.External, Services: c.Services, Jobs: c.Jobs, Detail: c.Detail,
