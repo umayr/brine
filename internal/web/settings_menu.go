@@ -16,6 +16,7 @@ var settingsPages = []settingsPage{
 	{"Sources", "registries", "Registries", "/settings/registries"},
 	{"Sources", "secrets", "Secrets", "/settings/secrets"},
 	{"Sources", "variables", "Variables", "/variables"},
+	{"Stacks", "updates", "Updates", "/settings/updates"},
 	{"Stacks", "source-history", "Source History", "/settings/source-history"},
 	{"Watching", "alerts", "Alerts", "/settings/alerts"},
 	{"Watching", "webhooks", "Webhooks", "/settings/webhooks"},

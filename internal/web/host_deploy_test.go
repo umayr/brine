@@ -147,6 +147,12 @@ type deployHost struct {
 	updateState agentapi.UpdateState
 	// newer are the later versions of the web service's tag.
 	newer []*agentapi.NewerTag
+	// also are those of the asked earlier tags that are still listed. made is
+	// when a newer image says it was made, and moved the references whose tag
+	// no longer has the digest that was checked.
+	also  []*agentapi.NewerTag
+	made  int64
+	moved map[string]bool
 	// asked are the requests for later versions.
 	asked []*agentapi.CheckImageVersionsRequest
 	// saves and restoring say the agent reports snapshots and restore; saved is

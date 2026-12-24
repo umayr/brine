@@ -12,7 +12,6 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -55,91 +54,33 @@ func ruleReason(reason string) string {
 	return backupReason(&webhooks.IncomingRequest{Reason: reason})
 }
 
-// DueUpdates are what the stack's last check offers a rule of these steps, best
-// first: a later tag before a newer image of the same one, and a minor step
-// before a patch. It asks nobody. Nothing is due while checks are off or the
-// stack's current deploy has not been checked.
-func (h *Handler) DueUpdates(st *store.Stack, steps []string) []webhooks.UpdateChange {
-	c := h.imageUpdates.checker
-	if c == nil || !c.Enabled() || c.Err() != nil {
-		return nil
-	}
-	r, ok := c.Result(updateStack(st))
-	deployed, err := updateSource{h}.Deploy(updateStack(st))
-	if !ok || r.Note != "" || err != nil {
-		return nil
-	}
-	// The recipe says that these stay as they are.
-	kept := map[string]bool{}
-	for _, image := range deployed.Images {
-		_, _, tagged := updates.Tagged(image.Reference)
-		kept[image.Service] = image.Never || !tagged
-	}
-	var out []webhooks.UpdateChange
-	same := webhooks.UpdateChange{Step: webhooks.StepSame}
-	unclear := webhooks.UpdateChange{Step: webhooks.StepUnclear}
-	wait := false
-	for _, s := range r.Services {
-		if kept[s.Service] || s.State == updates.NotRunning {
-			continue
-		}
-		if slices.Contains(steps, webhooks.StepSame) {
-			switch {
-			case s.State == updates.Available:
-				same.Images = append(same.Images, s.Service+" "+s.Image+"@"+s.Digest)
-			case s.State == updates.CannotTell:
-				wait = true
-				if !s.Passing() {
-					unclear.Images = append(unclear.Images, s.Service+" "+s.Image)
-				}
-			}
-		}
-		if s.Versions == nil {
-			continue
-		}
-		later := []string{webhooks.StepMinor, webhooks.StepPatch}
-		if s.Versions.State == updates.CannotTell && !s.Versions.Passing() && (slices.Contains(steps, later[0]) || slices.Contains(steps, later[1])) {
-			unclear.Images = append(unclear.Images, s.Service+" "+s.Image+" versions")
-		}
-		for _, step := range later {
-			for _, n := range s.Versions.Newer {
-				if n.Step != step || !slices.Contains(steps, step) {
-					continue
-				}
-				if to, ok := retag(s.Image, n.Tag, n.Digest); ok {
-					out = append(out, webhooks.UpdateChange{Step: step, Service: s.Service, From: s.Image, To: to, Images: []string{s.Service + " " + to}})
-				}
-			}
-		}
-	}
-	// An update of the same tags pulls for every service.
-	if len(same.Images) > 0 && !wait {
-		out = append(out, same)
-	}
-	if len(unclear.Images) > 0 {
-		out = append(out, unclear)
-	}
-	return out
-}
-
 // AutomateRuleUpdate makes one change of a stack's rule as its unattended
 // update, or refuses with a RuleStop. before is run once the plan is made, as in
 // AutomateUnattendedUpdate.
-func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, steps []string, change webhooks.UpdateChange, before func() error) (hostdeploy.AutomateResult, error) {
+func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, rule webhooks.Trigger, change webhooks.UpdateChange, before func() error) (hostdeploy.AutomateResult, error) {
 	var none hostdeploy.AutomateResult
 	st, err := h.store.Get(name)
 	if err != nil {
 		return none, err
 	}
+	offers := h.ruleOffers(st, rule)
 	switch {
 	case st.Approval != nil && st.Approval.Required:
 		return none, ruleStop("approval_needed")
 	case st.Git != nil:
 		return none, ruleStop("from_git")
-	case !slices.ContainsFunc(h.DueUpdates(st, steps), func(c webhooks.UpdateChange) bool { return c.Key() == change.Key() }):
+	case !slices.ContainsFunc(offers.due, func(c webhooks.UpdateChange) bool { return c.Key() == change.Key() }):
 		return none, hostdeploy.ErrNothingToUpdate
 	case change.Step == webhooks.StepUnclear:
 		return none, ruleStop("check_cannot_tell")
+	}
+	// A tag that moved since the check has not waited. It is asked once more,
+	// and a registry that does not answer leaves it for later.
+	confirm := offers.confirm[change.Key()]
+	for _, s := range confirm {
+		if !h.imageUpdates.checker.Still(ctx, updateStack(st), s.Service, s.Image, s.Digest, s.ImageID) {
+			return none, hostdeploy.ErrNothingToUpdate
+		}
 	}
 	edit := recipeEdit{h: h, stack: st, actor: actor, change: change}
 	defer edit.release()
@@ -163,6 +104,8 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, st
 			if err := edit.plan(probe, in, pulls); err != nil {
 				return err
 			}
+		} else if offers.wait > 0 {
+			onlyPull(pulls, confirm)
 		}
 		in.Check = func(rec *hostdeploy.Record) error {
 			edit.planned = rec

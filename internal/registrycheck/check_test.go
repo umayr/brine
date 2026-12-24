@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/go-containerregistry/pkg/name"
 	"github.com/google/go-containerregistry/pkg/registry"
@@ -228,6 +229,46 @@ func TestTagsKeepNoRegistryText(t *testing.T) {
 		f.status = status
 		if _, err := Tags(context.Background(), f.host+"/app:1", nil); err != want {
 			t.Fatal(status, err)
+		}
+	}
+}
+
+func TestMadeIsTheImagesDateForThePlatform(t *testing.T) {
+	f := newRegistry(t)
+	made := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	dated := func(at time.Time) v1.Image {
+		img, err := mutate.CreatedAt(image(t), v1.Time{Time: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return img
+	}
+	ref, err := name.ParseReference(f.host + "/app:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	platform := func(os, arch string, img v1.Image) mutate.IndexAddendum {
+		return mutate.IndexAddendum{Add: img, Descriptor: v1.Descriptor{Platform: &v1.Platform{OS: os, Architecture: arch}}}
+	}
+	index := mutate.AppendManifests(empty.Index, platform("linux", "arm64", dated(made)), platform("linux", "amd64", dated(made.Add(time.Hour))))
+	single := dated(made)
+	local := Local{OS: "linux", Architecture: "arm64"}
+	for _, write := range []func() (v1.Hash, error){
+		func() (v1.Hash, error) {
+			h, err := index.Digest()
+			return h, errors.Join(err, remote.WriteIndex(ref, index))
+		},
+		func() (v1.Hash, error) {
+			h, err := single.Digest()
+			return h, errors.Join(err, remote.Write(ref, single))
+		},
+	} {
+		digest, err := write()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := Made(context.Background(), ref.String(), digest.String(), local, nil); err != nil || !got.Equal(made) {
+			t.Fatal(got, err)
 		}
 	}
 }

@@ -117,7 +117,7 @@ test('settings rows keep label and control reachable on mobile', async ({ page }
   const toggle = page.getByRole('button', { name: 'Settings: Appearance' });
   await toggle.focus();
   await page.keyboard.press('Enter');
-  await expect(links).toHaveCount(16);
+  await expect(links).toHaveCount(17);
   await page.keyboard.press('Tab');
   await expect(links.first()).toBeFocused();
   await page.keyboard.press('Escape');

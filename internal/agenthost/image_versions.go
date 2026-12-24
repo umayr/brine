@@ -3,6 +3,7 @@ package agenthost
 import (
 	"context"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/distribution/reference"
@@ -15,6 +16,8 @@ import (
 const (
 	versionsTimeout = 40 * time.Second
 	maxSourceLabel  = 512
+	// maxAlso bounds the earlier tags asked about: one for each step.
+	maxAlso = 3
 )
 
 // CheckImageVersions picks the later versions of a service's tag among those
@@ -53,6 +56,7 @@ func (s *Service) CheckImageVersions(ctx context.Context, request *agentapi.Chec
 	if !ok || imagetags.Parse(tag.Tag()) != nil {
 		return cannot(agentapi.UpdateReason_UPDATE_REASON_TAG_UNCLEAR)
 	}
+	var running registrycheck.Local
 	for _, id := range ids {
 		local, err := reader.ImageOrigin(ctx, id)
 		if err != nil || id == "" {
@@ -64,6 +68,7 @@ func (s *Service) CheckImageVersions(ctx context.Context, request *agentapi.Chec
 		if len(registrycheck.Held(tagged, local)) == 0 {
 			return cannot(agentapi.UpdateReason_UPDATE_REASON_LOCAL_IMAGE)
 		}
+		running = local
 		if len(local.Source) <= maxSourceLabel {
 			out.Source = local.Source
 		}
@@ -81,18 +86,46 @@ func (s *Service) CheckImageVersions(ctx context.Context, request *agentapi.Chec
 	if err != nil {
 		return cannot(agentapi.UpdateReason_UPDATE_REASON_TAG_UNCLEAR)
 	}
+	// offer is a listed tag with its digest, or nil for one listed and then
+	// gone, which is no offer to make.
+	offer := func(step, t string) (*agentapi.NewerTag, error) {
+		at := named.Name() + ":" + t
+		digest, err := registrycheck.Head(ctx, at, login)
+		if errors.Is(err, registrycheck.ErrNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		n := &agentapi.NewerTag{Step: step, Tag: t, Digest: digest}
+		if request.GetWantMade() {
+			n.MadeAsked, n.Made = madeOf(ctx, at, digest, running, login, request.GetDated())
+		}
+		return n, nil
+	}
 	out.State = agentapi.UpdateState_UPDATE_STATE_CURRENT
 	for _, n := range newer {
-		digest, err := registrycheck.Head(ctx, named.Name()+":"+n.Tag, login)
-		// Listed and then gone is no offer to make.
-		if errors.Is(err, registrycheck.ErrNotFound) {
-			continue
-		}
+		found, err := offer(n.Step, n.Tag)
 		if err != nil {
 			return refused(err)
 		}
-		out.State = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
-		out.Newer = append(out.Newer, &agentapi.NewerTag{Step: n.Step, Tag: n.Tag, Digest: digest})
+		if found != nil {
+			out.State = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
+			out.Newer = append(out.Newer, found)
+		}
+	}
+	also := request.GetAlsoTags()
+	for _, t := range also[:min(len(also), maxAlso)] {
+		if !slices.Contains(tags, t) || slices.ContainsFunc(out.Newer, func(n *agentapi.NewerTag) bool { return n.Tag == t }) {
+			continue
+		}
+		found, err := offer("", t)
+		if err != nil {
+			return refused(err)
+		}
+		if found != nil {
+			out.Also = append(out.Also, found)
+		}
 	}
 	return out, nil
 }

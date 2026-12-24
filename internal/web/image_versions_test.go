@@ -23,7 +23,7 @@ func (d *deployHost) CheckImageVersions(_ context.Context, r *agentapi.CheckImag
 	if d.newer == nil || r.GetService() != "web" {
 		return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_CURRENT}, nil
 	}
-	return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Newer: d.newer,
+	return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Newer: d.newer, Also: d.also,
 		Source: "https://github.com/acme/app.git"}, nil
 }
 

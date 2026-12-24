@@ -133,6 +133,9 @@
 .stack-details .stack-host-target .ui-input { width: auto; min-width: 12rem; }
 .stack-updates { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .stack-update-rule { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-2); }
+.stack-update-waiting { flex-basis: 100%; }
+.stack-update-waiting form { display: inline; }
+.stack-update-rule-wait { max-width: 12rem; }
 .stack-update-rule-edit > summary { list-style: none; cursor: pointer; }
 .stack-update-rule-edit > summary::-webkit-details-marker { display: none; }
 .stack-update-rule-edit[open] { flex-basis: 100%; }

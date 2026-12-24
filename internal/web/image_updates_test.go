@@ -22,13 +22,17 @@ import (
 
 func (d *deployHost) CheckImageUpdate(_ context.Context, r *agentapi.CheckImageUpdateRequest, _ ...grpc.CallOption) (*agentapi.CheckImageUpdateResponse, error) {
 	d.checked = append(d.checked, r.GetService()+" "+r.GetReference())
+	// What is asked just before a rule's update.
+	if r.GetKnownDigest() != "" && !d.moved[r.GetReference()] && d.moved != nil {
+		return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_UNCHANGED, Digest: r.GetKnownDigest(), ImageId: r.GetKnownImageId(), MadeAsked: r.GetWantMade(), Made: d.made}, nil
+	}
 	if d.updateState != 0 {
-		return &agentapi.CheckImageUpdateResponse{State: d.updateState}, nil
+		return &agentapi.CheckImageUpdateResponse{State: d.updateState, Digest: "sha256:newer", ImageId: "sha256:run", MadeAsked: r.GetWantMade(), Made: d.made}, nil
 	}
 	if r.GetService() == "db" {
 		return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, Reason: agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED}, nil
 	}
-	return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Digest: "sha256:newer", ImageId: "sha256:run"}, nil
+	return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Digest: "sha256:newer", ImageId: "sha256:run", MadeAsked: r.GetWantMade(), Made: d.made}, nil
 }
 
 // deployOnce deploys the rig's stack, so that there is something to check.
@@ -141,7 +145,7 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	r.host.features = []agentapi.Feature{agentapi.Feature_FEATURE_IMAGE_UPDATES}
 	cookie := map[string]string{"Cookie": r.session["Cookie"]}
 	wrong := map[string]string{"Cookie": r.session["Cookie"], "X-CSRF-Token": "nope"}
-	for _, path := range []string{"/web/stacks/web/updates", "/api/stacks/web/updates", "/settings/general/image-updates"} {
+	for _, path := range []string{"/web/stacks/web/updates", "/api/stacks/web/updates", "/settings/updates/checks"} {
 		for name, header := range map[string]map[string]string{"nobody": nil, "no csrf": cookie, "wrong csrf": wrong} {
 			if w := r.do("POST", path, header, nil); w.Code == 200 || w.Code == 204 {
 				t.Fatalf("%s %s: %d", name, path, w.Code)
@@ -151,7 +155,7 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	if w := r.do("GET", "/api/stacks/web/updates", nil, nil); w.Code == 200 {
 		t.Fatal(w.Code)
 	}
-	if w := r.do("POST", "/settings/general/image-updates", hostsBearer(), nil); w.Code != 403 {
+	if w := r.do("POST", "/settings/updates/checks", hostsBearer(), nil); w.Code != 403 {
 		t.Fatal("the token changes the setting", w.Code)
 	}
 	if w := r.post("/web/stacks/nosuch/updates", nil); w.Code != 404 {
@@ -160,14 +164,14 @@ func TestImageUpdatesRefuseWithoutTheOwner(t *testing.T) {
 	if len(r.host.checked) != 0 || !checker.Enabled() {
 		t.Fatal("a refused request did something", r.host.checked)
 	}
-	if w := r.post("/settings/general/image-updates", nil); w.Code != 204 || checker.Enabled() {
+	if w := r.post("/settings/updates/checks", nil); w.Code != 204 || checker.Enabled() {
 		t.Fatal("off", w.Code)
 	}
-	body := r.do("GET", "/settings/general", r.session, nil).Body.String()
+	body := r.do("GET", "/settings/updates", r.session, nil).Body.String()
 	if !strings.Contains(body, `id="image-updates"`) || strings.Contains(body, `aria-describedby="image-updates-desc" checked`) {
 		t.Fatal(body)
 	}
-	if w := r.post("/settings/general/image-updates", map[string][]string{"enabled": {"on"}}); w.Code != 204 || !checker.Enabled() {
+	if w := r.post("/settings/updates/checks", map[string][]string{"enabled": {"on"}}); w.Code != 204 || !checker.Enabled() {
 		t.Fatal("on", w.Code)
 	}
 }

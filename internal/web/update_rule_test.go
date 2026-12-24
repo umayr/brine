@@ -55,12 +55,12 @@ func (r *deployRig) due(t *testing.T, steps ...string) []webhooks.UpdateChange {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return r.handler.DueUpdates(st, steps)
+	return r.handler.DueUpdates(st, webhooks.Trigger{Steps: steps})
 }
 
 func (r *deployRig) rule(t *testing.T, change webhooks.UpdateChange) (hostdeploy.AutomateResult, error) {
 	t.Helper()
-	return r.handler.AutomateRuleUpdate(t.Context(), "web", ruleActor, webhooks.UpdateSteps, change, func() error { return nil })
+	return r.handler.AutomateRuleUpdate(t.Context(), "web", ruleActor, webhooks.Trigger{Steps: webhooks.UpdateSteps}, change, func() error { return nil })
 }
 
 func stopReason(err error) string {

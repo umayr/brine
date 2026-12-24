@@ -53,7 +53,8 @@ var Routes = map[string]Rule{
 	"POST /settings/people/remove-waiting": {"person.remove_waiting", nil},
 
 	// Checks for newer images.
-	"POST /settings/general/image-updates":    {"settings.image-updates", nil},
+	"POST /settings/updates/checks":           {"settings.image-updates", nil},
+	"POST /settings/updates/wait":             {"settings.update-wait", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},
 	"POST /stacks/{name}/recipe":              {"stack.recipe.review", []string{"name"}},

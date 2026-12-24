@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/umayr/brine/internal/updates"
 )
 
 const (
@@ -74,11 +76,14 @@ func (t Trigger) EventAction() string {
 // setRule puts the rule's choices in order, or refuses them.
 func (t *Trigger) setRule() bool {
 	if t.Action != ActionAutoUpdate {
-		return len(t.Steps) == 0 && len(t.Days) == 0 && t.Until == ""
+		return len(t.Steps) == 0 && len(t.Days) == 0 && t.Until == "" && t.WaitDays == nil
 	}
 	var ok, valid bool
 	t.Steps, ok = inOrder(UpdateSteps, t.Steps)
 	t.Days, valid = inOrder(UpdateDays, t.Days)
+	if t.WaitDays != nil && (*t.WaitDays < 0 || *t.WaitDays > updates.MaxWaitDays) {
+		return false
+	}
 	return ok && valid && t.Schedule != nil && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
 }
 

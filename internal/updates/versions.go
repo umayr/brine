@@ -31,8 +31,12 @@ type Version struct {
 	// Source is the running image's org.opencontainers.image.source label, as
 	// the image says it: not to be trusted as an address. What Brine shows
 	// holds the link to the release notes made from it.
-	Source  string    `json:"release_notes,omitempty"`
-	Newer   []Newer   `json:"newer,omitempty"`
+	Source string  `json:"release_notes,omitempty"`
+	Newer  []Newer `json:"newer,omitempty"`
+	// Also are versions offered before the newest that are still listed, and
+	// Past all offers remembered; see wait.go.
+	Also    []Newer   `json:"also,omitempty"`
+	Past    []Newer   `json:"past,omitempty"`
 	Checked time.Time `json:"checked_at,omitzero"`
 	Due     time.Time `json:"due,omitzero"`
 }
@@ -80,7 +84,7 @@ func (c *Checker) attach(host string, image Image) *Version {
 	if !ok {
 		return &Version{State: CannotTell, Reason: "not checked yet"}
 	}
-	v.Newer = slices.Clone(v.Newer)
+	v.Newer, v.Also, v.Past = slices.Clone(v.Newer), slices.Clone(v.Also), nil
 	v.Due = time.Time{}
 	return &v
 }
@@ -96,7 +100,7 @@ func (c *Checker) forgetVersions(named string) {
 // versions looks for later versions of one service's tag when the saved answer
 // is old. It reports false when the host's agent cannot. refused are the check's
 // registries that refused the saved login, which is not tried again.
-func (c *Checker) versions(ctx context.Context, s Stack, host string, image Image, asked bool, turned int, refused map[string]bool) bool {
+func (c *Checker) versions(ctx context.Context, s Stack, host string, image Image, wait int, asked bool, turned int, refused map[string]bool) bool {
 	key, tag, ok := Tagged(image.Reference)
 	if !ok || image.Never || imagetags.Parse(tag) != nil {
 		return true
@@ -117,7 +121,11 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	}
 	ask, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
-	answer, err := c.source.AskVersions(ask, host, &agentapi.CheckImageVersionsRequest{Stack: s.Name, Service: image.Service, Reference: image.Reference})
+	request := &agentapi.CheckImageVersionsRequest{Stack: s.Name, Service: image.Service, Reference: image.Reference, AlsoTags: c.fallbacks(image.Reference, old.Past, wait)}
+	if wait > 0 {
+		request.WantMade, request.Dated = true, c.dated(image.Reference)
+	}
+	answer, err := c.source.AskVersions(ask, host, request)
 	if errors.Is(err, ErrUnsupported) {
 		return false
 	}
@@ -125,7 +133,11 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	if err != nil {
 		return true
 	}
-	v := Version{Source: answer.GetSource(), Checked: now, Due: now.Add(versionsEvery)}
+	v := Version{Source: answer.GetSource(), Checked: now, Due: now.Add(versionsEvery), Past: old.Past}
+	seen := func(n *agentapi.NewerTag) Newer {
+		c.see(image.Reference, n.GetDigest(), now, n.GetMadeAsked(), n.GetMade())
+		return Newer{Step: n.GetStep(), Tag: n.GetTag(), Digest: n.GetDigest()}
+	}
 	switch answer.GetState() {
 	case agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING:
 		return true
@@ -134,10 +146,20 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 	case agentapi.UpdateState_UPDATE_STATE_AVAILABLE:
 		v.State = Available
 		for _, n := range answer.GetNewer() {
-			v.Newer = append(v.Newer, Newer{Step: n.GetStep(), Tag: n.GetTag(), Digest: n.GetDigest()})
+			v.Newer = append(v.Newer, seen(n))
+		}
+		for _, n := range answer.GetAlso() {
+			also := seen(n)
+			if at := slices.IndexFunc(old.Past, func(p Newer) bool { return p.Tag == also.Tag }); at >= 0 {
+				also.Step = old.Past[at].Step
+				v.Also = append(v.Also, also)
+			}
 		}
 	default:
 		v.State, v.Reason = CannotTell, reasonText(answer.GetReason(), answer.GetNotSent())
+	}
+	if v.State != CannotTell {
+		v.Past = remember(old.Past, v.Newer, v.Also, request.AlsoTags)
 	}
 	// The login changed while this was asked.
 	if !c.noteRegistry("tags "+failures, answer.GetReason(), logins) {
