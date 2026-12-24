@@ -1528,7 +1528,8 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		// Unreadable names the records that are not among Rows.
 		Unreadable string
 		// Refusals are the updates the stack's rule left to a person.
-		Refusals []ruleRefusal
+		Refusals       []ruleRefusal
+		RefusalsUnread bool
 	}{Stack: stack.Name, HostName: h.hostName(host)}
 	if unreadable != nil {
 		data.Unreadable = h.hostMessage(err).Text
@@ -1565,7 +1566,8 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 		v := h.recordView(rec, h.csrf(r))
 		data.Rows = append(data.Rows, v)
 	}
-	data.Refusals = h.updateRuleView(r.Context(), stack).Refusals
+	refusals, err := h.ruleRefusals(r.Context(), stack)
+	data.Refusals, data.RefusalsUnread = refusals, err != nil
 	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
 	for _, v := range data.Rows {
 		v.limit(mayOf(r))

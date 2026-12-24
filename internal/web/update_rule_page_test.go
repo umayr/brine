@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -147,5 +148,45 @@ func TestUpdateRuleSaysWhyItCannotRun(t *testing.T) {
 	st.Git = &store.GitSource{}
 	if v := r.handler.updateRuleView(ctx, &st); v.Rule == nil || v.Idle != ruleReason("from_git") {
 		t.Errorf("rule of a stack now from Git: %+v", v)
+	}
+}
+
+type ruleOnceDispatcher struct {
+	backupOnceDispatcher
+	change webhooks.UpdateChange
+}
+
+func (d *ruleOnceDispatcher) DueUpdates(context.Context, webhooks.Trigger) []webhooks.UpdateChange {
+	return []webhooks.UpdateChange{d.change}
+}
+
+func TestUpdateRuleRefusalIsInHistory(t *testing.T) {
+	r, _, _, _ := ruleRig(t)
+	svc, err := webhooks.Open(webhooks.Config{Directory: t.TempDir() + "/hooks", EncryptionKey: bytes.Repeat([]byte("k"), 32)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = svc.Close() })
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	d := &ruleOnceDispatcher{change: webhooks.UpdateChange{Step: webhooks.StepMinor, Service: "web", From: webImage, To: laterImage}}
+	d.result, d.ran = webhooks.TriggerResult{Status: "rejected", Reason: "plan_has_more"}, cancel
+	r.handler.EnableWebhooks(svc, d)
+	all := url.Values{"steps": {"minor"}, "days": webhooks.UpdateDays, "from": {"00:00"}, "until": {"00:00"}, "zone": {"UTC"}}
+	if w := r.post("/web/stacks/web/update-rule", all); !strings.Contains(w.Body.String(), "minor; every day") {
+		t.Fatal(w.Body.String())
+	}
+	if err := svc.RunTriggers(ctx, d); err != nil {
+		t.Fatal(err)
+	}
+	const why = "The plan would change more than this service&#39;s image and container."
+	if page := r.historyPage(); !strings.Contains(page, "update of web to 9.9") || !strings.Contains(page, why) {
+		t.Errorf("History: %s", page)
+	}
+	if page := r.page("/stacks/web"); !strings.Contains(page, "Left to you: "+why) {
+		t.Errorf("stack page: %s", page)
+	}
+	if body := r.do("GET", "/api/stacks/web/update-rule", hostsBearer(), nil).Body.String(); !strings.Contains(body, `"reason":"plan_has_more"`) {
+		t.Errorf("API: %s", body)
 	}
 }

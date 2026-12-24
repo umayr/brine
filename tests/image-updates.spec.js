@@ -55,15 +55,17 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
 });
 
-for (const theme of ['dark', 'light']) {
-  for (const width of [390, 1440]) {
-    test(`an owner sets when a stack updates by itself, by keyboard (${theme}, ${width}px)`, async ({ page }, info) => {
+// One sign-in for all four, as the fixture limits them like Brine does.
+test('an owner sets when a stack updates by itself, by keyboard', async ({ page }, info) => {
+  await open(page, '/stacks/library');
+  const line = page.locator('#stack-update-rule');
+  const edit = line.locator('summary');
+  for (const theme of ['dark', 'light']) {
+    for (const width of [390, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.addInitScript(value => localStorage.setItem('theme', value), theme);
-      await open(page, '/stacks/library');
+      await page.evaluate(value => localStorage.setItem('theme', value), theme);
+      await page.reload();
       await page.locator('#stack-details > summary').click();
-      const line = page.locator('#stack-update-rule');
-      const edit = line.locator('summary');
       await expect(line).toContainText('By itself: off');
       await edit.focus();
       await page.keyboard.press('Enter');
@@ -73,7 +75,7 @@ for (const theme of ['dark', 'light']) {
       await line.getByRole('button', { name: 'Save' }).press('Enter');
       await expect(line.getByRole('alert')).toContainText('Choose at least one step');
       await expect(line.getByRole('checkbox', { name: 'Same tag' })).not.toBeChecked();
-      await expect(line).not.toContainText('Major');
+      await expect(line.getByRole('checkbox', { name: 'Major' })).toHaveCount(0);
       await line.getByRole('checkbox', { name: 'Patch' }).focus();
       await page.keyboard.press('Space');
       await line.getByRole('checkbox', { name: 'Sun' }).focus();
@@ -81,18 +83,18 @@ for (const theme of ['dark', 'light']) {
       await line.getByLabel('Time zone').fill('Europe/London');
       expect(await overflow(page)).toBeLessThanOrEqual(0);
       await line.scrollIntoViewIfNeeded();
-      await info.attach('rule form', { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`rule form ${theme} ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
       await line.getByLabel('Time zone').press('Enter');
       await expect(line).toContainText('By itself: patch; Mon, Tue, Wed, Thu, Fri, Sat 03:00 to 05:00 (Europe/London)');
       await expect(edit).toBeFocused();
       expect(await overflow(page)).toBeLessThanOrEqual(0);
-      await info.attach('rule', { body: await page.screenshot(), contentType: 'image/png' });
+      await info.attach(`rule ${theme} ${width}`, { body: await page.screenshot(), contentType: 'image/png' });
       await page.keyboard.press('Enter');
       await line.getByRole('button', { name: 'Turn off' }).press('Enter');
       await expect(line).toContainText('By itself: off');
-    });
+    }
   }
-}
+});
 
 // Changes the recipe, so it comes after what reads it.
 test('a later version is written into the recipe and planned, by keyboard', async ({ page }, info) => {

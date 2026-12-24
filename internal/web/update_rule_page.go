@@ -113,14 +113,12 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 	}
 	id := webhooks.StackID(st.Name, st.CreatedAt)
 	t, err := h.webhooks.UpdateRule(ctx, id)
-	refused, readErr := h.webhooks.UpdateRefusals(ctx, id)
+	refusals, readErr := h.ruleRefusals(ctx, st)
 	if err != nil || readErr != nil {
 		v.Off = "The rule cannot be read, so whether the stack updates by itself is unknown."
 		return v
 	}
-	for _, r := range refused {
-		v.Refusals = append(v.Refusals, ruleRefusal{Reason: r.Reason, Why: ruleReason(r.Reason), Step: r.Change.Step, Service: r.Change.Service, From: r.Change.From, To: r.Change.To, At: r.UpdatedAt})
-	}
+	v.Refusals = refusals
 	never := ruleNever(st)
 	if t == nil {
 		v.Off = never
@@ -145,6 +143,19 @@ func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRul
 		v.Last, v.LastWhy = last, "Its last update failed. See History."
 	}
 	return v
+}
+
+// ruleRefusals are the updates the stack's rule left to a person, newest first.
+func (h *Handler) ruleRefusals(ctx context.Context, st *store.Stack) ([]ruleRefusal, error) {
+	out := []ruleRefusal{}
+	if h.webhooks == nil {
+		return out, nil
+	}
+	refused, err := h.webhooks.UpdateRefusals(ctx, webhooks.StackID(st.Name, st.CreatedAt))
+	for _, r := range refused {
+		out = append(out, ruleRefusal{Reason: r.Reason, Why: ruleReason(r.Reason), Step: r.Change.Step, Service: r.Change.Service, From: r.Change.From, To: r.Change.To, At: r.UpdatedAt})
+	}
+	return out, err
 }
 
 // ruleNever is why a rule can do nothing for such a stack, or "".
