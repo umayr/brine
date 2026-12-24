@@ -115,7 +115,7 @@ config {
 			}
 			write(parent, gateway, address, image)
 			must("up")
-			if got := addresses(); !strings.HasPrefix(got+" ", address+" "+six+"10 ") ||driver != "ipvlan" && !strings.HasSuffix(strings.ToLower(got), "02:00:00:d1:11:01") {
+			if got := addresses(); !strings.HasPrefix(got+" ", address+" "+six+"10 ") || driver != "ipvlan" && !strings.HasSuffix(strings.ToLower(got), "02:00:00:d1:11:01") {
 				t.Fatalf("addresses: %q", got)
 			}
 			id := inspect("{{.Id}}")
