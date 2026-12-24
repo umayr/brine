@@ -36,7 +36,7 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   const signin = page.getByRole('region', { name: 'Sign-in' });
   const dialog = page.getByRole('dialog');
   const password = dialog.getByLabel('Current password');
-  await expect(page.getByLabel('Current password')).toBeHidden();
+  await expect(page.getByLabel('Current password').filter({ visible: true })).toHaveCount(0);
   expect((await page.content()).includes(originalToken)).toBe(false);
   const metrics = page.getByRole('region', { name: 'Metrics key' });
   const keyStatus = async (key, path = '/metrics') => (await request.get(root + path, {
