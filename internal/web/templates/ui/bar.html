@@ -1,0 +1,32 @@
+{{/* ui/bar: a phone's bar of places, with the other pages in a sheet behind More (layout.html). Data: the page's data.
+     A page takes the bar for its own actions by giving its action group the classes ui-bar and ui-bar-actions (see
+     docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
+{{define "ui/bar"}}<nav class="ui-bar ui-bar-nav" aria-label="Main navigation">
+  <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
+  <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
+  <a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
+  <a href="{{.At .HostsPath}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
+  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "resources")}} aria-current="true"{{end}}>More</button>
+</nav>
+<dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
+  <div class="ui-sheet-in" tabindex="-1" autofocus>
+    <a class="ui-sheet-row" href="/images" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
+    <a class="ui-sheet-row" href="/settings" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
+    {{if .AuthEnabled}}<a class="ui-sheet-row" href="/activity" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
+    {{if .CanOwn}}<a class="ui-sheet-row" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
+    <a class="ui-sheet-row" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks and volumes</a>
+    <hr>
+    <p class="ui-sheet-note" data-sheet-engine>Engine {{.RuntimeEngine}} {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}<br>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p>
+    <button type="button" class="ui-sheet-row" data-theme-toggle>Light or dark</button>
+    {{if .AuthEnabled}}
+    <form method="post" action="/logout">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <button type="submit" class="ui-sheet-row">Sign out</button>
+    </form>
+    <p class="ui-sheet-note">Signed in as {{.User}}</p>
+    {{end}}
+    <button type="button" class="ui-button ui-sheet-close" data-sheet-close>Close</button>
+  </div>
+</dialog>{{end}}
+{{/* ui/back: a detail page's way up, in the phone's header in place of the mark. Data: Href, Label. */ -}}
+{{define "ui/back"}}<a class="ui-shell-back" href="{{.Href}}">{{icon "chevron-right"}}<span>{{.Label}}</span></a>{{end}}

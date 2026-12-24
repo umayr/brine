@@ -155,7 +155,10 @@ for (const theme of ['light', 'dark']) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(url('/settings'));
       await page.locator(`[data-pref="theme:${theme}"]`).click();
-      const settings = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Settings', exact: true });
+      // At phone width the entry is in the sheet behind More.
+      if (width <= 680) await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' }).click();
+      const menu = width <= 680 ? page.getByRole('dialog', { name: 'More pages' }) : page.getByRole('navigation', { name: 'Main navigation' });
+      const settings = menu.getByRole('link', { name: 'Settings', exact: true });
       await expect(settings).toBeVisible();
       await expect(settings).toHaveAttribute('aria-current', 'page');
       const box = await settings.boundingBox();
@@ -169,6 +172,7 @@ for (const theme of ['light', 'dark']) {
       }));
       for (const badge of badges) expect(badge.height).toBeLessThanOrEqual(badge.singleLine + 1);
       await page.screenshot({ path: testInfo.outputPath(`settings-${width}.png`), fullPage: true });
+      if (width <= 680) await page.keyboard.press('Escape');
     }
   });
 }

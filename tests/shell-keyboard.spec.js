@@ -231,16 +231,16 @@ for (const theme of ['dark', 'light']) {
     const header = page.locator('header.ui-shell');
     await expect(header).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    // Brand and icons share the first line; the navigation sits beneath.
+    // Brand and search share the one line; the places are on the bar at the bottom.
     const brand = await page.locator('.ui-shell-brand').boundingBox();
     const trigger = page.getByRole('button', { name: 'Search or run a command' });
-    const theme_ = page.locator('[data-desk-theme]');
+    const search = await trigger.boundingBox();
+    expect(Math.abs((search.y + search.height / 2) - (brand.y + brand.height / 2))).toBeLessThan(brand.height);
+    expect(search.x + search.width).toBeLessThanOrEqual(390);
+    expect((await header.boundingBox()).height).toBeLessThanOrEqual(50);
+    await expect(page.locator('[data-desk-theme]')).toBeHidden();
     const nav = await page.getByRole('navigation', { name: 'Main navigation' }).boundingBox();
-    for (const control of [await trigger.boundingBox(), await theme_.boundingBox()]) {
-      expect(Math.abs((control.y + control.height / 2) - (brand.y + brand.height / 2))).toBeLessThan(brand.height);
-      expect(control.x + control.width).toBeLessThanOrEqual(390);
-    }
-    expect(nav.y).toBeGreaterThanOrEqual(brand.y + brand.height - 1);
+    expect(Math.round(nav.y + nav.height)).toBe(844);
     // Palette opens from the trigger and fits the viewport.
     await trigger.click();
     await expect(palette(page)).toBeVisible();

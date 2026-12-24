@@ -94,12 +94,21 @@ func checkLines(checks []*agentapi.PlanCheck) []string {
 	return out
 }
 
-// unchecked counts the checks that could not be made.
-func unchecked(checks []hostCheck) (n int) {
+// unchecked are the checks Dill could not make only for want of seeing, which
+// the plan lists on request; checksShown are the others it did not pass, always
+// in view. An unknown that warns of something, or says what to do, is one of
+// those, and so is any this does not recognise.
+func unchecked(checks []hostCheck) []hostCheck { return checksWhere(checks, true) }
+
+func checksShown(checks []hostCheck) []hostCheck { return checksWhere(checks, false) }
+
+func checksWhere(checks []hostCheck, unseen bool) (out []hostCheck) {
 	for _, c := range checks {
-		if c.Status == "unknown" {
-			n++
+		folded := c.Status == "unknown" && c.Mark == "unknown" && c.Remedy == "" &&
+			(c.ID == "port.available" || c.ID == "bind.source") && strings.Contains(c.Detail, "Dill cannot ")
+		if folded == unseen {
+			out = append(out, c)
 		}
 	}
-	return n
+	return out
 }

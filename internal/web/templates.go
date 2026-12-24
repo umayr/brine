@@ -37,6 +37,7 @@ var funcMap = template.FuncMap{
 	"noticeLevel":       noticeLevel,
 	"autoTone":          autoTone,
 	"hostMark":          hostMark,
+	"checksShown":       checksShown,
 	"unchecked":         unchecked,
 	"pips":              pips,
 	"meter":             meter,

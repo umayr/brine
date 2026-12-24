@@ -46,6 +46,7 @@ for (const theme of ['dark', 'light']) {
     test(`host stack page Delete, ${theme} ${width}px`, async ({ browser }) => {
       const { page, context, sent } = await open(browser, '/stacks/media', theme, width);
       const remove = page.locator('#stack-delete-button');
+      if (width <= 680) await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'More' }).click();
       await remove.scrollIntoViewIfNeeded();
       await expect(remove).toBeInViewport();
       await noOverflow(page);

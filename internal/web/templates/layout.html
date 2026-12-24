@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <meta name="csrf-token" content="{{.CSRF}}">
   <title>{{block "title" .}}Brine{{end}}</title>
   <script src="/static/theme.js"></script>
@@ -21,6 +21,7 @@
 
 <div class="ui-app">
   <header class="ui-shell">
+    {{block "back" .}}{{end}}
     <a href="{{.At "/"}}" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
     <div class="ui-shell-navrow">
       <nav class="ui-shell-nav" aria-label="Main navigation">
@@ -59,7 +60,7 @@
     </div>
   </header>
   <div class="ui-app-col">
-    <header class="ui-app-context">
+    <header class="ui-app-context" data-engine="{{.EngineState.Tone}}">
       <div class="ui-app-page-context">{{block "header" .}}{{end}}</div>
       <div class="ui-app-target">
         <details class="runtime-details">
@@ -80,6 +81,7 @@
       {{block "content" .}}{{end}}
     </main>
   </div>
+  {{template "ui/bar" .}}
 </div>
 
 <div id="toasts" class="ui-toasts ui-toasts-top ui-toasts-end" role="status" aria-live="polite" aria-atomic="false"></div>

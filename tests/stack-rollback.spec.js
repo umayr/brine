@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 // Rollback and recovery on this machine, against a synthetic agent that reports
 // both. Its apply answers a failed update with the previous containers back.
 const base = process.env.BRINE_ROLLBACK_BASE_URL;
-const choice = 'Put the old containers back if this fails';
+const choice = 'Roll back if it fails';
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
 async function open(page, stack) {

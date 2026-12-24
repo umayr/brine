@@ -2,6 +2,7 @@
 
 {{define "title"}}{{.Host.Title}} — {{.HostsLabel}} — Brine{{end}}
 {{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At .HostsPath) "Label" .HostsLabel)}}{{end}}
 
 {{define "content"}}
 {{$h := .Host}}

@@ -1,0 +1,42 @@
+/* A phone's bar, fixed at the thumb: the places, or a page's own actions in their place (ui/bar). A wide page shows the
+   action group as it is and nothing else here. The frame's rules in app.css and shell.css use these two too:
+   --keyboard is what an on-screen keyboard covers, which bar.js sets. */
+:root { --bar-height: 3.5rem; --keyboard: 0px; }
+.ui-bar-nav, .ui-bar-more, .ui-action-does { display: none; }
+@media (max-width: 680px) {
+  .ui-app .ui-bar {
+    position: fixed; left: 0; right: 0; bottom: var(--keyboard); z-index: var(--z-header);
+    display: flex; flex-wrap: wrap; align-items: stretch; gap: var(--space-1); min-height: var(--bar-height); margin: 0;
+    padding: var(--space-1-5) max(var(--space-2), env(safe-area-inset-right)) calc(var(--space-1-5) + env(safe-area-inset-bottom)) max(var(--space-2), env(safe-area-inset-left));
+    background: var(--surface-bg); border-top: var(--border-width) solid var(--line-default);
+  }
+  .ui-app .ui-bar[hidden] { display: none; }
+  .ui-bar > :not(button, a, span), .ui-bar > .ui-grow, .ui-bar > .ui-actions-gap, .ui-bar > .ui-actions-rule { display: none; }
+  .ui-bar-nav > a, .ui-bar-nav > button, .ui-app .ui-bar-actions > .ui-button, .ui-bar > .ui-bar-more {
+    flex: 1 1 auto; display: inline-flex; align-items: center; justify-content: center; gap: 0; min-width: 0; min-height: 2.75rem; padding: 0 var(--space-1);
+    border: 0; border-radius: var(--radius-control); background: transparent; color: var(--text-default);
+    font-family: inherit; font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); white-space: nowrap; cursor: pointer;
+  }
+  /* Words, no icons; on a phone there is no key to hint at. */
+  .ui-bar > button svg, .ui-bar .ui-kbd { display: none; }
+  /* Five whole words on one line, even at 360 px with large text and a wide system font: the size stops at what fits. */
+  .ui-app .ui-bar-nav { flex-wrap: nowrap; gap: 0; padding-inline: max(var(--space-1), env(safe-area-inset-left)) max(var(--space-1), env(safe-area-inset-right)); }
+  .ui-bar-nav > a, .ui-bar-nav > button { padding: 0 2px; font-size: min(var(--font-size-sm), 3.75vw); border-radius: 0; color: var(--text-muted); font-weight: var(--font-weight-normal); }
+  .ui-bar-nav > a:hover { text-decoration: none; }
+  .ui-bar-nav > [aria-current] { color: var(--text-default); font-weight: var(--font-weight-semibold); box-shadow: inset 0 2px 0 var(--accent); }
+  .ui-app .ui-bar-actions > .ui-button-primary { flex-grow: 1.6; background: var(--accent); color: var(--text-on-accent); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
+  /* Until the script has moved them to the sheet. */
+  .ui-bar-actions > button:not([data-bar], .ui-bar-more), .ui-bar-actions .ui-action-does { display: none; }
+  .ui-bar-actions > #host-start-button { display: inline-flex; }
+  .ui-bar-more[hidden] { display: none; }
+
+  /* One bar at a time: a plan's, else the page's actions, else the places. A bar in a hidden part is not one. */
+  .ui-app:has(.ui-bar-actions) .ui-bar-nav,
+  .ui-app:has(.ui-bar-apply:not([hidden] *)) .ui-bar-nav,
+  .ui-app:has(.ui-bar-apply:not([hidden] *)) .ui-bar-actions { display: none; }
+
+  .ui-app .ui-bar-apply { gap: var(--space-2); padding-inline: max(var(--space-4), env(safe-area-inset-left)) max(var(--space-4), env(safe-area-inset-right)); align-items: center; }
+  .ui-bar-apply > .ui-button { min-height: 2.75rem; white-space: normal; overflow-wrap: anywhere; }
+  .ui-bar-apply > [data-host-apply-button] { flex: 1 1 0%; min-width: 0; }
+  .ui-bar-apply > span { flex: 1 1 0%; align-self: center; min-width: 0; }
+}
