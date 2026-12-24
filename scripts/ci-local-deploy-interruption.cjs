@@ -143,8 +143,8 @@ async function main() {
 
   // 4. Acknowledging records it; the outcome stays unknown.
   await page.goto(`${base}/stacks/${name}?tab=history`);
-  page.once('dialog', dialog => dialog.accept());
   await history.getByRole('button', { name: 'I inspected the host' }).click();
+  await page.locator('#confirm-modal').getByRole('button', { name: 'I inspected the host' }).click();
   await expect(history).toContainText('Acknowledged: someone inspected the host. The outcome stays unknown.');
   await page.reload();
   await expect(history).toContainText('Acknowledged: someone inspected the host.', { timeout: 30000 });

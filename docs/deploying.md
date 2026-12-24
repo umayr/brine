@@ -331,7 +331,9 @@ under the rule's name.
   without review, as the recipe's limit says. Several updates in a row can push out
   a copy you still want: raise the limit if so.
 - Each update is tried once in a window. One that has not started when the window
-  ends waits for the next; one under way is not cut off.
+  ends waits for the next; one under way is not cut off. While the host is busy,
+  offline or not ready, it is tried again after 1, 2, 4 minutes and so on, for
+  about two hours.
 
 It stops for a person, and says why in **History** and in one
 [alert](alerts.md), when:
