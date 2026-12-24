@@ -409,6 +409,23 @@ func TestABackedOffServiceKeepsWhenItWasAsked(t *testing.T) {
 	}
 }
 
+// The answer would be about the deploy before, and nothing would be known of the
+// one that a person looks at.
+func TestAskingWhileADeployEndsAnswersOfTheNewOne(t *testing.T) {
+	x := newFixture(t, 1)
+	x.fake.state = available
+	x.fake.during = func() {
+		x.fake.during = nil
+		x.fake.deploys["s0"] = Deploy{ID: "newer", Host: "local", Images: x.fake.deploys["s0"].Images}
+	}
+	if err := x.Check(t.Context(), x.fake.stacks[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := x.Result(x.fake.stacks[0]); !ok || len(x.fake.asked) != 2 {
+		t.Fatal("known:", ok, "asked:", len(x.fake.asked))
+	}
+}
+
 func TestTurningOffDropsACheckInFlight(t *testing.T) {
 	for _, again := range []bool{false, true} {
 		x := newFixture(t, 1)
