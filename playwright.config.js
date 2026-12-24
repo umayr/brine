@@ -56,6 +56,8 @@ module.exports = defineConfig({
     fixture('--scenario compose --synthetic-local-deploys --synthetic-recipes', 100, ''),
     // Its own: it adds a catalog, and accepting takes a signed-in browser.
     fixture('--auth --synthetic-recipes', 102),
+    // Its own: it makes and removes networks.
+    fixture('--synthetic-local-deploys --synthetic-networks', 115, ''),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),

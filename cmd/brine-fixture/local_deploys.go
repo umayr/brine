@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
@@ -77,6 +78,9 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	if a.rollback {
 		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
 	}
+	if e, ok := a.Engine.(agentEngine); ok && e.networks != nil {
+		features = append(features, agentapi.Feature_FEATURE_NETWORKS)
+	}
 	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
 		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
 	}
@@ -120,6 +124,11 @@ func (fixtureAgent) UploadProject(stream grpc.ClientStreamingServer[agentapi.Upl
 
 func (a fixtureAgent) Plan(_ context.Context, r *agentapi.PlanRequest) (*agentapi.PlanResponse, error) {
 	req := r.GetRequest()
+	if e, ok := a.Engine.(agentEngine); ok && e.networks != nil && !e.networks.has(missingNetworkName) {
+		return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Refusal{Refusal: &agentapi.Refusal{Reason: "engine_error", Checks: []*agentapi.PlanCheck{
+			{Id: host.CheckExternalNetwork, Status: "fail", Resource: &agentapi.DeployResource{Kind: "network", Name: missingNetworkName}},
+		}}}}, nil
+	}
 	plan := &agentapi.DeployPlan{Stack: req.GetStack(), Action: req.GetAction().String(), Digest: "fixture-digest"}
 	if action := req.GetAction(); action == agentapi.DeployAction_DEPLOY_ACTION_UP || action == agentapi.DeployAction_DEPLOY_ACTION_UNSPECIFIED {
 		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
@@ -316,6 +325,10 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	}
 	access := func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }
 	service := fixtureAgent{rollback: rollback, written: &sync.Map{}, Service: &agenthost.Service{Version: "fixture", Access: access, Engine: agentEngine{eng}, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER}, access: access}
+	if eng.networks != nil {
+		// A removal waits for no deploy, which needs a deployer to ask.
+		service.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: dir})
+	}
 	local, err := agentlink.ServeLocal(service, access, log.Printf)
 	if err != nil {
 		return nil, nil, err

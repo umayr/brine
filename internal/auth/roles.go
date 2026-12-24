@@ -59,8 +59,6 @@ var routeRoles = map[string]Role{
 	"GET /images":                                   RoleViewer,
 	"GET /images/disk":                              RoleViewer,
 	"GET /resources":                                RoleViewer,
-	// Making a network is for who may deploy; removing one is the owner's, as
-	// removing an image is.
 	"GET /web/networks/new":                         RoleDeployer,
 	"POST /web/networks":                            RoleDeployer,
 	"GET /settings":                                 RoleViewer, // Appearance
