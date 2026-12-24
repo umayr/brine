@@ -9,6 +9,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/internal/config"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -27,6 +28,20 @@ func declarationLabels(stack string, d config.VolumeDeclaration) map[string]stri
 	maps.Copy(l, d.Labels)
 	return l
 }
+
+type arrivingKey struct{}
+
+// WithArrivingVolumes makes a plan take these volumes as there: a move brings
+// them first.
+func WithArrivingVolumes(ctx context.Context, names []string) context.Context {
+	return context.WithValue(ctx, arrivingKey{}, names)
+}
+
+func arrives(ctx context.Context, name string) bool {
+	names, _ := ctx.Value(arrivingKey{}).([]string)
+	return slices.Contains(names, name)
+}
+
 func declared(ctx context.Context, e declarationAPI, name, stack string, d config.VolumeDeclaration, create bool) (string, error) {
 	if d.Ownership != config.VolumeManaged && d.Ownership != config.VolumeExternal {
 		return "", fmt.Errorf("invalid volume ownership")
@@ -42,6 +57,9 @@ func declared(ctx context.Context, e declarationAPI, name, stack string, d confi
 	v, err := e.inspectDeclaration(ctx, name)
 	if err != nil {
 		return "", fmt.Errorf("cannot inspect volume %q", name)
+	}
+	if v == nil && !create && arrives(ctx, name) {
+		return "reuse " + string(d.Ownership), nil
 	}
 	if v == nil {
 		if d.Ownership == config.VolumeExternal {

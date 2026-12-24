@@ -17,9 +17,10 @@ const (
 	MoveMarkLabel = "dill.move-mark" // the stack
 	MoveRoleLabel = "dill.move-role" // MoveSource or MoveTarget
 	MoveHostLabel = "dill.move-host" // what people call the other host
-	// MoveLabel is the move's ID, on its mark, on each volume it made and on its
-	// helper containers.
+	// MoveLabel is the move's ID, on its mark and on each volume it made.
 	MoveLabel = "dill.move"
+	// MoveHelperLabel is on a helper container and names the stack.
+	MoveHelperLabel = "dill.move-helper"
 
 	MoveSource = "source"
 	MoveTarget = "target"
@@ -139,9 +140,9 @@ type HelperMount struct {
 // It runs as root of its namespace without network, on a read-only file system
 // and with CapAdd as its only capabilities.
 type HelperSpec struct {
+	Stack   string
 	Name    string
-	Image   string // a local image; it is not pulled
-	Labels  map[string]string
+	Image   string   // a local image; it is not pulled
 	Command []string // replaces the image's entrypoint
 	CapAdd  []string
 	Mounts  []HelperMount

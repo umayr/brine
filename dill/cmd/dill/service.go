@@ -177,6 +177,9 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 		return err
 	}
 	defer release()
+	if err := orchestrator.CheckNotMoving(ctx, engine, stack); err != nil {
+		return err
+	}
 	ids, err := orchestrator.DirectStartIDs(ctx, engine, stack, selected, len(fs.Args()) == 0)
 	if err != nil {
 		return config.ErrSecretUnavailable

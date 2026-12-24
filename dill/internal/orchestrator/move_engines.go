@@ -33,9 +33,9 @@ type MoveEngine interface {
 	// when the helper ended with code 0 and all it wrote was given to stdout.
 	// stdin may still be read after an error, until it ends by itself.
 	RunHelper(ctx context.Context, spec HelperSpec, stdin io.Reader, stdout io.Writer) error
-	// ListHelpers names the containers with a move's label, whatever became of
-	// them. An empty move means any.
-	ListHelpers(ctx context.Context, move string) ([]string, error)
+	// ListHelpers returns the helper containers there are, by name, with the
+	// stack each is for.
+	ListHelpers(ctx context.Context) (map[string]string, error)
 	// RemoveHelper removes a helper, running or not. An absent one is no error.
 	RemoveHelper(ctx context.Context, name string) error
 	// CreateMoveVolume creates a volume that must not exist.
@@ -52,7 +52,8 @@ var (
 // helperCleanup bounds removing a helper after its call has ended.
 const helperCleanup = time.Minute
 
-var errVolumeTaken = errors.New("a volume of this name exists")
+// ErrVolumeTaken is a volume that was to be new.
+var ErrVolumeTaken = errors.New("a volume of this name exists")
 
 func (d *DockerEngine) Rootless(ctx context.Context) (bool, error) {
 	info, err := d.cli.Info(ctx)
@@ -77,7 +78,7 @@ func (d *DockerEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 	}
 	defer cleanHelper(ctx, d, s.Name, &err)
 	made, err := d.cli.ContainerCreate(ctx,
-		&container.Config{Image: s.Image, Entrypoint: s.Command[:1], Cmd: s.Command[1:], User: "0:0", Env: []string{"LC_ALL=C"}, Labels: s.Labels,
+		&container.Config{Image: s.Image, Entrypoint: s.Command[:1], Cmd: s.Command[1:], User: "0:0", Env: []string{"LC_ALL=C"}, Labels: map[string]string{MoveHelperLabel: s.Stack},
 			OpenStdin: stdin != nil, StdinOnce: stdin != nil, AttachStdin: stdin != nil, AttachStdout: true, AttachStderr: true,
 			Healthcheck: &container.HealthConfig{Test: []string{"NONE"}}},
 		&container.HostConfig{NetworkMode: "none", ReadonlyRootfs: true, CapDrop: []string{"ALL"}, CapAdd: s.CapAdd,
@@ -133,7 +134,7 @@ func (p *PodmanEngine) RunHelper(ctx context.Context, s HelperSpec, stdin io.Rea
 	}
 	spec := specgen.NewSpecGenerator(s.Image, false)
 	yes, input := true, stdin != nil
-	spec.Name, spec.Labels, spec.User = s.Name, s.Labels, "0:0"
+	spec.Name, spec.Labels, spec.User = s.Name, map[string]string{MoveHelperLabel: s.Stack}, "0:0"
 	spec.Entrypoint, spec.Command = s.Command[:1], s.Command[1:]
 	spec.Env = map[string]string{"LC_ALL": "C"}
 	spec.Stdin = &input
@@ -288,30 +289,23 @@ func (p *PodmanEngine) RemoveHelper(ctx context.Context, name string) error {
 	return errors.Join(err, errors.Join(reports.RmReportsErrs(result)...))
 }
 
-func moveFilter(move string) string {
-	if move == "" {
-		return MoveLabel
-	}
-	return MoveLabel + "=" + move
-}
-
-func (d *DockerEngine) ListHelpers(ctx context.Context, move string) ([]string, error) {
-	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", moveFilter(move)))})
-	var names []string
+func (d *DockerEngine) ListHelpers(ctx context.Context) (map[string]string, error) {
+	list, err := d.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(filters.Arg("label", MoveHelperLabel))})
+	names := map[string]string{}
 	for _, c := range list {
 		if len(c.Names) > 0 {
-			names = append(names, strings.TrimPrefix(c.Names[0], "/"))
+			names[strings.TrimPrefix(c.Names[0], "/")] = c.Labels[MoveHelperLabel]
 		}
 	}
 	return names, err
 }
 
-func (p *PodmanEngine) ListHelpers(ctx context.Context, move string) ([]string, error) {
-	list, err := containers.List(p.operationContext(ctx), new(containers.ListOptions).WithAll(true).WithFilters(map[string][]string{"label": {moveFilter(move)}}))
-	var names []string
+func (p *PodmanEngine) ListHelpers(ctx context.Context) (map[string]string, error) {
+	list, err := containers.List(p.operationContext(ctx), new(containers.ListOptions).WithAll(true).WithFilters(map[string][]string{"label": {MoveHelperLabel}}))
+	names := map[string]string{}
 	for _, c := range list {
 		if len(c.Names) > 0 {
-			names = append(names, c.Names[0])
+			names[c.Names[0]] = c.Labels[MoveHelperLabel]
 		}
 	}
 	return names, err
@@ -320,7 +314,7 @@ func (p *PodmanEngine) ListHelpers(ctx context.Context, move string) ([]string, 
 func (d *DockerEngine) CreateMoveVolume(ctx context.Context, name string, labels map[string]string) error {
 	made, err := d.cli.VolumeInspect(ctx, name)
 	if err == nil {
-		return errVolumeTaken
+		return ErrVolumeTaken
 	}
 	if !client.IsErrNotFound(err) {
 		return err
@@ -328,7 +322,7 @@ func (d *DockerEngine) CreateMoveVolume(ctx context.Context, name string, labels
 	made, err = d.cli.VolumeCreate(ctx, volumetypes.CreateOptions{Name: name, Driver: "local", Labels: labels})
 	// Docker answers a create of a name that is taken with what has it.
 	if err == nil && !sameLabels(made.Labels, labels) {
-		return errVolumeTaken
+		return ErrVolumeTaken
 	}
 	return err
 }
@@ -339,7 +333,7 @@ func (p *PodmanEngine) CreateMoveVolume(ctx context.Context, name string, labels
 }
 
 func (d *DockerEngine) ListMoveVolumes(ctx context.Context, move string) ([]string, error) {
-	list, err := d.cli.VolumeList(ctx, volumetypes.ListOptions{Filters: filters.NewArgs(filters.Arg("label", moveFilter(move)))})
+	list, err := d.cli.VolumeList(ctx, volumetypes.ListOptions{Filters: filters.NewArgs(filters.Arg("label", MoveLabel+"="+move))})
 	if err != nil {
 		return nil, err
 	}
@@ -353,7 +347,7 @@ func (d *DockerEngine) ListMoveVolumes(ctx context.Context, move string) ([]stri
 }
 
 func (p *PodmanEngine) ListMoveVolumes(ctx context.Context, move string) ([]string, error) {
-	list, err := p.listVolumes(ctx, new(podmanvolumes.ListOptions).WithFilters(map[string][]string{"label": {moveFilter(move)}}))
+	list, err := p.listVolumes(ctx, new(podmanvolumes.ListOptions).WithFilters(map[string][]string{"label": {MoveLabel + "=" + move}}))
 	if err != nil {
 		return nil, err
 	}

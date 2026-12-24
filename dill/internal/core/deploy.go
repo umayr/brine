@@ -235,6 +235,9 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return errors.New("initialising engine: nil engine")
 	}
 	defer engine.Close()
+	if err := orchestrator.CheckNotMoving(ctx, engine, o.Stack); err != nil {
+		return err
+	}
 	for _, svc := range selected {
 		if svc.RequiresPrivilege() {
 			if !o.AllowPrivileged {

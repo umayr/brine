@@ -120,6 +120,11 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 			return fail(err)
 		}
 	}
+	if request.DeleteVolumes {
+		if err := h.notMoving(ctx, engine, engineID, stack); err != nil {
+			return fail(err)
+		}
+	}
 	var targets []orchestrator.RemovalTarget
 	if len(request.Services) > 0 {
 		for _, name := range request.Services {

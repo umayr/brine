@@ -223,6 +223,9 @@ func (h *Host) opener(ev *evaluated, files config.SecretFiles, engine *orchestra
 			if *engineID, err = h.identify(ctx, opened); err != nil {
 				return err
 			}
+			if err := h.notMoving(ctx, opened, *engineID, ev.stack); err != nil {
+				return err
+			}
 			// Before the comparison, which reads which services restart.
 			if err := ev.ship.settleRestarts(ctx, opened, ev); err != nil {
 				return err
@@ -922,11 +925,14 @@ func ranToCompletion(cfg *config.DillConfig, service, state string) bool {
 func planError(ctx context.Context, err error, values []string) error {
 	var failure *Error
 	var lacking *orchestrator.CapabilityError
+	var moving *orchestrator.MovingError
 	switch {
 	case ctx.Err() != nil:
 		return contextError(ctx)
 	case errors.As(err, &failure):
 		return failure
+	case errors.As(err, &moving):
+		return movingError(moving.MoveMark)
 	case errors.Is(err, orchestrator.ErrPrivilegeDenied):
 		return &Error{Reason: ReasonPrivilegeRequired, Detail: detail(err.Error(), values)}
 	case errors.Is(err, orchestrator.ErrDataUnknown):
