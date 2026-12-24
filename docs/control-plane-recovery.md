@@ -72,7 +72,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 
 | Path in the snapshot | Holds |
 |---|---|
-| `files/data` | Stacks and Git clones, recipes, variables, credentials, paired `hosts`, `host-deploys`, `local-agent` (Dill journal, identity key, uploaded projects) |
+| `files/data` | Stacks and Git clones, recipes, added catalogs, variables, credentials, paired `hosts`, `host-deploys`, `local-agent` (Dill journal, identity key, uploaded projects) |
 | `files/data/audit` or `files/audit` | Audit log, one file for each [journal](audit-log.md#storage) |
 | `files/data/webhooks` | Webhook database, lock and key, with [alert](alerts.md) keys |
 | `files/data/git-credentials.json` | Git credentials |

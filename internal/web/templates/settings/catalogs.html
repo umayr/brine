@@ -1,0 +1,41 @@
+{{template "layout.html" .}}
+{{define "title"}}Catalogs — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<h1 class="sr-only">Settings</h1>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "catalogs" "SSO" .SSO)}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Catalogs</h2>
+  <p class="set-lead">Git repositories of apps, one folder each, beside the ones built into Brine. Add only those you trust.</p>
+  <section class="set-section" aria-labelledby="catalogs-added">
+    <h3 id="catalogs-added" class="set-subhead">Added</h3>
+    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-close"}}
+    {{else}}
+      {{range .Catalogs}}<article class="set-provider">
+        <h3>{{.Address}}</h3>
+        <p>Branch {{.Branch}} · {{.Apps}} {{if eq .Apps 1}}app{{else}}apps{{end}} · fetched {{.Fetched}}</p>
+        {{with .Problem}}<p>{{.}}</p>{{end}}{{range .Broken}}<p>{{.ID}}: {{.Why}}</p>{{end}}
+        {{if $.BrowserSession}}<div>
+          <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/refresh" hx-target="#catalog-change" aria-label="Refresh {{.Address}}">Refresh</button>
+          <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/remove" hx-target="#catalog-change" hx-confirm="Remove this catalog? Stacks made from it stay." aria-label="Remove {{.Address}}">Remove</button>
+        </div>{{end}}
+      </article>{{else}}<p class="set-empty">No catalogs added.</p>{{end}}
+    {{end}}
+    <div id="catalog-change" role="status" aria-live="polite"></div>
+  </section>
+  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change catalogs.</p>
+  {{else}}
+  <section class="set-section" aria-labelledby="catalogs-add">
+    <h3 id="catalogs-add" class="set-subhead">Add a catalog</h3>
+    <form class="ui-form" hx-post="/settings/catalogs" hx-target="#catalog-add-result" hx-disabled-elt="find [type=submit]">
+      <label for="catalog-url">Git URL</label>
+      <input class="ui-input ui-mono" id="catalog-url" name="url" required maxlength="2048" placeholder="https://github.com/org/apps.git" autocapitalize="off" spellcheck="false">
+      <label for="catalog-branch">Branch</label>
+      <input class="ui-input ui-mono" id="catalog-branch" name="branch" value="main" maxlength="255" autocapitalize="off" spellcheck="false">
+      <p class="ui-form-hint">A private repository uses the credential saved for its host under <a href="/settings/git">Git</a>.</p>
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Add catalog</button></div>
+      <div id="catalog-add-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+  {{end}}
+</div></div>
+{{end}}

@@ -305,6 +305,8 @@ test('containers: j/k and Enter work on the groups and rows, and clicking a row 
   await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/containers\/[^/]+$/);
+  // The page listens for keys once its scripts have run.
+  await expect(page.locator('html')).toHaveAttribute('data-shell-ready', 'true');
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(fixtures.urls.busy + '/containers');
   await openGroups(page);

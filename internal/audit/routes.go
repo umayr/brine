@@ -45,6 +45,11 @@ var Routes = map[string]Rule{
 
 	// Stacks: REST API.
 	"POST /api/compose":                          {"compose.convert", nil},
+	"POST /api/catalog/stacks":                   {"stack.create", nil},
+	"POST /web/catalog/{source}/{app}":           {"stack.create", []string{"source", "app"}},
+	"POST /settings/catalogs":                    {"catalog.add", nil},
+	"POST /settings/catalogs/{id}/refresh":       {"catalog.refresh", []string{"id"}},
+	"POST /settings/catalogs/{id}/remove":        {"catalog.remove", []string{"id"}},
 	"POST /api/stacks":                           {"stack.create", nil},
 	"POST /api/stacks/git":                       {"stack.create.git", nil},
 	"PUT /api/stacks/{name}":                     {"stack.update", []string{"name"}},

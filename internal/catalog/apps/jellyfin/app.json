@@ -1,0 +1,5 @@
+{"format": 1, "name": "Jellyfin", "about": "A media server for your films, series and music.", "website": "https://jellyfin.org", "inputs": [
+    {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "8096", "required": true},
+    {"name": "media", "label": "Folder with your media, mounted read-only", "type": "folder", "variable": "MEDIA", "required": true},
+    {"name": "timezone", "label": "Time zone, such as Europe/Berlin", "type": "text", "variable": "TZ", "required": false}
+]}
