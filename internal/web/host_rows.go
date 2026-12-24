@@ -68,6 +68,10 @@ func (r *hostRow) setReading() {
 	r.Kind, r.Sentence, r.Word, r.WordKind = levelReading, hostStillReading, "reading", levelReading
 }
 
+func (r *hostRow) setNotRead() {
+	r.Kind, r.Sentence, r.Word, r.WordKind = levelUnknown, "Containers not read", "containers not read", levelUnknown
+}
+
 // hostRowViews are hostRows as the lists draw them, with each host's stacks
 // counted.
 func (h *Handler) hostRowViews(r *http.Request, scope hostScope, live bool, stacks []*store.Stack, stacksUnread bool) []hostRow {
@@ -79,6 +83,10 @@ func (h *Handler) hostRowViews(r *http.Request, scope hostScope, live bool, stac
 	var out []hostRow
 	for _, v := range h.hostRows(r, scope, live) {
 		row := hostRowOf(v, now)
+		// A host that connects but whose containers were not read is not fine.
+		if h.hosts != nil && !v.Local && row.Kind == levelOK && h.hosts.engines.failing(v.ID) {
+			row.setNotRead()
+		}
 		row.Stacks, row.StacksKnown = count[v.ID], !stacksUnread
 		out = append(out, row)
 	}

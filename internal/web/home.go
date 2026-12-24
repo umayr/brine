@@ -573,8 +573,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 			continue
 		}
 		if v.Hosts[i].Local && in.ContainersUnavailable && v.Hosts[i].Kind == levelOK {
-			v.Hosts[i].Kind, v.Hosts[i].Sentence = levelUnknown, "Containers not read"
-			v.Hosts[i].Word, v.Hosts[i].WordKind = "containers not read", levelUnknown
+			v.Hosts[i].setNotRead()
 		}
 	}
 	v.Stacks = buildStacks(rows, in.Unreadable, groups, viewOf(r, "dashboard"), role)

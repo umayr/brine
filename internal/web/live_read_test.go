@@ -77,3 +77,22 @@ func TestEngineLineStaysOnlyWithOneHostShown(t *testing.T) {
 		}
 	}
 }
+
+// A host that connects but cannot list its containers is not shown as fine.
+func TestAHostWhoseContainersFailIsNotFine(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	rig.handler.hosts.engines.timeout = 50 * time.Millisecond
+	eng.SetListDelay(time.Second)
+	all := maps.Clone(rig.session)
+	all[waitHeader] = "all"
+	rig.do("GET", "/web/dashboard", all, nil)
+	for _, path := range []string{"/hosts", "/web/dashboard"} {
+		body := rig.get(path).Body.String()
+		i := strings.Index(body, `data-host="`+id+`"`)
+		if i < 0 || !strings.Contains(body[i:min(len(body), i+1200)], ">containers not read<") {
+			t.Errorf("%s: the host looks fine: %s", path, body)
+		}
+	}
+}
