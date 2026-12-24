@@ -81,6 +81,10 @@ Kept: external and unlabelled volumes, volumes the recipe does not name, bind mo
 
 Networks are removed only if the stack owns them and no container, running or stopped, is attached. Images are removed only if no container uses them; `--force` also untags an image with other tags, but only the recipe's own tag. A removed shared tag is pulled again by the next deploy that needs it.
 
+## A stack that moves
+
+Brine can copy a stack's data to another host; `dill` has no command for it. Until that ends, and on the old host also after, an empty volume labelled `dill.move-mark` keeps the stack from starting: `up`, `start`, `restart`, `recover`, jobs and `teardown --delete-volumes` are refused and name the other host. `down`, `stop` and `rm` work. To use the old copy again, cancel the move in Brine. Removing the mark by hand lets the app run on both hosts.
+
 ## Snapshots
 
 A `snapshot` block names a command that saves a service's data before an update changes its image. It runs in its own container on the stack network:

@@ -433,6 +433,32 @@ func TestMoveMark(t *testing.T) {
 	}
 }
 
+// A caller may hand its options to another process as JSON.
+func TestMoveImageIsNotInTheOptionsJSON(t *testing.T) {
+	if _, err := json.Marshal(Options{MoveImage: func(context.Context) (string, error) { return "", nil }}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A host that knows nothing of the move refuses each call, and stays up.
+func TestMoveCallsWithoutARecord(t *testing.T) {
+	h := newMoveHost(t, "new")
+	ref := refTo(MoveItem{Kind: Volume, Name: "app_data"})
+	for name, call := range map[string]func() error{
+		"status": func() error { _, err := h.MoveStatus(t.Context(), "app"); return err },
+		"finish": func() error { _, err := h.FinishMove(t.Context(), "app", testMove); return err },
+		"cancel": func() error { _, err := h.CancelMove(t.Context(), "app", testMove); return err },
+		"verify": func() error { _, err := h.VerifyMoveData(t.Context(), ref, nil); return err },
+		"read":   func() error { _, err := h.ReadMoveData(t.Context(), ref, io.Discard); return err },
+		"write": func() error {
+			_, err := h.WriteMoveData(t.Context(), ref, bytes.NewReader(nil), func() MoveDataEnd { return MoveDataEnd{} })
+			return err
+		},
+	} {
+		wantReason(t, name, call(), ReasonNotFound)
+	}
+}
+
 // A new host that lost its record cannot say that everything was copied.
 func TestMoveFinishNeedsTheRecord(t *testing.T) {
 	_, target, _ := movePair(t)

@@ -2,8 +2,9 @@
 
 For contributors. `scripts/full-checks.sh` runs what needs real Docker and Podman
 before a release: Dill's integration tests and real stacks on Docker, rootful and
-rootless Podman, Brine's own agent, the [end-to-end cases](../tests/e2e/README.md)
-(including the upgrade from the last release) and the packaged image checks.
+rootless Podman, moving a stack's data between them, Brine's own agent, the
+[end-to-end cases](../tests/e2e/README.md) (including the upgrade from the last
+release) and the packaged image checks.
 
 ```sh
 scripts/full-checks.sh            # everything
