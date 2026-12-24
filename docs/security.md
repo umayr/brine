@@ -213,8 +213,13 @@ The host enforces its access level:
 - **deploy:** also deploys, start/stop/restart, image pull and removal, secret
   files and, if allowed, consoles. When the owner
   [brings a running app in](deploying.md#bring-in-a-running-app), its
-  environment values are sent to Brine and saved as variables. **Close to root on
-  that host.**
+  environment values are sent to Brine and saved as variables. It also reads and
+  writes the data of a stack that moves. **Close to root on that host.**
+
+The container that copies a moving stack's data has no network, a read-only root
+and only the capabilities that file owners need; the old host's data is mounted
+read-only in it. The new host compares a hash of what it wrote with the old
+host's before the stack can start there.
 
 Brine's own agent has deploy access. **Whoever signs in as the owner controls
 every host with deploy access.** The engine socket is host-level control.

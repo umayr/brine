@@ -56,7 +56,7 @@ jobs:
       matrix:
         mode: [rootful, rootless]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 33
     steps:
       - uses: actions/checkout@v4
         with:
@@ -107,6 +107,10 @@ jobs:
             echo "PODMAN_SOCKET=$socket"
             echo "PAIRED_SOCKET=$paired"
           } >> "$GITHUB_ENV"
+      - name: Move data between Docker and both Podmans
+        if: matrix.mode == 'rootful'
+        timeout-minutes: 8
+        run: scripts/full-checks.sh step move
       - name: Run the suite
         timeout-minutes: 21
         env:

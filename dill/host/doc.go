@@ -716,6 +716,19 @@
 // can see them, as above. [Validation.Needs] lists what a recipe asks of the
 // host, for a review.
 //
+// # Moving a stack
+//
+// A stack moves to another host with its data in calls to both hosts, where
+// [Info.Moves] is set. [Host.SurveyMove] on the old one and
+// [Host.CheckMoveTarget] on the new one change nothing and give every
+// [MoveReason] not to. After a [Down], [Host.MarkMove] on both keeps the stack
+// from starting: requests are refused with [ReasonStackMoving]. For each item,
+// the archive of [Host.ReadMoveData] goes to [Host.WriteMoveData], and
+// [Host.VerifyMoveData] compares what arrived. [Host.FinishMove] on the new host
+// needs all of them verified. The old host stays marked until [Host.CancelMove],
+// which on the new host deletes what the move wrote and on the old one only the
+// mark. After a failure or a restart, ask [Host.MoveStatus] and repeat the call.
+//
 // # Reasons for an invalid recipe
 //
 // A recipe that loads but cannot be used is refused with [ReasonInvalidConfig],

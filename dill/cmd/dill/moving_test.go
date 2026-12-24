@@ -36,7 +36,9 @@ func TestMovingStackIsLeftAlone(t *testing.T) {
 			f := &failingLifecycleEngine{fakeEngine: newFakeEngine()}
 			f.statuses["app_web"] = &orchestrator.ContainerStatus{Name: "app_web", State: "exited"}
 			cfg := testConfig()
-			cfg.Volumes = map[string]config.VolumeDeclaration{"vol": {Ownership: config.VolumeManaged, Name: "vol"}}
+			if args[0] == "teardown" {
+				cfg.Volumes = map[string]config.VolumeDeclaration{"vol": {Ownership: config.VolumeManaged, Name: "vol"}}
+			}
 			withTestRuntime(t, markedEngine{f, nil}, cfg, func() {
 				_, _, err := captureCommand(t, "", func() error { return run(args) })
 				if args[0] == "down" {

@@ -55,6 +55,20 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Why:** nothing can tell whether another machine uses an address.
 - **Do:** keep fixed addresses out of the router's DHCP pool.
 
+## What a move with data does not cover
+
+- Both hosts need the same engine kind and CPU architecture.
+- Sockets are not copied; apps make them again. Device files stop the move.
+- A file with more than about 50,000 holes, as some disk images have, cannot be
+  copied.
+- Volumes that only snapshot commands use, and saved snapshots, stay on the old
+  host.
+- A copy that is cut short starts again from the beginning of that volume.
+- The mark that keeps the old copy from starting does not stop `docker run` or
+  `docker start`, and a volume prune can remove it. The agent's own note still
+  stops deploys then, but not `dill`.
+- SELinux hosts and Docker with user namespaces are untested (may).
+
 ## Pruning deletes what Dill keeps
 
 - **You see:** a restore says "the image of this data is no longer on the
