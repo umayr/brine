@@ -1,0 +1,36 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{.Run.Name}} — Runs — Brine{{end}}
+{{define "header"}}{{end}}
+
+{{define "content"}}
+<div class="runs">
+  <p><a href="/runs">Runs</a></p>
+  <h1 class="ui-section-title">{{.Run.Name}}</h1>
+  <p class="set-lead">{{.Run.ActionWord}}, one stack after the other{{with .Run.Schedule}} · daily {{.At}} {{.Zone}}{{else}} · by hand{{end}}.</p>
+  <ol class="runs-order">{{range .Run.Stacks}}<li><a href="/stacks/{{.Stack}}">{{.Stack}}</a></li>{{end}}</ol>
+  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  <div id="run-panel" hx-get="/web/runs/{{.Run.ID}}" hx-swap="innerHTML"{{if .Panel.Active}} hx-trigger="every 3s [!document.hidden]"{{end}}>{{template "run-latest" .Panel}}</div>
+  {{if .History}}
+  <h2 class="ui-section-title">History</h2>
+  {{range .History}}
+  <details class="runs-past">
+    <summary>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "run-time" .At}} <span class="runs-what">{{if .Scheduled}}scheduled{{else}}by {{.Person.Name}}{{end}}</span></summary>
+    {{with .Why}}<p class="set-note">{{.}}</p>{{end}}
+    {{template "run-steps" .Rows}}
+  </details>
+  {{end}}
+  {{end}}
+  {{if .CanOwn}}
+  <details class="runs-edit"{{if .Error}} open{{end}}>
+    <summary class="ui-button ui-button-outline ui-button-sm">Edit run</summary>
+    {{template "run-form" .Form}}
+    <form method="post" action="/web/runs/{{.Run.ID}}/delete">
+      <input type="hidden" name="_csrf" value="{{.CSRF}}">
+      <input type="hidden" name="version" value="{{.Run.Version}}">
+      <button type="submit" class="ui-button ui-button-danger ui-button-sm" data-confirm-title="Delete run" data-confirm="Delete this run and its history? The stacks are not touched.">Delete run</button>
+    </form>
+  </details>
+  {{end}}
+</div>
+{{end}}
