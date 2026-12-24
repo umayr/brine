@@ -31,7 +31,7 @@ func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agent
 			{Resource: web, Verb: "recreate"},
 			{Resource: &agentapi.DeployResource{Kind: "volume", Name: "library-data"}, Verb: "none"},
 		}
-		plan.Images = &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}
+		plan.Images = libraryImages()
 		plan.Snapshots, plan.Removals = savedDataSteps(req), removals(req)
 		port := &agentapi.DeployResource{Kind: "port", Name: "0.0.0.0:8096/tcp", Service: "web"}
 		check := func(status, detail, remedy string) *agentapi.PlanCheck {
@@ -83,6 +83,28 @@ const rollbackRefusedStack = "reports"
 // plan of the source fails a preflight check.
 const earlierStack = "library"
 
+// fixtureVersionedImage is written in earlierStack's recipe, to be changed.
+const fixtureVersionedImage = "registry.example.com/synthetic/postgres:16.2"
+
+func libraryImages() *agentapi.PlanImages {
+	return &agentapi.PlanImages{Items: []*agentapi.PlannedImage{
+		{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}},
+		{Reference: fixtureVersionedImage, Pull: "missing", Services: []string{"db"}},
+	}}
+}
+
+// CheckImageVersions answers that a later minor and major exist of the one
+// versioned image. No registry is asked.
+func (fixtureAgent) CheckImageVersions(_ context.Context, r *agentapi.CheckImageVersionsRequest) (*agentapi.CheckImageVersionsResponse, error) {
+	if r.GetReference() != fixtureVersionedImage {
+		return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_CURRENT}, nil
+	}
+	return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_AVAILABLE, Source: "https://github.com/example/postgres", Newer: []*agentapi.NewerTag{
+		{Step: "minor", Tag: "16.3", Digest: "sha256:" + hexRun("3", 64)},
+		{Step: "major", Tag: "17.0", Digest: "sha256:" + hexRun("7", 64)},
+	}}, nil
+}
+
 func (a fixtureAgent) ListSnapshots(ctx context.Context, in *agentapi.ListSnapshotsRequest) (*agentapi.ListSnapshotsResponse, error) {
 	if !a.rollback {
 		return a.Service.ListSnapshots(ctx, in)
@@ -97,13 +119,14 @@ func seedEarlierDeploys(records *hostdeploy.Store) error {
 	if err != nil {
 		return err
 	}
-	plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: &agentapi.PlanImages{Items: []*agentapi.PlannedImage{{Reference: fixtureUpdateImage, Pull: "missing", Services: []string{"web"}}}}})
+	plan, err := protojson.Marshal(&agentapi.DeployPlan{Images: libraryImages()})
 	if err != nil {
 		return err
 	}
 	for i, revision := range []string{"a1b2c3d", "e4f5a6b"} {
 		resources := []*agentapi.ResourceResult{
 			{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: "sha256:" + hexRun(revision[:1], 64)},
+			{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-db", Service: "db"}, Verb: "none", State: "done", ImageId: "sha256:" + hexRun("a", 64)},
 		}
 		if i == 1 {
 			resources = append(resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: fixtureStuck, Service: "web"}, Verb: "remove", State: "unknown", Detail: "the command did not finish in time"})

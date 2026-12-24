@@ -494,6 +494,8 @@ type Support struct {
 	SavedLogins, SavedHubLogin bool
 	// Podman says that is its engine.
 	Podman bool
+	// ImageVersions says it can also look for later version tags.
+	ImageVersions bool
 }
 
 // Supports asks the host what its agent supports.
@@ -519,6 +521,7 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		SavedLogins:     slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_LOGINS),
 		SavedHubLogin:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN),
 		Podman:          d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN,
+		ImageVersions:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_VERSIONS),
 	}
 }
 

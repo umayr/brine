@@ -61,6 +61,10 @@ service HostService {
   // CheckRegistryLogin tries a login against its registry, from this host. It
   // changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
   rpc CheckRegistryLogin(CheckRegistryLoginRequest) returns (CheckRegistryLoginResponse);
+  // CheckImageVersions lists the registry's tags for a service's image and
+  // picks the later versions of its tag. It changes nothing. Needs deploy.
+  // Served when FEATURE_IMAGE_VERSIONS is listed.
+  rpc CheckImageVersions(CheckImageVersionsRequest) returns (CheckImageVersionsResponse);
 
   // Console opens an interactive shell in one container. The first request is
   // open. The agent answers ready once the shell is attached, or ends the call
@@ -173,6 +177,9 @@ enum Feature {
   // FEATURE_DISK_USAGE is listed when the agent serves GetDiskUsage and
   // RemoveUnusedImage.
   FEATURE_DISK_USAGE = 13;
+  // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
+  // CheckImageVersions.
+  FEATURE_IMAGE_VERSIONS = 14;
 }
 
 message DescribeRequest {}
@@ -665,6 +672,10 @@ enum UpdateReason {
   UPDATE_REASON_LOGIN_NOT_SENT = 11;
   // The registry's token service is at a private address, which is not asked.
   UPDATE_REASON_PRIVATE_TOKENS = 12;
+  // Only of CheckImageVersions: the tag cannot be read as a version, or the
+  // repository has more tags than are listed.
+  UPDATE_REASON_TAG_UNCLEAR = 13;
+  UPDATE_REASON_TOO_MANY_TAGS = 14;
 }
 
 message CheckImageUpdateResponse {
@@ -677,6 +688,37 @@ message CheckImageUpdateResponse {
   string image_id = 4;
   // not_sent is set with UPDATE_REASON_LOGIN_NOT_SENT: why, as host.LoginBlock
   // reads it.
+  string not_sent = 5;
+}
+
+message CheckImageVersionsRequest {
+  string stack = 1;
+  string service = 2;
+  // reference is the recipe's image: a tag, or a tag and a digest.
+  string reference = 3;
+  // login, for the reference's registry, is used for this check only.
+  RegistryCredentials login = 4;
+}
+
+// NewerTag is a later version of the deployed tag.
+message NewerTag {
+  // step is "patch", "minor" or "major".
+  string step = 1;
+  string tag = 2;
+  // digest is what the registry has under tag.
+  string digest = 3;
+}
+
+message CheckImageVersionsResponse {
+  // state is CURRENT (no later tag of this shape), AVAILABLE, NOT_RUNNING or
+  // CANNOT_TELL.
+  UpdateState state = 1;
+  UpdateReason reason = 2;
+  // newer has at most one tag for each step.
+  repeated NewerTag newer = 3;
+  // source is the running image's org.opencontainers.image.source label.
+  string source = 4;
+  // not_sent is as in CheckImageUpdateResponse.
   string not_sent = 5;
 }
 

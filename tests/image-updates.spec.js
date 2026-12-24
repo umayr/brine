@@ -54,3 +54,23 @@ test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   await toggle.scrollIntoViewIfNeeded();
   await info.attach('settings', { body: await page.screenshot(), contentType: 'image/png' });
 });
+
+// Changes the recipe, so it comes after what reads it.
+test('a later version is written into the recipe and planned, by keyboard', async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await open(page, '/stacks/library');
+  await page.locator('#stack-details summary').click();
+  await page.getByRole('button', { name: 'Check now' }).click();
+  const versions = page.locator('#stack-versions');
+  await expect(versions).toContainText('minor 16.3');
+  await expect(versions).toContainText('major 17.0');
+  await expect(versions.getByRole('link', { name: 'Release notes' })).toHaveAttribute('href', 'https://github.com/example/postgres/releases');
+  expect(await overflow(page)).toBeLessThanOrEqual(0);
+  await info.attach('versions', { body: await page.screenshot(), contentType: 'image/png' });
+  await versions.getByRole('button', { name: 'Change db to 16.3' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#tab-Plan')).toHaveAttribute('aria-selected', 'true');
+  await expect(page.locator('#plan-result [data-plan-heading]')).toBeFocused();
+  await expect(page.locator('#panel-Compose')).toContainText('postgres:16.3');
+  await info.attach('planned', { body: await page.screenshot(), contentType: 'image/png' });
+});

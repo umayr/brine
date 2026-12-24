@@ -93,6 +93,7 @@ type Source interface {
 	Stacks() ([]Stack, error)
 	Deploy(Stack) (Deploy, error)
 	Ask(ctx context.Context, host string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error)
+	AskVersions(ctx context.Context, host string, r *agentapi.CheckImageVersionsRequest) (*agentapi.CheckImageVersionsResponse, error)
 }
 
 // Service is what is known of one service.
@@ -108,6 +109,8 @@ type Service struct {
 	// Since is when this digest was first seen to differ.
 	Since   *time.Time `json:"since,omitempty"`
 	ImageID string     `json:"image_id,omitempty"`
+	// Versions is filled in by Result and saved apart, under the image.
+	Versions *Version `json:"versions,omitempty"`
 }
 
 // Result is the last check of a stack.
@@ -119,8 +122,10 @@ type Result struct {
 	Checked time.Time `json:"checked"`
 	Due     time.Time `json:"due"`
 	// Note says why nothing is known of the stack's services.
-	Note     string    `json:"note,omitempty"`
-	Services []Service `json:"services,omitempty"`
+	Note string `json:"note,omitempty"`
+	// NoVersions says the host's agent cannot look for later versions.
+	NoVersions bool      `json:"no_versions,omitempty"`
+	Services   []Service `json:"services,omitempty"`
 	// Notified are the digests an event was published for.
 	Notified []string `json:"notified,omitempty"`
 }
@@ -149,6 +154,8 @@ func (r Result) Asked() (oldest *time.Time) {
 type state struct {
 	Off    bool              `json:"off,omitempty"`
 	Stacks map[string]Result `json:"stacks,omitempty"`
+	// Versions are by "host repository:tag", with no host for this machine.
+	Versions map[string]Version `json:"versions,omitempty"`
 }
 
 type failure struct {
@@ -223,6 +230,7 @@ func (c *Checker) SetEnabled(on bool) error {
 	c.st.Off = !on
 	c.turned++
 	if !on {
+		c.st.Versions = nil
 		for name, r := range c.st.Stacks {
 			c.st.Stacks[name] = Result{Created: r.Created, Host: r.Host, Notified: r.Notified}
 		}
@@ -239,8 +247,18 @@ func (c *Checker) Result(s Stack) (Result, bool) {
 	if !ok || r.Checked.IsZero() || !r.Created.Equal(s.Created) || r.Host != s.Host {
 		return Result{}, false
 	}
-	if d, err := c.source.Deploy(s); err != nil || d.ID != r.Deploy {
+	d, err := c.source.Deploy(s)
+	if err != nil || d.ID != r.Deploy {
 		return Result{}, false
+	}
+	r.Services = slices.Clone(r.Services)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for i, service := range r.Services {
+		at := slices.IndexFunc(d.Images, func(image Image) bool { return image.Service == service.Service })
+		if at >= 0 && service.State != NotRunning && !r.NoVersions {
+			r.Services[i].Versions = c.attach(s.Host, d.Images[at])
+		}
 	}
 	return r, true
 }
@@ -305,7 +323,9 @@ func (c *Checker) prune(stacks []Stack) {
 			delete(c.st.Stacks, name)
 		}
 	}
-	if len(c.st.Stacks) != before {
+	stale := len(c.st.Versions)
+	maps.DeleteFunc(c.st.Versions, func(_ string, v Version) bool { return c.now().Sub(v.Checked) > versionsKept })
+	if len(c.st.Stacks) != before || len(c.st.Versions) != stale {
 		if err := c.save(); err != nil {
 			log.Printf("update checks: %v", err)
 		}
@@ -428,15 +448,15 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 			case agentapi.UpdateState_UPDATE_STATE_NOT_RUNNING:
 				next.State = NotRunning
 			default:
-				next.State, next.Reason = CannotTell, reasons[answer.GetReason()]
-				if why := host.LoginBlock(answer.GetNotSent()); why != nil {
-					next.Reason += ": " + why.Error()
-				}
-				if next.Reason == "" {
-					next.Reason = "the host gave no clear answer"
-				}
+				next.State, next.Reason = CannotTell, reasonText(answer.GetReason(), answer.GetNotSent())
 			}
 			next.Checked = &now
+		}
+		if next.State != NotRunning && !r.NoVersions {
+			r.NoVersions = !c.versions(ctx, s, d.Host, image, asked, turned, refused)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 		}
 		r.Services = append(r.Services, next)
 	}
@@ -447,6 +467,19 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		c.publish(ctx, s, &r)
 	}
 	return c.keep(s, r, turned)
+}
+
+// reasonText says why a host could not tell. Of notSent only what
+// host.LoginBlock knows is repeated.
+func reasonText(reason agentapi.UpdateReason, notSent string) string {
+	text := reasons[reason]
+	if why := host.LoginBlock(notSent); why != nil {
+		text += ": " + why.Error()
+	}
+	if text == "" {
+		return "the host gave no clear answer"
+	}
+	return text
 }
 
 var reasons = map[agentapi.UpdateReason]string{
@@ -462,6 +495,8 @@ var reasons = map[agentapi.UpdateReason]string{
 	loginRefused: "the registry refused the saved login",
 	agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT: "the saved login was not sent",
 	agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS: "the registry's token service is at a private address, which is not asked",
+	agentapi.UpdateReason_UPDATE_REASON_TAG_UNCLEAR:    "the tag cannot be read as a version",
+	agentapi.UpdateReason_UPDATE_REASON_TOO_MANY_TAGS:  "the repository has too many tags to list",
 }
 
 const loginRefused = agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED
@@ -501,6 +536,11 @@ func (c *Checker) LoginChanged(registry string) {
 	defer c.mu.Unlock()
 	c.logins++
 	maps.DeleteFunc(c.failed, func(key string, _ failure) bool { return strings.HasSuffix(key, " "+registry) })
+	// A listing made with the old login, or without one, says nothing now.
+	c.forgetVersions(registry)
+	if err := c.save(); err != nil {
+		log.Printf("update checks: %v", err)
+	}
 }
 
 func (c *Checker) publish(ctx context.Context, s Stack, r *Result) {

@@ -3,8 +3,10 @@ package registrycheck
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -189,5 +191,43 @@ func TestDockerHubNames(t *testing.T) {
 	held := Held("nginx:alpine", Local{RepoDigests: []string{"docker.io/library/nginx@sha256:" + strings.Repeat("a", 64)}})
 	if len(held) != 1 {
 		t.Fatal(held)
+	}
+}
+
+func TestTagsAreReadByPageUpToABound(t *testing.T) {
+	for _, pages := range []int{1, 3, tagPages, tagPages + 1} {
+		t.Run(strconv.Itoa(pages), func(t *testing.T) {
+			asked := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if !strings.HasSuffix(r.URL.Path, "/tags/list") {
+					return
+				}
+				asked++
+				if asked < pages {
+					w.Header().Set("Link", `</v2/app/tags/list?page=`+strconv.Itoa(asked)+`>; rel="next"`)
+				}
+				_, _ = fmt.Fprintf(w, `{"name":"app","tags":["%d"]}`, asked)
+			}))
+			t.Cleanup(server.Close)
+			t.Setenv("DOCKER_CONFIG", t.TempDir())
+			tags, err := Tags(context.Background(), strings.TrimPrefix(server.URL, "http://")+"/app:1", nil)
+			if pages > tagPages {
+				if !errors.Is(err, ErrTooMany) || tags != nil || asked > tagPages+1 {
+					t.Fatal(len(tags), asked, err)
+				}
+			} else if err != nil || len(tags) != pages || asked != pages {
+				t.Fatal(tags, asked, err)
+			}
+		})
+	}
+}
+
+func TestTagsKeepNoRegistryText(t *testing.T) {
+	f := newRegistry(t)
+	for status, want := range map[int]error{401: ErrLogin, 404: ErrNotFound, 429: ErrRateLimit, 500: ErrNoAnswer} {
+		f.status = status
+		if _, err := Tags(context.Background(), f.host+"/app:1", nil); err != want {
+			t.Fatal(status, err)
+		}
 	}
 }

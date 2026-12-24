@@ -17,7 +17,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- Notifications are outgoing webhooks only.
+- Notifications are outgoing webhooks only. A [later
+  version](deploying.md#later-versions) sends none.
+- A version is judged by its number, not by when it was published. An old tag
+  with a higher number is offered as newer: check the plan and release notes.
 - Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
   be edited in Brine, and a repository's settings cannot be changed: to change
   one, delete its stacks and connect it again.
@@ -58,7 +61,6 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   `docker volume prune` on a Dill host. A pruned image does not return; a marker
   volume returns when the agent next opens its folder or deploys.
 
-<<<<<<< HEAD
 ## Disk usage cannot see every use of an image
 
 - **You see:** an image removed that was about to be used again.
@@ -67,9 +69,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   or a stack that was stopped before its host noted recipe images, leaves no
   trace.
 - **Do:** pull it again; untick images other tools rely on.
-=======
-## Docker 29 drops an image you build over
 
+## Docker 29 drops an image you build over
 - **You see:** after a build on the host, containers show a bare image ID, and
   **Go back to this version** says the image is not there.
 - **Why:** with the containerd image store, building over a tag deletes the old
@@ -78,7 +79,6 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Do:** give each build its own tag, or tag the running image before you build.
 - **May:** such a build also looks pulled, so the update check asks a registry
   for it and cannot tell, where it would have said the image is local.
->>>>>>> f-engines
 
 ## A clock far ahead expires snapshots
 
