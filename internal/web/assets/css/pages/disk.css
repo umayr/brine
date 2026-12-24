@@ -8,4 +8,5 @@
 .disk-name { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .disk-size { margin-left: auto; color: var(--text-dim); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .disk-note { color: var(--text-dim); font-size: var(--font-size-sm); }
+.disk form .disk-note { margin-bottom: var(--space-3); }
 .disk-table th[scope="row"] { text-align: left; font-weight: var(--font-weight-normal); }

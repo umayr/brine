@@ -138,7 +138,7 @@ func (h *Handler) diskRemove(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, hostdeploy.ErrReviewGone):
 		data.Problem = "Nothing was removed: that list is no longer current. Press Refresh and choose again."
 	case errors.Is(err, hostdeploy.ErrImageSelection):
-		data.Problem = "Choose at least one image, and no more than 500."
+		data.Problem = "Nothing was removed: choose 1 to 500 images. Press Refresh and choose again."
 	case errors.Is(err, hostdeploy.ErrReadOnlyHost):
 		data.Problem = textReadOnly(data.HostName)
 	case err != nil && removal != nil:
