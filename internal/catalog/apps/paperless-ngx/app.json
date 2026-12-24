@@ -1,0 +1,8 @@
+{"format": 1, "name": "Paperless-ngx", "about": "Scans, indexes and searches documents, with Valkey and SQLite.", "website": "https://docs.paperless-ngx.com", "inputs": [
+    {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "8000", "required": true},
+    {"name": "url", "label": "Address it is reached at", "type": "address", "variable": "URL", "required": false},
+    {"name": "admin", "label": "Admin user name", "type": "text", "variable": "ADMIN_USERNAME", "default": "admin", "required": true},
+    {"name": "admin-password", "label": "Admin password", "type": "secret", "secret": "admin-password", "required": true},
+    {"name": "secret-key", "label": "Key that signs sessions", "type": "secret", "secret": "secret-key", "required": true, "generate": true},
+    {"name": "timezone", "label": "Time zone, such as Europe/Berlin", "type": "text", "variable": "TZ", "required": false}
+]}

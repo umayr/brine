@@ -1,0 +1,34 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  services {
+    ["freshrss"] {
+      image = "docker.io/freshrss/freshrss:1.31.0"
+      restart = "unless-stopped"
+      environment {
+        ["TZ"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
+        ["CRON_MIN"] = "13,43"
+      }
+      ports {
+        new Port { target = 80; published = (read?("env:BRINE_VAR_PORT") ?? "8081").toInt() }
+      }
+      mounts {
+        new VolumeMount { volume = "data"; target = "/var/www/FreshRSS/data" }
+        new VolumeMount { volume = "extensions"; target = "/var/www/FreshRSS/extensions" }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("cli/health.php") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["data"] {}
+    ["extensions"] {}
+  }
+}

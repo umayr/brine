@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/catalog"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/registrylogin"
@@ -44,6 +45,7 @@ type Handler struct {
 	// repos is nil where repositories cannot be connected.
 	repos             *repos.Service
 	repositoryMoved   func(string)
+	catalogSources    *catalog.Sources
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl

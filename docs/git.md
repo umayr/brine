@@ -57,6 +57,8 @@ an SSH private key **without a passphrase** plus the server's host key (from
 - Credentials are in `<data-dir>/git-credentials.json`, owner only. **Backups
   contain them.**
 
+A [catalog of apps](catalog.md#other-catalogs) can be a repository too.
+
 ## Pull and push
 
 - **Pull latest** keeps uncommitted edits, unless an incoming commit changes an
