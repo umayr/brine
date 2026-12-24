@@ -1,0 +1,15 @@
+{{/* ui/stack-head-mark: the mark of a stack's page (web.stackHead) and what bar.js and the idle rule read of its
+     containers: how many there are and how many run, only when they were read now. */ -}}
+{{define "ui/stack-head-mark"}}{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span data-observed{{if .Known}} data-total="{{.Total}}" data-up="{{.Up}}"{{end}} hidden></span>{{end}}
+{{/* ui/stack-alert: one web.stackAlert with .Stack, the stack's name. */ -}}
+{{define "ui/stack-alert"}}{{$a := .Alert}}{{$name := .Stack}}
+{{- if $a.ID}}{{template "ui/alert-open" (dict "Level" $a.Level "Tip" $a.Tip "Role" "status" "Attr" (attr "id" $a.ID "data-stack-news" ""))}}{{else}}{{template "ui/alert-open" (dict "Level" $a.Level "Tip" $a.Tip "Role" "status" "Attr" (attr "data-stack-news" ""))}}{{end -}}
+{{if $a.Subject}}<b>{{if $a.Href}}<a href="{{$a.Href}}">{{$a.Subject}}</a>{{else}}{{$a.Subject}}{{end}}</b> {{end}}<span>{{$a.Text}}</span>{{if not $a.At.IsZero}} <small>{{with $a.AtLabel}}{{.}} {{end}}<span class="relative-time"><time data-relative datetime="{{$a.At.Format "2006-01-02T15:04:05Z07:00"}}">{{$a.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$a.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></small>{{end}}{{if $a.Tip}}<span class="sr-only">. {{$a.Tip}}</span>{{end -}}
+{{if or $a.Buttons $a.Links}}{{template "ui/alert-buttons"}}
+{{- range $a.Buttons}}
+{{- if eq .Kind "restart"}}<button type="button" class="ui-button ui-button-outline ui-button-xs" aria-label="{{.Aria}}" data-stack-action data-stack-container-action hx-post="{{.URL}}" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>{{.Label}}</button>
+{{- else if eq .Kind "review"}}<a class="ui-button ui-button-outline ui-button-xs" href="?review=waiting" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>{{.Label}}</a>
+{{- else}}<button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button{{if eq .Kind "update"}} hx-vals='{"action":"update"}'{{end}} hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{.Label}}</button>
+{{- end}}{{end}}
+{{- range $a.Links}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}"{{if .Aria}} aria-label="{{.Aria}}"{{end}}>{{.Label}}</a>{{end}}{{template "ui/alert-end"}}
+{{- else}}{{template "ui/alert-close"}}{{end}}{{end}}

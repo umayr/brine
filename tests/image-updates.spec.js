@@ -21,6 +21,7 @@ for (const theme of ['dark', 'light']) {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
       await open(page, '/stacks/library');
+      await page.locator('#stack-details summary').click();
       const line = page.locator('#stack-updates');
       const check = line.getByRole('button', { name: 'Check now' });
       await check.focus();
