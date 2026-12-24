@@ -13,6 +13,7 @@ route it does not list is the owner's.
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
 | A viewer | What is running, logs, deploy history, saved-data lists and update notices. No source, variables, secrets or label values |
 | A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| An agent's token | `/api/agent/*` and, when switched on, `/mcp`, for the stacks it was made for ([below](#agents)). Nothing else |
 | The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 
 `TestEveryRouteIsClassified` asks every route as each of them.
@@ -46,6 +47,41 @@ Changing the sign-in does not revoke it. If `people.json` is damaged, unreadable
 or changed while Brine runs, no personal token is accepted, nobody signs in
 through the provider and Brine does not rewrite it, until it is restarted; the
 password, the API token and the metrics key still work.
+
+### Agents
+
+A token with the role **Agent** lets a coding agent read chosen stacks and leave
+**drafts** of changes. It is not a step between the other roles: it reaches only
+its own routes, and none of them deploys, starts, stops, removes or runs
+anything, or answers a secret's or variable's value. Only the owner makes one,
+for stacks they choose, with two more rights that are off at first: reading those
+stacks' logs, and proposing new stacks. A stack made anew under the same name is
+not covered.
+
+It reads those stacks' files whole, so **anything secret typed into a recipe is
+read with it**. Logs can hold private data, and text in them can try to steer the
+agent; they are sent marked as data.
+
+- **A draft** is kept in `<data-dir>/drafts`, apart from the stack. Deploys,
+  auto-deploy, triggers and backups never see it. It ends after 14 days, or with
+  its stack.
+- **Checking and planning one** uses a private copy and no network, reads no file
+  outside that copy, writes no secret file and changes nothing. It is given only
+  the variables the stack's saved files already read by name; others are named,
+  not given. A host whose agent is too old plans no draft.
+- **Accepting one** takes an owner in a browser session, on a page that shows
+  every changed line and what is newly asked of the host. It saves the files as
+  the stack's source and deploys nothing. It is refused when the draft or the
+  source changed since.
+
+**Settings → Agents** switches the MCP server at `/mcp` and each of its tools; it
+is off at first. Switching anything on takes a browser session and the password:
+there is no flag, variable or API for it. While it is off, or its settings
+(`<data-dir>/agents.json`) cannot be read, `/mcp` answers 404. The switches are
+the MCP server's: the same token works on `/api/agent/*` either way, so revoke
+the token to stop an agent.
+
+### The API token
 
 The **API token is the owner's full credential**, including
 an emergency stop (`POST /api/containers/{id}/stop?emergency=true`) and forced
@@ -140,7 +176,8 @@ after a successful deploy.
 
 ## Backups
 
-Restoring a backup also restores `people.json`, so **revoked tokens work again**
+Drafts and the settings of the MCP server are not backed up, so it is off after a
+restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
 until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials and
 the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a

@@ -69,3 +69,17 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Why:** the Docker join command mounts the socket file, and the daemon makes a
   new one. Podman's command mounts the folder.
 - **Do:** `docker restart brine-agent`.
+
+## What an agent's draft cannot do
+
+- **You see:** "Not checked" or "Not planned" on a draft.
+- **Why:** a draft is evaluated without the network, so a package that is not
+  downloaded yet stops it. A paired host with an older agent plans none.
+- **Do:** update the host's agent. For a package, accept the draft only after
+  reading it, then plan the stack: that may download.
+
+An agent can also learn a little more than it is told. A draft can turn a
+variable it may read into another form, which Brine does not recognize and hide.
+A new stack's name that is taken is refused, which tells that it exists. Pkl has a
+time limit for a draft but no memory limit. An agent's client must be able to
+send a token; one that only signs in through a browser cannot connect.
