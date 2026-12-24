@@ -39,6 +39,7 @@
           {{if .AuthEnabled}}<a class="ui-menu-item" href="/activity" title="Activity (g y)" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
           {{if .CanOwn}}<a class="ui-menu-item" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
           <a class="ui-menu-item" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks &amp; volumes</a>
+          <a class="ui-menu-item" href="/runs" {{if eq .Page "runs"}}aria-current="page"{{end}}>Runs</a>
         </nav>
       </details>
     </div>

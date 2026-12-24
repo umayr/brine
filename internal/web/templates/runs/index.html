@@ -1,0 +1,35 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Runs — Brine{{end}}
+{{define "header"}}{{end}}
+
+{{define "content"}}
+<div class="runs">
+  <header>
+    <h1 class="ui-headline-text">Runs</h1>
+    <p class="runs-what">One action over several stacks, one after the other.</p>
+  </header>
+  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Unreadable}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved runs cannot be read.</span>{{template "ui/alert-close"}}
+  {{else if not .Runs}}
+  <p class="runs-what">No runs saved.</p>
+  {{else}}
+  <ul class="runs-list">
+    {{range .Runs}}
+    <li class="runs-row">
+      <a class="runs-name" href="/runs/{{.ID}}">{{.Name}}</a>
+      <span class="runs-what">{{.ActionWord}} {{len .Stacks}} {{if eq (len .Stacks) 1}}stack{{else}}stacks{{end}}{{with .Schedule}} · daily {{.At}} {{.Zone}}{{end}}</span>
+      <span class="runs-last">{{with .Last}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "stack-time" .At}}{{else}}Never run{{end}}</span>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  {{if and .CanOwn (not .Unreadable)}}
+  <details class="runs-edit"{{if .Error}} open{{end}}>
+    <summary class="ui-button ui-button-outline ui-button-sm">{{icon "plus"}}<span>New run</span></summary>
+    {{template "run-form" .Form}}
+  </details>
+  {{end}}
+</div>
+{{end}}

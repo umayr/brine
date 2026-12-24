@@ -24,7 +24,7 @@ import (
 // a name not among these: what it uses itself is listed instead.
 var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
 	Plan Apply PlanDraft SecretRequirements upload
-	Automate ApplyReviewedUpdate AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
+	Automate ApplyReviewed AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
 	Seen`)
 
 // evaluators is every function that calls one of them, and what it does while an
@@ -54,6 +54,15 @@ var evaluators = map[string]string{
 	"web.Handler.ApplyUpdate":              refused,
 	"api.stackHandler.hostPlan":            refused,
 
+	// Runs, for a person too: nobody sees the plan on the stack's page. A scheduled
+	// step is queued as a trigger of the stack.
+	"runs.Service.Plan":        refused,
+	"runs.Service.Start":       refused,
+	"web.Handler.runPlanForm":  refused,
+	"web.Handler.runPlanAPI":   refused,
+	"web.Handler.PlanRunStep":  refused,
+	"web.Handler.ApplyRunStep": refused,
+
 	// Brine's own checks, some of which a page starts by itself.
 	"api.stackHandler.validate":  unevaluated,
 	"web.Handler.validateCopy":   unevaluated,
@@ -62,6 +71,7 @@ var evaluators = map[string]string{
 
 	// Secret files, which a stack needs before a person can plan it.
 	"web.Handler.typedSecret":             confined,
+	"web.Handler.writeSecret":             confined + "; it is for a stack just made of a catalog's app, which no agent wrote",
 	"web.Handler.declaredSecrets":         confined,
 	"web.Handler.confinedSecrets":         confined,
 	"hostdeploy.Service.requirements":     confined,
@@ -150,6 +160,12 @@ func TestEveryEvaluatorSaysWhatItDoesWhileHeld(t *testing.T) {
 	for name := range evaluators {
 		if found[name] == nil {
 			t.Errorf("%s evaluates nothing any more", name)
+		}
+	}
+	all := slices.Concat(slices.Collect(maps.Values(found))...)
+	for _, name := range evaluating {
+		if !slices.Contains(all, name) && name != "ValidateContent" { // only tests call that
+			t.Errorf("nothing uses %s: if it has another name now, write that in evaluating", name)
 		}
 	}
 }

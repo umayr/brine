@@ -456,9 +456,8 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 			t.Errorf("%s approves it: %s", who, got)
 		}
 	}
-	// Carol is one. The synthetic host then stops at the next check, since it
-	// gives every upload the same digest.
-	if got := apply(carol); strings.Contains(got, "another person") || !strings.Contains(got, "plan again") {
+	// Carol is one, and her approval deploys it.
+	if got := apply(carol); strings.Contains(got, "another person") || rig.host.appliesNow() != applied+1 {
 		t.Errorf("nobody can approve it: %s", got)
 	}
 }

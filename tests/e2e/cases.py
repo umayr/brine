@@ -790,6 +790,46 @@ def backup(case):
            "nothing was sent again", (runs(), read()))
 
 
+def runs(case):
+    """a saved run restarts, then updates, two stacks through their own requests"""
+    brine = brine_of(case)
+    one, _ = deployed(case, brine, suffix="one")
+    two, _ = deployed(case, brine, suffix="two")
+    data = one.checksums(), two.checksums()
+
+    def ask(method, path, body, want):
+        status, text = brine.api(method, path, body)
+        ensure(status == want, f"{method} {path}", (status, text))
+        return json.loads(text)
+
+    run = ask("POST", "/api/runs", {"name": "both", "action": "restart", "stacks": [one.name, two.name]}, 200)
+    path = "/api/runs/" + run["id"]
+
+    def latest(state):
+        found = ask("GET", path, None, 200)["executions"][0]
+        return found["state"] != state and found
+
+    def go():
+        execution = ask("POST", path + "/plan", None, 202)["execution"]
+        planned = wait_for(lambda: latest("planning"), 300, "the run to be planned")
+        ensure(planned["state"] == "planned", "every stack is planned", planned)
+        ask("POST", path + "/start", {"execution": execution}, 202)
+        done = wait_for(lambda: latest("running"), 600, "the run to end")
+        ensure(done["state"] == "done", "the run succeeds", done)
+        return [step["state"] for step in done["steps"]]
+
+    starts = one.starts(), two.starts()
+    ensure(go() == ["succeeded", "succeeded"], "both restarted")
+    wait_for(lambda: (one.starts(), two.starts()) == (starts[0] + 1, starts[1] + 1), 60, "one more start each")
+    ask("PUT", path, {"version": run["version"], "name": "both", "action": "update",
+                      "stacks": [one.name, two.name]}, 200)
+    one.build(2, writes=False)
+    ensure(go() == ["succeeded", "up_to_date"], "only the stack with a newer image is sent")
+    one.expect(2)
+    two.expect(1)
+    ensure((one.checksums(), two.checksums()) == data, "a run changes no data")
+
+
 # Name, function. The order is the order they start in: the slowest first.
 CASES = {
     "git": git,
@@ -806,6 +846,7 @@ CASES = {
     "backup": backup,
     "recover": recover,
     "rollback": rollback,
+    "runs": runs,
     "update": update,
     "deploy": deploy,
 }

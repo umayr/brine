@@ -17,11 +17,16 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | Route | Does |
 |---|---|
 | `GET/POST /api/stacks` | List, create with `{"name":"…","pkl_content":"…"}` |
-| `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git` |
+| `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git`. An unknown or missing field is named |
 | `GET/PUT/DELETE /api/stacks/{name}` | Read, write, [delete](#delete) |
 | `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
 | `GET .../files`, `GET/PUT/DELETE .../files/{file}` (a `PUT` of `{"content":"…"}` also makes a new file), `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
 | `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md) |
+| `GET/POST /api/repositories` | [Repositories](git.md#a-repository-with-many-stacks). Connect with `{"url":"…","branch":"…","folder":"…","poll_interval":"5m"}`; only `url` is required. Owner |
+| `GET/DELETE /api/repositories/{id}` | Its folders, each `added`, `not added`, `gone` or `unknown`; or remove it |
+| `POST /api/repositories/{id}/sync` | Fetch now; answers the stacks that `moved`. `{"use_remote":true}` takes a rewritten branch |
+| `POST /api/repositories/{id}/stacks` | `{"stacks":[{"folder":"web","name":"web","host":""}]}`; each answers with its own `error` |
+| `GET/POST /api/repositories/{id}/switch` | `GET ?stack=&folder=` shows the difference and a `token`; `POST {"stack","folder","token"}` switches |
 | `GET/POST .../git/push` | See [push](#git-push) |
 | `PUT .../auto-rollback` | `{"auto_rollback":true}` ([automatic deploys](going-back.md#automatic-deploys)) |
 | `GET/POST .../backup` | [Backups](stack-backups.md#api) |
@@ -109,6 +114,13 @@ invalid body is `400` and changes nothing.
 `chore: update stack via brine`), the body at most 64 KiB. Not for read-only
 stacks.
 
+## Catalog
+
+| Route | Does |
+|---|---|
+| `GET /api/catalog` | The [apps](catalog.md) with their inputs, and what could not be read |
+| `POST /api/catalog/stacks` | `{"source","app","name","host"?,"values"?}` makes a stack: `201` with `name` and `secrets_needed`, or `400` with `problems`. `values` is input name to text; a secret is refused. Nothing is deployed. Owner only |
+
 ## Containers and images
 
 These act on Brine's own host; add `?host=<id>` (from **Hosts**) for a paired host.
@@ -136,6 +148,7 @@ Owner only; the metrics key gets `403`.
 | `POST /api/compose` | `{"compose","name","running","project","folder","env_files"}` (`env_files` is name to text) gives `{"recipe","variables","secrets","notes","volumes","project","folders","env_files"}`, or `422` with `problems` and `env_files`. [Stores nothing](deploying.md#start-from-a-compose-file). With `{"name","host","project"}` instead of `compose`, it reads a [running project](deploying.md#bring-in-a-running-app) (`local` is Brine's own host) and adds `blockers` |
 | `POST /api/stacks` with `compose` | `{"name","compose":{the body above, without name},"pkl_content"?}` creates the stack with the env files' values as its variables, or nothing |
 | `GET/POST /api/recipes`, `GET/PUT/PATCH/DELETE /api/recipes/{slug}` | [Snippets](recipes.md) |
+| `/api/runs` | [Runs](runs.md#api) over several stacks |
 | `GET/POST /api/backup` | [Back up Brine](control-plane-recovery.md) |
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |
 | `GET /api/webhooks/requests?unresolved=1` | [Unresolved requests](webhooks.md#unknown-and-unresolved-requests) |

@@ -190,3 +190,33 @@ func TestAProposeTokenIsNeverReadAsAnotherRole(t *testing.T) {
 		}
 	}
 }
+
+// Work that goes on after a request asks whether its sender may still deploy. A
+// token that proposes never may, not even what a viewer may.
+func TestAProposeTokenHasNoStanding(t *testing.T) {
+	rig, create := newProposalRig(t)
+	deployer, err := rig.create("ci", RoleDeployer, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	standing := func(token, path string, role Role) (allowed func() bool) {
+		t.Helper()
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.Header.Set("Authorization", "Bearer "+token)
+		rig.serve(r, func(r *http.Request) { allowed = rig.a.Standing(r, role) })
+		if allowed == nil {
+			t.Fatal("not admitted")
+		}
+		return allowed
+	}
+	proposer := create(Proposal{New: true})
+	for _, role := range []Role{0, RoleViewer, RoleDeployer, RoleOwner} {
+		if standing(proposer, "/api/agent/stacks", role)() {
+			t.Errorf("a token that proposes may do what needs %d", role)
+		}
+	}
+	may := standing(deployer, "/stacks/web", RoleDeployer)
+	if !may() {
+		t.Error("a deployer's token may not deploy")
+	}
+}

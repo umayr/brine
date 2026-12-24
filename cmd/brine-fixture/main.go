@@ -52,7 +52,7 @@ func main() {
 	localDeploys := flag.Bool("synthetic-local-deploys", false, "this machine's stacks deploy through a synthetic in-process agent, as with Brine's own agent, and a Git stack \"repo\" is added; nothing is planned or run")
 	activityMode := flag.String("activity-mode", "full", "with --synthetic-activity: full, deploys-off (Brine's own agent is off, so host deploys are off) or unreadable (deploy records unreadable)")
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
-	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe or a Compose file, in the fixture's own temporary data only")
+	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
 	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	flag.Parse()
@@ -197,7 +197,7 @@ func main() {
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
-			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
+			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || strings.HasPrefix(r.URL.Path, "/web/catalog/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
 			// A check reaches the synthetic agent; the setting is the fixture's own.
 			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/settings/general/image-updates")
 			// Drafts and tokens are the fixture's own.

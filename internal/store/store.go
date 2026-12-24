@@ -24,6 +24,9 @@ type GitSource struct {
 	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"` // set after each pull
 	LastCommit   string     `json:"last_commit,omitempty"`  // short SHA of last synced commit
 	SyncError    string     `json:"sync_error,omitempty"`   // last sync error message, if any
+	// Repository names the connected repository the stack was added from. Its
+	// checkout is then a local copy of Folder, which only Brine writes.
+	Repository string `json:"repository,omitempty"`
 }
 
 // Stack represents a dill stack managed by brine.

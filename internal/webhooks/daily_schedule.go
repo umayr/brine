@@ -7,12 +7,18 @@ import (
 	_ "time/tzdata" // Packaged Brine must not depend on the host's zoneinfo installation.
 )
 
-// DailySchedule runs in a named IANA zone. A time may start up to lateLimit
+// DailySchedule runs in a named IANA zone. A time may start up to LateLimit
 // late; a minute the clocks skip is never made up. Both occurrences of a
 // repeated DST minute share one durable local-date key.
 type DailySchedule struct {
 	At   string `json:"at"`
 	Zone string `json:"zone"`
+}
+
+// Valid reports whether the time and zone are ones a schedule can have.
+func (s DailySchedule) Valid() bool {
+	_, e := s.location()
+	return e == nil
 }
 
 func (s DailySchedule) location() (*time.Location, error) {
@@ -32,9 +38,9 @@ func (s DailySchedule) location() (*time.Location, error) {
 	return loc, nil
 }
 
-// latest is the newest of the daily times that is not after now. skipped means
+// Latest is the newest of the daily times that is not after now. skipped means
 // the clocks went forward over that day's time, so it has no such minute.
-func (s DailySchedule) latest(now time.Time) (slot time.Time, skipped bool, e error) {
+func (s DailySchedule) Latest(now time.Time) (slot time.Time, skipped bool, e error) {
 	loc, e := s.location()
 	if e != nil {
 		return slot, false, e

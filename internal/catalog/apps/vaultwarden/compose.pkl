@@ -1,0 +1,32 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  services {
+    ["vaultwarden"] {
+      image = "docker.io/vaultwarden/server:1.38.0-alpine"
+      restart = "unless-stopped"
+      environment {
+        when (read?("env:BRINE_VAR_DOMAIN") != null) { ["DOMAIN"] = read("env:BRINE_VAR_DOMAIN") }
+        ["SIGNUPS_ALLOWED"] = read?("env:BRINE_VAR_SIGNUPS_ALLOWED") ?? "true"
+      }
+      ports {
+        new Port { target = 80; published = (read?("env:BRINE_VAR_PORT") ?? "8082").toInt() }
+      }
+      mounts {
+        new VolumeMount { volume = "data"; target = "/data" }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("/healthcheck.sh") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["data"] {}
+  }
+}

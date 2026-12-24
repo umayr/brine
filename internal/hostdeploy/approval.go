@@ -124,17 +124,18 @@ func (s *Service) mayApply(ctx context.Context, rec *Record, perRun string) (str
 			return "", ErrBackupChanged
 		}
 	}
-	if err := s.stillOfStack(ctx, rec); err != nil {
+	if err := s.StillOfStack(ctx, rec); err != nil {
 		return "", err
 	}
 	return who, nil
 }
 
-// stillOfStack refuses a second person's approval of a plan that is no longer of
-// the stack's files or secret bindings: what they see on the stack is not what
-// would be sent. A plan that deploys an earlier version keeps that version's
-// files. Variables and the host are checked for every apply.
-func (s *Service) stillOfStack(ctx context.Context, rec *Record) error {
+// StillOfStack refuses a plan that is no longer of the stack's files or secret
+// bindings: what is on the stack now is not what would be sent. A second
+// person's approval and a run's step ask it. A plan that deploys an earlier
+// version keeps that version's files. Variables and the host are checked for
+// every apply.
+func (s *Service) StillOfStack(ctx context.Context, rec *Record) error {
 	revision, err := s.bindings(rec.Stack)
 	if err != nil {
 		return err

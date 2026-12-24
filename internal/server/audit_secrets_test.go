@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -83,7 +84,8 @@ func TestAuditRecordsActionsWithoutSecrets(t *testing.T) {
 			continue
 		}
 		seen[e.Action] = true
-		if e.Host != "local" || !strings.HasPrefix(e.Revision, "sha256:") || len(e.Revision) < len("sha256:")+12 {
+		// The revision is the digest the host reports for what it was sent.
+		if e.Host != "local" || !regexp.MustCompile(`^sha256:[0-9a-f]{64}$`).MatchString(e.Revision) {
 			t.Errorf("%s %s: actor %q via %q host %q revision %q", e.Action, e.Result, e.Actor, e.Via, e.Host, e.Revision)
 		}
 	}

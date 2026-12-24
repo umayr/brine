@@ -1,0 +1,62 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  secrets {
+    new { name = "admin-password" }
+    new { name = "secret-key" }
+  }
+  services {
+    ["paperless"] {
+      image = "ghcr.io/paperless-ngx/paperless-ngx:3.6.3"
+      restart = "unless-stopped"
+      dependsOn { new Dependency { service = "broker"; condition = "healthy" } }
+      environment {
+        ["PAPERLESS_REDIS"] = "redis://broker:6379"
+        when (read?("env:BRINE_VAR_URL") != null) { ["PAPERLESS_URL"] = read("env:BRINE_VAR_URL") }
+        ["PAPERLESS_ADMIN_USER"] = read?("env:BRINE_VAR_ADMIN_USERNAME") ?? "admin"
+        ["PAPERLESS_ADMIN_PASSWORD_FILE"] = "/run/secrets/admin-password"
+        ["PAPERLESS_SECRET_KEY_FILE"] = "/run/secrets/secret-key"
+        ["PAPERLESS_TIME_ZONE"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
+      }
+      ports {
+        new Port { target = 8000; published = (read?("env:BRINE_VAR_PORT") ?? "8000").toInt() }
+      }
+      mounts {
+        new VolumeMount { volume = "data"; target = "/usr/src/paperless/data" }
+        new VolumeMount { volume = "media"; target = "/usr/src/paperless/media" }
+      }
+      secrets {
+        new SecretGrant { name = "admin-password"; target = "/run/secrets/admin-password" }
+        new SecretGrant { name = "secret-key"; target = "/run/secrets/secret-key" }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("curl", "-fsS", "-L", "-o", "/dev/null", "http://127.0.0.1:8000") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 180.s
+      }
+    }
+    ["broker"] {
+      image = "docker.io/valkey/valkey:9.2.2-alpine"
+      restart = "unless-stopped"
+      mounts {
+        new VolumeMount { volume = "broker"; target = "/data" }
+      }
+      healthcheck {
+        test = new ShellTest { script = #"valkey-cli ping | grep -qx PONG"# }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["data"] {}
+    ["media"] {}
+    ["broker"] {}
+  }
+}

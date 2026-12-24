@@ -47,6 +47,8 @@ type Trigger struct {
 	// backup may get.
 	Job         string `json:"job,omitempty"`
 	MaxAgeHours int    `json:"max_age_hours,omitempty"`
+	// Step marks what one step of a run was queued under; see QueueStep.
+	Step bool `json:"step,omitempty"`
 }
 
 // Expired is the one test of a trigger's end date.

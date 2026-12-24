@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"time"
 
@@ -132,3 +133,7 @@ func MountObservingSourceSaves(r chi.Router, ag agent.Agent, st store.StackStore
 	})
 	return &Startup{sh: sh, ch: ch, ih: ih}
 }
+
+// UseRepositoryFetch is startup-only: how a connected repository is brought up
+// to date before a stack added from it is pulled.
+func (s *Startup) UseRepositoryFetch(fetch func(context.Context, string) error) { s.sh.fetch = fetch }

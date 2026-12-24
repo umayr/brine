@@ -1,0 +1,27 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Catalog — Brine{{end}}
+{{define "header"}}{{end}}
+
+{{define "content"}}
+{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" "New stack" "/stacks/new" "Catalog" ""))}}
+<div class="ui-head"><h1 class="ui-head-title">Catalog</h1><span class="ui-head-spacer"></span>
+  <a href="/settings/catalogs" class="ui-button ui-button-ghost">{{icon "settings"}}<span>Catalogs</span></a></div>
+<p class="set-lead">Choose an app and fill in a short form. You get an ordinary stack; nothing is deployed.</p>
+{{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The added catalogs cannot be read.</span>{{template "ui/alert-close"}}{{end}}
+<table class="ui-table ui-table-cards" aria-label="Apps">
+  <thead>
+    <tr><th scope="col">App</th><th scope="col">From</th><th scope="col"><span class="sr-only">Actions</span></th></tr>
+  </thead>
+  <tbody>
+    {{range .Apps}}
+    <tr class="ui-row">
+      <td class="ui-cell-name">{{.Name}}<div class="ui-cell-sub">{{.About}}</div></td>
+      <td class="ui-cell-muted" data-l="From">{{.From}}</td>
+      <td class="ui-cell-right ui-cell-act"><a href="/catalog/{{.Source}}/{{.ID}}" aria-label="Use {{.Name}} from {{.From}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "plus"}}<span>Use</span></a></td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{range .Problems}}<p class="ui-note">{{.From}}{{with .App}}, {{.}}{{end}}: {{.Problem}}</p>{{end}}
+{{end}}
