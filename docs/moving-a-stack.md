@@ -173,6 +173,9 @@ For each volume, create it on B with every label step 1 showed, one `--label`
 each. Usually these two; a volume from Compose may have none that matter. Dill
 refuses a volume whose `dill.` labels differ from the recipe's.
 
+Docker says nothing when the volume exists already. If step 1 showed one of this
+name on B, stop: do not copy into it or remove it until you know whose it is.
+
 ```sh
 ssh USER@HOSTB docker volume create --label dill.managed=true --label dill.stack=STACK VOLUME
 ```
@@ -251,8 +254,9 @@ into a volume of a new name on B, such as `STACK_data` (write that name after
    secrets must be typed again on **Variables**.
 3. Press **Plan** and read it. A review may list the volumes you copied and ask
    you to tick **Use the existing data in these volumes** (or, for a volume
-   without labels, say the new stack will use it). That is your copy. If a copied
-   volume is listed to be **created**, its name is wrong: **Discard** and fix it.
+   without labels, say the new stack will use it). That is your copy. If a volume
+   you copied is listed to be **created**, its name is wrong: **Discard** and fix
+   it.
 4. Apply. Then check the app itself: sign in, open old and new items, write
    something.
 
@@ -282,13 +286,14 @@ different data. So until the old data is gone:
 - **Before the first Apply on B:** set the target to A, **Plan**, Apply.
 - **After it:** **Down** on B, set the target to A, **Plan**, Apply. A has the
   data as it was: **everything written on B is lost.**
-- **To keep what B wrote:** move it back with this guide, into volumes of A that
-  you have emptied first.
+- **To keep what B wrote:** move it back with this guide. A's old volumes and
+  folders must be removed first, as step 5 copies only into new, empty ones.
 
 ## Delete the old copy
 
 Only after you have checked the app on B, best after some days and a backup there.
-This cannot be undone. Read the name and the host before each command.
+These run **on A**, one for each volume and folder, and cannot be undone. Read
+the name before each.
 
 ```sh
 docker volume rm VOLUME
