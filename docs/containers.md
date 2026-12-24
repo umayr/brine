@@ -80,8 +80,7 @@ Nothing is removable, and the page says why, when:
   this version: **Plan** it once;
 - deploy records name a stack Brine does not have and did not delete. If it was
   deleted by an earlier release, delete `<data-dir>/host-deploys/<stack>`;
-- a container mounts an image the engine does not name by ID (Podman, mounted
-  by name).
+- a container has an image mounted by name: mount it by image ID instead.
 
 A list serves one removal, for 15 minutes. What is kept is read again before
 each image, and the host checks it by ID and without force: **removed**,
