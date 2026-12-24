@@ -5,6 +5,7 @@ package host
 import (
 	"archive/tar"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,6 +21,7 @@ import (
 
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/coordination"
+	"github.com/umayr/brine/dill/internal/datareader"
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
@@ -36,6 +38,8 @@ type moveEngine struct {
 	noImage bool
 	helpers map[string]string
 	hold    chan struct{} // a write ends only when this is closed
+	folder  string        // what a volume has, for reading files
+	spec    orchestrator.HelperSpec
 }
 
 const rootfulFacts = "0 0 4294967295\n\n0 0 4294967295\n\n1000 2000 4096\n"
@@ -126,7 +130,14 @@ func (e *moveEngine) ListMoveVolumes(_ context.Context, move string) (names []st
 func (e *moveEngine) RunHelper(ctx context.Context, s orchestrator.HelperSpec, stdin io.Reader, stdout io.Writer) error {
 	m := s.Mounts[0]
 	place := m.Volume + m.Folder
+	e.spec = s
 	switch {
+	case s.Command[0] == "dill":
+		var said strings.Builder
+		if code := datareader.Main(cmp.Or(m.Folder, e.folder), s.Command[2:], stdout, &said); code != 0 {
+			return &orchestrator.HelperError{ExitCode: int64(code), Text: said.String()}
+		}
+		return nil
 	case slices.Equal(s.Command, moveFacts):
 		_, err := io.WriteString(stdout, e.facts)
 		return err
