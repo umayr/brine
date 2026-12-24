@@ -11,6 +11,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -305,6 +306,32 @@ func TestRunsRefuseAHeldStack(t *testing.T) {
 			}
 			refused("plan", after.Steps[0], agentHeld)
 			refused("schedule", runSteps{s}.Schedule(ctx, run, run.Stacks[0], func(string) {}), agentHeld)
+			if n := host.sent(); n != asked {
+				t.Errorf("the host was asked %d times", n-asked)
+			}
+		})
+	}
+}
+
+// A run does nothing with a stack that is being moved to another host.
+func TestRunsRefuseAMovingStack(t *testing.T) {
+	for _, action := range []string{runs.Update, runs.Restart} {
+		t.Run(action, func(t *testing.T) {
+			s, _, host, tr := hostAutomationRig(t)
+			host.actions, host.images = []string{"up", "pull", "restart", "recover"}, &agentapi.PlanImages{}
+			run := hostRun(t, s, tr, action)
+			before := planRun(t, s, run.ID)
+			if before.State != runs.Planned {
+				t.Fatalf("%+v", before)
+			}
+			s.hostDeploys().Moving = func(string) error { return hostdeploy.ErrStackMoving }
+			asked := host.sent()
+			if step := startRun(t, s, run.ID, before.ID); step.State != runs.Refused || step.Reason != "stack_moving" {
+				t.Errorf("start: %+v", step)
+			}
+			if after := planRun(t, s, run.ID); after.State != runs.Blocked || after.Steps[0].Reason != "stack_moving" {
+				t.Errorf("plan: %+v", after)
+			}
 			if n := host.sent(); n != asked {
 				t.Errorf("the host was asked %d times", n-asked)
 			}
