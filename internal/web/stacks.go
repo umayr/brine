@@ -123,7 +123,7 @@ config {
     ["web"] {
       image = "nginx:alpine"
       ports {
-        new Port { target = 80; published = 8080 }
+        new Port { target = 80; published = 8081 }
       }
     }
   }
