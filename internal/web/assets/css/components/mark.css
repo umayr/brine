@@ -1,18 +1,19 @@
 /* Marks: shape first, colour second, so no state depends on colour alone. A state is a mark and, unless fine, short words. */
 .ui-mark {
   --mark-box: 0.875rem; --mark-ok: var(--status-ok); --mark-off: var(--status-neutral); --mark-wrong: var(--status-err);
-  --mark-waiting: var(--status-info); --mark-unknown: var(--status-unknown);
+  --mark-waiting: var(--status-info); --mark-unknown: var(--status-unknown); --mark-reading: var(--status-neutral);
   display: inline-block; flex: none; width: var(--mark-box); height: var(--mark-box); box-sizing: border-box; vertical-align: -0.125em; position: relative;
 }
 .ui-mark::before { content: ""; position: absolute; box-sizing: border-box; }
 .ui-mark-ok::before { inset: 0.21875rem; border-radius: 50%; background: var(--mark-ok); }
 .ui-mark-off::before { inset: 0.1875rem; border: 1.5px solid var(--mark-off); border-radius: 1.5px; }
 .ui-mark-waiting::before { inset: 0.125rem; border: 1.5px solid var(--mark-waiting); border-radius: 50%; }
+.ui-mark-reading::before { inset: 0.125rem; border: 1.5px dashed var(--mark-reading); border-radius: 50%; }
 .ui-mark-wrong::before { inset: 0; background: var(--mark-wrong); -webkit-mask: var(--symbol-warn) center / contain no-repeat; mask: var(--symbol-warn) center / contain no-repeat; }
 .ui-mark-unknown::before { inset: 0; background: var(--mark-unknown); -webkit-mask: var(--symbol-unknown) center / contain no-repeat; mask: var(--symbol-unknown) center / contain no-repeat; }
 .ui-state { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; max-width: 100%; vertical-align: middle; }
 .ui-word { font-size: var(--font-size-sm); color: var(--text-muted); overflow-wrap: anywhere; }
-.ui-word-ok, .ui-word-off { color: var(--text-muted); }
+.ui-word-ok, .ui-word-off, .ui-word-reading { color: var(--text-muted); }
 .ui-word-wrong { color: var(--status-err); }
 .ui-word-unknown { color: var(--status-unknown); }
 .ui-word-waiting { color: var(--status-info); }

@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/audit"
@@ -34,10 +35,11 @@ func (h *Handler) stackList(w http.ResponseWriter, r *http.Request) {
 	if _, ok := h.scoped(w, r); !ok {
 		return
 	}
-	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}})
+	h.render(w, r, "stacks/index.html", &stackListData{pageData: pageData{Page: "stacks"}, View: viewOf(r, "stacks")})
 }
 
 func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	scope, ok := h.scoped(w, r)
 	if !ok {
 		return
@@ -47,48 +49,28 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
 	}
-	type chipCounts struct{ All, Running, Attention, Stopped int }
-	data := struct {
-		Rows             []stackRow
-		RuntimeAvailable bool
-		// LocalDeploys is set when local stacks deploy through Brine's own
-		// agent, which reviews every deploy on the stack page.
-		LocalDeploys bool
-		// LocalDeploysOff says why local stacks cannot deploy, when they cannot.
-		LocalDeploysOff string
-		Engine          string
-		// HostName names the host the list is filtered to.
-		HostName string
-		Counts   chipCounts
-		// Unreadable are the stacks whose data cannot be read.
-		Unreadable []store.UnreadableStack
-		may
-	}{may: mayOf(r), LocalDeploys: h.localDeployOn(), LocalDeploysOff: h.localDeploysOffReason(), Engine: h.engine}
-	if data.Unreadable, err = h.unreadableStacks(); err != nil {
+	unreadable, err := h.unreadableStacks()
+	if err != nil {
 		h.renderPartial(w, r, "stack-inventory-error", err.Error())
 		return
 	}
-	if data.Engine == "" {
-		data.Engine = "docker"
-	}
 	stacks = slices.DeleteFunc(stacks, func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
-	data.HostName = scope.Name
-	data.Rows, data.RuntimeAvailable = h.stackRows(r, stacks)
-	for _, row := range data.Rows {
-		data.Counts.All++
-		switch row.Chip {
-		case chipRunning:
-			data.Counts.Running++
-		case chipAttention:
-			data.Counts.Attention++
-		default:
-			data.Counts.Stopped++
+	ages := map[string]time.Duration{}
+	for _, s := range stacks {
+		if s.Host != "" && h.hosts != nil {
+			ages[s.Host] = 0
 		}
 	}
-	// Nothing is known of an unreadable stack but that it needs attention.
-	data.Counts.All += len(data.Unreadable)
-	data.Counts.Attention += len(data.Unreadable)
-	h.renderPartial(w, r, "stack-inventory", data)
+	wait, stop := liveContext(r)
+	defer stop()
+	live := h.readLive(wait, ages, false)
+	r = withLive(r, live)
+	rows, _ := h.stackRows(r, stacks, live.hosts)
+	h.renderPartial(w, r, "stack-inventory", struct {
+		Stacks stacksView
+		// HostName names the host the list is filtered to.
+		HostName string
+	}{buildStacks(rows, unreadable, h.groupsInView(r, scope), viewOf(r, "stacks"), mayOf(r)), scope.Name})
 }
 
 // unreadableStackPage is the page of a stack whose data cannot be read: what is

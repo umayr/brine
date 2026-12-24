@@ -30,8 +30,11 @@ func TestHostStackDeleteDialogsSayWhatStaysOnTheHost(t *testing.T) {
 	if strings.Contains(inventory, "Set its target back") || strings.Contains(inventory, "cannot be deleted yet") {
 		t.Error("the inventory still refuses to delete a host stack")
 	}
-	button := button(t, inventory, "stack-inventory-delete-web")
-	if strings.Contains(button, " disabled") || !strings.Contains(button, "Brine deletes it only if") {
-		t.Errorf("inventory Delete for a host stack: %s", button)
+	// The list offers no delete; its row leads to the page that does.
+	if !strings.Contains(inventory, `href="/stacks/web"`) || strings.Contains(inventory, "stack-inventory-delete-web") {
+		t.Errorf("inventory for a host stack: %s", inventory)
+	}
+	if delete := button(t, detail, "stack-delete-button"); strings.Contains(delete, " disabled") {
+		t.Errorf("stack page Delete for a host stack: %s", delete)
 	}
 }

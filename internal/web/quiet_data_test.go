@@ -141,7 +141,7 @@ func stackRowOf(t *testing.T, page, name string) string {
 		t.Fatalf("no row for %s: %s", name, page)
 	}
 	row := page[i:]
-	return row[:strings.Index(row, `id="stack-exp-`+name+`"`)]
+	return row[:strings.Index(row, "</tr>")]
 }
 
 func TestStackRowsSayWhatWasReadAndNothingElse(t *testing.T) {
@@ -197,7 +197,7 @@ func TestHostFilter(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
 	addStack(t, st, "far-app", id)
 
-	for _, p := range []string{"/", "/stacks", "/containers", "/hosts", "/web/stacks", "/web/dashboard/load"} {
+	for _, p := range []string{"/", "/stacks", "/containers", "/hosts", "/web/stacks", "/web/dashboard"} {
 		w := rig.get(p + "?host=nope")
 		if w.Code != http.StatusNotFound || !strings.Contains(w.Body.String(), "Host not found") {
 			t.Errorf("%s with an unknown host: %d %.200s", p, w.Code, w.Body.String())
@@ -325,13 +325,13 @@ func TestStackUsageRoute(t *testing.T) {
 	}
 }
 
-func TestDashboardLoad(t *testing.T) {
+func TestDashboardBodyHostLoad(t *testing.T) {
 	rig, _ := quietRig(t)
 	id, agentHandle := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("ea"))
-	if w := rig.do("GET", "/web/dashboard/load", nil, nil); w.Code == http.StatusOK {
+	if w := rig.do("GET", "/web/dashboard", nil, nil); w.Code == http.StatusOK {
 		t.Errorf("anonymous: %d", w.Code)
 	}
-	if body := unsigned(rig.handler.dashboardLoad, "/web/dashboard/load").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
+	if body := unsigned(rig.handler.dashboardBody, "/web/dashboard").Body.String(); strings.Contains(body, `data-host-metrics="live"`) || strings.Contains(body, "alpha") {
 		t.Errorf("no account got live metrics or a paired host: %s", body)
 	}
 	half, total, free := 0.5, uint64(100), uint64(25)
@@ -344,8 +344,8 @@ func TestDashboardLoad(t *testing.T) {
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
-	body := rig.get("/web/dashboard/load?host=" + id).Body.String()
-	for _, want := range []string{"Metrics last reported", `aria-label="CPU 50%, last reported"`, `aria-label="Engine disk 75%, last reported"`, "ui-meter-stale"} {
+	body := rig.get("/web/dashboard?host=" + id).Body.String()
+	for _, want := range []string{"Metrics of alpha last reported", `aria-label="CPU 50%, last reported"`, `aria-label="Engine disk 75%, last reported"`, "ui-meter-stale"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("silent host lacks %q: %s", want, body)
 		}
@@ -360,10 +360,10 @@ func TestStackRowLastDeploy(t *testing.T) {
 		t.Fatalf("apply: %d %s", w.Code, w.Body.String())
 	}
 	row := stackRowOf(t, r.do("GET", "/web/stacks", r.session, nil).Body.String(), "web")
-	if !strings.Contains(row, "deployed <span") || !strings.Contains(row, "<bdi>admin</bdi>") {
+	if !strings.Contains(row, "Deployed just now by admin.") || !strings.Contains(row, "<time data-relative") {
 		t.Errorf("signed in: %s", row)
 	}
-	if row := stackRowOf(t, r.do("GET", "/web/stacks", hostsBearer(), nil).Body.String(), "web"); strings.Contains(row, "deployed <span") {
+	if row := stackRowOf(t, r.do("GET", "/web/stacks", hostsBearer(), nil).Body.String(), "web"); strings.Contains(row, "by admin") || strings.Contains(row, "<time") || !strings.Contains(row, ">unknown<") {
 		t.Errorf("a token was given deploy history: %s", row)
 	}
 }
@@ -443,6 +443,37 @@ func TestSharedReadsByMethod(t *testing.T) {
 		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/", nil))
 		if changed := during != before && engine.Changes() != during; changed == reads {
 			t.Errorf("%s: changed = %v", method, changed)
+		}
+	}
+}
+
+// The row and the alert read one rule: a stack that was stopped is no news,
+// and one that ended by itself with an error is, in the same words.
+func TestOneRuleForStoppedAndCrashed(t *testing.T) {
+	for _, tc := range []struct {
+		status  string
+		stopped bool // Brine's records say it stopped the stack
+		level   string
+		words   string
+	}{
+		{"Exited (0) 2 hours ago", false, levelOff, "stopped"},
+		{"Exited (143) 2 hours ago", false, levelOff, "stopped"},
+		{"Exited (137) 2 hours ago", true, levelOff, "stopped"},
+		{"Exited (137) 2 hours ago", false, levelWrong, "db crashed"},
+		{"Exited (1) 2 hours ago", true, levelWrong, "db crashed"},
+	} {
+		list := []engine.ContainerInfo{stackContainer("app", "db", "exited", tc.status)}
+		_, said := pipsOf("app", list, false, tc.stopped, nil)
+		level, words, _ := verdict(append(said, runningSayings(list, tc.stopped)...))
+		if level != tc.level || words != tc.words {
+			t.Errorf("row of %q, stopped %v: %s %q", tc.status, tc.stopped, level, words)
+		}
+		items := containerAttention(list, map[string]bool{"app": true}, containerPlace{Stopped: map[string]bool{"app": tc.stopped}})
+		switch {
+		case tc.level == levelOff && len(items) != 0:
+			t.Errorf("alert of %q, stopped %v: %v", tc.status, tc.stopped, summarize(items))
+		case tc.level == levelWrong && (len(items) != 1 || items[0].Level() != levelWrong || items[0].Kind != tc.words || items[0].Since != "2 hours ago"):
+			t.Errorf("alert of %q, stopped %v: %+v", tc.status, tc.stopped, items)
 		}
 	}
 }
