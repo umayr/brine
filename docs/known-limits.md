@@ -5,13 +5,11 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Built-in limits
 
 - One engine per Brine or agent process; a stack has one target.
-- One owner; no other accounts or roles.
-- No prune: only [unused images](containers.md#disk-usage) are removed, after a
-  review. Volumes, containers and build cache are not. No container stats where the engine reports none (Podman without
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
-- No prune. No container stats where the engine reports none (Podman without
-  cgroups).
+- No prune: only [unused images](containers.md#disk-usage) are removed, after a
+  review. Volumes, containers and build cache are not.
+- No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
