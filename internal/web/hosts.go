@@ -460,7 +460,9 @@ func (h *Handler) hostRows(r *http.Request, scope hostScope, live bool) []hostVi
 		}
 		out = append(out, local)
 	}
-	if h.hosts != nil {
+	// Paired hosts are an account's to see. Without sign-in the Hosts page has
+	// always listed them.
+	if h.hosts != nil && (auth.IsAccount(r) || h.auth != nil && !h.auth.Enabled()) {
 		names := h.hostNames(ctx)
 		for _, host := range h.hosts.dir.List() {
 			if scope.Covers(host.ID) {

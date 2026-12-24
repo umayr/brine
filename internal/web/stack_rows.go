@@ -178,10 +178,10 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack) (rows []stac
 // such.
 func (h *Handler) readHost(ctx context.Context, id string) hostReading {
 	out := hostReading{words: "not read"}
-	if !h.hostDeployOn() {
-		return out
-	}
 	if h.hosts == nil {
+		if !h.hostDeployOn() {
+			return out
+		}
 		if by, err := h.hostContainers(ctx, id); err == nil {
 			return hostReading{known: true, by: by}
 		}

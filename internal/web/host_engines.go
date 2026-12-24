@@ -588,7 +588,7 @@ func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
 	case kindImages:
 		images, err := eng.ListImages(ctx)
 		if err != nil {
-			g.State, g.Message = groupFailed, "The engine of " + g.Name + " could not be read."
+			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
 		containers, cerr := eng.ListContainers(ctx)
@@ -596,19 +596,19 @@ func (h *Handler) localGroupOf(ctx context.Context, kind string) hostGroup {
 		g.Count = fmt.Sprint(len(images))
 	case kindResources:
 		if !engine.Offers[engine.ResourceInventoryReader](eng) {
-			g.State, g.Message = groupFailed, "The engine of " + g.Name + " does not report networks and volumes."
+			g.State, g.Message = groupFailed, "The engine of "+g.Name+" does not report networks and volumes."
 			return g
 		}
 		inv := eng.(engine.ResourceInventoryReader).ReadResourceInventory(ctx)
 		if inv.Networks == nil && inv.Volumes == nil {
-			g.State, g.Message = groupFailed, "The engine of " + g.Name + " could not be read."
+			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
 		g.Resources, g.Count = inv, resourceCount(inv)
 	default:
 		rows, err := eng.ListContainers(ctx)
 		if err != nil {
-			g.State, g.Message = groupFailed, "The engine of " + g.Name + " could not be read."
+			g.State, g.Message = groupFailed, "The engine of "+g.Name+" could not be read."
 			return g
 		}
 		engine.AttachRestartCounts(ctx, eng, rows)
