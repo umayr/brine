@@ -62,3 +62,18 @@ func TestASlowHostHoldsNoPage(t *testing.T) {
 		t.Errorf("the request that waits: %s", body)
 	}
 }
+
+// Brine's own engine says nothing of a list with other hosts in it.
+func TestEngineLineStaysOnlyWithOneHostShown(t *testing.T) {
+	rig := newGroupsRig(t)
+	if body := rig.get("/stacks").Body.String(); !strings.Contains(body, "runtime-details") || !strings.Contains(body, "data-sheet-engine") {
+		t.Errorf("one host: %s", body)
+	}
+	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"))
+	for path, shown := range map[string]bool{"/stacks": false, "/containers": false, "/stacks?host=local": true} {
+		body := rig.get(path).Body.String()
+		if strings.Contains(body, "runtime-details") != shown || strings.Contains(body, "data-sheet-engine") != shown {
+			t.Errorf("%s: the engine line shown is not %v", path, shown)
+		}
+	}
+}

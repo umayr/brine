@@ -64,6 +64,7 @@
     <header class="ui-app-context" data-engine="{{.EngineState.Tone}}">
       <div class="ui-app-page-context">{{block "header" .}}{{end}}</div>
       <div class="ui-app-target">
+        {{if .ShowsEngine}}
         <details class="runtime-details">
           <summary class="runtime-summary">
             <span class="runtime-label">ENGINE</span>
@@ -74,6 +75,7 @@
             <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
           </div>
         </details>
+        {{end}}
         {{block "header-actions" .}}{{end}}
       </div>
       {{template "ui/host-switch" .}}
