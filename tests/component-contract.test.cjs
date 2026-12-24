@@ -546,3 +546,7 @@ test('Down and Teardown have icons of their own', () => {
   assert.equal(down.size, 1);
   for (const icon of icons('Teardown')) assert.ok(!down.has(icon), icon);
 });
+
+test('row actions are not faded: a faded Remove falls below the text contrast', () => {
+  for (const file of cssFiles()) assert.doesNotMatch(stripComments(read(file)), /\.ui-row-actions\b[^{}]*\{[^}]*opacity/, file);
+});

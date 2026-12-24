@@ -28,9 +28,6 @@
 .ui-cell-chev { width: var(--space-7); padding-right: 0; color: var(--text-dim); }
 .ui-cell-chev svg { transition: transform var(--motion-fast); }
 .ui-row[aria-expanded="true"] .ui-cell-chev svg { transform: rotate(90deg); }
-.ui-row-actions { opacity: 0.55; }
-.ui-row:hover .ui-row-actions, .ui-row[aria-selected="true"] .ui-row-actions, .ui-row:focus-within .ui-row-actions { opacity: 1; }
-@media (hover: none) { .ui-row-actions { opacity: 1; } }
 
 /* expanded detail row, group and member rows, "more" row */
 .ui-table tr.ui-row-expand > td { padding: 0 var(--space-3) var(--space-3-5) var(--space-10); border-top: 0; background: var(--surface-raised); white-space: normal; }
