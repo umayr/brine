@@ -75,6 +75,14 @@ service HostService {
   rpc Console(stream ConsoleRequest) returns (stream ConsoleResponse);
 
   rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
+  // CreateNetwork makes a bridge network labelled as made by Brine, after
+  // refusing one that overlaps a network or a route of the host. Served when
+  // FEATURE_NETWORKS is listed.
+  rpc CreateNetwork(CreateNetworkRequest) returns (CreateNetworkResponse);
+  // RemoveNetwork removes one network, if no container is attached and it is
+  // not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+  // listed.
+  rpc RemoveNetwork(RemoveNetworkRequest) returns (RemoveNetworkResponse);
 
   // DescribeProject reads the containers of one Compose project, running or
   // not, and describes them as Compose data for Brine's converter. It changes
@@ -186,6 +194,9 @@ enum Feature {
   // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
   // CheckImageVersions.
   FEATURE_IMAGE_VERSIONS = 14;
+  // FEATURE_NETWORKS is listed when the agent serves CreateNetwork and
+  // RemoveNetwork and fills in what Network says of owners.
+  FEATURE_NETWORKS = 17;
 }
 
 message DescribeRequest {}
@@ -553,6 +564,50 @@ message Network {
   repeated string containers = 6;
   // unused_candidate is the engine's hint, not permission to delete.
   optional bool unused_candidate = 7;
+  // The rest is filled in by an agent that lists FEATURE_NETWORKS.
+  // made_by_brine says that CreateNetwork made it.
+  bool made_by_brine = 8;
+  // stacks are the dill.stack labels of the containers attached to it.
+  repeated string stacks = 9;
+  // fixed says why it is never removed, as the engine's own; empty otherwise.
+  string fixed = 10;
+}
+
+message CreateNetworkRequest {
+  string name = 1;
+  // subnet is IPv4 CIDR, or empty to have one chosen; gateway needs a subnet.
+  string subnet = 2;
+  string gateway = 3;
+  bool internal = 4;
+  bool ipv6 = 5;
+  // range is the IPv4 CIDR a subnet is chosen from when none is given. Empty
+  // leaves the choice to the engine.
+  string range = 6;
+}
+
+enum NetworkOutcome {
+  // Whether it happened is not known.
+  NETWORK_OUTCOME_UNSPECIFIED = 0;
+  NETWORK_OUTCOME_DONE = 1;
+  // Nothing was changed, for the reason given.
+  NETWORK_OUTCOME_REFUSED = 2;
+}
+
+message CreateNetworkResponse {
+  NetworkOutcome outcome = 1;
+  string reason = 2;
+}
+
+message RemoveNetworkRequest {
+  string id = 1;
+  string name = 2;
+  // confirm is the name as typed, needed for a network Brine did not make.
+  string confirm = 3;
+}
+
+message RemoveNetworkResponse {
+  NetworkOutcome outcome = 1;
+  string reason = 2;
 }
 
 message Volumes {

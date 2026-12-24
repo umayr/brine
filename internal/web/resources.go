@@ -9,6 +9,8 @@ import (
 type resourceInventoryData struct {
 	pageData
 	Inventory engine.ResourceInventory
+	// Net is Inventory's networks with what may be done to them.
+	Net *networkList
 	// Groups is empty unless hosts are paired; the page is then the plain one.
 	Groups      []hostGroup
 	HostChoices []scopeChoice
@@ -32,5 +34,6 @@ func (h *Handler) resourceInventory(w http.ResponseWriter, r *http.Request) {
 			data.Inventory = reader.ReadResourceInventory(r.Context())
 		}
 	}
+	data.Net = h.localNetworks(r, &data.Inventory)
 	h.render(w, r, "resources/index.html", data)
 }

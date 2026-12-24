@@ -18,6 +18,8 @@ type generalSettingsData struct {
 	MetricsOn      bool // /metrics is served
 	// Updates is nil when nothing checks for newer images.
 	Updates *imageUpdatesSetting
+	// NetworkRange is nil when the setting is not kept.
+	NetworkRange *networkRangeSetting
 }
 
 type imageUpdatesSetting struct{ On, Unreadable bool }
@@ -30,6 +32,7 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	}
 	h.render(w, r, "settings/general.html", &generalSettingsData{
 		Updates:        setting,
+		NetworkRange:   h.networkRangeSetting(),
 		pageData:       pageData{Page: "settings"},
 		BrowserSession: auth.CookieAuthenticated(r),
 		Managed:        h.auth.CredentialFields(),

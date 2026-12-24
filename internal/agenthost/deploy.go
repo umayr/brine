@@ -31,6 +31,7 @@ type Deployer interface {
 	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
 	KeptImages(context.Context) (map[string]host.ImageUse, error)
 	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
+	HoldApplies() (func(), error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host

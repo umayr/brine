@@ -273,7 +273,7 @@
     btn.textContent = opts.confirmLabel || 'Confirm';
     btn.onclick = () => {
       if (opts.name && typed.value !== opts.name) {
-        BrineUI.tell(mismatch, 'That is not the stack name. Nothing was changed.');
+        BrineUI.tell(mismatch, 'That is not the name. Nothing was changed.');
         typed.focus();
         return;
       }
@@ -305,7 +305,11 @@
     const { elt, question, issueRequest } = event.detail;
     if (!question || !elt.dataset.ask) return;
     event.preventDefault();
-    confirmAction(elt.dataset.ask, question, () => issueRequest(true), { confirmLabel: elt.dataset.ask });
+    // With data-ask-name the name is typed first, and sent as "confirm".
+    confirmAction(elt.dataset.ask, question, answer => {
+      if (elt.dataset.askName) elt.querySelector('[name="confirm"]').value = answer;
+      issueRequest(true);
+    }, { confirmLabel: elt.dataset.ask, name: elt.dataset.askName });
   });
 
   // What a delete question says of the stack's volumes. Anything but Brine's

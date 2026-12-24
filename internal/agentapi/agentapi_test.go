@@ -60,6 +60,8 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_CheckRegistryLogin_FullMethodName:   true,
 		HostService_CheckImageVersions_FullMethodName:   true,
 		HostService_Console_FullMethodName:              true,
+		HostService_CreateNetwork_FullMethodName:        true,
+		HostService_RemoveNetwork_FullMethodName:        true,
 		// It changes nothing, but its answer holds environment values.
 		HostService_DescribeProject_FullMethodName: true,
 	}

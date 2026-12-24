@@ -41,6 +41,13 @@ type networkAPI interface {
 	networkSubnets(context.Context) (map[bool][]string, error)
 }
 
+// MissingNetworkError is an external network that is not on the engine.
+type MissingNetworkError struct{ Name, Declared string }
+
+func (e *MissingNetworkError) Error() string {
+	return fmt.Sprintf("external network %q (declared as %q) does not exist; create it on the target engine before running dill, Dill never creates external networks", e.Name, e.Declared)
+}
+
 // declaredNetworkLabels are the ownership labels of a managed declared network.
 func declaredNetworkLabels(stack, declared string) map[string]string {
 	return map[string]string{"dill.managed": "true", "dill.stack": stack, "dill.network": declared}
@@ -62,7 +69,7 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 	}
 	if n == nil {
 		if r.External {
-			return "", fmt.Errorf("external network %q (declared as %q) does not exist; create it on the target engine before running dill, Dill never creates external networks", r.EngineName, r.Declared)
+			return "", &MissingNetworkError{Name: r.EngineName, Declared: r.Declared}
 		}
 		if r.Settings != nil {
 			if err := freeSubnets(ctx, e, r.EngineName, r.Settings); err != nil {

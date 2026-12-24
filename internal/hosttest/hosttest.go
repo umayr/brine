@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
@@ -54,6 +55,8 @@ type Service struct {
 	AllowConsole bool
 
 	access func() agentapi.Access
+	// Networks has the agent make and remove networks on its engine.
+	Networks bool
 }
 
 func (s *Service) Describe(context.Context, *agentapi.DescribeRequest) (*agentapi.DescribeResponse, error) {
@@ -207,6 +210,15 @@ func (l *Lab) Close() {
 	l.server.Close()
 }
 
+// idleDeployer is Dill with nothing under way, for the calls that only ask that.
+type idleDeployer struct{ agenthost.Deployer }
+
+func (idleDeployer) HoldApplies() (func(), error) { return func() {}, nil }
+
+func (idleDeployer) Info(context.Context) (host.Info, error) {
+	return host.Info{}, errors.New("this host does not deploy")
+}
+
 // Agent is one running synthetic host.
 type Agent struct {
 	run    func(context.Context)
@@ -285,7 +297,13 @@ func (l *Lab) Pair(name string, access agentapi.Access, service *Service) (*Agen
 		if d := service.Description; d != nil && d.Engine != nil && d.Engine.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 			kind = d.Engine.Kind
 		}
-		server = &withContainers{Service: &agenthost.Service{Version: "test", Access: a.Access, Engine: service.Engine, Kind: kind, Self: service.Self, AllowConsole: service.AllowConsole}, described: service}
+		real := &agenthost.Service{Version: "test", Access: a.Access, Engine: service.Engine, Kind: kind, Self: service.Self, AllowConsole: service.AllowConsole}
+		if service.Networks {
+			// A removal waits for no deploy, which needs a deployer to ask.
+			real.EnableDeploy(&agenthost.Deploying{Deployer: idleDeployer{}, Snapshots: agentDir})
+			service.Description.Features = append(service.Description.Features, agentapi.Feature_FEATURE_NETWORKS)
+		}
+		server = &withContainers{Service: real, described: service}
 	}
 	agent := &Agent{run: func(ctx context.Context) { _ = a.Run(ctx, server) }}
 	agent.start()
