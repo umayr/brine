@@ -138,7 +138,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		out := serviceRow{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Service: cv.Service, Image: c.Image, Tag: imageTag(c.Image),
 			Ports: c.Ports, Running: cv.Running, Problem: cv.Problem, Stale: v.Stale, State: c.State, Restarts: cv.Restarts,
 			StreamURL: "/web" + prefix + "/containers/" + id + "/logs",
-			Href: prefix + "/containers/" + id, LogsHref: "/stacks/" + url.PathEscape(name) + "?tab=logs&service=" + url.QueryEscape(strings.TrimPrefix(c.Name, "/"))}
+			Href:      prefix + "/containers/" + id, LogsHref: "/stacks/" + url.PathEscape(name) + "?tab=logs&service=" + url.QueryEscape(strings.TrimPrefix(c.Name, "/"))}
 		cl := classifyContainer(c)
 		out.Mark = serviceMark(c)
 		out.MarkLabel = out.Service + " " + strings.ToLower(cl.Label)
