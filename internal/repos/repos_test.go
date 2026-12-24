@@ -361,6 +361,23 @@ func TestSwitch(t *testing.T) {
 	if _, err := r.s.Compare(ctx, id, "web", "web"); err == nil {
 		t.Fatal("a Git stack was offered a switch")
 	}
+	if held, err := r.stacks.AgentUnseen("web"); err != nil || held {
+		t.Fatal("a person's stack is held as an agent's", err)
+	}
+
+	// One that is held for an agent's source stays so: nobody has applied it.
+	if _, err := r.stacks.CreateAgentFiles("drafted", "compose.pkl", map[string]string{"compose.pkl": recipe}); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = r.s.Compare(ctx, id, "drafted", "web"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.s.Switch(ctx, id, "drafted", "web", c.Token); err != nil {
+		t.Fatal(err)
+	}
+	if held, err := r.stacks.AgentUnseen("drafted"); err != nil || !held {
+		t.Fatal("the switch ended the hold", err)
+	}
 }
 
 func TestBackoff(t *testing.T) {

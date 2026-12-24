@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -11,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/runs"
+	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -251,5 +253,77 @@ func TestRunRequestsAreChecked(t *testing.T) {
 	e := execution(t, f.s, id)
 	if code, out := send(f.post(owner, "/web/runs/"+id+"/start", url.Values{"execution": {e.ID}})); code != http.StatusConflict {
 		t.Errorf("another person's plan: %d %s", code, out)
+	}
+}
+
+// While an agent's source is held a run does nothing with the stack: not at its
+// plan, not at the start of one made before, and not by its schedule.
+func TestRunsRefuseAHeldStack(t *testing.T) {
+	for _, action := range []string{runs.Update, runs.Restart, runs.Backup} {
+		t.Run(action, func(t *testing.T) {
+			s, d, host, tr := hostAutomationRig(t)
+			host.actions, host.images = []string{"up", "pull", "restart", "job", "recover"}, &agentapi.PlanImages{}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			go s.webhooks.RunTriggers(ctx, d)
+			stack, err := s.store.Get("example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, _, err := s.webhooks.SaveTrigger(ctx, webhooks.Trigger{Name: "Backup of example", StackID: tr.StackID, TargetID: d.BackupTargetID(stack), Action: webhooks.ActionBackup, Job: "backup", Enabled: true, Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}); err != nil {
+				t.Fatal(err)
+			}
+			run := hostRun(t, s, tr, action)
+			before := planRun(t, s, run.ID)
+			if before.State != runs.Planned {
+				t.Fatalf("a person's own source: %+v", before)
+			}
+
+			agents := s.store.(store.AgentSources)
+			digest, err := agents.SourceDigest("example")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := errors.Join(agents.MarkAgentSource("example", digest), s.store.WriteFile("example", "compose.pkl", "config { engine = \"docker\" } // agent\n")); err != nil {
+				t.Fatal(err)
+			}
+			asked := host.sent()
+			refused := func(when string, step runs.Step, reason string) {
+				t.Helper()
+				if step.State != runs.Refused || step.Reason != reason {
+					t.Errorf("%s: %+v", when, step)
+				}
+			}
+			why := agentHeld
+			if action != runs.Backup {
+				why = "files_changed"
+			}
+			refused("start", startRun(t, s, run.ID, before.ID), why)
+			after := planRun(t, s, run.ID)
+			if after.State != runs.Blocked {
+				t.Errorf("plan: %+v", after)
+			}
+			refused("plan", after.Steps[0], agentHeld)
+			refused("schedule", runSteps{s}.Schedule(ctx, run, run.Stacks[0], func(string) {}), agentHeld)
+			if n := host.sent(); n != asked {
+				t.Errorf("the host was asked %d times", n-asked)
+			}
+		})
+	}
+}
+
+// Nor does a run send a plan of what an agent wrote, whoever made the plan: a
+// person presses Apply on the stack's page.
+func TestARunSendsNoPlanOfAHeldStack(t *testing.T) {
+	s, _, host, tr := hostAutomationRig(t)
+	host.actions = []string{"up", "restart"}
+	run := hostRun(t, s, tr, runs.Restart)
+	e := planRun(t, s, run.ID)
+	// The same files, marked: what a draft accepted during the plan leaves.
+	if err := s.store.(store.AgentSources).MarkAgentSource("example", ""); err != nil {
+		t.Fatal(err)
+	}
+	if step := startRun(t, s, run.ID, e.ID); step.State != runs.Refused || step.Reason != agentHeld || host.applies != 0 {
+		t.Errorf("%+v applies=%d", step, host.applies)
 	}
 }

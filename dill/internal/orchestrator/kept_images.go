@@ -115,6 +115,14 @@ func keptPart(name string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
+// DillImage reports whether ref is a name Dill gave an image, and which kind:
+// "kept", "snapshot" or another.
+func DillImage(ref string) (kind string, ours bool) {
+	rest, ours := strings.CutPrefix(ref, "localhost/dill-")
+	kind, _, _ = strings.Cut(rest, "/")
+	return kind, ours
+}
+
 // KeptRepository holds the images kept for one service of a stack.
 func KeptRepository(stack, service string) string {
 	return keptRoot + keptPart(stack) + "/" + keptPart(service)

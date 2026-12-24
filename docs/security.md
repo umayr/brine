@@ -13,6 +13,7 @@ route it does not list is the owner's.
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
 | A viewer | What is running, logs, deploy history, saved-data lists, [runs](runs.md) and update notices. No source, variables, secrets or label values |
 | A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| An agent's token | `/api/agent/*` and, when switched on, `/mcp`, for the stacks it was made for ([below](#agents)). Nothing else |
 | The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 
 `TestEveryRouteIsClassified` asks every route as each of them.
@@ -46,6 +47,88 @@ Changing the sign-in does not revoke it. If `people.json` is damaged, unreadable
 or changed while Brine runs, no personal token is accepted, nobody signs in
 through the provider and Brine does not rewrite it, until it is restarted; the
 password, the API token and the metrics key still work.
+
+### Agents
+
+A token with the role **Agent** lets a coding agent read chosen stacks and leave
+**drafts** of changes. It is not a step between the other roles: it reaches only
+its own routes, and none of them deploys, starts, stops, removes or runs
+anything, or reads a secret. Only the owner makes one, for stacks they choose,
+with three more rights that are off at first: reading those stacks' logs, reading
+the values of their variables, and proposing new stacks. A stack made anew under
+the same name is not covered.
+
+**With the right to variables' values, an agent can learn every value its recipes
+may read**: it writes the program that reads them. Without it, checks run with
+stand-ins (as many digits for a number, `true` for a boolean, `<NAME>` for anything
+else), a draft that reads variables is planned only for you, and a plan leaves out
+what fields are now, except images and ports. **A plan can still confirm a guess of
+a value that runs, at most 20 an hour for each stack over all such tokens, so keep
+short secrets out of variables.**
+
+It reads those stacks' files whole, so **anything secret typed into a recipe is
+read with it**. Logs can hold private data, and text in them can try to steer the
+agent; they are sent marked as data.
+
+- **A draft** is kept in `<data-dir>/drafts`, apart from the stack. Deploys,
+  auto-deploy, triggers and backups never see it. It ends after 14 days, or with
+  its stack.
+- **Checking and planning one** uses a private copy and no network, reads no file
+  outside that copy, writes no secret file and changes nothing. It takes at most 45
+  seconds. It is given only the variables that the stack's saved files have as
+  `read("env:BRINE_VAR_NAME")` or `read?(…)`, in a comment too; others are named,
+  not given. A host whose agent is too old plans no draft.
+- **Its memory is not bounded well.** On Linux Pkl gets a data limit of 512 MB.
+  Many small objects stop there (475 MB measured), but one large allocation does
+  not: it is taken before the limit is noticed. Measured with Pkl 0.31.1: a text of
+  1.2 GB took 1.2 GB, two of 0.4 and 2.1 GB took 2.4 GB, for a second or two. A limit on
+  address space does not help: Pkl reserves 33 GB, does not start below that and
+  takes the same above it. So Brine evaluates one draft at a time, on all hosts
+  together, and a host never two. Leave a machine 2.5 GB free if agents may use it.
+- **Accepting one** takes an owner in a browser session, on a page that shows
+  every changed line, with the real values, and what the draft newly asks of the
+  host. Before any check, it lists by file and line each place, comments
+  included, that has the word `read` in another form than the two above, an import
+  whose address is not written out, `uri`, `pkl:reflect` or `pkl:Project`, or a first
+  line `#!`. A change that cannot be shown whole cannot be accepted. Accepting
+  saves the files as the stack's source and deploys nothing. It is refused when the
+  draft or the source changed since. Where a stack [needs a second
+  person](deploying.md#needs-a-second-person), whoever made the token and whoever
+  accepted both count as authors.
+- **After Accept the stack is held: only a signed-in person's own Plan or Apply
+  evaluates its source with variables or the network.** A recipe can send a variable
+  to an address when it is merely evaluated. So schedules, triggers, auto-deploy,
+  [runs](runs.md), backups, jobs and every call of the API are refused (`agent_source_not_planned`),
+  a plan and a stop too: **a scheduled stop then leaves the app running**. The pages
+  say "Not checked" and list no jobs. The page's own **Update** and a single
+  service's buttons are refused as well.
+  - **What ends it:** an **Apply** on the stack's page that succeeds, or putting the
+    whole source back as it was. One that was declined, failed, did part of it or whose
+    end is unknown does not, nor does an edit on top or a file's new name. If the files
+    or the entrypoint changed after **Plan**, plan and apply once more.
+  - **What still works:** your **Stop** and **Down** of the whole stack, and deleting
+    it. They find the containers by their labels and read none of the source, so no
+    hooks run.
+  - **Secret files:** a typed value has to be on the host before you can plan, so Brine
+    looks up which files the source asks for, without the network and with made-up
+    variables. After a restart a host gets the files of the last deploy.
+  - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). Once
+    an agent has written source of a stack, a **Restore** from its History is held the
+    same way.
+- **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
+  check and plan send none to a host, and an agent is not told of any. The draft's page tells
+  you which new images would be pulled with one.
+- **The check and the plan say what the draft gives now.** A recipe can give
+  something else later, also after you applied its plan, so mind the listed lines.
+
+**Settings → Agents** switches the MCP server at `/mcp` and each of its tools; it
+is off at first. Switching anything on takes a browser session and the password:
+there is no flag, variable or API for it. While it is off, or its settings
+(`<data-dir>/agents.json`) cannot be read, `/mcp` answers 404. The switches are
+the MCP server's: the same token works on `/api/agent/*` either way, so revoke
+the token to stop an agent.
+
+### The API token
 
 The **API token is the owner's full credential**, including
 an emergency stop (`POST /api/containers/{id}/stop?emergency=true`) and forced
@@ -144,7 +227,8 @@ after a successful deploy.
 
 ## Backups
 
-Restoring a backup also restores `people.json`, so **revoked tokens work again**
+Drafts and the settings of the MCP server are not backed up, so it is off after a
+restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
 until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials,
 registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a

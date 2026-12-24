@@ -44,7 +44,11 @@ offered. Stop, start and restart need a target that lists them.
 - Deploys follow the stack's
   [automatic rollback](going-back.md#automatic-deploys) setting.
 
-Nothing is retried after a refusal. Refusals appear in Activity and the log.
+Nothing is retried after a refusal. Refusals appear in Activity and the log. Source
+that [an agent wrote](agents.md) is refused (`agent_source_not_planned`) until a
+person's apply of it on the stack's page has succeeded, for every action, a plan and a
+stop too. **A scheduled stop that is refused leaves the app running**; the
+[alert](alerts.md) says so. The page's own **Stop** still works.
 
 ## Schedules
 

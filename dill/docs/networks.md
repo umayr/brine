@@ -24,15 +24,55 @@ Properties: [recipe reference](recipe.md#network). Example: [`examples/networks`
 
 ## Rules
 
-- **Managed** networks are bridge only, created just before first use, and labelled. An existing one is reused only if the labels, driver and `internal` flag match; Dill never recreates or relabels it.
+- **Managed** networks are created just before first use, and labelled. An existing one is reused only if the labels, `driver`, `internal`, `parent`, `mode`, `ipv4` and `ipv6` match; otherwise `plan` says what differs and refuses. Dill never recreates or relabels it.
 - **External** networks are only inspected. A missing one fails `plan` and `up` before anything is created.
 - Managed networks resolve service names and aliases; external ones only the aliases you list. Container names always resolve.
 - Changing attachments, aliases, `engineName` or `internal` recreates the attached services. `plan` shows it per network. A container attached to another network by hand is recreated.
 - More than one attachment on a service needs Docker or Podman 5+. Podman 4 is refused at `plan` and `up`.
 - `down` and `rm` keep networks. `teardown` removes the stack's managed ones when nothing is attached, never external ones.
-- Not supported: IPAM, static addresses, driver options, `macvlan`, `ipvlan`, declaring `bridge`, `host` or `none`.
+- Not supported: driver options, declaring `bridge`, `host` or `none`.
 
 `networkMode = "host"` or `"none"` cannot be combined with `ports`, `networks` or `networkOwner`.
+
+## Give a container its own address at home
+
+A `macvlan` network puts containers on the network of a host interface, each with its own address:
+
+```pkl
+networks {
+  new Network {
+    name = "lan"
+    driver = "macvlan"
+    parent = "eth0"                     // the host's interface
+    ipv4 {
+      subnet = "192.168.1.0/24"
+      gateway = "192.168.1.1"           // your router
+      ipRange = "192.168.1.224/27"      // optional: for services without a fixed address
+    }
+  }
+}
+services {
+  ["dns"] {
+    image = "example.com/dns:1"
+    networks { new NetworkAttachment { network = "lan"; ipv4Address = "192.168.1.53" } }
+  }
+}
+```
+
+`ipvlan` is the same, but containers share the parent's MAC address, for networks that allow one per port. `ipv6`, `ipv6Address` and `macAddress` work alike; `subnet` and `ipRange` without the other fields also fix the addresses of a plain bridge network.
+
+Know this first:
+
+- **Nothing can tell whether another machine already uses an address.** Keep fixed addresses and `ipRange` out of your router's DHCP pool.
+- Keep fixed addresses outside `ipRange`, or the engine may hand one out first.
+- **The host itself cannot reach a macvlan or ipvlan container**, nor the container the host. Test from another machine.
+- Ports are not published: connect to the container's own address.
+- Docker and Podman give a subnet to one network. To share it between stacks, declare the network in one and as `external` in the others: a fixed address is checked against its subnets. Create a hand-made external network with `--subnet`, or Docker refuses fixed addresses on it.
+- On Podman, names do not resolve on macvlan or ipvlan. Attach `default` too when services must find each other.
+- With a second network attached, the engine decides which carries the default route.
+- `parent` must exist; make a VLAN interface on the host first. `plan` checks it where Dill runs on the host outside a container. Elsewhere the engine refuses when the network is created, before any container changes. (Docker creates `eth0.10` itself if `eth0` exists.)
+- A subnet that another network of the engine overlaps is refused at `plan`.
+- `macvlan` and `ipvlan` need a rootful engine, and Podman 5 or newer; `macAddress` needs Docker 25 or Podman.
 
 ## Share another service's network
 

@@ -24,6 +24,8 @@
   if (waiting && new URLSearchParams(location.search).get('review') === 'waiting') {
     window.addEventListener('load', () => waiting.click(), { once: true });
   }
+  // After a draft was accepted, Plan is the next step.
+  if (new URLSearchParams(location.search).get('accepted') === '1') button.focus();
   document.addEventListener('htmx:beforeRequest', event => {
     if (event.detail.elt !== button && !event.detail.elt.hasAttribute('data-host-plan-button')) return;
     pulling?.abort(); // another plan takes the pull's place

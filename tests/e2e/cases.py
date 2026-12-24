@@ -84,7 +84,10 @@ def update(case):
     data = s.checksums()
 
     def pulled():
-        status, body = brine.api("POST", f"/api/stacks/{s.name}/update/pull")
+        def answered():
+            status, body = brine.api("POST", f"/api/stacks/{s.name}/update/pull")
+            return None if "(host_not_ready" in body else (status, body)  # as op does
+        status, body = wait_for(answered, 90, f"the host of {s.name} to be ready to pull")
         ensure(status == 200, "Update pulled", (status, body))
         return json.loads(body)
 

@@ -7,8 +7,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - One engine per Brine or agent process; a stack has one target.
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
-- No prune. No container stats where the engine reports none (Podman without
-  cgroups).
+- No prune: only [unused images](containers.md#disk-usage) are removed, after a
+  review. Volumes, containers and build cache are not.
+- No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`
   program do not use them. A Docker Hub login is not used to pull where Docker has
@@ -31,13 +32,28 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,
-  a GPU, a network driver other than bridge, a fixed address, `container_name`.
-- **Why:** Dill has no such setting, or the old container still holds the name,
-  which becomes a network alias here.
+  a GPU, a network driver other than bridge, a fixed address on the app's own
+  network, `container_name`.
+- **Why:** Dill has no such setting, the recipe needs a subnet of its own first,
+  or the old container still holds the name, which becomes a network alias here.
 - **Do:** read both lists before **Create stack**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
 - Rootless Podman does not report a container's devices: add them to the recipe
   yourself.
+
+## A macvlan or ipvlan container is cut off from its own host
+
+- **You see:** the host, and Brine or a proxy running on it, cannot reach the
+  container; other machines can.
+- **Why:** Linux does not pass traffic between a parent interface and its macvlan
+  or ipvlan children.
+- **Do:** attach a second, bridge network for what the host must reach.
+
+## A fixed address can already be in use
+
+- **You see:** a container that answers only sometimes.
+- **Why:** nothing can tell whether another machine uses an address.
+- **Do:** keep fixed addresses out of the router's DHCP pool.
 
 ## Pruning deletes what Dill keeps
 
@@ -48,6 +64,25 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Do:** never run `docker system prune -a`, `docker container prune` or
   `docker volume prune` on a Dill host. A pruned image does not return; a marker
   volume returns when the agent next opens its folder or deploys.
+
+## Disk usage cannot see every use of an image
+
+- **You see:** an image removed that was about to be used again.
+- **Why:** engines do not say when an image was last used. A pull of the very
+  same image by another tool, a `dill` run on an engine without a Brine agent,
+  or a stack that was stopped before its host noted recipe images, leaves no
+  trace.
+- **Do:** pull it again; untick images other tools rely on.
+
+## Docker 29 drops an image you build over
+- **You see:** after a build on the host, containers show a bare image ID, and
+  **Go back to this version** says the image is not there.
+- **Why:** with the containerd image store, building over a tag deletes the old
+  image, even while a container runs it. The container still restarts, so
+  rollback works, but Dill cannot keep the image.
+- **Do:** give each build its own tag, or tag the running image before you build.
+- **May:** such a build also looks pulled, so the update check asks a registry
+  for it and cannot tell, where it would have said the image is local.
 
 ## A clock far ahead expires snapshots
 
@@ -96,3 +131,27 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Why:** the Docker join command mounts the socket file, and the daemon makes a
   new one. Podman's command mounts the folder.
 - **Do:** `docker restart brine-agent`.
+
+## What an agent's draft cannot do
+
+- **You see:** "Not checked" or "Not planned" on a draft.
+- **Why:** a draft is evaluated without the network, so a package that is not
+  downloaded yet stops it. A paired host with an older agent plans none.
+- **Do:** update the host's agent. For a package, accept the draft only after
+  reading it, then plan the stack: that may download.
+
+A recipe can learn where it is evaluated and act by it, so a draft's check and plan
+say what it gives now, not what it gives later. The plan before a deploy counts.
+
+An agent can also learn a little more than it is told. Without the right to
+variables' values, a check still tells how many digits a number has and whether a
+variable is set, and a plan that finds no difference confirms a guess at what
+runs, 20 an hour for each stack. A new stack's name that is taken is refused, which
+tells that it exists. Restarting Brine starts the hour again.
+
+A draft can take 2.5 GB of memory for a second or two on Linux ([measured](security.md#agents));
+elsewhere only its 45 seconds bound it. One is evaluated at a time, so your check
+can wait up to a minute for an agent's; it goes before every other that waits.
+Brine's log counts an agent's reads by the hour, so a crash can lose the count of
+the last one. An agent's client must be able to
+send a token; one that only signs in through a browser cannot connect.

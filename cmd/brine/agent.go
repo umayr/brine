@@ -141,13 +141,13 @@ func runAgent(args []string) error {
 // user, as Dill requires; Docker or Podman reaches it through the deploy
 // directory's mount.
 func pairedBindRoot(deployDir string) func(string) (string, error) {
+	path := bindPath(deployDir)
 	return func(stack string) (string, error) {
-		if stack == "" || stack == "." || stack == ".." || stack != filepath.Base(stack) || strings.ContainsAny(stack, "/\\\x00") {
-			return "", errors.New("the stack name is not usable as a folder name")
+		root, err := path(stack)
+		if err != nil {
+			return "", err
 		}
-		stacks := filepath.Join(deployDir, "stacks")
-		root := filepath.Join(stacks, stack)
-		for _, dir := range []string{stacks, root} {
+		for _, dir := range []string{filepath.Dir(root), root} {
 			if err := os.MkdirAll(dir, 0o700); err != nil {
 				return "", err
 			}
@@ -156,6 +156,16 @@ func pairedBindRoot(deployDir string) func(string) (string, error) {
 			}
 		}
 		return root, nil
+	}
+}
+
+// bindPath is where that folder is, whether or not it has been made.
+func bindPath(deployDir string) func(string) (string, error) {
+	return func(stack string) (string, error) {
+		if stack == "" || stack == "." || stack == ".." || stack != filepath.Base(stack) || strings.ContainsAny(stack, "/\\\x00") {
+			return "", errors.New("the stack name is not usable as a folder name")
+		}
+		return filepath.Join(deployDir, "stacks", stack), nil
 	}
 }
 
@@ -212,7 +222,7 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 		mu.Lock()
 		opened = h
 		mu.Unlock()
-		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, ShipBinds: ship}, nil
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship}, nil
 	}
 	return open, func() {
 		mu.Lock()

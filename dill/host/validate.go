@@ -41,7 +41,15 @@ type ValidateOptions struct {
 	// download of a package that is not in PklCacheDir yet. A recipe that needs
 	// one is reported with NeedsNetwork and was not checked.
 	NoNetwork bool
+	// MemoryLimit, when set, is how many bytes of data evaluating the recipe may
+	// use; one that needs more is invalid. Only Linux keeps to it, and it does not
+	// stop one large allocation, which can take over 2 GB for a moment before
+	// Pkl ends. Evaluate one recipe at a time that nobody has read.
+	MemoryLimit uint64
 }
+
+// DraftMemoryLimit is the MemoryLimit of a [Request.Draft].
+const DraftMemoryLimit = 512 << 20
 
 // Validation is what checking a recipe found.
 type Validation struct {
@@ -58,6 +66,13 @@ type Validation struct {
 	// NeedsNetwork says that the recipe could not be evaluated without the
 	// network, which NoNetwork refused: nothing is known about it either way.
 	NeedsNetwork bool
+	// Needs are what a valid recipe asks of the host and the engine, sorted.
+	Needs []Need
+	// Secrets are the files a valid recipe's services need, as
+	// [Host.SecretRequirements] lists them. SecretsConflict says instead that one
+	// is granted with different ownership or mode, which only a host refuses.
+	Secrets         []SecretGrant
+	SecretsConflict bool
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
@@ -109,7 +124,8 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		}
 	}
 	if err == nil {
-		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs))}, nil
+		grants, conflict := secretGrants(cfg)
+		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs)), Needs: needs(cfg), Secrets: grants, SecretsConflict: conflict != nil}, nil
 	}
 
 	return invalidity(ctx, err, recipe, evaluator)
@@ -235,7 +251,7 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 		return refuse("Entrypoint leads outside Root")
 	}
 	confined := &config.Confined{Pkl: options.PklPath, CacheDir: options.PklCacheDir, Root: root, Variables: recipe.Variables}
-	confined.NoNetwork = options.NoNetwork
+	confined.NoNetwork, confined.MemoryLimit = options.NoNetwork, options.MemoryLimit
 	if recipe.BindRoot != "" {
 		if !cleanAbsolute(recipe.BindRoot) {
 			return refuse("BindRoot must be a clean absolute path")

@@ -101,6 +101,8 @@ type requestInfo struct {
 	person string
 	// holder is the person a personal token belongs to; "" is the local owner.
 	holder string
+	// proposer is set for a token that only proposes changes.
+	proposer *Proposer
 }
 
 // New creates an Authenticator. In NoAuth mode all requests are allowed and
@@ -214,6 +216,10 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 	user, owner, metrics := a.tokenIdentity(token)
 	switch {
 	case owner:
+		if !a.permits(r, RoleOwner) {
+			refuseRole(w, r, "bearer", user, RoleOwner)
+			return
+		}
 		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "bearer", user: user, role: RoleOwner})))
 		return
 	// The metrics key reads that one page and nothing else.
@@ -226,17 +232,17 @@ func (a *Authenticator) serveToken(w http.ResponseWriter, r *http.Request, next 
 		next.ServeHTTP(w, r.WithContext(withInfo(r.Context(), requestInfo{method: "key", user: metricsActor})))
 		return
 	}
-	actor, holder, role, expires, revoked, ok := a.personalToken(token)
+	actor, holder, role, proposer, expires, revoked, ok := a.personalToken(token)
 	if !ok {
 		noteRefusal(r.Context())
 		writeJSONError(w, http.StatusUnauthorized, "invalid API token")
 		return
 	}
-	if !a.permits(r, role) {
+	if !a.permits(r, role) && !(proposer != nil && a.permitsProposal(r, proposer)) {
 		refuseRole(w, r, "bearer", actor, role)
 		return
 	}
-	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role, holder: holder})
+	ctx := withInfo(r.Context(), requestInfo{method: "bearer", user: actor, role: role, holder: holder, proposer: proposer})
 	// A stream ends with its token. A change that was admitted finishes.
 	if !requiresCSRF(r.Method) {
 		ctx2, cancel := context.WithDeadline(ctx, expires)
@@ -252,7 +258,10 @@ func refuseRole(w http.ResponseWriter, r *http.Request, method, user string, rol
 	noteIdentity(r.Context(), method, user)
 	noteRole(r.Context(), role)
 	noteRefusal(r.Context())
-	const why = "your role does not allow this"
+	why := "your role does not allow this"
+	if role == rolePropose {
+		why = "this token only reads and proposes changes for its stacks"
+	}
 	if wantsJSON(r) {
 		writeJSONError(w, http.StatusForbidden, why)
 		return

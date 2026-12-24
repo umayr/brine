@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/recipes"
 	"github.com/umayr/brine/internal/store"
@@ -181,6 +182,7 @@ type stackDetailData struct {
 	// asks for one before that setting is turned off, and OnePerson says that
 	// only the local owner can sign in.
 	Waiting          *waitingView
+	Drafts           []drafts.Ref // what agents proposed for it, for the owner
 	ApprovalPassword bool
 	OnePerson        bool
 }

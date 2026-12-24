@@ -40,6 +40,9 @@ const (
 	LimitLogRotation     = "capability.log_rotation"
 	LimitUnpublishedPort = "capability.unpublished_port"
 	LimitMultiNetwork    = "capability.multi_network"
+	// LimitNetworkAddressing is a driver or fixed address the engine cannot do,
+	// found while planning.
+	LimitNetworkAddressing = "capability.network_addressing"
 )
 
 // CapabilityLimit is one thing a service needs and the engine lacks.

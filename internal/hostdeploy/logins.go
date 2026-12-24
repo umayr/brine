@@ -1,7 +1,9 @@
 package hostdeploy
 
 import (
+	"context"
 	"slices"
+	"time"
 
 	dill "github.com/umayr/brine/dill/host"
 
@@ -34,6 +36,28 @@ func (s *Service) PullLogin(host string, support Support, image string) (*agenta
 // itself, whatever the engine's settings are.
 func (s *Service) CheckLogin(host string, support Support, image string) (*agentapi.RegistryCredentials, error) {
 	return s.savedLogin(host, support, dill.LoginRegistry(dill.Docker, image))
+}
+
+// LoginRegistries names the registry of each image that a pull on the host would
+// use a saved login for. A host that does not answer counts as taking them all.
+func (s *Service) LoginRegistries(ctx context.Context, host string, images []string) (map[string]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	support, err := s.Supports(ctx, host)
+	if err != nil {
+		support = Support{SavedLogins: true, SavedHubLogin: true}
+	}
+	out := map[string]string{}
+	for _, image := range images {
+		login, err := s.PullLogin(host, support, image)
+		if err != nil {
+			return nil, err
+		}
+		if login != nil {
+			out[image] = login.GetRegistry()
+		}
+	}
+	return out, nil
 }
 
 func (s *Service) savedLogin(host string, support Support, registry string) (*agentapi.RegistryCredentials, error) {

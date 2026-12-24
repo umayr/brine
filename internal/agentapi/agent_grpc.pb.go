@@ -51,6 +51,8 @@ const (
 	HostService_ListImages_FullMethodName           = "/brine.agent.v1.HostService/ListImages"
 	HostService_PullImage_FullMethodName            = "/brine.agent.v1.HostService/PullImage"
 	HostService_RemoveImage_FullMethodName          = "/brine.agent.v1.HostService/RemoveImage"
+	HostService_GetDiskUsage_FullMethodName         = "/brine.agent.v1.HostService/GetDiskUsage"
+	HostService_RemoveUnusedImage_FullMethodName    = "/brine.agent.v1.HostService/RemoveUnusedImage"
 	HostService_CheckImageAccess_FullMethodName     = "/brine.agent.v1.HostService/CheckImageAccess"
 	HostService_CheckImageUpdate_FullMethodName     = "/brine.agent.v1.HostService/CheckImageUpdate"
 	HostService_CheckRegistryLogin_FullMethodName   = "/brine.agent.v1.HostService/CheckRegistryLogin"
@@ -61,6 +63,7 @@ const (
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
 	HostService_Plan_FullMethodName                 = "/brine.agent.v1.HostService/Plan"
+	HostService_PlanDraft_FullMethodName            = "/brine.agent.v1.HostService/PlanDraft"
 	HostService_Apply_FullMethodName                = "/brine.agent.v1.HostService/Apply"
 	HostService_Cancel_FullMethodName               = "/brine.agent.v1.HostService/Cancel"
 	HostService_Status_FullMethodName               = "/brine.agent.v1.HostService/Status"
@@ -90,6 +93,14 @@ type HostServiceClient interface {
 	ListImages(ctx context.Context, in *ListImagesRequest, opts ...grpc.CallOption) (*ListImagesResponse, error)
 	PullImage(ctx context.Context, in *PullImageRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PullImageResponse], error)
 	RemoveImage(ctx context.Context, in *RemoveImageRequest, opts ...grpc.CallOption) (*RemoveImageResponse, error)
+	// GetDiskUsage asks the engine what takes up its disk, which is slow on a big
+	// engine: Brine calls it only when a person looks. Calls that arrive while one
+	// runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+	GetDiskUsage(ctx context.Context, in *GetDiskUsageRequest, opts ...grpc.CallOption) (*GetDiskUsageResponse, error)
+	// RemoveUnusedImage removes one image after a review, without force, if it is
+	// still unused and nothing keeps it. Needs deploy. Served when
+	// FEATURE_DISK_USAGE is listed.
+	RemoveUnusedImage(ctx context.Context, in *RemoveUnusedImageRequest, opts ...grpc.CallOption) (*RemoveUnusedImageResponse, error)
 	// CheckImageAccess asks the registry, through the engine and without a login,
 	// whether an image can be read. It downloads nothing. Needs deploy.
 	CheckImageAccess(ctx context.Context, in *CheckImageAccessRequest, opts ...grpc.CallOption) (*CheckImageAccessResponse, error)
@@ -123,6 +134,12 @@ type HostServiceClient interface {
 	// Plan changes nothing on the engine, but it evaluates the project on the
 	// host, and Pkl can read files and the network. Needs deploy.
 	Plan(ctx context.Context, in *PlanRequest, opts ...grpc.CallOption) (*PlanResponse, error)
+	// PlanDraft plans an up of a project nobody has accepted: without the network,
+	// in a private folder that is gone when the call ends. It stores nothing,
+	// writes no secret file, and its plan has no digest, so nothing can apply it.
+	// It is a call of its own so that an agent that does not know it refuses it
+	// and never plans a draft as a normal request. Needs deploy.
+	PlanDraft(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse], error)
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error)
 	// Cancel stops a running Apply by request ID. Closing the Apply stream never
@@ -266,6 +283,26 @@ func (c *hostServiceClient) RemoveImage(ctx context.Context, in *RemoveImageRequ
 	return out, nil
 }
 
+func (c *hostServiceClient) GetDiskUsage(ctx context.Context, in *GetDiskUsageRequest, opts ...grpc.CallOption) (*GetDiskUsageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDiskUsageResponse)
+	err := c.cc.Invoke(ctx, HostService_GetDiskUsage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveUnusedImage(ctx context.Context, in *RemoveUnusedImageRequest, opts ...grpc.CallOption) (*RemoveUnusedImageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveUnusedImageResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveUnusedImage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) CheckImageAccess(ctx context.Context, in *CheckImageAccessRequest, opts ...grpc.CallOption) (*CheckImageAccessResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CheckImageAccessResponse)
@@ -381,9 +418,22 @@ func (c *hostServiceClient) Plan(ctx context.Context, in *PlanRequest, opts ...g
 	return out, nil
 }
 
+func (c *hostServiceClient) PlanDraft(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[5], HostService_PlanDraft_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PlanDraftRequest, PlanDraftResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_PlanDraftClient = grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse]
+
 func (c *hostServiceClient) Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[5], HostService_Apply_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[6], HostService_Apply_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -525,6 +575,14 @@ type HostServiceServer interface {
 	ListImages(context.Context, *ListImagesRequest) (*ListImagesResponse, error)
 	PullImage(*PullImageRequest, grpc.ServerStreamingServer[PullImageResponse]) error
 	RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error)
+	// GetDiskUsage asks the engine what takes up its disk, which is slow on a big
+	// engine: Brine calls it only when a person looks. Calls that arrive while one
+	// runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+	GetDiskUsage(context.Context, *GetDiskUsageRequest) (*GetDiskUsageResponse, error)
+	// RemoveUnusedImage removes one image after a review, without force, if it is
+	// still unused and nothing keeps it. Needs deploy. Served when
+	// FEATURE_DISK_USAGE is listed.
+	RemoveUnusedImage(context.Context, *RemoveUnusedImageRequest) (*RemoveUnusedImageResponse, error)
 	// CheckImageAccess asks the registry, through the engine and without a login,
 	// whether an image can be read. It downloads nothing. Needs deploy.
 	CheckImageAccess(context.Context, *CheckImageAccessRequest) (*CheckImageAccessResponse, error)
@@ -558,6 +616,12 @@ type HostServiceServer interface {
 	// Plan changes nothing on the engine, but it evaluates the project on the
 	// host, and Pkl can read files and the network. Needs deploy.
 	Plan(context.Context, *PlanRequest) (*PlanResponse, error)
+	// PlanDraft plans an up of a project nobody has accepted: without the network,
+	// in a private folder that is gone when the call ends. It stores nothing,
+	// writes no secret file, and its plan has no digest, so nothing can apply it.
+	// It is a call of its own so that an agent that does not know it refuses it
+	// and never plans a draft as a normal request. Needs deploy.
+	PlanDraft(grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]) error
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error
 	// Cancel stops a running Apply by request ID. Closing the Apply stream never
@@ -620,6 +684,12 @@ func (UnimplementedHostServiceServer) PullImage(*PullImageRequest, grpc.ServerSt
 func (UnimplementedHostServiceServer) RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveImage not implemented")
 }
+func (UnimplementedHostServiceServer) GetDiskUsage(context.Context, *GetDiskUsageRequest) (*GetDiskUsageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDiskUsage not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveUnusedImage(context.Context, *RemoveUnusedImageRequest) (*RemoveUnusedImageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveUnusedImage not implemented")
+}
 func (UnimplementedHostServiceServer) CheckImageAccess(context.Context, *CheckImageAccessRequest) (*CheckImageAccessResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckImageAccess not implemented")
 }
@@ -649,6 +719,9 @@ func (UnimplementedHostServiceServer) UploadProject(grpc.ClientStreamingServer[U
 }
 func (UnimplementedHostServiceServer) Plan(context.Context, *PlanRequest) (*PlanResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Plan not implemented")
+}
+func (UnimplementedHostServiceServer) PlanDraft(grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]) error {
+	return status.Error(codes.Unimplemented, "method PlanDraft not implemented")
 }
 func (UnimplementedHostServiceServer) Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error {
 	return status.Error(codes.Unimplemented, "method Apply not implemented")
@@ -855,6 +928,42 @@ func _HostService_RemoveImage_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_GetDiskUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDiskUsageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetDiskUsage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetDiskUsage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetDiskUsage(ctx, req.(*GetDiskUsageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveUnusedImage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveUnusedImageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveUnusedImage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveUnusedImage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveUnusedImage(ctx, req.(*RemoveUnusedImageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_CheckImageAccess_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(CheckImageAccessRequest)
 	if err := dec(in); err != nil {
@@ -1005,6 +1114,13 @@ func _HostService_Plan_Handler(srv interface{}, ctx context.Context, dec func(in
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _HostService_PlanDraft_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(HostServiceServer).PlanDraft(&grpc.GenericServerStream[PlanDraftRequest, PlanDraftResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_PlanDraftServer = grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]
 
 func _HostService_Apply_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(ApplyRequest)
@@ -1251,6 +1367,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_RemoveImage_Handler,
 		},
 		{
+			MethodName: "GetDiskUsage",
+			Handler:    _HostService_GetDiskUsage_Handler,
+		},
+		{
+			MethodName: "RemoveUnusedImage",
+			Handler:    _HostService_RemoveUnusedImage_Handler,
+		},
+		{
 			MethodName: "CheckImageAccess",
 			Handler:    _HostService_CheckImageAccess_Handler,
 		},
@@ -1348,6 +1472,11 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "UploadProject",
 			Handler:       _HostService_UploadProject_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "PlanDraft",
+			Handler:       _HostService_PlanDraft_Handler,
 			ClientStreams: true,
 		},
 		{

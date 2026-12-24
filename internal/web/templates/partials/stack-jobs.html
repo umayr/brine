@@ -1,4 +1,4 @@
-{{if .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-jobs-unknown" ""))}}<span>The jobs are unknown, because the recipe could not be read: {{.Problem}}</span>{{template "ui/alert-close"}}
+{{if .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-jobs-unknown" ""))}}<span>The jobs are unknown, because {{if not .Held}}the recipe could not be read: {{end}}{{.Problem}}</span>{{template "ui/alert-close"}}
 {{else if .Jobs}}<label class="ui-field"><span class="ui-label-text">Job</span><select class="ui-select ui-input-sm ui-mono" name="job" required>{{range .Jobs}}<option value="{{.}}">{{.}}</option>{{end}}</select></label>
 <button type="submit" class="ui-button ui-button-primary ui-button-sm" data-stack-action>{{icon "file-diff"}}<span>Plan job</span></button>
 {{else}}<p class="ui-label-hint" data-jobs-none>This stack's recipe has no jobs.</p>{{end}}

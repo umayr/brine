@@ -119,15 +119,15 @@ func TestReadListeners(t *testing.T) {
 }
 
 func TestSameHost(t *testing.T) {
-	if !sameHost("linux", "a", "6", "a", "6", false) {
+	if !orchestrator.SameHost("linux", "a", "6", "a", "6", false) {
 		t.Fatal("the same host")
 	}
 	for name, same := range map[string]bool{
-		"mac":           sameHost("darwin", "a", "6", "a", "6", false),
-		"other name":    sameHost("linux", "b", "6", "a", "6", false),
-		"other kernel":  sameHost("linux", "a", "7", "a", "6", false),
-		"in container":  sameHost("linux", "a", "6", "a", "6", true),
-		"nothing known": sameHost("linux", "", "", "", "", false),
+		"mac":           orchestrator.SameHost("darwin", "a", "6", "a", "6", false),
+		"other name":    orchestrator.SameHost("linux", "b", "6", "a", "6", false),
+		"other kernel":  orchestrator.SameHost("linux", "a", "7", "a", "6", false),
+		"in container":  orchestrator.SameHost("linux", "a", "6", "a", "6", true),
+		"nothing known": orchestrator.SameHost("linux", "", "", "", "", false),
 	} {
 		if same {
 			t.Error(name)

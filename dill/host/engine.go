@@ -66,7 +66,7 @@ func (h *Host) Info(ctx context.Context) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, Restore: true, SnapshotRemoval: true, DeleteVolumes: true, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
+	info := Info{API: APIVersion, Engine: h.kind, EngineID: id, Checks: true, PinnedImages: true, Snapshots: true, Restore: true, SnapshotRemoval: true, DeleteVolumes: true, Drafts: true, Actions: []Action{Up, Stop, Down, Remove, Teardown, Start, Restart, Job, Recover}}
 	switch err := orchestrator.CheckSecretFilesSupported(ctx, engine); {
 	case err == nil:
 		info.SecretFiles = true

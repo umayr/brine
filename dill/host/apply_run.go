@@ -56,6 +56,8 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart, job and recover only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
+	case r.Draft:
+		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "a draft is planned and never applied"}
 	}
 	if err := checkShip(r); err != nil {
 		return Result{}, err
@@ -84,6 +86,14 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	defer pending.Close()
 	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
 	defer a.out.close()
+	// No image is removed by hand while this may need it.
+	images, err := h.state.ShareImages(ctx, func() {
+		a.out.emit(EventResourceWaiting, nil, "", "", "Waiting for an image removal to finish")
+	})
+	if err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	defer images()
 	defer func() {
 		// A panic in run unwinds run's own defers first, so the qualified
 		// journal's lock and the secrets lock are already released when it is
@@ -95,7 +105,17 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}
 	}()
-	return a.run(ctx)
+	res, err = a.run(ctx)
+	// Only an up of the whole stack, or its teardown, lets go of what earlier
+	// recipes named. Failing to keeps more.
+	switch {
+	case res.Outcome != OutcomeSucceeded || a.ev == nil:
+	case r.Action == Up && len(r.Services) == 0:
+		_ = h.state.NoteImages(context.WithoutCancel(ctx), a.stack, a.ev.cfg.ImageRefs(), true)
+	case r.Action == Teardown:
+		_ = h.state.NoteImages(context.WithoutCancel(ctx), a.stack, nil, true)
+	}
+	return res, err
 }
 
 // recordedError is the error a recorded result is returned with.

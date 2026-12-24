@@ -100,6 +100,9 @@ type Entry struct {
 	Remote    string   `json:"remote,omitempty"`
 	// Op links the started and result entries of one operation-starting request.
 	Op string `json:"op,omitempty"`
+	// Count is how many requests alike this entry stands for, when it is not
+	// one alone. Only an agent's entries have it; see Repeats.
+	Count int `json:"count,omitempty"`
 
 	// Untrusted marks an entry with no authenticated actor. Such entries are rate
 	// limited and may use only part of the limit. It is not stored.
@@ -152,12 +155,13 @@ type Store struct {
 	mu sync.Mutex
 	// The owner's journal, and one for each role below.
 	journal
-	deployer, viewer journal
+	deployer, viewer, agent journal
 
 	dropped, throttled int
 	writeFailed        bool
 	anonymous          bucket
 	refusals           map[string]*bucket // by actor
+	repeats            map[repeatKey]*repeat
 }
 
 // bucket is what is left of a limit on how often something is recorded.
@@ -201,6 +205,7 @@ func Open(dir string, max int64) *Store {
 		journal:  journal{path: filepath.Join(dir, FileName)},
 		deployer: journal{path: filepath.Join(dir, "audit-deployer.jsonl")},
 		viewer:   journal{path: filepath.Join(dir, "audit-viewer.jsonl")},
+		agent:    journal{path: filepath.Join(dir, "audit-agent.jsonl")},
 	}
 	s.Status() // validate once at startup so the first request does not
 	return s

@@ -4,33 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
 )
-
-// validateInProcess checks the file at pklPath, or text in its place, with
-// Dill's host package inside Brine. It answers as Validate and ValidateContent
-// do: nil, an *EvaluatorError, or an error with Dill's message. A valid recipe's
-// job names come with it.
-//
-// The project is the file's own folder, the one Brine uploads to an agent, and
-// evaluation is confined to it as an agent's is: an import from outside the
-// folder fails here although the dill program allows it.
-func (r *Runner) validateInProcess(ctx context.Context, pklPath string, text *string) ([]string, error) {
-	stack, variables, err := r.stackOf(pklPath)
-	if err != nil {
-		return nil, err
-	}
-	folder := filepath.Dir(pklPath)
-	recipe := host.Recipe{Root: folder, Entrypoint: filepath.Base(pklPath), Variables: variables}
-	result, err := r.evaluate(ctx, stack, recipe, text, false)
-	if err != nil {
-		return nil, inFolder(err, folder, folder)
-	}
-	return answer(result, folder)
-}
 
 // stackOf is the name the recipe is deployed as and the variables it is
 // evaluated with.
@@ -51,19 +28,19 @@ func (r *Runner) stackOf(pklPath string) (string, map[string]string, error) {
 	return stack, variables, nil
 }
 
-func (r *Runner) evaluate(ctx context.Context, stack string, recipe host.Recipe, text *string, noNetwork bool) (host.Validation, error) {
-	// Container names are checked against the name Brine deploys the stack
-	// as, which the dill program gets from -p.
-	options := *r.InProcess
-	options.Stack, options.NoNetwork = stack, noNetwork
-	return host.Validate(ctx, options, recipe, text)
-}
-
-// evaluate checks the copy. Its messages name the folder that was copied, not
-// where the copy is.
+// evaluate checks the copy with Dill's host package inside Brine. Its messages
+// name the folder that was copied, not where the copy is.
+//
+// The project is the file's own folder, the one Brine uploads to an agent, and
+// evaluation is confined to it as an agent's is: an import from outside the
+// folder fails here although the dill program allows it.
 func (c *Copy) evaluate(ctx context.Context, text *string, noNetwork bool) (host.Validation, error) {
 	recipe := host.Recipe{Root: c.root, Entrypoint: c.file, Variables: c.variables}
-	result, err := c.runner.evaluate(ctx, c.stack, recipe, text, noNetwork)
+	// Container names are checked against the name Brine deploys the stack
+	// as, which the dill program gets from -p.
+	options := *c.runner.InProcess
+	options.Stack, options.NoNetwork, options.MemoryLimit = c.stack, noNetwork, c.memory
+	result, err := host.Validate(ctx, options, recipe, text)
 	if err != nil {
 		return result, inFolder(err, c.root, c.folder)
 	}

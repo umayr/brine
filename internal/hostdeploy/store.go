@@ -109,6 +109,12 @@ type Record struct {
 	// ByToken says a token of PlannedBy made the plan, so nobody may have read
 	// what it deploys.
 	ByToken bool `json:"planned_by_token,omitempty"`
+	// AgentSource says the plan is of source an agent wrote and nobody had
+	// applied a plan of, or that this was not known.
+	AgentSource bool `json:"agent_source,omitempty"`
+	// AppliedByPerson says a signed-in person sent the plan from the page that
+	// showed it.
+	AppliedByPerson bool `json:"applied_by_person,omitempty"`
 	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
 	// BindingsRevision is the revision of the stack\'s secret bindings at the
@@ -423,6 +429,10 @@ func (s *Store) Save(r *Record) error {
 	dir, err := s.stackDir(r.Stack)
 	if err != nil {
 		return err
+	}
+	// A new plan is of a stack that is here again.
+	if r.State == StateReviewed {
+		_ = os.Remove(filepath.Join(dir, deletedMark))
 	}
 	r.Version = 1
 	r.UpdatedAt = s.now().UTC()

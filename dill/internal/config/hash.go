@@ -76,6 +76,11 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		External bool
 		Internal bool `json:",omitempty"`
 		Aliases  []string
+		// Omitted when unset so existing services keep their hash.
+		Settings    *NetworkSettings `json:",omitempty"`
+		IPv4Address string           `json:",omitempty"`
+		IPv6Address string           `json:",omitempty"`
+		MACAddress  string           `json:",omitempty"`
 	}
 	var hashNetworks []hashNetwork
 	resolvedNets, err := svc.ResolveNetworks(stackName, name)
@@ -83,7 +88,8 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		return nil, fmt.Errorf("resolving networks: %w", err)
 	}
 	for _, n := range resolvedNets {
-		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Internal: n.Internal, Aliases: n.ExplicitAliases(name)})
+		hashNetworks = append(hashNetworks, hashNetwork{Network: n.EngineName, External: n.External, Internal: n.Internal, Aliases: n.ExplicitAliases(name),
+			Settings: n.Settings, IPv4Address: n.IPv4Address, IPv6Address: n.IPv6Address, MACAddress: n.MACAddress})
 	}
 	// Capability and device order does not change the container, so hash them sorted.
 	var hashCapAdd []string

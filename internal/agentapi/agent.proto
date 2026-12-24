@@ -43,6 +43,14 @@ service HostService {
   rpc ListImages(ListImagesRequest) returns (ListImagesResponse);
   rpc PullImage(PullImageRequest) returns (stream PullImageResponse);
   rpc RemoveImage(RemoveImageRequest) returns (RemoveImageResponse);
+  // GetDiskUsage asks the engine what takes up its disk, which is slow on a big
+  // engine: Brine calls it only when a person looks. Calls that arrive while one
+  // runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+  rpc GetDiskUsage(GetDiskUsageRequest) returns (GetDiskUsageResponse);
+  // RemoveUnusedImage removes one image after a review, without force, if it is
+  // still unused and nothing keeps it. Needs deploy. Served when
+  // FEATURE_DISK_USAGE is listed.
+  rpc RemoveUnusedImage(RemoveUnusedImageRequest) returns (RemoveUnusedImageResponse);
   // CheckImageAccess asks the registry, through the engine and without a login,
   // whether an image can be read. It downloads nothing. Needs deploy.
   rpc CheckImageAccess(CheckImageAccessRequest) returns (CheckImageAccessResponse);
@@ -87,6 +95,12 @@ service HostService {
   // Plan changes nothing on the engine, but it evaluates the project on the
   // host, and Pkl can read files and the network. Needs deploy.
   rpc Plan(PlanRequest) returns (PlanResponse);
+  // PlanDraft plans an up of a project nobody has accepted: without the network,
+  // in a private folder that is gone when the call ends. It stores nothing,
+  // writes no secret file, and its plan has no digest, so nothing can apply it.
+  // It is a call of its own so that an agent that does not know it refuses it
+  // and never plans a draft as a normal request. Needs deploy.
+  rpc PlanDraft(stream PlanDraftRequest) returns (PlanDraftResponse);
   // Apply runs a plan. Needs deploy. Brine never repeats it by itself.
   rpc Apply(ApplyRequest) returns (stream ApplyResponse);
   // Cancel stops a running Apply by request ID. Closing the Apply stream never
@@ -166,8 +180,11 @@ enum Feature {
   // FEATURE_DESCRIBE_PROJECT is listed, with deploy access, when the agent
   // serves DescribeProject.
   FEATURE_DESCRIBE_PROJECT = 12;
+  // FEATURE_DISK_USAGE is listed when the agent serves GetDiskUsage and
+  // RemoveUnusedImage.
+  FEATURE_DISK_USAGE = 13;
   // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
-  // CheckImageVersions. 13 is another feature's.
+  // CheckImageVersions.
   FEATURE_IMAGE_VERSIONS = 14;
 }
 
@@ -219,6 +236,8 @@ message DeployInfo {
   // delete_volumes is host.Info.DeleteVolumes: a teardown takes
   // DeployRequest.delete_volumes.
   bool delete_volumes = 9;
+  // plan_drafts says that PlanDraft answers.
+  bool plan_drafts = 10;
 }
 
 message HostInfo {
@@ -445,6 +464,69 @@ message RemoveImageRequest {
 }
 
 message RemoveImageResponse {}
+
+message GetDiskUsageRequest {}
+
+// Amount is how many there are and the disk they take. An unset field is what
+// the engine did not report.
+message Amount {
+  optional uint64 count = 1;
+  optional uint64 bytes = 2;
+}
+
+message GetDiskUsageResponse {
+  // observed_at is when the host read this; RemoveUnusedImage takes it back.
+  google.protobuf.Timestamp observed_at = 1;
+  string engine_id = 2;
+  Amount images = 3;
+  Amount stopped_containers = 4;
+  Amount volumes = 5;
+  Amount build_cache = 6;
+  // unused_images are the images no container uses. Unset if they could not be
+  // listed, and then so is disk_images.
+  Amount unused_images = 7;
+  repeated DiskImage disk_images = 8;
+  // kept_unknown says why the host cannot say what is kept. Nothing may be
+  // removed then.
+  string kept_unknown = 9;
+}
+
+// DiskImage is one image no container uses.
+message DiskImage {
+  string id = 1;
+  repeated string names = 2;
+  int64 size_bytes = 3;
+  google.protobuf.Timestamp created_at = 4;
+  // kept says why the host keeps it: "go_back", "snapshot" or "named". Empty
+  // with no kept_unknown means it can be removed.
+  string kept = 5;
+}
+
+message RemoveUnusedImageRequest {
+  // id is the full image ID.
+  string id = 1;
+  // names and reviewed_at are what GetDiskUsage answered: an image renamed or
+  // pulled since is not removed. reviewed_at is its observed_at, by the host's
+  // clock, and at most 15 minutes old.
+  repeated string names = 2;
+  google.protobuf.Timestamp reviewed_at = 3;
+}
+
+enum ImageRemoval {
+  IMAGE_REMOVAL_UNSPECIFIED = 0; // unknown
+  IMAGE_REMOVAL_REMOVED = 1;
+  IMAGE_REMOVAL_IN_USE = 2;
+  IMAGE_REMOVAL_KEPT = 3;
+  // STOPPED is a removal that gave way to a deploy: the image was not removed,
+  // and the rest of the review is not to be sent.
+  IMAGE_REMOVAL_STOPPED = 4;
+}
+
+message RemoveUnusedImageResponse {
+  ImageRemoval outcome = 1;
+  // reason says why an image was kept, in a fixed sentence.
+  string reason = 2;
+}
 
 message ListResourcesRequest {}
 
@@ -907,6 +989,29 @@ message PlanResponse {
   }
 }
 
+message PlanDraftRequest {
+  oneof part {
+    PlanDraftBegin begin = 1;
+    // chunk continues the archive, as in UploadProjectRequest.
+    bytes chunk = 2;
+    UploadEnd end = 3;
+  }
+}
+
+message PlanDraftBegin {
+  string stack = 1;
+  // entrypoint and variables are as in DeployRecipe.
+  string entrypoint = 2;
+  map<string, string> variables = 3 [debug_redact = true];
+}
+
+message PlanDraftResponse {
+  oneof answer {
+    DeployPlan plan = 1;
+    Refusal refusal = 2;
+  }
+}
+
 // DeployPlan is host.Plan. Brine stores it with the exact DeployRequest, because
 // Apply needs that request, timeout included, to match the digest.
 message DeployPlan {
@@ -926,6 +1031,8 @@ message DeployPlan {
   // removals are of an up, one for each service whose snapshot block has a
   // remove command and expired snapshots.
   repeated PlannedRemoval removals = 10;
+  // unchecked_secrets is host.Plan.UncheckedSecrets, only of a PlanDraft.
+  repeated string unchecked_secrets = 11;
 }
 
 // PlannedRemoval is host.SnapshotRemoval.

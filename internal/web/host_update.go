@@ -128,6 +128,11 @@ type UpdateReview struct {
 // image is fetched. rec is that plan.
 func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes *[]string) (in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, rec *hostdeploy.Record, err error) {
 	var none hostdeploy.UpdatePulls
+	// An update pulls before its plan is seen, and with saved logins, so nothing
+	// that only an agent has named is pulled, for a person neither.
+	if err := h.hostDeploy.AgentSourceHeld(name); err != nil {
+		return in, none, nil, err
+	}
 	in, err = h.automateInput(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
 	if err != nil {
 		return in, none, nil, err
@@ -158,6 +163,10 @@ func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes 
 	}
 	pulls, err = hostdeploy.PullsOf(plan, support.PullPlatform)
 	if err != nil {
+		return in, none, nil, err
+	}
+	// A draft may have been accepted before the source was read.
+	if err := h.hostDeploy.AgentSourceHeld(name); err != nil {
 		return in, none, nil, err
 	}
 	return in, pulls, rec, nil

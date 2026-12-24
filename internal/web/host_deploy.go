@@ -52,6 +52,12 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 		svc.Changers = func(stack string) ([]string, error) { return h.store.Changers(stack) }
 		svc.ChangesDeployed = func(stack string, through time.Time) error { return h.store.ChangesDeployed(stack, through) }
 	}
+	if svc != nil && svc.Agents == nil && h.store != nil {
+		svc.Agents = h.store
+	}
+	if svc != nil && svc.Confined == nil && h.agent != nil && h.agent.Dill() != nil {
+		svc.Confined = h.confinedSecrets
+	}
 	if svc != nil && svc.Current == nil {
 		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
 			st, err := h.store.Get(name)
@@ -63,6 +69,23 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 		}
 	}
 	h.hostDeploy = svc
+}
+
+// confinedSecrets is hostdeploy.Service.Confined.
+func (h *Handler) confinedSecrets(ctx context.Context, name string) ([]secretfiles.Requirement, error) {
+	stack, err := h.store.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	grants, err := h.agent.Dill().ConfinedSecrets(ctx, stack.PklPath)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]secretfiles.Requirement, len(grants))
+	for i, g := range grants {
+		out[i] = secretfiles.Requirement{Name: g.Name, UID: uint32(g.UID), GID: uint32(g.GID), Mode: fmt.Sprintf("%04o", g.Mode)}
+	}
+	return out, nil
 }
 
 func (h *Handler) hostDeployOn() bool { return h.hosts != nil && h.hostDeploy != nil }
@@ -213,8 +236,10 @@ func (h *Handler) RemoveSecretFiles(ctx context.Context, stack *store.Stack) err
 
 type stackJobsData struct {
 	Jobs []string
-	// Problem says why the jobs are not known.
+	// Problem says why the jobs are not known. Held says that nothing evaluated
+	// the recipe, because an agent wrote it.
 	Problem string
+	Held    bool
 }
 
 // stackJobs lists the jobs of the stack's recipe for Run job, evaluated from the
@@ -232,7 +257,8 @@ func (h *Handler) stackJobs(w http.ResponseWriter, r *http.Request) {
 		data.Jobs, err = h.agent.Dill().Jobs(r.Context(), stack.PklPath)
 	}
 	if err != nil {
-		data.Problem = err.Error()
+		_, held := hostdeploy.HeldReason(err)
+		data.Problem, data.Held = cmp.Or(held, err.Error()), held != ""
 	}
 	h.renderPartial(w, r, "stack-jobs", data)
 }
@@ -386,6 +412,9 @@ type hostReviewData struct {
 	// Unsettled is a deploy that would change nothing after one that did not
 	// succeed. It is still offered: it waits for what that one left.
 	Unsettled bool
+	// AgentSource is a deploy that changes nothing, of source an agent wrote:
+	// applying it is how a person lets the stack deploy on its own again.
+	AgentSource bool
 
 	// Deploys is a deploy or update, ActionName its action word. Rollback is
 	// whether it puts the previous containers back if it fails, and
@@ -592,7 +621,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	// when the images were pulled first.
 	d.Data = h.dataReview(ctx, rec, plan)
 	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.unsettled(rec.Stack)
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled
+	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
 }
 
@@ -669,6 +699,8 @@ func fallbackText(f string) string {
 		return "Brine could not read this stack's files, so the host found its containers by their labels, without the project. No hooks run and no dependency order is known."
 	case hostdeploy.FallbackEvaluate:
 		return "The host could not evaluate this stack's files, so it found its containers by their labels, without the project. No hooks run and no dependency order is known."
+	case hostdeploy.FallbackHeld:
+		return "An agent wrote this stack's files, and nobody has applied a plan of them yet, so nothing reads them: the host found the stack's containers by their labels, without the project. No hooks run and no dependency order is known."
 	}
 	return ""
 }
@@ -913,12 +945,15 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 	var secret *secretfiles.Error
 	var refusedHost *hosts.RefusedError
 	var source *hostdeploy.SourceError
+	_, held := hostdeploy.HeldReason(err)
 	switch {
 	case errors.Is(err, hostdeploy.ErrNeedsApproval):
 		n.Title = "Waiting for approval"
 		n.Text = approvalWhy(err) + " Nothing was sent."
 	case errors.Is(err, hostdeploy.ErrApprovalOff):
 		n.Text = approvalWhy(err) + " Nothing was sent."
+	case held != "":
+		n.Text = sentence(held) + ". Nothing was sent."
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
 		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
@@ -1216,6 +1251,8 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		Recover: r.PostFormValue("recover"), GoBack: goBack,
 		// Only this review asks to delete data, and only a teardown can.
 		DeleteData: r.PostFormValue("volumes") == "delete",
+		// A stop or down does without source that is held.
+		Seen: hostdeploy.NeedsProject(action),
 	}
 	if err := dataChoices(r, &in); err != nil {
 		h.hostNotice(w, r, hostNoticeData{Tone: "warn", Title: "Not done", Text: sentence(err.Error()) + ". Nothing was sent."})
@@ -1329,7 +1366,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	in := hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
-		Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"],
+		Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"], Seen: true,
 	}
 	// Auto-deploy is turned off before a go back or a restore is sent, so that
 	// it cannot deploy the new version over it.

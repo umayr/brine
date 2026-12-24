@@ -253,6 +253,38 @@ func TestRuleRefusesAnEditMadeMeanwhile(t *testing.T) {
 	}
 }
 
+// What an agent wrote is a person's to plan first, also when it is accepted while
+// the rule is at work.
+func TestRuleLeavesAnAgentsSourceAlone(t *testing.T) {
+	for name, at := range map[string]int{"before": 0, "during the first plan": 1, "during the second": 2} {
+		t.Run(name, func(t *testing.T) {
+			r, read, _, _ := ruleRig(t)
+			change, applies, was := r.due(t, "minor")[0], r.host.applies, read()
+			mark := func() {
+				if err := r.store.MarkAgentSource("web", ""); err != nil {
+					t.Error(err)
+				}
+			}
+			plans := 0
+			r.host.onPlan = func() {
+				if plans++; plans == at {
+					mark()
+				}
+			}
+			if at == 0 {
+				mark()
+			}
+			out, err := r.rule(t, change)
+			if !errors.Is(err, hostdeploy.ErrAgentSource) || out.Sent || r.host.applies != applies || read() != was {
+				t.Fatal(err, out.Sent, read())
+			}
+			if at == 0 && plans != 0 {
+				t.Fatal("a held source was planned")
+			}
+		})
+	}
+}
+
 func TestRulePutsTheRecipeBack(t *testing.T) {
 	restored := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "restored"}}
 	broken := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "failed"}}

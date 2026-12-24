@@ -1,0 +1,131 @@
+package store
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// AgentSource says that an agent wrote source of a stack, which a person
+// accepted without having seen its plan on the host. It is kept on the stack, so
+// it outlives Brine's process, and automation deploys nothing while it holds.
+type AgentSource struct {
+	// At is when a draft was last accepted, or source restored since.
+	At time.Time `json:"at"`
+	// Held is set by either, and ends once an apply of the stack by a person has
+	// succeeded. It is of the whole stack: whatever becomes of the files that were
+	// changed, it stays.
+	Held bool `json:"held,omitempty"`
+	// Before is the SourceDigest of what the stack was before the first such
+	// change, or "" where there is nothing to go back to.
+	Before string `json:"before,omitempty"`
+}
+
+// AgentSources keeps AgentSource.
+type AgentSources interface {
+	// CreateAgentFiles is CreateFiles of files an agent wrote.
+	CreateAgentFiles(name, entrypoint string, files map[string]string) (*Stack, error)
+	SourceDigest(name string) (string, error)
+	MarkAgentSource(name, before string) error
+	AgentUnseen(name string) (bool, error)
+	AgentSourceSeen(name string, through time.Time) error
+}
+
+// agentWrote marks the stack, whose SourceDigest was before until then. What an
+// earlier mark holds stays: that is what a person last deployed.
+func (s *Stack) agentWrote(before string) {
+	if s.Agent == nil {
+		s.Agent = &AgentSource{}
+	}
+	s.Agent.At = time.Now().UTC()
+	if !s.Agent.Held {
+		s.Agent.Held, s.Agent.Before = true, before
+	}
+}
+
+// CreateAgentFiles implements [AgentSources]. The stack is never there unmarked.
+func (s *FSStore) CreateAgentFiles(name, entrypoint string, files map[string]string) (*Stack, error) {
+	return s.createFiles(name, entrypoint, files, true, nil)
+}
+
+// SourceDigest is a digest of everything a deploy sends of the stack: which file
+// is its entrypoint, and every file's name and text.
+func (s *FSStore) SourceDigest(name string) (string, error) {
+	stack, err := s.Get(name)
+	if err != nil {
+		return "", err
+	}
+	files, err := s.SourceFiles(name)
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(files)
+	all := sha256.New()
+	fmt.Fprintf(all, "%q\n", stack.EffectiveEntrypoint())
+	for _, file := range files {
+		text, err := s.ReadSourceFile(name, file)
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", file, err)
+		}
+		fmt.Fprintf(all, "%q %x\n", file, sha256.Sum256([]byte(text)))
+	}
+	return hex.EncodeToString(all.Sum(nil)), nil
+}
+
+// MarkAgentSource records that an agent's text takes the place of source whose
+// SourceDigest is before. It is called before the files change, and again once
+// they have, so that a plan which read them in between is not taken for one of
+// the new text.
+func (s *FSStore) MarkAgentSource(name, before string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return err
+	}
+	stack.agentWrote(before)
+	return s.writeMetaRaw(stack)
+}
+
+// AgentUnseen reports whether the stack's source holds what an agent wrote and
+// no person has deployed since. It does not while all of the source is again as
+// it was before. With an error it is not known.
+func (s *FSStore) AgentUnseen(name string) (bool, error) {
+	stack, err := s.Get(name)
+	if err != nil {
+		return false, err
+	}
+	if stack.Agent == nil || !stack.Agent.Held {
+		return false, nil
+	}
+	// A Git stack has another source by now, which nobody has seen either.
+	if stack.Git != nil || stack.Agent.Before == "" {
+		return true, nil
+	}
+	now, err := s.SourceDigest(name)
+	return now != stack.Agent.Before, err
+}
+
+// AgentSourceSeen records that a person's apply succeeded, of a plan which began
+// to read the stack at through. A mark made since then stays.
+func (s *FSStore) AgentSourceSeen(name string, through time.Time) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return err
+	}
+	if stack.Agent == nil || !stack.Agent.Held || !through.After(stack.Agent.At) {
+		return nil
+	}
+	stack.Agent.Held, stack.Agent.Before = false, ""
+	return s.writeMetaRaw(stack)
+}

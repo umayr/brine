@@ -29,6 +29,8 @@ type Deployer interface {
 	WriteSecret(context.Context, string, host.SecretGrant, []byte) error
 	RemoveSecret(context.Context, string, string) (bool, error)
 	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
+	KeptImages(context.Context) (map[string]host.ImageUse, error)
+	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -45,6 +47,9 @@ type Deploying struct {
 	// the same from one upload to the next, so that a redeploy keeps the data.
 	// Nil leaves relative bind mounts inside the uploaded snapshot.
 	BindRoot func(stack string) (string, error)
+	// BindPath is the path BindRoot answers with, without making the folder. It
+	// is set with BindRoot, and drafts are not planned where only one is.
+	BindPath func(stack string) (string, error)
 	// ShipBinds has Dill put the files an up's services bind relatively, and the
 	// folders for their data, into BindRoot before it changes a container. Set
 	// it only where BindRoot is the agent's own folder for the stack, so that
@@ -60,6 +65,7 @@ type deployState struct {
 	running  map[string]*operation // by request ID
 	draining bool                  // the agent is stopping: nothing new starts
 	uploads  counter
+	drafts   counter
 	// unoffered is why Describe last left deploying out, or "".
 	unoffered string
 	snapshot  sync.Mutex // one change to the snapshot folders at a time
@@ -128,7 +134,7 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	// Dill reports no flag for Plan.Images: it came with the Dill this agent is
 	// built with.
 	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true,
-		Snapshots: info.Snapshots, Restore: info.Restore, SnapshotRemoval: info.SnapshotRemoval, DeleteVolumes: info.DeleteVolumes}
+		Snapshots: info.Snapshots, Restore: info.Restore, SnapshotRemoval: info.SnapshotRemoval, DeleteVolumes: info.DeleteVolumes, PlanDrafts: info.Drafts && d.canPlanDrafts()}
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
@@ -231,6 +237,8 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 		defer close(op.done)
 		defer s.endOperation(id)
 		defer cancel()
+		s.imagesChanged()
+		defer s.imagesChanged()
 		result, err := d.Deployer.Apply(ctx, host.ApplyRequest{RequestID: id, Request: request, Digest: in.GetDigest(), Logins: hostLogins(in.GetLogins())}, func(e host.Event) {
 			select {
 			case events <- e:

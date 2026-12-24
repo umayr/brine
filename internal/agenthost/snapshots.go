@@ -107,41 +107,9 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 	}
 	defer os.Remove(archive.Name())
 	defer archive.Close()
-
-	hash, total := sha256.New(), 0
-	var want []byte
-	for want == nil {
-		message, err := stream.Recv()
-		if errors.Is(err, io.EOF) {
-			return agentapi.NewError(agentapi.ReasonInvalidArgument, "the upload ended without its digest")
-		}
-		if err != nil {
-			return err
-		}
-		switch {
-		case message.GetEnd() != nil:
-			want = message.GetEnd().GetSha256()
-			if len(want) != sha256.Size {
-				return agentapi.NewError(agentapi.ReasonInvalidArgument, "the digest is not a SHA-256")
-			}
-		case message.GetChunk() != nil:
-			if total += len(message.GetChunk()); total > maxArchiveBytes {
-				return agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
-			}
-			hash.Write(message.GetChunk())
-			if _, err := archive.Write(message.GetChunk()); err != nil {
-				return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
-			}
-		default:
-			return agentapi.NewError(agentapi.ReasonInvalidArgument, "an upload has one start, chunks and one end")
-		}
-	}
-	digest := hash.Sum(nil)
-	if string(digest) != string(want) {
-		return agentapi.NewError(agentapi.ReasonInvalidArgument, "what arrived is not what was sent")
-	}
-	if _, err := archive.Seek(0, io.SeekStart); err != nil {
-		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	digest, err := receive(archive, maxArchiveBytes, func() (archivePart, error) { return stream.Recv() })
+	if err != nil {
+		return err
 	}
 
 	stackDir := filepath.Join(d.Snapshots, stack)
@@ -212,6 +180,53 @@ func (s *Service) UploadProject(stream agentapi.HostService_UploadProjectServer)
 		}
 		return stream.SendAndClose(snapshotResponse(id, meta))
 	}
+}
+
+// archivePart is what follows the start of an upload.
+type archivePart interface {
+	GetChunk() []byte
+	GetEnd() *agentapi.UploadEnd
+}
+
+// receive writes an archive to file, checks it against the digest that ends it
+// and returns that, with the file at its start.
+func receive(file *os.File, limit int, next func() (archivePart, error)) ([]byte, error) {
+	hash, total := sha256.New(), 0
+	var want []byte
+	for want == nil {
+		message, err := next()
+		if errors.Is(err, io.EOF) {
+			return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the upload ended without its digest")
+		}
+		if err != nil {
+			return nil, err
+		}
+		switch {
+		case message.GetEnd() != nil:
+			want = message.GetEnd().GetSha256()
+			if len(want) != sha256.Size {
+				return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the digest is not a SHA-256")
+			}
+		case message.GetChunk() != nil:
+			if total += len(message.GetChunk()); total > limit {
+				return nil, agentapi.NewError(agentapi.ReasonLimitExceeded, "the project is too large")
+			}
+			hash.Write(message.GetChunk())
+			if _, err := file.Write(message.GetChunk()); err != nil {
+				return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+			}
+		default:
+			return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "an upload has one start, chunks and one end")
+		}
+	}
+	digest := hash.Sum(nil)
+	if string(digest) != string(want) {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "what arrived is not what was sent")
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent cannot store snapshots")
+	}
+	return digest, nil
 }
 
 // snapshotID names the n-th folder of one upload of a stack. The first is

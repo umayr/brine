@@ -35,6 +35,8 @@ import (
 //     with a CSRF token on a change, or by API token. The old API token is an
 //     owner's.
 //   - metrics: the owner, and the metrics key.
+//   - propose: a token that proposes changes, and nobody else, the owner
+//     included. Such a token reaches no other route.
 //
 // The decisions are made in auth.Middleware, before any handler, from the one
 // table in internal/auth/roles.go; a route that table leaves out is the owner's.
@@ -67,6 +69,26 @@ var routeClasses = map[string]string{
 	"GET /api/health":              "public",
 	"POST /logout":                 "viewer",
 	"GET /metrics":                 "metrics",
+	"GET /settings/agents":         "owner",
+	"POST /settings/agents":        "owner",
+	"GET /drafts/{id}":             "owner",
+	"POST /drafts/{id}/review":     "owner",
+	"POST /drafts/{id}/accept":     "owner",
+	"POST /drafts/{id}/discard":    "owner",
+
+	"POST /mcp":                         "propose",
+	"GET /mcp":                          "propose",
+	"DELETE /mcp":                       "propose",
+	"GET /api/agent/stacks":             "propose",
+	"GET /api/agent/stacks/{name}":      "propose",
+	"GET /api/agent/stacks/{name}/logs": "propose",
+	"POST /api/agent/check":             "propose",
+	"GET /api/agent/drafts":             "propose",
+	"POST /api/agent/drafts":            "propose",
+	"GET /api/agent/drafts/{id}":        "propose",
+	"PUT /api/agent/drafts/{id}":        "propose",
+	"DELETE /api/agent/drafts/{id}":     "propose",
+	"POST /api/agent/drafts/{id}/plan":  "propose",
 
 	"GET /api/stacks/":                  "viewer",
 	"GET /api/recipes/":                 "owner",
@@ -76,6 +98,11 @@ var routeClasses = map[string]string{
 	"POST /api/stacks/{name}/restart":   "deployer",
 
 	"DELETE /api/images/{id}":                     "owner",
+	"POST /api/images/remove-unused":              "owner",
+	"POST /web/disk/remove":                       "owner",
+	"GET /api/disk-usage":                         "viewer",
+	"GET /images/disk":                            "viewer",
+	"GET /web/disk":                               "viewer",
 	"DELETE /api/recipes/{slug}/":                 "owner",
 	"DELETE /api/stacks/{name}/":                  "owner",
 	"DELETE /api/stacks/{name}/files/{filename}/": "owner",
@@ -470,7 +497,7 @@ func walkRoutes(t *testing.T, s *Server) []string {
 	return routes
 }
 
-var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner}
+var classRank = map[string]auth.Role{"viewer": auth.RoleViewer, "deployer": auth.RoleDeployer, "owner": auth.RoleOwner, "metrics": auth.RoleOwner, "propose": auth.RoleOwner + 1}
 
 func TestEveryRouteIsClassified(t *testing.T) {
 	f := newClassFixture(t)
@@ -496,6 +523,8 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		sessions[role] = f.session(t, "sso:"+role.String(), role)
 		tokens[role] = f.token(t, role.String()+"-token", role)
 	}
+	stack, _ := strings.CutPrefix(routePath("/{name}"), "/")
+	proposer, elsewhere := f.proposeToken(t, "agent", stack), f.proposeToken(t, "another-agent", stack+"-2")
 
 	for _, route := range routes {
 		method, pattern, _ := strings.Cut(route, " ")
@@ -532,7 +561,7 @@ func TestEveryRouteIsClassified(t *testing.T) {
 		}
 
 		// A change needs the session's CSRF token or a key.
-		check("password session", f.as(f.owner, true, method, path), true)
+		check("password session", f.as(f.owner, true, method, path), class != "propose")
 		for _, role := range roles {
 			allowed := role >= need
 			name := role.String()
@@ -550,7 +579,11 @@ func TestEveryRouteIsClassified(t *testing.T) {
 				}
 			}
 		}
-		check("old API token", withToken(f.ownerToken, method, path), true)
+		check("old API token", withToken(f.ownerToken, method, path), class != "propose")
+		check("propose token", withToken(proposer, method, path), class == "propose")
+		if class == "propose" && strings.Contains(pattern, "{name}") {
+			check("propose token for another stack", withToken(elsewhere, method, path), false)
+		}
 		check("invalid token", withToken("not-a-token", method, path), false)
 
 		check("metrics key", withToken(f.metricsKey, method, path), class == "metrics")
@@ -591,6 +624,20 @@ func (f *classFixture) token(t *testing.T, name string, role auth.Role) string {
 	err := errors.New("not admitted")
 	f.asOwner(func(r *http.Request) {
 		secret, err = f.authn.CreateToken(r, f.password, name, role, time.Hour)
+	})
+	if err != nil {
+		t.Fatalf("token %s was not made: %v", name, err)
+	}
+	return secret
+}
+
+// proposeToken makes a token that proposes changes for one stack.
+func (f *classFixture) proposeToken(t *testing.T, name, stack string) string {
+	t.Helper()
+	var secret string
+	err := errors.New("not admitted")
+	f.asOwner(func(r *http.Request) {
+		secret, err = f.authn.CreateProposeToken(r, f.password, name, auth.Proposal{Stacks: []auth.BoundStack{{Name: stack, Made: time.Now()}}, Logs: true, New: true}, time.Hour)
 	})
 	if err != nil {
 		t.Fatalf("token %s was not made: %v", name, err)

@@ -20,7 +20,15 @@ Filter by actor, action, object, host, stack or revision.
   it did; see History).
 - `remote` is the direct peer, or behind a
   [trusted proxy](security.md#sign-in) the address it gives.
+- Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
+  `object` is how many were removed and their size. The names are on the disk
+  usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
 - A person's token is `token:<name> (sso:<handle>)`.
+- An agent's call, by API or MCP, is `agent.call`, reads included, with the
+  token, the tool and the stack. What it sent and was answered is not recorded.
+  Reads, checks and plans that are alike leave one entry an hour: the first at
+  once, then one whose `count` is how many followed. Saving and discarding a
+  draft, refusals and failures have an entry each.
 - A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),
   `refused` (401, 403, 429), `invalid` (other 4xx), `error` (5xx). An accepted
@@ -36,16 +44,17 @@ query strings (beyond the host and options above) or file contents.
 ## Storage
 
 `<data-dir>/audit/`, mode 0600 files in a 0700 folder (`--audit-dir`), with
-three journals of two files each:
+four journals of two files each:
 
 | Files | Holds |
 |---|---|
 | `audit.jsonl`, `audit.jsonl.1` | The owner, webhooks, sign-ins and refusals of strangers |
 | `audit-deployer.jsonl`, `.1` | Deployers and their tokens |
 | `audit-viewer.jsonl`, `.1` | Viewers and their tokens |
+| `audit-agent.jsonl`, `.1` | [Agents'](security.md#agents) tokens |
 
 The page and the export show them as one list by time. Each journal keeps up to
-4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB), so up to 12 MiB in all. Every
+4 MiB (`--audit-max-bytes`, 64 KiB to 32 MiB), so up to 16 MiB in all. Every
 entry is flushed to disk before the request is answered.
 
 - At half its limit a journal's current file replaces the older one, **dropping
