@@ -77,8 +77,7 @@ test.describe('deployed revision on the stack status line', () => {
     await page.goto(base + '/stacks/billing');
     await expect(deployed(page)).toHaveText(/^deployed r1/);
     await expect(ahead(page)).toContainText('r2 not deployed');
-    await expect(page.locator('#stack-news')).toContainText(/Last \w+( \w+)?: /);
-    await expect(page.locator('#stack-news')).toContainText('failed', { ignoreCase: true });
+    await expect(page.locator('#stack-news')).toContainText('Last deploy failed');
     await page.locator('#stack-details summary').click();
     await expect(page.locator('#stack-deploy-facts')).toContainText('last deploy failed');
   });
