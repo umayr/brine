@@ -63,6 +63,11 @@ test('a Compose word finds the Dill name', () => {
   assert.equal(found.detail, 'Compose: depends_on');
 });
 
+test('GPUs start as all of them, and runtime finds them', () => {
+  assert.ok(labels(inService('gp|')).includes('gpus'));
+  assert.equal(at(inService('runtime|')).result.options.find(o => o.label === 'runtime').displayLabel, 'gpus');
+});
+
 test('the next step on an empty row', () => {
   const { state, pos } = at(inService('image = "nginx"\n      |'));
   assert.deepEqual(nextStep(state, pos), ['ports', 'environment', 'mounts']);

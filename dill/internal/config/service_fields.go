@@ -81,6 +81,12 @@ func (d Device) Normalized() Device {
 	return d
 }
 
+// String is the device as Docker's --device takes it.
+func (d Device) String() string {
+	d = d.Normalized()
+	return d.HostPath + ":" + d.ContainerPath + ":" + d.Permissions
+}
+
 var devicePermissions = []string{"r", "w", "m", "rw", "rm", "wm", "rwm"}
 
 // validAbsolutePath mirrors the Pkl AbsolutePath type alias.
@@ -260,7 +266,7 @@ func (s *Service) RetryLimit() int {
 }
 
 // ValidateServiceFields mirrors the Pkl constraints on restartRetries, capAdd,
-// devices, cpuset and the process and runtime fields for configurations that did
+// devices, gpus, cpuset and the process and runtime fields for configurations that did
 // not come through Pkl.
 func ValidateServiceFields(svc *Service) error {
 	if svc.RestartRetries != nil {
@@ -303,6 +309,11 @@ func ValidateServiceFields(svc *Service) error {
 			return fmt.Errorf("devices: container path %q is duplicated", n.ContainerPath)
 		}
 		targets[n.ContainerPath] = true
+	}
+	if svc.GPUs != nil {
+		if err := svc.GPUs.Validate(); err != nil {
+			return err
+		}
 	}
 	if svc.Cpuset != "" {
 		canon, err := CanonicalCpuset(string(svc.Cpuset))

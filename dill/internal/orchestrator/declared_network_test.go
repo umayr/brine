@@ -132,7 +132,7 @@ func TestAttachmentsFromAliasesAreSorted(t *testing.T) {
 // Every limit is reported, each with its ID, and the first is the error's text.
 func TestCapabilityErrorListsEveryLimit(t *testing.T) {
 	err := ValidateCapabilities("podman", map[string]*config.Service{
-		"a": {Devices: []config.Device{{HostPath: "/dev/null"}}},
+		"a": {Devices: []config.Device{{HostPath: "/dev/a:b"}}},
 		"b": {NetworkMode: "bridge"},
 	})
 	var lacking *CapabilityError

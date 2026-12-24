@@ -37,6 +37,7 @@ const quiet = {
   'a helper module': 'value = 1\nconfig { anything = true }\n',
   'declared by a variable': `${HEAD}local vols = new Mapping { ["a"] {} }\nconfig {\n  volumes = vols\n  services { ["a"] { image = "x"; mounts { new VolumeMount { volume = "a"; target = "/a" } } } }\n}\n`,
   'a dependency that need not be there': web('dependsOn { new Dependency { service = "gone"; required = false } }'),
+  'every form of gpus': stack('    ["a"] { image = "x"; gpus = "all" }\n    ["b"] { image = "x"; gpus = 2 }\n    ["c"] { image = "x"; gpus { "0"; "GPU-3a23c669" } }'),
   'two addresses for one port': stack('    ["a"] { image = "x"; ports { new Port { target = 1; published = 80; hostIp = "127.0.0.1" } } }\n    ["b"] { image = "x"; ports { new Port { target = 1; published = 80; hostIp = "127.0.0.2" } } }'),
   'sizes, times and other units': web('memLimit = 1.5.gib\n      stopGracePeriod = 1.min\n      shmSize = 64.mb\n      restartRetries = 3\n      groupAdd { 44; "video" }\n      cpus = 0.5'),
   "another module's class": `${HEAD}import "other.pkl"\nlocal x = new other.Service { colour = "red" }\nconfig { services {} }\n`,

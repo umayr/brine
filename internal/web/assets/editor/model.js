@@ -32,9 +32,9 @@ export function createModel(data, { strict = true } = {}) {
   }
   function literals(type) {
     const e = expand(type);
-    if (!e) return null;
+    if (!e || e.includes('<')) return null;
     const out = [];
-    for (const part of e.includes('<') ? [e] : e.split('|')) {
+    for (const part of e.split('|')) {
       if (part.startsWith('"')) out.push(part.slice(1, -1));
       else if (part !== e && has(aliases, part)) { const inner = literals(part); if (!inner) return null; out.push(...inner); }
       else return null;

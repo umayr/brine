@@ -110,3 +110,29 @@ func TestPodmanCapabilityDrift(t *testing.T) {
 		})
 	}
 }
+
+func TestDeviceDrift(t *testing.T) {
+	svc := &config.Service{Image: "app:1", BaseDir: "/b", Devices: []config.Device{{HostPath: "/dev/b"}, {HostPath: "/dev/a", ContainerPath: "/dev/x", Permissions: "r"}}, GPUs: &config.GPUs{IDs: []string{"0", "1"}}}
+	same := func() *orchestrator.LiveConfig {
+		live := matching(t, svc)
+		live.Devices, live.GPUs, live.DevicesKnown = []string{"/dev/a:/dev/x:r", "/dev/b:/dev/b:rwm"}, "device=0,1", true
+		return live
+	}
+	for name, tc := range map[string]struct {
+		alter func(*orchestrator.LiveConfig)
+		want  string
+	}{
+		"same":            {func(*orchestrator.LiveConfig) {}, ""},
+		"permissions":     {func(l *orchestrator.LiveConfig) { l.Devices[0] = "/dev/a:/dev/x:rwm" }, "devices"},
+		"one more":        {func(l *orchestrator.LiveConfig) { l.Devices = append(l.Devices, "/dev/c:/dev/c:rwm") }, "devices"},
+		"other GPUs":      {func(l *orchestrator.LiveConfig) { l.GPUs = "all" }, "gpus"},
+		"neither":         {func(l *orchestrator.LiveConfig) { l.Devices, l.GPUs = nil, "" }, "devices,gpus"},
+		"Podman, unknown": {func(l *orchestrator.LiveConfig) { l.Devices, l.GPUs, l.DevicesKnown = nil, "", false }, ""},
+	} {
+		live := same()
+		tc.alter(live)
+		if diffs, err := diffConfigs("app", svc, live, "", "stack"); err != nil || fieldNames(diffs) != tc.want {
+			t.Errorf("%s: %+v, %v", name, diffs, err)
+		}
+	}
+}

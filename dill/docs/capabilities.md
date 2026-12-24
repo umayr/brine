@@ -6,8 +6,10 @@ A declared property behaves the same on both engines, is rejected before anythin
 
 | Request | Refused on |
 |---|---|
-| `devices`, unpublished ports, `networkMode = "bridge"` | Podman |
+| Unpublished ports, `networkMode = "bridge"` | Podman |
 | `local` log driver, `maxFile`, `compress` | Podman |
+| A colon in a device path | Podman |
+| Device permissions without both `r` and `w` | rootless Podman, which cannot hold a container to them |
 | More than one network on a service | Podman before 5 |
 | `macvlan`, `ipvlan` | rootless engines; Podman before 5 |
 | `macAddress` | Docker before 25 |
@@ -31,6 +33,7 @@ Its API does not report these. A recipe change is still planned (as `configurati
 | `logging.maxSize` | rounded to four digits |
 | `capDrop` | effective sets only: dropping a non-default capability changes nothing; privileged containers and images labelled `io.containers.capabilities` cannot be compared |
 | `sysctls` | nothing |
+| `devices`, `gpus` | rootless: nothing; rootful: the device nodes, without permissions |
 
 On Podman 4.x, `podman update` can change resource limits without `inspect` showing it.
 
