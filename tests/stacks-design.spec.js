@@ -128,8 +128,12 @@ test('phone stack list shows two-line cards with actions in reach', async ({ pag
 test('phone stack detail keeps lifecycle actions visible without overflow', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(`${base}/stacks/media`);
-  for (const name of ['Plan', 'Restore', 'Teardown', 'Delete']) {
-    const control = page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: new RegExp(`^${name}( p)?$`) });
+  // Plan is on the bar; the others are one tap away, words and all.
+  const actions = page.getByRole('group', { name: 'Stack actions' });
+  await expect(actions.getByRole('button', { name: /^Plan( p)?$/ })).toBeInViewport();
+  await actions.getByRole('button', { name: 'More' }).click();
+  for (const id of ['button[data-open-history]', '#host-teardown-button', '#stack-delete-button']) {
+    const control = page.locator(`#actions-sheet ${id}`);
     await control.scrollIntoViewIfNeeded();
     await expect(control).toBeInViewport();
   }

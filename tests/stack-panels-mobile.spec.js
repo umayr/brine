@@ -7,5 +7,6 @@ for(const width of [320,390,768,1440])test('stack sections, dates and actions fi
  await expect(stamp).toHaveAttribute('title',/UTC/);await stamp.blur();await expect(page.locator('.exact-time').first()).toBeHidden();
  await page.getByRole('tab',{name:'Variables'}).click();await expect(page.locator('#stack-variables-content')).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
- await expect(page.getByRole('button',{name:'Restore',exact:true}).locator('svg')).toBeVisible();
+ if(width<=680)await page.getByRole('group',{name:'Stack actions'}).getByRole('button',{name:'More'}).click();
+ await expect(page.getByRole('button',{name:'Restore'}).locator('svg')).toBeVisible();
 });

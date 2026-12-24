@@ -14,6 +14,14 @@ DaisyUI or runtime icon library. Token tiers, themes and adding components are i
 - Say a state with `ui/state` (a mark, and words unless fine) and news with
   `ui/alert`; `ui/pips`, `ui/meter`, `ui/here` and a `data-tip` tooltip are the
   other shared parts. Each template under `templates/ui/` says how to call it.
+- On a phone (680 px and below) `ui/bar` is the fixed bar of places, with a
+  `ui-sheet` dialog behind More. A page takes the bar for its own actions by
+  giving their group the classes `ui-bar ui-bar-actions`; with `data-bar-actions`
+  and an `#actions-sheet`, buttons marked `data-bar` stay on the bar and the rest
+  move to the sheet, each with its `ui-action-does` line. `ui-bar-apply` is a
+  plan's bar and outranks both. A detail page names its way up in the header
+  with `{{define "back"}}{{template "ui/back" …}}{{end}}`. Keep one set of
+  actions for every width.
 - Words use `--font-family`; code, images, ports, versions, logs, raw status,
   diffs and the editor use `--font-family-code`.
 - Style with `--surface-*`, `--text-*`, `--line-*` and `--accent`. Status colors
