@@ -56,6 +56,9 @@ service HostService {
   // tag of a service than the one that runs. It downloads nothing and changes
   // nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
   rpc CheckImageUpdate(CheckImageUpdateRequest) returns (CheckImageUpdateResponse);
+  // CheckRegistryLogin tries a login against its registry, from this host. It
+  // changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
+  rpc CheckRegistryLogin(CheckRegistryLoginRequest) returns (CheckRegistryLoginResponse);
 
   // Console opens an interactive shell in one container. The first request is
   // open. The agent answers ready once the shell is attached, or ends the call
@@ -148,9 +151,18 @@ enum Feature {
   // FEATURE_IMAGE_UPDATES is listed, with deploy access, when the agent serves
   // CheckImageUpdate. Without it, whether a service has an update is not known.
   FEATURE_IMAGE_UPDATES = 9;
+  // FEATURE_SAVED_LOGINS is listed, with deploy access, when the agent takes
+  // RegistryCredentials with saved set: in ApplyRequest, PullImageRequest and
+  // CheckImageUpdateRequest, and serves CheckRegistryLogin. An older agent would
+  // ignore them and pull without.
+  FEATURE_SAVED_LOGINS = 10;
+  // FEATURE_SAVED_HUB_LOGIN is listed with FEATURE_SAVED_LOGINS unless the
+  // engine has mirrors of Docker Hub, to which it would send the login too.
+  // Without it a docker.io login is sent for no pull.
+  FEATURE_SAVED_HUB_LOGIN = 11;
   // FEATURE_DISK_USAGE is listed when the agent serves GetDiskUsage and
   // RemoveUnusedImage.
-  FEATURE_DISK_USAGE = 10;
+  FEATURE_DISK_USAGE = 12;
 }
 
 message DescribeRequest {}
@@ -374,6 +386,12 @@ message RegistryCredentials {
   string registry = 1;
   string username = 2;
   string password = 3 [debug_redact = true];
+  // saved says it is a login saved in Brine, whose registry is named as
+  // host.LoginReference does: any address, and docker.io for Docker Hub. The
+  // agent asks the registry with host.CheckLogin before it gives the engine one.
+  bool saved = 4;
+  // checked says the host did that for an earlier pull of the same update.
+  bool checked = 5;
 }
 
 message PullImageResponse {
@@ -557,6 +575,29 @@ message CheckImageUpdateRequest {
   // still hold, the agent answers UPDATE_STATE_UNCHANGED and reads no manifest.
   string known_digest = 4;
   string known_image_id = 5;
+  // login, for the reference's registry, is used for this check only.
+  RegistryCredentials login = 6;
+}
+
+message CheckRegistryLoginRequest {
+  RegistryCredentials login = 1;
+}
+
+enum LoginState {
+  LOGIN_STATE_UNSPECIFIED = 0;
+  LOGIN_STATE_WORKS = 1;
+  LOGIN_STATE_REFUSED = 2;
+  LOGIN_STATE_NO_ANSWER = 3;
+  // The registry asked for no login, so nothing was tried.
+  LOGIN_STATE_NOT_ASKED = 4;
+  // host.LoginGuard blocked the login.
+  LOGIN_STATE_NOT_SENT = 5;
+}
+
+message CheckRegistryLoginResponse {
+  LoginState state = 1;
+  // not_sent is set with LOGIN_STATE_NOT_SENT: why, as host.LoginBlock reads it.
+  string not_sent = 2;
 }
 
 enum UpdateState {
@@ -582,6 +623,14 @@ enum UpdateReason {
   UPDATE_REASON_NO_ANSWER = 6;
   UPDATE_REASON_NO_PLATFORM = 7;
   UPDATE_REASON_ENGINE = 8;
+  // The registry refused the login that was sent, and
+  UPDATE_REASON_LOGIN_REFUSED = 9;
+  // took it but gives it no access to the repository, or has none of that name.
+  UPDATE_REASON_LOGIN_NO_ACCESS = 10;
+  // host.LoginGuard blocked the login.
+  UPDATE_REASON_LOGIN_NOT_SENT = 11;
+  // The registry's token service is at a private address, which is not asked.
+  UPDATE_REASON_PRIVATE_TOKENS = 12;
 }
 
 message CheckImageUpdateResponse {
@@ -592,6 +641,9 @@ message CheckImageUpdateResponse {
   string digest = 3;
   // image_id names the images that run, joined by commas.
   string image_id = 4;
+  // not_sent is set with UPDATE_REASON_LOGIN_NOT_SENT: why, as host.LoginBlock
+  // reads it.
+  string not_sent = 5;
 }
 
 message StreamHostMetricsRequest {
@@ -802,6 +854,8 @@ message PlannedImage {
   string id = 4;
   repeated string services = 5;
   repeated string jobs = 6;
+  // snapshots names the services whose snapshot commands run in it.
+  repeated string snapshots = 7;
 }
 
 message PlanImages {
@@ -987,6 +1041,11 @@ message ApplyRequest {
   DeployRequest request = 2;
   // digest is DeployPlan.digest of that plan.
   string digest = 3;
+  // logins sign in the pulls of this request. They are not part of request, so
+  // that neither the agent's journal nor the digest has them: the agent keeps
+  // them in memory while the request runs, and logs none. Send them only to an
+  // agent that lists FEATURE_SAVED_LOGINS.
+  repeated RegistryCredentials logins = 4;
 }
 
 // ApplyResponse is one message of the stream: events while it runs, then one

@@ -98,6 +98,7 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 			}
 			return st.Approval, nil
 		}
+		s.deploys.Login = s.registryLogins.For
 		s.deploys.Changers = s.store.Changers
 		s.deploys.ChangesDeployed = s.store.ChangesDeployed
 		s.deploys.BackupJob = func(ctx context.Context, stack string) (string, error) {

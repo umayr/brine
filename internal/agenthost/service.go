@@ -157,6 +157,12 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	if engine.Offers[engine.DiskUsageReader](s.Engine) {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_DISK_USAGE)
 	}
+	if out.Access == agentapi.Access_ACCESS_DEPLOY {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_LOGINS)
+		if !details.RegistryMirrors {
+			out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN)
+		}
+	}
 	s.describeDeploy(ctx, out)
 	return out, nil
 }

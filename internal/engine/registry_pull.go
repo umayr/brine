@@ -14,6 +14,8 @@ import (
 	"github.com/distribution/reference"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/registry"
+
+	"github.com/umayr/brine/dill/host"
 )
 
 // RegistryPullCredentials are scoped to an explicitly named registry authority.
@@ -21,6 +23,12 @@ type RegistryPullCredentials struct {
 	Registry string
 	Username string
 	Password string
+	// Saved says it is a login saved in Brine. Its registry is what
+	// host.LoginReference gives for the image, so any address, and docker.io for
+	// Docker Hub, which a typed one may not name.
+	Saved bool
+	// Checked says the host asked the registry with a saved one already.
+	Checked bool
 }
 
 // RegistryCredentialPuller is an optional engine capability, not part of Engine.
@@ -59,11 +67,14 @@ func validRegistryPull(ref string, c RegistryPullCredentials) bool {
 	if c.Username == "" || len(c.Username) > 256 || c.Password == "" || len(c.Password) > 4096 || c.Registry == "" || strings.ContainsAny(ref, " \t\r\n") {
 		return false
 	}
+	if c.Saved {
+		return host.LoginRegistry(host.Docker, ref) == c.Registry
+	}
 	authority := c.Registry
 	if strings.ToLower(authority) != authority || strings.ContainsAny(authority, "/@[] \t\r\n") || strings.Count(authority, ":") > 1 {
 		return false
 	}
-	host, port, hasPort := strings.Cut(authority, ":")
+	name, port, hasPort := strings.Cut(authority, ":")
 	if hasPort {
 		if port == "" {
 			return false
@@ -78,10 +89,10 @@ func validRegistryPull(ref string, c RegistryPullCredentials) bool {
 			return false
 		}
 	}
-	if host == "" || len(host) > 253 || net.ParseIP(host) != nil || host == "docker.io" || host == "index.docker.io" || host == "registry-1.docker.io" || (host == "localhost" && !hasPort) || (host != "localhost" && !strings.Contains(host, ".")) {
+	if name == "" || len(name) > 253 || net.ParseIP(name) != nil || name == "docker.io" || name == "index.docker.io" || name == "registry-1.docker.io" || (name == "localhost" && !hasPort) || (name != "localhost" && !strings.Contains(name, ".")) {
 		return false
 	}
-	for _, label := range strings.Split(host, ".") {
+	for _, label := range strings.Split(name, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
 			return false
 		}

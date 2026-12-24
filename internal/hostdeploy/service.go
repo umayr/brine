@@ -224,6 +224,8 @@ type Service struct {
 	BackupJob func(ctx context.Context, stack string) (string, error)
 	// Current is the stack's source and entrypoint as they are now.
 	Current func(ctx context.Context, stack string) (Source, string, error)
+	// Login is the saved login a host may use for a registry, or nil.
+	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
 	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
@@ -487,6 +489,11 @@ type Support struct {
 	SnapshotRemoval bool
 	// ImageUpdates says it can ask registries for newer images.
 	ImageUpdates bool
+	// SavedLogins says it takes saved registry logins, and SavedHubLogin that a
+	// pull with one for Docker Hub goes to Docker Hub alone.
+	SavedLogins, SavedHubLogin bool
+	// Podman says that is its engine.
+	Podman bool
 }
 
 // Supports asks the host what its agent supports.
@@ -509,6 +516,9 @@ func supportOf(d *agentapi.DescribeResponse) Support {
 		PullPlatform:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_PULL_PLATFORM),
 		SnapshotRemoval: d.GetDeploy().GetSnapshotRemoval(),
 		ImageUpdates:    slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_IMAGE_UPDATES),
+		SavedLogins:     slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_LOGINS),
+		SavedHubLogin:   slices.Contains(d.GetFeatures(), agentapi.Feature_FEATURE_SAVED_HUB_LOGIN),
+		Podman:          d.GetEngine().GetKind() == agentapi.EngineKind_ENGINE_KIND_PODMAN,
 	}
 }
 
@@ -782,6 +792,10 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
+	logins, err := s.planLogins(in.Host, supportOf(desc), plan)
+	if err != nil {
+		return nil, err
+	}
 	// Read after the files were, so that whoever changed what was sent is not
 	// missed.
 	var changedBy []string
@@ -818,6 +832,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		DeleteDataSupported: action == ActionTeardown && desc.GetDeploy().GetDeleteVolumes(),
 		Unrecorded:          in.unrecorded,
 		NoRollback:          in.noRollback,
+	}
+	for _, l := range logins {
+		rec.SavedLogins = append(rec.SavedLogins, l.GetRegistry())
 	}
 	if earlier != nil {
 		// The source is the earlier deploy's, not the workspace or checkout now.
@@ -1545,6 +1562,12 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := protojson.Unmarshal(rec.Plan, &plan); err != nil {
 		return nil, ErrUnreadable // nothing was sent
 	}
+	// Read now, not kept from the review: a login changed or removed since is
+	// used as it is.
+	logins, err := s.planLogins(rec.Host, supportOf(desc), &plan)
+	if err != nil {
+		return nil, err
+	}
 	switch rec.ActionName() {
 	case ActionUp, ActionUpdate:
 		if err := s.prepareSecrets(ctx, client, desc, rec, req); err != nil {
@@ -1587,7 +1610,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	callCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), readBound)
 	go func() {
 		defer cancel()
-		s.drive(callCtx, client, rec.Stack, rec.RequestID, plan.GetDigest(), req, run, done)
+		s.drive(callCtx, client, rec.Stack, &agentapi.ApplyRequest{RequestId: rec.RequestID, Request: req, Digest: plan.GetDigest(), Logins: logins}, run, done)
 		s.mu.Lock()
 		delete(s.runs, rec.RequestID)
 		s.mu.Unlock()
@@ -1595,14 +1618,15 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	return run, nil
 }
 
-func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack, id, digest string, req *agentapi.DeployRequest, run *Run, done func(*Record)) {
+func (s *Service) drive(ctx context.Context, c agentapi.HostServiceClient, stack string, apply *agentapi.ApplyRequest, run *Run, done func(*Record)) {
 	defer run.finish()
+	id, req := apply.GetRequestId(), apply.GetRequest()
 	// final is the record as saved when Dill's answer was kept; nil otherwise.
 	var final *Record
 	if done != nil {
 		defer func() { done(final) }()
 	}
-	stream, err := c.Apply(ctx, &agentapi.ApplyRequest{RequestId: id, Request: req, Digest: digest})
+	stream, err := c.Apply(ctx, apply)
 	if err != nil {
 		run.setError(err)
 		return

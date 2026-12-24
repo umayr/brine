@@ -28,12 +28,20 @@ func (h *Handler) settingsGit(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "settings/git.html", d)
 }
 
-// gitForm reads a change to the credentials, which only the owner's browser
-// session may make. The returned function ends the submission.
 func (h *Handler) gitForm(w http.ResponseWriter, r *http.Request) (func(), bool) {
+	if h.gitCredentials == nil {
+		http.Error(w, "Git credentials are not available.", http.StatusForbidden)
+		return nil, false
+	}
+	return h.credentialForm(w, r, "Sign in with a browser session to manage Git credentials.")
+}
+
+// credentialForm reads a change to saved credentials, which only the owner's
+// browser session may make. The returned function ends the submission.
+func (h *Handler) credentialForm(w http.ResponseWriter, r *http.Request, signIn string) (func(), bool) {
 	w.Header().Set("Cache-Control", "no-store")
-	if h.auth == nil || h.gitCredentials == nil || !auth.CookieAuthenticated(r) {
-		http.Error(w, "Sign in with a browser session to manage Git credentials.", http.StatusForbidden)
+	if h.auth == nil || !auth.CookieAuthenticated(r) {
+		http.Error(w, signIn, http.StatusForbidden)
 		return nil, false
 	}
 	_, release, ok := h.auth.SubmissionLease(r)

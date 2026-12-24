@@ -126,6 +126,6 @@ type Plan struct {
 	// DataUnknown lists the services a restore left with unknown data.
 	DataUnknown []DataUnknown `json:",omitempty"`
 	// Images are those the recipe of an [Up] uses, unchanged services
-	// included.
+	// included, and those of the jobs a [Job] runs. They are not part of Digest.
 	Images []PlanImage
 }

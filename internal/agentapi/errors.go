@@ -12,6 +12,10 @@ const errorDomain = "brine.agent"
 // engine's answer is definitely a missing or wrong login.
 const PullLoginText = "the engine reported that the registry needs a login"
 
+// PullNotSentText is the start of that error when host.LoginGuard blocked a
+// saved login and nothing was pulled. What host.LoginBlock reads follows.
+const PullNotSentText = "the login was not sent: "
+
 // Reason is the fixed code an agent gives for a failed call.
 type Reason string
 

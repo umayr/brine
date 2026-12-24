@@ -60,6 +60,9 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	if err := checkShip(r); err != nil {
 		return Result{}, err
 	}
+	if err := checkLogins(request.Logins); err != nil {
+		return Result{}, err
+	}
 	fingerprint := marshal(struct {
 		Request Request
 		Digest  string
@@ -169,6 +172,8 @@ type applyRun struct {
 	removals []SnapshotRemoval
 	// notes are added to the result's detail of a service's container.
 	notes map[string]string
+	// loginChecks has, by registry, a func() error that asks it once.
+	loginChecks sync.Map
 
 	mu            sync.Mutex
 	started       bool // the journal says running: the first change may be made

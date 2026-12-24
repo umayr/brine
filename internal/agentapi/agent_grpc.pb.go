@@ -53,6 +53,7 @@ const (
 	HostService_RemoveUnusedImage_FullMethodName    = "/brine.agent.v1.HostService/RemoveUnusedImage"
 	HostService_CheckImageAccess_FullMethodName     = "/brine.agent.v1.HostService/CheckImageAccess"
 	HostService_CheckImageUpdate_FullMethodName     = "/brine.agent.v1.HostService/CheckImageUpdate"
+	HostService_CheckRegistryLogin_FullMethodName   = "/brine.agent.v1.HostService/CheckRegistryLogin"
 	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
@@ -102,6 +103,9 @@ type HostServiceClient interface {
 	// tag of a service than the one that runs. It downloads nothing and changes
 	// nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
 	CheckImageUpdate(ctx context.Context, in *CheckImageUpdateRequest, opts ...grpc.CallOption) (*CheckImageUpdateResponse, error)
+	// CheckRegistryLogin tries a login against its registry, from this host. It
+	// changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
+	CheckRegistryLogin(ctx context.Context, in *CheckRegistryLoginRequest, opts ...grpc.CallOption) (*CheckRegistryLoginResponse, error)
 	// Console opens an interactive shell in one container. The first request is
 	// open. The agent answers ready once the shell is attached, or ends the call
 	// with a status if it will not open one. It then relays input and output until
@@ -294,6 +298,16 @@ func (c *hostServiceClient) CheckImageUpdate(ctx context.Context, in *CheckImage
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(CheckImageUpdateResponse)
 	err := c.cc.Invoke(ctx, HostService_CheckImageUpdate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) CheckRegistryLogin(ctx context.Context, in *CheckRegistryLoginRequest, opts ...grpc.CallOption) (*CheckRegistryLoginResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckRegistryLoginResponse)
+	err := c.cc.Invoke(ctx, HostService_CheckRegistryLogin_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -524,6 +538,9 @@ type HostServiceServer interface {
 	// tag of a service than the one that runs. It downloads nothing and changes
 	// nothing. Needs deploy. Served when FEATURE_IMAGE_UPDATES is listed.
 	CheckImageUpdate(context.Context, *CheckImageUpdateRequest) (*CheckImageUpdateResponse, error)
+	// CheckRegistryLogin tries a login against its registry, from this host. It
+	// changes nothing. Needs deploy. Served when FEATURE_SAVED_LOGINS is listed.
+	CheckRegistryLogin(context.Context, *CheckRegistryLoginRequest) (*CheckRegistryLoginResponse, error)
 	// Console opens an interactive shell in one container. The first request is
 	// open. The agent answers ready once the shell is attached, or ends the call
 	// with a status if it will not open one. It then relays input and output until
@@ -612,6 +629,9 @@ func (UnimplementedHostServiceServer) CheckImageAccess(context.Context, *CheckIm
 }
 func (UnimplementedHostServiceServer) CheckImageUpdate(context.Context, *CheckImageUpdateRequest) (*CheckImageUpdateResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckImageUpdate not implemented")
+}
+func (UnimplementedHostServiceServer) CheckRegistryLogin(context.Context, *CheckRegistryLoginRequest) (*CheckRegistryLoginResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckRegistryLogin not implemented")
 }
 func (UnimplementedHostServiceServer) Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error {
 	return status.Error(codes.Unimplemented, "method Console not implemented")
@@ -901,6 +921,24 @@ func _HostService_CheckImageUpdate_Handler(srv interface{}, ctx context.Context,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).CheckImageUpdate(ctx, req.(*CheckImageUpdateRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_CheckRegistryLogin_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckRegistryLoginRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CheckRegistryLogin(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CheckRegistryLogin_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CheckRegistryLogin(ctx, req.(*CheckRegistryLoginRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1225,6 +1263,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CheckImageUpdate",
 			Handler:    _HostService_CheckImageUpdate_Handler,
+		},
+		{
+			MethodName: "CheckRegistryLogin",
+			Handler:    _HostService_CheckRegistryLogin_Handler,
 		},
 		{
 			MethodName: "ListResources",

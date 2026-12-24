@@ -76,6 +76,7 @@ var backupReasons = map[string]string{
 	"project_does_not_evaluate":   "The stack's recipe does not evaluate.",
 	"variables_unavailable":       "The stack's variables could not be read.",
 	"secrets_unavailable":         "A secret of the stack could not be provided.",
+	"registry_logins_unreadable":  "The saved registry logins could not be read.",
 	"backup_source_not_approved":  "Skipped: the stack's files or variables are not those last approved and deployed.",
 	"deploy_state_unreadable":     "What was last deployed could not be read.",
 	"not_deployed_by_brine":       "The stack was not deployed by Brine. Deploy it from its page first.",
