@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 
 // CPU and memory of a stack's services, on the fixture whose stacks deploy
-// through a synthetic agent. It is read only while the Containers tab shows.
+// through a synthetic agent. It is read only while the Overview shows.
 const base = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 test.skip(!base, 'Local deploy fixture required');
 
@@ -10,10 +10,10 @@ for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 900 });
     let asked = 0;
     page.on('request', request => { if (request.url().endsWith('/usage')) asked++; });
-    await page.goto(base + '/stacks/observability');
+    await page.goto(base + '/stacks/observability?tab=compose');
     await page.waitForTimeout(2500);
     expect(asked, 'nothing is read while the tab is hidden').toBe(0);
-    await page.getByRole('tab', { name: /^Containers/ }).click();
+    await page.getByRole('tab', { name: 'Overview' }).click();
     const row = page.locator('[data-usage-service="grafana"]');
     await expect(row.locator('[data-usage="cpu"]')).toContainText('%');
     await expect(row.locator('[data-usage="memory"]')).toHaveText(/B$/);

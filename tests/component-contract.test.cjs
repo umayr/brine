@@ -379,9 +379,10 @@ test('log filtering is case-insensitive and can restore previously hidden lines'
 });
 
 test('container log EventSource reports and closes terminal states', () => {
-  const source = read('internal/web/templates/containers/detail.html').match(/<script>([\s\S]*?)<\/script>/)[1];
+  const source = read('internal/web/static/log-viewer.js');
   function harness() {
     const elements = {
+      'container-logs': { dataset: { logUrl: '/web/containers/x/logs' }, querySelector: () => ({ addEventListener() {} }), hasAttribute: () => false },
       'log-container': {
         children: [], scrollHeight: 0,
         insertAdjacentHTML(_position, html) {

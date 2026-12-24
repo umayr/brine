@@ -170,11 +170,11 @@ func TestThisMachineIsAHost(t *testing.T) {
 
 	list := rig.do("GET", "/hosts", hostsBearer(), nil)
 	body := list.Body.String()
-	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">this host<") || !strings.Contains(body, "Pairing needs sign-in") || !strings.Contains(body, `data-href="/containers"`) || !strings.Contains(body, "/static/hosts.js") {
+	if list.Code != http.StatusOK || !strings.Contains(body, `href="/hosts/local"`) || !strings.Contains(body, ">this host<") || !strings.Contains(body, "Pairing needs sign-in") || !strings.Contains(body, `data-href="/hosts/local"`) || !strings.Contains(body, "/static/hosts.js") {
 		t.Fatalf("Hosts index: %d", list.Code)
 	}
 	// Live cells wait visibly for their first sample, not blank.
-	if !strings.Contains(body, `class="hosts-spark-wait"`) || !strings.Contains(body, "Waiting for the first sample") {
+	if !strings.Contains(body, `class="ui-fig-wait"`) || !strings.Contains(body, "waiting for the first sample") {
 		t.Error("the live cells have no loading placeholder")
 	}
 	page := rig.do("GET", "/hosts/local", hostsBearer(), nil)

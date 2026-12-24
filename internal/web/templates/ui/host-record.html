@@ -3,7 +3,8 @@
   {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
   {{if or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown")}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Label))}}<b>{{.Action}}</b> <span data-host-outcome>{{.Label}}</span>{{template "ui/alert-close"}}{{end}}
   <div class="stack-plan-head">
-    {{if not (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>{{end}}
+    {{if eq .Tone "ok"}}<span class="sr-only" data-host-outcome>{{.Label}}</span>{{template "ui/okline" .Done}}
+    {{else if not (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>{{end}}
     <span class="ui-cell-sub stack-break">{{.Action}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
     <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
     <span class="ui-cell-sub">{{.HostName}}</span>

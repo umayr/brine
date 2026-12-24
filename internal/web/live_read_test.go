@@ -1,0 +1,98 @@
+package web
+
+import (
+	"maps"
+	"strings"
+	"testing"
+	"time"
+
+	agentapi "github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
+)
+
+// A host that takes 5 s holds no page: what Brine knows is shown at once, the
+// host as being read, and the request that waits for all of it has its answer.
+func TestASlowHostHoldsNoPage(t *testing.T) {
+	rig := newGroupsRig(t)
+	slow := hosttest.NewEngine("es", stackContainer("shop", "web", "running", "Up"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, slow)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.handler.store = stacks
+	if _, err := stacks.Create("shop", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.SetHost("shop", id); err != nil {
+		t.Fatal(err)
+	}
+	rig.handler.hosts.engines.timeout = 10 * time.Second
+	slow.SetListDelay(5 * time.Second)
+
+	for _, path := range []string{"/web/dashboard", "/web/stacks", "/hosts"} {
+		started := time.Now()
+		body := rig.get(path).Body.String()
+		if took := time.Since(started); took > 2*time.Second {
+			t.Errorf("%s waited %v for the slow host", path, took)
+		}
+		if path == "/hosts" {
+			continue // it asks the paired hosts nothing
+		}
+		for _, want := range []string{"shop", "data-still-reading", `data-level="reading"`, ">reading<"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q: %s", path, want, body)
+			}
+		}
+		for _, unwanted := range []string{" fine", "need you", "needs you", `data-level="ok"`, `data-level="wrong"`, "data-attention=\"err", "data-attention=\"warn", "data-attention=\"unknown"} {
+			if strings.Contains(body, unwanted) {
+				t.Errorf("%s: unexpected %q while reading: %s", path, unwanted, body)
+			}
+		}
+		if path == "/web/dashboard" && !strings.Contains(body, "Still reading alpha.") {
+			t.Errorf("headline: %s", body)
+		}
+	}
+
+	all := maps.Clone(rig.session)
+	all[waitHeader] = "all"
+	body := rig.do("GET", "/web/dashboard", all, nil).Body.String()
+	if strings.Contains(body, "data-still-reading") || strings.Contains(body, `data-level="reading"`) || !strings.Contains(body, `data-level="ok"`) {
+		t.Errorf("the request that waits: %s", body)
+	}
+}
+
+// Brine's own engine says nothing of a list with other hosts in it.
+func TestEngineLineStaysOnlyWithOneHostShown(t *testing.T) {
+	rig := newGroupsRig(t)
+	if body := rig.get("/stacks").Body.String(); !strings.Contains(body, "runtime-details") || !strings.Contains(body, "data-sheet-engine") {
+		t.Errorf("one host: %s", body)
+	}
+	rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, hosttest.NewEngine("e"))
+	for path, shown := range map[string]bool{"/stacks": false, "/containers": false, "/stacks?host=local": true} {
+		body := rig.get(path).Body.String()
+		if strings.Contains(body, "runtime-details") != shown || strings.Contains(body, "data-sheet-engine") != shown {
+			t.Errorf("%s: the engine line shown is not %v", path, shown)
+		}
+	}
+}
+
+// A host that connects but cannot list its containers is not shown as fine.
+func TestAHostWhoseContainersFailIsNotFine(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e")
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	rig.handler.hosts.engines.timeout = 50 * time.Millisecond
+	eng.SetListDelay(time.Second)
+	all := maps.Clone(rig.session)
+	all[waitHeader] = "all"
+	rig.do("GET", "/web/dashboard", all, nil)
+	for _, path := range []string{"/hosts", "/web/dashboard"} {
+		body := rig.get(path).Body.String()
+		i := strings.Index(body, `data-host="`+id+`"`)
+		if i < 0 || !strings.Contains(body[i:min(len(body), i+1200)], ">containers not read<") {
+			t.Errorf("%s: the host looks fine: %s", path, body)
+		}
+	}
+}

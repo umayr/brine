@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"net/http"
-	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -12,8 +11,7 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 )
 
-// fleetHost is what the dashboard and the attention queue know of one paired
-// host. A count it could not read is unknown, never 0: HasContainers and
+// fleetHost is one read of a paired host's inventories for counts. A count it could not read is unknown, never 0: HasContainers and
 // HasImages say which are known.
 type fleetHost struct {
 	Host          hosts.Host
@@ -27,25 +25,6 @@ type fleetHost struct {
 // fleetOn is whether the owner's pages include paired hosts. Anyone else keeps
 // this host alone.
 func (h *Handler) fleetOn(r *http.Request) bool { return h.groupsOn(r) }
-
-// readFleet reads every paired host once, together, through the same one-read-
-// at-a-time as the lists, so a refresh does not ask a host twice.
-func (h *Handler) readFleet(ctx context.Context) []fleetHost {
-	all := h.hosts.dir.List()
-	out := make([]fleetHost, len(all))
-	var wg sync.WaitGroup
-	for i, host := range all {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			// A Dashboard opened again within attentionReread uses the
-			// reads it made.
-			out[i] = h.hosts.engines.snapshot(ctx, host, attentionReread)
-		}()
-	}
-	wg.Wait()
-	return out
-}
 
 // snapshot reads one host's containers and images for a count.
 // A read newer than age is used as it is (0: always read).
@@ -86,47 +65,6 @@ func (e *hostEngines) snapshot(ctx context.Context, host hosts.Host, age time.Du
 	}
 	f.State = readState(err)
 	return f
-}
-
-// fleetTotals is what the dashboard adds up across paired hosts.
-type fleetTotals struct {
-	Hosts                       int
-	Running, Containers, Images int
-	// Silent is how many hosts did not give every count. Their counts are not
-	// part of the totals, and they are not counted as zero.
-	Silent int
-}
-
-// Answered is how many hosts gave every count.
-func (t fleetTotals) Answered() int { return t.Hosts - t.Silent }
-
-func totalFleet(fleet []fleetHost) fleetTotals {
-	t := fleetTotals{Hosts: len(fleet)}
-	for _, f := range fleet {
-		if !f.HasContainers || !f.HasImages {
-			t.Silent++
-		}
-		if f.HasContainers {
-			t.Containers += len(f.Containers)
-			for _, c := range f.Containers {
-				if c.State == "running" {
-					t.Running++
-				}
-			}
-		}
-		if f.HasImages {
-			t.Images += f.Images
-		}
-	}
-	return t
-}
-
-// hostsNotAnswering is "1 host not answering" or "2 hosts not answering".
-func hostsNotAnswering(n int) string {
-	if n == 1 {
-		return "1 host not answering"
-	}
-	return strconv.Itoa(n) + " hosts not answering"
 }
 
 // hostAttention is one item for each host that is refused, disconnected, or
@@ -173,7 +111,7 @@ func hostAttention(in attentionInput) []attentionItem {
 			}
 			if read.Read && !in.StacksUnavailable {
 				items = append(items, containerAttention(read.Rows, known[host.ID], containerPlace{
-					Host: host.Name, At: read.At, Told: in.toldJobs,
+					Host: host.Name, Told: in.toldJobs, Stopped: in.Stopped,
 					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
 				})...)
 			}
@@ -214,20 +152,6 @@ func hostsNotRead(in attentionInput, now time.Time) (names []string, reread bool
 // attentionReread is how old a host's container read may be before the
 // Dashboard or the Attention page, opened by someone, reads it again.
 const attentionReread = time.Minute
-
-// dashboardHosts is the Dashboard's counts for paired hosts. It is read apart
-// from the page, which never waits on a host.
-func (h *Handler) dashboardHosts(w http.ResponseWriter, r *http.Request) {
-	if !h.hostsReadAllowed(w, r) {
-		return
-	}
-	scope, ok := h.scoped(w, r)
-	if !ok {
-		return
-	}
-	fleet := slices.DeleteFunc(h.readFleet(r.Context()), func(f fleetHost) bool { return !scope.Covers(f.Host.ID) })
-	h.renderPartial(w, r, "dashboard-hosts", totalFleet(fleet))
-}
 
 // ---------------------------------------------------------------- host summary
 
