@@ -35,13 +35,17 @@ func Changing() func() {
 type sharedKey struct{}
 
 // SharedRead marks reads made with ctx as ones that may be shared.
-func SharedRead(ctx context.Context) context.Context {
-	return context.WithValue(ctx, sharedKey{}, true)
+func SharedRead(ctx context.Context) context.Context { return SharedReadSince(ctx, "") }
+
+// SharedReadSince is SharedRead for a caller that counts changes elsewhere:
+// only reads with the same count are shared.
+func SharedReadSince(ctx context.Context, count string) context.Context {
+	return context.WithValue(ctx, sharedKey{}, count)
 }
 
 // IsSharedRead reports whether ctx was marked by SharedRead.
 func IsSharedRead(ctx context.Context) bool {
-	shared, _ := ctx.Value(sharedKey{}).(bool)
+	_, shared := ctx.Value(sharedKey{}).(string)
 	return shared
 }
 
@@ -75,6 +79,9 @@ func (c *sharedRead) usable(now time.Time) bool {
 func Share[T any](r *Reads, ctx context.Context, key string, read func(context.Context) (T, error)) (T, error) {
 	var zero T
 	now, current := time.Now(), Changes()
+	if count, _ := ctx.Value(sharedKey{}).(string); count != "" {
+		key += "\x00" + count
+	}
 	r.mu.Lock()
 	call := r.by[key]
 	if call == nil || call.changes != current || !call.usable(now) {

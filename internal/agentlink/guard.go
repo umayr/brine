@@ -37,7 +37,7 @@ func (g guard) unary(ctx context.Context, request any, info *grpc.UnaryServerInf
 		return nil, err
 	}
 	defer g.recoverPanic(info.FullMethod, &err)
-	response, err = handle(ctx, request)
+	response, err = handle(heedSharedRead(ctx, info.FullMethod), request)
 	return response, pastDeadline(ctx, err)
 }
 

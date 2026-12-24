@@ -37,6 +37,7 @@ func ServeLocal(service agentapi.HostServiceServer, access func() agentapi.Acces
 	conn, err := grpc.NewClient("passthrough:///local",
 		// Nothing leaves the process.
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithUnaryInterceptor(markSharedRead),
 		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) {
 			return l.listener.DialContext(ctx)
 		}),
