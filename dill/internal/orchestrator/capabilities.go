@@ -26,7 +26,7 @@ func DiscoverCapabilities(engine string) (Capabilities, error) {
 	case "docker":
 		return Capabilities{Engine: "docker", Devices: true, UnpublishedPorts: true, LogDrivers: []string{"json-file", "local", "journald", "none"}, LogRotation: true}, nil
 	case "", "podman":
-		return Capabilities{Engine: "podman", NetworkModes: []string{"host", "none"}, LogDrivers: []string{"json-file", "journald", "none"}}, nil
+		return Capabilities{Engine: "podman", Devices: true, NetworkModes: []string{"host", "none"}, LogDrivers: []string{"json-file", "journald", "none"}}, nil
 	default:
 		return Capabilities{}, fmt.Errorf("unknown engine %q", engine)
 	}
@@ -79,8 +79,10 @@ func ValidateCapabilities(engine string, services map[string]*config.Service) er
 		lacks := func(id, format string, args ...any) {
 			limits = append(limits, CapabilityLimit{ID: id, Service: name, Message: fmt.Sprintf("service %q: "+format, append([]any{name}, args...)...)})
 		}
-		if !caps.Devices && len(svc.Devices) > 0 {
-			lacks(LimitDevices, "%s adapter does not support device mappings", caps.Engine)
+		for _, d := range svc.Devices {
+			if caps.Engine == "podman" && strings.Contains(d.HostPath+d.ContainerPath, ":") {
+				lacks(LimitDevices, "podman cannot take a device path with a colon (%s); use another path of the device", d.HostPath)
+			}
 		}
 		if caps.Engine == "podman" && svc.NetworkMode != "" && svc.NetworkMode != "host" && svc.NetworkMode != "none" {
 			lacks(LimitNetworkMode, "podman adapter does not support network mode %q (supported: host, none)", svc.NetworkMode)

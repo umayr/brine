@@ -109,7 +109,7 @@ config {
     ["vpn"] {
       image = busybox
       command = List("httpd", "-f", "-p", "8080", "-h", "/srv")
-      // Podman refuses every device mapping.
+      // Releases up to 0.37 refuse devices on Podman.
       when (stackEngine == "docker") { devices { new { hostPath = "/dev/net/tun" } } }
       capDrop { "ALL" }
       capAdd { "NET_ADMIN" }

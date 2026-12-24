@@ -32,8 +32,7 @@ config {
             ?? "mkdir -p /www; echo owner > /www/index.html; exec httpd -f -p 8080 -h /www",
         )
       capAdd { "NET_ADMIN" }
-      // Podman refuses every device mapping.
-      when (read?("env:RS_DEVICE") == "yes") { devices { new { hostPath = "/dev/net/tun" } } }
+      devices { new { hostPath = "/dev/net/tun" } }
       ports {
         new Port { target = 8080; published = read("env:RS_PORT").toInt(); hostIp = "127.0.0.1" }
       }

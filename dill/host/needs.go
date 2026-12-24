@@ -125,6 +125,9 @@ func needs(cfg *config.DillConfig) []Need {
 			d = d.Normalized()
 			add(NeedDevice, d.HostPath+" ("+d.Permissions+")")
 		}
+		if s.GPUs != nil {
+			add(NeedDevice, "NVIDIA GPUs ("+s.GPUs.String()+")")
+		}
 		for key, value := range s.Sysctls {
 			add(NeedSysctl, key+"="+value)
 		}

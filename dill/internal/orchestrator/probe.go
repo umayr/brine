@@ -33,9 +33,13 @@ func probing(ctx context.Context) string {
 }
 
 func withProbe(ctx context.Context) context.Context {
+	return context.WithValue(ctx, probeKey{}, probeName())
+}
+
+func probeName() string {
 	b := make([]byte, 8)
 	_, _ = rand.Read(b) // never fails
-	return context.WithValue(ctx, probeKey{}, probePrefix+hex.EncodeToString(b))
+	return probePrefix + hex.EncodeToString(b)
 }
 
 // probeVolume returns what a probe mounts for the named volume source: the
@@ -71,7 +75,8 @@ func probeVolume(ctx context.Context, e interface {
 
 // ProbeError reports the service and the field the engine rejected when it was
 // asked to create the service's probe. Its message carries no configured value;
-// the engine's own error is only reachable through Unwrap.
+// the engine's own error is only reachable through Unwrap, but for GPUs: what it
+// says of those is how one learns what the host lacks.
 type ProbeError struct {
 	Service, Field string
 	Job            bool // Service names a job
@@ -79,6 +84,10 @@ type ProbeError struct {
 }
 
 func (e *ProbeError) Error() string {
+	if e.Field == gpuField {
+		reason := strings.Join(strings.Fields(strings.TrimPrefix(e.cause.Error(), "Error response from daemon: ")), " ")
+		return fmt.Sprintf("service %q: the engine cannot give it the GPUs it asks for: %.400s. The host needs an NVIDIA GPU, its driver and the NVIDIA Container Toolkit; nothing was stopped or removed", e.Service, reason)
+	}
 	reason := ""
 	msg := strings.ToLower(e.cause.Error())
 	for _, s := range []string{"no such file", "does not exist", "no such image", "not found", "not known"} {
@@ -95,6 +104,8 @@ func (e *ProbeError) Error() string {
 }
 
 func (e *ProbeError) Unwrap() error { return e.cause }
+
+const gpuField = "gpus"
 
 // rejectedField names the service field an engine create error is about.
 func rejectedField(svc *config.Service, volumes []config.VolumeMount, err error) string {
@@ -153,7 +164,8 @@ func finishProbe(ctx context.Context, name string, svc *config.Service, volumes 
 
 // ProbeService creates, without starting, a throwaway container with svc's
 // mounts, devices, image and options and no network, reads the storage markers
-// its mounts expect, then removes it.
+// its mounts expect, then removes it. Devices and GPUs an engine looks for only
+// at a start are tried with a second one, in which nothing runs.
 func (d *DockerEngine) ProbeService(ctx context.Context, name string, svc *config.Service, stack string) error {
 	_, err := d.StartService(withProbe(ctx), name, svc, stack)
 	return err
