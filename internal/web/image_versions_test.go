@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -13,6 +14,8 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/umayr/brine/internal/agentapi"
+	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/repos"
 )
 
 func (d *deployHost) CheckImageVersions(_ context.Context, r *agentapi.CheckImageVersionsRequest, _ ...grpc.CallOption) (*agentapi.CheckImageVersionsResponse, error) {
@@ -152,11 +155,9 @@ func TestChangeVersionSaysWhereWhenItWillNotWrite(t *testing.T) {
 	}
 }
 
-func TestChangeVersionNeverWritesAGitStack(t *testing.T) {
-	recipe := "amends \"x\"\n" + oldImage + "\n"
-	r, read := versionRig(t, func(string) string { return recipe })
-	r.post("/web/stacks/web/updates", nil)
-	// The stack now follows Git, with the same file in its checkout.
+// followGit makes web a stack of source, with recipe in the checkout it names.
+func followGit(t *testing.T, r *deployRig, recipe string, source map[string]any) (checkout string) {
+	t.Helper()
 	stack, err := r.handler.store.Get("web")
 	if err != nil {
 		t.Fatal(err)
@@ -171,16 +172,59 @@ func TestChangeVersionNeverWritesAGitStack(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &meta) != nil {
 		t.Fatal(err)
 	}
-	meta["git"] = map[string]any{"url": "example", "branch": "main", "folder": "apps"}
+	meta["git"] = source
 	data, _ = json.Marshal(meta)
-	checkout := filepath.Join(dir, "repo", "apps", "compose.pkl")
+	checkout = filepath.Join(dir, "repo", "apps", "compose.pkl")
 	if err := errors.Join(os.WriteFile(metas[0], data, 0o600), os.MkdirAll(filepath.Dir(checkout), 0o700), os.WriteFile(checkout, []byte(recipe), 0o600)); err != nil {
 		t.Fatal(err)
 	}
+	return checkout
+}
+
+func TestChangeVersionNeverWritesAGitStack(t *testing.T) {
+	recipe := "amends \"x\"\n" + oldImage + "\n"
+	r, read := versionRig(t, func(string) string { return recipe })
+	r.post("/web/stacks/web/updates", nil)
+	checkout := followGit(t, r, recipe, map[string]any{"url": "example", "branch": "main", "folder": "apps"})
 	_, location, body := askVersion(r, r.session, "web", "9.9")
 	after, err := os.ReadFile(checkout)
 	if location != "" || err != nil || string(after) != recipe || read() != recipe || !strings.Contains(body, "Commit the change") || !strings.Contains(body, "apps/compose.pkl:2") {
 		t.Fatal(location, body, err)
+	}
+}
+
+// Where the repository allows changes, the version is a pending change of the
+// stack, and its files stay as they are.
+func TestChangeVersionOfARepositorysStackIsPending(t *testing.T) {
+	recipe := "amends \"x\"\n" + oldImage + "\n"
+	r, read := versionRig(t, func(string) string { return recipe })
+	r.post("/web/stacks/web/updates", nil)
+	checkout := followGit(t, r, recipe, map[string]any{"url": "example", "branch": "main", "folder": "apps", "repository": "homelab", "read_only": true})
+	repo := filepath.Dir(filepath.Dir(checkout))
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "."}, {"-c", "user.email=t@example.invalid", "-c", "user.name=t", "-c", "commit.gpgsign=false", "commit", "-qm", "c"}} {
+		if out, err := exec.Command("git", append([]string{"-C", repo}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	data := filepath.Dir(filepath.Dir(filepath.Dir(repo)))
+	service := repos.New(data, r.store, gitpkg.New(), r.handler.LockStack)
+	r.handler.EnableRepositories(service)
+	at := filepath.Join(data, "repositories", "homelab")
+	if err := errors.Join(os.MkdirAll(at, 0o700), os.WriteFile(filepath.Join(at, "repository.json"), []byte(`{"id":"homelab","url":"example","branch":"main","allow_changes":true}`), 0o600)); err != nil {
+		t.Fatal(err)
+	}
+	_, location, body := askVersion(r, r.session, "web", "9.9")
+	after, err := os.ReadFile(checkout)
+	if location != "/stacks/web/change" || err != nil || string(after) != recipe || read() != recipe {
+		t.Fatal(location, body, err)
+	}
+	st, err := r.store.Get("web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	change, err := service.Change(st)
+	if got := change.Files["compose.pkl"].Text; err != nil || got != strings.Replace(recipe, webImage, "registry.example.com/team/web:9.9", 1) {
+		t.Fatal(got, err)
 	}
 }
 

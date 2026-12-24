@@ -104,6 +104,7 @@ type stackDetailData struct {
 	GitStateDetail  string
 	GitUnpushed     string
 	GitCanCommit    bool
+	ReadOnly        bool // nothing of the stack's files is edited here
 	Stack           *store.Stack
 	Files           []string
 	ActiveFile      string
@@ -207,7 +208,10 @@ type stackEditorData struct {
 	ReadOnlyFile bool
 	// ReadOnlyStack is a stack of a read-only repository: nothing is edited,
 	// added or removed.
-	ReadOnlyStack     bool
+	ReadOnlyStack bool
+	// Pending is a stack whose edits are kept as a change of its repository, and
+	// Changed whether it has one.
+	Pending, Changed  bool
 	FileSize          int
 	DownloadURL       string
 	NestedListWarning bool

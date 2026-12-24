@@ -27,6 +27,11 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `POST /api/repositories/{id}/sync` | Fetch now; answers the stacks that `moved`. `{"use_remote":true}` takes a rewritten branch |
 | `POST /api/repositories/{id}/stacks` | `{"stacks":[{"folder":"web","name":"web","host":""}]}`; each answers with its own `error` |
 | `GET/POST /api/repositories/{id}/switch` | `GET ?stack=&folder=` shows the difference and a `token`; `POST {"stack","folder","token"}` switches |
+| `PUT /api/repositories/{id}/changes` | `{"allow_changes":true}` allows [changes from Brine](git.md#changes-from-brine). Only an owner's browser session, no token |
+| `GET/DELETE .../change` | The pending change of a repository's stack: its `state` (`pending`, `conflict`, `unknown`), files and `token`; or discard it. `404` if there is none |
+| `PUT/DELETE .../change/files/{file}` | Add a file's `{"content":"…"}`, or its deletion, to the change. `If-Match` as for stack files |
+| `POST .../change/push` | `{"token":"…","message":"…"}` commits and pushes what `GET` showed. `204` once the branch has the commit; `409` changed nothing; after `502` read the `state` |
+| `POST .../change/keep` | `{"token":"…"}` settles a conflict in favour of the change. Pushes nothing |
 | `GET/POST .../git/push` | See [push](#git-push) |
 | `PUT .../auto-rollback` | `{"auto_rollback":true}` ([automatic deploys](going-back.md#automatic-deploys)) |
 | `GET/POST .../backup` | [Backups](stack-backups.md#api) |

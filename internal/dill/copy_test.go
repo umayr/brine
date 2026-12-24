@@ -91,6 +91,20 @@ func TestCheckWritesNothingInTheFolder(t *testing.T) {
 	if after := listing(t, folder); !slices.Equal(before, after) {
 		t.Fatalf("the folder changed:\n%v\n%v", before, after)
 	}
+
+	// A file typed in the editor takes the place of a link, not of what it leads to.
+	if err := errors.Join(c.Replace("out.pkl", "secret = \"nginx:alpine\"\n", false), c.Replace("in.pkl", "", true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Validate(context.Background(), &text); err != nil {
+		t.Error("the file that was put in the copy is not read:", err)
+	}
+	if body, err := os.ReadFile(outside); err != nil || string(body) != "secret = 1\n" {
+		t.Errorf("a file outside was written: %q %v", body, err)
+	}
+	if _, err := os.Lstat(filepath.Join(c.root, "in.pkl")); !errors.Is(err, fs.ErrNotExist) {
+		t.Error("a removed file is still in the copy")
+	}
 	c.Close()
 	if _, err := os.Stat(c.temp); !errors.Is(err, fs.ErrNotExist) {
 		t.Error("the copy was left behind")

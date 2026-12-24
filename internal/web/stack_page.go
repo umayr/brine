@@ -371,6 +371,12 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		}
 		out = append(out, a)
 	}
+	if a := h.changeAlert(stack); a != nil {
+		if d.CanOwn() {
+			a.Links = []alertAction{{Label: "Review", Href: "/stacks/" + url.PathEscape(stack.Name) + "/change", Aria: "Review the pending change"}}
+		}
+		out = append(out, *a)
+	}
 	switch {
 	case d.Deployed.State == "unknown" && d.Deployed.Show:
 		out = append(out, stackAlert{Level: levelUnknown, Text: capitalize(d.Deployed.Label), Tip: d.Deployed.Note})

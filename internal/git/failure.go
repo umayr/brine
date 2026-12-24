@@ -19,6 +19,7 @@ func failureKind(words string) error {
 	for _, phrase := range []string{
 		"authentication failed", "could not read username", "could not read password", "permission denied (publickey",
 		"returned error: 401", "returned error: 403", "http basic: access denied", "invalid username or password",
+		"marked as read only", "does not have write access",
 	} {
 		if strings.Contains(words, phrase) {
 			return ErrSignIn

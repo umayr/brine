@@ -31,7 +31,7 @@ type liveAnswer struct {
 // checks, and Dill runs it without the network. The caller holds the stack's
 // lock; release lets it go once the files are copied.
 func (h *Handler) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
-	if stack.Git != nil && stack.Git.ReadOnly {
+	if h.readOnly(stack) {
 		http.Error(w, "This stack is read-only", http.StatusForbidden)
 		return
 	}
@@ -46,7 +46,7 @@ func (h *Handler) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *
 	if h.agent == nil || h.agent.Dill() == nil {
 		err = errors.New("Dill is unavailable")
 	} else {
-		copied, err = h.agent.Dill().Copy(stack.PklPath)
+		copied, err = h.draftCopy(stack, entrypoint)
 	}
 	release()
 	// One entry for every pause in typing would bury the log. A check changes
