@@ -85,8 +85,9 @@ def note_leftovers(case, stack):
         case.note("container", name)
     for name in volumes(case.engine, stack):
         case.note("volume", name)
-    if case.engine.run("network", "inspect", f"{stack}_default", check=False):
-        case.note("network", f"{stack}_default")
+    # A stack's network has its name.
+    if stack in case.engine.lines("network", "ls", "--format", "{{.Name}}"):
+        case.note("network", stack)
 
 
 def healthy(engine, stack):
