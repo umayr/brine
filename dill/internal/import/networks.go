@@ -81,7 +81,7 @@ func parseNetworks(n *yaml.Node) ([]config.NetworkDeclaration, error) {
 			if f := fields["driver"]; f != nil {
 				driver, err := literal(f, "network driver")
 				if err != nil || driver != "bridge" {
-					return nil, problem(f, "only the bridge network driver is converted; write a macvlan or ipvlan network, with its parent, in the recipe")
+					return nil, problem(f, "only the bridge network driver is converted; write any other network, with its parent, in the recipe")
 				}
 				if d.IsExternal() {
 					return nil, problem(f, "external networks must not set a driver")

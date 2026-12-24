@@ -233,7 +233,7 @@ func TestNetworkJSONBoundaries(t *testing.T) {
 		{"unknown property", `{"networks":[` + decl + `,"ipam":{}}],"services":{"s":{"image":"x"}}}`, `unknown property "ipam"`},
 		{"null aliases", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":null}]}}}`, "aliases"},
 		{"null attachment network", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":null,"aliases":[]}]}}}`, "network"},
-		{"unknown attachment property", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":[],"ipv4Address":"10.0.0.2"}]}}}`, `unknown property "ipv4Address"`},
+		{"unknown attachment property", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":[],"priority":1}]}}}`, `unknown property "priority"`},
 		{"valid attachment", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":["x"]}]}}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
