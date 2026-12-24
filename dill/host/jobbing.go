@@ -91,14 +91,21 @@ func (h *Host) observeJob(ctx context.Context, ev *evaluated, engine orchestrato
 	}
 	out := &jobbing{engineID: engineID, steps: steps}
 	changes := []Change{}
+	runs := map[string]*config.Job{}
 	for _, step := range steps {
 		verb := VerbRun
 		if step.Manual {
 			verb = VerbKeep
+		} else {
+			runs[step.Name] = ev.cfg.Jobs[step.Name]
 		}
 		changes = append(changes, Change{Resource: Resource{Kind: JobRun, Name: step.Name}, Verb: verb})
 	}
-	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}, Checks: ev.jobChecks(steps)}
+	used, err := images(ctx, engine, &config.DillConfig{Jobs: runs}, request)
+	if err != nil {
+		return nil, planError(ctx, err, ev.values)
+	}
+	out.plan = Plan{Stack: ev.stack, Action: Job, Changes: changes, Hooks: []Hook{}, Checks: ev.jobChecks(steps), Images: used}
 	review := marshal(struct {
 		Request Request
 		Stack   string

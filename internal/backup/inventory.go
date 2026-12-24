@@ -13,6 +13,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -113,6 +114,13 @@ func loadData(inventory Inventory, data string) error {
 	}
 	for _, c := range credentials {
 		inventory["git credentials"] = append(inventory["git credentials"], c.Host+" ("+c.Kind+")")
+	}
+	logins, err := registrylogin.Open(data).List()
+	if err != nil {
+		return err
+	}
+	for _, l := range logins {
+		inventory["registry logins"] = append(inventory["registry logins"], l.Registry)
 	}
 	members, err := auth.AccountInventory(data)
 	if err != nil {
