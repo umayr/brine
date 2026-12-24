@@ -111,8 +111,9 @@ until they expire. Stacks bound to it can only be moved or forgotten.
 
 ## What leaves the host
 
-- Environment **values** never leave the host, only names. Container logs are
-  sent as they are.
+- Environment **values** leave the host only when the owner
+  [brings a running app in](deploying.md#bring-in-a-running-app), which needs
+  deploy access. Otherwise only names do. Container logs are sent as they are.
 - Host CPU, memory and load come from `/proc` while a chart is open; disk figures
   are for the filesystem holding the agent's container. If `/proc` and the
   engine disagree about memory (as in some LXC setups), CPU, memory and load are
