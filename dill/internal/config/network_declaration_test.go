@@ -37,7 +37,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 		{"unknown reference", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "nope"}), `unknown network "nope"`},
 		{"duplicate declaration", netConfig([]NetworkDeclaration{managedBack, managedBack}), `duplicate network declaration "back"`},
 		{"duplicate attachment", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "back"}), `duplicate attachment to network "back"`},
-		{"non-bridge managed driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, Driver: "macvlan"}}), `unsupported driver "macvlan"`},
+		{"unknown driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, Driver: "overlay"}}), `unsupported driver "overlay"`},
 		{"external with driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Driver: "bridge"}}), `must not set a driver`},
 		{"internal on external", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Internal: true}}), `internal is only valid for managed`},
 		{"reserved default declaration", netConfig([]NetworkDeclaration{{Name: "default", Ownership: NetworkManaged}}), `reserved for the implicit stack network`},
