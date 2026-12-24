@@ -1,6 +1,6 @@
 # End-to-end suite
 
-A real Brine on a real engine. It decides whether a build can be released; pull requests merge on the fast tests. `.github/workflows/e2e.yml` runs it before each release and by hand (Docker amd64 and arm64, Podman rootful and rootless).
+A real Brine on a real engine. It decides whether a build can be released; pull requests merge on the fast tests. `.github/workflows/e2e.yml` runs it before each release and by hand (Docker amd64 and arm64, Podman rootful and rootless). On one Linux machine, [`scripts/full-checks.sh`](../../docs/full-checks.md) runs it.
 
 ```sh
 python3 tests/e2e/run.py --docker-context NAME              # every case

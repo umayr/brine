@@ -58,6 +58,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   `docker volume prune` on a Dill host. A pruned image does not return; a marker
   volume returns when the agent next opens its folder or deploys.
 
+<<<<<<< HEAD
 ## Disk usage cannot see every use of an image
 
 - **You see:** an image removed that was about to be used again.
@@ -66,6 +67,18 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   or a stack that was stopped before its host noted recipe images, leaves no
   trace.
 - **Do:** pull it again; untick images other tools rely on.
+=======
+## Docker 29 drops an image you build over
+
+- **You see:** after a build on the host, containers show a bare image ID, and
+  **Go back to this version** says the image is not there.
+- **Why:** with the containerd image store, building over a tag deletes the old
+  image, even while a container runs it. The container still restarts, so
+  rollback works, but Dill cannot keep the image.
+- **Do:** give each build its own tag, or tag the running image before you build.
+- **May:** such a build also looks pulled, so the update check asks a registry
+  for it and cannot tell, where it would have said the image is local.
+>>>>>>> f-engines
 
 ## A clock far ahead expires snapshots
 

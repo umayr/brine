@@ -16,6 +16,9 @@ jobs:
   dill:
     name: Dill
     uses: ./.github/workflows/dill.yml
+  realstack:
+    name: Dill real stacks
+    uses: ./.github/workflows/dill-realstack.yml
   agent:
     name: Agent
     uses: ./.github/workflows/released-pair.yml

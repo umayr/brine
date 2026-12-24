@@ -1,31 +1,37 @@
 #!/usr/bin/env bash
-# Exercises operator-side preparation only on disposable hosted CI.
+# Exercises operator-side preparation, only on disposable hosted CI or an engine
+# the caller says is disposable (BRINE_DISPOSABLE_ENGINE=yes).
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 umask 077
-[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted && ${RUNNER_OS:-} == Linux && ${DILL_TEST_PRIVATE_PULL:-} == yes ]] || exit 2
+[[ ${BRINE_DISPOSABLE_ENGINE:-} == yes || ( ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ) ]] || exit 2
+[[ $(uname -s) == Linux && ${DILL_TEST_PRIVATE_PULL:-} == yes ]] || exit 2
 engine=${1:?docker or podman}
 case "$engine" in docker|podman);; *) exit 2;; esac
 [[ -S /var/run/docker.sock && -z ${DOCKER_CONTEXT:-} && -z ${CONTAINER_HOST:-} && -z ${DOCKER_HOST:-} ]] || exit 2
-d=$(mktemp -d "$RUNNER_TEMP/private-pull.XXXXXXXX")
+d=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/private-pull.XXXXXXXX")
 stack="dillprivate$(basename "$d" | tr -dc 'a-z0-9')"
 mkdir "$d/client" "$d/auth" "$d/build" "$d/empty"
 printf '{}\n' >"$d/empty/config.json"
 export DOCKER_HOST=unix:///var/run/docker.sock DOCKER_CONFIG="$d/client"
 if [[ $engine == podman ]]; then
-  export PODMAN_SOCKET=unix:///tmp/dill-podman.sock
-  [[ -S /tmp/dill-podman.sock ]] || exit 2
+  [[ ${PODMAN_SOCKET:-} == unix://* && -S ${PODMAN_SOCKET#unix://} ]] || exit 2
 fi
 cleanup() {
   # The hosted VM is discarded; do not prune shared image or volume stores.
   "$engine" rm -f "${stack}_app" >/dev/null 2>&1 || :
-  docker rm -f "${stack}-registry" >/dev/null 2>&1 || :
+  docker rm -f -v "${stack}-registry" >/dev/null 2>&1 || :
+  "$engine" network rm "$stack" >/dev/null 2>&1 || :
   rm -rf -- "$d"
 }
 trap cleanup EXIT
 # No password in CLI arguments, output, recipe, lock, Docker build context, or Dill environment.
 openssl rand -hex 32 >"$d/password"
-htpasswd -niB operator <"$d/password" >"$d/auth/users"
+if command -v htpasswd >/dev/null; then
+  htpasswd -niB operator <"$d/password" >"$d/auth/users"
+else
+  docker run --rm -i --network none docker.io/library/httpd:2.4 htpasswd -niB operator <"$d/password" >"$d/auth/users"
+fi
 docker run -d --name "${stack}-registry" -p 127.0.0.1::5000 -v "$d/auth:/auth:ro" \
   -e REGISTRY_AUTH=htpasswd -e REGISTRY_AUTH_HTPASSWD_REALM=test -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/users registry:2 >/dev/null
 addr=$(docker port "${stack}-registry" 5000/tcp)

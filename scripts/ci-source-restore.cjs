@@ -13,7 +13,7 @@ function docker(...args){
  return cmd.stdout.trim();
 }
 async function main(){
- assert.equal(process.platform,'linux');assert.equal(process.env.GITHUB_ACTIONS,'true');
+ assert.equal(process.platform,'linux');assert.ok(process.env.BRINE_DISPOSABLE_ENGINE === 'yes' || process.env.GITHUB_ACTIONS === 'true');
  process.umask(0o077);
  const root=fs.mkdtempSync(path.join(os.tmpdir(),'brine-restore-ci-'));
  const local=n=>path.join(root,n);
