@@ -9,6 +9,8 @@ A declared property behaves the same on both engines, is rejected before anythin
 | `devices`, unpublished ports, `networkMode = "bridge"` | Podman |
 | `local` log driver, `maxFile`, `compress` | Podman |
 | More than one network on a service | Podman before 5 |
+| `macvlan`, `ipvlan` | rootless engines; Podman before 5 |
+| `macAddress` | Docker before 25 |
 
 ## Rootful and rootless
 
@@ -33,6 +35,9 @@ Its API does not report these. A recipe change is still planned (as `configurati
 On Podman 4.x, `podman update` can change resource limits without `inspect` showing it.
 
 ## Other differences
+
+- On `macvlan` and `ipvlan`, Docker resolves service names and Podman does not.
+- A plan sees a fixed address changed outside Dill on Docker, and on Podman only while the container runs.
 
 - `restart` delay and backoff are the engine's.
 - `host-gateway` is the host's gateway on Docker and `host.containers.internal` on Podman, which may be unavailable with host or no networking.

@@ -115,13 +115,18 @@ func TestRejectUnsupportedNetworks(t *testing.T) {
 		"duplicate reference":    svc + "    networks: [back, back]\nnetworks:\n  back:\n",
 		"empty list":             svc + "    networks: []\nnetworks:\n  back:\n",
 		"scalar":                 svc + "    networks: back\nnetworks:\n  back:\n",
-		"static address":         svc + "    networks:\n      back:\n        ipv4_address: 10.0.0.5\nnetworks:\n  back:\n",
+		"address with no subnet": svc + "    networks:\n      back:\n        ipv4_address: 10.0.0.5\nnetworks:\n  back:\n",
+		"address outside subnet": svc + "    networks:\n      back:\n        ipv4_address: 10.0.1.5\nnetworks:\n  back:\n    ipam: {config: [{subnet: 10.0.0.0/24}]}\n",
+		"service mac_address":    svc + "    mac_address: 02:42:ac:11:00:02\n",
 		"priority":               svc + "    networks:\n      back:\n        priority: 1\nnetworks:\n  back:\n",
 		"alias interpolation":    svc + "    networks:\n      back:\n        aliases: ['${X}']\nnetworks:\n  back:\n",
 		"duplicate alias":        svc + "    networks:\n      back:\n        aliases: [x, x]\nnetworks:\n  back:\n",
 		"aliases not a list":     svc + "    networks:\n      back:\n        aliases: x\nnetworks:\n  back:\n",
 		"with network_mode":      svc + "    network_mode: 'service:b'\n    networks: [back]\n  b:\n    image: nginx\nnetworks:\n  back:\n",
-		"ipam":                   svc + "networks:\n  back:\n    ipam: {config: [{subnet: 10.0.0.0/24}]}\n",
+		"ipam options":           svc + "networks:\n  back:\n    ipam: {options: {a: b}, config: [{subnet: 10.0.0.0/24}]}\n",
+		"ipam aux":               svc + "networks:\n  back:\n    ipam: {config: [{subnet: 10.0.0.0/24, aux_addresses: {a: 10.0.0.9}}]}\n",
+		"two subnets":            svc + "networks:\n  back:\n    ipam: {config: [{subnet: 10.0.0.0/24}, {subnet: 10.0.1.0/24}]}\n",
+		"ipv6 with no subnet":    svc + "networks:\n  back:\n    enable_ipv6: true\n",
 		"driver_opts":            svc + "networks:\n  back:\n    driver_opts: {a: b}\n",
 		"non-bridge driver":      svc + "networks:\n  back:\n    driver: macvlan\n",
 		"overlay driver":         svc + "networks:\n  back:\n    driver: overlay\n",
@@ -236,5 +241,36 @@ networks:
 	res, err := cfg.Services["web"].ResolveNetworks("lab", "web")
 	if err != nil || len(res) != 3 || res[0].EngineName != "authelia" || res[1].EngineName != "lab" || !res[1].Implicit || res[2].EngineName != "lab_back" || !res[2].Internal {
 		t.Fatalf("resolved: %#v %v", res, err)
+	}
+}
+
+func TestConvertNetworkAddressing(t *testing.T) {
+	out, err := Convert(strings.NewReader(`services:
+  a:
+    image: nginx
+    networks:
+      lan:
+        ipv4_address: 10.0.0.5
+        ipv6_address: "fd00:1::5"
+        mac_address: "02:42:ac:11:00:02"
+networks:
+  lan:
+    enable_ipv6: true
+    ipam:
+      config:
+        - {subnet: 10.0.0.0/24, ip_range: 10.0.0.128/25}
+        - {subnet: "fd00:1::/64", gateway: "fd00:1::fe"}
+`), "dill.pkl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{
+		`ipv4 { subnet = "10.0.0.0/24"; gateway = "10.0.0.1"; ipRange = "10.0.0.128/25" }`,
+		`ipv6 { subnet = "fd00:1::/64"; gateway = "fd00:1::fe" }`,
+		`ipv4Address = "10.0.0.5"; ipv6Address = "fd00:1::5"; macAddress = "02:42:ac:11:00:02"`,
+	} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("missing %s in\n%s", want, out)
+		}
 	}
 }

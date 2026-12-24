@@ -488,8 +488,18 @@ func (d *describer) attach(s object, info container.InspectResponse) {
 		if key == "" {
 			continue
 		}
-		if endpoint.IPAMConfig != nil && (endpoint.IPAMConfig.IPv4Address != "" || endpoint.IPAMConfig.IPv6Address != "") {
-			d.note("its fixed address on %s is left out.", engineName)
+		// The stack's own networks get new subnets; an external one keeps its.
+		fixed := object{}
+		if c := endpoint.IPAMConfig; c != nil && (c.IPv4Address != "" || c.IPv6Address != "") {
+			if external {
+				for option, address := range map[string]string{"ipv4_address": c.IPv4Address, "ipv6_address": c.IPv6Address} {
+					if address != "" {
+						fixed[option] = address
+					}
+				}
+			} else {
+				d.note("its fixed address on %s is left out: that needs a subnet for the network in the recipe.", engineName)
+			}
 		}
 		var aliases []string
 		for _, alias := range endpoint.Aliases {
@@ -505,7 +515,7 @@ func (d *describer) attach(s object, info container.InspectResponse) {
 			aliases = append(aliases, d.service)
 		}
 		slices.Sort(aliases)
-		options := object{}
+		options := fixed
 		if aliases = slices.Compact(aliases); len(aliases) > 0 {
 			options["aliases"] = aliases
 		}
@@ -530,7 +540,7 @@ func (d *describer) network(engineName string) (key string, external bool) {
 		d.block("its network %s could not be read.", engineName)
 		return "", false
 	case info.Driver != "bridge":
-		d.block("its network %s uses the %s driver, which Dill cannot make or join.", engineName, info.Driver)
+		d.block("its network %s uses the %s driver, which is not brought in: write it in the recipe.", engineName, info.Driver)
 		return "", false
 	}
 	own := info.Labels[ProjectLabel] == d.in.Project

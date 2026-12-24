@@ -3,16 +3,19 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/umayr/brine/dill/internal/config"
+	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 type fakeNetworks struct {
 	nets    map[string]*networkEvidence
 	created []string
 	failGet bool
+	used    map[bool][]string
 }
 
 func (f *fakeNetworks) inspectDeclaredNetwork(_ context.Context, name string) (*networkEvidence, error) {
@@ -22,12 +25,29 @@ func (f *fakeNetworks) inspectDeclaredNetwork(_ context.Context, name string) (*
 	return f.nets[name], nil
 }
 
-func (f *fakeNetworks) createDeclaredNetwork(_ context.Context, name string, labels map[string]string, internal bool) error {
+func (f *fakeNetworks) networkSubnets(context.Context) (map[bool][]string, error) {
+	return f.used, nil
+}
+
+func (f *fakeNetworks) createDeclaredNetwork(_ context.Context, name string, labels map[string]string, internal bool, s *config.NetworkSettings) error {
 	f.created = append(f.created, name)
 	if f.nets == nil {
 		f.nets = map[string]*networkEvidence{}
 	}
 	f.nets[name] = &networkEvidence{id: "id", name: name, driver: "bridge", internal: internal, labels: labels}
+	if s != nil {
+		// As an engine reports what it was asked for.
+		n := f.nets[name]
+		n.parent, n.mode = s.Parent, s.Mode
+		if s.Driver != "" {
+			n.driver = s.Driver
+		}
+		for _, subnet := range []*config.Subnet{s.IPv4, s.IPv6} {
+			if subnet != nil {
+				n.subnets = append(n.subnets, *subnet)
+			}
+		}
+	}
 	return nil
 }
 
@@ -103,7 +123,7 @@ func TestEnsureDeclaredNetworksStopsBeforeAnyEngineMutationOnMissingExternal(t *
 }
 
 func TestAttachmentsFromAliasesAreSorted(t *testing.T) {
-	got := attachmentsFromAliases(map[string][]string{"b": {"y", "x"}, "a": nil})
+	got := sortedAttachments(map[string]NetworkAttachment{"b": {Aliases: []string{"y", "x"}}, "a": {}})
 	if len(got) != 2 || got[0].Network != "a" || got[1].Network != "b" || got[1].Aliases[0] != "x" || got[0].Aliases == nil {
 		t.Fatalf("got %+v", got)
 	}
@@ -202,5 +222,62 @@ func TestImplicitNetworkIsNeverVerifiedOrCreated(t *testing.T) {
 	err := ensureDeclaredNetworks(context.Background(), f, "lab", []config.ResolvedNetwork{{Declared: "default", EngineName: "lab", Implicit: true}})
 	if err != nil || len(f.created) != 0 {
 		t.Fatalf("err=%v created=%v", err, f.created)
+	}
+}
+
+func TestAddressedNetworkIsReusedOnlyWhenItMatches(t *testing.T) {
+	want := &config.NetworkSettings{Driver: "macvlan", Parent: "eth0", Mode: "bridge",
+		IPv4: &config.Subnet{Subnet: "10.0.0.0/24", Gateway: "10.0.0.1"}}
+	r := managedNet
+	r.Settings = want
+	f := &fakeNetworks{}
+	for _, create := range []bool{true, true} {
+		if _, err := declaredNetwork(context.Background(), f, "lab", r, create); err != nil || len(f.created) != 1 {
+			t.Fatalf("create and reuse: %v %v", err, f.created)
+		}
+	}
+	made := *f.nets["lab_back"]
+	for name, tc := range map[string]struct {
+		change func(*networkEvidence, *config.ResolvedNetwork)
+		want   string
+	}{
+		"driver": {func(n *networkEvidence, _ *config.ResolvedNetwork) { n.driver = "ipvlan" }, "driver is ipvlan, the recipe says macvlan"},
+		"parent": {func(n *networkEvidence, _ *config.ResolvedNetwork) { n.parent = "eth1" }, "parent is eth1"},
+		"mode":   {func(n *networkEvidence, _ *config.ResolvedNetwork) { n.mode = "private" }, "mode is private"},
+		"gateway": {func(n *networkEvidence, _ *config.ResolvedNetwork) {
+			n.subnets = []config.Subnet{{Subnet: "10.0.0.0/24", Gateway: "10.0.0.2"}}
+		}, "gateway 10.0.0.2"},
+		"ipv6 added": {func(n *networkEvidence, _ *config.ResolvedNetwork) {
+			n.subnets = append(n.subnets, config.Subnet{Subnet: "fd00::/64"})
+		}, "ipv6 is subnet fd00::/64"},
+		"taken out of the recipe": {func(_ *networkEvidence, r *config.ResolvedNetwork) { r.Settings = nil }, "driver is macvlan, the recipe says bridge"},
+	} {
+		n, changed := made, r
+		tc.change(&n, &changed)
+		f.nets["lab_back"] = &n
+		if _, err := declaredNetwork(context.Background(), f, "lab", changed, true); err == nil || !strings.Contains(err.Error(), tc.want) || len(f.created) != 1 {
+			t.Errorf("%s: %v; want %q", name, err, tc.want)
+		}
+	}
+}
+
+func TestSubnetInUseIsRefusedBeforeCreating(t *testing.T) {
+	r := managedNet
+	r.Settings = &config.NetworkSettings{IPv4: &config.Subnet{Subnet: "10.0.0.0/24", Gateway: "10.0.0.1"}}
+	f := &fakeNetworks{used: map[bool][]string{false: {"other 10.0.0.0/16"}}}
+	for _, create := range []bool{false, true} {
+		if _, err := declaredNetwork(context.Background(), f, "lab", r, create); err == nil || !strings.Contains(err.Error(), `"other"`) || len(f.created) != 0 {
+			t.Fatalf("create=%v: %v %v", create, err, f.created)
+		}
+	}
+}
+
+func TestLeaseRangeRoundTrips(t *testing.T) {
+	subnet := netip.MustParsePrefix("10.0.0.0/24")
+	for _, r := range []string{"10.0.0.0/24", "10.0.0.0/25", "10.0.0.128/25", "10.0.0.64/28", "10.0.0.7/32"} {
+		first, last := leaseRange(subnet, netip.MustParsePrefix(r))
+		if got := leasedRange(subnet, &nettypes.LeaseRange{StartIP: first.AsSlice(), EndIP: last.AsSlice()}); got != r {
+			t.Errorf("%s came back as %s (%s-%s)", r, got, first, last)
+		}
 	}
 }

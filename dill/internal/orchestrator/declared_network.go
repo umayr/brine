@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 
 	"github.com/containers/podman/v5/pkg/bindings"
 	podmannetwork "github.com/containers/podman/v5/pkg/bindings/network"
 	dockertypes "github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/umayr/brine/dill/internal/config"
-	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 // NetworkAttachment is one live attachment of a container to an engine network.
@@ -19,17 +19,26 @@ import (
 type NetworkAttachment struct {
 	Network string   `json:"network"`
 	Aliases []string `json:"aliases"`
+	// The addresses the engine reports: the configured ones on Docker, those in
+	// use on Podman, and empty where it does not say.
+	IPv4Address string `json:"ipv4Address,omitempty"`
+	IPv6Address string `json:"ipv6Address,omitempty"`
+	MACAddress  string `json:"macAddress,omitempty"`
 }
 
 type networkEvidence struct {
 	id, name, driver string
 	internal         bool
 	labels           map[string]string
+	parent, mode     string
+	subnets          []config.Subnet
 }
 
 type networkAPI interface {
 	inspectDeclaredNetwork(context.Context, string) (*networkEvidence, error)
-	createDeclaredNetwork(context.Context, string, map[string]string, bool) error
+	createDeclaredNetwork(context.Context, string, map[string]string, bool, *config.NetworkSettings) error
+	// networkSubnets lists "name subnet" of every network, by whether it is IPv6.
+	networkSubnets(context.Context) (map[bool][]string, error)
 }
 
 // declaredNetworkLabels are the ownership labels of a managed declared network.
@@ -48,9 +57,17 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 	if err != nil {
 		return "", fmt.Errorf("cannot inspect network %q: %w", r.EngineName, err)
 	}
+	if r.Settings != nil && r.Settings.Parent != "" && parentMissing(ctx, e, r.Settings.Parent) {
+		return "", fmt.Errorf("network %q: the host has no interface %q to be its parent", r.EngineName, r.Settings.Parent)
+	}
 	if n == nil {
 		if r.External {
 			return "", fmt.Errorf("external network %q (declared as %q) does not exist; create it on the target engine before running dill, Dill never creates external networks", r.EngineName, r.Declared)
+		}
+		if r.Settings != nil {
+			if err := freeSubnets(ctx, e, r.EngineName, r.Settings); err != nil {
+				return "", err
+			}
 		}
 		if !create {
 			if r.Internal {
@@ -58,7 +75,11 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 			}
 			return "create managed", nil
 		}
-		if err := e.createDeclaredNetwork(ctx, r.EngineName, declaredNetworkLabels(stack, r.Declared), r.Internal); err != nil {
+		labels := declaredNetworkLabels(stack, r.Declared)
+		if a := addressing(r.Settings); a != "" {
+			labels[addressingLabel] = a
+		}
+		if err := e.createDeclaredNetwork(ctx, r.EngineName, labels, r.Internal, r.Settings); err != nil {
 			return "", fmt.Errorf("cannot create managed network %q: %w", r.EngineName, err)
 		}
 		if n, err = e.inspectDeclaredNetwork(ctx, r.EngineName); err != nil || n == nil {
@@ -79,8 +100,8 @@ func declaredNetwork(ctx context.Context, e networkAPI, stack string, r config.R
 			return "", fmt.Errorf("network %q exists but is not owned by stack %q declaration %q (label %s mismatch); retained, remove or rename it manually after verifying ownership", r.EngineName, stack, r.Declared, k)
 		}
 	}
-	if n.driver != "" && n.driver != "bridge" {
-		return "", fmt.Errorf("managed network %q uses driver %q; only bridge is supported", r.EngineName, n.driver)
+	if d := networkDifferences(n, r.Settings); len(d) > 0 {
+		return "", fmt.Errorf("managed network %q differs from declaration %q: %s; Dill never recreates or removes networks, so remove the network manually after verifying nothing else uses it, or change the declaration", r.EngineName, r.Declared, strings.Join(d, "; "))
 	}
 	if n.internal != r.Internal {
 		return "", fmt.Errorf("managed network %q exists with internal=%t but declaration %q wants internal=%t; Dill never recreates or removes networks, so remove the network manually after verifying nothing else uses it, or change the declaration", r.EngineName, n.internal, r.Declared, r.Internal)
@@ -96,11 +117,11 @@ func (d *DockerEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 	if err != nil {
 		return nil, err
 	}
-	return &networkEvidence{n.ID, n.Name, n.Driver, n.Internal, n.Labels}, nil
+	return dockerEvidence(n), nil
 }
 
-func (d *DockerEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
-	_, err := d.cli.NetworkCreate(ctx, name, dockertypes.CreateOptions{Driver: "bridge", Internal: internal, Labels: labels})
+func (d *DockerEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool, s *config.NetworkSettings) error {
+	_, err := d.cli.NetworkCreate(ctx, name, dockerNetworkOptions(labels, internal, s))
 	return err
 }
 
@@ -112,11 +133,15 @@ func (p *PodmanEngine) inspectDeclaredNetwork(ctx context.Context, name string) 
 	if err != nil {
 		return nil, err
 	}
-	return &networkEvidence{n.ID, n.Name, n.Driver, n.Internal, n.Labels}, nil
+	return podmanEvidence(n.Network), nil
 }
 
-func (p *PodmanEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool) error {
-	_, err := podmannetwork.Create(p.operationContext(ctx), &nettypes.Network{Name: name, Driver: "bridge", DNSEnabled: true, Internal: internal, Labels: labels})
+func (p *PodmanEngine) createDeclaredNetwork(ctx context.Context, name string, labels map[string]string, internal bool, s *config.NetworkSettings) error {
+	spec, err := podmanNetworkSpec(name, labels, internal, s)
+	if err != nil {
+		return err
+	}
+	_, err = podmannetwork.Create(p.operationContext(ctx), spec)
 	return err
 }
 
@@ -144,13 +169,13 @@ func ensureDeclaredNetworks(ctx context.Context, e networkAPI, stack string, net
 	return nil
 }
 
-// attachmentsFromAliases builds a stable attachment list from engine inspect data.
-func attachmentsFromAliases(networks map[string][]string) []NetworkAttachment {
+// sortedAttachments builds a stable attachment list from engine inspect data.
+func sortedAttachments(networks map[string]NetworkAttachment) []NetworkAttachment {
 	out := make([]NetworkAttachment, 0, len(networks))
-	for name, aliases := range networks {
-		a := append([]string{}, aliases...)
-		sort.Strings(a)
-		out = append(out, NetworkAttachment{Network: name, Aliases: a})
+	for name, n := range networks {
+		n.Network, n.Aliases = name, append([]string{}, n.Aliases...)
+		sort.Strings(n.Aliases)
+		out = append(out, n)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Network < out[j].Network })
 	return out

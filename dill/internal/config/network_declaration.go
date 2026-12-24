@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
 	"slices"
 	"sort"
@@ -9,7 +10,7 @@ import (
 )
 
 // NetworkDeclaration mirrors the Pkl Network class. Managed networks are
-// created by Dill (bridge only) and carry its ownership labels; external
+// created by Dill and carry its ownership labels; external
 // networks must already exist and are never created, modified or deleted.
 type NetworkDeclaration struct {
 	Name       string `json:"name"`
@@ -17,6 +18,11 @@ type NetworkDeclaration struct {
 	EngineName string `json:"engineName,omitempty"`
 	Driver     string `json:"driver,omitempty"`
 	Internal   bool   `json:"internal,omitempty"`
+	// Parent and Mode are of macvlan and ipvlan.
+	Parent string  `json:"parent,omitempty"`
+	Mode   string  `json:"mode,omitempty"`
+	IPv4   *Subnet `json:"ipv4,omitempty"`
+	IPv6   *Subnet `json:"ipv6,omitempty"`
 }
 
 // IsExternal reports whether the network must pre-exist and is never touched by Dill.
@@ -33,8 +39,11 @@ const (
 
 // NetworkAttachment mirrors the Pkl NetworkAttachment class.
 type NetworkAttachment struct {
-	Network string   `json:"network"`
-	Aliases []string `json:"aliases"`
+	Network     string   `json:"network"`
+	Aliases     []string `json:"aliases"`
+	IPv4Address string   `json:"ipv4Address,omitempty"`
+	IPv6Address string   `json:"ipv6Address,omitempty"`
+	MACAddress  string   `json:"macAddress,omitempty"`
 }
 
 // ResolvedNetwork is one declared attachment with engine-facing names.
@@ -49,6 +58,10 @@ type ResolvedNetwork struct {
 	// Aliases are the DNS aliases to request, including the implicit service
 	// name on managed networks. Sorted and unique.
 	Aliases []string
+	// Settings is nil for an external network and for a plain bridge.
+	Settings *NetworkSettings
+	// The fixed addresses of this attachment, or empty.
+	IPv4Address, IPv6Address, MACAddress string
 }
 
 var networkID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
@@ -79,7 +92,11 @@ func BindNetworks(cfg *DillConfig) error {
 			return err
 		}
 	}
-	return nil
+	return validateFixedAddresses(sortedNames(cfg.Services), cfg.Services, decls)
+}
+
+func sortedNames(services map[string]*Service) []string {
+	return slices.Sorted(maps.Keys(services))
 }
 
 func validateNetworkDeclarations(nets []NetworkDeclaration) error {
@@ -98,9 +115,6 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 		seen[d.Name] = true
 		if d.Ownership != NetworkManaged && d.Ownership != NetworkExternal {
 			return fmt.Errorf("network %q: invalid ownership %q (want managed or external)", d.Name, d.Ownership)
-		}
-		if d.Driver != "" && d.Driver != "bridge" {
-			return fmt.Errorf("network %q: unsupported driver %q (only the bridge driver is supported)", d.Name, d.Driver)
 		}
 		if d.EngineName != "" && !networkID.MatchString(d.EngineName) {
 			return fmt.Errorf("network %q: invalid engineName %q", d.Name, d.EngineName)
@@ -122,6 +136,9 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 				return fmt.Errorf("network %q: engineName %q is a built-in engine network; choose another name", d.Name, d.EngineName)
 			}
 		}
+		if err := validateAddressing(&nets[i]); err != nil {
+			return err
+		}
 		// Only explicit engine names can collide with each other; the default
 		// managed name <stack>_<name> is unique per declaration.
 		if d.EngineName != "" || d.IsExternal() {
@@ -132,7 +149,7 @@ func validateNetworkDeclarations(nets []NetworkDeclaration) error {
 			engine[key] = d.Name
 		}
 	}
-	return nil
+	return validateSubnetOverlap(nets)
 }
 
 func (d NetworkDeclaration) engineNameOrName() string {
@@ -188,11 +205,7 @@ func validateNetworks(cfg *DillConfig) error {
 	for _, d := range cfg.Networks {
 		decls[d.Name] = d
 	}
-	names := make([]string, 0, len(cfg.Services))
-	for n := range cfg.Services {
-		names = append(names, n)
-	}
-	sort.Strings(names)
+	names := sortedNames(cfg.Services)
 	for _, name := range names {
 		svc := cfg.Services[name]
 		if svc == nil {
@@ -205,7 +218,7 @@ func validateNetworks(cfg *DillConfig) error {
 			return fmt.Errorf("unbound network declarations")
 		}
 	}
-	return nil
+	return validateFixedAddresses(names, cfg.Services, decls)
 }
 
 // ResolveNetworks returns the service's attachments with engine names, sorted
@@ -225,7 +238,8 @@ func (s *Service) ResolveNetworks(stack, service string) ([]ResolvedNetwork, err
 		if !ok {
 			return nil, fmt.Errorf("service %q: unknown network %q", service, a.Network)
 		}
-		r := ResolvedNetwork{Declared: d.Name, External: d.IsExternal(), Internal: d.Internal}
+		r := ResolvedNetwork{Declared: d.Name, External: d.IsExternal(), Internal: d.Internal, Settings: d.Settings(),
+			IPv4Address: a.IPv4Address, IPv6Address: a.IPv6Address, MACAddress: a.MACAddress}
 		if a.Network == DefaultNetwork {
 			r.Implicit = true
 			r.EngineName = stack
