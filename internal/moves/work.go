@@ -1,6 +1,7 @@
 package moves
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -78,12 +79,12 @@ func (s *Service) run(stack string) {
 		case interrupted, errors.Is(err, errChanged):
 			continue // the record says what is next
 		case passing(err):
-			changed := s.trouble(stack, trouble(err))
+			changed := s.trouble(stack, m.trouble(err))
 			if now := s.now(); since.IsZero() {
 				since = now
 			} else if m.Active() && !told && now.Sub(since) > quiet {
 				told = true
-				s.tell(m, &Reason{Code: "no_progress", Detail: trouble(err) + ", and the move cannot go on until that is over"})
+				s.tell(m, &Reason{Code: "no_progress", Detail: m.trouble(err) + ", and the move cannot go on until that is over"})
 			}
 			select {
 			case <-time.After(pause):
@@ -93,7 +94,7 @@ func (s *Service) run(stack string) {
 			pause = min(2*pause, lastPause)
 			continue
 		}
-		why := reasonOf(err)
+		why := m.reasonOf(err)
 		if s.advance(m, func(m *Move) { s.halt(m, why) }) == nil {
 			s.tell(m, why)
 		}
@@ -121,6 +122,11 @@ func (s *Service) well(stack string) {
 // halt stops m for why: before the down nothing has changed, so it is over.
 func (s *Service) halt(m *Move, why *Reason) {
 	m.Why = why
+	for i := range m.Items {
+		if why.Code == "copy_differs" && m.Items[i].State == "written" {
+			m.Items[i].State = "waiting" // the new host has thrown it away
+		}
+	}
 	if m.State == Moving && !reached(*m, Down) {
 		m.State, m.Ended = Refused, s.now().UTC()
 	}
@@ -214,7 +220,7 @@ func (s *Service) step(ctx context.Context, m Move) error {
 func (s *Service) survey(ctx context.Context, m Move) error {
 	survey, err := s.work.Survey(ctx, m, func(i *agentapi.MoveItem) { s.measuring(m.Stack, i) })
 	if err != nil {
-		return err
+		return on(m.From.ID, err)
 	}
 	items := itemsOf(survey)
 	if err := stopped(reasons(survey.GetReasons(), m.From)); err != nil {
@@ -237,7 +243,7 @@ func (s *Service) check(ctx context.Context, m Move) error {
 	}
 	target, err := s.work.Check(ctx, m, &survey)
 	if err != nil {
-		return err
+		return on(m.To.ID, err)
 	}
 	if err := stopped(reasons(target.GetReasons(), m.To)); err != nil {
 		return err
@@ -281,7 +287,7 @@ func (s *Service) down(ctx context.Context, m Move, host Host, next func(*Move))
 	if err := s.work.Down(ctx, m, host.ID, func(request string) error {
 		return s.advance(m, func(m *Move) { m.Request = request })
 	}); err != nil {
-		return err
+		return on(host.ID, err)
 	}
 	return errChanged // the next round follows the request
 }
@@ -378,16 +384,16 @@ func (s *Service) copyItem(ctx context.Context, m Move) error {
 	ref := &agentapi.MoveItemRef{Stack: m.Stack, MoveId: m.ID, Kind: item.Kind, Name: item.Name}
 	target, err := s.work.Client(m.To.ID)
 	if err != nil {
-		return err
+		return on(m.To.ID, err)
 	}
 	if compare {
-		return verify(ctx, target, ref, s.progress(m.Stack, item, true))
+		return on(m.To.ID, verify(ctx, target, ref, s.progress(m.Stack, item, true)))
 	}
 	source, err := s.work.Client(m.From.ID)
 	if err != nil {
-		return err
+		return on(m.From.ID, err)
 	}
-	return transfer(ctx, source, target, ref, s.progress(m.Stack, item, false))
+	return on(m.To.ID, transfer(ctx, m.From.ID, source, target, ref, s.progress(m.Stack, item, false)))
 }
 
 // target writes the stack's new target, once.
@@ -409,14 +415,14 @@ func (s *Service) finish(ctx context.Context, m Move) error {
 	defer cancel()
 	c, err := s.work.Client(m.To.ID)
 	if err != nil {
-		return err
+		return on(m.To.ID, err)
 	}
 	answer, err := c.FinishMove(ctx, &agentapi.FinishMoveRequest{Stack: m.Stack, MoveId: m.ID})
 	if err != nil {
-		return err
+		return on(m.To.ID, err)
 	}
 	if _, err := stateOf(answer.GetAnswer(), m.ID, "finished"); err != nil {
-		return err
+		return on(m.To.ID, err)
 	}
 	return s.advance(m, func(m *Move) { m.State, m.Finished, m.Ended = Done, true, s.now().UTC() })
 }
@@ -488,7 +494,8 @@ func blocks(state *agentapi.MoveState) bool {
 }
 
 // HostState is a host's record of the stack's last move, or nil.
-func (s *Service) HostState(ctx context.Context, stack, host string) (*agentapi.MoveState, error) {
+func (s *Service) HostState(ctx context.Context, stack, host string) (_ *agentapi.MoveState, err error) {
+	defer func() { err = on(host, err) }()
 	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
 	defer cancel()
 	c, err := s.work.Client(host)
@@ -511,13 +518,14 @@ func (s *Service) HostState(ctx context.Context, stack, host string) (*agentapi.
 
 // status is a host's record of the move with one of these IDs, or nil. Another
 // one's mark is a reason to stop.
-func (s *Service) status(ctx context.Context, host, stack string, ids ...string) (*agentapi.MoveState, error) {
+func (s *Service) status(ctx context.Context, host, stack string, ids ...string) (_ *agentapi.MoveState, err error) {
+	defer func() { err = on(host, err) }()
 	state, err := s.HostState(ctx, stack, host)
 	if err != nil || slices.Contains(ids, state.GetMoveId()) {
 		return state, err
 	}
 	if blocks(state) {
-		return nil, &Reason{Code: "stack_moving", Detail: "a host has the mark of another move of this stack, with " + state.GetOtherHost()}
+		return nil, &Reason{Code: "stack_moving", Detail: "it has the mark of another move of this stack, with " + state.GetOtherHost()}
 	}
 	return nil, nil
 }
@@ -529,7 +537,8 @@ func (s *Service) marks(ctx context.Context, m Move) (from, to *agentapi.MoveSta
 	return from, to, err
 }
 
-func (s *Service) markOn(ctx context.Context, host string, in *agentapi.MarkMoveRequest) (*agentapi.MoveState, error) {
+func (s *Service) markOn(ctx context.Context, host string, in *agentapi.MarkMoveRequest) (_ *agentapi.MoveState, err error) {
+	defer func() { err = on(host, err) }()
 	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
 	defer cancel()
 	c, err := s.work.Client(host)
@@ -544,7 +553,8 @@ func (s *Service) markOn(ctx context.Context, host string, in *agentapi.MarkMove
 }
 
 // unmark ends a move's mark on a host. One that has none of it is as asked.
-func (s *Service) unmark(ctx context.Context, host, stack, id string) error {
+func (s *Service) unmark(ctx context.Context, host, stack, id string) (err error) {
+	defer func() { err = on(host, err) }()
 	ctx, cancel := context.WithTimeout(ctx, agentapi.MoveStall)
 	defer cancel()
 	c, err := s.work.Client(host)
@@ -569,7 +579,7 @@ func stateOf(answer *agentapi.MoveAnswer, id, want string) (*agentapi.MoveState,
 		return nil, &hostdeploy.Refused{Refusal: answer.GetRefusal()}
 	}
 	if state.GetMoveId() != id || state.GetState() != want {
-		return nil, &Reason{Code: "answer_unexpected", Detail: "a host answered that the move is " + state.GetState() + " there, not " + want}
+		return nil, &Reason{Code: "answer_unexpected", Detail: "it answered that the move is " + state.GetState() + " there, not " + want}
 	}
 	return state, nil
 }
@@ -622,19 +632,60 @@ func passing(err error) bool {
 	return false
 }
 
-// trouble is a passing error in words.
-func trouble(err error) string {
-	switch {
-	case errors.Is(err, errStorage), errors.Is(err, io.ErrUnexpectedEOF):
-		return "Brine cannot save the record of the move"
-	case errors.Is(err, hosts.ErrNotConnected), status.Code(err) == codes.Unavailable, status.Code(err) == codes.Canceled:
-		return "a host is not connected"
+// hostError is an error of one host, by its ID.
+type hostError struct {
+	host string
+	error
+}
+
+func (e hostError) Unwrap() error { return e.error }
+
+func on(host string, err error) error {
+	if err == nil || errors.As(err, new(hostError)) {
+		return err
 	}
-	return "a host is busy or does not answer in time"
+	return hostError{host, err}
+}
+
+// hostOf is the name of the host that err is of, or "".
+func (m Move) hostOf(err error) string {
+	var of hostError
+	if errors.As(err, &of) {
+		for _, h := range []Host{m.From, m.To} {
+			if h.ID == of.host {
+				return h.Name
+			}
+		}
+	}
+	return ""
+}
+
+func (m Move) trouble(err error) string { return trouble(cmp.Or(m.hostOf(err), "a host"), err) }
+
+// trouble is a passing error of host in words.
+func trouble(host string, err error) string {
+	gone := errors.Is(err, hosts.ErrNotConnected) || status.Code(err) == codes.Unavailable || status.Code(err) == codes.Canceled
+	switch {
+	case errors.Is(err, errStorage):
+		return "Brine cannot save the record of the move"
+	case gone:
+		return host + " is not connected"
+	}
+	return host + " is busy or does not answer in time"
 }
 
 // reasonOf is an error that a person has to look at, in the words that are safe
 // to show.
+func (m Move) reasonOf(err error) *Reason {
+	name, of := m.hostOf(err), hostError{}
+	if errors.As(err, &of) {
+		err = of.error
+	}
+	why := *reasonOf(err)
+	why.Host = cmp.Or(why.Host, name)
+	return &why
+}
+
 func reasonOf(err error) *Reason {
 	var reason *Reason
 	var refused *hostdeploy.Refused
@@ -650,7 +701,7 @@ func reasonOf(err error) *Reason {
 	case held != "":
 		return &Reason{Code: held, Detail: words}
 	case errors.Is(err, hosts.ErrNotFound):
-		return &Reason{Code: "host_gone", Detail: "a host of the move is no longer paired"}
+		return &Reason{Code: "host_gone", Detail: "it is no longer paired"}
 	case errors.Is(err, hostdeploy.ErrStackGone):
 		return &Reason{Code: "stack_gone", Detail: "the stack is no longer in Brine"}
 	case agentapi.ReasonOf(err) != agentapi.ReasonUnknown:

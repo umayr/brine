@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -13,8 +12,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
@@ -36,16 +33,12 @@ func newMovingHost(t *testing.T, host *syntheticHost) *movingHost {
 	t.Helper()
 	host.features = append(host.features, agentapi.Feature_FEATURE_MOVE)
 	m := &movingHost{syntheticHost: host, move: &hosttest.MoveHost{Data: map[string][]byte{}}}
-	listener, server := bufconn.Listen(1<<20), grpc.NewServer()
-	agentapi.RegisterHostServiceServer(server, m.move)
-	go server.Serve(listener)
-	conn, err := grpc.NewClient("passthrough:host", grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	calls, stop, err := m.move.Dial()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { conn.Close(); server.Stop() })
-	m.calls = agentapi.NewHostServiceClient(conn)
+	t.Cleanup(stop)
+	m.calls = calls
 	return m
 }
 

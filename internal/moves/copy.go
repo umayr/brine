@@ -11,13 +11,14 @@ import (
 )
 
 // transfer streams one item from the old host to the new one. It holds one chunk
-// at a time: the next is read once the new host has taken the last.
-func transfer(ctx context.Context, from, to agentapi.HostServiceClient, ref *agentapi.MoveItemRef, progress func(uint64)) error {
+// at a time: the next is read once the new host has taken the last. An error of the
+// host with the ID old says so.
+func transfer(ctx context.Context, old string, from, to agentapi.HostServiceClient, ref *agentapi.MoveItemRef, progress func(uint64)) error {
 	ctx, alive, stop := watch(ctx)
 	defer stop()
 	in, err := from.ReadMoveData(ctx, &agentapi.ReadMoveDataRequest{Item: ref})
 	if err != nil {
-		return err
+		return on(old, err)
 	}
 	out, err := to.WriteMoveData(ctx)
 	if err != nil {
@@ -43,12 +44,12 @@ func transfer(ctx context.Context, from, to agentapi.HostServiceClient, ref *age
 			if errors.Is(err, io.EOF) { // without an end it is no copy
 				err = io.ErrUnexpectedEOF
 			}
-			return err
+			return on(old, err)
 		}
 		alive()
 		switch {
 		case m.GetRefusal() != nil:
-			return &hostdeploy.Refused{Refusal: m.GetRefusal()}
+			return on(old, &hostdeploy.Refused{Refusal: m.GetRefusal()})
 		case m.GetEnd() != nil:
 			if err := send(&agentapi.WriteMoveDataRequest{Part: &agentapi.WriteMoveDataRequest_End{End: m.GetEnd()}}); err != nil {
 				return err

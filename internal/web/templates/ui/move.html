@@ -17,7 +17,7 @@
   {{if $own}}
   {{if or .CanContinue .CanCancel}}<div class="ui-actions">
     {{if .CanContinue}}<form method="post" action="/web/stacks/{{$stack}}/move/continue"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-continue" class="ui-button ui-button-primary">Go on</button></form>{{end}}
-    {{if .CanCancel}}<form method="post" action="/web/stacks/{{$stack}}/move/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-cancel" class="ui-button ui-button-outline" data-confirm-title="Cancel" data-confirm="{{if eq .State "returning"}}The stack stays on {{.To.Name}} and can start there again.{{else}}The stack stays on {{.From.Name}}, which has all of its data. What was copied to {{.To.Name}} is deleted.{{end}} The app is not started by itself.">{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}</button></form>{{end}}
+    {{if .CanCancel}}<form method="post" action="/web/stacks/{{$stack}}/move/cancel"><input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="move" value="{{.ID}}"><button type="submit" id="move-cancel" class="ui-button ui-button-outline" data-confirm-title="{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}" data-confirm="{{if eq .State "returning"}}The stack stays on {{.To.Name}} and can start there again.{{else}}The stack stays on {{.From.Name}}, which has all of its data. What was copied to {{.To.Name}} is deleted.{{end}} The app is not started by itself.">{{if eq .State "returning"}}Cancel the return{{else}}Cancel move{{end}}</button></form>{{end}}
   </div>{{end}}
   {{if .CanUnasked}}<details class="move-more"><summary>Cancel without {{.To.Name}}</summary>
     <form method="post" action="/web/stacks/{{$stack}}/move/cancel" class="move-form">
@@ -28,8 +28,8 @@
     </form></details>{{end}}
   {{end}}
   {{if eq .State "done" "cancelled" "returned"}}<div class="ui-actions"><a class="ui-button {{if eq .State "done"}}ui-button-primary{{else}}ui-button-outline{{end}}" id="move-plan" href="/stacks/{{$stack}}">Open the stack to plan on {{if eq .State "done"}}{{.To.Name}}{{else}}{{.From.Name}}{{end}}</a></div>{{end}}
-  {{if .Steps}}{{if not (eq .State "refused" "cancelled")}}<ol class="move-steps" aria-label="Steps">{{range .Steps}}<li class="move-step move-step-{{.State}}"{{if eq .State "now"}} aria-current="step"{{end}}>{{template "ui/mark" (dict "Kind" (index (dict "done" "ok" "now" "waiting" "next" "off") .State) "Label" (index (dict "done" "Done" "now" "Now" "next" "Not yet") .State))}}<span>{{.Label}}</span></li>{{end}}</ol>{{end}}{{end}}
-  {{if and .Copies (not (eq .State "refused" "returned"))}}{{template "move-copies" (dict "Copies" .Copies "Label" "What is copied")}}{{end}}
+  {{if and .Steps .Active}}<ol class="move-steps" aria-label="Steps">{{range .Steps}}<li class="move-step move-step-{{.State}}"{{if eq .State "now"}} aria-current="step"{{end}}>{{template "ui/mark" (dict "Kind" (index (dict "done" "ok" "now" "waiting" "next" "off") .State) "Label" (index (dict "done" "Done" "now" "Now" "next" "Not yet") .State))}}<span>{{.Label}}</span></li>{{end}}</ol>{{end}}
+  {{if and .Copies (not (eq .State "refused" "returned"))}}{{template "move-copies" (dict "Copies" .Copies "Label" "What is copied" "States" true)}}{{end}}
 </section>
 {{if eq .State "done"}}
 <section aria-labelledby="move-after-title">
@@ -46,7 +46,7 @@
   {{if or .OldVolumes .OldFolders}}
   <p>{{.From.Name}} still has the data as it was when the app was taken down{{if not .DownAt.IsZero}}, {{template "stack-time" .DownAt}}{{end}}. Brine never deletes it. Once you trust the app on {{.To.Name}}, and it has a backup, delete it on {{.From.Name}} by hand:</p>
   {{if .OldVolumes}}<pre class="move-command"><code>{{.OldEngine}} volume rm{{range .OldVolumes}} {{.}}{{end}}</code></pre>{{end}}
-  {{if .OldFolders}}<p>The folders {{range $i, $f := .OldFolders}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}} in {{if .OldLocal}}<code>{{.OldLocal}}</code>{{else}}<code>stacks/{{$stack}}</code>, in the deploy folder of its agent{{end}}.</p>{{end}}
+  {{if .OldFolders}}<p>The folder{{if gt (len .OldFolders) 1}}s{{end}} {{range $i, $f := .OldFolders}}{{if $i}}, {{end}}<code>{{$f}}</code>{{end}} in {{if .OldLocal}}<code>{{.OldLocal}}</code>{{else}}<code>stacks/{{$stack}}</code>, in the deploy folder of its agent{{end}}.</p>{{end}}
   {{else}}<p>The stack has no data on {{.From.Name}}.</p>{{end}}
 </section>
 {{end}}
@@ -79,9 +79,10 @@
 <section id="move-reviewed" aria-labelledby="move-reviewed-title">
   <h2 id="move-reviewed-title" class="ui-section-title">To {{.To.Name}}</h2>
   {{if .Against}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "move-against"))}}<b>The stack cannot be moved yet</b>{{template "ui/alert-more"}}<ul class="move-list">{{range .Against}}<li>{{template "move-reason" .}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
-  {{if .Copies}}{{template "move-copies" (dict "Copies" .Copies "Label" "What will be copied")}}{{else if not .Against}}<p>The stack has no volume or data folder to copy.</p>{{end}}
-  <dl class="ui-details"><div><dt>App is down</dt><dd id="move-down">{{.Down}}</dd></div></dl>
+  {{if .Copies}}{{template "move-copies" (dict "Copies" .Copies "Label" "What will be copied" "States" false)}}{{else if not .Against}}<p>The stack has no volume or data folder to copy.</p>{{end}}
+  {{if not .Against}}<p id="move-down">The app is down for {{.Down}}, and then until you apply its plan on {{.To.Name}}.</p>{{end}}
   {{if .Warnings}}<h3 class="ui-section-title">What to know</h3><ul class="move-list" id="move-warnings">{{range .Warnings}}<li>{{template "move-reason" .}}</li>{{end}}</ul>{{end}}
+  {{if not .Against}}
   <h3 class="ui-section-title">What you do afterwards</h3>
   <ul class="move-list">
     <li>Plan and apply on {{.To.Name}}: the app does not start there by itself.</li>
@@ -90,7 +91,6 @@
     {{if $.GitAuto}}<li>Turn Git auto-deploy on again. The move turns it off.</li>{{end}}
     <li>Delete the old data on {{$.FromName}} by hand, once you no longer need it.</li>
   </ul>
-  {{if not .Against}}
   <form method="post" action="/web/stacks/{{$stack}}/move/start" class="move-form">
     <p>Both hosts are asked again before the app is taken down. You can cancel until the target changes. Nothing else can be done with the stack until the move has ended.</p>
     <input type="hidden" name="_csrf" value="{{$csrf}}"><input type="hidden" name="review" value="{{.ID}}">
@@ -114,4 +114,4 @@
 
 {{define "move-confirm"}}<div class="ui-field"><label class="ui-label" for="{{.ID}}"><span class="ui-label-text">Type {{.Stack}} to continue</span></label><input id="{{.ID}}" type="text" name="confirm" class="ui-input ui-mono" autocomplete="off" autocapitalize="off" spellcheck="false" required></div>{{end}}
 
-{{define "move-copies"}}<table class="ui-table ui-table-sm move-copies" aria-label="{{.Label}}"><thead><tr><th>Data</th><th>Size</th><th>State</th></tr></thead><tbody>{{range .Copies}}<tr><td><span class="set-note">{{.Kind}}</span> <code>{{.Name}}</code></td><td class="stack-nowrap">{{.Size}}</td><td>{{or .State "not copied"}}</td></tr>{{end}}</tbody></table>{{end}}
+{{define "move-copies"}}<table class="ui-table ui-table-sm move-copies" aria-label="{{.Label}}"><thead><tr><th>Data</th><th>Size</th>{{if .States}}<th>State</th>{{end}}</tr></thead><tbody>{{range .Copies}}<tr><td><span class="set-note">{{.Kind}}</span> <code>{{.Name}}</code></td><td class="stack-nowrap">{{.Size}}</td>{{if $.States}}<td>{{or .State "not copied"}}</td>{{end}}</tr>{{end}}</tbody></table>{{end}}

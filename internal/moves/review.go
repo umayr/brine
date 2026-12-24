@@ -96,7 +96,7 @@ func (s *Service) review(ctx context.Context, r *Review) {
 func from(h Host, err error) Reason {
 	why := *reasonOf(err)
 	if passing(err) {
-		why = Reason{Code: "host_unavailable", Detail: trouble(err), Remedy: "review the move again once it answers"}
+		why = Reason{Code: "host_unavailable", Detail: trouble("it", err), Remedy: "review the move again once it answers"}
 	}
 	why.Host, why.Warning = h.Name, false
 	return why

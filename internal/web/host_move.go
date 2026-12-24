@@ -423,8 +423,11 @@ func (h *Handler) moveChoices(from string) (out []targetChoice) {
 	return out
 }
 
-func moveCopies(items []moves.Item) (out []moveCopy) {
+func moveCopies(items []moves.Item, working bool) (out []moveCopy) {
 	words := map[string]string{"": "", "waiting": "not copied yet", "writing": "being copied", "written": "copied, being compared", "verified": "copied and compared"}
+	if !working {
+		words["writing"], words["written"] = "not finished", "copied, not compared"
+	}
 	for _, i := range items {
 		c := moveCopy{Kind: i.Kind, Name: i.Name, Size: "size not known", State: words[i.State]}
 		if i.Size != nil {
@@ -447,7 +450,7 @@ func moveTime(d time.Duration) string {
 }
 
 func (h *Handler) moveReviewView(ctx context.Context, stack *store.Stack, r moves.Review) *moveReviewView {
-	v := &moveReviewView{ID: r.ID, Ready: r.Ready(), To: r.Move.To, Measuring: r.Measuring, Copies: moveCopies(r.Move.Items)}
+	v := &moveReviewView{ID: r.ID, Ready: r.Ready(), To: r.Move.To, Measuring: r.Measuring, Copies: moveCopies(r.Move.Items, false)}
 	for _, why := range r.Reasons {
 		if why.Warning {
 			v.Warnings = append(v.Warnings, why)
@@ -464,11 +467,13 @@ func (h *Handler) moveReviewView(ctx context.Context, stack *store.Stack, r move
 	}
 	switch {
 	case len(v.Copies) == 0:
-		v.Down = "a minute or two: nothing is copied"
+		v.Down = "a minute or two, as nothing is copied"
 	case r.Most == 0:
-		v.Down = "not known, as a size is not known"
+		v.Down = "a time that is not known, as a size is not known"
+	case moveTime(r.Least) == moveTime(r.Most):
+		v.Down = moveTime(r.Most) + " for the copy"
 	default:
-		v.Down = "between " + moveTime(r.Least) + " and " + moveTime(r.Most) + " for the copy, and until you apply the plan on " + r.Move.To.Name
+		v.Down = moveTime(r.Least) + " to " + moveTime(r.Most) + " for the copy"
 	}
 	v.Tied = h.tiedToTarget(ctx, stack, false)
 	return v
@@ -526,7 +531,7 @@ var moveStateWords = map[string][2]string{
 }
 
 func (h *Handler) moveView(ctx context.Context, stack *store.Stack, m moves.View) *moveView {
-	v := &moveView{View: m, Copies: moveCopies(m.Items), CanContinue: m.Waits(), CanCancel: m.Cancellable(), CanReturn: m.Returnable()}
+	v := &moveView{View: m, Copies: moveCopies(m.Items, !m.Waits()), CanContinue: m.Waits(), CanCancel: m.Cancellable(), CanReturn: m.Returnable()}
 	v.Tone, v.Label = stateWords(moveStateWords, m.State)
 	if m.Waits() {
 		v.Tone, v.Label = "warn", "Waits for you"

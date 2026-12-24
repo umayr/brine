@@ -4,12 +4,16 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"net"
 	"slices"
 	"sync"
 	"time"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/grpc/test/bufconn"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -34,6 +38,20 @@ type MoveHost struct {
 	Halved bool
 	Pause  time.Duration
 	Calls  []string
+}
+
+// Dial serves h and returns a client of it.
+func (h *MoveHost) Dial(opts ...grpc.DialOption) (agentapi.HostServiceClient, func(), error) {
+	listener, server := bufconn.Listen(1<<20), grpc.NewServer()
+	agentapi.RegisterHostServiceServer(server, h)
+	go server.Serve(listener)
+	conn, err := grpc.NewClient("passthrough:move", append(opts, grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))...)
+	if err != nil {
+		server.Stop()
+		return nil, nil, err
+	}
+	return agentapi.NewHostServiceClient(conn), func() { _ = conn.Close(); server.Stop() }, nil
 }
 
 func (h *MoveHost) SurveyMove(_ *agentapi.SurveyMoveRequest, out agentapi.HostService_SurveyMoveServer) error {

@@ -2,10 +2,12 @@
 .move, .move-panel, .move-now, .move-panel > section, .move-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
 .move { max-width: 48rem; }
 .move-panel, .move { gap: var(--space-4); }
-.move p { margin: 0; }
+.move p, .move .ui-section-title { margin: 0; }
 .move code { overflow-wrap: anywhere; }
 .move-status, .move-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
-.move-list { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.move-choose .ui-input { width: auto; min-width: 12rem; max-width: 100%; }
+.move .ui-actions { gap: var(--space-2); margin: 0; }
+.move-list { margin: 0; padding-left: var(--space-4); list-style: disc; display: flex; flex-direction: column; gap: var(--space-1); }
 .move-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
 .move-step { display: flex; align-items: center; gap: var(--space-2); }
 .move-step-next { color: var(--text-dim); }

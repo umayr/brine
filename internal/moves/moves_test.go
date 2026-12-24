@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"slices"
@@ -18,9 +17,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
-	"google.golang.org/grpc/test/bufconn"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -70,17 +67,12 @@ func newWorld(t *testing.T) *world {
 	for _, id := range []string{oldHost, newHost} {
 		h := &fakeHost{MoveHost: &hosttest.MoveHost{Data: map[string][]byte{}}, name: id}
 		w.hosts[id] = h
-		listener := bufconn.Listen(1 << 20)
-		server := grpc.NewServer()
-		agentapi.RegisterHostServiceServer(server, h.MoveHost)
-		go server.Serve(listener)
-		conn, err := grpc.NewClient("passthrough:"+id, grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }),
-			grpc.WithTransportCredentials(insecure.NewCredentials()), grpc.WithUnaryInterceptor(w.unary), grpc.WithStreamInterceptor(w.stream))
+		client, stop, err := h.Dial(grpc.WithUnaryInterceptor(w.unary(id)), grpc.WithStreamInterceptor(w.stream(id)))
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { conn.Close(); server.Stop() })
-		h.client = agentapi.NewHostServiceClient(conn)
+		t.Cleanup(stop)
+		h.client = client
 	}
 	old := w.hosts[oldHost]
 	old.Runs = true
@@ -105,25 +97,29 @@ func (w *world) at(event string) error {
 
 func short(method string) string { return method[strings.LastIndex(method, "/")+1:] }
 
-func (w *world) unary(ctx context.Context, method string, in, out any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
-	name := cc.Target()[len("passthrough:"):] + " " + short(method)
-	if err := w.at("before " + name); err != nil {
-		return err
+func (w *world) unary(host string) grpc.UnaryClientInterceptor {
+	return func(ctx context.Context, method string, in, out any, cc *grpc.ClientConn, invoke grpc.UnaryInvoker, opts ...grpc.CallOption) error {
+		name := host + " " + short(method)
+		if err := w.at("before " + name); err != nil {
+			return err
+		}
+		if err := invoke(ctx, method, in, out, cc, opts...); err != nil {
+			return err
+		}
+		return w.at("after " + name)
 	}
-	if err := invoke(ctx, method, in, out, cc, opts...); err != nil {
-		return err
-	}
-	return w.at("after " + name)
 }
 
-func (w *world) stream(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, open grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
-	name := cc.Target()[len("passthrough:"):] + " " + short(method)
-	if err := w.at("before " + name); err != nil {
-		return nil, err
+func (w *world) stream(host string) grpc.StreamClientInterceptor {
+	return func(ctx context.Context, desc *grpc.StreamDesc, cc *grpc.ClientConn, method string, open grpc.Streamer, opts ...grpc.CallOption) (grpc.ClientStream, error) {
+		name := host + " " + short(method)
+		if err := w.at("before " + name); err != nil {
+			return nil, err
+		}
+		ctx, cancel := context.WithCancel(ctx)
+		inner, err := open(ctx, desc, cc, method, opts...)
+		return &faultyStream{ClientStream: inner, w: w, name: name, cancel: cancel}, err
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	inner, err := open(ctx, desc, cc, method, opts...)
-	return &faultyStream{ClientStream: inner, w: w, name: name, cancel: cancel}, err
 }
 
 type faultyStream struct {
@@ -605,6 +601,9 @@ func TestCopyThatDiffersWaitsForAPerson(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 	w.honest(v)
+	if slices.ContainsFunc(v.Items, func(i Item) bool { return i.State == "written" }) {
+		t.Errorf("a copy that differs is still shown as one: %+v", v.Items)
+	}
 	w.tells(Survey, Check, Down, Mark, "copy: copy_differs")
 	if err := w.svc.Continue(theStack, v.ID); err != nil {
 		t.Fatal(err)

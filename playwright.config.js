@@ -25,6 +25,7 @@ if (managedAuth) {
   process.env.BRINE_HOSTS_INVENTORY_BASE_URL ||= testURL(273);
   process.env.BRINE_HOSTS_ATTENTION_BASE_URL ||= testURL(276);
   process.env.BRINE_RUNS_BASE_URL ||= testURL(279);
+  process.env.BRINE_MOVES_BASE_URL ||= testURL(282);
   process.env.BRINE_MANAGED_SECRETS_BASE_URL ||= testURL(161);
 }
 process.env.BRINE_AUDIT_DOWN_BASE_URL ||= testURL(90);
@@ -67,6 +68,7 @@ module.exports = defineConfig({
       hosts('--containers', 273),
       hosts('--containers', 276),
       hosts('--containers --runs', 279),
+      hosts('--moves', 282),
       fixture('--synthetic-managed-secrets', 161),
       fixture('--synthetic-activity', 150),
       fixture('--synthetic-activity --activity-mode deploys-off', 151),
