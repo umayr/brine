@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -74,30 +75,33 @@ func TestDueSoonStaysInsideTheDropFilter(t *testing.T) {
 
 // A reading that takes longer than the interval does not make the hub read
 // again at once: it waits for the next reading due after it ended.
+// The clock is the test's own, so a busy machine does not change the gaps.
 func TestASlowReadIsNotFollowedAtOnce(t *testing.T) {
-	var hub metricsHub
-	var reads []time.Time
-	var mu sync.Mutex
-	read := func(context.Context) hostSample {
-		at := time.Now()
-		time.Sleep(130 * time.Millisecond) // longer than the interval
-		mu.Lock()
-		reads = append(reads, at)
-		mu.Unlock()
-		return hostSample{at: at}
-	}
-	samples, leave := hub.join(100*time.Millisecond, read)
-	for range 3 {
-		<-samples
-	}
-	leave()
-	mu.Lock()
-	defer mu.Unlock()
-	for i := 1; i < len(reads); i++ {
-		// Each read ends 130 ms after it starts; the next is due on the
-		// stream's 100 ms grid after that, so there is always some idle time.
-		if gap := reads[i].Sub(reads[i-1]); gap < 140*time.Millisecond {
-			t.Fatalf("read %d began %v after the one before, which took 130 ms", i, gap)
+	synctest.Test(t, func(t *testing.T) {
+		var hub metricsHub
+		var reads []time.Time
+		var mu sync.Mutex
+		read := func(context.Context) hostSample {
+			at := time.Now()
+			time.Sleep(130 * time.Millisecond) // longer than the interval
+			mu.Lock()
+			reads = append(reads, at)
+			mu.Unlock()
+			return hostSample{at: at}
 		}
-	}
+		samples, leave := hub.join(100*time.Millisecond, read)
+		for range 3 {
+			<-samples
+		}
+		leave()
+		mu.Lock()
+		defer mu.Unlock()
+		for i := 1; i < len(reads); i++ {
+			// Each read ends 130 ms after it starts; the next is due on the
+			// stream's 100 ms grid after that, so there is always some idle time.
+			if gap := reads[i].Sub(reads[i-1]); gap < 140*time.Millisecond {
+				t.Fatalf("read %d began %v after the one before, which took 130 ms", i, gap)
+			}
+		}
+	})
 }
