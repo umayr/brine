@@ -26,6 +26,7 @@ import (
 
 // Handler holds shared dependencies for all web handlers.
 type Handler struct {
+	logs           logBudget
 	agent          agent.Agent
 	store          store.StackStore
 	recipes        store.RecipeStore

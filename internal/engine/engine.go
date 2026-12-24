@@ -97,12 +97,33 @@ type Engine interface {
 	Close() error
 }
 
+// LogOptions choose what TimedLogReader reads of a container's log.
+type LogOptions struct {
+	Follow bool
+	// Tail is the number of last lines; 0 means all, which only a read with
+	// Since may ask of a paired host.
+	Tail         int
+	Since, Until time.Time
+}
+
+// TimedLogReader reads a log with the engine's own time before every line, as
+// RFC 3339 and a space. The caller closes the reader.
+type TimedLogReader interface {
+	ReadTimedLogs(ctx context.Context, id string, o LogOptions) (io.ReadCloser, error)
+}
+
 // Offers reports whether e has the optional interface T. LifecycleGuard
 // forwards every one of them, so what matters is the engine behind it.
 func Offers[T any](e Engine) bool {
+	_, ok := As[T](e)
+	return ok
+}
+
+// As is e as the optional interface T, looked for under a LifecycleGuard.
+func As[T any](e Engine) (T, bool) {
 	if guard, ok := e.(*LifecycleGuard); ok && guard != nil {
 		e = guard.Engine
 	}
-	_, ok := e.(T)
-	return ok
+	v, ok := e.(T)
+	return v, ok
 }

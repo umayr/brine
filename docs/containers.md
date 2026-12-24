@@ -5,8 +5,7 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 ## Containers
 
 **Containers** lists and inspects containers, starts, stops and restarts them,
-and streams logs. **Logs** on a row of a stack's Overview opens that
-service's logs on the stack's Logs tab. A long image reference shows its digest cut short; hover, focus or tap
+and streams [logs](#logs). A long image reference shows its digest cut short; hover, focus or tap
 shows it whole, and copying it takes all of it.
 
 A container that the engine restarted and that has not yet stayed up for two
@@ -19,12 +18,58 @@ loop therefore reads the same on every load.
 - **Emergency stop** stops it directly in the engine, bypassing Dill. It is
   logged.
 - Other containers are controlled directly.
-- Logs keep at most 1,000 lines and 1 MiB. A live stream lasts 5 minutes; reload
-  for more.
 - With Docker, a container page shows live CPU, memory, network, health and
   restarts. Nothing is stored.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,
   [makes a stack from it](deploying.md#bring-in-a-running-app).
+
+## Logs
+
+A stack's **Logs** tab shows all its containers together, in the order of the
+engine's times, each line named by its service (by its container where a service
+has several). Press a service's name above the lines to hide or show it, or pick
+one container under **Show**. **Logs** on a row of the Overview opens that
+container alone. A container's own page shows its log in the same viewer.
+
+Each open page holds one stream for each container it follows and lists the
+host's containers every 5 seconds, less often after a failure. A container that
+starts, restarts or is replaced while you watch joins by itself. One that cannot be read says so in its place. Following stops at the
+newest line when you scroll up, and goes on when you scroll back down.
+
+Limits:
+
+- At most 30 containers are followed at once on a host, for all open pages
+  together. The rest are named; hide services to read them instead.
+- The **tail** (100, 500 or 1,000 lines) is shared between the containers shown,
+  at least 5 for each.
+- A line is cut at 8 KiB. The page keeps 5,000 lines and 2 MiB.
+- A browser that does not keep up gets the newest lines and is told how many
+  were skipped.
+- A line waits 300 ms for an earlier one from another container. One that comes
+  later is shown where it arrives.
+- A live stream lasts 5 minutes; reload for more.
+- Terminal colour codes and control characters are removed.
+
+A host whose agent is older than this shows lines as they arrive, without times,
+and cannot save a span of time.
+
+### Save to a file
+
+**Save to a file** on the Logs tab saves the lines shown (as filtered), or the
+last 15 minutes, hour or day, or a span you give, of the services you choose.
+Each line has its UTC time, its service and its text. The last line starts with
+`#` and says whether the file is whole.
+
+A file of a span stops at 100 MB, takes at most 30 containers and 10 minutes,
+and one is made at a time for each host. Only containers that exist now can be
+read. Anyone who may read logs may save them, and saving is in the
+[audit log](audit-log.md).
+
+### Settings → Logs
+
+Whether a stack's logs open together or one container at a time, lines at first,
+times (local, UTC or none) and wrapping. Kept in the browser; the switches on the
+log viewer change the same.
 
 ## Address of a stack
 

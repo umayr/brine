@@ -52,6 +52,9 @@ var Routes = map[string]Rule{
 	"POST /settings/people/remove":         {"person.remove", nil},
 	"POST /settings/people/remove-waiting": {"person.remove_waiting", nil},
 
+	// Logs saved as a file.
+	"POST /web/stacks/{name}/logs/save": {"stack.logs.save", []string{"name"}},
+
 	// Checks for newer images.
 	"POST /settings/general/image-updates":    {"settings.image-updates", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},

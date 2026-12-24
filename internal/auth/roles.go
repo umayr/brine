@@ -61,6 +61,7 @@ var routeRoles = map[string]Role{
 	"GET /resources":                                RoleViewer,
 	"GET /settings":                                 RoleViewer, // Appearance
 	"GET /settings/live-updates":                    RoleViewer,
+	"GET /settings/logs":                            RoleViewer,
 	"GET /stacks":                                   RoleViewer,
 	"GET /stacks/{name}":                            RoleViewer,
 	"GET /api/containers":                           RoleViewer,
@@ -104,10 +105,13 @@ var routeRoles = map[string]Role{
 	"GET /api/containers/{id}/logs":              logsRole,
 	"GET /web/containers/{id}/logs":              logsRole,
 	"GET /web/hosts/{host}/containers/{id}/logs": logsRole,
-	"GET /web/stacks/{name}/host/history":        logsRole,
-	"GET /web/stacks/{name}/host/snapshots":      logsRole,
-	"GET /web/stacks/{name}/host/output":         logsRole,
-	"GET /web/stacks/{name}/host/status":         logsRole,
+	"GET /web/stacks/{name}/logs":                logsRole,
+	// Saving is reading, sent as a form so that it is checked and audited.
+	"POST /web/stacks/{name}/logs/save":     logsRole,
+	"GET /web/stacks/{name}/host/history":   logsRole,
+	"GET /web/stacks/{name}/host/snapshots": logsRole,
+	"GET /web/stacks/{name}/host/output":    logsRole,
+	"GET /web/stacks/{name}/host/status":    logsRole,
 
 	// Source and plans: they show values. No route a deployer reaches evaluates
 	// text sent with it, which reads every variable and can reach the network:

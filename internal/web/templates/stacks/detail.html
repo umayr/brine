@@ -352,10 +352,10 @@
 
   <section id="panel-Logs" role="tabpanel" aria-labelledby="tab-Logs" tabindex="0" class="stack-section" hidden>
     <div class="stack-logs-pick" id="stack-logs">
-      <label><span>Container</span> <select id="stack-logs-container" class="ui-select">{{template "ui/stack-log-options" .Overview}}</select></label>
+      <label><span>Show</span> <select id="stack-logs-container" class="ui-select">{{template "ui/stack-log-options" .Overview}}</select></label>
     </div>
     <p class="stack-empty" id="stack-logs-none" hidden>{{if .Overview.Head.Known}}No containers to read logs from.{{else}}Which containers there are is not known, so no logs can be read.{{end}}</p>
-    {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true)}}
+    {{template "ui/log-viewer" (dict "Label" (printf "Container logs of %s" $name) "Manual" true "Stack" $name)}}
   </section>
 
   {{if .CanOwn}}
@@ -517,6 +517,7 @@
 <script src="/static/stack-workspace.js" defer></script>
 {{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
+<script src="/static/log-prefs.js" defer></script>
 <script src="/static/log-viewer.js" defer></script>
 <script>
 function reportGitSettingsUnconfirmed() {

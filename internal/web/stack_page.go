@@ -50,7 +50,7 @@ type serviceRow struct {
 	ID, Name, Service, Image, Tag string
 	Ports                         []string
 	Mark, MarkLabel, Raw          string
-	Href, LogsHref, StreamURL     string
+	Href, LogsHref                string
 	// State is the reported state, and Restarts empty when not reported.
 	State, Restarts string
 	// Base is where start, stop and restart are posted; empty when the row
@@ -139,8 +139,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		id := url.PathEscape(c.ID)
 		out := serviceRow{ID: c.ID, Name: strings.TrimPrefix(c.Name, "/"), Service: cv.Service, Image: c.Image, Tag: imageTag(c.Image),
 			Ports: c.Ports, Running: cv.Running, Problem: cv.Problem && serviceMark(c, stopped) != levelOff, Stale: v.Stale, State: c.State, Restarts: cv.Restarts,
-			StreamURL: "/web" + prefix + "/containers/" + id + "/logs",
-			Href:      prefix + "/containers/" + id, LogsHref: "/stacks/" + url.PathEscape(name) + "?tab=logs&service=" + url.QueryEscape(strings.TrimPrefix(c.Name, "/"))}
+			Href: prefix + "/containers/" + id, LogsHref: "/stacks/" + url.PathEscape(name) + "?tab=logs&service=" + url.QueryEscape(strings.TrimPrefix(c.Name, "/"))}
 		cl := classifyContainer(c)
 		out.Mark = serviceMark(c, stopped)
 		out.MarkLabel = out.Service + " " + strings.ToLower(cl.Label)

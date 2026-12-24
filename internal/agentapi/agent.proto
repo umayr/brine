@@ -186,6 +186,9 @@ enum Feature {
   // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
   // CheckImageVersions.
   FEATURE_IMAGE_VERSIONS = 14;
+  // FEATURE_LOG_TIMES is listed when StreamContainerLogs takes timestamps,
+  // since and until.
+  FEATURE_LOG_TIMES = 15;
 }
 
 message DescribeRequest {}
@@ -341,6 +344,13 @@ message StreamContainerLogsRequest {
   // anything above its limit instead of silently changing it.
   uint32 tail = 2;
   bool follow = 3;
+  // timestamps puts the engine's own time before every line, as RFC 3339 and a
+  // space. since and until limit the lines to a span of time, and with since
+  // tail may be 0 for all of them. An agent without FEATURE_LOG_TIMES ignores
+  // all three, so Brine never sends it one.
+  bool timestamps = 4;
+  google.protobuf.Timestamp since = 5;
+  google.protobuf.Timestamp until = 6;
 }
 
 message StreamContainerLogsResponse {

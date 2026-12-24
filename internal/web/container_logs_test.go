@@ -60,7 +60,7 @@ func TestContainerLogsSnapshotAndFollow(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs"+tc.query, nil))
 		if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" || e.follow != tc.follow || e.tail != tc.tail ||
-			e.remaining <= 0 || e.remaining > tc.bound || !strings.Contains(w.Body.String(), "fixture &lt;log&gt;") || !strings.Contains(w.Body.String(), "event: done") {
+			e.remaining <= 0 || e.remaining > tc.bound || !strings.Contains(w.Body.String(), `fixture \u003clog\u003e`) || !strings.Contains(w.Body.String(), "event: done") {
 			t.Fatalf("unexpected logs: response=%d follow=%v tail=%d time remaining=%v", w.Code, e.follow, e.tail, e.remaining)
 		}
 	}
@@ -73,28 +73,38 @@ func TestContainerLogsSnapshotAndFollow(t *testing.T) {
 	}
 }
 
+// linesLog answers with the reader set.
+type linesLog struct {
+	engine.Engine
+	reader io.Reader
+}
+
+func (e linesLog) ContainerLogs(context.Context, string, bool, int) (io.ReadCloser, error) {
+	return io.NopCloser(e.reader), nil
+}
+
 type failingLogReader struct{}
 
 func (failingLogReader) Read([]byte) (int, error) { return 0, errors.New("read failed") }
 
 func TestStreamContainerLogs(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		reader   io.Reader
-		want     string
-		unwanted string
+		name           string
+		reader         io.Reader
+		want, unwanted string
 	}{
-		{"completed", strings.NewReader("<hello> & world\n"), "data: <div class=\"log-line\">&lt;hello&gt; &amp; world</div>\n\nevent: done", "event: stream-error"},
+		{"completed", strings.NewReader("<hello> & world\n"), `"\u003chello\u003e \u0026 world"`, "event: stream-error"},
 		{"failed", failingLogReader{}, "event: stream-error", "event: done"},
-		{"output then failure", io.MultiReader(strings.NewReader("first line\n"), failingLogReader{}), "data: <div class=\"log-line\">first line</div>\n\nevent: stream-error", "event: done"},
-		{"oversized line", strings.NewReader(strings.Repeat("x", 1024*1024+1)), "event: stream-error", "event: done"},
+		{"output then failure", io.MultiReader(strings.NewReader("first line\n"), failingLogReader{}), "first line", "event: done"},
+		{"oversized line", strings.NewReader(strings.Repeat("x", 1024*1024+1)), "line cut at", "event: stream-error"},
 		{"empty", strings.NewReader(""), "event: done", "event: stream-error"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
-			streamContainerLogs(w, tc.reader, w, true)
+			h := &Handler{agent: agent.NewLocalAgent(linesLog{reader: tc.reader}, nil)}
+			h.containerLogsSSE(w, httptest.NewRequest("GET", "/logs", nil))
 			if body := w.Body.String(); !strings.Contains(body, tc.want) || strings.Contains(body, tc.unwanted) {
-				t.Fatalf("unexpected stream: %q", body)
+				t.Fatalf("unexpected stream: %.400q", body)
 			}
 		})
 	}

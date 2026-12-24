@@ -58,6 +58,7 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
 		palettePage{"Appearance", "/settings", "Settings", nil},
 		palettePage{"Live Updates", "/settings/live-updates", "Settings", nil},
+		palettePage{"Log settings", "/settings/logs", "Settings", nil},
 		palettePage{"General", "/settings/general", "Settings", nil},
 		palettePage{"API tokens", "/settings/tokens", "Settings", nil},
 		palettePage{"Agents", "/settings/agents", "Settings", nil},
@@ -168,7 +169,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 
 // ownerPage reports whether a palette entry is for a page only an owner opens.
 func ownerPage(href string) bool {
-	if href == "/settings/live-updates" || href == "/settings/tokens" {
+	if href == "/settings/live-updates" || href == "/settings/logs" || href == "/settings/tokens" {
 		return false
 	}
 	return href == "/stacks/new" || href == "/repositories" || href == "/recipes" || href == "/variables" || strings.HasPrefix(href, "/settings/")

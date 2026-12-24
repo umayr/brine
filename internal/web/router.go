@@ -46,6 +46,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 
 	// Log streaming must not be cut by a request timeout.
 	r.Get("/web/containers/{id}/logs", h.containerLogsSSE)
+	r.Get("/web/stacks/{name}/logs", h.stackLogs)
+	r.Post("/web/stacks/{name}/logs/save", h.stackLogsSave)
 	if h.localConsole != nil {
 		r.Post("/web/containers/{id}/console", h.consoleLaunch)
 		r.Get("/web/containers/{id}/console", h.consoleAttach)
@@ -125,6 +127,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/settings/people/remove-waiting", h.changePerson(auth.RemoveAllWaiting))
 		}
 		r.Get("/settings/live-updates", h.settingsLiveUpdates)
+		r.Get("/settings/logs", h.settingsLogs)
 		r.Get("/settings/audit", h.settingsAudit)
 		r.Get("/settings/audit/export", h.settingsAuditExport)
 		r.Get("/settings/source-history", h.settingsSourceHistory)

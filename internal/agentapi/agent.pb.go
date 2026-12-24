@@ -190,6 +190,9 @@ const (
 	// FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
 	// CheckImageVersions.
 	Feature_FEATURE_IMAGE_VERSIONS Feature = 14
+	// FEATURE_LOG_TIMES is listed when StreamContainerLogs takes timestamps,
+	// since and until.
+	Feature_FEATURE_LOG_TIMES Feature = 15
 )
 
 // Enum value maps for Feature.
@@ -210,6 +213,7 @@ var (
 		12: "FEATURE_DESCRIBE_PROJECT",
 		13: "FEATURE_DISK_USAGE",
 		14: "FEATURE_IMAGE_VERSIONS",
+		15: "FEATURE_LOG_TIMES",
 	}
 	Feature_value = map[string]int32{
 		"FEATURE_UNSPECIFIED":          0,
@@ -227,6 +231,7 @@ var (
 		"FEATURE_DESCRIBE_PROJECT":     12,
 		"FEATURE_DISK_USAGE":           13,
 		"FEATURE_IMAGE_VERSIONS":       14,
+		"FEATURE_LOG_TIMES":            15,
 	}
 )
 
@@ -1834,8 +1839,15 @@ type StreamContainerLogsRequest struct {
 	ContainerId string                 `protobuf:"bytes,1,opt,name=container_id,json=containerId,proto3" json:"container_id,omitempty"`
 	// tail is how many recent lines to send first. The agent refuses 0 and
 	// anything above its limit instead of silently changing it.
-	Tail          uint32 `protobuf:"varint,2,opt,name=tail,proto3" json:"tail,omitempty"`
-	Follow        bool   `protobuf:"varint,3,opt,name=follow,proto3" json:"follow,omitempty"`
+	Tail   uint32 `protobuf:"varint,2,opt,name=tail,proto3" json:"tail,omitempty"`
+	Follow bool   `protobuf:"varint,3,opt,name=follow,proto3" json:"follow,omitempty"`
+	// timestamps puts the engine's own time before every line, as RFC 3339 and a
+	// space. since and until limit the lines to a span of time, and with since
+	// tail may be 0 for all of them. An agent without FEATURE_LOG_TIMES ignores
+	// all three, so Brine never sends it one.
+	Timestamps    bool                   `protobuf:"varint,4,opt,name=timestamps,proto3" json:"timestamps,omitempty"`
+	Since         *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=since,proto3" json:"since,omitempty"`
+	Until         *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=until,proto3" json:"until,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1889,6 +1901,27 @@ func (x *StreamContainerLogsRequest) GetFollow() bool {
 		return x.Follow
 	}
 	return false
+}
+
+func (x *StreamContainerLogsRequest) GetTimestamps() bool {
+	if x != nil {
+		return x.Timestamps
+	}
+	return false
+}
+
+func (x *StreamContainerLogsRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+func (x *StreamContainerLogsRequest) GetUntil() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Until
+	}
+	return nil
 }
 
 type StreamContainerLogsResponse struct {
@@ -9256,11 +9289,16 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\vdestination\x18\x01 \x01(\tR\vdestination\x12\x12\n" +
 	"\x04type\x18\x02 \x01(\tR\x04type\x12\x16\n" +
 	"\x06volume\x18\x03 \x01(\tR\x06volume\x12\x1a\n" +
-	"\bwritable\x18\x04 \x01(\bR\bwritable\"k\n" +
+	"\bwritable\x18\x04 \x01(\bR\bwritable\"\xef\x01\n" +
 	"\x1aStreamContainerLogsRequest\x12!\n" +
 	"\fcontainer_id\x18\x01 \x01(\tR\vcontainerId\x12\x12\n" +
 	"\x04tail\x18\x02 \x01(\rR\x04tail\x12\x16\n" +
-	"\x06follow\x18\x03 \x01(\bR\x06follow\"1\n" +
+	"\x06follow\x18\x03 \x01(\bR\x06follow\x12\x1e\n" +
+	"\n" +
+	"timestamps\x18\x04 \x01(\bR\n" +
+	"timestamps\x120\n" +
+	"\x05since\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\x120\n" +
+	"\x05until\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\x05until\"1\n" +
 	"\x1bStreamContainerLogsResponse\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"=\n" +
 	"\x18GetContainerStatsRequest\x12!\n" +
@@ -9823,7 +9861,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"EngineKind\x12\x1b\n" +
 	"\x17ENGINE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENGINE_KIND_DOCKER\x10\x01\x12\x16\n" +
-	"\x12ENGINE_KIND_PODMAN\x10\x02*\x96\x03\n" +
+	"\x12ENGINE_KIND_PODMAN\x10\x02*\xad\x03\n" +
 	"\aFeature\x12\x17\n" +
 	"\x13FEATURE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14FEATURE_HOST_METRICS\x10\x01\x12\x1b\n" +
@@ -9840,7 +9878,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x17FEATURE_SAVED_HUB_LOGIN\x10\v\x12\x1c\n" +
 	"\x18FEATURE_DESCRIBE_PROJECT\x10\f\x12\x16\n" +
 	"\x12FEATURE_DISK_USAGE\x10\r\x12\x1a\n" +
-	"\x16FEATURE_IMAGE_VERSIONS\x10\x0e*\x88\x01\n" +
+	"\x16FEATURE_IMAGE_VERSIONS\x10\x0e\x12\x15\n" +
+	"\x11FEATURE_LOG_TIMES\x10\x0f*\x88\x01\n" +
 	"\x0fContainerChange\x12 \n" +
 	"\x1cCONTAINER_CHANGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CONTAINER_CHANGE_START\x10\x01\x12\x19\n" +
@@ -10124,192 +10163,194 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	24,  // 13: brine.agent.v1.InspectContainerResponse.mounts:type_name -> brine.agent.v1.MountAttachments
 	23,  // 14: brine.agent.v1.NetworkAttachments.items:type_name -> brine.agent.v1.NetworkAttachment
 	25,  // 15: brine.agent.v1.MountAttachments.items:type_name -> brine.agent.v1.MountAttachment
-	142, // 16: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
-	3,   // 17: brine.agent.v1.ChangeContainerStateRequest.change:type_name -> brine.agent.v1.ContainerChange
-	142, // 18: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	34,  // 19: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
-	142, // 20: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
-	36,  // 21: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
-	40,  // 22: brine.agent.v1.ConsoleRequest.open:type_name -> brine.agent.v1.ConsoleOpen
-	39,  // 23: brine.agent.v1.ConsoleRequest.size:type_name -> brine.agent.v1.ConsoleSize
-	42,  // 24: brine.agent.v1.ConsoleResponse.ready:type_name -> brine.agent.v1.ConsoleReady
-	142, // 25: brine.agent.v1.GetDiskUsageResponse.observed_at:type_name -> google.protobuf.Timestamp
-	46,  // 26: brine.agent.v1.GetDiskUsageResponse.images:type_name -> brine.agent.v1.Amount
-	46,  // 27: brine.agent.v1.GetDiskUsageResponse.stopped_containers:type_name -> brine.agent.v1.Amount
-	46,  // 28: brine.agent.v1.GetDiskUsageResponse.volumes:type_name -> brine.agent.v1.Amount
-	46,  // 29: brine.agent.v1.GetDiskUsageResponse.build_cache:type_name -> brine.agent.v1.Amount
-	46,  // 30: brine.agent.v1.GetDiskUsageResponse.unused_images:type_name -> brine.agent.v1.Amount
-	48,  // 31: brine.agent.v1.GetDiskUsageResponse.disk_images:type_name -> brine.agent.v1.DiskImage
-	142, // 32: brine.agent.v1.DiskImage.created_at:type_name -> google.protobuf.Timestamp
-	142, // 33: brine.agent.v1.RemoveUnusedImageRequest.reviewed_at:type_name -> google.protobuf.Timestamp
-	4,   // 34: brine.agent.v1.RemoveUnusedImageResponse.outcome:type_name -> brine.agent.v1.ImageRemoval
-	142, // 35: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
-	53,  // 36: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
-	55,  // 37: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
-	54,  // 38: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
-	56,  // 39: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
-	135, // 40: brine.agent.v1.DescribeProjectResponse.environment:type_name -> brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
-	136, // 41: brine.agent.v1.ServiceEnvironment.values:type_name -> brine.agent.v1.ServiceEnvironment.ValuesEntry
-	5,   // 42: brine.agent.v1.CheckImageAccessResponse.access:type_name -> brine.agent.v1.ImageAccess
-	36,  // 43: brine.agent.v1.CheckImageUpdateRequest.login:type_name -> brine.agent.v1.RegistryCredentials
-	36,  // 44: brine.agent.v1.CheckRegistryLoginRequest.login:type_name -> brine.agent.v1.RegistryCredentials
-	6,   // 45: brine.agent.v1.CheckRegistryLoginResponse.state:type_name -> brine.agent.v1.LoginState
-	7,   // 46: brine.agent.v1.CheckImageUpdateResponse.state:type_name -> brine.agent.v1.UpdateState
-	8,   // 47: brine.agent.v1.CheckImageUpdateResponse.reason:type_name -> brine.agent.v1.UpdateReason
-	36,  // 48: brine.agent.v1.CheckImageVersionsRequest.login:type_name -> brine.agent.v1.RegistryCredentials
-	7,   // 49: brine.agent.v1.CheckImageVersionsResponse.state:type_name -> brine.agent.v1.UpdateState
-	8,   // 50: brine.agent.v1.CheckImageVersionsResponse.reason:type_name -> brine.agent.v1.UpdateReason
-	67,  // 51: brine.agent.v1.CheckImageVersionsResponse.newer:type_name -> brine.agent.v1.NewerTag
-	142, // 52: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
-	71,  // 53: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
-	73,  // 54: brine.agent.v1.UploadProjectRequest.begin:type_name -> brine.agent.v1.UploadBegin
-	74,  // 55: brine.agent.v1.UploadProjectRequest.end:type_name -> brine.agent.v1.UploadEnd
-	137, // 56: brine.agent.v1.DeployRecipe.variables:type_name -> brine.agent.v1.DeployRecipe.VariablesEntry
-	9,   // 57: brine.agent.v1.DeployRequest.action:type_name -> brine.agent.v1.DeployAction
-	76,  // 58: brine.agent.v1.DeployRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
-	11,  // 59: brine.agent.v1.DeployRequest.pull:type_name -> brine.agent.v1.PullPolicy
-	143, // 60: brine.agent.v1.DeployRequest.timeout:type_name -> google.protobuf.Duration
-	10,  // 61: brine.agent.v1.DeployRequest.recover:type_name -> brine.agent.v1.RecoverChoice
-	138, // 62: brine.agent.v1.DeployRequest.images:type_name -> brine.agent.v1.DeployRequest.ImagesEntry
-	139, // 63: brine.agent.v1.DeployRequest.job_images:type_name -> brine.agent.v1.DeployRequest.JobImagesEntry
-	140, // 64: brine.agent.v1.DeployRequest.restore:type_name -> brine.agent.v1.DeployRequest.RestoreEntry
-	94,  // 65: brine.agent.v1.PlanCheck.resource:type_name -> brine.agent.v1.DeployResource
-	78,  // 66: brine.agent.v1.PlanChecks.items:type_name -> brine.agent.v1.PlanCheck
-	80,  // 67: brine.agent.v1.PlanImages.items:type_name -> brine.agent.v1.PlannedImage
-	77,  // 68: brine.agent.v1.PlanRequest.request:type_name -> brine.agent.v1.DeployRequest
-	112, // 69: brine.agent.v1.Refusal.secrets:type_name -> brine.agent.v1.SecretState
-	84,  // 70: brine.agent.v1.Refusal.diagnostics:type_name -> brine.agent.v1.Diagnostic
-	78,  // 71: brine.agent.v1.Refusal.checks:type_name -> brine.agent.v1.PlanCheck
-	93,  // 72: brine.agent.v1.Refusal.data_unknown:type_name -> brine.agent.v1.UnknownData
-	89,  // 73: brine.agent.v1.PlanResponse.plan:type_name -> brine.agent.v1.DeployPlan
-	83,  // 74: brine.agent.v1.PlanResponse.refusal:type_name -> brine.agent.v1.Refusal
-	87,  // 75: brine.agent.v1.PlanDraftRequest.begin:type_name -> brine.agent.v1.PlanDraftBegin
-	74,  // 76: brine.agent.v1.PlanDraftRequest.end:type_name -> brine.agent.v1.UploadEnd
-	141, // 77: brine.agent.v1.PlanDraftBegin.variables:type_name -> brine.agent.v1.PlanDraftBegin.VariablesEntry
-	89,  // 78: brine.agent.v1.PlanDraftResponse.plan:type_name -> brine.agent.v1.DeployPlan
-	83,  // 79: brine.agent.v1.PlanDraftResponse.refusal:type_name -> brine.agent.v1.Refusal
-	95,  // 80: brine.agent.v1.DeployPlan.changes:type_name -> brine.agent.v1.PlannedChange
-	98,  // 81: brine.agent.v1.DeployPlan.hooks:type_name -> brine.agent.v1.PlannedHook
-	79,  // 82: brine.agent.v1.DeployPlan.checks:type_name -> brine.agent.v1.PlanChecks
-	81,  // 83: brine.agent.v1.DeployPlan.images:type_name -> brine.agent.v1.PlanImages
-	92,  // 84: brine.agent.v1.DeployPlan.snapshots:type_name -> brine.agent.v1.PlannedSnapshot
-	93,  // 85: brine.agent.v1.DeployPlan.data_unknown:type_name -> brine.agent.v1.UnknownData
-	90,  // 86: brine.agent.v1.DeployPlan.removals:type_name -> brine.agent.v1.PlannedRemoval
-	91,  // 87: brine.agent.v1.PlannedRemoval.snapshots:type_name -> brine.agent.v1.RemovableSnapshot
-	142, // 88: brine.agent.v1.RemovableSnapshot.created:type_name -> google.protobuf.Timestamp
-	142, // 89: brine.agent.v1.PlannedSnapshot.created:type_name -> google.protobuf.Timestamp
-	94,  // 90: brine.agent.v1.PlannedChange.resource:type_name -> brine.agent.v1.DeployResource
-	97,  // 91: brine.agent.v1.PlannedChange.fields:type_name -> brine.agent.v1.PlannedField
-	96,  // 92: brine.agent.v1.PlannedChange.container:type_name -> brine.agent.v1.PlannedContainer
-	142, // 93: brine.agent.v1.PlannedContainer.created:type_name -> google.protobuf.Timestamp
-	77,  // 94: brine.agent.v1.ApplyRequest.request:type_name -> brine.agent.v1.DeployRequest
-	36,  // 95: brine.agent.v1.ApplyRequest.logins:type_name -> brine.agent.v1.RegistryCredentials
-	101, // 96: brine.agent.v1.ApplyResponse.event:type_name -> brine.agent.v1.DeployEvent
-	102, // 97: brine.agent.v1.ApplyResponse.result:type_name -> brine.agent.v1.DeployResult
-	83,  // 98: brine.agent.v1.ApplyResponse.refusal:type_name -> brine.agent.v1.Refusal
-	142, // 99: brine.agent.v1.DeployEvent.time:type_name -> google.protobuf.Timestamp
-	94,  // 100: brine.agent.v1.DeployEvent.resource:type_name -> brine.agent.v1.DeployResource
-	103, // 101: brine.agent.v1.DeployResult.resources:type_name -> brine.agent.v1.ResourceResult
-	78,  // 102: brine.agent.v1.DeployResult.checks:type_name -> brine.agent.v1.PlanCheck
-	94,  // 103: brine.agent.v1.ResourceResult.resource:type_name -> brine.agent.v1.DeployResource
-	102, // 104: brine.agent.v1.RecordAnswer.result:type_name -> brine.agent.v1.DeployResult
-	83,  // 105: brine.agent.v1.RecordAnswer.refusal:type_name -> brine.agent.v1.Refusal
-	107, // 106: brine.agent.v1.StatusResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	107, // 107: brine.agent.v1.FenceResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	107, // 108: brine.agent.v1.AcknowledgeResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	111, // 109: brine.agent.v1.SecretState.grant:type_name -> brine.agent.v1.SecretGrant
-	76,  // 110: brine.agent.v1.SecretRequirementsRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
-	115, // 111: brine.agent.v1.SecretRequirementsResponse.grants:type_name -> brine.agent.v1.SecretGrants
-	83,  // 112: brine.agent.v1.SecretRequirementsResponse.refusal:type_name -> brine.agent.v1.Refusal
-	111, // 113: brine.agent.v1.SecretGrants.items:type_name -> brine.agent.v1.SecretGrant
-	111, // 114: brine.agent.v1.SecretStatusRequest.grants:type_name -> brine.agent.v1.SecretGrant
-	118, // 115: brine.agent.v1.SecretStatusResponse.states:type_name -> brine.agent.v1.SecretStates
-	83,  // 116: brine.agent.v1.SecretStatusResponse.refusal:type_name -> brine.agent.v1.Refusal
-	112, // 117: brine.agent.v1.SecretStates.items:type_name -> brine.agent.v1.SecretState
-	111, // 118: brine.agent.v1.WriteSecretRequest.grant:type_name -> brine.agent.v1.SecretGrant
-	83,  // 119: brine.agent.v1.WriteSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
-	83,  // 120: brine.agent.v1.RemoveSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
-	125, // 121: brine.agent.v1.ListDataSnapshotsResponse.snapshots:type_name -> brine.agent.v1.DataSnapshots
-	83,  // 122: brine.agent.v1.ListDataSnapshotsResponse.refusal:type_name -> brine.agent.v1.Refusal
-	126, // 123: brine.agent.v1.DataSnapshots.items:type_name -> brine.agent.v1.DataSnapshot
-	142, // 124: brine.agent.v1.DataSnapshot.created:type_name -> google.protobuf.Timestamp
-	129, // 125: brine.agent.v1.ListSnapshotsResponse.snapshots:type_name -> brine.agent.v1.Snapshot
-	142, // 126: brine.agent.v1.Snapshot.uploaded_at:type_name -> google.protobuf.Timestamp
-	107, // 127: brine.agent.v1.CancelResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	59,  // 128: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry.value:type_name -> brine.agent.v1.ServiceEnvironment
-	12,  // 129: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
-	17,  // 130: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
-	20,  // 131: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
-	26,  // 132: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
-	28,  // 133: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
-	30,  // 134: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
-	32,  // 135: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
-	35,  // 136: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
-	43,  // 137: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
-	45,  // 138: brine.agent.v1.HostService.GetDiskUsage:input_type -> brine.agent.v1.GetDiskUsageRequest
-	49,  // 139: brine.agent.v1.HostService.RemoveUnusedImage:input_type -> brine.agent.v1.RemoveUnusedImageRequest
-	60,  // 140: brine.agent.v1.HostService.CheckImageAccess:input_type -> brine.agent.v1.CheckImageAccessRequest
-	62,  // 141: brine.agent.v1.HostService.CheckImageUpdate:input_type -> brine.agent.v1.CheckImageUpdateRequest
-	63,  // 142: brine.agent.v1.HostService.CheckRegistryLogin:input_type -> brine.agent.v1.CheckRegistryLoginRequest
-	66,  // 143: brine.agent.v1.HostService.CheckImageVersions:input_type -> brine.agent.v1.CheckImageVersionsRequest
-	38,  // 144: brine.agent.v1.HostService.Console:input_type -> brine.agent.v1.ConsoleRequest
-	51,  // 145: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
-	57,  // 146: brine.agent.v1.HostService.DescribeProject:input_type -> brine.agent.v1.DescribeProjectRequest
-	69,  // 147: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
-	72,  // 148: brine.agent.v1.HostService.UploadProject:input_type -> brine.agent.v1.UploadProjectRequest
-	82,  // 149: brine.agent.v1.HostService.Plan:input_type -> brine.agent.v1.PlanRequest
-	86,  // 150: brine.agent.v1.HostService.PlanDraft:input_type -> brine.agent.v1.PlanDraftRequest
-	99,  // 151: brine.agent.v1.HostService.Apply:input_type -> brine.agent.v1.ApplyRequest
-	132, // 152: brine.agent.v1.HostService.Cancel:input_type -> brine.agent.v1.CancelRequest
-	104, // 153: brine.agent.v1.HostService.Status:input_type -> brine.agent.v1.StatusRequest
-	105, // 154: brine.agent.v1.HostService.Fence:input_type -> brine.agent.v1.FenceRequest
-	106, // 155: brine.agent.v1.HostService.Acknowledge:input_type -> brine.agent.v1.AcknowledgeRequest
-	127, // 156: brine.agent.v1.HostService.ListSnapshots:input_type -> brine.agent.v1.ListSnapshotsRequest
-	130, // 157: brine.agent.v1.HostService.RemoveSnapshot:input_type -> brine.agent.v1.RemoveSnapshotRequest
-	123, // 158: brine.agent.v1.HostService.ListDataSnapshots:input_type -> brine.agent.v1.ListDataSnapshotsRequest
-	113, // 159: brine.agent.v1.HostService.SecretRequirements:input_type -> brine.agent.v1.SecretRequirementsRequest
-	116, // 160: brine.agent.v1.HostService.SecretStatus:input_type -> brine.agent.v1.SecretStatusRequest
-	119, // 161: brine.agent.v1.HostService.WriteSecret:input_type -> brine.agent.v1.WriteSecretRequest
-	121, // 162: brine.agent.v1.HostService.RemoveSecret:input_type -> brine.agent.v1.RemoveSecretRequest
-	13,  // 163: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
-	18,  // 164: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
-	21,  // 165: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
-	27,  // 166: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
-	29,  // 167: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
-	31,  // 168: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
-	33,  // 169: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
-	37,  // 170: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
-	44,  // 171: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
-	47,  // 172: brine.agent.v1.HostService.GetDiskUsage:output_type -> brine.agent.v1.GetDiskUsageResponse
-	50,  // 173: brine.agent.v1.HostService.RemoveUnusedImage:output_type -> brine.agent.v1.RemoveUnusedImageResponse
-	61,  // 174: brine.agent.v1.HostService.CheckImageAccess:output_type -> brine.agent.v1.CheckImageAccessResponse
-	65,  // 175: brine.agent.v1.HostService.CheckImageUpdate:output_type -> brine.agent.v1.CheckImageUpdateResponse
-	64,  // 176: brine.agent.v1.HostService.CheckRegistryLogin:output_type -> brine.agent.v1.CheckRegistryLoginResponse
-	68,  // 177: brine.agent.v1.HostService.CheckImageVersions:output_type -> brine.agent.v1.CheckImageVersionsResponse
-	41,  // 178: brine.agent.v1.HostService.Console:output_type -> brine.agent.v1.ConsoleResponse
-	52,  // 179: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
-	58,  // 180: brine.agent.v1.HostService.DescribeProject:output_type -> brine.agent.v1.DescribeProjectResponse
-	70,  // 181: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
-	75,  // 182: brine.agent.v1.HostService.UploadProject:output_type -> brine.agent.v1.UploadProjectResponse
-	85,  // 183: brine.agent.v1.HostService.Plan:output_type -> brine.agent.v1.PlanResponse
-	88,  // 184: brine.agent.v1.HostService.PlanDraft:output_type -> brine.agent.v1.PlanDraftResponse
-	100, // 185: brine.agent.v1.HostService.Apply:output_type -> brine.agent.v1.ApplyResponse
-	133, // 186: brine.agent.v1.HostService.Cancel:output_type -> brine.agent.v1.CancelResponse
-	108, // 187: brine.agent.v1.HostService.Status:output_type -> brine.agent.v1.StatusResponse
-	109, // 188: brine.agent.v1.HostService.Fence:output_type -> brine.agent.v1.FenceResponse
-	110, // 189: brine.agent.v1.HostService.Acknowledge:output_type -> brine.agent.v1.AcknowledgeResponse
-	128, // 190: brine.agent.v1.HostService.ListSnapshots:output_type -> brine.agent.v1.ListSnapshotsResponse
-	131, // 191: brine.agent.v1.HostService.RemoveSnapshot:output_type -> brine.agent.v1.RemoveSnapshotResponse
-	124, // 192: brine.agent.v1.HostService.ListDataSnapshots:output_type -> brine.agent.v1.ListDataSnapshotsResponse
-	114, // 193: brine.agent.v1.HostService.SecretRequirements:output_type -> brine.agent.v1.SecretRequirementsResponse
-	117, // 194: brine.agent.v1.HostService.SecretStatus:output_type -> brine.agent.v1.SecretStatusResponse
-	120, // 195: brine.agent.v1.HostService.WriteSecret:output_type -> brine.agent.v1.WriteSecretResponse
-	122, // 196: brine.agent.v1.HostService.RemoveSecret:output_type -> brine.agent.v1.RemoveSecretResponse
-	163, // [163:197] is the sub-list for method output_type
-	129, // [129:163] is the sub-list for method input_type
-	129, // [129:129] is the sub-list for extension type_name
-	129, // [129:129] is the sub-list for extension extendee
-	0,   // [0:129] is the sub-list for field type_name
+	142, // 16: brine.agent.v1.StreamContainerLogsRequest.since:type_name -> google.protobuf.Timestamp
+	142, // 17: brine.agent.v1.StreamContainerLogsRequest.until:type_name -> google.protobuf.Timestamp
+	142, // 18: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	3,   // 19: brine.agent.v1.ChangeContainerStateRequest.change:type_name -> brine.agent.v1.ContainerChange
+	142, // 20: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	34,  // 21: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
+	142, // 22: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
+	36,  // 23: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
+	40,  // 24: brine.agent.v1.ConsoleRequest.open:type_name -> brine.agent.v1.ConsoleOpen
+	39,  // 25: brine.agent.v1.ConsoleRequest.size:type_name -> brine.agent.v1.ConsoleSize
+	42,  // 26: brine.agent.v1.ConsoleResponse.ready:type_name -> brine.agent.v1.ConsoleReady
+	142, // 27: brine.agent.v1.GetDiskUsageResponse.observed_at:type_name -> google.protobuf.Timestamp
+	46,  // 28: brine.agent.v1.GetDiskUsageResponse.images:type_name -> brine.agent.v1.Amount
+	46,  // 29: brine.agent.v1.GetDiskUsageResponse.stopped_containers:type_name -> brine.agent.v1.Amount
+	46,  // 30: brine.agent.v1.GetDiskUsageResponse.volumes:type_name -> brine.agent.v1.Amount
+	46,  // 31: brine.agent.v1.GetDiskUsageResponse.build_cache:type_name -> brine.agent.v1.Amount
+	46,  // 32: brine.agent.v1.GetDiskUsageResponse.unused_images:type_name -> brine.agent.v1.Amount
+	48,  // 33: brine.agent.v1.GetDiskUsageResponse.disk_images:type_name -> brine.agent.v1.DiskImage
+	142, // 34: brine.agent.v1.DiskImage.created_at:type_name -> google.protobuf.Timestamp
+	142, // 35: brine.agent.v1.RemoveUnusedImageRequest.reviewed_at:type_name -> google.protobuf.Timestamp
+	4,   // 36: brine.agent.v1.RemoveUnusedImageResponse.outcome:type_name -> brine.agent.v1.ImageRemoval
+	142, // 37: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	53,  // 38: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
+	55,  // 39: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
+	54,  // 40: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
+	56,  // 41: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
+	135, // 42: brine.agent.v1.DescribeProjectResponse.environment:type_name -> brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
+	136, // 43: brine.agent.v1.ServiceEnvironment.values:type_name -> brine.agent.v1.ServiceEnvironment.ValuesEntry
+	5,   // 44: brine.agent.v1.CheckImageAccessResponse.access:type_name -> brine.agent.v1.ImageAccess
+	36,  // 45: brine.agent.v1.CheckImageUpdateRequest.login:type_name -> brine.agent.v1.RegistryCredentials
+	36,  // 46: brine.agent.v1.CheckRegistryLoginRequest.login:type_name -> brine.agent.v1.RegistryCredentials
+	6,   // 47: brine.agent.v1.CheckRegistryLoginResponse.state:type_name -> brine.agent.v1.LoginState
+	7,   // 48: brine.agent.v1.CheckImageUpdateResponse.state:type_name -> brine.agent.v1.UpdateState
+	8,   // 49: brine.agent.v1.CheckImageUpdateResponse.reason:type_name -> brine.agent.v1.UpdateReason
+	36,  // 50: brine.agent.v1.CheckImageVersionsRequest.login:type_name -> brine.agent.v1.RegistryCredentials
+	7,   // 51: brine.agent.v1.CheckImageVersionsResponse.state:type_name -> brine.agent.v1.UpdateState
+	8,   // 52: brine.agent.v1.CheckImageVersionsResponse.reason:type_name -> brine.agent.v1.UpdateReason
+	67,  // 53: brine.agent.v1.CheckImageVersionsResponse.newer:type_name -> brine.agent.v1.NewerTag
+	142, // 54: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	71,  // 55: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
+	73,  // 56: brine.agent.v1.UploadProjectRequest.begin:type_name -> brine.agent.v1.UploadBegin
+	74,  // 57: brine.agent.v1.UploadProjectRequest.end:type_name -> brine.agent.v1.UploadEnd
+	137, // 58: brine.agent.v1.DeployRecipe.variables:type_name -> brine.agent.v1.DeployRecipe.VariablesEntry
+	9,   // 59: brine.agent.v1.DeployRequest.action:type_name -> brine.agent.v1.DeployAction
+	76,  // 60: brine.agent.v1.DeployRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
+	11,  // 61: brine.agent.v1.DeployRequest.pull:type_name -> brine.agent.v1.PullPolicy
+	143, // 62: brine.agent.v1.DeployRequest.timeout:type_name -> google.protobuf.Duration
+	10,  // 63: brine.agent.v1.DeployRequest.recover:type_name -> brine.agent.v1.RecoverChoice
+	138, // 64: brine.agent.v1.DeployRequest.images:type_name -> brine.agent.v1.DeployRequest.ImagesEntry
+	139, // 65: brine.agent.v1.DeployRequest.job_images:type_name -> brine.agent.v1.DeployRequest.JobImagesEntry
+	140, // 66: brine.agent.v1.DeployRequest.restore:type_name -> brine.agent.v1.DeployRequest.RestoreEntry
+	94,  // 67: brine.agent.v1.PlanCheck.resource:type_name -> brine.agent.v1.DeployResource
+	78,  // 68: brine.agent.v1.PlanChecks.items:type_name -> brine.agent.v1.PlanCheck
+	80,  // 69: brine.agent.v1.PlanImages.items:type_name -> brine.agent.v1.PlannedImage
+	77,  // 70: brine.agent.v1.PlanRequest.request:type_name -> brine.agent.v1.DeployRequest
+	112, // 71: brine.agent.v1.Refusal.secrets:type_name -> brine.agent.v1.SecretState
+	84,  // 72: brine.agent.v1.Refusal.diagnostics:type_name -> brine.agent.v1.Diagnostic
+	78,  // 73: brine.agent.v1.Refusal.checks:type_name -> brine.agent.v1.PlanCheck
+	93,  // 74: brine.agent.v1.Refusal.data_unknown:type_name -> brine.agent.v1.UnknownData
+	89,  // 75: brine.agent.v1.PlanResponse.plan:type_name -> brine.agent.v1.DeployPlan
+	83,  // 76: brine.agent.v1.PlanResponse.refusal:type_name -> brine.agent.v1.Refusal
+	87,  // 77: brine.agent.v1.PlanDraftRequest.begin:type_name -> brine.agent.v1.PlanDraftBegin
+	74,  // 78: brine.agent.v1.PlanDraftRequest.end:type_name -> brine.agent.v1.UploadEnd
+	141, // 79: brine.agent.v1.PlanDraftBegin.variables:type_name -> brine.agent.v1.PlanDraftBegin.VariablesEntry
+	89,  // 80: brine.agent.v1.PlanDraftResponse.plan:type_name -> brine.agent.v1.DeployPlan
+	83,  // 81: brine.agent.v1.PlanDraftResponse.refusal:type_name -> brine.agent.v1.Refusal
+	95,  // 82: brine.agent.v1.DeployPlan.changes:type_name -> brine.agent.v1.PlannedChange
+	98,  // 83: brine.agent.v1.DeployPlan.hooks:type_name -> brine.agent.v1.PlannedHook
+	79,  // 84: brine.agent.v1.DeployPlan.checks:type_name -> brine.agent.v1.PlanChecks
+	81,  // 85: brine.agent.v1.DeployPlan.images:type_name -> brine.agent.v1.PlanImages
+	92,  // 86: brine.agent.v1.DeployPlan.snapshots:type_name -> brine.agent.v1.PlannedSnapshot
+	93,  // 87: brine.agent.v1.DeployPlan.data_unknown:type_name -> brine.agent.v1.UnknownData
+	90,  // 88: brine.agent.v1.DeployPlan.removals:type_name -> brine.agent.v1.PlannedRemoval
+	91,  // 89: brine.agent.v1.PlannedRemoval.snapshots:type_name -> brine.agent.v1.RemovableSnapshot
+	142, // 90: brine.agent.v1.RemovableSnapshot.created:type_name -> google.protobuf.Timestamp
+	142, // 91: brine.agent.v1.PlannedSnapshot.created:type_name -> google.protobuf.Timestamp
+	94,  // 92: brine.agent.v1.PlannedChange.resource:type_name -> brine.agent.v1.DeployResource
+	97,  // 93: brine.agent.v1.PlannedChange.fields:type_name -> brine.agent.v1.PlannedField
+	96,  // 94: brine.agent.v1.PlannedChange.container:type_name -> brine.agent.v1.PlannedContainer
+	142, // 95: brine.agent.v1.PlannedContainer.created:type_name -> google.protobuf.Timestamp
+	77,  // 96: brine.agent.v1.ApplyRequest.request:type_name -> brine.agent.v1.DeployRequest
+	36,  // 97: brine.agent.v1.ApplyRequest.logins:type_name -> brine.agent.v1.RegistryCredentials
+	101, // 98: brine.agent.v1.ApplyResponse.event:type_name -> brine.agent.v1.DeployEvent
+	102, // 99: brine.agent.v1.ApplyResponse.result:type_name -> brine.agent.v1.DeployResult
+	83,  // 100: brine.agent.v1.ApplyResponse.refusal:type_name -> brine.agent.v1.Refusal
+	142, // 101: brine.agent.v1.DeployEvent.time:type_name -> google.protobuf.Timestamp
+	94,  // 102: brine.agent.v1.DeployEvent.resource:type_name -> brine.agent.v1.DeployResource
+	103, // 103: brine.agent.v1.DeployResult.resources:type_name -> brine.agent.v1.ResourceResult
+	78,  // 104: brine.agent.v1.DeployResult.checks:type_name -> brine.agent.v1.PlanCheck
+	94,  // 105: brine.agent.v1.ResourceResult.resource:type_name -> brine.agent.v1.DeployResource
+	102, // 106: brine.agent.v1.RecordAnswer.result:type_name -> brine.agent.v1.DeployResult
+	83,  // 107: brine.agent.v1.RecordAnswer.refusal:type_name -> brine.agent.v1.Refusal
+	107, // 108: brine.agent.v1.StatusResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	107, // 109: brine.agent.v1.FenceResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	107, // 110: brine.agent.v1.AcknowledgeResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	111, // 111: brine.agent.v1.SecretState.grant:type_name -> brine.agent.v1.SecretGrant
+	76,  // 112: brine.agent.v1.SecretRequirementsRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
+	115, // 113: brine.agent.v1.SecretRequirementsResponse.grants:type_name -> brine.agent.v1.SecretGrants
+	83,  // 114: brine.agent.v1.SecretRequirementsResponse.refusal:type_name -> brine.agent.v1.Refusal
+	111, // 115: brine.agent.v1.SecretGrants.items:type_name -> brine.agent.v1.SecretGrant
+	111, // 116: brine.agent.v1.SecretStatusRequest.grants:type_name -> brine.agent.v1.SecretGrant
+	118, // 117: brine.agent.v1.SecretStatusResponse.states:type_name -> brine.agent.v1.SecretStates
+	83,  // 118: brine.agent.v1.SecretStatusResponse.refusal:type_name -> brine.agent.v1.Refusal
+	112, // 119: brine.agent.v1.SecretStates.items:type_name -> brine.agent.v1.SecretState
+	111, // 120: brine.agent.v1.WriteSecretRequest.grant:type_name -> brine.agent.v1.SecretGrant
+	83,  // 121: brine.agent.v1.WriteSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
+	83,  // 122: brine.agent.v1.RemoveSecretResponse.refusal:type_name -> brine.agent.v1.Refusal
+	125, // 123: brine.agent.v1.ListDataSnapshotsResponse.snapshots:type_name -> brine.agent.v1.DataSnapshots
+	83,  // 124: brine.agent.v1.ListDataSnapshotsResponse.refusal:type_name -> brine.agent.v1.Refusal
+	126, // 125: brine.agent.v1.DataSnapshots.items:type_name -> brine.agent.v1.DataSnapshot
+	142, // 126: brine.agent.v1.DataSnapshot.created:type_name -> google.protobuf.Timestamp
+	129, // 127: brine.agent.v1.ListSnapshotsResponse.snapshots:type_name -> brine.agent.v1.Snapshot
+	142, // 128: brine.agent.v1.Snapshot.uploaded_at:type_name -> google.protobuf.Timestamp
+	107, // 129: brine.agent.v1.CancelResponse.answer:type_name -> brine.agent.v1.RecordAnswer
+	59,  // 130: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry.value:type_name -> brine.agent.v1.ServiceEnvironment
+	12,  // 131: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
+	17,  // 132: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
+	20,  // 133: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
+	26,  // 134: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
+	28,  // 135: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
+	30,  // 136: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
+	32,  // 137: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
+	35,  // 138: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
+	43,  // 139: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
+	45,  // 140: brine.agent.v1.HostService.GetDiskUsage:input_type -> brine.agent.v1.GetDiskUsageRequest
+	49,  // 141: brine.agent.v1.HostService.RemoveUnusedImage:input_type -> brine.agent.v1.RemoveUnusedImageRequest
+	60,  // 142: brine.agent.v1.HostService.CheckImageAccess:input_type -> brine.agent.v1.CheckImageAccessRequest
+	62,  // 143: brine.agent.v1.HostService.CheckImageUpdate:input_type -> brine.agent.v1.CheckImageUpdateRequest
+	63,  // 144: brine.agent.v1.HostService.CheckRegistryLogin:input_type -> brine.agent.v1.CheckRegistryLoginRequest
+	66,  // 145: brine.agent.v1.HostService.CheckImageVersions:input_type -> brine.agent.v1.CheckImageVersionsRequest
+	38,  // 146: brine.agent.v1.HostService.Console:input_type -> brine.agent.v1.ConsoleRequest
+	51,  // 147: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
+	57,  // 148: brine.agent.v1.HostService.DescribeProject:input_type -> brine.agent.v1.DescribeProjectRequest
+	69,  // 149: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
+	72,  // 150: brine.agent.v1.HostService.UploadProject:input_type -> brine.agent.v1.UploadProjectRequest
+	82,  // 151: brine.agent.v1.HostService.Plan:input_type -> brine.agent.v1.PlanRequest
+	86,  // 152: brine.agent.v1.HostService.PlanDraft:input_type -> brine.agent.v1.PlanDraftRequest
+	99,  // 153: brine.agent.v1.HostService.Apply:input_type -> brine.agent.v1.ApplyRequest
+	132, // 154: brine.agent.v1.HostService.Cancel:input_type -> brine.agent.v1.CancelRequest
+	104, // 155: brine.agent.v1.HostService.Status:input_type -> brine.agent.v1.StatusRequest
+	105, // 156: brine.agent.v1.HostService.Fence:input_type -> brine.agent.v1.FenceRequest
+	106, // 157: brine.agent.v1.HostService.Acknowledge:input_type -> brine.agent.v1.AcknowledgeRequest
+	127, // 158: brine.agent.v1.HostService.ListSnapshots:input_type -> brine.agent.v1.ListSnapshotsRequest
+	130, // 159: brine.agent.v1.HostService.RemoveSnapshot:input_type -> brine.agent.v1.RemoveSnapshotRequest
+	123, // 160: brine.agent.v1.HostService.ListDataSnapshots:input_type -> brine.agent.v1.ListDataSnapshotsRequest
+	113, // 161: brine.agent.v1.HostService.SecretRequirements:input_type -> brine.agent.v1.SecretRequirementsRequest
+	116, // 162: brine.agent.v1.HostService.SecretStatus:input_type -> brine.agent.v1.SecretStatusRequest
+	119, // 163: brine.agent.v1.HostService.WriteSecret:input_type -> brine.agent.v1.WriteSecretRequest
+	121, // 164: brine.agent.v1.HostService.RemoveSecret:input_type -> brine.agent.v1.RemoveSecretRequest
+	13,  // 165: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
+	18,  // 166: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
+	21,  // 167: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
+	27,  // 168: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
+	29,  // 169: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
+	31,  // 170: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
+	33,  // 171: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
+	37,  // 172: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
+	44,  // 173: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
+	47,  // 174: brine.agent.v1.HostService.GetDiskUsage:output_type -> brine.agent.v1.GetDiskUsageResponse
+	50,  // 175: brine.agent.v1.HostService.RemoveUnusedImage:output_type -> brine.agent.v1.RemoveUnusedImageResponse
+	61,  // 176: brine.agent.v1.HostService.CheckImageAccess:output_type -> brine.agent.v1.CheckImageAccessResponse
+	65,  // 177: brine.agent.v1.HostService.CheckImageUpdate:output_type -> brine.agent.v1.CheckImageUpdateResponse
+	64,  // 178: brine.agent.v1.HostService.CheckRegistryLogin:output_type -> brine.agent.v1.CheckRegistryLoginResponse
+	68,  // 179: brine.agent.v1.HostService.CheckImageVersions:output_type -> brine.agent.v1.CheckImageVersionsResponse
+	41,  // 180: brine.agent.v1.HostService.Console:output_type -> brine.agent.v1.ConsoleResponse
+	52,  // 181: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
+	58,  // 182: brine.agent.v1.HostService.DescribeProject:output_type -> brine.agent.v1.DescribeProjectResponse
+	70,  // 183: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
+	75,  // 184: brine.agent.v1.HostService.UploadProject:output_type -> brine.agent.v1.UploadProjectResponse
+	85,  // 185: brine.agent.v1.HostService.Plan:output_type -> brine.agent.v1.PlanResponse
+	88,  // 186: brine.agent.v1.HostService.PlanDraft:output_type -> brine.agent.v1.PlanDraftResponse
+	100, // 187: brine.agent.v1.HostService.Apply:output_type -> brine.agent.v1.ApplyResponse
+	133, // 188: brine.agent.v1.HostService.Cancel:output_type -> brine.agent.v1.CancelResponse
+	108, // 189: brine.agent.v1.HostService.Status:output_type -> brine.agent.v1.StatusResponse
+	109, // 190: brine.agent.v1.HostService.Fence:output_type -> brine.agent.v1.FenceResponse
+	110, // 191: brine.agent.v1.HostService.Acknowledge:output_type -> brine.agent.v1.AcknowledgeResponse
+	128, // 192: brine.agent.v1.HostService.ListSnapshots:output_type -> brine.agent.v1.ListSnapshotsResponse
+	131, // 193: brine.agent.v1.HostService.RemoveSnapshot:output_type -> brine.agent.v1.RemoveSnapshotResponse
+	124, // 194: brine.agent.v1.HostService.ListDataSnapshots:output_type -> brine.agent.v1.ListDataSnapshotsResponse
+	114, // 195: brine.agent.v1.HostService.SecretRequirements:output_type -> brine.agent.v1.SecretRequirementsResponse
+	117, // 196: brine.agent.v1.HostService.SecretStatus:output_type -> brine.agent.v1.SecretStatusResponse
+	120, // 197: brine.agent.v1.HostService.WriteSecret:output_type -> brine.agent.v1.WriteSecretResponse
+	122, // 198: brine.agent.v1.HostService.RemoveSecret:output_type -> brine.agent.v1.RemoveSecretResponse
+	165, // [165:199] is the sub-list for method output_type
+	131, // [131:165] is the sub-list for method input_type
+	131, // [131:131] is the sub-list for extension type_name
+	131, // [131:131] is the sub-list for extension extendee
+	0,   // [0:131] is the sub-list for field type_name
 }
 
 func init() { file_internal_agentapi_agent_proto_init() }

@@ -10,6 +10,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
   review. Volumes, containers and build cache are not.
+- [Logs](containers.md#logs) can be read only of containers that exist, so a
+  replaced or removed one takes its lines with it. A host with an older agent
+  gives no times: its stacks' lines are in the order they arrive, and no span of
+  time can be saved.
 - No container stats where the engine reports none (Podman without cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
   updates and update checks. A pull from the **Images** page and the `dill`

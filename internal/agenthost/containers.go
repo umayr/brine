@@ -90,7 +90,8 @@ func (s *Service) StreamContainerLogs(request *agentapi.StreamContainerLogsReque
 	if err := checkContainerID(request.GetContainerId()); err != nil {
 		return err
 	}
-	if tail := request.GetTail(); tail == 0 || tail > maxLogTail {
+	timed := request.GetTimestamps() || request.GetSince() != nil || request.GetUntil() != nil
+	if tail := request.GetTail(); tail == 0 && request.GetSince() == nil || tail > maxLogTail {
 		return agentapi.NewError(agentapi.ReasonInvalidArgument, "tail must be from 1 to 10000")
 	}
 	release, ok := s.logStreams.take(maxLogStreams)
@@ -100,7 +101,22 @@ func (s *Service) StreamContainerLogs(request *agentapi.StreamContainerLogsReque
 	defer release()
 	ctx, cancel := context.WithCancel(stream.Context())
 	defer cancel()
-	logs, err := s.Engine.ContainerLogs(ctx, request.GetContainerId(), request.GetFollow(), int(request.GetTail()))
+	var logs io.ReadCloser
+	var err error
+	if reader, ok := engine.As[engine.TimedLogReader](s.Engine); timed && ok {
+		o := engine.LogOptions{Follow: request.GetFollow(), Tail: int(request.GetTail())}
+		if t := request.GetSince(); t != nil {
+			o.Since = t.AsTime()
+		}
+		if t := request.GetUntil(); t != nil {
+			o.Until = t.AsTime()
+		}
+		logs, err = reader.ReadTimedLogs(ctx, request.GetContainerId(), o)
+	} else if timed {
+		return agentapi.NewError(agentapi.ReasonUnsupported, "this engine gives no times with its logs")
+	} else {
+		logs, err = s.Engine.ContainerLogs(ctx, request.GetContainerId(), request.GetFollow(), int(request.GetTail()))
+	}
 	if err != nil {
 		return engineError(err)
 	}

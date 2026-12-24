@@ -203,7 +203,7 @@ func (h *Handler) hostContainerLogs(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
 	}
-	h.streamContainerLogs(w, r, func() engine.Engine { return h.hosts.engines.Engine(host.ID) }, chi.URLParam(r, "id"))
+	h.streamContainerLogs(w, r, host.ID, func() engine.Engine { return h.hosts.engines.Engine(host.ID) }, chi.URLParam(r, "id"))
 }
 
 // ---------------------------------------------------------------- changes

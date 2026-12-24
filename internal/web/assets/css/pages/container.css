@@ -44,6 +44,29 @@
 .cd-log-body .log-line:first-child { padding-top: var(--space-3); }
 .cd-log-body .log-line:last-child { padding-bottom: var(--space-3); }
 .cd-log-body .log-line:hover { background: var(--editor-active-line); }
+.cd-log-nowrap .log-line { white-space: pre; overflow-wrap: normal; width: max-content; min-width: 100%; }
+.cd-log-body .log-line[hidden] { display: none; }
+.log-time, .log-note { color: var(--text-muted); }
+.log-note { font-style: italic; }
+/* A service's colour only helps the eye: its name is always written. */
+.cd-logs [data-hue] { --service: var(--text-muted); }
+.cd-logs [data-hue="1"] { --service: var(--code-keyword); }
+.cd-logs [data-hue="2"] { --service: var(--code-string); }
+.cd-logs [data-hue="3"] { --service: var(--code-number); }
+.cd-logs [data-hue="4"] { --service: var(--code-type); }
+.log-name { color: var(--service); }
+.cd-log-services { display: flex; flex-wrap: wrap; gap: var(--space-2); padding: var(--space-2) var(--space-4); }
+.cd-log-services[hidden] { display: none; }
+.cd-log-service { min-height: 1.5rem; padding: 0 var(--space-2); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-sm); background: none; color: var(--service); font-family: var(--font-family-code); font-size: var(--font-size-sm); }
+.cd-log-service[aria-pressed="false"] { color: var(--text-muted); text-decoration: line-through; }
+.cd-log-save { padding: var(--space-2) var(--space-4); font-size: var(--font-size-sm); }
+.cd-log-save summary { cursor: pointer; color: var(--text-muted); }
+.cd-log-save form, .cd-log-save [data-log-range], .cd-log-save fieldset { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); }
+.cd-log-save form { padding-top: var(--space-2); }
+.cd-log-save fieldset { margin: 0; padding: 0; border: 0; }
+.cd-log-save legend { float: left; margin-right: var(--space-2); color: var(--text-muted); }
+.cd-log-save [hidden] { display: none; }
+.cd-log-save .cd-log-note { padding-inline: 0; }
 
 @media (max-width: 900px) { .cd-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 680px) {

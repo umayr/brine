@@ -69,10 +69,11 @@
     element.replaceChildren(box);
   }
 
-  function filterLogLines(container, query) {
+  // off says which lines are left out whatever the query.
+  function filterLogLines(container, query, off = () => false) {
     const needle = query.toLowerCase();
     for (const line of container.children) {
-      line.hidden = !line.textContent.toLowerCase().includes(needle);
+      line.hidden = off(line) || !line.textContent.toLowerCase().includes(needle);
     }
   }
 

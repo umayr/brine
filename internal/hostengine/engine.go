@@ -194,7 +194,31 @@ func (e *Engine) change(ctx context.Context, ref string, change agentapi.Contain
 // ContainerLogs differs from the local engine in one way: the agent sends at
 // most 10000 lines, so asking for all of them (tail 0) is refused.
 func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tail int) (io.ReadCloser, error) {
-	if tail <= 0 || int64(tail) > 1<<31 {
+	if tail <= 0 {
+		return nil, refused(agentapi.ReasonInvalidArgument)
+	}
+	return e.logs(ctx, ref, &agentapi.StreamContainerLogsRequest{Follow: follow}, tail)
+}
+
+// ReadTimedLogs implements engine.TimedLogReader. An agent without
+// FEATURE_LOG_TIMES ignores what it asks for, so the caller asks only one that
+// lists it.
+func (e *Engine) ReadTimedLogs(ctx context.Context, ref string, o engine.LogOptions) (io.ReadCloser, error) {
+	if o.Tail < 0 || o.Tail == 0 && o.Since.IsZero() {
+		return nil, refused(agentapi.ReasonInvalidArgument)
+	}
+	request := &agentapi.StreamContainerLogsRequest{Follow: o.Follow, Timestamps: true}
+	if !o.Since.IsZero() {
+		request.Since = timestamppb.New(o.Since)
+	}
+	if !o.Until.IsZero() {
+		request.Until = timestamppb.New(o.Until)
+	}
+	return e.logs(ctx, ref, request, o.Tail)
+}
+
+func (e *Engine) logs(ctx context.Context, ref string, request *agentapi.StreamContainerLogsRequest, tail int) (io.ReadCloser, error) {
+	if int64(tail) > 1<<31 {
 		return nil, refused(agentapi.ReasonInvalidArgument)
 	}
 	id, err := e.containerID(ctx, ref)
@@ -206,7 +230,8 @@ func (e *Engine) ContainerLogs(ctx context.Context, ref string, follow bool, tai
 		return nil, err
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	stream, err := client.StreamContainerLogs(ctx, &agentapi.StreamContainerLogsRequest{ContainerId: id, Follow: follow, Tail: uint32(tail)})
+	request.ContainerId, request.Tail = id, uint32(tail)
+	stream, err := client.StreamContainerLogs(ctx, request)
 	if err == nil {
 		err = opened(stream)
 	}

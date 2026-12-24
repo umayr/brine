@@ -1,11 +1,8 @@
 package web
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
-	"html"
 	"io"
 	"log/slog"
 	"net/http"
@@ -15,6 +12,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
@@ -200,95 +198,108 @@ func attachRestarts(ctx context.Context, eng engine.Engine, c *engine.ContainerI
 
 // containerLogsSSE streams container logs as Server-Sent Events.
 func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
-	h.streamContainerLogs(w, r, func() engine.Engine { return h.agent.Engine() }, chi.URLParam(r, "id"))
+	h.streamContainerLogs(w, r, "", func() engine.Engine { return h.agent.Engine() }, chi.URLParam(r, "id"))
 }
 
-// streamContainerLogs streams one container's logs from an engine, this host's
-// or a paired host's. The tail is 1 to 1000 for both: a paired host's agent
-// refuses "all of it".
-func (h *Handler) streamContainerLogs(w http.ResponseWriter, r *http.Request, eng func() engine.Engine, id string) {
+// logOptions reads tail, 1 to 1000 (a paired host's agent refuses "all of
+// it"), and follow.
+func logOptions(r *http.Request) (tail int, follow bool, query url.Values, problem string) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		http.Error(w, "invalid log options", http.StatusBadRequest)
-		return
+		return 0, false, nil, "invalid log options"
 	}
-	tail := 100
+	tail, follow = 100, true
 	if values, present := query["tail"]; present {
-		if len(values) != 1 {
-			http.Error(w, "tail must be between 1 and 1000", http.StatusBadRequest)
-			return
+		n, err := 0, error(nil)
+		if len(values) == 1 {
+			n, err = strconv.Atoi(values[0])
 		}
-		n, err := strconv.Atoi(values[0])
 		if err != nil || n < 1 || n > 1000 {
-			http.Error(w, "tail must be between 1 and 1000", http.StatusBadRequest)
-			return
+			return 0, false, nil, "tail must be between 1 and 1000"
 		}
 		tail = n
 	}
-
-	follow := true
 	if values, present := query["follow"]; present {
 		if len(values) != 1 || (values[0] != "0" && values[0] != "1") {
-			http.Error(w, "follow must be 0 or 1", http.StatusBadRequest)
-			return
+			return 0, false, nil, "follow must be 0 or 1"
 		}
 		follow = values[0] == "1"
 	}
-	ctx := r.Context()
+	return tail, follow, query, ""
+}
+
+// logContext ends a read of logs after limit, and when the session that asked
+// for it ends.
+func (h *Handler) logContext(w http.ResponseWriter, r *http.Request, limit time.Duration) (context.Context, func(), bool) {
+	ctx, release := r.Context(), func() {}
 	if auth.CookieAuthenticated(r) {
-		live, release, ok := h.auth.SessionContext(r)
+		live, done, ok := h.auth.SessionContext(r)
 		if !ok {
 			http.Error(w, "Log session unavailable", http.StatusForbidden)
-			return
+			return nil, nil, false
 		}
-		defer release()
-		ctx = live
-	}
-	limit := 15 * time.Second
-	if follow {
-		limit = 5 * time.Minute
+		ctx, release = live, done
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
-	defer cancel()
-	rc, err := eng().ContainerLogs(ctx, id, follow, tail)
+	return ctx, func() { cancel(); release() }, true
+}
+
+func logLimit(follow bool) time.Duration {
+	if follow {
+		return 5 * time.Minute
+	}
+	return 15 * time.Second
+}
+
+// streamContainerLogs streams one container's logs from an engine, this host's
+// (host "") or a paired host's.
+func (h *Handler) streamContainerLogs(w http.ResponseWriter, r *http.Request, host string, eng func() engine.Engine, id string) {
+	tail, follow, _, problem := logOptions(r)
+	if problem != "" {
+		http.Error(w, problem, http.StatusBadRequest)
+		return
+	}
+	ctx, done, ok := h.logContext(w, r, logLimit(follow))
+	if !ok {
+		return
+	}
+	defer done()
+	e := eng()
+	open, timed := logOpener(e, h.timedLogs(host, e))
+	// Opened here, so that a container that cannot be read is an error answer.
+	rc, err := open(ctx, id, engine.LogOptions{Follow: follow, Tail: tail})
 	if err != nil {
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
 	}
-	defer rc.Close()
-
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Connection", "keep-alive")
-	w.Header().Set("X-Accel-Buffering", "no")
-
-	flusher, canFlush := w.(http.Flusher)
-	if canFlush {
-		flusher.Flush()
-	}
-
-	streamContainerLogs(w, rc, flusher, canFlush)
+	feed := &logFeed{timed: timed, host: host, budget: &logBudget{}, follow: follow, tail: tail,
+		open: func(context.Context, string, engine.LogOptions) (io.ReadCloser, error) { return rc, nil }}
+	feed.serve(ctx, w, []logTarget{{ID: id}})
 }
 
-func streamContainerLogs(w http.ResponseWriter, rc io.Reader, flusher http.Flusher, canFlush bool) {
-	scanner := bufio.NewScanner(rc)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		// Each SSE message is a <div> appended to the log container
-		if _, err := fmt.Fprintf(w, "data: <div class=\"log-line\">%s</div>\n\n", html.EscapeString(line)); err != nil {
-			return
+type openLog func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error)
+
+// logOpener reads e's logs, with times where reader can give them.
+func logOpener(e engine.Engine, reader engine.TimedLogReader) (open openLog, timed bool) {
+	if reader != nil {
+		return reader.ReadTimedLogs, true
+	}
+	return func(ctx context.Context, id string, o engine.LogOptions) (io.ReadCloser, error) {
+		return e.ContainerLogs(ctx, id, o.Follow, o.Tail)
+	}, false
+}
+
+// timedLogs is how to read a log with times on the engine of host, or nil where
+// there is none: an older agent ignores what is asked of it.
+func (h *Handler) timedLogs(host string, e engine.Engine) engine.TimedLogReader {
+	if host != "" {
+		if h.hosts == nil {
+			return nil
 		}
-		if canFlush {
-			flusher.Flush()
+		if of, ok := h.hosts.dir.Get(host); !ok || !hasFeature(of.Description, agentapi.Feature_FEATURE_LOG_TIMES) {
+			return nil
 		}
 	}
-	if scanner.Err() != nil {
-		fmt.Fprint(w, "event: stream-error\ndata: Log stream failed. Reload to try again.\n\n")
-	} else {
-		fmt.Fprint(w, "event: done\ndata: Stream ended.\n\n")
-	}
-	if canFlush {
-		flusher.Flush()
-	}
+	reader, _ := engine.As[engine.TimedLogReader](e)
+	return reader
 }

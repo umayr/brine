@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -33,6 +34,10 @@ func (quietEngine) ListContainers(context.Context) ([]engine.ContainerInfo, erro
 func (quietEngine) InspectContainer(ctx context.Context, _ string) (*engine.ContainerInfo, error) {
 	list, _ := quietEngine{}.ListContainers(ctx)
 	return &list[0], nil
+}
+
+func (quietEngine) ContainerLogs(context.Context, string, bool, int) (io.ReadCloser, error) {
+	return io.NopCloser(strings.NewReader("")), nil
 }
 
 func (quietEngine) ListImages(context.Context) ([]engine.ImageInfo, error) { return nil, nil }

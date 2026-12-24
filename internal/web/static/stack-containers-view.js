@@ -101,7 +101,7 @@
   inventory.addEventListener('htmx:afterSwap', () => { syncPage(); applyGroups(); applyUsage(failed); });
 })();
 
-// The Logs tab streams one container, and only while it is on screen.
+// The Logs tab streams the stack's containers together, or one of them, and only while it is on screen.
 (() => {
   const picker = document.getElementById('stack-logs-container');
   const panel = document.getElementById('panel-Logs');
@@ -125,14 +125,20 @@
     paused = false;
     window.brineLogs?.show(url);
   }
+  // A link to one container's logs wins; without one the preference decides what the tab opens with.
+  let opened = false;
   function fromAddress() {
     const wanted = new URL(location.href).searchParams.get('service');
-    const option = wanted && [...picker.options].find(item => item.value === wanted || item.dataset.service === wanted);
+    let option = wanted && [...picker.options].find(item => item.value === wanted || item.dataset.service === wanted);
+    if (!option && !opened && window.brineLogPrefs.read().view === 'single') option = picker.options[1];
+    opened = picker.options.length > 0;
     if (option) picker.value = option.value;
   }
   picker.addEventListener('change', () => {
     const url = new URL(location.href);
-    url.searchParams.set('service', picker.value);
+    if (picker.value) url.searchParams.set('service', picker.value);
+    else url.searchParams.delete('service');
+    window.brineLogPrefs.write({ view: picker.value ? 'single' : 'all' });
     history.replaceState(history.state, '', url);
     show();
   });

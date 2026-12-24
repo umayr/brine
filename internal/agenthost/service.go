@@ -32,7 +32,9 @@ const (
 	readTimeout     = 30 * time.Second
 	changeTimeout   = 2 * time.Minute
 
-	maxLogStreams    = 32
+	// A stack's page follows up to 30 containers, and saving a span reads as
+	// many at once beside them.
+	maxLogStreams    = 64
 	maxMetricStreams = 16
 	maxPulls         = 3
 )
@@ -132,6 +134,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	}
 	if s.Engine == nil {
 		return out, nil
+	}
+	if engine.Offers[engine.TimedLogReader](s.Engine) {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_LOG_TIMES)
 	}
 	if engine.Offers[engine.PlatformPuller](s.Engine) {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_PULL_PLATFORM)
