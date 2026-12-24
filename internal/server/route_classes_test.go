@@ -43,6 +43,22 @@ import (
 // webhook changes), and some fields of a deployer's route are the owner's
 // (roles_acts_test.go). docs/security.md lists them.
 var routeClasses = map[string]string{
+	"GET /runs":                  "viewer",
+	"GET /runs/{id}":             "viewer",
+	"GET /web/runs/{id}":         "viewer",
+	"GET /api/runs":              "viewer",
+	"GET /api/runs/{id}":         "viewer",
+	"POST /api/runs":             "owner",
+	"PUT /api/runs/{id}":         "owner",
+	"DELETE /api/runs/{id}":      "owner",
+	"POST /web/runs":             "owner",
+	"POST /web/runs/{id}":        "owner",
+	"POST /web/runs/{id}/delete": "owner",
+	"POST /api/runs/{id}/plan":   "deployer",
+	"POST /api/runs/{id}/start":  "deployer",
+	"POST /web/runs/{id}/plan":   "deployer",
+	"POST /web/runs/{id}/start":  "deployer",
+
 	"GET /settings/tokens":         "owner",
 	"POST /settings/tokens":        "owner",
 	"POST /settings/tokens/revoke": "owner",

@@ -33,6 +33,7 @@ func main() {
 	port := flag.String("port", "18260", "localhost port")
 	containers := flag.Bool("containers", false, "pair hosts that serve synthetic containers, for the Containers page")
 	history := flag.Bool("history", false, "add This machine and a metrics history seeded with synthetic samples")
+	withRuns := flag.Bool("runs", false, "with --containers, add stacks and saved runs for the Runs pages")
 	flag.Parse()
 
 	dir, err := os.MkdirTemp("", "brine-fixture-hosts-")
@@ -72,6 +73,9 @@ func main() {
 	var stop func()
 	if *containers {
 		stop, control, err = enableFixtureContainers(handler, stacks)
+		if err == nil && *withRuns {
+			err = enableFixtureRuns(handler, stacks, dir)
+		}
 	} else {
 		stop, err = enableFixtureHosts(handler, *history)
 	}

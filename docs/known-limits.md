@@ -5,7 +5,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Built-in limits
 
 - One engine per Brine or agent process; a stack has one target.
-- One owner; no other accounts or roles.
+- One run goes through its stacks one at a time, and a run interrupted by a
+  restart is not resumed.
 - No prune. No container stats where the engine reports none (Podman without
   cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,

@@ -1,7 +1,6 @@
 package webhooks
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -166,18 +165,17 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 		return r, t, errStorage
 	}
 	defer tx.Rollback()
-	r, t, binding, late, e := s.nextIncoming(ctx, tx, busy)
+	r, t, late, e := s.nextIncoming(ctx, tx, busy)
 	if e != nil {
 		return r, t, e
 	}
-	var current []byte
-	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", t.ID).Scan(&current)
-	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return r, t, errStorage
+	stands, e := grantStands(ctx, tx, t, s.now())
+	if e != nil {
+		return r, t, e
 	}
 	r.UpdatedAt = s.now()
 	r.Status = "running"
-	if e != nil || !bytes.Equal(current, binding) || !t.Enabled || t.Expired(s.now()) {
+	if !stands {
 		r.Status = "cancelled"
 		r.Reason = "trigger_revoked"
 	} else if late {
@@ -202,34 +200,34 @@ func (s *Service) claimIncoming(ctx context.Context, busy func(Trigger) bool) (I
 // that has waited too long to be. A stack runs one request at a time, none
 // after an unknown outcome, and a target perTarget besides backups. A
 // scheduled one also waits while busy says others work on its stack.
-func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigger) bool) (r IncomingRequest, t Trigger, binding []byte, late bool, e error) {
+func (s *Service) nextIncoming(ctx context.Context, tx *sql.Tx, busy func(Trigger) bool) (r IncomingRequest, t Trigger, late bool, e error) {
 	const sameTarget = `json_extract(CAST(o.binding AS TEXT),'$.target_id')=json_extract(CAST(q.binding AS TEXT),'$.target_id')`
 	rows, e := tx.QueryContext(ctx, `SELECT record,binding,
  EXISTS(SELECT 1 FROM incoming_requests o WHERE o.status IN ('running','unknown') AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.stack_id')=json_extract(CAST(q.binding AS TEXT),'$.stack_id')),
  (SELECT COUNT(*) FROM incoming_requests o WHERE o.status='running' AND `+sameTarget+` AND json_extract(CAST(o.binding AS TEXT),'$.action')<>'backup')
  FROM incoming_requests q WHERE status='accepted' ORDER BY created,id`)
 	if e != nil {
-		return r, t, nil, false, errStorage
+		return r, t, false, errStorage
 	}
 	defer rows.Close()
 	for rows.Next() {
-		var record []byte
+		var record, binding []byte
 		var held bool
 		var running int
 		r, t = IncomingRequest{}, Trigger{}
 		if rows.Scan(&record, &binding, &held, &running) != nil || json.Unmarshal(record, &r) != nil || json.Unmarshal(binding, &t) != nil {
-			return r, t, nil, false, errStorage
+			return r, t, false, errStorage
 		}
-		late = s.now().Sub(r.CreatedAt) > lateLimit
+		late = s.now().Sub(r.CreatedAt) > LateLimit
 		if !late && (held || t.Action != ActionBackup && running >= perTarget || t.Schedule != nil && busy != nil && busy(t)) {
 			continue
 		}
-		return r, t, binding, late, nil
+		return r, t, late, nil
 	}
 	if rows.Err() != nil {
-		return r, t, nil, false, errStorage
+		return r, t, false, errStorage
 	}
-	return r, t, nil, false, sql.ErrNoRows
+	return r, t, false, sql.ErrNoRows
 }
 
 func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r IncomingRequest) (result TriggerResult) {

@@ -20,6 +20,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	h.mountHostDeploys(r)
 	h.mountStackBackups(r)
 	h.mountRepositories(r, timeouts)
+	h.mountRuns(r)
 	// Static assets use the same source tree as templates in dev mode.
 	var source fs.FS = staticFS
 	if h.dev {
