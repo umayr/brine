@@ -1206,17 +1206,18 @@ func (p *PodmanEngine) ListSnapshotMarkers(ctx context.Context, stack string) ([
 	return out, nil
 }
 
-// RemoveSnapshotMarker removes a marker, and no other volume.
+// RemoveSnapshotMarker removes the marker of a restore or a move, and no other
+// volume.
 func (p *PodmanEngine) RemoveSnapshotMarker(ctx context.Context, name string) error {
 	v, err := p.InspectVolume(ctx, name)
 	if err != nil || v == nil {
 		return err
 	}
-	if v.Labels[SnapshotRunLabel] == "" {
-		return fmt.Errorf("volume %s is not a snapshot marker; retained", name)
+	if v.Labels[SnapshotRunLabel] == "" && v.Labels[MoveMarkLabel] == "" {
+		return fmt.Errorf("volume %s is not a marker; retained", name)
 	}
 	if err := removeMarker(p.DeleteVolume(ctx, name)); err != nil {
-		return fmt.Errorf("removing snapshot marker %s: %w", name, err)
+		return fmt.Errorf("removing marker %s: %w", name, err)
 	}
 	return nil
 }
