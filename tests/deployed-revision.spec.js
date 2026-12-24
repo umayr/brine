@@ -45,15 +45,15 @@ test.describe('deployed revision on the stack status line', () => {
   test('source ahead of the deployed revision links to Plan', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
     await expect(deployed(page)).toHaveText(/^deployed r2/);
-    await expect(ahead(page)).toHaveText('r4 not deployed');
-    await ahead(page).click();
+    await expect(ahead(page)).toContainText('r4 not deployed');
+    await ahead(page).getByRole('button', { name: 'Plan' }).click();
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
     await expect(page.locator('#panel-Plan')).toBeVisible();
   });
 
   test('the ahead link works from the keyboard', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
-    await ahead(page).focus();
+    await ahead(page).getByRole('button', { name: 'Plan' }).focus();
     await page.keyboard.press('Enter');
     await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
   });
@@ -76,8 +76,10 @@ test.describe('deployed revision on the stack status line', () => {
   test('a failed deploy keeps the previous marker and the failure stays visible', async ({ page }) => {
     await page.goto(base + '/stacks/billing');
     await expect(deployed(page)).toHaveText(/^deployed r1/);
-    await expect(ahead(page)).toHaveText('r2 not deployed');
-    await expect(page.locator('#stack-statusline')).toContainText('last deploy failed');
+    await expect(ahead(page)).toContainText('r2 not deployed');
+    await expect(page.locator('#stack-news')).toContainText('Last deploy failed');
+    await page.locator('#stack-details summary').click();
+    await expect(page.locator('#stack-deploy-facts')).toContainText('last deploy failed');
   });
 
   test('a running deploy is shown as in progress, with the old revision as secondary text', async ({ page }) => {
@@ -91,7 +93,7 @@ test.describe('deployed revision on the stack status line', () => {
   test('unretained edits after the deployed revision are not called deployed', async ({ page }) => {
     await page.goto(base + '/stacks/search');
     await expect(deployed(page)).toHaveText(/^deployed r2/);
-    await expect(ahead(page)).toHaveText('unretained edits not deployed');
+    await expect(ahead(page)).toContainText('unretained edits not deployed');
   });
 
   test('Git stacks make no claim about a retained revision', async ({ page }) => {
@@ -124,14 +126,13 @@ test.describe('restart counts', () => {
     }
   });
 
-  test('the stack Containers tab shows a count, a real zero, and not-reported as a dash', async ({ page }) => {
-    await page.goto(base + '/stacks/observability?tab=containers');
-    const table = page.locator('#stack-containers table');
-    await expect(table.getByRole('columnheader', { name: 'Restarts' })).toBeVisible();
-    await expect(table.locator('tr', { hasText: 'prometheus' }).locator('td').nth(3)).toHaveText('12');
-    await expect(table.locator('tr', { hasText: 'grafana' }).locator('td').nth(3)).toHaveText('0');
-    await page.goto(base + '/stacks/media?tab=containers');
-    await expect(page.locator('#stack-containers table tr', { hasText: 'jellyfin' }).locator('td').nth(3)).toHaveText('—');
+  test('the stack Overview tells a count, a real zero, and not-reported apart', async ({ page }) => {
+    const name = (service) => page.locator('#stack-containers').getByRole('link', { name: service, exact: true });
+    await page.goto(base + '/stacks/observability');
+    await expect(name('prometheus')).toHaveAttribute('data-tip', /Restarts: 12$/);
+    await expect(name('grafana')).toHaveAttribute('data-tip', /Restarts: 0$/);
+    await page.goto(base + '/stacks/media');
+    await expect(name('jellyfin')).toHaveAttribute('data-tip', /Restart count not reported$/);
   });
 
   test('attention adds the restart count to a restarting container', async ({ page }) => {
@@ -150,17 +151,19 @@ for (const [colorScheme, viewport] of [['dark', { width: 1440, height: 900 }], [
   test(`${colorScheme} ${viewport.width}px: status line, history and containers fit`, async ({ browser }) => {
     const context = await browser.newContext({ colorScheme, viewport, storageState: state });
     const page = await context.newPage();
-    for (const path of ['/stacks/homepage', '/stacks/mailer', '/stacks/homepage?tab=history', '/stacks/homepage?tab=containers', '/containers']) {
+    for (const path of ['/stacks/homepage', '/stacks/mailer', '/stacks/homepage?tab=history', '/stacks/homepage?tab=compose', '/containers']) {
       await page.goto(base + path);
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-      await expect(page.locator('#stack-statusline, #containers-body').first()).toBeVisible();
+      await expect(page.locator('#stack-head-name, #containers-body').first()).toBeVisible();
       await noOverflow(page);
     }
     await page.goto(base + '/stacks/homepage');
-    await expect(deployed(page)).toBeVisible();
     await expect(ahead(page)).toBeVisible();
+    await page.locator('#stack-details summary').click();
+    await expect(deployed(page)).toBeVisible();
+    await noOverflow(page);
     // Stack actions stay visible on narrow screens.
-    await expect(page.getByRole('button', { name: 'Plan', exact: true })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'Plan', exact: true })).toBeVisible();
     await context.close();
   });
 }

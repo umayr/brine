@@ -17,6 +17,7 @@ type diskPageData struct {
 	pageData
 	HostID      string
 	HostChoices []scopeChoice
+	Crumbs      []Crumb
 }
 
 type diskUsageData struct {
@@ -54,6 +55,8 @@ func (h *Handler) diskPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data := &diskPageData{pageData: pageData{Page: "images"}, HostID: id}
+	images := pageData{Scope: hostScope{ID: r.URL.Query().Get("host")}}.At("/images")
+	data.Crumbs = []Crumb{{Label: "Images", Href: images}, {Label: "Disk usage"}}
 	if h.groupsOn(r) {
 		names := h.hostNames(r.Context())
 		data.HostChoices = []scopeChoice{{ID: hostdeploy.LocalHost, Name: names[hostdeploy.LocalHost], Selected: id == hostdeploy.LocalHost}}

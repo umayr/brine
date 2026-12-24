@@ -5,8 +5,8 @@ Routes for scripts are in the [API](api.md#containers-and-images).
 ## Containers
 
 **Containers** lists and inspects containers, starts, stops and restarts them,
-and streams logs. **Logs** on a row of a stack's Containers tab opens them
-directly. A long image reference shows its digest cut short; hover, focus or tap
+and streams logs. **Logs** on a row of a stack's Overview opens that
+service's logs on the stack's Logs tab. A long image reference shows its digest cut short; hover, focus or tap
 shows it whole, and copying it takes all of it.
 
 A container that the engine restarted and that has not yet stayed up for two
@@ -96,7 +96,7 @@ attachments.
   the host allows deploy. A timeout or lost connection is **unknown**, read again
   and never retried.
 - A managed container of a stack deployed to that host has Start, Stop (on the
-  stack's Containers tab) and Restart through Dill. Any other managed container,
+  stack's Overview) and Restart through Dill. Any other managed container,
   including one with a secret-enabled label, offers only **Emergency stop**.
 - Pull has a **Host** selector; read-only, offline and unknown-access hosts are
   disabled. Registry credentials go only to that host for that pull. A broken

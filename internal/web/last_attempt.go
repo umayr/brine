@@ -7,12 +7,13 @@ import (
 )
 
 // lastAttempt is the newest deploy record of a stack that did not end cleanly,
-// as the stack's status line shows it.
+// as the stack's page shows it.
 type lastAttempt struct {
 	Action string
 	// Tone (err|unknown) and Label are the short form of the outcome.
 	Tone, Label string
 	started     time.Time
+	record      *hostdeploy.Record
 }
 
 // recordAction is a record's action as the pages name it, with the job's name.
@@ -58,7 +59,7 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 		if !rec.Unresolved() && succeeded.After(started) {
 			continue
 		}
-		row := &lastAttempt{Action: recordAction(rec), started: started}
+		row := &lastAttempt{Action: recordAction(rec), started: started, record: rec}
 		switch {
 		case rec.Fenced:
 			row.Tone, row.Label = "err", "fenced"

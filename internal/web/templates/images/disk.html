@@ -2,10 +2,11 @@
 
 {{define "title"}}Disk usage — Brine{{end}}
 {{define "header"}}{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" "/images" "Label" "Images")}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At "/images") "Label" "Images")}}{{end}}
 
 {{define "content"}}
 <div class="disk">
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <header class="ui-head">
     <h1 class="ui-head-title">Disk usage</h1>
     {{if .HostChoices}}<form method="get" action="/images/disk" class="ui-host-select">

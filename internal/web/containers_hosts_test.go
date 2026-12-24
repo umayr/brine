@@ -129,8 +129,8 @@ func TestContainersPageGroupsByHost(t *testing.T) {
 	if strings.Contains(only, `data-host-group="local"`) || strings.Contains(only, `data-host-group="`+a+`"`) || !strings.Contains(only, `data-host-group="`+b+`"`) {
 		t.Errorf("?host= did not narrow the page")
 	}
-	if !strings.Contains(only, `<option value="`+b+`" selected>`) {
-		t.Errorf("the host select does not show the choice")
+	if !strings.Contains(only, `host=`+b+`" aria-current="true"`) || strings.Contains(only, `host=`+a+`" aria-current="true"`) {
+		t.Errorf("the host switch does not show the choice")
 	}
 	if w := rig.get("/containers?host=local"); strings.Contains(w.Body.String(), `data-host-group="`+a+`"`) || !strings.Contains(w.Body.String(), `data-host-group="local"`) {
 		t.Error("?host=local")
@@ -608,7 +608,7 @@ func TestRemoteContainerDetail(t *testing.T) {
 	for _, want := range []string{
 		"No console here. It needs", `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
 		`hx-post="/web/hosts/` + id + `/containers/` + web + `/stop?view=state"`, `hx-post="/web/hosts/` + id + `/containers/` + web + `/restart?view=state"`,
-		"/web/hosts/" + id + "/containers/" + web + "/logs?tail=", "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
+		`data-log-url="/web/hosts/` + id + `/containers/` + web + `/logs"`, "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail: missing %q", want)
@@ -773,8 +773,8 @@ func TestASlowEngineIsATimeoutNotADownEngine(t *testing.T) {
 		t.Errorf("group: %s", body)
 	}
 	host, _ := rig.handler.hosts.dir.Get(id)
-	if snap := rig.handler.hosts.engines.snapshot(context.Background(), host, attentionReread); snap.State != groupTimeout {
-		t.Errorf("dashboard count: %q", snap.State)
+	if _, err := rig.handler.hosts.engines.readWithin(context.Background(), host.ID, kindContainers, attentionReread); readState(err) != groupTimeout {
+		t.Errorf("dashboard read: %q", readState(err))
 	}
 	w := rig.get("/hosts/" + id + "/containers/" + hosttest.ContainerID("web"))
 	if w.Code != http.StatusGatewayTimeout || !strings.Contains(w.Body.String(), "slow didn't answer in") {

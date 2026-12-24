@@ -1,0 +1,47 @@
+{{/* ui/stacks: the stacks of a page as a list or a table (web.stacksView), for the Dashboard and Stacks. The list has a
+     head per host when there are several; the table a Host column. static/stack-list.js filters and sorts. */ -}}
+{{define "ui/stacks"}}<div class="ui-stacks" data-stack-list{{if .Reading}} data-still-reading{{end}} data-view="{{.View}}" data-total="{{len .Items}}" data-attention="{{.Count "attention"}}" data-waiting="{{.Count "waiting"}}" data-stopped="{{.Count "stopped"}}">
+{{if eq .View "table"}}
+<table class="ui-tv" aria-label="Stacks">
+  <thead><tr>
+    <th scope="col" aria-sort="none"><button type="button" id="sort-name" data-sort="name">Name</button></th>
+    {{if .Multi}}<th scope="col" aria-sort="none"><button type="button" id="sort-host" data-sort="host">Host</button></th>{{end}}
+    <th scope="col" aria-sort="ascending"><button type="button" id="sort-state" data-sort="state">State</button></th>
+    <th scope="col" aria-sort="none"><button type="button" id="sort-address" data-sort="address">Address</button></th>
+    <th scope="col" aria-sort="none"><button type="button" id="sort-version" data-sort="version">Version</button></th>
+    <th scope="col" aria-sort="none"><button type="button" id="sort-deployed" data-sort="deployed">Deployed</button></th>
+  </tr></thead>
+  <tbody>
+    {{range .Items}}
+    <tr id="stack-row-{{.Name}}" class="ui-row{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
+      <td class="ui-tv-name" data-v="{{.Name}}"><a id="stack-open-{{.Name}}" href="{{.Href}}" data-tip="{{.Tip}}">{{.Name}}</a></td>
+      {{if $.Multi}}<td class="ui-tv-host" data-v="{{.HostName}}">{{if .HostName}}{{.HostName}}{{else}}<span data-tip="not known">—</span>{{end}}</td>{{end}}
+      <td class="ui-tv-state" data-v="{{.Rank}}">{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}{{template "ui/pips" .Pips}}{{template "ui/stack-words" .}}</td>
+      <td class="ui-tv-address" data-v="{{.AddressText}}">{{if not .NotDeployed}}{{if .Address.URL}}<a id="stack-app-{{.Name}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-stack-address><span>{{.Address.Text}}</span>{{icon "external-link"}}</a>{{else if .Address.Port}}<span class="ui-mono" data-stack-port data-tip="A published port; no address is named">{{.Address.Port}}</span>{{else if .AddressKnown}}<span class="ui-dim" data-tip="No address and no published port">none</span>{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}{{end}}</td>
+      <td class="ui-tv-version" data-v="{{.Version}}">{{if not .NotDeployed}}{{if .VersionKnown}}<span class="ui-mono" data-stack-version>{{.Version}}</span>{{else if .AddressKnown}}<span class="ui-dim" data-tip="The image names no tag">none</span>{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}{{end}}</td>
+      <td class="ui-tv-deployed" data-v="{{.DeployedUnix}}">{{if .NotDeployed}}{{else if .Deployed}}{{template "stack-time" .Deployed.At}}{{else if .DeployKnown}}never{{else}}<span class="ui-dim" data-tip="Not known">unknown</span>{{end}}</td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+{{else}}
+{{range .Groups}}
+{{if $.Multi}}<h2 class="ui-stacks-group" data-group-head>{{.Name}}</h2>{{end}}
+<ul class="ui-list">
+  {{range .Items}}<li id="stack-row-{{.Name}}" class="ui-row ui-item{{if .Stale}} ui-stale{{end}}" data-row data-href="{{.Href}}" data-stack="{{.Name}}" data-level="{{.Level}}" data-text="{{.Filter}}" data-tags="{{.Tags}}"{{if .Unreadable}} data-unreadable-stack="{{.Name}}"{{end}}>
+    <a class="ui-item-open" id="stack-open-{{.Name}}" href="{{.Href}}" data-tip="{{.Tip}}">{{template "ui/mark" (dict "Kind" .Level "Label" .Sentence)}}<span class="ui-item-name">{{.Name}}</span>{{template "ui/pips" .Pips}}{{template "ui/stack-words" .}}</a>
+    {{if .Address.URL}}<a class="ui-item-app" id="stack-app-{{.Name}}" href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" aria-label="Open {{.Address.Text}}" data-tip="Open {{.Address.Text}}" data-stack-address>{{icon "external-link"}}</a>{{end}}
+  </li>
+  {{end}}
+</ul>
+{{end}}
+{{end}}
+<p class="ui-stacks-nomatch" data-stack-nomatch hidden>No stacks match the filter.</p>
+</div>{{end}}
+
+{{define "ui/stack-words"}}{{if .Words}}<span class="ui-word ui-word-{{.Level}}" data-stack-words{{if .Update}} data-stack-update{{end}}>{{.Words}}{{if .More}}, +{{.More}}{{end}}</span>{{end}}{{end}}
+
+{{define "stack-time"}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}
+
+{{/* ui/view-switch: List or Table. Data: the chosen view. */ -}}
+{{define "ui/view-switch"}}<span class="ui-view" role="group" aria-label="Show stacks as"><button type="button" id="view-list" data-view-choice="list" aria-pressed="{{eq . "list"}}">List</button><button type="button" id="view-table" data-view-choice="table" aria-pressed="{{eq . "table"}}">Table</button></span>{{end}}

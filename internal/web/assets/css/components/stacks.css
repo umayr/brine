@@ -1,0 +1,72 @@
+/* The stacks of a page as a list or a table (ui/stacks), and the switch between them. A fine stack is a dot and its
+   name; anything else gets a mark and a few words. */
+.ui-stacks { min-width: 0; }
+.ui-view { flex: none; display: inline-flex; gap: var(--space-0-5); }
+.ui-view button { height: var(--control-height-sm); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); font-size: var(--font-size-sm); cursor: pointer; }
+.ui-view button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-default); font-weight: var(--font-weight-medium); }
+
+.ui-stacks-group { margin: var(--space-5) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.ui-stacks-group:first-child { margin-top: 0; }
+.ui-list { list-style: none; margin: 0; padding: 0; columns: 17rem 4; column-gap: var(--space-10); }
+.ui-item { display: flex; align-items: center; break-inside: avoid; min-height: 1.875rem; border-radius: var(--radius-control); cursor: pointer; }
+.ui-item[hidden], .ui-list[hidden], .ui-stacks-group[hidden], .ui-stacks-nomatch[hidden] { display: none; }
+.ui-item[aria-selected="true"], .ui-tv tr[aria-selected="true"] > td { background: var(--line-subtle); }
+.ui-item-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-1) 0; color: var(--text-default); }
+.ui-item-open:hover { color: var(--accent); text-decoration: none; }
+.ui-item-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-item-open > .ui-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-item-app { flex: none; display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; border-radius: var(--radius-control); color: var(--text-dim); }
+.ui-item-app:hover { color: var(--text-default); background: var(--line-subtle); }
+.ui-item-app svg { width: 0.9375rem; height: 0.9375rem; }
+.ui-stacks-nomatch { color: var(--text-muted); }
+
+/* The table: no boxes, one hairline under the heads. */
+.ui-tv { width: 100%; border-collapse: collapse; }
+.ui-tv th { padding: 0 var(--space-6) var(--space-2) 0; border-bottom: var(--border-width) solid var(--line-default); text-align: left; font-weight: var(--font-weight-normal); white-space: nowrap; }
+.ui-tv th button { display: inline-flex; align-items: center; gap: var(--space-1); padding: 0; border: 0; background: none; color: var(--text-dim); font: inherit; font-size: var(--font-size-sm); cursor: pointer; }
+.ui-tv th button:hover, .ui-tv th:not([aria-sort="none"]) button { color: var(--text-default); }
+.ui-tv th button::after { content: ""; width: 0; height: 0; border: 3.5px solid transparent; }
+.ui-tv th[aria-sort="ascending"] button::after { border-bottom-color: currentColor; margin-top: -3px; }
+.ui-tv th[aria-sort="descending"] button::after { border-top-color: currentColor; margin-top: 4px; }
+.ui-tv td { height: 2.5rem; padding: 0 var(--space-6) 0 0; vertical-align: middle; white-space: nowrap; }
+.ui-tv tbody tr { cursor: pointer; }
+.ui-tv tr[hidden] { display: none; }
+.ui-tv-name { font-weight: var(--font-weight-semibold); }
+.ui-tv-name a { display: inline-block; max-width: 22rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; color: var(--text-default); }
+.ui-tv-name a:hover { color: var(--accent); text-decoration: none; }
+.ui-tv-host, .ui-tv-deployed { color: var(--text-muted); }
+.ui-tv-state > * + * { margin-left: var(--space-2); }
+.ui-tv-address a { display: inline-flex; align-items: center; gap: var(--space-1-5); color: var(--text-muted); }
+.ui-tv-address a:hover { color: var(--accent); text-decoration: none; }
+.ui-tv-address svg { width: 0.8125rem; height: 0.8125rem; color: var(--text-dim); }
+.ui-tv td:last-child { padding-right: 0; }
+.ui-dim { color: var(--text-dim); }
+
+/* Values a silent host last reported, or a page could not read again. */
+.ui-stale :is(.ui-tv-address, .ui-tv-version, .ui-tv-deployed), [data-stale] :is(.ui-tv-address, .ui-tv-version, .ui-tv-deployed) { text-decoration: underline dotted var(--status-unknown); text-underline-offset: 3px; }
+[data-stale] :is(.ui-tv, .ui-list) { opacity: 0.75; }
+
+@media (max-width: 680px) {
+  .ui-view button { height: 2.25rem; padding: 0 var(--space-3); }
+  .ui-list { columns: 1; }
+  .ui-item, .ui-item-open { min-height: 2.75rem; }
+  .ui-item-open { flex-wrap: wrap; row-gap: 0; }
+  /* A long name ends in dots beside its mark, never on the line below it. */
+  .ui-item-name { max-width: calc(100% - 1.375rem); }
+  .ui-item-app { width: 2.75rem; height: 2.75rem; margin-right: calc(-1 * var(--space-2-5)); }
+  /* The table becomes a two-line row, with no sideways scroll. The heads stay for screen readers. */
+  .ui-tv, .ui-tv tbody, .ui-tv tr, .ui-tv td { display: block; }
+  .ui-tv thead { display: block; position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .ui-tv tbody tr { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--space-2); min-height: 3.25rem; padding: var(--space-2) 2.75rem var(--space-2) 1.5rem; }
+  .ui-tv td { height: auto; padding: 0; white-space: normal; color: var(--text-dim); font-size: var(--font-size-sm); }
+  .ui-tv td.ui-tv-name { flex: 0 0 100%; min-width: 0; color: var(--text-default); font-size: var(--font-size-base); }
+  .ui-tv-name a { display: block; max-width: none; min-height: 1.5rem; }
+  .ui-tv td.ui-tv-state { display: contents; }
+  .ui-tv-state > .ui-mark { position: absolute; left: 0; top: 0.75rem; }
+  .ui-tv-state > .ui-pips { display: none; }
+  .ui-tv-state > * + * { margin-left: 0; }
+  .ui-tv td.ui-tv-address { position: absolute; right: calc(-1 * var(--space-2-5)); top: 0.25rem; }
+  .ui-tv-address a { justify-content: center; width: 2.75rem; height: 2.75rem; }
+  .ui-tv-address a span, .ui-tv-address > span { display: none; }
+  .ui-tv-address svg { width: 0.9375rem; height: 0.9375rem; }
+}
