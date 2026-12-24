@@ -732,9 +732,10 @@ class Paired:
         self.runner.run(*args, env={"BRINE_JOIN": join} if join else None)
 
     def connected(self, host=None):
-        """Brine's page says Connected while it is still checking the host, too"""
-        page = page_text(self.brine.get(f"/hosts/{host or self.host}"))
-        return "Connected" in page and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
+        """Brine's page says Connected while it is still checking the host, too. A fine host has the word on its mark only; releases up to v0.35.0 print it"""
+        body = self.brine.get(f"/hosts/{host or self.host}")
+        page = page_text(body)
+        return ('aria-label="Connected"' in body or "Connected" in page) and not any(x in page for x in ("Waiting for the agent to describe itself", "Checking whether this host"))
 
     def upgrade_agent(self, image):
         self.runner.run("rm", "-f", "-v", self.agent)
