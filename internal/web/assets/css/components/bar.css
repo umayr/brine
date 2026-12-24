@@ -19,9 +19,9 @@
   }
   /* Words, no icons; on a phone there is no key to hint at. */
   .ui-bar > button svg, .ui-bar .ui-kbd { display: none; }
-  /* Five whole words on one line, even at 360 px with large text. */
-  .ui-app .ui-bar-nav { gap: 0; padding-inline: max(var(--space-1), env(safe-area-inset-left)) max(var(--space-1), env(safe-area-inset-right)); }
-  .ui-bar-nav > a, .ui-bar-nav > button { padding: 0 var(--space-0-5); border-radius: 0; color: var(--text-muted); font-weight: var(--font-weight-normal); }
+  /* Five whole words on one line, even at 360 px with large text and a wide system font: the size stops at what fits. */
+  .ui-app .ui-bar-nav { flex-wrap: nowrap; gap: 0; padding-inline: max(var(--space-1), env(safe-area-inset-left)) max(var(--space-1), env(safe-area-inset-right)); }
+  .ui-bar-nav > a, .ui-bar-nav > button { padding: 0 2px; font-size: min(var(--font-size-sm), 3.75vw); border-radius: 0; color: var(--text-muted); font-weight: var(--font-weight-normal); }
   .ui-bar-nav > a:hover { text-decoration: none; }
   .ui-bar-nav > [aria-current] { color: var(--text-default); font-weight: var(--font-weight-semibold); box-shadow: inset 0 2px 0 var(--accent); }
   .ui-app .ui-bar-actions > .ui-button-primary { flex-grow: 1.6; background: var(--accent); color: var(--text-on-accent); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }
