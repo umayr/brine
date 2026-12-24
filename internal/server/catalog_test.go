@@ -54,6 +54,9 @@ func TestCatalogAPIListsAndMakes(t *testing.T) {
 	if err != nil || !strings.Contains(recipe, `name = "kuma"`) {
 		t.Fatal(recipe, err)
 	}
+	if held, err := f.st.AgentUnseen("kuma"); err != nil || held {
+		t.Error("it is held as an agent's:", err)
+	}
 	if values, err := f.runner.Variables.Values("kuma"); err != nil || values["PORT"] != "3999" || values["ENGINE"] != "docker" || len(values) != 2 {
 		t.Fatal(values, err)
 	}

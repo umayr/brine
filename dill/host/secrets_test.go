@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -163,6 +164,17 @@ func TestSecretRequirements(t *testing.T) {
 	got, err := requirements("app", "main.pkl")
 	if err != nil || len(got) != 2 || got[0].Name != "db" || got[0].UID != 10 || got[0].GID != 11 || got[0].Mode != 0o440 || got[1].Name != "zz" {
 		t.Fatal(got, err)
+	}
+	// Validate, which asks no host, names the same files.
+	below, err := filepath.Rel("/", root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := validate(t, "/", filepath.Join(below, "main.pkl"), nil, nil); !v.Valid || !slices.Equal(v.Secrets, got) || v.SecretsConflict {
+		t.Fatal(v)
+	}
+	if v := validate(t, "/", filepath.Join(below, "conflict.pkl"), nil, nil); !v.Valid || !v.SecretsConflict {
+		t.Fatal(v)
 	}
 	// Without secrets neither the stack's name nor the recipe's matters.
 	for _, file := range []string{"plain.pkl", "ungranted.pkl"} {

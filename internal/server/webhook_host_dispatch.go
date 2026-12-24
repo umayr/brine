@@ -217,7 +217,11 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 	}
 	refuse := func(reason string) webhooks.TriggerResult {
-		log.Printf("webhooks: %s on host stack %q refused: %s", t.Action, name, reason)
+		left := ""
+		if t.Action == "stop" {
+			left = "; it was not stopped"
+		}
+		log.Printf("webhooks: %s on host stack %q refused: %s%s", t.Action, name, reason, left)
 		result.Reason = reason
 		finish("operation.rejected", "unavailable", "none", reason)
 		return result
@@ -385,6 +389,7 @@ func hostRefusalReason(w *web.Handler, err error) string {
 	var refused *hostdeploy.Refused
 	var secret *secretfiles.Error
 	var fallback *hostdeploy.FallbackError
+	held, _ := hostdeploy.HeldReason(err)
 	switch {
 	case errors.As(err, &blocked):
 		// A request this process is still driving is busy, as a local stack is when
@@ -398,6 +403,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "waiting_for_approval"
 	case errors.Is(err, hostdeploy.ErrApprovalOff):
 		return "approval_turned_off"
+	case held != "":
+		return held
 	case errors.Is(err, hostdeploy.ErrBackupWaits):
 		return "backup_source_not_approved"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):
@@ -407,8 +414,8 @@ func hostRefusalReason(w *web.Handler, err error) string {
 	case errors.Is(err, web.ErrHostSource), errors.As(err, new(*hostdeploy.SourceError)):
 		return "source_unavailable"
 	case errors.As(err, &fallback):
-		if fallback.Fallback == hostdeploy.FallbackEvaluate {
-			return "project_does_not_evaluate"
+		if fallback.Fallback != hostdeploy.FallbackSource {
+			return fallback.Fallback
 		}
 		return "source_unavailable"
 	case errors.Is(err, hostdeploy.ErrNotDeployedByBrine):

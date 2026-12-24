@@ -25,7 +25,9 @@ counts as failed), an update was rolled back, a paired host is gone for five
 minutes and is back, a backup failed (a stack's or Brine's own), a snapshot
 save failed, a scheduled run was skipped, an automatic deploy (Git or trigger)
 is waiting for you: refused before anything was sent, with the reason's word as
-the page shows it. Optional: successful deploys.
+the page shows it. A trigger refused because [an agent wrote the
+source](security.md#agents) is told whatever its action, a stop with the words that the
+app keeps running. Optional: successful deploys.
 
 A message has names and fixed words, never output, variables or secrets, and
 links to the page at the address you used when you saved the destination.

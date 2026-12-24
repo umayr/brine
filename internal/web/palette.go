@@ -60,6 +60,7 @@ func (h *Handler) palettePages() []palettePage {
 		palettePage{"Live Updates", "/settings/live-updates", "Settings", nil},
 		palettePage{"General", "/settings/general", "Settings", nil},
 		palettePage{"API tokens", "/settings/tokens", "Settings", nil},
+		palettePage{"Agents", "/settings/agents", "Settings", nil},
 		palettePage{"Secrets", "/settings/secrets", "Settings", nil},
 		palettePage{"Source History", "/settings/source-history", "Settings", nil},
 		palettePage{"Metrics History", "/settings/metrics-history", "Settings", nil},

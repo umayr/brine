@@ -109,6 +109,10 @@ func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		text, link = "a deploy is waiting for approval. Open the stack.", page
 	case item.Kind == "auto_deploy_waiting" && item.State == "waiting_for_approval":
 		text, link = "an automatic deploy is waiting for approval. Open the stack.", page
+	case item.Kind == "auto_deploy_waiting" && item.Action == "stop":
+		text, link = "an automatic stop did not run, so the app keeps running ("+item.State+"). Open the stack.", page
+	case item.Kind == "auto_deploy_waiting" && item.Action != "deploy":
+		text, link = "an automatic "+action+" did not run ("+item.State+"). Open the stack.", page
 	case item.Kind == "auto_deploy_waiting":
 		text, link = "an automatic deploy is waiting for you ("+item.State+"). Open the stack.", page
 	case item.Kind == "snapshot_failed":

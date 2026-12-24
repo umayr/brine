@@ -704,6 +704,18 @@
 // environment values redacted, so a variable used elsewhere, such as in an
 // image tag, is visible there to the reviewer.
 //
+// # Drafts
+//
+// A recipe nobody has accepted, such as one a program proposed, is planned with
+// [Request.Draft]; [Info.Drafts] says a host takes it, and one that does not
+// would plan it as any other, so ask first. It is evaluated without the
+// network and, on Linux, with [DraftMemoryLimit], which one large allocation can
+// pass for a moment ([ValidateOptions.MemoryLimit]), so plan one at a time.
+// Secret files that are missing are named and not refused, and the plan has no
+// Digest. The caller decides which variables it is given: whoever reads the plan
+// can see them, as above. [Validation.Needs] lists what a recipe asks of the
+// host, for a review.
+//
 // # Reasons for an invalid recipe
 //
 // A recipe that loads but cannot be used is refused with [ReasonInvalidConfig],

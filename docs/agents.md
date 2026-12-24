@@ -169,10 +169,44 @@ values hidden. A `dill` binary from the
 A stack made in Brine from that repository takes the change on **Pull latest**. If
 the stack has **Auto-deploy** on, merging deploys it: say so in the pull request.
 
-**With a token.** [The API](api.md) takes `Authorization: Bearer <token>`. The
-person makes one under **Settings → API tokens**, with an end date. Read it from
-an environment variable or a file; never put it in a command line, a repository or
-your answer.
+**As a draft (recommended without Git).** You leave the files in Brine; the person
+reviews them, accepts them and deploys. This takes a token with the role **Agent**,
+which the person makes under **Settings → API tokens** for the stacks they choose.
+It can deploy nothing.
+
+- **MCP:** the server is `https://<brine>/mcp` (Streamable HTTP, with the header
+  `Authorization: Bearer <token>`). The person switches it and each tool on under
+  **Settings → Agents**, which shows the command for a client.
+- **API:** the same calls under `/api/agent/`, whether MCP is on or not.
+
+| Step | Tool | API |
+|---|---|---|
+| 1. Read | `list_stacks`, `read_stack`, `read_logs` | `GET /api/agent/stacks`, `…/stacks/<name>`, `…/stacks/<name>/logs?container=<name>` |
+| 2. Check | `check_draft` | `POST /api/agent/check` |
+| 3. Save | `save_draft` | `POST /api/agent/drafts`, or `PUT …/drafts/<id>` to replace yours |
+| 4. Plan | `plan_draft` | `POST /api/agent/drafts/<id>/plan` |
+
+Send whole files, only those you change, as `{"stack":"web","files":{"compose.pkl":"…"},"source_digest":"…"}`,
+with `source_digest` from step 1 and a `note` that says what changes and why. For
+a stack that does not exist yet add `"new":true`. Then give the person the
+`review` address from the answer.
+
+- **Stand-ins:** unless the token may read variables' values, a check uses made-up
+  ones and says so, and a draft that reads variables is planned only for the person.
+- **Say what you read.** Write `read("env:BRINE_VAR_NAME")` or
+  `read?("env:BRINE_VAR_NAME")`, exactly so. The word `read` in any other form, even in
+  a comment, `import(`, `import*`, `uri` and `pkl:reflect` are shown to the person as a
+  warning, and without the right to values the first three also stop your plan.
+- **A plan is not a deploy.** After the person accepts, nothing deploys, plans or
+  stops the stack on its own until their Apply on the stack's page has succeeded.
+- **Checks have no network.** A package Brine has not downloaded cannot be used: keep
+  the stack's own `amends` line.
+- `409`: the files changed, so read the stack again. `429`: wait, then try again.
+
+**With another token.** [The API](api.md) takes `Authorization: Bearer <token>`. The
+person makes one under **Settings → API tokens**, with an end date. Read any token
+from an environment variable or a file; never put it in a command line, a
+repository or your answer.
 
 | Role | You can | Mind |
 |---|---|---|

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -429,5 +430,27 @@ func TestAlertsAutomaticApprovalInPlainWords(t *testing.T) {
 	drain(t, s, now)
 	if f.last(t).body != "blog on nas: an automatic deploy is waiting for approval. Open the stack." {
 		t.Fatal(f.last(t).body)
+	}
+}
+
+// A trigger that was refused while an agent's source is held is told for each
+// action, and what a refused stop leaves is said.
+func TestAlertsTellWhatAHeldStackDidNotDo(t *testing.T) {
+	s, f, now := alertService(t)
+	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a", Kinds: []string{"auto_deploy_waiting"}})
+	for i, step := range [][2]string{
+		{"deploy", "blog on nas: an automatic deploy is waiting for you (agent_source_not_planned). Open the stack."},
+		{"stop", "blog on nas: an automatic stop did not run, so the app keeps running (agent_source_not_planned). Open the stack."},
+		{"plan", "blog on nas: an automatic plan did not run (agent_source_not_planned). Open the stack."},
+	} {
+		for again := range 2 {
+			refused := deployEvent(fmt.Sprint("evt_", step[0], again), "", "agent_source_not_planned")
+			refused.Type, refused.Action = "operation.rejected", step[0]
+			publish(t, s, refused)
+			drain(t, s, now)
+		}
+		if len(f.got) != i+1 || f.last(t).body != step[1] {
+			t.Fatalf("%s: %d messages, the last %q", step[0], len(f.got), f.last(t).body)
+		}
 	}
 }

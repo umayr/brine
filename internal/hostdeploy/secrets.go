@@ -106,20 +106,22 @@ func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
 // so this runs before a review as well as before the request is sent. Values go
 // only to the host and are never stored.
 func (s *Service) writeSecrets(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack, host string, recipe *agentapi.DeployRecipe) ([]secretfiles.Requirement, error) {
+	return s.writeRequired(ctx, c, desc, stack, host, func(ctx context.Context) ([]secretfiles.Requirement, error) {
+		return secretRequirements(ctx, c, stack, recipe)
+	})
+}
+
+func (s *Service) writeRequired(ctx context.Context, c agentapi.HostServiceClient, desc *agentapi.DescribeResponse, stack, host string, requirements func(context.Context) ([]secretfiles.Requirement, error)) ([]secretfiles.Requirement, error) {
 	if s.Secrets == nil {
 		return nil, nil
 	}
-	target := secretTarget(host)
 	open := func(context.Context) (secretfiles.Writer, error) {
 		if !desc.GetDeploy().GetSecretFiles() {
 			return nil, &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
 		}
 		return hostWriter{c}, nil
 	}
-	requirements := func(ctx context.Context) ([]secretfiles.Requirement, error) {
-		return secretRequirements(ctx, c, stack, recipe)
-	}
-	return s.Secrets.Prepare(ctx, stack, target, open, requirements)
+	return s.Secrets.Prepare(ctx, stack, secretTarget(host), open, requirements)
 }
 
 // secretRequirements asks the host which secret files the recipe's services
@@ -145,6 +147,13 @@ func secretRequirements(ctx context.Context, c agentapi.HostServiceClient, stack
 func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 	c, desc, err := s.describe(ctx, in.Host, ActionUp)
 	if err != nil {
+		return err
+	}
+	if s.AgentSourceHeld(in.Stack) != nil {
+		// What runs is the last deploy, and its files are known without its source.
+		_, err := s.writeRequired(ctx, c, desc, in.Stack, in.Host, func(context.Context) ([]secretfiles.Requirement, error) {
+			return s.Secrets.Store.Applied(in.Stack, secretTarget(in.Host))
+		})
 		return err
 	}
 	upload, err := s.upload(ctx, c, in)
@@ -176,13 +185,7 @@ func (s *Service) TypeSecret(ctx context.Context, in PlanInput, name string, rev
 	if !desc.GetDeploy().GetSecretFiles() {
 		return &secretfiles.Error{Reason: secretfiles.ReasonUnsupported}
 	}
-	upload, err := s.upload(ctx, c, in)
-	if err != nil {
-		return err
-	}
-	req := request(&in, ActionUp, upload.GetSnapshotId())
-	req.Recipe.Variables = in.Variables
-	required, err := secretRequirements(ctx, c, in.Stack, req.Recipe)
+	required, err := s.requirements(ctx, c, in)
 	if err != nil {
 		return err
 	}
@@ -198,6 +201,13 @@ func (s *Service) Requirements(ctx context.Context, in PlanInput) ([]secretfiles
 	c, err := s.Dir.Client(in.Host)
 	if err != nil {
 		return nil, err
+	}
+	return s.requirements(ctx, c, in)
+}
+
+func (s *Service) requirements(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) ([]secretfiles.Requirement, error) {
+	if held := s.AgentSourceHeld(in.Stack); held != nil {
+		return s.heldRequirements(ctx, in.Stack, held)
 	}
 	upload, err := s.upload(ctx, c, in)
 	if err != nil {

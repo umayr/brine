@@ -37,6 +37,7 @@
   <div id="stack-news" class="stack-news">
     {{if .CheckpointNotice}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span>{{.CheckpointNotice}}</span>{{template "ui/alert-close"}}{{end}}
     {{range .News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}
+    {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
     {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
     {{if not .CanRun}}{{else if .LocalDeploysOff}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "local-deploys-off-reason"))}}<span>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down{{if .CanOwn}}, teardown and delete{{end}} are unavailable; the stack's files, Overview and History still work.</span>{{template "ui/alert-close"}}{{end}}
     {{with .Earlier}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-earlier-version"))}}<b>Running {{template "ui/earlier-version" (dict "What" .What "At" .WhatAt)}}</b>{{template "ui/alert-more"}}<span>{{if eq .Differs "differs"}}The {{.Source}} source differs from what runs; a deploy of it brings the newer version back.{{else if eq .Differs "same"}}The {{.Source}} files are the same as those that run, but a deploy of them runs what their image tags name now.{{else}}Brine cannot tell whether the {{.Source}} source differs.{{end}}</span>{{template "ui/alert-end"}}{{end}}

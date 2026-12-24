@@ -56,6 +56,8 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 		return Result{}, &Error{Reason: ReasonUnsupported, Detail: "this version applies up, stop, down, rm, teardown, start, restart, job and recover only"}
 	case r.Stack == "" || request.Digest == "":
 		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "Stack and Digest are required"}
+	case r.Draft:
+		return Result{}, &Error{Reason: ReasonInvalidRequest, Detail: "a draft is planned and never applied"}
 	}
 	if err := checkShip(r); err != nil {
 		return Result{}, err

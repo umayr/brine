@@ -63,6 +63,7 @@ const (
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
 	HostService_Plan_FullMethodName                 = "/brine.agent.v1.HostService/Plan"
+	HostService_PlanDraft_FullMethodName            = "/brine.agent.v1.HostService/PlanDraft"
 	HostService_Apply_FullMethodName                = "/brine.agent.v1.HostService/Apply"
 	HostService_Cancel_FullMethodName               = "/brine.agent.v1.HostService/Cancel"
 	HostService_Status_FullMethodName               = "/brine.agent.v1.HostService/Status"
@@ -133,6 +134,12 @@ type HostServiceClient interface {
 	// Plan changes nothing on the engine, but it evaluates the project on the
 	// host, and Pkl can read files and the network. Needs deploy.
 	Plan(ctx context.Context, in *PlanRequest, opts ...grpc.CallOption) (*PlanResponse, error)
+	// PlanDraft plans an up of a project nobody has accepted: without the network,
+	// in a private folder that is gone when the call ends. It stores nothing,
+	// writes no secret file, and its plan has no digest, so nothing can apply it.
+	// It is a call of its own so that an agent that does not know it refuses it
+	// and never plans a draft as a normal request. Needs deploy.
+	PlanDraft(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse], error)
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error)
 	// Cancel stops a running Apply by request ID. Closing the Apply stream never
@@ -411,9 +418,22 @@ func (c *hostServiceClient) Plan(ctx context.Context, in *PlanRequest, opts ...g
 	return out, nil
 }
 
+func (c *hostServiceClient) PlanDraft(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[5], HostService_PlanDraft_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[PlanDraftRequest, PlanDraftResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_PlanDraftClient = grpc.ClientStreamingClient[PlanDraftRequest, PlanDraftResponse]
+
 func (c *hostServiceClient) Apply(ctx context.Context, in *ApplyRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ApplyResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[5], HostService_Apply_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[6], HostService_Apply_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -596,6 +616,12 @@ type HostServiceServer interface {
 	// Plan changes nothing on the engine, but it evaluates the project on the
 	// host, and Pkl can read files and the network. Needs deploy.
 	Plan(context.Context, *PlanRequest) (*PlanResponse, error)
+	// PlanDraft plans an up of a project nobody has accepted: without the network,
+	// in a private folder that is gone when the call ends. It stores nothing,
+	// writes no secret file, and its plan has no digest, so nothing can apply it.
+	// It is a call of its own so that an agent that does not know it refuses it
+	// and never plans a draft as a normal request. Needs deploy.
+	PlanDraft(grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]) error
 	// Apply runs a plan. Needs deploy. Brine never repeats it by itself.
 	Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error
 	// Cancel stops a running Apply by request ID. Closing the Apply stream never
@@ -693,6 +719,9 @@ func (UnimplementedHostServiceServer) UploadProject(grpc.ClientStreamingServer[U
 }
 func (UnimplementedHostServiceServer) Plan(context.Context, *PlanRequest) (*PlanResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Plan not implemented")
+}
+func (UnimplementedHostServiceServer) PlanDraft(grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]) error {
+	return status.Error(codes.Unimplemented, "method PlanDraft not implemented")
 }
 func (UnimplementedHostServiceServer) Apply(*ApplyRequest, grpc.ServerStreamingServer[ApplyResponse]) error {
 	return status.Error(codes.Unimplemented, "method Apply not implemented")
@@ -1086,6 +1115,13 @@ func _HostService_Plan_Handler(srv interface{}, ctx context.Context, dec func(in
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_PlanDraft_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(HostServiceServer).PlanDraft(&grpc.GenericServerStream[PlanDraftRequest, PlanDraftResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_PlanDraftServer = grpc.ClientStreamingServer[PlanDraftRequest, PlanDraftResponse]
+
 func _HostService_Apply_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(ApplyRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -1436,6 +1472,11 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "UploadProject",
 			Handler:       _HostService_UploadProject_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "PlanDraft",
+			Handler:       _HostService_PlanDraft_Handler,
 			ClientStreams: true,
 		},
 		{

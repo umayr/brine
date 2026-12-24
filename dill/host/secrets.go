@@ -92,10 +92,10 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 		}
 		return nil, &Error{Reason: found.Reason, Detail: found.Detail, Diagnostics: found.Diagnostics}
 	}
-	needs := secretfiles.Requirements(cfg)
+	grants, err := secretGrants(cfg)
 	// A stack without secrets has no files, whatever it is called.
-	if len(needs) == 0 {
-		return []SecretGrant{}, nil
+	if err == nil && len(grants) == 0 {
+		return grants, nil
 	}
 	if _, err := h.secrets.Path(stack, "a"); err != nil {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a stack with secrets is named with a lowercase letter followed by up to 62 lowercase letters, digits or '-'"}
@@ -103,8 +103,13 @@ func (h *Host) SecretRequirements(ctx context.Context, stack string, recipe Reci
 	if cfg.Name != "" && cfg.Name != stack {
 		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "the recipe names another stack"}
 	}
+	return grants, err
+}
+
+// secretGrants are the files a configuration's services need, sorted by name.
+func secretGrants(cfg *config.DillConfig) ([]SecretGrant, error) {
 	grants := []SecretGrant{}
-	for _, need := range needs {
+	for _, need := range secretfiles.Requirements(cfg) {
 		if need.Conflict {
 			return nil, &Error{Reason: ReasonInvalidConfig, Detail: "secret " + need.Name + " is granted with different ownership or mode"}
 		}

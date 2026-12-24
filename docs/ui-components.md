@@ -46,7 +46,8 @@ npx playwright install chromium && npm run test:ui
 ```
 
 The browser suites use disposable fixtures with no engine or Dill, so they are
-not lifecycle tests. Screenshots go to `test-results/`. Set
+not lifecycle tests. On Linux set `TMPDIR` to a private folder outside `/tmp`: Brine
+keeps no sign-ins below a folder others can write to, and nor does its fixture. Screenshots go to `test-results/`. Set
 `BRINE_FIXTURE_BASE_URL` to reuse a running fixture,
 `BRINE_VISUAL_BASE_URL` and `BRINE_VISUAL_PASSWORD` for an external login target,
 and `BRINE_CREDENTIAL_FIXTURE_DIR` (a private folder as for the

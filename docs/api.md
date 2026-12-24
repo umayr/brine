@@ -42,6 +42,11 @@ unknown body key is `400`.
 Where the stack [needs a second person](deploying.md#needs-a-second-person), a
 call that deploys or removes anything is refused with `waiting_for_approval` and
 its plan is left for a person to approve. A token never approves.
+Where an [agent](security.md#agents) wrote the source, every one is refused, `/stop`
+and `/down` included, and so are `GET .../plan` and `GET .../validate`:
+`agent_source_not_planned` until a person's apply of it on the stack's page has
+succeeded, and `agent_source_unknown` when that cannot be read. Only `/recover` and
+deleting the stack by its typed name still work.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
 
@@ -154,3 +159,30 @@ Owner only; the metrics key gets `403`.
 | `GET/POST /api/metrics-history/clear` | [Clear history](metrics.md#metrics-history) |
 | `GET /api/webhooks/requests?unresolved=1` | [Unresolved requests](webhooks.md#unknown-and-unresolved-requests) |
 | `GET /api/alerts` | [Alert destinations](alerts.md), without keys |
+
+## Agents
+
+For a token with the role [Agent](security.md#agents) only; every other
+credential gets `403`. The MCP server at `/mcp` does the same.
+
+| Route | Does |
+|---|---|
+| `GET /api/agent/stacks` | The token's stacks |
+| `GET /api/agent/stacks/{name}` | Files, names of variables, containers, waiting drafts and `source_digest` |
+| `GET /api/agent/stacks/{name}/logs?container=&lines=` | The last 1 to 500 lines, at most 64 KiB, as `untrusted_lines`. Needs the token's right to logs |
+| `POST /api/agent/check` | Checks `{"stack","files","new"?,"source_digest"?}` and saves nothing |
+| `GET/POST /api/agent/drafts` | List, or save one: the same body with an optional `note`. Answers its `id` and the `review` address |
+| `GET/PUT/DELETE /api/agent/drafts/{id}` | Read, replace or discard. Only the token that saved it changes it |
+| `POST /api/agent/drafts/{id}/plan` | What deploying it would change. It cannot be applied |
+
+- Without the token's right to variables' values, a check runs with stand-ins and
+  its `note` says so, and a draft that reads variables is not planned: `planned` is
+  false and `refused` says why. A plan leaves a field's old value out, except for
+  images and ports.
+- `files` is name to text. They are written over the stack's files; the others
+  stay. `409` means the source changed: read the stack again.
+- A draft has at most 32 files, 512 KiB and a 1000-byte note. 20 wait for each
+  token, 10 for each stack, 100 in all.
+- A token makes 60 calls at once, then one a second; a check or plan counts as
+  five, one at a time. Tokens without the right to values have 20 plans an hour of
+  each stack together. Past that it gets `429`.

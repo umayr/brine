@@ -112,5 +112,5 @@ test('settings rows keep label and control reachable on mobile', async ({ page }
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveCount(15);
+  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveCount(16);
 });

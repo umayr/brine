@@ -173,6 +173,16 @@ type Request struct {
 	// to be started on it as it is. Up and Start.
 	AcceptData []string `json:",omitempty"`
 
+	// Draft plans a recipe that nobody has accepted yet: Up only, and only
+	// Plan takes it. The recipe is evaluated without the network, as
+	// [ValidateOptions.NoNetwork] says, and on Linux with [DraftMemoryLimit] as its
+	// [ValidateOptions.MemoryLimit], and a secret file that is missing or not
+	// as granted is listed in [Plan.UncheckedSecrets] instead of refusing the
+	// plan. The plan has no Digest, so nothing can apply it. It takes neither
+	// recorded images nor a restore, a rollback or a removal of snapshots. A
+	// Host that does not report [Info.Drafts] does not know the field.
+	Draft bool `json:",omitempty"`
+
 	// Timeout bounds waiting for health and jobs, and the engine reads before
 	// them. Zero means the CLI's default. Image pulls do not count against it:
 	// each has the longer of Timeout and one hour.

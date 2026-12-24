@@ -62,7 +62,7 @@ func (i attentionItem) Level() string {
 		return "unknown"
 	}
 	switch i.Kind {
-	case "Waiting list nearly full", "Waiting for approval", "Approval expired", "Webhook retrying", "Backup overdue", "Trigger expired":
+	case "Waiting list nearly full", "Waiting for approval", "Approval expired", "Draft to review", "Drafts to review", "Webhook retrying", "Backup overdue", "Trigger expired":
 		return "waiting"
 	}
 	return "wrong"
@@ -216,7 +216,9 @@ type attentionInput struct {
 	DeploysUnavailable bool
 	// Waiting are the plans that wait for a second person.
 	Waiting []waitingPlan
-	Noted   []stackNoted
+	// Drafts are the items of what agents proposed, for the owner only.
+	Drafts []attentionItem
+	Noted  []stackNoted
 	// StackBackups are the stacks' scheduled backup jobs, which are not
 	// Brine's backup of itself (Backups below).
 	StackBackups            []stackBackup
@@ -413,6 +415,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		add(attentionItem{Sev: attentionUnknown, Title: "Webhook delivery history", Kind: "Unavailable", Reason: "Recorded deliveries could not be read, so none can be assumed fine.", Href: "/settings/webhooks", Action: "Open", At: in.Now})
 	}
 
+	items = append(items, in.Drafts...)
 	items = append(items, unknownDataAttention(in.Deploys, in.Noted)...)
 	items = append(items, stuckRemovalAttention(in.Deploys)...)
 	items = append(items, interruptedAttention(in, latestDeploy)...)
@@ -775,6 +778,7 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 	if h.deployTimeout > 0 {
 		in.PendingAfter = h.deployTimeout + time.Minute
 	}
+	in.Drafts = h.draftAttention(r, in.Now)
 	var err error
 	if h.store != nil {
 		snap.Stacks, err = h.store.List()

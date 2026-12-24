@@ -42,6 +42,7 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_ChangeContainerState_FullMethodName: true,
 		HostService_UploadProject_FullMethodName:        true,
 		HostService_Plan_FullMethodName:                 true,
+		HostService_PlanDraft_FullMethodName:            true,
 		HostService_RemoveSnapshot_FullMethodName:       true,
 		HostService_Cancel_FullMethodName:               true,
 		HostService_Apply_FullMethodName:                true,

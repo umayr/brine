@@ -9,8 +9,8 @@ import (
 )
 
 // journal is one rotating pair of files: the current one and the one before it.
-// The owner's holds everything but what accounts below owner did; deployers and
-// viewers have one each, so that what one of them sends pushes out only older
+// The owner's holds everything but what accounts below owner did; deployers,
+// viewers and the tokens of agents have one each, so that what one of them sends pushes out only older
 // entries of its own role.
 type journal struct {
 	path string // the current file; the older one adds ".1"
@@ -21,7 +21,9 @@ type journal struct {
 func (j *journal) olderPath() string { return j.path + ".1" }
 
 // journals are the logs, the owner's first.
-func (s *Store) journals() []*journal { return []*journal{&s.journal, &s.deployer, &s.viewer} }
+func (s *Store) journals() []*journal {
+	return []*journal{&s.journal, &s.deployer, &s.viewer, &s.agent}
+}
 
 // journalOf is where an entry of an account of role below belongs.
 func (s *Store) journalOf(below string) *journal {
@@ -30,6 +32,8 @@ func (s *Store) journalOf(below string) *journal {
 		return &s.deployer
 	case "viewer":
 		return &s.viewer
+	case "propose":
+		return &s.agent
 	}
 	return &s.journal
 }

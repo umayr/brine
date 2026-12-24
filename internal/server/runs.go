@@ -90,6 +90,10 @@ func (r runSteps) backup(ctx context.Context, st *store.Stack) (*webhooks.Trigge
 	if r.s.webhooks == nil {
 		return nil, "schedules_off"
 	}
+	// The job would be refused when it is sent; the plan says so already.
+	if held, _ := hostdeploy.HeldReason(r.s.hostDeploys().AgentSourceHeld(st.Name)); held != "" {
+		return nil, held
+	}
 	t, err := r.s.webhooks.BackupTrigger(ctx, webhookStackID(st))
 	d := &webhookDispatcher{s: r.s}
 	switch {

@@ -334,3 +334,25 @@ func TestProjectCopiesAreCapturedLikeStackFiles(t *testing.T) {
 		t.Fatal("an unowned database was captured")
 	}
 }
+
+// What agents proposed is left out, and so are the MCP server's settings: a
+// restored Brine has it off.
+func TestBackupLeavesAgentsOut(t *testing.T) {
+	src, root := fixture(t)
+	data := filepath.Join(root, "data")
+	must(t, os.MkdirAll(filepath.Join(data, "drafts"), 0o700))
+	must(t, os.WriteFile(filepath.Join(data, "drafts", strings.Repeat("a", 32)+".json"), []byte("{}"), 0o600))
+	must(t, os.WriteFile(filepath.Join(data, "agents.json"), []byte(`{"version":1,"on":true,"tools":[]}`), 0o600))
+	must(t, os.WriteFile(filepath.Join(data, ".agents-1"), []byte("half"), 0o600))
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	target := filepath.Join(root, "restored")
+	_, err = Restore(filepath.Join(destination, name), target)
+	must(t, err)
+	for _, left := range []string{"drafts", "agents.json", ".agents-1"} {
+		if _, err := os.Lstat(filepath.Join(target, "data", left)); !os.IsNotExist(err) {
+			t.Errorf("%s was captured: %v", left, err)
+		}
+	}
+}

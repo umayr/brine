@@ -52,7 +52,12 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 		return out, ErrRemoveServicesRequest
 	}
 	a, _ := normalAction(in.Action)
-	labels := a == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
+	labels := in.deletes(a)
+	if a != ActionRecover && !labels {
+		if err := s.AgentSourceHeld(in.Stack); err != nil {
+			return out, err
+		}
+	}
 	if !NeedsProject(a) && a != ActionRecover && !in.scoped() && !in.Transient {
 		// A stop or down that would run by labels is refused. Find that out
 		// without saving anything, so a person's open review is not replaced by a
@@ -112,6 +117,10 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	}
 	// Asked before before, so that nothing is told the request is on its way.
 	// Apply asks again.
+	if err := s.agentSource(ctx, rec, false); err != nil {
+		s.notSent(in.Stack, rec, err)
+		return out, err
+	}
 	if _, err := s.mayApply(ctx, rec, in.PerRunVariable); err != nil {
 		s.notSent(in.Stack, rec, err)
 		return out, err

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -67,7 +69,8 @@ func (h *Handler) stackLiveCheck(w http.ResponseWriter, r *http.Request, stack *
 		}
 	}
 	if err != nil {
-		answer.Message = err.Error()
+		_, held := hostdeploy.HeldReason(err)
+		answer.Message = cmp.Or(held, err.Error())
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "private, no-store")

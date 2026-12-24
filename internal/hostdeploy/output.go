@@ -49,7 +49,7 @@ func (s *Service) Output(ctx context.Context, rec *Record) []Output {
 		}
 		o := Output{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Detail: r.GetDetail()}
 		if id := r.GetContainerId(); id != "" {
-			lines, err := s.lastLines(ctx, rec.Host, id)
+			lines, err := s.LastLines(ctx, rec.Host, id, outputLines, outputBytes)
 			o.Lines, o.Unavailable = lines, err != nil
 		}
 		if out = append(out, o); len(out) == outputContainers {
@@ -59,12 +59,14 @@ func (s *Service) Output(ctx context.Context, rec *Record) []Output {
 	return out
 }
 
-func (s *Service) lastLines(ctx context.Context, host, id string) ([]string, error) {
+// LastLines reads the last lines of a container's log on a host: at most lines
+// of them and size bytes, without terminal codes.
+func (s *Service) LastLines(ctx context.Context, host, id string, lines uint32, size int) ([]string, error) {
 	client, err := s.Dir.Client(host)
 	if err != nil {
 		return nil, err
 	}
-	stream, err := client.StreamContainerLogs(ctx, &agentapi.StreamContainerLogsRequest{ContainerId: id, Tail: outputLines})
+	stream, err := client.StreamContainerLogs(ctx, &agentapi.StreamContainerLogsRequest{ContainerId: id, Tail: lines})
 	if err != nil {
 		return nil, err
 	}
@@ -82,8 +84,8 @@ func (s *Service) lastLines(ctx context.Context, host, id string) ([]string, err
 		if read += len(message.GetData()); read > outputReadBytes {
 			return nil, errors.New("too much output")
 		}
-		if data = append(data, message.GetData()...); len(data) > outputBytes {
-			data, cut = data[len(data)-outputBytes:], true
+		if data = append(data, message.GetData()...); len(data) > size {
+			data, cut = data[len(data)-size:], true
 		}
 	}
 }

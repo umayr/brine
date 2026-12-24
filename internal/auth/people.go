@@ -78,6 +78,7 @@ func reservedName(name string) bool {
 var (
 	ErrTokensUnavailable = errors.New("people.json is damaged, unreadable or changed outside Brine; inspect it and restart Brine")
 	ErrTokenInput        = errors.New("a token needs an unused name of up to 64 lowercase letters, digits, dots, dashes or underscores, a role and an end date within a year")
+	ErrProposal          = errors.New("choose at least one stack, or allow proposing new ones")
 	ErrTokenLimit        = errors.New("there are too many tokens; revoke one first")
 	ErrTokenNotFound     = errors.New("that token no longer exists")
 	ErrSignInAgain       = errors.New("sign in again, or give the owner password")
@@ -160,6 +161,10 @@ type storedToken struct {
 	Expires time.Time `json:"expires"`
 	// Person is the handle of whose token it is; empty for the local owner's.
 	Person string `json:"person,omitempty"`
+	// Proposal is set for the role "propose" and no other. A Brine that knows
+	// neither refuses the whole document, so it never takes the token for one of
+	// another role.
+	Proposal *Proposal `json:"proposal,omitempty"`
 }
 
 // Token is what may be shown of a personal token.
@@ -168,6 +173,8 @@ type Token struct {
 	Role             Role
 	Created, Expires time.Time
 	Expired          bool
+	// Proposal is what a token that only proposes changes may do, or nil.
+	Proposal *Proposal
 }
 
 // Person is what may be shown of someone who signed in through the provider.
@@ -230,7 +237,13 @@ func parsePeople(data []byte) (storedPeople, error) {
 		seen[one.Handle] = true
 	}
 	for _, t := range p.Tokens {
-		if _, ok := ParseRole(t.Role); !ok || t.ID == "" || t.Name == "" || len(t.Hash) != sha256.Size || t.Expires.IsZero() || seen["id "+t.ID] || seen["name "+t.Name] || (t.Person != "" && p.person(t.Person) == nil) {
+		_, ok := ParseRole(t.Role)
+		if t.Role == proposeRole {
+			ok = t.Proposal.valid()
+		} else if t.Proposal != nil {
+			ok = false
+		}
+		if !ok || t.ID == "" || t.Name == "" || len(t.Hash) != sha256.Size || t.Expires.IsZero() || seen["id "+t.ID] || seen["name "+t.Name] || (t.Person != "" && p.person(t.Person) == nil) {
 			return storedPeople{}, invalid
 		}
 		seen["id "+t.ID], seen["name "+t.Name] = true, true
@@ -501,7 +514,10 @@ func (a *Authenticator) Tokens(r *http.Request) ([]Token, error) {
 			continue
 		}
 		role, _ := ParseRole(t.Role)
-		out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Role: role, Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
+		if t.Proposal != nil {
+			role = rolePropose
+		}
+		out = append(out, Token{ID: t.ID, Name: t.Name, Person: t.Person, Role: role, Proposal: t.Proposal.clone(), Created: t.Created, Expires: t.Expires, Expired: !a.now().Before(t.Expires)})
 	}
 	return out, nil
 }
@@ -514,6 +530,13 @@ func mayHandle(sess *session, t storedToken) bool {
 // exists outside its holder. The local owner gives their password; someone who
 // signed in through the provider may instead have signed in moments ago.
 func (a *Authenticator) CreateToken(r *http.Request, password, name string, role Role, life time.Duration) (string, error) {
+	if role < RoleViewer {
+		return "", ErrTokenInput
+	}
+	return a.createToken(r, password, name, role, nil, life)
+}
+
+func (a *Authenticator) createToken(r *http.Request, password, name string, role Role, proposal *Proposal, life time.Duration) (string, error) {
 	sess, ok := a.cookieSession(r)
 	if !ok || r.Method != http.MethodPost || (sess.person == "" && sess.role != RoleOwner) {
 		return "", ErrCredentialSession
@@ -564,7 +587,7 @@ func (a *Authenticator) CreateToken(r *http.Request, password, name string, role
 			at := slices.IndexFunc(p.Tokens, func(t storedToken) bool { return !now.Before(t.Expires) })
 			p.Tokens = slices.Delete(p.Tokens, at, at+1)
 		}
-		p.Tokens = append(p.Tokens, storedToken{ID: id, Name: name, Role: role.String(), Hash: hashToken(secret), Created: now, Expires: now.Add(life), Person: sess.person})
+		p.Tokens = append(p.Tokens, storedToken{ID: id, Name: name, Role: role.String(), Hash: hashToken(secret), Created: now, Expires: now.Add(life), Person: sess.person, Proposal: proposal})
 		return nil
 	})
 	if err != nil {
@@ -691,7 +714,7 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 		if a.oidc.groups() {
 			return ErrRoleFromProvider
 		}
-		if role.String() == "" {
+		if role < RoleViewer || role.String() == "" {
 			return ErrPersonRole
 		}
 		if role == RoleOwner {
@@ -753,7 +776,7 @@ func (a *Authenticator) ChangePerson(r *http.Request, handle string, action Pers
 // may do now: a person's token does no more than the person may. revoked ends
 // when the token is revoked or its holder changed; expires is when it stops by
 // itself.
-func (a *Authenticator) personalToken(secret string) (actor, person string, role Role, expires time.Time, revoked context.Context, ok bool) {
+func (a *Authenticator) personalToken(secret string) (actor, person string, role Role, proposer *Proposer, expires time.Time, revoked context.Context, ok bool) {
 	if !strings.HasPrefix(secret, TokenPrefix) {
 		return
 	}
@@ -774,13 +797,25 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 		return
 	}
 	role, _ = ParseRole(found.Role)
+	if found.Proposal != nil {
+		role = rolePropose
+		proposer = &Proposer{TokenID: found.ID, Token: found.Name, Maker: cmp.Or(found.Person, LocalOwner), Proposal: *found.Proposal.clone()}
+	}
 	expires = found.Expires
 	if found.Person != "" {
 		holder := a.people.person(found.Person)
 		if holder == nil || a.oidc == nil || holder.Issuer != a.oidc.issuer {
 			return
 		}
-		role = min(role, holder.role())
+		if found.Proposal != nil {
+			// Only an owner makes one, and it works while they are one.
+			role = 0
+			if holder.role() == RoleOwner {
+				role = rolePropose
+			}
+		} else {
+			role = min(role, holder.role())
+		}
 		if until := holder.Seen.Add(seenFor); until.Before(expires) {
 			expires = until
 		}
@@ -798,7 +833,7 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 	if found.Person != "" {
 		actor += " (" + found.Person + ")"
 	}
-	return actor, found.Person, role, expires, live.ctx, true
+	return actor, found.Person, role, proposer, expires, live.ctx, true
 }
 
 // identity is what a verified answer from the provider says about who signed in.

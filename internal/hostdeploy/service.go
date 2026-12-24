@@ -224,6 +224,12 @@ type Service struct {
 	BackupJob func(ctx context.Context, stack string) (string, error)
 	// Current is the stack's source and entrypoint as they are now.
 	Current func(ctx context.Context, stack string) (Source, string, error)
+	// Agents, when set, says whether an agent wrote the stack's source and nobody
+	// has applied a plan of it.
+	Agents AgentSources
+	// Confined, when set, evaluates the stack's source in Brine for the secret
+	// files it asks for, with neither its variables nor the network.
+	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -330,6 +336,9 @@ type PlanInput struct {
 	// Transient asks only what a plan would say. Nothing is saved, so a review a
 	// person has open stays as it is.
 	Transient bool
+	// Seen says a person's own press of Plan asks, and the page shows them the
+	// answer. It lets them evaluate source that is held: see AgentSourceHeld.
+	Seen bool
 	// Confirm is the stack name typed to confirm a teardown. Automate passes it
 	// to Apply, which checks it; a trigger never has one.
 	Confirm string
@@ -634,6 +643,13 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if err != nil {
 		return nil, err
 	}
+	// Before the host is asked anything. upload asks again, once the files are
+	// read.
+	if action != ActionRecover && !in.byLabels(ctx, action) {
+		if err := s.mayEvaluate(ctx, in); err != nil {
+			return nil, err
+		}
+	}
 	planner, byToken, person := auth.Who(ctx)
 	if !person {
 		planner = AutomaticPlanner
@@ -807,6 +823,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 			return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
 		}
 	}
+	// Read after the files were, like who changed them. What is not known counts
+	// as an agent's.
+	agentSource := s.AgentSourceHeld(in.Stack) != nil
 	reqJSON, err := protojson.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -825,7 +844,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ByToken: person && byToken, BackupJob: backupJob, ChangedBy: changedBy, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ByToken: person && byToken, BackupJob: backupJob, ChangedBy: changedBy, AgentSource: agentSource, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
@@ -1007,11 +1026,12 @@ func NeedsRetry(err error, job string) bool {
 const (
 	FallbackSource   = "source_unreadable"
 	FallbackEvaluate = "project_does_not_evaluate"
+	FallbackHeld     = "agent_source_not_planned"
 )
 
 // planRemoval plans a stop or down with the project, falling back to the stack's
-// labels when the files cannot be read or the host cannot evaluate them. Any
-// other refusal is the host's answer and is returned as it is.
+// labels when the files are held or cannot be read, or the host cannot evaluate
+// them. Any other refusal is the host's answer and is returned as it is.
 func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient, in PlanInput, action string) (*agentapi.UploadProjectResponse, *agentapi.DeployRequest, *agentapi.DeployPlan, string, error) {
 	bare := request(&in, action, "")
 	fallback := FallbackSource
@@ -1033,6 +1053,8 @@ func (s *Service) planRemoval(ctx context.Context, c agentapi.HostServiceClient,
 			// The host refused or dropped the upload. That is its answer, not a
 			// project Brine could not read.
 			return nil, nil, nil, "", err
+		} else if isHeld(err) {
+			fallback = FallbackHeld
 		}
 	}
 	plan, err := s.planAsk(ctx, c, bare)
@@ -1141,11 +1163,19 @@ func (s *Service) upload(ctx context.Context, c agentapi.HostServiceClient, in P
 			err = ErrHostBusy
 		}
 	}()
+	// Everything that has the host evaluate the current source comes by here.
+	if err := s.mayEvaluate(ctx, in); err != nil {
+		return nil, &SourceError{err}
+	}
 	archive, err := in.Source.Archive()
 	if err != nil {
 		return nil, &SourceError{err}
 	}
 	defer archive.Close()
+	// A draft may have been accepted while the files were read.
+	if err := s.mayEvaluate(ctx, in); err != nil {
+		return nil, &SourceError{err}
+	}
 	stream, err := c.UploadProject(ctx)
 	if err != nil {
 		return nil, err
@@ -1459,6 +1489,7 @@ func (s *Service) keep(r *Record, res *agentapi.DeployResult) error {
 	}
 	s.settleSecrets(r)
 	s.settleChanges(r)
+	s.settleAgentSource(r)
 	return nil
 }
 
@@ -1481,6 +1512,9 @@ type ApplyInput struct {
 	BeforeSend func() error
 	// PerRunVariable is PlanInput's.
 	PerRunVariable string
+	// Seen says the plan was on the page this comes from. Only a person's own
+	// press of its button sets it.
+	Seen bool
 }
 
 // Apply sends a reviewed request. It saves the record as sending, durably,
@@ -1509,6 +1543,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		return nil, ErrNotReviewed
 	}
 	// Before anything is written to the host.
+	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
+		return nil, err
+	}
 	approver, err := s.mayApply(ctx, rec, in.PerRunVariable)
 	if err != nil {
 		return nil, err
@@ -1596,6 +1633,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	rec.State = StateSending
 	rec.Actor = in.Actor
 	rec.ApprovedBy = approver
+	rec.AppliedByPerson = in.Seen && personHere(ctx)
 	sent := time.Now().UTC()
 	rec.SentAt = &sent
 	if err := s.Store.Save(rec); err != nil {

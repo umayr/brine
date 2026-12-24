@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -327,6 +328,11 @@ func (s *FSStore) commitSource(ctx context.Context, name, baseline string, autom
 			st.ChangedBy = map[string]time.Time{}
 		}
 		st.ChangedBy[next.By] = time.Now().UTC()
+	}
+	// A revision may be an agent's that nobody planned, and none says so. Once
+	// an agent wrote source here, what a restore brings back needs a plan too.
+	if st.Agent != nil && (next.Entrypoint != v.Entrypoint || !maps.EqualFunc(next.Files, v.Files, bytes.Equal)) {
+		st.agentWrote("")
 	}
 	st.Entrypoint = next.Entrypoint
 	st.PklPath = filepath.Join(s.stackDir(name), next.Entrypoint)

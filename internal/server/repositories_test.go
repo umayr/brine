@@ -106,6 +106,9 @@ func TestRepositoryFromConnectToPull(t *testing.T) {
 	says(call(http.MethodPost, "/api/repositories/homelab/stacks", `{"stacks":[{"folder":"web","name":"web","host":"unpaired"},{"folder":"web","name":"db"}]}`, 200),
 		"that host is not paired", "a stack of that name already exists")
 	says(call(http.MethodPost, "/api/repositories/homelab/stacks", `{"stacks":[{"folder":"web","name":"web"}]}`, 200), `"name":"web"}]`)
+	if held, err := stacks.AgentUnseen("web"); err != nil || held {
+		t.Error("it is held as an agent's:", err)
+	}
 
 	// Only a workspace stack is switched, and only to what was shown.
 	for _, stack := range []string{"web", "missing", "..%2Fdb"} {

@@ -1,0 +1,138 @@
+package hostdeploy
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+	"time"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/secretfiles"
+)
+
+// While an agent's source is held, only a signed-in person's own Plan or Apply
+// evaluates it with variables or the network. Whatever else asks for it is
+// refused, or goes without evaluating it. An apply of theirs that succeeds ends
+// the hold.
+
+var (
+	// ErrAgentSource refuses automation, runs and tokens. Nothing was sent.
+	ErrAgentSource = errors.New("an agent wrote this stack's source, and nobody has applied a plan of it yet; open the stack and press Plan")
+	// ErrAgentSourceUnknown refuses them while the mark cannot be read.
+	ErrAgentSourceUnknown = errors.New("whether an agent wrote this stack's source cannot be read, so nothing deploys it on its own")
+)
+
+// AgentSources is what the service asks of the stack store.
+type AgentSources interface {
+	AgentUnseen(stack string) (bool, error)
+	AgentSourceSeen(stack string, through time.Time) error
+}
+
+// AgentSourceHeld is ErrAgentSource for a stack whose source an agent wrote and
+// nobody has applied a plan of, and ErrAgentSourceUnknown when that cannot be
+// told.
+func (s *Service) AgentSourceHeld(stack string) error {
+	if s.Agents == nil {
+		return nil
+	}
+	return HeldBy(s.Agents, stack)
+}
+
+// HeldBy is [Service.AgentSourceHeld] of a store, for a Brine without deploys.
+func HeldBy(agents AgentSources, stack string) error {
+	unseen, err := agents.AgentUnseen(stack)
+	switch {
+	case err != nil:
+		return fmt.Errorf("%w: %w", ErrAgentSourceUnknown, err)
+	case unseen:
+		return ErrAgentSource
+	}
+	return nil
+}
+
+// HeldReason is the reason code of either refusal and its words, or "" for
+// another error.
+func HeldReason(err error) (code, words string) {
+	switch {
+	case errors.Is(err, ErrAgentSource):
+		return "agent_source_not_planned", ErrAgentSource.Error()
+	case errors.Is(err, ErrAgentSourceUnknown):
+		return "agent_source_unknown", ErrAgentSourceUnknown.Error()
+	}
+	return "", ""
+}
+
+func isHeld(err error) bool {
+	return errors.Is(err, ErrAgentSource) || errors.Is(err, ErrAgentSourceUnknown)
+}
+
+// mayEvaluate refuses in while its stack is held, unless a person pressed Plan.
+func (s *Service) mayEvaluate(ctx context.Context, in PlanInput) error {
+	if in.Seen && personHere(ctx) {
+		return nil
+	}
+	return s.AgentSourceHeld(in.Stack)
+}
+
+// deletes reports a down of all of the stack whose name a person typed to
+// delete it.
+func (in *PlanInput) deletes(action string) bool {
+	return action == ActionDown && !in.scoped() && in.Confirm != "" && in.Confirm == in.Stack
+}
+
+// byLabels reports a request that may go by the stack's labels while its source
+// is held, which evaluates nothing: a person's stop or removal of all of it, and
+// its deletion.
+func (in *PlanInput) byLabels(ctx context.Context, action string) bool {
+	return !NeedsProject(action) && action != ActionRecover && !in.scoped() && (personHere(ctx) || in.deletes(action))
+}
+
+// agentSource refuses to send rec without a person who saw it. seen is
+// ApplyInput.Seen.
+func (s *Service) agentSource(ctx context.Context, rec *Record, seen bool) error {
+	// Neither a recover nor one by the stack's labels has anything of the source.
+	if rec.ActionName() == ActionRecover || rec.Fallback != "" || (seen && personHere(ctx)) {
+		return nil
+	}
+	if rec.AgentSource {
+		return ErrAgentSource
+	}
+	return s.AgentSourceHeld(rec.Stack)
+}
+
+// heldRequirements are the secret files the stack's held source asks for, as far
+// as Confined can tell. A typed value has to be on the host before a person can
+// plan the stack at all.
+func (s *Service) heldRequirements(ctx context.Context, stack string, held error) ([]secretfiles.Requirement, error) {
+	if s.Confined == nil {
+		return nil, held
+	}
+	return s.Confined(ctx, stack)
+}
+
+// personHere reports a person who is signed in, not a token of theirs.
+func personHere(ctx context.Context) bool {
+	_, token, ok := auth.Who(ctx)
+	return ok && !token
+}
+
+// settleAgentSource ends the hold once a person's apply of all of the stack's
+// own source has succeeded, however late that was learned, if the stack still has
+// that source. Whatever was changed since, nobody has planned.
+func (s *Service) settleAgentSource(r *Record) {
+	if s.Agents == nil || s.Current == nil || r.ArchiveDigest == "" || !r.AppliedByPerson || !deployedAll(r) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), PlanAnswerTimeout)
+	defer cancel()
+	if err := s.stillItsFiles(ctx, r); err != nil {
+		if !errors.Is(err, ErrFilesChanged) {
+			log.Print("Whether a stack still has the source a person deployed could not be read; if an agent wrote it, it is still not deployed on its own")
+		}
+		return
+	}
+	if err := s.Agents.AgentSourceSeen(r.Stack, r.ReadAt); err != nil {
+		log.Print("That a person deployed an agent's source could not be saved; the stack is still not deployed on its own")
+	}
+}

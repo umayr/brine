@@ -1,0 +1,138 @@
+package auth
+
+import (
+	"context"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/umayr/brine/internal/store"
+)
+
+// A token of the role "propose" is for an agent: it reads the stacks it is
+// bound to and saves drafts for them, which a person accepts and deploys. It is
+// no rung of viewer, deployer and owner. rolePropose is below every one of
+// them, so whatever asks for at least a role refuses it, and it is not 0, which
+// stands for work Brine does on its own.
+const (
+	rolePropose Role = -1
+	proposeRole      = "propose"
+)
+
+// proposeRoutes are the only routes such a token reaches, and nothing else
+// reaches them: no session, no role's token, not the owner's API token.
+var proposeRoutes = map[string]bool{
+	"POST /mcp":   true,
+	"GET /mcp":    true,
+	"DELETE /mcp": true,
+
+	"GET /api/agent/stacks":             true,
+	"GET /api/agent/stacks/{name}":      true,
+	"GET /api/agent/stacks/{name}/logs": true,
+	"POST /api/agent/check":             true,
+	"GET /api/agent/drafts":             true,
+	"POST /api/agent/drafts":            true,
+	"GET /api/agent/drafts/{id}":        true,
+	"PUT /api/agent/drafts/{id}":        true,
+	"DELETE /api/agent/drafts/{id}":     true,
+	"POST /api/agent/drafts/{id}/plan":  true,
+}
+
+// maxProposalStacks bounds the stacks of one token.
+const maxProposalStacks = 50
+
+// BoundStack is a stack a token is for. Made is when it was made, which tells it
+// from a later one of the same name.
+type BoundStack struct {
+	Name string    `json:"name"`
+	Made time.Time `json:"made"`
+}
+
+// Proposal is what a token of the role "propose" may do.
+type Proposal struct {
+	Stacks []BoundStack `json:"stacks,omitempty"`
+	Logs   bool         `json:"logs,omitempty"`       // read the containers' logs
+	Values bool         `json:"values,omitempty"`     // read the values of the stacks' variables
+	New    bool         `json:"new_stacks,omitempty"` // propose stacks that do not exist
+}
+
+func (p *Proposal) clone() *Proposal {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.Stacks = slices.Clone(p.Stacks)
+	return &out
+}
+
+func (p *Proposal) valid() bool {
+	if p == nil || len(p.Stacks) > maxProposalStacks || (len(p.Stacks) == 0 && !p.New) {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, s := range p.Stacks {
+		if store.ValidateStackName(s.Name) != nil || s.Made.IsZero() || seen[s.Name] {
+			return false
+		}
+		seen[s.Name] = true
+	}
+	return true
+}
+
+// Covers reports whether the token is bound to this very stack.
+func (p Proposal) Covers(name string, made time.Time) bool {
+	return !made.IsZero() && slices.ContainsFunc(p.Stacks, func(s BoundStack) bool { return s.Name == name && s.Made.Equal(made) })
+}
+
+func (p Proposal) names(name string) bool {
+	return slices.ContainsFunc(p.Stacks, func(s BoundStack) bool { return s.Name == name })
+}
+
+// Proposer is the token behind a request that proposes changes.
+type Proposer struct {
+	TokenID, Token string
+	// Maker is who made the token, as [Who] names people.
+	Maker string
+	Proposal
+}
+
+// ProposerOf is who proposes with ctx's request. Anyone else, with more rights
+// or fewer, is not one.
+func ProposerOf(ctx context.Context) (Proposer, bool) {
+	info, _ := ctx.Value(ctxKey{}).(requestInfo)
+	if info.role != rolePropose || info.proposer == nil {
+		return Proposer{}, false
+	}
+	return *info.proposer, true
+}
+
+// proposing reports whether r asks for one of the routes that only a token
+// which proposes changes reaches.
+func (a *Authenticator) proposing(r *http.Request) bool {
+	route, ok := a.route(r)
+	return ok && proposeRoutes[route]
+}
+
+// permitsProposal reports whether a token that proposes reaches the route r asks
+// for. A stack that is part of the address must be one of the token's; that it
+// is the same stack as then is checked where it is read, as is every stack
+// named by a draft or in a body.
+func (a *Authenticator) permitsProposal(r *http.Request, p *Proposer) bool {
+	if !a.proposing(r) {
+		return false
+	}
+	name, inPath := a.routeStack(r)
+	return !inPath || p.names(name)
+}
+
+// CreateProposeToken makes a token that only proposes changes, as CreateToken
+// makes one of a role. Only an owner may.
+func (a *Authenticator) CreateProposeToken(r *http.Request, password, name string, proposal Proposal, life time.Duration) (string, error) {
+	if sess, ok := a.cookieSession(r); !ok || sess.role != RoleOwner {
+		return "", ErrCredentialSession
+	}
+	if !proposal.valid() {
+		return "", ErrProposal
+	}
+	return a.createToken(r, password, name, rolePropose, proposal.clone(), life)
+}

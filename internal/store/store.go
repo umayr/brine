@@ -60,6 +60,8 @@ type Stack struct {
 	// names them, and when each last did. See Changers.
 	ChangedBy      map[string]time.Time `json:"changed_by,omitempty"`
 	ChangedThrough time.Time            `json:"changed_through,omitzero"`
+	// Agent is set once a draft of an agent was accepted. See AgentUnseen.
+	Agent *AgentSource `json:"agent,omitempty"`
 }
 
 // Approval is who last turned Needs a second person on or off, and when. It is
@@ -147,6 +149,8 @@ type StackStore interface {
 	RecordGlobalChange(by string) error
 	Changers(name string) ([]string, error)
 	ChangesDeployed(name string, through time.Time) error
+
+	AgentSources
 
 	// Git-backed stack methods
 

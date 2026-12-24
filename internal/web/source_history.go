@@ -262,17 +262,29 @@ func sourceLines(a, b []byte) ([]sourceLine, string) {
 	if !utf8.Valid(a) || !utf8.Valid(b) || bytes.ContainsRune(a, 0) || bytes.ContainsRune(b, 0) {
 		return nil, "This file is not text."
 	}
-	split := func(raw []byte) []string {
-		s := strings.SplitAfter(string(raw), "\n")
-		if s[len(s)-1] == "" {
-			s = s[:len(s)-1]
-		}
-		return s
-	}
-	old, next := split(a), split(b)
+	old, next := splitLines(string(a)), splitLines(string(b))
 	if len(old) > sourceDiffLines || len(next) > sourceDiffLines {
 		return nil, "File has too many lines for an inline diff."
 	}
+	return compareLines(old, next), ""
+}
+
+// splitLines keeps each line's end, so that a last line without one is known.
+func splitLines(text string) []string {
+	s := strings.SplitAfter(text, "\n")
+	if s[len(s)-1] == "" {
+		s = s[:len(s)-1]
+	}
+	return s
+}
+
+func sourceLineOf(text, kind, prefix string) sourceLine {
+	return sourceLine{kind, prefix, strings.TrimSuffix(text, "\n"), !strings.HasSuffix(text, "\n")}
+}
+
+// compareLines takes time and memory by the product of the two lengths, so the
+// caller bounds them.
+func compareLines(old, next []string) []sourceLine {
 	width := len(next) + 1
 	sub := make([]uint16, (len(old)+1)*width)
 	for i := len(old) - 1; i >= 0; i-- {
@@ -284,26 +296,24 @@ func sourceLines(a, b []byte) ([]sourceLine, string) {
 			}
 		}
 	}
-	add := func(lines []sourceLine, text, kind, prefix string) []sourceLine {
-		return append(lines, sourceLine{kind, prefix, strings.TrimSuffix(text, "\n"), !strings.HasSuffix(text, "\n")})
-	}
 	out := make([]sourceLine, 0, len(old)+len(next))
 	for i, j := 0, 0; i < len(old) || j < len(next); {
 		switch {
 		case i < len(old) && j < len(next) && old[i] == next[j]:
-			out = add(out, old[i], "same", " ")
+			out = append(out, sourceLineOf(old[i], "same", " "))
 			i++
 			j++
 		case i < len(old) && (j == len(next) || sub[(i+1)*width+j] >= sub[i*width+j+1]):
-			out = add(out, old[i], "remove", "-")
+			out = append(out, sourceLineOf(old[i], "remove", "-"))
 			i++
 		default:
-			out = add(out, next[j], "add", "+")
+			out = append(out, sourceLineOf(next[j], "add", "+"))
 			j++
 		}
 	}
-	return out, ""
+	return out
 }
+
 func diffSource(current, candidate map[string][]byte, compare bool) []sourceDiff {
 	all := map[string]bool{}
 	for k := range current {

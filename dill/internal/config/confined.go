@@ -38,6 +38,9 @@ type Confined struct {
 	// https: address, which is also how Pkl downloads a package it does not have
 	// yet. Packages already in CacheDir still load.
 	NoNetwork bool
+	// MemoryLimit, when set, is how many bytes the evaluation may use. Only
+	// Linux keeps to it.
+	MemoryLimit uint64
 
 	// Output is what the evaluator last printed.
 	Output []byte
@@ -106,6 +109,24 @@ func (c *Confined) command(ctx context.Context, dir string, args ...string) (*ex
 	return cmd, stdout, stderr
 }
 
+// run runs an evaluation within its memory limit, or not at all.
+func (c *Confined) run(cmd *exec.Cmd) error {
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	var limited error
+	if c.MemoryLimit > 0 {
+		if limited = limitMemory(cmd.Process.Pid, c.MemoryLimit); limited != nil {
+			_ = cmd.Process.Kill()
+		}
+	}
+	err := cmd.Wait()
+	if limited != nil && err != nil {
+		return fmt.Errorf("limit its memory: %w", limited)
+	}
+	return err
+}
+
 func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 	args := []string{"eval", "--settings", "pkl:settings", "--cache-dir", c.CacheDir, "--root-dir", c.Root, "--omit-project-settings"}
 	if c.NoNetwork {
@@ -117,7 +138,7 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 		args = append(args, "--no-project")
 	}
 	cmd, stdout, stderr := c.command(ctx, filepath.Dir(path), append(args, path)...)
-	err := cmd.Run()
+	err := c.run(cmd)
 	if ctx.Err() != nil {
 		return nil, fmt.Errorf("pkl eval: %w", ctx.Err())
 	}
@@ -125,6 +146,9 @@ func (c *Confined) eval(ctx context.Context, path string) ([]byte, error) {
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) {
 			return nil, fmt.Errorf("pkl eval: %w", err)
+		}
+		if c.MemoryLimit > 0 && strings.Contains(stderr.String(), "java.lang.OutOfMemoryError") {
+			return nil, &EvaluatorError{Err: fmt.Errorf("evaluating it needs more than the %d MB of memory it may use", c.MemoryLimit>>20)}
 		}
 		if plain, ok := missingImage(stderr.Bytes()); ok {
 			return nil, &EvaluatorError{Err: errors.New(plain)}

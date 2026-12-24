@@ -47,7 +47,11 @@ func TestEveryMutatingRouteIsAudited(t *testing.T) {
 	seen := map[string]bool{}
 	err := chi.Walk(s.mux.(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
 		switch method {
-		case http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace:
+		case http.MethodGet:
+			if !strings.HasPrefix(route, "/api/agent/") {
+				return nil // what agents read is recorded too
+			}
+		case http.MethodHead, http.MethodOptions, http.MethodConnect, http.MethodTrace:
 			return nil
 		}
 		key := method + " " + strings.TrimSuffix(route, "/")

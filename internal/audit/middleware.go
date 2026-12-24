@@ -52,6 +52,10 @@ const ingressAction = "webhook.ingress"
 // ExportPath is the audit export route; it is a read, recorded as audit.export.
 const ExportPath = "/settings/audit/export"
 
+// agentPath starts the routes of the tokens agents have. Their reads are
+// recorded too.
+const agentPath = "/api/agent/"
+
 // SignInPath is where a sign-in provider sends the browser back. It is a GET
 // that signs someone in, so it is recorded like a change.
 const SignInPath = "/login/oidc/callback"
@@ -74,7 +78,7 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			cp := canonicalPath(r.URL.Path)
-			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && cp == ExportPath) || signsIn(routes, r, cp)) {
+			if store == nil || !(mutating(r.Method) || (r.Method == http.MethodGet && (cp == ExportPath || strings.HasPrefix(cp, agentPath))) || signsIn(routes, r, cp)) {
 				serveRead(store, routes, next, w, r)
 				return
 			}
@@ -126,6 +130,10 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 					refused(&e)
 				}
 				if (sink.Nothing() || note.quiet()) && e.Result == ResultAccepted {
+					return
+				}
+				if note.repeats() && e.Result == ResultAccepted {
+					store.recordRepeat(e)
 					return
 				}
 				store.Record(e)
@@ -205,6 +213,7 @@ type objectNote struct {
 	host, stack, revision string
 	options, volumes      []string
 	unrecorded, stopped   bool
+	repeated              bool
 }
 
 func (n *objectNote) hold() {
@@ -382,7 +391,7 @@ func resolve(routes chi.Routes, r *http.Request, cp string) resolved {
 	if r.Method == http.MethodGet && cp == SignInPath {
 		return resolved{rule: Rule{Action: "auth.sso"}}
 	}
-	if r.Method == http.MethodGet {
+	if r.Method == http.MethodGet && cp == ExportPath {
 		return resolved{rule: Rule{Action: "audit.export"}}
 	}
 	if r.Method == http.MethodPost && ingressShape(r.URL.Path) {
