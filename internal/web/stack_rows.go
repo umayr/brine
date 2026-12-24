@@ -330,6 +330,19 @@ func saidRank(s saying) int {
 	return 2
 }
 
+// AppContainer is what a container of a stack says for the alert of a broken
+// app, by containerSays, so that it and Needs attention never disagree. A job's
+// container and one an update set aside say nothing: ok is false.
+func AppContainer(c engine.ContainerInfo, stack string, stopped bool) (service string, broken, unknown, running, ok bool) {
+	if c.Labels["dill.job"] != "" || c.Labels["dill.job-name"] != "" || engine.SetAside(c) {
+		return "", false, false, false, false
+	}
+	state, level, _ := containerSays(c, stopped)
+	// A health check that has not answered yet says neither way.
+	starting := c.HealthStatus != nil && *c.HealthStatus == "starting"
+	return serviceOf(c, stack), level == levelWrong, level == levelUnknown || level == "" && starting, state == "run", true
+}
+
 // pipsOf is one pip per container, and what its containers have to say that is
 // wrong or not known.
 func pipsOf(stack string, containers []engine.ContainerInfo, stale, stopped bool, said []saying) ([]stackPip, []saying) {
@@ -382,6 +395,11 @@ func runningSayings(containers []engine.ContainerInfo, stopped bool) []saying {
 		return []saying{{levelOff, fmt.Sprintf("%d stopped", off)}}
 	}
 	return nil
+}
+
+// StoppedByBrine says whether Brine's records say the stack was stopped.
+func (h *Handler) StoppedByBrine(st *store.Stack) bool {
+	return h.hostDeploy != nil && h.stoppedByBrine(st)
 }
 
 // stoppedByBrine is set when the newest request on the stack's last deploy was

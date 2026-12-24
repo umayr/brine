@@ -38,8 +38,8 @@ const (
 	backoff    = 30 * time.Minute
 	maxBackoff = 24 * time.Hour
 	askTimeout = 45 * time.Second
-	// maxNotified bounds the digests remembered as told of.
-	maxNotified = 32
+	// maxNotified bounds the digests and versions remembered as told of.
+	maxNotified = 200
 )
 
 // The states of a service, as the pages and the API name them.
@@ -126,7 +126,7 @@ type Result struct {
 	// NoVersions says the host's agent cannot look for later versions.
 	NoVersions bool      `json:"no_versions,omitempty"`
 	Services   []Service `json:"services,omitempty"`
-	// Notified are the digests an event was published for.
+	// Notified are the digests and versions an event was published for.
 	Notified []string `json:"notified,omitempty"`
 }
 
@@ -171,6 +171,9 @@ type Checker struct {
 	// Publish, when set, is told once of each new digest of a stack, and whether
 	// it is one the recipe's pin keeps an update from fetching.
 	Publish func(ctx context.Context, stack Stack, digest string, pinned bool) error
+	// PublishVersion, when set, is told once of each later version of a stack,
+	// as "repository tag".
+	PublishVersion func(ctx context.Context, stack Stack, version string) error
 
 	now    func() time.Time
 	random func(time.Duration) time.Duration
@@ -464,7 +467,7 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 	dropped := c.turned != turned
 	c.mu.Unlock()
 	if !dropped {
-		c.publish(ctx, s, &r)
+		c.publish(ctx, s, d.Images, &r)
 	}
 	return c.keep(s, r, turned)
 }
@@ -554,7 +557,8 @@ func (c *Checker) LoginChanged(registry string) {
 	}
 }
 
-func (c *Checker) publish(ctx context.Context, s Stack, r *Result) {
+func (c *Checker) publish(ctx context.Context, s Stack, images []Image, r *Result) {
+	c.publishVersions(ctx, s, images, r)
 	if c.Publish == nil {
 		return
 	}
@@ -574,9 +578,43 @@ func (c *Checker) publish(ctx context.Context, s Stack, r *Result) {
 			log.Printf("update event of %s: %v", s.Name, err)
 			continue
 		}
-		r.Notified = append(r.Notified, key)
-		r.Notified = r.Notified[max(0, len(r.Notified)-maxNotified):]
+		r.notified(key)
 	}
+}
+
+// publishVersions tells of each later version once.
+func (c *Checker) publishVersions(ctx context.Context, s Stack, images []Image, r *Result) {
+	if c.PublishVersion == nil || r.NoVersions {
+		return
+	}
+	for _, image := range images {
+		if !slices.ContainsFunc(r.Services, func(x Service) bool { return x.Service == image.Service && x.State != NotRunning }) {
+			continue
+		}
+		c.mu.Lock()
+		found := c.attach(s.Host, image)
+		c.mu.Unlock()
+		if found == nil || found.State != Available {
+			continue
+		}
+		repository, _, _ := Tagged(image.Reference)
+		for _, newer := range found.Newer {
+			version := repository + " " + newer.Tag
+			if slices.Contains(r.Notified, "version "+version) {
+				continue
+			}
+			if err := c.PublishVersion(ctx, s, version); err != nil {
+				log.Printf("update event of %s: %v", s.Name, err)
+				continue
+			}
+			r.notified("version " + version)
+		}
+	}
+}
+
+func (r *Result) notified(key string) {
+	r.Notified = append(r.Notified, key)
+	r.Notified = r.Notified[max(0, len(r.Notified)-maxNotified):]
 }
 
 func (c *Checker) keep(s Stack, r Result, turned int) error {

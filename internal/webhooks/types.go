@@ -43,6 +43,9 @@ type Event struct {
 	// Snapshots is what Dill reported for each save and restore of the
 	// operation. It is absent when the operation had none.
 	Snapshots []EventSnapshot `json:"snapshots,omitempty"`
+	// Services are the broken services of stack.broken, or those that run again
+	// in stack.recovered.
+	Services []string `json:"services,omitempty"`
 }
 
 // EventSnapshot is one save, restore, expiry or removal: operation is save,
@@ -57,7 +60,10 @@ type EventSnapshot struct {
 }
 
 // maxEventSnapshots keeps an event within its size limit.
-const maxEventSnapshots = 16
+const (
+	maxEventSnapshots = 16
+	maxEventServices  = 16
+)
 
 type Endpoint struct {
 	ID        string    `json:"id"`
@@ -115,6 +121,7 @@ var Catalog = []string{
 	"git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown",
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
-	"image.update_available", "image.pin_outdated",
+	"image.update_available", "image.pin_outdated", "image.version_available",
+	"stack.broken", "stack.recovered",
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
 }

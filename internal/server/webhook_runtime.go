@@ -144,6 +144,8 @@ func (s *Server) observeHost(ctx context.Context, read web.HostRead) {
 	}
 	target := webhooks.Resource{ID: hostTargetID(read.Host.ID), Name: read.Host.Name, Kind: "host"}
 	if read.Err != nil || !connected {
+		// Unknown is neither broken nor fixed.
+		s.webhooks.ForgetApps(target.ID)
 		event := webhooks.Event{Type: "target.connectivity_changed", Target: target}
 		if err := s.webhooks.Observe(ctx, observationKey(event), event, unavailable()); err != nil {
 			log.Printf("webhooks: host %s was not observed: %v", read.Host.ID, err)
@@ -181,12 +183,14 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 		return err
 	}
 	if e != nil {
+		s.webhooks.ForgetApps(target.ID)
 		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
 			return err
 		}
 		return webhooks.ErrInvalid
 	}
 	if len(listed) > maxSampledContainers {
+		s.webhooks.ForgetApps(target.ID)
 		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
 			return err
 		}
@@ -194,6 +198,7 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 	}
 	stacks, e := s.store.List()
 	if e != nil {
+		s.webhooks.ForgetApps(target.ID)
 		if err := s.webhooks.MarkUnobserved(ctx, target.ID, nil); err != nil {
 			return err
 		}
@@ -252,6 +257,9 @@ func (s *Server) observeRuntime(ctx context.Context, sample runtimeSample) error
 		if e = observe(base, aggregateHealth(grouped[name], healths[name])); e != nil {
 			return e
 		}
+	}
+	if err := s.watchApps(ctx, target, byName, grouped, healths); err != nil {
+		return err
 	}
 	return s.webhooks.MarkUnobserved(ctx, target.ID, seen)
 }
