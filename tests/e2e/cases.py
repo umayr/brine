@@ -12,8 +12,8 @@ from harness import (BUSYBOX, REGISTRY, Brine, Failure, Paired, Skip, ensure, ht
                      page_text, secret, wait_for)
 
 # Ports after the port base that cases publish besides their Brine's. Podman
-# must be told that the first is plain HTTP, so they are fixed.
-REGISTRY_PORT, SILENT_PORT = 1, 2
+# must be told that the first and the last are plain HTTP, so they are fixed.
+REGISTRY_PORT, SILENT_PORT, RULE_PORT = 1, 2, 3
 
 
 def brine_of(case, **kw):
@@ -710,7 +710,7 @@ def upgrade(case):
 
 
 class BackupBrine(Brine):
-    """Brine with webhooks, which backup schedules need."""
+    """Brine with webhooks, which backup schedules and update rules need."""
 
     def run_args(self):
         return super().run_args() + ["--webhooks-enabled"]
@@ -830,9 +830,79 @@ def runs(case):
     ensure((one.checksums(), two.checksums()) == data, "a run changes no data")
 
 
+class RuleBrine(BackupBrine):
+    """It publishes a registry that runs in its network, so that localhost:PORT
+    is that registry for the engine and for Brine's own check alike."""
+
+    def run_args(self):
+        port = self.case.options.port_base + RULE_PORT
+        args = super().run_args()
+        return args[:1] + ["-p", f"127.0.0.1:{port}:{port}"] + args[1:]
+
+
+def rule(case):
+    """a stack's rule updates it to a later tag, and takes a bad one back with its recipe"""
+    engine, port = case.engine, case.options.port_base + RULE_PORT
+    brine = RuleBrine(case, case.options.image)
+    brine.start()
+    registry = case.note("container", case.prefix + "-registry")
+    engine.pull(REGISTRY)
+    engine.run("run", "-d", "--name", registry, "--network", "container:" + brine.name,
+               "-e", f"REGISTRY_HTTP_ADDR=0.0.0.0:{port}", REGISTRY)
+    s = case.stack(brine)
+    refs = {v: f"localhost:{port}/{s.name}:1.{v - 1}.0" for v in (1, 2, 3)}
+
+    def release(version, **build):
+        """only the registry has it"""
+        s.build(version, refs[version], **build)
+        push = ["push", "-q"] + (["--tls-verify=false"] if engine.kind == "podman" else []) + [refs[version]]
+        wait_for(lambda: engine.succeeds(*push), 60, "the registry")
+        engine.run("rmi", refs[version])
+
+    def in_recipe():
+        status, body = brine.api("GET", f"/api/stacks/{s.name}/files/compose.pkl")
+        ensure(status == 200, "read the recipe", (status, body))
+        return [v for v, ref in refs.items() if ref in body]
+
+    def check(version):
+        status, body = brine.api("POST", f"/api/stacks/{s.name}/updates")
+        ensure(status == 200 and refs[version].rsplit(":", 1)[1] in body, f"the check finds v{version}", (status, body))
+
+    release(1)
+    s.create(case.options.dill_pkl, image=refs[1], pull="missing", health=("test ! -f /tmp/bad", "interval = 1.s retries = 2"))
+    s.ok()
+    s.expect(1)
+    s.seeded()
+    s.write("state1")
+    data = s.checksums()
+    status, body, _ = brine.post(f"/web/stacks/{s.name}/update-rule", {
+        "steps": "minor", "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"], "from": "00:00", "until": "00:00", "zone": "UTC"})
+    ensure(status == 200 and "minor; every day" in page_text(body), "saved the rule", (status, page_text(body)[:600]))
+
+    release(2, writes=False)
+    check(2)
+    s.expect(2, 240)
+    wait_for(lambda: f"Updates of {s.name}" in s.history(), 60, "History to name the rule")
+    ensure(in_recipe() == [2] and s.checksums() == data, "the recipe holds the later tag and the data is as it was", in_recipe())
+
+    release(3, writes=False, extra="touch /tmp/bad; ")
+    check(3)
+    starts = s.starts()
+    wait_for(lambda: s.starts() > starts, 240, "the bad version to start")
+    wait_for(lambda: s.on(2) and in_recipe() == [2], 120, "the containers and the recipe to be back")
+    ensure(s.checksums() == data, "the rollback leaves the data as it was")
+    # The queue looks once a minute, and the check still finds the bad version.
+    check(3)
+    starts = s.starts()
+    time.sleep(130)
+    ensure(s.on(2) and s.starts() == starts and in_recipe() == [2], "the bad version is not tried again", (s.service(), s.starts(), starts))
+    engine.run("rm", "-f", "-v", registry)  # Podman removes it before the container whose network it has
+
+
 # Name, function. The order is the order they start in: the slowest first.
 CASES = {
     "git": git,
+    "rule": rule,
     "upgrade": upgrade,
     "failed-restore": failed_restore,
     "killed-restore": killed_restore,

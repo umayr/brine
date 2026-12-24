@@ -54,8 +54,9 @@ missed while Brine was down runs if Brine returns within the hour; after that, o
 on a clock jump forward, it is recorded as not run. A repeated autumn hour runs
 once, and after a long outage only the newest missed time is recorded. A queued
 request not started within an hour is never sent later. Disabled or expired
-triggers record nothing. See also [stack backups](stack-backups.md) and
-[runs](runs.md).
+triggers record nothing. See also [stack backups](stack-backups.md),
+[runs](runs.md) and [updates by themselves](deploying.md#updates-by-themselves),
+which the list in Settings shows but the stack's page changes.
 
 ## Signed requests
 

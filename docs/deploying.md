@@ -294,6 +294,48 @@ day for each image on a host, or with **Check now**.
   registry, as the update check reads it. An agent too old to take one lists
   public images only, and says a login is needed for others.
 
+## Updates by themselves
+
+Off for every stack. An owner turns it on for one stack under **Details →
+Updates → By itself**, in a browser session: which steps (**same tag**,
+**patch**, **minor**), which days, and from when until when in a named time zone.
+A major version is never made by itself. It needs `--webhooks-enabled`, and
+[background checks](#newer-images) on.
+
+Inside those hours Brine makes the updates its check has already found, one stack
+at a time on each host. Each is the stack's ordinary update: it saves data first
+when the recipe says how, follows the stack's
+[automatic rollback](going-back.md#automatic-deploys) setting, and is in History
+under the rule's name.
+
+- **Same tag** changes no file. What depends on an updated service is recreated
+  with it.
+- **Patch** and **minor** put the later tag in the recipe, as **Change version**
+  does, one service at a time. The plan is made first, and the file is written
+  only when the plan changes nothing but that service's image and container.
+- After a failed update that left the old containers running, the recipe goes
+  back too. An image that failed is not tried again by itself on that stack.
+- Each update is tried once in a window. One that has not started when the window
+  ends waits for the next; one under way is not cut off.
+
+It stops for a person, and says why in **History** and in one
+[alert](alerts.md), when:
+
+- the stack needs a second person, or its files come from Git or a connected
+  repository: make the change there. No rule can be set for these;
+- the stack holds changes that are not deployed, an earlier request has no
+  confirmed outcome, its last deploy failed, or it was taken back to an earlier
+  one;
+- the check cannot tell whether one of its images is newer. A digest without a
+  tag and pull policy `never` are left out instead;
+- the recipe does not write the image as one string used by that service alone;
+- the plan holds more than the update, or would delete a data snapshot;
+- the host cannot do it: its agent is too old, or it cannot roll back and the
+  stack asks for it.
+
+A rule asks no registry anything. In its hours it reads Brine's own records once
+a minute, for 20 stacks too; an update costs what pressing **Update** does.
+
 ## Jobs
 
 **Run job** plans and runs one of the recipe's jobs, with the jobs before it

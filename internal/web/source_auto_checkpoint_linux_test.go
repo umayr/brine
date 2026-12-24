@@ -21,7 +21,9 @@ import (
 	"github.com/umayr/brine/internal/store"
 )
 
-func TestSourceAutoCheckpointSavesWithVisibleWarningWhenArchiveIsFull(t *testing.T) {
+// sourceArchiveRig is a handler with source history and one stack, "demo".
+func sourceArchiveRig(t *testing.T, limits snapshothistory.SourceArchiveLimits) (*Handler, *store.FSStore, *snapshothistory.SourceArchive) {
+	t.Helper()
 	home := os.Getenv("HOME")
 	if !strings.HasPrefix(home, "/brine-go-test-home.") {
 		if os.Getenv("CI") != "" {
@@ -49,15 +51,60 @@ func TestSourceAutoCheckpointSavesWithVisibleWarningWhenArchiveIsFull(t *testing
 	_, err = st.Create("demo", "value = 1\n")
 	check(err)
 	check(snapshothistory.InitializeSourceArchive(archive, key, data))
-	vault, err := snapshothistory.OpenSourceArchive(archive, key, data, snapshothistory.SourceArchiveLimits{Objects: 2})
+	vault, err := snapshothistory.OpenSourceArchive(archive, key, data, limits)
 	check(err)
-	defer vault.Close()
+	t.Cleanup(func() { _ = vault.Close() })
 	a, err := auth.New(auth.Config{User: "operator", Password: "synthetic-password", APIToken: "synthetic-token"})
 	check(err)
 	run := dill.New()
 	run.Socket = "/synthetic.sock"
 	h := &Handler{store: st, auth: a, agent: agent.NewLocalAgent(nil, run)}
 	check(h.EnableSourceHistory(vault))
+	return h, st, vault
+}
+
+// What an update rule writes into a recipe is kept under the rule's name.
+func TestUpdateRuleKeepsTheSourceUnderItsName(t *testing.T) {
+	h, st, vault := sourceArchiveRig(t, snapshothistory.SourceArchiveLimits{})
+	ctx := context.Background()
+	kept := func(content string) []string {
+		t.Helper()
+		revision, err := h.saveRecipe("demo", "compose.pkl", content, ruleActor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, err := st.ReviewSource(ctx, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(v.Revisions) > 0 {
+			got, err := vault.Get(v.Scope, v.Revisions[len(v.Revisions)-1])
+			if err != nil || got.Actor != ruleActor || revision == "" {
+				t.Fatalf("%v actor=%q revision=%q", err, got.Actor, revision)
+			}
+		}
+		return v.Revisions
+	}
+	if got := kept("value = 2\n"); len(got) != 0 {
+		t.Fatal("kept with Auto-Checkpoint off:", got)
+	}
+	if err := st.SetSourceCheckpointDefault(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if got := kept("value = 3\n"); len(got) != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestSourceAutoCheckpointSavesWithVisibleWarningWhenArchiveIsFull(t *testing.T) {
+	h, st, _ := sourceArchiveRig(t, snapshothistory.SourceArchiveLimits{Objects: 2})
+	check := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := h.auth
 	router := chi.NewRouter()
 	router.Use(a.Middleware)
 	router.Post("/login", a.HandleLogin)

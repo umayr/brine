@@ -69,12 +69,15 @@ jobs:
           MODE: ${{ matrix.mode }}
         run: |
           set -euo pipefail
-          # Short names in the Dockerfile, and the plain-HTTP registry the update
-          # case runs (the port base plus 1).
+          # Short names in the Dockerfile, and the plain-HTTP registries the update
+          # and rule cases run (the port base plus 1 and 3).
           sudo tee /etc/containers/registries.conf.d/99-brine-e2e.conf >/dev/null <<'EOF'
           unqualified-search-registries = ["docker.io"]
           [[registry]]
           location = "localhost:22001"
+          insecure = true
+          [[registry]]
+          location = "localhost:22003"
           insecure = true
           EOF
           sudo systemctl start podman.socket

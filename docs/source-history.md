@@ -26,8 +26,8 @@ backups, and cannot be restored.
 **Auto-Checkpoint** is off by default. **Settings → Source History** sets the
 default for eligible stacks; it applies from the next save, copying nothing
 retroactively. In a stack's History, **Enable**, **Disable** or **Use global
-default**. It keeps changes saved from the browser only, not Git pulls, outside
-writes or API token saves (those answer
+default**. It keeps changes saved from the browser, and those of an [update rule](deploying.md#updates-by-themselves)
+under the rule's name, not Git pulls, outside writes or API token saves (those answer
 `X-Brine-Source-Checkpoint: not-retained`). If keeping fails, the edit stays
 saved and you are warned. If the result is `unknown`, check History before
 retrying.

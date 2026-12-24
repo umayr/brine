@@ -374,7 +374,7 @@ class Brine:
     def post(self, path, form):
         if not self._opener:
             self.login()
-        return http_call("POST", self.base + path, urllib.parse.urlencode(form).encode(),
+        return http_call("POST", self.base + path, urllib.parse.urlencode(form, doseq=True).encode(),
                          {"Content-Type": "application/x-www-form-urlencoded", "Origin": self.base,
                           "X-CSRF-Token": self._csrf}, self._opener)
 

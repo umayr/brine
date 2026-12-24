@@ -94,7 +94,7 @@ repository and share one version.
 ## What you can do
 
 - Write a stack in the editor, or clone it from Git, and [review a plan before anything changes](docs/deploying.md).
-- Update images, roll back a failed deploy, [go back](docs/going-back.md) to an earlier one.
+- Update images, by hand or [by a rule for each stack](docs/deploying.md#updates-by-themselves), roll back a failed deploy, [go back](docs/going-back.md) to an earlier one.
 - Save a service's data before an update and [restore it](docs/snapshots.md); [back up a stack daily](docs/stack-backups.md).
 - Deploy to [other hosts](docs/hosts.md) through an agent that needs no open port.
 - [Deploy on push](docs/git.md), schedule actions and send [webhooks](docs/webhooks.md).
