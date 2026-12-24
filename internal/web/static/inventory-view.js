@@ -1,7 +1,8 @@
-// Containers and Images lists: one filter box, state chips, a column menu, a Live
-// indicator that follows the browser's live-update preference, and "Show N more"
-// past 50 rows. Rows arrive as HTMX partials into the tbody; this script only
-// filters, hides and counts them, never rewrites them.
+// Containers and Images lists: one filter box, state chips and a Live indicator
+// that follows the browser's live-update preference. Rows arrive as HTMX partials;
+// this script only filters, hides, opens and counts them, never rewrites them.
+// Images past 50 stay behind "Show N more"; containers are in groups by stack,
+// closed unless something is wrong.
 (function () {
   const LIMIT = 50;
   const LIVE_KEY = 'brine-live-updates';
@@ -21,68 +22,109 @@
     const controls = view.querySelector('[data-inventory-controls]');
     const body = document.getElementById(controls.dataset.inventoryControls);
     const footer = view.querySelector('[data-inventory-result]');
-    const summary = footer.querySelector('[data-inventory-summary]');
-    const more = footer.querySelector('[data-inventory-more]');
+    const summary = view.querySelector('[data-inventory-summary]');
+    const more = footer?.querySelector('[data-inventory-more]');
     const search = controls.querySelector('[data-inventory-search]');
     const chips = Array.from(controls.querySelectorAll('[data-chip]'));
     const count = view.querySelector('[data-inventory-count]');
-    // The grouped list (paired hosts) keeps one table in each host's group.
+    const tree = view.dataset.inventoryView === 'containers';
+    // The grouped list (paired hosts) keeps one table or list in each host's group.
     const grouped = body.hasAttribute('data-groups');
-    const table = grouped ? body : body.closest('table');
+    // What the reader opened or closed, by group: a read does not undo it.
+    const chosen = new Map();
     let chip = 'all';
     let expanded = false;
+
+    const has = (row, name) => (row.dataset.tags || '').split(' ').includes(name);
+    const textOf = row => row.dataset.search
+      ?? Array.from(row.cells).slice(0, -1).map(cell => cell.textContent).join(' ').toLowerCase();
 
     function render() {
       const rows = Array.from(body.querySelectorAll('[data-inventory-row]'));
       if (!rows.length && !grouped) {
         const focus = document.activeElement;
-        if (controls.contains(focus) || footer.contains(focus)) {
+        if (controls.contains(focus) || footer?.contains(focus)) {
           (body.querySelector('button[hx-get]') || view.querySelector('h1')).focus();
         }
-        controls.hidden = footer.hidden = true;
+        controls.hidden = true;
+        if (footer) footer.hidden = true;
         summary.textContent = '';
         if (count) count.textContent = '';
         return;
       }
       controls.hidden = false;
-      footer.hidden = !rows.length;
+      if (footer) footer.hidden = !rows.length;
       if (count) count.textContent = String(rows.length);
+      if (tree) search.placeholder = `Filter ${rows.length} ${rows.length === 1 ? 'container' : 'containers'}`;
       for (const button of chips) {
-        const n = button.dataset.chip === 'all' ? rows.length : rows.filter(row => row.dataset.group === button.dataset.chip).length;
+        const name = button.dataset.chip;
+        const n = name === 'all' ? rows.length : rows.filter(row => has(row, name)).length;
         const label = button.querySelector('[data-chip-count]');
         if (label.textContent !== String(n)) label.textContent = String(n);
+        // A chip that would show nothing is left out, unless it is the one in use.
+        button.hidden = name !== 'all' && n === 0 && name !== chip;
       }
       const query = search.value.trim().toLowerCase();
-      const matches = rows.filter(row => {
-        if (chip !== 'all' && row.dataset.group !== chip) return false;
-        if (!query) return true;
-        const text = Array.from(row.cells).slice(0, -1).map(cell => cell.textContent).join(' ');
-        return text.toLowerCase().includes(query);
-      });
+      const filtering = chip !== 'all' || query !== '';
+      const matches = rows.filter(row => (chip === 'all' || has(row, chip)) && (!query || textOf(row).includes(query)));
       const shown = new Set();
-      if (grouped) {
-        // Each group shows its own first rows. A group that has rows and no match
-        // hides; one that is offline, loading or timed out stays, because nobody
-        // knows whether it would match.
-        const filtering = chip !== 'all' || query !== '';
+      if (tree) {
+        matches.forEach(row => shown.add(row));
+      } else if (grouped) {
+        // Each group shows its own first rows.
         for (const group of body.querySelectorAll('[data-host-group]')) {
           const own = matches.filter(row => group.contains(row));
           (expanded ? own : own.slice(0, LIMIT)).forEach(row => shown.add(row));
-          const holdsRows = group.dataset.hostState === 'rows' || group.dataset.hostState === 'stale';
-          group.hidden = filtering && holdsRows && own.length === 0;
         }
       } else {
         (expanded ? matches : matches.slice(0, LIMIT)).forEach(row => shown.add(row));
       }
       rows.forEach(row => { row.hidden = !shown.has(row); });
-      const text = matches.length
-        ? `Showing ${shown.size} of ${matches.length}`
-        : 'No matching results. Change the search or filter.';
+      // A group that has rows and no match hides; one that is offline, loading or
+      // timed out stays, because nobody knows whether it would match.
+      for (const group of body.querySelectorAll('[data-host-group]')) {
+        const holdsRows = group.dataset.hostState === 'rows' || group.dataset.hostState === 'stale';
+        group.hidden = filtering && holdsRows && !matches.some(row => group.contains(row));
+      }
+      // Stacks: a filter opens every group that has a match and hides the others.
+      for (const button of body.querySelectorAll('[data-ctr-chev]')) {
+        const members = document.getElementById(button.getAttribute('aria-controls'));
+        const any = Array.from(members.children).some(row => shown.has(row));
+        button.closest('li').hidden = filtering && !any;
+        const open = filtering ? any : chosen.get(button.dataset.ctrKey) ?? button.getAttribute('data-default') === 'true';
+        button.setAttribute('aria-expanded', String(open));
+        members.hidden = !open;
+      }
+      for (const list of body.querySelectorAll('.ctr-list')) {
+        const none = !Array.from(list.children).some(item => !item.hidden);
+        list.hidden = none;
+        if (list.previousElementSibling?.matches('.ctr-label')) list.previousElementSibling.hidden = none;
+      }
+      const text = !matches.length ? 'No matching results. Change the search or filter.'
+        : tree && !filtering ? '' : `Showing ${shown.size} of ${matches.length}`;
       if (summary.textContent !== text) summary.textContent = text;
+      if (!more) return;
       const hiddenCount = matches.length - shown.size;
       more.hidden = hiddenCount <= 0;
       more.textContent = `Show ${hiddenCount} more`;
     }
+
+    // The server says which groups start open; keep that before the script changes it.
+    function remember() {
+      for (const button of body.querySelectorAll('[data-ctr-chev]:not([data-default])')) {
+        button.dataset.default = button.getAttribute('aria-expanded');
+      }
+    }
+    function open(button, next) {
+      chosen.set(button.dataset.ctrKey, next);
+      button.setAttribute('aria-expanded', String(next));
+      document.getElementById(button.getAttribute('aria-controls')).hidden = !next;
+    }
+    // The keyboard layer opens and closes a selected group itself.
+    body.addEventListener('brine:row-toggle', event => {
+      const button = event.target.querySelector('[data-ctr-chev]');
+      if (button) chosen.set(button.dataset.ctrKey, event.detail.expanded);
+    });
 
     search.addEventListener('input', () => { expanded = false; render(); });
     for (const button of chips) {
@@ -93,73 +135,43 @@
         render();
       });
     }
-    more.addEventListener('click', () => { expanded = true; render(); search.focus({ preventScroll: true }); });
+    more?.addEventListener('click', () => { expanded = true; render(); search.focus({ preventScroll: true }); });
 
     // Do not replace rows during background polling while someone is operating them
-    // with the keyboard. Explicit retries and actions still run normally.
+    // with the keyboard. Explicit retries still run.
     body.addEventListener('htmx:beforeRequest', event => {
       const elt = event.detail.elt;
       if (grouped ? elt.matches('[data-host-group]') && elt.contains(document.activeElement)
         : elt === body && body.id === 'containers-body' && body.contains(document.activeElement)) event.preventDefault();
     });
-    let actionFocus;
     body.addEventListener('htmx:beforeSwap', event => {
-      const row = event.detail.target;
-      if (grouped && row.matches('[data-host-group]') && event.detail.requestConfig?.elt === row && row.contains(document.activeElement)) {
+      const target = event.detail.target;
+      if (grouped && target.matches('[data-host-group]') && event.detail.requestConfig?.elt === target && target.contains(document.activeElement)) {
         event.detail.shouldSwap = false;
-      } else if (row === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
+      } else if (target === body && event.detail.requestConfig?.elt === body && body.contains(document.activeElement)) {
         event.detail.shouldSwap = false;
-      } else if (row.matches('[data-inventory-row]') && row.contains(document.activeElement)) {
-        actionFocus = row.id;
       }
     });
-    document.body.addEventListener('htmx:afterSwap', event => {
-      if (!actionFocus || event.detail.target?.id !== actionFocus) return;
-      const row = document.getElementById(actionFocus);
-      actionFocus = undefined;
-      row?.cells[0]?.querySelector('a')?.focus({ preventScroll: true });
-    });
-    new MutationObserver(render).observe(body, { childList: true });
-    body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) render(); });
+    const changed = () => { remember(); render(); };
+    new MutationObserver(changed).observe(body, { childList: true });
+    body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) changed(); });
 
-    // A row opens its detail page when clicked anywhere but on a control.
+    // A row opens its detail page when clicked anywhere but on a control. A group
+    // with no page of its own opens or closes.
     body.addEventListener('click', event => {
-      if (event.target.closest('a, button, input, label, summary, select')) return;
-      const href = event.target.closest('[data-href]')?.dataset.href;
-      if (href) location.assign(href);
-    });
-
-    initColumns(view, table);
-    initLive(view, body);
-    render();
-  }
-
-  function initColumns(view, table) {
-    const menu = view.querySelector('[data-columns]');
-    if (!menu) return;
-    const key = `brine-columns-${menu.dataset.columns}`;
-    const boxes = Array.from(menu.querySelectorAll('[data-col-toggle]'));
-    let saved = {};
-    try { saved = JSON.parse(localStorage.getItem(key)) || {}; } catch (_) { /* defaults */ }
-    for (const box of boxes) if (typeof saved[box.dataset.colToggle] === 'boolean') box.checked = saved[box.dataset.colToggle];
-    function apply() {
-      table.dataset.hide = boxes.filter(box => !box.checked).map(box => box.dataset.colToggle).join(' ');
-    }
-    apply();
-    for (const box of boxes) {
-      box.addEventListener('change', () => {
-        apply();
-        try { localStorage.setItem(key, JSON.stringify(Object.fromEntries(boxes.map(b => [b.dataset.colToggle, b.checked])))); } catch (_) { /* this tab only */ }
-      });
-    }
-    menu.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && menu.open) {
-        event.stopPropagation();
-        menu.open = false;
-        menu.querySelector('summary').focus();
+      const chevron = event.target.closest('[data-ctr-chev]');
+      if (chevron) { open(chevron, chevron.getAttribute('aria-expanded') !== 'true'); return; }
+      if (event.target.closest('a, button, input, label, summary, select, [data-tip]')) return;
+      const row = event.target.closest('[data-row]');
+      if (row?.dataset.href) location.assign(row.dataset.href);
+      else {
+        const own = row?.querySelector('[data-ctr-chev]');
+        if (own) open(own, own.getAttribute('aria-expanded') !== 'true');
       }
     });
-    document.addEventListener('click', event => { if (menu.open && !menu.contains(event.target)) menu.open = false; });
+
+    initLive(view, body);
+    changed();
   }
 
   // The Live button shows the browser's preference and refreshes on request. Polling

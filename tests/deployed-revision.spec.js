@@ -117,22 +117,11 @@ test.describe('deployed revision on the stack status line', () => {
 });
 
 test.describe('restart counts', () => {
-  test('the Containers page shows counts, a real zero, and not-reported as a dash', async ({ page }) => {
-    await page.goto(base + '/containers');
-    await expect(page.getByRole('columnheader', { name: 'Restarts' })).toBeVisible();
-    const row = name => page.locator('#containers-body tr', { has: page.getByRole('link', { name, exact: true }) });
-    await expect(row('prometheus').locator('[data-col="restarts"]')).toHaveText('12');
-    await expect(row('grafana').locator('[data-col="restarts"]')).toHaveText('0');
-    await expect(row('sonarr').locator('[data-col="restarts"]')).toHaveText('41');
-    await expect(row('jellyfin').locator('[data-col="restarts"]')).toHaveText('—');
-    await expect(row('jellyfin').locator('[data-col="restarts"] [title]')).toHaveAttribute('title', 'Restart count not reported');
-  });
-
-  test('the Restarts column can be hidden from the Columns menu', async ({ page }) => {
-    await page.goto(base + '/containers');
-    await page.getByText('Columns', { exact: true }).click();
-    await page.locator('[data-col-toggle="restarts"]').uncheck();
-    await expect(page.getByRole('columnheader', { name: 'Restarts' })).toBeHidden();
+  test('a container\'s page shows its count, a real zero, and says when none is reported', async ({ page }) => {
+    for (const [name, count] of [['prometheus', '12'], ['grafana', '0'], ['sonarr', '41'], ['jellyfin', 'Not reported']]) {
+      await page.goto(base + '/containers/' + name);
+      await expect(page.locator('.ui-meta > span', { has: page.getByText('Restarts', { exact: true }) }).last()).toHaveText('Restarts' + count);
+    }
   });
 
   test('the stack Containers tab shows a count, a real zero, and not-reported as a dash', async ({ page }) => {

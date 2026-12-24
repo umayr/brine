@@ -14,6 +14,8 @@ DaisyUI or runtime icon library. Token tiers, themes and adding components are i
 - Say a state with `ui/state` (a mark, and words unless fine) and news with
   `ui/alert`; `ui/pips`, `ui/meter`, `ui/here` and a `data-tip` tooltip are the
   other shared parts. Each template under `templates/ui/` says how to call it.
+  `ui/container-tree` lists one host's containers by stack; actions are on the
+  container's page, not in the list.
 - On a phone (680 px and below) `ui/bar` is the fixed bar of places, with a
   `ui-sheet` dialog behind More. A page takes the bar for its own actions by
   giving their group the classes `ui-bar ui-bar-actions`; with `data-bar-actions`

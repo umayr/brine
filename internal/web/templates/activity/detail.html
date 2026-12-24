@@ -7,7 +7,8 @@
 <div class="activity-detail" data-activity-detail="{{.Rec.ID}}">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
   <div class="ui-head"><div><h1 class="ui-head-title">{{.Rec.Action}} · {{.Rec.Stack}}</h1>
-    <div class="ui-statusline" role="group" aria-label="Operation status">{{template "ui/state" (dict "Tone" .Rec.Tone "Label" .Rec.Label)}}<span>{{.Rec.Note}}</span></div></div></div>
+    </div></div>
+  <div role="group" aria-label="Operation status">{{if or (eq .Rec.Tone "err") (eq .Rec.Tone "warn") (eq .Rec.Tone "unknown")}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Rec.Tone .Rec.Label))}}<b>{{.Rec.Label}}</b> <span>{{.Rec.Note}}</span>{{template "ui/alert-close"}}{{else}}<div class="ui-statusline">{{template "ui/state" (dict "Tone" .Rec.Tone "Label" .Rec.Label)}}<span>{{.Rec.Note}}</span></div>{{end}}</div>
   <div class="ui-meta" role="group" aria-label="Operation overview">
     <span><span class="ui-meta-l">Record</span>{{.Rec.RecordKind}}</span>
     <span><span class="ui-meta-l">Target</span>{{.Rec.Target}}</span>

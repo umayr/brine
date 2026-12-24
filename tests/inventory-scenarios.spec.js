@@ -197,15 +197,25 @@ test('attention honours reduced motion and has no animation of its own', async (
 // ---- Containers list on the busy inventory ----
 
 const chip = (page, name) => page.locator('.ui-chip').filter({ hasText: name });
-const rowFor = (page, name) => page.locator('#containers-body tr[data-inventory-row]').filter({ has: page.getByRole('link', { name, exact: true }) });
+const rowFor = (page, name) => page.locator('#containers-body [data-inventory-row]').filter({ has: page.getByRole('link', { name, exact: true }) });
+// Groups with nothing wrong start closed; open them all to read their rows.
+async function openGroups(page) {
+  await expect(page.locator('#containers-body [data-inventory-row]').first()).toBeAttached();
+  const closed = page.locator('#containers-body [data-ctr-chev][aria-expanded="false"]');
+  while (await closed.count()) await closed.first().click();
+}
 
-test('containers: problems come first, each state has one badge with the raw status beside it', async ({ page }) => {
+test('containers: groups with a problem come first and open, each state has one mark with the raw status beside it', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
   await expect(page.locator('[data-inventory-count]')).toHaveText('13');
-  const rows = page.locator('#containers-body tr[data-inventory-row]');
-  const groups = await rows.evaluateAll(els => els.map(el => el.dataset.group));
-  expect(groups.slice(0, 7)).toEqual(Array(7).fill('problems'));
-  expect(groups.slice(7)).not.toContain('problems');
+  // A group holding something wrong or unknown is open; every other one starts closed.
+  const groups = await page.locator('#containers-body .ctr-group').evaluateAll(els => els.map(el => ({
+    open: el.querySelector('[data-ctr-chev]').getAttribute('aria-expanded') === 'true',
+    bad: !!el.querySelector('.ctr-members .ui-mark-wrong, .ctr-members .ui-mark-unknown'),
+  })));
+  expect(groups.some(g => g.bad)).toBe(true);
+  for (const group of groups) if (group.bad) expect(group.open).toBe(true);
+  await openGroups(page);
   const expected = {
     prometheus: ['Exited', 'Exited (137) 18 minutes ago'],
     loki: ['Unhealthy', 'Up 3 days (unhealthy)'],
@@ -217,24 +227,23 @@ test('containers: problems come first, each state has one badge with the raw sta
     mystery: ['Exited, code unknown', 'Exited'],
     edge: ['Unknown', 'Engine did not report a state'],
   };
-  for (const [name, [badge, status]] of Object.entries(expected)) {
+  for (const [name, [label, status]] of Object.entries(expected)) {
     const row = rowFor(page, name);
-    // A fine state is the mark alone; every other one also says it.
-    if (badge === 'Running') await expect(row.locator('.ui-state [role="img"]')).toHaveAttribute('aria-label', badge);
-    else await expect(row.locator('.ui-state .ui-word')).toHaveText(badge);
-    await expect(row.locator('[data-col="status"]')).toHaveText(status);
+    await expect(row.locator('.ctr-row-name [role="img"]')).toHaveAttribute('aria-label', label);
+    await expect(row.locator('.ctr-status')).toHaveText(status);
   }
-  await expect(rowFor(page, 'prometheus').locator('.ui-state .ui-mark')).toHaveClass(/ui-mark-wrong/);
-  await expect(rowFor(page, 'edge').locator('.ui-state .ui-mark')).toHaveClass(/ui-mark-unknown/);
+  await expect(rowFor(page, 'prometheus').locator('.ui-mark')).toHaveClass(/ui-mark-wrong/);
+  await expect(rowFor(page, 'edge').locator('.ui-mark')).toHaveClass(/ui-mark-unknown/);
+  await expect(rowFor(page, 'grafana').locator('.ui-mark')).toHaveClass(/ui-mark-ok/);
 });
 
 test('containers: chips count and filter, unknown is its own chip, and the text filter combines with them', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
   await expect(page.locator('[data-inventory-count]')).toHaveText('13');
-  for (const [name, n] of [['All', 13], ['Problems', 7], ['Running', 2], ['Stopped', 2], ['Unknown', 2]]) {
-    await expect(chip(page, name)).toContainText(String(n));
+  for (const [name, n] of [['All', 13], ['Problems', 7], ['Stopped', 2], ['Unknown', 2]]) {
+    await expect(chip(page, name).locator('.ui-chip-count')).toHaveText(String(n));
   }
-  const visible = page.locator('#containers-body tr[data-inventory-row]:visible');
+  const visible = page.locator('#containers-body [data-inventory-row]:visible');
   await chip(page, 'Unknown').click();
   await expect(chip(page, 'Unknown')).toHaveAttribute('aria-pressed', 'true');
   await expect(visible).toHaveCount(2);
@@ -245,33 +254,24 @@ test('containers: chips count and filter, unknown is its own chip, and the text 
   await expect(visible).toHaveCount(1);
   await expect(visible.first()).toContainText('worker');
   await page.getByRole('searchbox', { name: 'Search containers' }).fill('media');
-  // The text matches the stack column too; the Problems chip keeps jellyfin (stopped) out.
+  // The text matches the stack's name too; the Problems chip keeps jellyfin (stopped) out.
   await expect(visible).toHaveCount(1);
   await expect(visible.first()).toContainText('sonarr');
   await chip(page, 'All').click();
   await expect(visible).toHaveCount(2);
 });
 
-test('containers: the Columns menu switches optional columns and remembers them in this browser', async ({ page }) => {
+test('containers: what the list leaves out is on the container page', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
-  const table = page.getByRole('table', { name: 'Containers' });
-  await expect(table.getByRole('columnheader', { name: 'Image' })).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: 'ID' })).toBeHidden();
-  await expect(table.getByRole('columnheader', { name: 'Health' })).toBeHidden();
-  await page.getByText('Columns', { exact: true }).click();
-  await page.getByLabel('ID', { exact: true }).check();
-  await page.getByLabel('Health', { exact: true }).check();
-  await page.getByLabel('Image', { exact: true }).uncheck();
-  await expect(table.getByRole('columnheader', { name: 'ID' })).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: 'Health' })).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: 'Image' })).toBeHidden();
-  await expect(rowFor(page, 'loki').locator('[data-col="health"]')).toHaveText('unhealthy');
-  await expect(rowFor(page, 'grafana').locator('[data-col="health"]')).toHaveText('Not reported');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('details[data-columns]')).not.toHaveAttribute('open', '');
-  await page.reload();
-  await expect(table.getByRole('columnheader', { name: 'ID' })).toBeVisible();
-  await expect(table.getByRole('columnheader', { name: 'Image' })).toBeHidden();
+  await openGroups(page);
+  const fact = name => page.locator('.ui-meta > span', { has: page.getByText(name, { exact: true }) }).last();
+  await rowFor(page, 'loki').getByRole('link', { name: 'loki', exact: true }).click();
+  await expect(fact('Health')).toHaveText('Healthunhealthy');
+  await expect(fact('ID')).toBeVisible();
+  await page.goBack();
+  await openGroups(page);
+  await rowFor(page, 'grafana').getByRole('link', { name: 'grafana', exact: true }).click();
+  await expect(fact('Health')).toHaveText('HealthNot reported');
 });
 
 test('containers: the Live indicator follows the browser preference and Refresh works when it is off', async ({ page }) => {
@@ -290,34 +290,38 @@ test('containers: the Live indicator follows the browser preference and Refresh 
   await expect.poll(() => reads).toBe(1);
 });
 
-test('containers: j/k and Enter work on the rows, and clicking a row opens it', async ({ page }) => {
+test('containers: j/k and Enter work on the groups and rows, and clicking a row opens it', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/containers');
   await expect(page.locator('[data-inventory-count]')).toHaveText('13');
   await page.keyboard.press('j');
-  const first = page.locator('#containers-body tr[data-row]:visible').first();
-  await expect(first).toHaveAttribute('aria-selected', 'true');
+  const rows = page.locator('#containers-body [data-row]:visible');
+  await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('j');
+  await expect(rows.nth(1)).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/containers\/[^/]+$/);
   await page.keyboard.press('Escape');
   await expect(page).toHaveURL(fixtures.urls.busy + '/containers');
-  await rowFor(page, 'grafana').locator('[data-col="image"]').click();
+  await openGroups(page);
+  await rowFor(page, 'grafana').locator('.ctr-what').click();
   await expect(page).toHaveURL(/\/containers\/a1111/);
 });
 
 for (const colorScheme of ['light', 'dark']) {
-  test(`containers on a phone are cards with state, raw status and actions visible: ${colorScheme}`, async ({ page }, testInfo) => {
+  test(`containers on a phone show name, raw status and logs, with actions one tap away: ${colorScheme}`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
     await page.goto(fixtures.urls.busy + '/containers');
-    await expect(page.locator('#containers-body tr[data-inventory-row]').first()).toBeVisible();
-    await expect(page.locator('thead')).toBeHidden();
     const card = rowFor(page, 'prometheus');
-    await expect(card.locator('.ui-state')).toBeInViewport();
-    await expect(card.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(card.locator('.ctr-status')).toBeVisible();
+    await card.scrollIntoViewIfNeeded();
+    await expect(card.locator('.ctr-status')).toBeInViewport();
     await expect(card.getByRole('link', { name: 'Logs for prometheus' })).toBeInViewport({ ratio: 1 });
-    await expect(rowFor(page, 'grafana').getByRole('button', { name: 'Emergency stop' })).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath('containers-mobile.png'), fullPage: true });
+    await card.getByRole('link', { name: 'prometheus', exact: true }).click();
+    const actions = page.getByRole('group', { name: 'Container actions' });
+    await expect(actions.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
   });
 }
 
@@ -344,6 +348,7 @@ test('container detail: crumbs, status line, visible actions, meta strip and det
   await expect(crumbs.getByRole('link', { name: 'Containers' })).toHaveAttribute('href', '/containers');
   await expect(crumbs.locator('[aria-current="page"]')).toHaveText('prometheus');
   await expect(page.locator('#container-state')).toContainText('Exited');
+  await expect(page.locator('#container-mark .ui-mark')).toHaveClass(/ui-mark-wrong/);
   await expect(page.locator('#container-status')).toHaveText('Exited (137) 18 minutes ago');
   const actions = page.getByRole('group', { name: 'Container actions' });
   for (const name of ['Start', 'Emergency stop', 'Restart']) await expect(actions.getByRole('button', { name, exact: true })).toBeVisible();

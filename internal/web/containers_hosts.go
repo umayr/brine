@@ -84,6 +84,9 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 		g.Name = h.hostName(host.ID)
 	}
 	g.limit(mayOf(r))
+	if kind == kindContainers {
+		g.Tree = containerTree(g.ID, g.Name, g.Containers, h.brineStacks(), g.State == groupStale)
+	}
 	h.renderPartial(w, r, "container-group", g)
 }
 
@@ -91,7 +94,8 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 
 type remoteContainer struct {
 	HostID, HostName string
-	Row              groupRowView
+	// Base is where the actions are sent, and Href the container's page.
+	Base, Href string
 	// Actions are all three, whatever the state: the page does not reload after
 	// a change, as this host's detail page does not.
 	Actions    []rowAction
@@ -139,7 +143,7 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 	}
 	why := changeRefusal(host)
 	service := h.hostServiceOK(host, c)
-	row := remoteRow(host, *c, why, service)
+	attachRestarts(ctx, h.hosts.engines.Engine(host.ID), c)
 	data := &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers?host=" + host.ID},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: host.Name, Href: "/containers?host=" + host.ID}, {Label: c.Name}},
@@ -147,7 +151,8 @@ func (h *Handler) hostContainerDetail(w http.ResponseWriter, r *http.Request) {
 		MetricsAvailable: remoteMetrics(host, h.hosts.engines.Engine(host.ID)),
 		ConsoleAvailable: h.consoleShown(r, host.ID) && engine.ConsoleCandidate(c),
 		Remote: &remoteContainer{
-			HostID: host.ID, HostName: host.Name, Row: row, Why: why, Actions: allowedActions(detailActions(*c, why, service), mayOf(r)),
+			HostID: host.ID, HostName: host.Name, Why: why,
+			Base: "/web/hosts/" + host.ID + "/containers/" + c.ID, Href: "/hosts/" + host.ID + "/containers/" + c.ID, Actions: allowedActions(detailActions(*c, why, service), mayOf(r)),
 			LogsURL:    "/web/hosts/" + host.ID + "/containers/" + c.ID + "/logs",
 			MetricsURL: "/web/hosts/" + host.ID + "/containers/" + c.ID + "/metrics",
 		},
@@ -341,13 +346,7 @@ func (h *Handler) hostChanged(w http.ResponseWriter, r *http.Request, host hosts
 		notice.Text = "The result is unknown; the container was read again."
 	}
 	setNotice(w, notice)
-	if r.URL.Query().Get("view") == "state" {
-		h.renderPartial(w, r, "container-state", c)
-		return
-	}
-	sent := remoteRow(host, *c, changeRefusal(host), h.hostServiceOK(host, c))
-	sent.Actions = allowedActions(sent.Actions, mayOf(r))
-	h.renderPartial(w, r, "host-container-row", sent)
+	h.renderChanged(w, r, c)
 }
 
 // detailActions are start, stop and restart. A container Dill manages has its

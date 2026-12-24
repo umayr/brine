@@ -6,13 +6,13 @@
 {{define "content"}}
 {{if .Groups}}{{template "resources-grouped" .}}{{else}}
 <div class="ui-head">
-  <h1 class="ui-head-title">Networks &amp; volumes</h1>
+  <h1 class="sr-only">Networks &amp; volumes</h1>
   <span class="ui-head-spacer"></span>
   <a class="ui-button ui-button-outline" href="/resources">{{icon "rotate-cw"}}<span>Refresh inventory</span></a>
 </div>
 <p class="set-lead">Read-only inventory from the configured local engine ({{.RuntimeEngine}}).</p>
 <p class="ui-note">Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</p>
-{{if not .Inventory.AttachmentsComplete}}<p class="set-note" role="status">Container attachment information is incomplete or unavailable.</p>{{end}}
+{{if not .Inventory.AttachmentsComplete}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Container attachment information is incomplete or unavailable.</span>{{template "ui/alert-close"}}{{end}}
 
 <div class="ui-toolbar lib-toolbar">
   <label class="ui-filter">{{icon "search"}}<input type="search" data-filter data-filter-rows="#resources-tables" data-filter-empty="#resources-none" aria-label="Filter networks and volumes" placeholder="Filter networks and volumes"></label>
@@ -73,7 +73,7 @@
 {{define "resources-grouped"}}
 <div class="inv" data-inventory-view="resources">
   <header class="ui-head">
-    <h1 id="resources-heading" class="ui-head-title" tabindex="-1">Networks &amp; volumes<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
+    <h1 id="resources-heading" class="sr-only" tabindex="-1">Networks &amp; volumes<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
   </header>
   <p class="ui-note">Read-only inventory from each host's engine. Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</p>
   <div class="ui-toolbar" data-inventory-controls="resources-groups">

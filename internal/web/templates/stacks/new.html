@@ -27,7 +27,7 @@
 
     <div class="ui-form">
       <label for="local-stack-name">Stack name</label>
-      <input id="local-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+      <input id="local-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
     </div>
@@ -88,7 +88,7 @@ config {
     hx-on::response-error="document.getElementById('compose-result').textContent = 'The file could not be converted. Nothing was stored.'">
     <div class="ui-form">
       <label for="compose-stack-name">Stack name</label>
-      <input id="compose-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+      <input id="compose-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <label for="compose-text">Compose file</label>
       <textarea id="compose-text" name="compose" class="ui-textarea ui-mono nf-compose-input" rows="12" spellcheck="false" autocomplete="off" autocapitalize="off" required></textarea>
       <label for="compose-file">Or choose a file</label>
@@ -131,7 +131,7 @@ config {
 
     <div class="ui-form">
       <label for="git-stack-name">Stack name</label>
-      <input id="git-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
+      <input id="git-stack-name" type="text" name="name" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <span class="ui-form-label">Runtime engine</span>
       <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
       <label for="git-url">Git URL</label>

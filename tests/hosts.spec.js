@@ -110,12 +110,37 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await context.close();
 });
 
+test('detail page: an engine disk 90% full or more raises an alert, below that none', async ({ browser }) => {
+  const { page, context } = await open(browser, '/hosts');
+  const id = await hostId(page, 'node-b');
+  let available = 40;
+  let served = 0;
+  await page.route('**/web/hosts/stream?**', route => { served++; return route.fulfill({
+    contentType: 'text/event-stream',
+    body: `retry: 60000\nevent: sample\ndata: ${JSON.stringify({ host: id, sampled_at: Date.now(), engine_set: true, disk_total: 100, disk_available: available })}\n\n`,
+  }); });
+  await page.goto(new URL('/hosts/' + id, base).href);
+  const alert = page.locator('[data-disk-alert]');
+  const reading = page.getByRole('heading', { name: 'Engine data disk 60%' });
+  await expect(reading).toBeVisible();
+  await expect(alert).toBeHidden();
+  available = 5;
+  await page.reload();
+  await expect(alert).toBeVisible();
+  await expect(alert).toContainText('node-b engine disk 95% full');
+  await expect(alert.getByRole('img', { name: 'Wrong' })).toBeVisible();
+  await expect(alert.getByRole('link', { name: 'Images' })).toHaveAttribute('href', '/images?host=' + id);
+  expect(served).toBeGreaterThanOrEqual(2);
+  await context.close();
+});
+
 test('detail page: facts, four live charts, tooltip and keyboard reading', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
   const id = await hostId(page, 'node-b');
   await page.goto(new URL('/hosts/' + id, base).href);
   await expect(page.locator('h1')).toHaveText('node-b');
-  await expect(page.locator('.ui-statusline')).toContainText('Connected');
+  // Fine is the mark alone, named for readers that cannot see it.
+  await expect(page.locator('.ui-statusline').getByRole('img', { name: 'Connected' })).toBeVisible();
   await expect(page.locator('.ui-statusline')).toContainText('Deploy enabled');
   await expect(page.locator('.hosts-meta')).toContainText('Docker 27.3.1');
   await expect(page.locator('.hosts-meta')).toContainText('Ubuntu 24.04 · 16 CPUs · 64 GiB');
