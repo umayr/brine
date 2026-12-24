@@ -133,6 +133,8 @@ type stackDetailData struct {
 	HostName    string
 	HostChoices []targetChoice
 	HostNote    string
+	// HostPending is that HostNote speaks of a request with no final answer.
+	HostPending bool
 	// ForgetOffered replaces Delete when the stack's host cannot answer it:
 	// HostGone means it is no longer paired, and ForgetUnresolved that a request
 	// sent to it has no final answer.

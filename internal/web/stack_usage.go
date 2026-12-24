@@ -37,6 +37,8 @@ type serviceUsage struct {
 	// Containers is how many the service has, Running how many of them run.
 	Containers, Running int
 	CPU, Memory         string
+	// MemoryExact is Memory to the byte.
+	MemoryExact string
 	// The meters are nil when there is no share to draw: no reading, or memory
 	// without a limit.
 	CPUMeter, MemoryMeter *meterView
@@ -250,6 +252,7 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 		}
 		if u.MemoryBytes != nil {
 			u.Memory = strings.TrimSpace(hostBytes(*u.MemoryBytes))
+			u.MemoryExact = fmt.Sprintf("%d B", *u.MemoryBytes)
 			if u.MemoryLimit != nil && *u.MemoryLimit > 0 {
 				m := meter(100*float64(*u.MemoryBytes)/float64(*u.MemoryLimit), u.Service+" memory "+u.Memory+" of "+strings.TrimSpace(hostBytes(*u.MemoryLimit)), u.Memory, false)
 				u.MemoryMeter = &m

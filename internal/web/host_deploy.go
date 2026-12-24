@@ -2110,7 +2110,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 	case err != nil:
 		d.HostNote = "Saved host deploy state cannot be read, so this stack cannot be deployed."
 	case rec != nil:
-		d.HostNote = "A deploy request to " + d.HostName + " has no final answer. Open History."
+		d.HostNote, d.HostPending = "A deploy request to "+d.HostName+" has no final answer.", true
 	}
 }
 

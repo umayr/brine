@@ -325,9 +325,10 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	if d.HostActionsUnknown && d.Silent == "" && d.CanRun() {
 		out = append(out, stackAlert{Level: levelUnknown, Subject: d.HostName, Text: "could not be asked what it offers, so only Plan is shown"})
 	}
-	if d.HostNote != "" {
+	// A note of an unresolved request is what the last attempt's alert says.
+	if d.HostNote != "" && !(d.HostPending && d.LastAttempt != nil && d.LastAttempt.record.Unresolved()) {
 		a := stackAlert{Level: noticeLevel("warn", d.HostNote), ID: "stack-host-note", Text: d.HostNote}
-		if strings.Contains(d.HostNote, "History") {
+		if d.HostPending {
 			a.Links = []alertAction{{Label: "History", Href: history}}
 		}
 		out = append(out, a)
@@ -336,12 +337,16 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	if a := d.LastAttempt; a != nil {
 		r := a.record
 		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.pendingAfter() {
-			out = append(out, stackAlert{Level: levelWaiting, Text: capitalize(a.Action) + " running", At: a.started,
+			out = append(out, stackAlert{Level: levelWaiting, Text: capitalize(actionWord(a.Action)) + " running", At: a.started,
 				Links: []alertAction{{Label: "Watch", Href: history}}})
 		} else {
-			alert := stackAlert{Level: levelWrong, Text: "Last " + a.Action + ": " + a.Label, At: a.started,
+			alert := stackAlert{Level: levelWrong, Text: attemptText(a), At: a.started,
 				Links: []alertAction{{Label: "History", Href: history}}}
-			if a.Tone == attentionUnknown {
+			switch {
+			case r.Unresolved():
+				// It blocks the next deploy: one alert says both.
+				alert.Text = "A deploy request to " + d.HostName + " has no final answer"
+			case a.Tone == attentionUnknown:
 				alert.Level = levelUnknown
 			}
 			if item, ok := deployAttention(stackDeploy{Stack: stack.Name, HostName: d.HostName, Record: r}, time.Now(), h.pendingAfter()); ok {
@@ -384,6 +389,26 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		return cmp.Compare(levelRank[a.Level], levelRank[b.Level])
 	})
 	return out
+}
+
+// actionWord is a recorded action in plain words.
+func actionWord(action string) string {
+	switch {
+	case action == hostdeploy.ActionUp:
+		return "deploy"
+	case strings.HasPrefix(action, "recover "):
+		return "recovery"
+	}
+	return action
+}
+
+// attemptText says how the last attempt ended.
+func attemptText(a *lastAttempt) string {
+	sep := " "
+	if a.Tone == attentionUnknown || a.record.Fenced {
+		sep = ": "
+	}
+	return "Last " + actionWord(a.Action) + sep + a.Label
 }
 
 // pageRow is the stack's row as its page draws it.

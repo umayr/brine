@@ -51,3 +51,27 @@ func TestStackPageOfASilentHost(t *testing.T) {
 		}
 	}
 }
+
+// A request with no final answer is told once, and a running one as running.
+func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
+	for _, tc := range []struct {
+		outcome, want, never string
+		age                  time.Duration
+	}{
+		{hostdeploy.OutcomeUnknown, "has no final answer</span>", "Last deploy", time.Minute},
+		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer</span>", time.Minute},
+	} {
+		r, _ := newLocalDeployRig(t)
+		rec := hostRecord(hostdeploy.LocalHost, "up", tc.outcome, "workspace", "", -tc.age, "")
+		rec.Stack = "web"
+		if err := r.svc.Store.Save(rec); err != nil {
+			t.Fatal(err)
+		}
+		page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+		_, news, _ := strings.Cut(page, `id="stack-news"`)
+		news, _, _ = strings.Cut(news, `id="stack-service-news"`)
+		if n := strings.Count(news, "data-stack-news"); n != 1 || !strings.Contains(news, tc.want) || strings.Contains(news, tc.never) || strings.Contains(news, "Open History") || !strings.Contains(news, "data-relative") {
+			t.Errorf("%s: %d alerts: %s", tc.outcome, n, news)
+		}
+	}
+}

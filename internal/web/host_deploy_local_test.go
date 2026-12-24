@@ -182,7 +182,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Last up: failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
+	if !strings.Contains(page, "<span>Last deploy failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
 		t.Fatalf("the agent's failed deploy is not in an alert: %s", page)
 	}
 	older := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
@@ -190,7 +190,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 	if err := r.svc.Store.Save(older); err != nil {
 		t.Fatal(err)
 	}
-	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Last up: failed</span>") {
+	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Last deploy failed</span>") {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
@@ -199,7 +199,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>Last restart: failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
+	if !strings.Contains(page, "<span>Last restart failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
 		t.Fatalf("the newer failed request is not in an alert: %s", page)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
@@ -209,7 +209,7 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if strings.Contains(page, "<span>Last restart: failed</span>") || strings.Contains(page, "<span>Last up: failed</span>") {
+	if strings.Contains(page, "<span>Last restart failed</span>") || strings.Contains(page, "<span>Last deploy failed</span>") {
 		t.Fatalf("a failure from before a success is still in an alert: %s", page)
 	}
 }
