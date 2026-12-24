@@ -81,6 +81,12 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	defer pending.Close()
 	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
 	defer a.out.close()
+	// No image is removed by hand while this may need it.
+	images, err := h.state.ShareImages(ctx)
+	if err != nil {
+		return a.finish(ctx, journalError(err))
+	}
+	defer images()
 	defer func() {
 		// A panic in run unwinds run's own defers first, so the qualified
 		// journal's lock and the secrets lock are already released when it is

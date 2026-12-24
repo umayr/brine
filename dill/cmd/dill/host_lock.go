@@ -78,13 +78,20 @@ func lockHostState(ctx context.Context, opts commandOptions, engine orchestrator
 		}
 		return hostStack{}, fmt.Errorf("take the lock of stack %s in %s: %w", stack, marker.Dir, err)
 	}
+	// Nor does Brine remove an image this command may need.
+	images, err := state.ShareImages(wait)
+	if err != nil {
+		lock.Release()
+		state.Close()
+		return hostStack{}, fmt.Errorf("take the image lock in %s: %w", marker.Dir, err)
+	}
 	switch id, err := state.Unresolved(ctx, engineID, stack); {
 	case err != nil:
 		fmt.Fprintf(hostLockOutput, "Warning: could not read the host deploy records of stack %s in %s: %v\n", stack, marker.Dir, err)
 	case id != "":
 		fmt.Fprintf(hostLockOutput, "Warning: an earlier host deploy of stack %s (request %s) ended with an unknown outcome. Brine refuses new deploys of this stack until someone acknowledges it there; this command goes ahead.\n", stack, id)
 	}
-	return hostStack{release: func() { lock.Release(); state.Close() }, state: state, engineID: engineID, dir: marker.Dir}, nil
+	return hostStack{release: func() { images(); lock.Release(); state.Close() }, state: state, engineID: engineID, dir: marker.Dir}, nil
 }
 
 // openHostFolder opens the state folder the engine's marker names, without
