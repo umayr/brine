@@ -349,9 +349,11 @@ type hostReviewData struct {
 	// and RemovesGone says it removes their containers.
 	Gone        []goneService
 	RemovesGone bool
-	Quiet       int
-	Hooks       []hostHook
-	TakeOver    bool
+	// Recreates says it recreates every container, changed or not.
+	Recreates bool
+	Quiet     int
+	Hooks     []hostHook
+	TakeOver  bool
 	// Approval is set where a second person is needed.
 	Approval *approvalView
 	// OwnerOnly leaves out what only an owner may choose.
@@ -558,7 +560,7 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	d.Deploys, d.ActionName, d.Recover = hostdeploy.IsDeploy(rec.ActionName()), rec.ActionName(), rec.Recover()
 	d.Rollback, d.RollbackSupported = rec.Rollback(), rec.RollbackSupported
-	d.RemovesGone = rec.RemovesServices()
+	d.RemovesGone, d.Recreates = rec.RemovesServices(), rec.Recreates()
 	d.Volumes, d.VolumesUnknown = rec.TakeOverVolumes, rec.VolumesUnknown
 	for _, name := range d.Volumes {
 		if project, ok := rec.OtherVolumes[name]; ok {
@@ -1065,7 +1067,7 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		errors.Is(err, hostdeploy.ErrUnrecordedSnapshot), errors.Is(err, hostdeploy.ErrDataRequest), errors.Is(err, hostdeploy.ErrHostBusy),
 		errors.Is(err, hostdeploy.ErrRemovalUnsupported), errors.Is(err, hostdeploy.ErrRemovalRequest),
 		errors.Is(err, hostdeploy.ErrDeleteDataUnsupported), errors.Is(err, hostdeploy.ErrDeleteDataRequest),
-		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
+		errors.Is(err, hostdeploy.ErrRemoveServicesRequest), errors.Is(err, hostdeploy.ErrRecreateRequest), errors.Is(err, hostdeploy.ErrOwnerOnly):
 		// Brine's own errors, lowercase as errors are; the page shows a sentence.
 		n.Text = sentence(err.Error()) + ". Nothing was sent."
 	default:
@@ -1274,6 +1276,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 	}
 	chooseRemoval(&in, r.PostFormValue("remove"))
 	chooseServiceRemoval(&in, r.PostFormValue("prune"))
+	in.Recreate = r.PostFormValue("recreate") == "on"
 	rec, err := h.hostDeploy.Plan(r.Context(), in)
 	if timeout := (*hostdeploy.TimeoutError)(nil); errors.As(err, &timeout) {
 		// Whatever was under way, no review was stored.
