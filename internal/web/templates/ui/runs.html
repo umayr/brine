@@ -3,7 +3,7 @@
 {{if .CanRun}}{{if not .Active}}
 <form method="post" action="/web/runs/{{.ID}}/plan">
   <input type="hidden" name="_csrf" value="{{.CSRF}}">
-  <button type="submit" class="ui-button ui-button-primary ui-button-sm">Plan run</button>
+  <button type="submit" class="ui-button {{if .CanStart}}ui-button-outline{{else}}ui-button-primary{{end}} ui-button-sm">{{if .CanStart}}Plan again{{else}}Plan run{{end}}</button>
   <span class="set-note">Nothing is changed. An update pulls its images first.</span>
 </form>
 {{end}}{{end}}
