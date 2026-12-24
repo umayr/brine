@@ -1,8 +1,72 @@
 # Move a stack to another host
 
 Changing a stack's target moves its recipe, files, variables and secret bindings,
-**not its data**. This moves a stack from host **A** to host **B** with its
-volumes and folders. The app is down from step 4 to step 6.
+**not its data**. Brine can move a stack [with its volumes and
+folders](#with-brine). What it refuses, you can move [by hand](#by-hand).
+
+## With Brine
+
+**Details → Move to another host**, beside the target, in an owner's browser
+session. Both hosts need deploy access and a [current agent](hosts.md#change-upgrade-move-remove).
+
+1. Choose the host and press **Review**. Brine lists what would be copied, with
+   sizes, what stays behind, roughly how long the app is down, and everything that
+   stands against the move. This changes nothing.
+2. Type the stack's name and press **Take down and move**. Brine asks both hosts
+   again, takes the app down, locks the stack on both, copies each volume and
+   data folder, compares every copy, and changes the target.
+3. **Plan** and apply on the new host. The app does not start there by itself.
+   Then check the app, and do what the page lists: point DNS or your proxy at the
+   new host, and save again the triggers, schedules, update rule and backup that
+   were for the old one. The move turns Git auto-deploy off.
+
+The page of the move shows each step, what has been copied, and what went wrong.
+Anyone who may read the stack can open it. You can close it: the move goes on, also
+after Brine restarts.
+
+- **While it runs, nothing else is done with the stack**: deploys, updates,
+  triggers, schedules, backups, runs, Git auto-deploy, a change of target, delete
+  and accepting an agent's draft are refused with `stack_moving`. You can still
+  edit its files.
+- A host takes part in one move at a time. Another waits, and says for what.
+- When a host is away or busy, Brine tries again by itself, at most every 30
+  seconds.
+- When it cannot know what to do, such as a down without a final answer or a copy
+  that differs, the move **waits for you**: the stack's page, the list, Needs
+  attention and an [alert](alerts.md) say so. **Go on** tries that step again.
+- **Cancel move** works until the target changes. The stack stays on the old host,
+  the copies on the new one are deleted, and the app is **not** started again:
+  press **Plan** on the old host. If the new host cannot be asked, Brine waits for
+  it, or you cancel without it by typing the stack's name, once you have made sure
+  that the app does not run there.
+
+**The old data stays.** Brine never deletes it; the page shows what to delete by
+hand, and the old host does not start the stack meanwhile
+([how](hosts.md#a-stack-that-moves-with-its-data)). **Return to the old copy**
+takes the app down on the new host and sets the target back. The old host has the
+data as it was at the move: **what was written since is lost to it**, and stays on
+the new host.
+
+Brine refuses, before anything is changed:
+
+- hosts of another engine kind (Docker and Podman) or CPU type, one that is not
+  connected, has no deploy access or an older agent;
+- a stack that [needs a second person](deploying.md#needs-a-second-person), has a
+  request without a final answer, or has an [agent's source](security.md#agents)
+  nobody applied;
+- one that runs Brine or an agent itself, or that Brine did not deploy;
+- anonymous volumes, volumes with a driver or options, volumes another app uses,
+  device files, and data with another file system mounted inside it;
+- a new host that already has the stack, a volume or a data folder of it, or too
+  little space, or, if rootless, too few file owners.
+
+If a host still has the mark of a move that Brine no longer knows, for example
+after restoring a backup, a review to that host shows **End the unfinished move**.
+
+## By hand
+
+This moves a stack from host **A** to host **B**. The app is down from step 4 to
+step 6.
 
 Run the commands on A, in a root shell, unless a step says otherwise. Replace the
 words in capitals:

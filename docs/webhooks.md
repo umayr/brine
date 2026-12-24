@@ -144,6 +144,7 @@ Events never carry source, environment values, secrets or logs.
 | `image.pin_outdated` | As above, for a recipe that pins a digest: an update does not fetch the new one |
 | `image.version_available` | A [later version](deploying.md#later-versions) was found for a stack, once for each. Names the stack only |
 | `stack.broken`, `stack.recovered` | [An app broke](alerts.md#an-app-broke), and is fine again. `services` names up to 16 |
+| `stack.move_waiting` | A [move](moving-a-stack.md#with-brine) of the stack stopped and needs a person. `reason` says why |
 | `container.state_changed`, `container.health_changed`, `stack.health_changed`, `target.connectivity_changed` | Observed, not commands |
 
 A terminal operation event that saved, restored or removed saved data has

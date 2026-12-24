@@ -5,7 +5,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Built-in limits
 
 - One engine per Brine or agent process; a stack has one target. Changing it
-  moves no data: [move a stack by hand](moving-a-stack.md).
+  moves no data: [move the stack](moving-a-stack.md) for that.
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
@@ -67,7 +67,14 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   copied.
 - Volumes that only snapshot commands use, and saved snapshots, stay on the old
   host.
-- A copy that is cut short starts again from the beginning of that volume.
+- A copy that is cut short starts again from the beginning of that volume. All
+  data goes through Brine, so its link to both hosts sets the speed.
+- The app is down for the whole copy. For large data, the
+  [guide by hand](moving-a-stack.md#3-large-data-copy-most-of-it-first-optional)
+  copies most of it first.
+- Once the new host has begun to take over (**Unlock the new host**), a move can
+  be neither cancelled nor returned until that host answers.
+- After a cancelled move the app stays down until you apply its plan.
 - The mark that keeps the old copy from starting does not stop `docker run` or
   `docker start`, and a volume prune can remove it. The agent's own note still
   stops deploys then, but not `dill`.

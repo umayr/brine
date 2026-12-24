@@ -35,6 +35,7 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | `GET/POST .../git/push` | See [push](#git-push) |
 | `PUT .../auto-rollback` | `{"auto_rollback":true}` ([automatic deploys](going-back.md#automatic-deploys)) |
 | `GET/POST .../backup` | [Backups](stack-backups.md#api) |
+| `GET .../move` | The stack's last [move](moving-a-stack.md#with-brine): `state` (`moving`, `cancelling`, `returning`, `done`, `cancelled`, `refused`, `returned`), `step`, `waits_for_person` with the `reason`, `from`, `to`, and `items` with their size and `state`. `404` if there was none. Only a browser session starts or changes one |
 
 ## Actions
 
@@ -53,7 +54,8 @@ and `/down` included, and so are `GET .../plan` and `GET .../validate`:
 succeeded, and `agent_source_unknown` when that cannot be read. Only `/recover` and
 deleting the stack by its typed name still work.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
-deploy.
+deploy. While a stack is [being moved](moving-a-stack.md#with-brine), everything
+that would act on it is refused with `stack_moving`.
 
 | Route | Body |
 |---|---|

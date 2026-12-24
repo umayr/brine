@@ -23,6 +23,10 @@ Filter by actor, action, object, host, stack or revision.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
   usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
+- A [move](moving-a-stack.md#with-brine) has an entry for each request of a person
+  (`stack.move.start`, `.cancel`, `.continue`, `.return`, `.unmark`) and one for how
+  each step ended, such as `stack.move.copy`, in the name of whoever started it.
+  `op` is the move, and `options` the reason's word if it stopped.
 - A person's token is `token:<name> (sso:<handle>)`.
 - An agent's call, by API or MCP, is `agent.call`, reads included, with the
   token, the tool and the stack. What it sent and was answered is not recorded.
