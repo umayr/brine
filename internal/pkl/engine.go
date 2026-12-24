@@ -81,3 +81,16 @@ func stripComments(src string) string {
 
 	return out.String()
 }
+
+var amendsPattern = regexp.MustCompile(`(?m)^[ \t]*amends[ \t]+"([^"]*)"`)
+
+// AmendsDill reports whether Pkl source amends Dill's schema by its file name:
+// the published package's dill.pkl or a local copy.
+func AmendsDill(src string) bool {
+	match := amendsPattern.FindStringSubmatch(stripComments(src))
+	if match == nil {
+		return false
+	}
+	target := match[1]
+	return target[strings.LastIndexAny(target, "/#:")+1:] == "dill.pkl"
+}

@@ -164,6 +164,9 @@ func (r *Runner) pull(ctx context.Context, repoDir string, source []string) (cha
 			return false, e
 		}
 	}
+	if recipe := r.CopiedRecipe(ctx, repoDir); recipe != "" {
+		return r.pullCopy(ctx, repoDir, recipe, before)
+	}
 	// Fetch, check, then fast-forward, rather than `pull --ff-only`: Git
 	// overwrites an ignored file with an incoming tracked file of the same name,
 	// and bind-mount data is usually in an ignored folder.
