@@ -16,7 +16,7 @@ import (
 type containerClassification struct {
 	Class string // running unhealthy restarting failed paused stopped completed unknown
 	Group string // running problems stopped unknown (the list filter chips)
-	Tone  string // ui/badge tone: ok warn err unknown neutral
+	Tone  string // ui/state tone: ok warn err unknown neutral
 	Label string
 	// ExitCode is set only when the engine's status text reported one.
 	ExitCode *int

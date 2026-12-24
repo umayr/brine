@@ -1,6 +1,5 @@
 /* New stack and the stack editor: file bar and editor. */
 .nf-editor { position: relative; min-width: 0; border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); background: var(--surface-panel); overflow: hidden; }
-.nf-flush { border-radius: 0; border-width: 0 0 var(--border-width); }
 .nf-bar { display: flex; align-items: center; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; border-bottom: var(--border-width) solid var(--line-default); background: var(--surface-bg); overflow-x: auto; }
 .nf-tabs { display: flex; align-items: center; gap: var(--space-1); }
 .nf-file { display: inline-flex; align-items: center; }
@@ -44,8 +43,6 @@
 .nf-choice { justify-content: flex-start; align-items: baseline; flex-wrap: wrap; cursor: pointer; }
 .nf-choice .ui-label-hint { flex-basis: 100%; margin-left: calc(var(--space-4) + var(--space-2)); }
 .nf-compose-result:not(:empty) { display: grid; gap: var(--space-4); margin-bottom: var(--space-6); }
-.nf-compose-note { overflow-wrap: anywhere; }
-.nf-compose-note > div { min-width: 0; }
 .nf-compose-list { margin: var(--space-2) 0 0; padding-left: var(--space-5); list-style: disc; display: grid; gap: var(--space-1); }
 .nf-compose-steps { list-style: decimal; margin-bottom: var(--space-2); }
 .nf-options { margin-bottom: var(--space-5); }
