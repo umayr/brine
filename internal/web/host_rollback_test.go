@@ -67,7 +67,7 @@ func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
 		t.Run(target, func(t *testing.T) {
 			r := rollbackRig(t, target)
 			review := r.plan(nil)
-			if !strings.Contains(review, "Put the old containers back if this fails") || !strings.Contains(review, " checked aria-describedby") || !r.lastPlanned().GetRollback() {
+			if !strings.Contains(review, "Roll back if it fails") || !strings.Contains(review, " checked aria-describedby") || !r.lastPlanned().GetRollback() {
 				t.Fatalf("review: %s", review)
 			}
 			r.host.outcome, r.host.resources = "failed", []*agentapi.ResourceResult{result("container", "web-app", "restored")}
@@ -295,7 +295,7 @@ func TestUpdateRollbackChoice(t *testing.T) {
 			r.host.actions = []string{"up", "recover"}
 			out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
 			_, review, _ := strings.Cut(out, htmlMarker+"\n")
-			if !strings.Contains(review, "Put the old containers back if this fails") || !r.lastPlanned().GetRollback() {
+			if !strings.Contains(review, "Roll back if it fails") || !r.lastPlanned().GetRollback() {
 				t.Fatalf("review: %s", out)
 			}
 			pulled := len(r.host.pulled)

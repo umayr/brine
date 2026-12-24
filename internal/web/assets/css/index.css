@@ -61,3 +61,6 @@
 
 /* Application frame last: it overrides page rules, as the old frame styles did. */
 @import "./pages/app.css" layer(pages);
+/* The phone's bar and sheet restyle a page's own buttons, so they follow the frame. */
+@import "./components/bar.css" layer(pages);
+@import "./components/sheet.css" layer(pages);

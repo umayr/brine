@@ -23,3 +23,18 @@
 .runtime-summary > span + span { margin-left: var(--space-1); }
 .runtime-details-body { margin-top: var(--space-2); overflow-wrap: anywhere; color: var(--text-muted); }
 .runtime-label { color: var(--text-dim); font-size: var(--font-size-xs); letter-spacing: var(--tracking-label); font-weight: var(--font-weight-medium); }
+
+/* The screen's cut corners and notch (viewport-fit=cover). */
+.ui-app { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+/* A phone's frame: room under the page for the bar, and no engine line unless there is something wrong with it. */
+@media (max-width: 680px) {
+  :root { scroll-padding-bottom: calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-4)); }
+  .ui-app-context[data-engine="ok"] { display: none; }
+  .ui-app .ui-app-main { padding: var(--space-5) var(--space-4) calc(var(--bar-height) + env(safe-area-inset-bottom) + var(--keyboard) + var(--space-8)); }
+  .ui-app:has(.ui-shell-back) .ui-app-main .ui-crumbs { display: none; }
+  /* No key hints: the list of shortcuts is the one place that is about keys. */
+  .ui-app .ui-kbd, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
+}
+@media (hover: none) {
+  .ui-app .ui-kbd, .ui-palette-foot, #palette .ui-kbd, .ui-dialog-hint { display: none; }
+}

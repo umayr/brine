@@ -8,14 +8,27 @@ for (const width of [390, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(new URL('/stacks/homepage', base).href);
     const actions = page.getByRole('group', { name: 'Stack actions' });
-    const teardown = actions.getByRole('button', { name: 'Teardown' });
-    const del = actions.getByRole('button', { name: 'Delete' });
+    const phone = width <= 680;
+    if (phone) await actions.getByRole('button', { name: 'More' }).click();
+    const within = phone ? page.locator('#actions-sheet') : actions;
+    const teardown = within.getByRole('button', { name: 'Teardown' });
+    const del = within.getByRole('button', { name: 'Delete' });
     await expect(teardown).toBeInViewport();
     await expect(del).toBeInViewport();
     await expect(del).toHaveClass(/ui-button-outline/);
     await expect(del).toHaveClass(/ui-button-danger/);
     const deploy = await actions.locator('#host-plan-button').evaluate(el => getComputedStyle(el).backgroundColor);
     expect(await del.evaluate(el => getComputedStyle(el).backgroundColor), 'Delete is not filled like Plan').not.toBe(deploy);
+    if (phone) {
+      // In the sheet a line sets what removes apart, and Delete is red words under Teardown.
+      const [t, r, d] = await Promise.all([teardown.boundingBox(), within.locator('[data-sheet-actions] > hr').boundingBox(), del.boundingBox()]);
+      expect(r.y).toBeLessThan(t.y);
+      expect(d.y).toBeGreaterThanOrEqual(t.y + t.height);
+      const red = await teardown.evaluate(el => getComputedStyle(el).color);
+      await expect(del).toHaveCSS('color', red);
+      expect(await actions.locator('#host-plan-button').evaluate(el => getComputedStyle(el).color)).not.toBe(red);
+      return;
+    }
     const rule = actions.locator('.ui-actions-rule');
     await expect(rule).toBeVisible();
     const [t, r, d] = await Promise.all([teardown.boundingBox(), rule.boundingBox(), del.boundingBox()]);
@@ -81,6 +94,14 @@ test.describe('authenticated shell', () => {
       await page.locator('input[name="password"]').fill(password);
       await page.locator('form').first().evaluate(form => form.submit());
       await page.waitForURL(url => url.pathname === '/');
+      if (width <= 680) {
+        // A phone's Sign out is behind More, with whose session it ends.
+        await page.getByRole('button', { name: 'More', exact: true }).click();
+        const sheet = page.getByRole('dialog', { name: 'More pages' });
+        await expect(sheet.getByRole('button', { name: 'Sign out', exact: true })).toBeInViewport();
+        await expect(sheet).toContainText('Signed in as admin');
+        return;
+      }
       const button = page.getByRole('button', { name: 'Sign out admin' });
       await expect(button).toBeInViewport();
       await expect(button).toContainText('Sign out');

@@ -3,6 +3,7 @@
 // behaviour only. Nothing here mutates server state: the palette navigates or clicks a
 // control the page already exposes (data-palette-action).
 
+import './bar.js';
 import './tip.js';
 
 const $ = (selector, root = document) => root.querySelector(selector);
@@ -104,7 +105,7 @@ for (const input of $$('input[data-filter][data-filter-rows]')) {
 
 const enabled = el => !el.disabled && el.getAttribute('aria-disabled') !== 'true';
 function pageActions() {
-  return $$('[data-palette-action]').filter(el => el.dataset.paletteAction && enabled(el) && isVisible(el));
+  return $$('[data-palette-action]').filter(el => el.dataset.paletteAction && enabled(el) && (isVisible(el) || el.closest('.ui-sheet')));
 }
 
 // ---------------------------------------------------------------- shortcuts dialog
@@ -178,7 +179,9 @@ function buildItems(query) {
   }
   for (const stack of data?.stacks || []) all.push({ group: 'Stacks', label: stack.name, sub: stack.state, href: stack.href });
   for (const container of data?.containers || []) all.push({ group: 'Containers', label: container.name, sub: container.stack, href: container.href });
-  all.push({ group: 'Help', label: 'Keyboard shortcuts', keys: ['?'], run: openKeys });
+  // No key hints at phone width or on touch.
+  const hints = !matchMedia('(max-width: 680px), (hover: none)').matches;
+  if (hints) all.push({ group: 'Help', label: 'Keyboard shortcuts', keys: ['?'], run: openKeys });
 
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const seen = {};

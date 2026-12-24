@@ -68,6 +68,11 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	h := &Handler{}
 	current := func(page string) string {
 		body := renderShellPage(t, h, "settings/appearance.html", &pageData{Page: page})
+		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)
+		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources": "/resources"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
+			t.Errorf("%s page is not current on a phone", page)
+		}
+		body = wide
 		m := regexp.MustCompile(`<a [^>]*href="([^"]+)"[^>]*aria-current="page"[^>]*>([^<]+)</a>`).FindAllStringSubmatch(body, -1)
 		var names []string
 		for _, x := range m {

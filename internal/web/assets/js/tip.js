@@ -37,7 +37,9 @@ function show(target) {
   described = target.getAttribute('aria-describedby');
   target.setAttribute('aria-describedby', described ? `${described} ${box.id}` : box.id);
   const at = target.getBoundingClientRect(), size = box.getBoundingClientRect(), gap = 6;
-  const below = at.bottom + gap + size.height <= innerHeight;
+  // A phone's bar is not room to show anything in.
+  const floor = Math.min(innerHeight, ...[...document.querySelectorAll('.ui-bar')].filter(bar => getComputedStyle(bar).position === 'fixed' && bar.getClientRects().length).map(bar => bar.getBoundingClientRect().top));
+  const below = at.bottom + gap + size.height <= floor;
   box.style.top = `${Math.max(0, below ? at.bottom + gap : at.top - gap - size.height)}px`;
   box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - size.width - 8))}px`;
 }

@@ -1,5 +1,5 @@
 /* App shell header: brand, primary navigation, search trigger and the right-hand cluster.
-   Mobile (<= 680px): brand and icons share one line, the navigation wraps beneath. */
+   On a phone it is one line, and the navigation is the bar at the bottom. */
 .ui-shell {
   --shell-h: 3.25rem; --shell-bg: var(--surface-panel); --shell-line: var(--line-default); --shell-gap: var(--space-5);
   --shell-pad-x: clamp(13px, 3vw, 46px); --shell-link: var(--text-muted); --shell-link-on: var(--text-default);
@@ -50,12 +50,17 @@
   .ui-shell-search { min-width: 0; }
   .ui-shell-search-label { display: none; }
 }
+.ui-shell-back { display: none; }
+/* A phone's header is one line: the mark, or the way up on a detail page, then what needs you and search. The places are
+   on the bar (ui/bar). */
 @media (max-width: 680px) {
-  .ui-shell { flex-wrap: wrap; row-gap: 0; padding-top: var(--space-1-5); }
-  .ui-shell-navrow { order: 3; flex: 1 0 100%; align-self: auto; }
-  .ui-shell-nav { flex: 1; flex-wrap: wrap; row-gap: 0; column-gap: var(--space-4); }
-  .ui-shell-nav a { min-height: var(--control-height); }
-  .ui-shell-more { align-self: flex-end; }
-  .ui-shell-search kbd, .ui-shell-signout-user { display: none; }
-  .ui-shell-more .ui-menu-pop { left: auto; right: 0; }
+  .ui-shell { --shell-h: 3rem; --shell-pad-x: var(--space-4); gap: var(--space-2); }
+  .ui-shell-navrow, .ui-shell-theme, .ui-shell-signout, .ui-shell-search kbd, .ui-shell-brand > span:not(.ui-shell-mark) { display: none; }
+  .ui-shell:has(.ui-shell-back) .ui-shell-brand { display: none; }
+  .ui-shell-back { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; min-height: 2.75rem; margin-left: calc(-1 * var(--space-1)); padding-right: var(--space-2); color: var(--text-default); font-weight: var(--font-weight-medium); }
+  .ui-shell-back:hover { text-decoration: none; }
+  .ui-shell-back svg { width: 1rem; height: 1rem; transform: rotate(180deg); color: var(--text-dim); }
+  .ui-shell-right { gap: var(--space-1); }
+  .ui-shell-search { justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; border-color: transparent; }
+  .ui-chord { bottom: calc(var(--bar-height) + var(--space-4) + env(safe-area-inset-bottom)); }
 }

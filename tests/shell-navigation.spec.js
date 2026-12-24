@@ -3,52 +3,60 @@ const { focusNext } = require('./focus-traversal');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!base, 'Read-only fixture required');
 
+// Tab until the element has the focus: the bar is at the end of the page.
+async function tabTo(page, testInfo, target) {
+  for (let i = 0; i < 80 && !(await target.evaluate(el => el === document.activeElement)); i++) await focusNext(page, testInfo);
+  await expect(target).toBeFocused();
+}
+
 test('mobile Settings is discoverable in the named main navigation landmark', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(base + '/settings');
   const landmark = page.getByRole('navigation', { name: 'Main navigation', exact: true });
-  const settings = landmark.getByRole('link', { name: 'Settings', exact: true });
-  await expect(settings).toBeVisible();
+  const more = landmark.getByRole('button', { name: 'More', exact: true });
+  await expect(more).toBeVisible();
+  await expect(more).toHaveAttribute('aria-current', 'true');
+  await tabTo(page, testInfo, more);
+  await page.keyboard.press('Enter');
+  const settings = page.getByRole('dialog', { name: 'More pages' }).getByRole('link', { name: 'Settings', exact: true });
   await expect(settings).toHaveAttribute('aria-current', 'page');
   await expect(settings).toHaveAttribute('href', '/settings');
-  // skip link, brand, Dashboard, Stacks, Containers, Images, Hosts, Settings
-  for (let i = 0; i < 8; i++) await focusNext(page, testInfo);
-  await expect(settings).toBeFocused();
+  await tabTo(page, testInfo, settings);
   const bar = await landmark.boundingBox();
-  const box = await settings.boundingBox();
+  const box = await more.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(bar.x - 1);
   expect(box.x + box.width).toBeLessThanOrEqual(bar.x + bar.width + 1);
 });
 
-test('mobile overflow menu lists Recipes and Networks & volumes and closes with Escape', async ({ page }, testInfo) => {
+test('mobile More sheet lists Recipes and Networks and volumes and closes with Escape', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
   await page.goto(base + '/recipes');
-  const summary = page.locator('.ui-shell-more summary');
+  const more = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'More' });
   await expect(page.getByRole('navigation', { name: 'More navigation' })).toHaveCount(0);
-  const landmark = page.getByRole('navigation', { name: 'Other pages', exact: true });
-  await expect(landmark).toBeHidden();
-  await summary.focus();
+  await expect(page.getByRole('navigation', { name: 'Other pages' })).toHaveCount(0);
+  const sheet = page.getByRole('dialog', { name: 'More pages' });
+  await expect(sheet).toBeHidden();
+  await more.focus();
   await page.keyboard.press('Enter');
-  const snippets = landmark.getByRole('link', { name: 'Recipes', exact: true });
-  await expect(snippets).toBeVisible();
-  await expect(snippets).toHaveAttribute('aria-current', 'page');
-  await expect(snippets).toHaveAttribute('href', '/recipes');
-  await expect(landmark.getByRole('link', { name: 'Networks & volumes', exact: true })).toHaveAttribute('href', '/resources');
-  const box = await landmark.boundingBox();
+  const recipes = sheet.getByRole('link', { name: 'Recipes', exact: true });
+  await expect(recipes).toBeVisible();
+  await expect(recipes).toHaveAttribute('aria-current', 'page');
+  await expect(recipes).toHaveAttribute('href', '/recipes');
+  await expect(sheet.getByRole('link', { name: 'Networks and volumes', exact: true })).toHaveAttribute('href', '/resources');
+  const box = await sheet.boundingBox();
   expect(box.x).toBeGreaterThanOrEqual(0);
   expect(box.x + box.width).toBeLessThanOrEqual(320);
-  await focusNext(page, testInfo);
-  await expect(snippets).toBeFocused();
+  await tabTo(page, testInfo, recipes);
   await page.keyboard.press('Escape');
-  await expect(summary).toBeFocused();
-  await expect(landmark).toBeHidden();
+  await expect(more).toBeFocused();
+  await expect(sheet).toBeHidden();
 });
 
 test('mobile navigation shows the current section on arrival without moving focus', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 850 });
-  await page.goto(base + '/images');
+  await page.goto(base + '/containers');
   const nav = page.getByRole('navigation', { name: 'Main navigation' });
-  const current = nav.getByRole('link', { name: 'Images', exact: true });
+  const current = nav.getByRole('link', { name: 'Containers', exact: true });
   await expect(current).toHaveAttribute('aria-current', 'page');
   await expect.poll(async () => {
     const bar = await nav.boundingBox();

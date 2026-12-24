@@ -2,6 +2,7 @@
 
 {{define "title"}}{{.Container.Name}} — Brine{{end}}
 {{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" .ParentHref "Label" "Containers")}}{{end}}
 
 {{define "content"}}
 <div class="cd">

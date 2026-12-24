@@ -49,7 +49,7 @@ func TestHostStackStartRestartAndTeardownAreReviewed(t *testing.T) {
 		w := r.post("/web/stacks/web/host/plan", url.Values{"action": {action}})
 		review := w.Body.String()
 		label := strings.ToUpper(action[:1]) + action[1:]
-		if w.Code != 200 || !strings.Contains(review, "Review · "+label) || !strings.Contains(review, label+" on edge") || strings.Contains(review, `name="confirm"`) {
+		if w.Code != 200 || !strings.Contains(review, ">"+label+"</h2>") || !strings.Contains(review, label+" on edge") || strings.Contains(review, `name="confirm"`) {
 			t.Fatalf("%s review: %d %s", action, w.Code, review)
 		}
 		req := r.host.planReqs[len(r.host.planReqs)-1].GetRequest()
@@ -81,7 +81,7 @@ func TestHostTeardownNeedsTheExactStackName(t *testing.T) {
 	r.host.actions, r.host.deletes = allActions, true
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"teardown"}})
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Review · Teardown") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers, images and networks of web") || !strings.Contains(review, "Keeps files, anything something else uses and all volumes") || !strings.Contains(review, "Down jobs do not run.") {
+	if w.Code != 200 || !strings.Contains(review, ">Teardown</h2>") || !strings.Contains(review, `name="confirm"`) || !strings.Contains(review, "Removes the containers, images and networks of web") || !strings.Contains(review, "Keeps files, anything something else uses and all volumes") || !strings.Contains(review, "Down jobs do not run.") {
 		t.Fatalf("review: %d %s", w.Code, review)
 	}
 	if got := r.host.planReqs[0].GetRequest().GetAction(); got != agentapi.DeployAction_DEPLOY_ACTION_TEARDOWN {

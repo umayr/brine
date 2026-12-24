@@ -642,7 +642,7 @@ func TestHostStackStopAndDownAreOfferedPlannedAndApplied(t *testing.T) {
 	}
 	w := r.post("/web/stacks/web/host/plan", url.Values{"action": {"down"}})
 	review := w.Body.String()
-	if w.Code != 200 || !strings.Contains(review, "Review · Down") || !strings.Contains(review, "Down on edge") || strings.Contains(review, `name="take_over"`) {
+	if w.Code != 200 || !strings.Contains(review, ">Down</h2>") || !strings.Contains(review, "Down on edge") || strings.Contains(review, `name="take_over"`) {
 		t.Fatalf("down review: %d %s", w.Code, review)
 	}
 	if !strings.Contains(review, "Not deployed by Brine") || strings.Contains(review, `name="take_over"`) {

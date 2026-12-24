@@ -27,8 +27,13 @@ for (const theme of ['dark', 'light']) {
       await page.emulateMedia({ colorScheme: theme });
       await page.setViewportSize(size);
       // The fixture cannot evaluate this recipe, so its jobs are unknown.
+      // At phone width Run job is in the sheet behind More.
+      const runJob = async () => {
+        if (size.width <= 680) await page.getByRole('group', { name: 'Stack actions' }).getByRole('button', { name: 'More' }).click();
+        await page.locator('#host-job-button').click();
+      };
       await page.goto(new URL('/stacks/observability', baseURL).href);
-      await page.locator('#host-job-button').click();
+      await runJob();
       await expect(page.locator('#host-job-form [data-jobs-unknown]')).toBeVisible();
       await expect(page.locator('#host-job-form select')).toHaveCount(0);
       await page.goto(new URL('/stacks/homepage', baseURL).href);
@@ -36,7 +41,7 @@ for (const theme of ['dark', 'light']) {
       const form = page.locator('#host-job-form');
       await expect(form).toBeHidden();
       const open = page.locator('#host-job-button');
-      await open.click();
+      await runJob();
       await expect(open).toHaveAttribute('aria-expanded', 'true');
       const name = form.getByLabel('Job');
       await expect(name).toBeFocused();
@@ -48,7 +53,7 @@ for (const theme of ['dark', 'light']) {
       await plan.click();
       await expect(page.getByRole('tab', { name: 'Plan', exact: true })).toHaveAttribute('aria-selected', 'true');
       const review = result.locator('[data-host-review]');
-      await expect(review).toContainText('Review · Run job migrate');
+      await expect(review.getByRole('heading', { name: 'Run job migrate', exact: true })).toBeVisible();
       await expect(review).toContainText('job migrate');
       await expect(review.locator('[data-host-job-retry]')).toHaveCount(0);
       await expect(review.getByRole('button', { name: 'Run job on this machine' })).toBeVisible();
