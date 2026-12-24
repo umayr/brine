@@ -38,7 +38,7 @@
       <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" required maxlength="100" value="{{.Zone}}" placeholder="Europe/London"></label>
       <label class="ui-field"><span class="ui-label-text">Attention after (hours)</span><input class="ui-input" type="number" name="max_age_hours" required min="1" max="8784" value="{{.MaxAge}}"></label>
       <button class="ui-button ui-button-primary">Save schedule</button>
-      {{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
+      {{if .Schedule}}<button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack}}/backups/remove" hx-target="closest [data-stack-backups]" hx-swap="innerHTML" data-ask="Remove schedule" hx-confirm="Remove the backup schedule? No data is deleted.">Remove</button>{{end}}
     </form>
     <div class="variables-panel-footer stack-help">A run may start up to an hour late. One that does not run is recorded with the reason. A run with an unknown outcome is never sent again.</div>
   </section>

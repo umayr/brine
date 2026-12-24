@@ -142,3 +142,16 @@ test('stack inventory refresh and polling retain an honest failure and recover t
   await (await settledRetry(inventory)).click();
   await expect(inventory).toContainText('recovered-web');
 });
+
+// HTMX parses a reply that begins with a template into the head and drops it,
+// which left the mark, the alerts and the Logs picker as the page was drawn.
+test('a read of the containers brings the head and the Logs picker up to date', async ({ page }) => {
+  await page.goto(new URL('/stacks/homepage', baseURL).href);
+  await expect(page.locator('#stack-containers').getByRole('table')).toBeVisible();
+  const options = page.locator('#stack-logs-container option');
+  const count = await options.count();
+  expect(count).toBeGreaterThan(0);
+  await page.locator('#stack-logs-container').evaluate(picker => picker.replaceChildren());
+  await page.locator('#stack-containers-refresh').click();
+  await expect(options).toHaveCount(count);
+});

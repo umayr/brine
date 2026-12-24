@@ -18,7 +18,7 @@
 {{with .NothingRemovable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>No image can be removed now: {{.}}.</span>{{template "ui/alert-close"}}{{end}}
 
 {{if and $.CanOwn .Review (or $.Ours $.Others)}}
-<form class="disk-section" hx-post="/web/disk/remove" hx-target="#disk-usage" hx-swap="innerHTML" hx-disabled-elt="find button" hx-confirm="Remove the chosen images from {{$.HostName}}? This cannot be undone.">
+<form class="disk-section" hx-post="/web/disk/remove" hx-target="#disk-usage" hx-swap="innerHTML" hx-disabled-elt="find button" data-ask="Remove images" hx-confirm="Remove the chosen images from {{$.HostName}}? This cannot be undone.">
   <input type="hidden" name="host" value="{{$.HostID}}">
   <input type="hidden" name="review" value="{{.Review}}">
   {{if $.Ours}}<fieldset><legend class="ui-section-title">Unused images</legend>{{range $.Ours}}{{template "disk-choice" (dict "Image" . "Checked" true)}}{{end}}</fieldset>{{end}}

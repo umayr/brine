@@ -57,9 +57,9 @@ test('Alert destinations are added, tested, edited and removed; keys are never s
     }
   }
 
-  page.on('dialog', d => d.accept());
   for (const name of ['Home ntfy', 'Slack']) {
     await page.getByRole('button', { name: `Remove ${name}` }).click();
+    await page.locator('#confirm-modal').getByRole('button', { name: 'Remove destination' }).click();
     await expect(saved.getByRole('article', { name })).toHaveCount(0);
   }
   await expect(saved).toContainText('No destinations.');

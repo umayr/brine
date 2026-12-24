@@ -14,7 +14,7 @@ export const COMMON = {
 
 // Text for a new block; ${…} marks a place to tab through.
 export const BLOCKS = {
-  Port: ['new Port { target = ${80}; published = ${8080} }', 'publish a port'],
+  Port: ['new Port { target = ${80}; published = ${8081} }', 'publish a port'],
   VolumeMount: ['new VolumeMount { volume = "${data}"; target = "${/var/lib/data}" }', 'keep data in a volume'],
   BindMount: ['new BindMount { source = "${./config}"; target = "${/config}" }', 'use a folder from the host'],
   TmpfsMount: ['new TmpfsMount { target = "${/tmp}"; size = ${64}.mib }', 'a folder in memory'],
@@ -38,7 +38,7 @@ export const PROPERTY = {
 
 // A new entry of a mapping, by the mapping's name.
 export const ENTRY = {
-  services: ['["${web}"] {\n\timage = "${nginx:alpine}"\n\t${}\n}', 'a service'],
+  services: ['["${web}"] {\n\timage = "${docker.io/library/nginx:alpine}"\n\t${}\n}', 'a service'],
   volumes: ['["${data}"] {}', 'a volume'],
   jobs: ['["${migrate}"] {\n\timage = "${alpine}"\n\tcommand = List("${sh}", "-c", "${echo ready}")\n}', 'a job'],
   environment: ['["${KEY}"] = "${value}"', 'a variable'],
@@ -62,8 +62,8 @@ export const COMPOSE = {
 // A whole file to begin from.
 const stack = (schema, body) => `amends "${schema}"\n\nconfig {\n\tname = "\${my-stack}"\n\tengine = "docker"\n${body}\n}`;
 export const starts = schema => [
-  ['A web service', 'one image, one port', stack(schema, '\tservices {\n\t\t["web"] {\n\t\t\timage = "${nginx:alpine}"\n\t\t\trestart = "unless-stopped"\n\t\t\tports { new Port { target = ${80}; published = ${8080} } }\n\t\t}\n\t}')],
-  ['A service and its database', 'volume, start order', stack(schema, '\tvolumes { ["db-data"] {} }\n\tservices {\n\t\t["app"] {\n\t\t\timage = "${ghcr.io/you/app:1.0}"\n\t\t\tdependsOn { new Dependency { service = "db"; condition = "healthy" } }\n\t\t}\n\t\t["db"] {\n\t\t\timage = "postgres:17"\n\t\t\tmounts { new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" } }\n\t\t}\n\t}')],
+  ['A web service', 'one image, one port', stack(schema, '\tservices {\n\t\t["web"] {\n\t\t\timage = "${docker.io/library/nginx:alpine}"\n\t\t\trestart = "unless-stopped"\n\t\t\tports { new Port { target = ${80}; published = ${8081} } }\n\t\t}\n\t}')],
+  ['A service and its database', 'volume, start order', stack(schema, '\tvolumes { ["db-data"] {} }\n\tservices {\n\t\t["app"] {\n\t\t\timage = "${ghcr.io/you/app:1.0}"\n\t\t\tdependsOn { new Dependency { service = "db"; condition = "healthy" } }\n\t\t}\n\t\t["db"] {\n\t\t\timage = "docker.io/library/postgres:17"\n\t\t\tmounts { new VolumeMount { volume = "db-data"; target = "/var/lib/postgresql/data" } }\n\t\t}\n\t}')],
   ['A job', 'runs once and finishes', stack(schema, '\tjobs {\n\t\t["${task}"] {\n\t\t\timage = "${alpine}"\n\t\t\tcommand = List("sh", "-c", "${echo ready}")\n\t\t\ttrigger = "manual"\n\t\t}\n\t}\n\tservices {}')],
   ['Just the outline', 'fill it in yourself', stack(schema, '\tservices {\n\t\t${}\n\t}')],
 ];

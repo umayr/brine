@@ -21,6 +21,8 @@ for (const action of ['start', 'stop', 'restart', 'down', 'teardown']) {
       planned.push(route.request().postData());
       return route.fulfill({ contentType: 'text/html', body: review(action) });
     });
+    // A container read would put the fixture's own state back.
+    await page.route(`**/web/stacks/${stack}/containers`, route => route.fulfill({ contentType: 'text/html', body: '' }));
     await page.goto(new URL(`/stacks/${stack}`, base).href);
     // Everything runs in the fixture, where Start is off: tell the page that a part does.
     await page.evaluate(() => { document.getElementById('stack-state').innerHTML = '<span data-observed data-total="2" data-up="1">1 of 2 running</span>'; });

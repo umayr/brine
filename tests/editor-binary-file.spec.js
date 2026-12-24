@@ -55,11 +55,10 @@ test('upload and replace send the file and follow the redirect; delete asks firs
   let deleted = '';
   await page.route('**/web/stacks/media/files/certs*', route => { deleted = route.request().method() + ' ' + new URL(route.request().url()).pathname; return route.fulfill({ status: 200, headers: { 'HX-Redirect': '/stacks/media/edit' }, body: '' }); });
   await page.goto(new URL(edit, process.env.BRINE_FIXTURE_BASE_URL).href);
-  let asked = '';
-  page.once('dialog', d => { asked = d.message(); return d.accept(); });
   await page.getByRole('button', { name: 'Delete file' }).click();
+  await expect(page.locator('#modal-message')).toHaveText('Delete certs/server.p12?');
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Delete file' }).click();
   await expect.poll(() => deleted).toBe('DELETE /web/stacks/media/files/certs%2Fserver.p12');
-  expect(asked).toBe('Delete certs/server.p12?');
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
