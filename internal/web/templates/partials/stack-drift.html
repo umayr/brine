@@ -1,1 +1,7 @@
 {{template "ui/stack-drift" .}}
+<div id="stack-drift-news" class="stack-news" hx-swap-oob="true">
+  {{- if eq .Running "changed"}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "data-stack-news" ""))}}<span>Changed outside Brine</span>{{template "ui/alert-close"}}
+  {{- else if eq .Running "unknown"}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-stack-news" ""))}}<span>Whether it still runs the last deploy is not known</span>{{template "ui/alert-close"}}
+  {{- else if eq .Running "pulled"}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-stack-news" ""))}}<span>A newer image was pulled and is not deployed</span>{{template "ui/alert-close"}}
+  {{- end -}}
+</div>

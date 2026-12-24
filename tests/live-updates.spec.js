@@ -24,9 +24,9 @@ test('Live Updates is a sibling of Appearance; settings persist and reach open s
  await page.reload();await expect(enabled).not.toBeChecked();await expect(interval).toBeHidden();
  const stack=await context.newPage();
  let reads=0;await stack.route('**/web/stacks/homepage/containers',route=>{reads++;return route.fulfill({contentType:'text/html',body:'<p>Inventory sample '+reads+'</p>'})});
- await stack.goto(base+'/stacks/homepage'); await stack.clock.install();
+ await stack.goto(base+'/stacks/homepage?tab=compose'); await stack.clock.install();
  await stack.clock.fastForward(60000); expect(reads).toBe(0);
- await stack.getByRole('tab',{name:'Containers'}).click();
+ await stack.getByRole('tab',{name:'Overview'}).click();
  await expect(stack.locator('#stack-containers')).toHaveText('Inventory sample 1');
  await stack.clock.fastForward(60000);expect(reads).toBe(1);
  await stack.getByRole('button',{name:'Refresh',exact:true}).click();await expect(stack.locator('#stack-containers')).toHaveText('Inventory sample 2');

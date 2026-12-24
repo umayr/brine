@@ -3,56 +3,15 @@
 {{define "title"}}Dashboard — Brine{{end}}
 
 {{define "content"}}
-<div class="dash">
-  <header class="ui-head">
-    <h1 class="sr-only">Dashboard</h1>
-    <span class="ui-head-spacer"></span>
-    {{template "ui/host-filter" .}}
-    {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary ui-button-sm" data-palette-action="New stack">{{icon "plus"}}<span>New stack</span></a>{{end}}
-  </header>
-
-  {{template "ui/attention-queue" .Queue}}
-
-  <nav class="dash-summary" aria-label="Inventory summary">
-    <a href="{{.At "/stacks"}}">{{if .StacksUnavailable}}<b>—</b> stacks <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Stacks}}</b> {{if eq .Stats.Stacks 1}}stack{{else}}stacks{{end}}{{end}}</a>
-    {{if .LocalShown}}<a href="{{.At "/containers"}}">{{if .ContainersUnavailable}}<b>—</b> containers <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Running}}/{{.Stats.Containers}}</b> containers running{{end}}</a>
-    <a href="/images">{{if .ImagesUnavailable}}<b>—</b> images <span class="dash-unavailable">unavailable</span>{{else}}<b>{{.Stats.Images}}</b> {{if eq .Stats.Images 1}}image{{else}}images{{end}}{{end}}</a>{{end}}
-    {{if .HostsOn}}<span id="dash-hosts" class="dash-hosts" role="status" hx-get="{{.At "/web/dashboard/hosts"}}" hx-trigger="load" hx-swap="innerHTML" hx-on::response-error="this.textContent='The hosts could not be read.'" hx-on::send-error="this.textContent='The hosts could not be read.'">Reading the hosts…</span>{{end}}
-  </nav>
-  {{if .LocalShown}}<p class="dash-note">{{if .HostsOn}}Container and image counts here are from {{.LocalName}}. Paired hosts are counted beside them as they answer; a host that did not answer is not counted as zero.{{else}}Container and image counts are from the local engine.{{end}}</p>{{end}}
-
-  <section class="dash-load" aria-labelledby="dash-load-heading" data-hosts-page="list" data-region-src="{{.At "/web/dashboard/load"}}">
-    <header class="ui-head">
-      <h2 class="ui-section-title" id="dash-load-heading">Host load</h2>
-      <span class="ui-head-spacer"></span>
-      <button type="button" class="ui-button ui-button-outline ui-button-sm" data-hosts-refresh title="Read the hosts again now">{{icon "refresh-cw"}}<span>Refresh</span></button>
-    </header>
-    <p class="hosts-live" data-hosts-live role="status"></p>
-    <div id="hosts-region">{{template "ui/hosts-table" (dict "Hosts" .Load "Compact" true)}}</div>
-  </section>
-  <script src="/static/hosts.js" defer></script>
-
-  {{if and (not .StacksUnavailable) (not .Stats.Stacks)}}
-  {{if .CanOwn}}{{template "ui/empty" (dict "Title" "No stacks yet" "Icon" "layers" "Text" "Create a stack from Pkl or a Git repository to see it here." "ActionLabel" "New stack" "ActionHref" "/stacks/new")}}{{else}}{{template "ui/empty" (dict "Title" "No stacks yet" "Icon" "layers")}}{{end}}
-  {{end}}
-
-  {{if .Recent}}
-  <section aria-labelledby="dash-recent-heading">
-    <h2 class="ui-section-title" id="dash-recent-heading">Recent lifecycle attempts</h2>
-    <table class="ui-table ui-table-cards" aria-labelledby="dash-recent-heading">
-      <thead><tr><th>When</th><th>Operation</th><th>Stack</th><th>By</th><th>Outcome</th></tr></thead>
-      <tbody>
-        {{range .Recent}}<tr class="ui-row" data-row data-href="{{.Href}}">
-          <td class="ui-cell-muted"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></td>
-          <td class="ui-cell-name">{{.Action}}</td>
-          <td data-l="Stack"><a href="/stacks/{{.Stack}}">{{.Stack}}</a></td>
-          <td class="ui-cell-muted" data-l="By"><bdi>{{.Actor}}</bdi></td>
-          <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Outcome)}}</td>
-        </tr>{{end}}
-      </tbody>
-    </table>
-    <p class="dash-note">Brine's observations of local launches and the outcomes hosts reported for deploys, not current target health.</p>
-  </section>
-  {{end}}
+<div class="home dash" data-hosts-page="list" data-hosts-owned>
+  <p class="hosts-live" data-hosts-live role="status"></p>
+  <div id="stack-region-error" data-region-error></div>
+  <div id="stack-inventory" hx-get="{{.At "/web/dashboard"}}" hx-trigger="load, every 5s [stackPollAllowed()], refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">
+    <div class="home-top"><h1 class="ui-headline-text">Reading your stacks…</h1></div>
+    <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading…</span></div>
+  </div>
+  <template id="stacks-request-error">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Could not refresh. What is shown may be old or missing.</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-xs" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</template>
 </div>
+<script src="/static/stack-list.js" defer></script>
+<script src="/static/hosts.js" defer></script>
 {{end}}

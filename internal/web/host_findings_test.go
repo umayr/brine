@@ -29,7 +29,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := r.do("GET", "/stacks/pod", r.session, nil).Body.String()
-	if !strings.Contains(body, `<span class="ui-meta-l">Engine</span>podman`) || strings.Contains(body, "Engine mismatch") || strings.Contains(body, "Deploy unavailable") {
+	if !strings.Contains(body, `<dt>Engine</dt><dd>podman</dd>`) || strings.Contains(body, "Engine mismatch") || strings.Contains(body, "Deploy unavailable") {
 		t.Fatalf("podman stack on a podman host: %s", body)
 	}
 
@@ -78,7 +78,7 @@ func TestHostStackOverviewShowsTheHostsEngine(t *testing.T) {
 	// A host that has not reported its engine is unknown, never a mismatch.
 	r.dir.listed[0].Description = nil
 	body = r.do("GET", "/stacks/dock", r.session, nil).Body.String()
-	if !strings.Contains(body, `<span class="ui-meta-l">Engine</span>unknown`) || strings.Contains(body, "Engine mismatch") {
+	if !strings.Contains(body, `<dt>Engine</dt><dd>unknown`) || strings.Contains(body, "Engine mismatch") {
 		t.Fatalf("host engine unknown: %s", body)
 	}
 }

@@ -29,7 +29,9 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000 
   return { page, context, go: () => page.goto(new URL(url, base).href) };
 }
 
-const item = (page, title, kind) => page.locator('.attention-needs .ui-alert', { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
+// The alerts of the Dashboard and of the Needs attention page.
+const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert';
+const item = (page, title, kind) => page.locator(alerts, { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
 
 test('Attention reads the paired hosts once when opened and tells a host from its containers', async ({ browser }) => {
   const { page, context, go } = await open(browser, '/attention');
@@ -42,10 +44,11 @@ test('Attention reads the paired hosts once when opened and tells a host from it
   await expect(page.locator('[data-unread]')).toContainText('Reading the containers on');
   // After it, within the slow host's deadline.
   await expect(queue).not.toHaveAttribute('aria-busy', 'true', { timeout: 15000 });
-  await expect(item(page, 'api', 'Unhealthy')).toContainText('alpha ·');
-  await expect(item(page, 'api', 'Unhealthy')).toContainText('read');
+  await expect(item(page, 'api', 'Unhealthy')).toContainText('on alpha');
+  await expect(item(page, 'api', 'Unhealthy')).not.toContainText('example/');
+  await expect(item(page, 'api', 'Unhealthy')).not.toContainText('read');
   // The queue replaced itself, and its new times are relative too.
-  await expect(item(page, 'api', 'Unhealthy').locator('time')).toHaveText(/ago|just now/);
+  await expect(item(page, 'gone', 'Host disconnected').locator('time')).toHaveText(/ago|just now/);
   await expect(item(page, 'crashloop', 'Restarting')).toBeVisible();
   await expect(item(page, 'slow', 'Containers not read')).toContainText('timed out');
   await expect(item(page, 'gone', 'Host disconnected')).toBeVisible();

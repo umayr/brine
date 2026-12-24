@@ -5,7 +5,7 @@ const base = process.env.BRINE_FIXTURE_BASE_URL;
 const pushBase = process.env.BRINE_LOCAL_DEPLOY_BASE_URL;
 
 test('the Git Push dialog skips its invisible backdrop in the tab order', async ({ page }, testInfo) => {
-  await page.goto(new URL('/stacks/repo', pushBase).href);
+  await page.goto(new URL('/stacks/repo?tab=compose', pushBase).href);
   const opener = page.getByRole('button', { name: 'Commit and push', exact: true });
   await opener.focus();
   await page.keyboard.press('Enter');
@@ -31,7 +31,7 @@ for (const failure of ['network', 'http']) {
       requests++;
       return failure === 'network' ? route.abort() : route.fulfill({ status: 503, body: 'not a trusted diagnostic' });
     });
-    await page.goto(new URL('/stacks/repo', pushBase).href);
+    await page.goto(new URL('/stacks/repo?tab=compose', pushBase).href);
     const pull = page.getByRole('button', { name: 'Pull latest' });
     await pull.focus();
     await page.keyboard.press('Enter');
@@ -60,7 +60,7 @@ test('Git pull shows progress, prevents repeat while in flight, then displays th
     requests++; started(); await waiting;
     await route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Already up to date (synthetic)</div>' });
   });
-  await page.goto(new URL('/stacks/media', base).href);
+  await page.goto(new URL('/stacks/media?tab=compose', base).href);
   const pull = page.getByRole('button', { name: 'Pull latest' });
   await pull.click(); await start;
   await expect(pull).toBeDisabled();
@@ -79,7 +79,7 @@ test('completed Git pull can report an unavailable revision without replay', asy
     posts++;
     return route.fulfill({ contentType: 'text/html', body: '<div class="ui-alert ui-alert-unknown">Git pull completed, but the current revision is unavailable. Inspect the working tree and revision before deploying.</div>' });
   });
-  await page.goto(new URL('/stacks/media', base).href);
+  await page.goto(new URL('/stacks/media?tab=compose', base).href);
   const pull = page.getByRole('button', { name: 'Pull latest' });
   await pull.focus();
   await page.keyboard.press('Enter');
@@ -92,7 +92,7 @@ test('completed Git pull can report an unavailable revision without replay', asy
 });
 
 test('Git settings have labelled inputs', async ({ page }, testInfo) => {
-  await page.goto(new URL('/stacks/media', base).href);
+  await page.goto(new URL('/stacks/media?tab=compose', base).href);
   const disclosure = page.locator('#git-source-panel summary', { hasText: 'Git settings' });
   await expect(disclosure).toHaveAccessibleName('Git settings');
   await disclosure.focus();
@@ -105,21 +105,22 @@ test('Git settings have labelled inputs', async ({ page }, testInfo) => {
 
 test('after a pull the files and the header are read again', async ({ page }) => {
   await page.route('**/web/stacks/media/git/pull', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div>Pulled (synthetic)</div>' }));
+  // The page is read again at its path; the tab in the address stays behind.
   const url = new URL('/stacks/media', base).href;
-  await page.goto(url);
+  await page.goto(url + '?tab=compose');
   // What the server draws after the pull.
   await page.route(url, async route => {
     const response = await route.fetch();
     const body = (await response.text())
       .replace('class="language-pkl">', 'class="language-pkl">// pulled\n')
-      .replace('All activity for this stack', 'All activity for this stack, read again');
+      .replace('<dt>Last deploy</dt>', '<dt>Last deploy, read again</dt>');
     return route.fulfill({ response, body });
   });
   await page.getByRole('button', { name: 'Pull latest' }).click();
   const code = page.locator('.pk-panel:visible');
   await expect(code).toContainText('// pulled');
   await expect(code.locator('.ui-code-line').first()).toContainText('// pulled');
-  await expect(page.locator('#stack-statusline')).toContainText('read again');
+  await expect(page.locator('#stack-deploy-facts')).toContainText('read again');
   await expect(page.locator('#git-result')).toContainText('Pulled (synthetic)');
 });
 
@@ -129,7 +130,7 @@ test("the answers about the remote's version take the focus", async ({ page }) =
   await page.route('**/web/stacks/media/git/pull', answer(button('remote', "Use the remote's version")));
   await page.route('**/web/stacks/media/git/remote', answer(button('remote/apply', 'Replace this checkout')));
   await page.route('**/web/stacks/media/git/remote/apply', answer('<p>Replaced (synthetic)</p>'));
-  await page.goto(new URL('/stacks/media', base).href);
+  await page.goto(new URL('/stacks/media?tab=compose', base).href);
   await page.getByRole('button', { name: 'Pull latest' }).click();
   const result = page.locator('#git-result');
   for (const name of ["Use the remote's version", 'Replace this checkout']) {

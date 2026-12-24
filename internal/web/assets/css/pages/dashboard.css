@@ -1,13 +1,30 @@
-/* Dashboard and the full attention list: needs-attention first, then a one-line inventory summary. */
+/* The Dashboard, Stacks and Hosts: the line at the top, the tools above the stacks and the foot. The full attention
+   list shares .dash. */
 .dash { min-width: 0; }
 .attention-queue { display: contents; }
-.dash-summary { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); color: var(--text-muted); }
-.dash-summary a { color: var(--text-muted); }
-.dash-summary a:hover { color: var(--text-default); text-decoration: underline; }
-.dash-summary b { color: var(--text-default); font-weight: var(--font-weight-semibold); }
-.dash-hosts { color: var(--text-dim); }
-.dash-unavailable { color: var(--status-unknown); }
-.dash-note { margin: var(--space-1-5) 0 var(--space-8); color: var(--text-dim); font-size: var(--font-size-sm); }
 .dash section { margin-bottom: var(--space-8); }
 .dash .ui-empty { margin-bottom: var(--space-8); }
 .attention-sum span + span { margin-left: var(--space-2); }
+
+.home-top { display: flex; align-items: flex-start; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-5); }
+.home-new { flex: none; }
+.home-tools { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-3); margin: 0 0 var(--space-2); }
+.stacks-toolbar { align-items: center; margin-bottom: var(--space-5); }
+.stacks-toolbar[hidden], .stacks-toolbar [hidden] { display: none; }
+.home-foot { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-5); margin: var(--space-6) 0 0; font-size: var(--font-size-sm); }
+.home-foot a { color: var(--text-dim); }
+.home-foot-new { display: none; }
+[data-region-error]:not(:empty) { margin-bottom: var(--space-4); }
+[data-stale] .ui-headline-text { color: var(--status-unknown); }
+
+@media (max-width: 680px) {
+  .home-top { margin-bottom: var(--space-4); }
+  .home-new { display: none; }
+  .home-tools { margin-bottom: var(--space-2); }
+  .home-foot { flex-direction: column; gap: var(--space-1); }
+  .home-foot a { display: inline-flex; align-items: center; min-height: 2.75rem; }
+  .home-foot-new { display: inline-flex; }
+  .home:has([data-stack-empty]) .home-foot-new { display: none; }
+  .stacks-toolbar .ui-grow { display: none; }
+  .stacks-toolbar .ui-chips { flex: 1 1 auto; flex-wrap: wrap; }
+}

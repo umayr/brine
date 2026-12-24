@@ -8,6 +8,7 @@
   'use strict';
 
   const WINDOW_MS = 15 * 60 * 1000;
+  const HOUR_MS = 60 * 60 * 1000;
   const MAX_POINTS = 900;
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -131,25 +132,66 @@
     return span;
   }
 
+  // A list's sparkline: the recorded hour, when Brine has it, then the live samples.
   function sparkline(st, key, interval, now, isStale) {
     const metric = METRICS[key], w = 96, h = 22;
-    if (!isStale && !st.dead && !windowed(st, now).some(p => metric.read(p.s))) return waiting();
+    const live = windowed(st, now);
+    const first = live.length ? live[0].x : Infinity;
+    const recorded = st.recorded?.length;
+    const span = recorded ? HOUR_MS : WINDOW_MS;
+    const pts = [...(st.recorded || []).filter(p => p.x >= now - span && p.x < first), ...live];
+    if (!isStale && !st.dead && !pts.some(p => metric.read(p.s))) return waiting();
     const svg = el('svg', { class: 'ui-spark', width: w, height: h, viewBox: `0 0 ${w} ${h}` });
-    const pts = windowed(st, now);
-    const xs = x => (x - (now - WINDOW_MS)) / WINDOW_MS * w;
-    const ys = v => h - 2 - Math.min(1, v / metric.max) * (h - 4);
+    const xs = x => (x - (now - span)) / span * w;
+    // Scaled to its own range, so the line sits on the number's midline.
+    const values = pts.map(p => metric.read(p.s)?.v).filter(v => v != null);
+    const low = Math.min(...values), high = Math.max(...values), room = Math.max(10, high - low);
+    const ys = v => h / 2 - (v - (low + high) / 2) / room * (h - 8);
     let last = null;
-    for (const run of runs(pts, metric, Math.max(2.5 * interval * 1000, 15000))) {
+    for (const run of runs(pts, metric, recorded ? Math.max(st.step * 1.5, 15000) : Math.max(2.5 * interval * 1000, 15000))) {
       const d = run.map((p, i) => `${i ? 'L' : 'M'}${xs(p.x).toFixed(1)} ${ys(p.v).toFixed(1)}`).join('');
       el('path', { class: 'ui-chart-line', d }, svg);
       last = run[run.length - 1];
     }
-    if (last) el('circle', { class: 'ui-chart-dot', cx: xs(last.x).toFixed(1), cy: ys(last.v).toFixed(1), r: 2 }, svg);
-    const text = last ? (metric.unit === '%' ? percentText(last.v) : last.v.toFixed(2)) : 'no value reported';
+    if (last) el('circle', { class: 'ui-chart-dot', cx: xs(last.x).toFixed(1), cy: ys(last.v).toFixed(1), r: 1.5 }, svg);
+    const text = last ? percentText(last.v) : 'no value reported';
+    const sentence = `${metric.label} ${text}${isStale ? ', last reported' : ''}, the last ${recorded ? 'hour' : '15 minutes'}`;
     svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `${metric.label} ${text}${isStale ? ', last reported' : ''}, last 15 minutes`);
-    el('title', {}, svg).textContent = `${metric.label}: ${text}${isStale ? ' (last reported)' : ''}`;
+    svg.setAttribute('aria-label', sentence);
+    svg.dataset.tip = sentence;
     return svg;
+  }
+
+  // The recorded hour of a host, asked once, for the sparklines of a list.
+  async function record(st) {
+    st.recorded = [];
+    try {
+      const response = await fetch(`/web/hosts/${encodeURIComponent(st.id)}/history?range=1h`, { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return;
+      const body = await response.json();
+      st.step = body.step_ms;
+      st.recorded = body.points.filter(p => p.cpu != null || p.memory != null).map(p => ({
+        x: Date.parse(p.start) + body.step_ms / 2,
+        s: { cpu: p.cpu, memory_total: p.memory == null ? 0 : 1, memory_available: p.memory == null ? null : 1 - p.memory },
+      }));
+      if (st.recorded.length) render();
+    } catch (_) { /* the live samples are enough */ }
+  }
+
+  function setMeter(fig, label, reading, isStale) {
+    const meter = $('[data-meter]', fig), wait = $('[data-wait]', fig);
+    if (!meter) return;
+    if (wait) wait.hidden = true;
+    meter.hidden = false;
+    const text = reading ? percentText(reading.v) : '—';
+    const sentence = `${label} ${reading ? text : 'not reported'}${isStale ? ', last reported' : ''}`;
+    meter.classList.toggle('ui-meter-hot', Boolean(reading && reading.v >= 90));
+    meter.classList.toggle('ui-meter-stale', isStale);
+    $('.ui-meter-value', meter).textContent = text;
+    const bar = $('.ui-meter', meter);
+    bar.setAttribute('aria-label', sentence);
+    bar.dataset.tip = sentence;
+    $('rect', bar).setAttribute('width', reading ? Math.min(100, Math.max(2, reading.v)) : 0);
   }
 
   function drawChart(box, st, key, interval, now, isStale) {
@@ -480,22 +522,34 @@
   }
 
   function renderList(now) {
-    for (const row of $$('tr[data-host]')) {
-      const st = hosts.get(row.dataset.host);
+    for (const row of $$('[data-host-rows] [data-host]')) {
+      const live = row.dataset.hostMetrics === 'live';
+      if (!live && !$('[data-last]', row)) continue;
+      const st = host(row.dataset.host);
+      if (!st.recorded && row.closest('[data-history]')) record(st);
       const note = $('[data-live-note]', row);
-      if (row.dataset.hostMetrics !== 'live' || !st || !st.anchor) { if (note) note.hidden = true; continue; }
+      if (!live) {
+        // A silent host: what Brine recorded of it, drawn as old.
+        if (!st.recorded?.length) continue;
+        const end = st.recorded[st.recorded.length - 1].x;
+        const old = { recorded: st.recorded, step: st.step, points: [], dead: 'silent' };
+        for (const cell of $$('[data-spark]', row)) {
+          const line = sparkline(old, cell.dataset.spark, liveInterval, end, true);
+          line.classList.add('ui-spark-stale');
+          cell.replaceChildren(line);
+        }
+        continue;
+      }
+      if (!st.anchor) continue;
       const isStale = stale(st, liveInterval, now);
-      for (const cell of $$('[data-spark]', row)) cell.replaceChildren(sparkline(st, cell.dataset.spark, liveInterval, now, isStale));
-      const disk = $('[data-live="disk"]', row);
-      if (disk) {
-        const reading = METRICS.disk.read(st.anchor.s);
-        disk.replaceChildren();
-        const span = document.createElement('span');
-        span.textContent = reading && !st.engineMissing ? percentText(reading.v) : '—';
-        if (!reading || st.engineMissing) span.title = 'not reported';
-        if (reading && reading.v > 85 && !st.engineMissing) span.className = 'hosts-readonly';
-        if (isStale) span.title = 'last reported';
-        disk.append(span);
+      for (const cell of $$('[data-spark]', row)) {
+        const line = sparkline(st, cell.dataset.spark, liveInterval, now, isStale);
+        line.classList.toggle('ui-spark-stale', isStale);
+        cell.replaceChildren(line);
+      }
+      for (const fig of $$('[data-fig]', row)) {
+        const key = fig.dataset.fig;
+        setMeter(fig, METRICS[key].label, key === 'disk' && st.engineMissing ? null : METRICS[key].read(st.anchor.s), isStale);
       }
       if (note) { const text = liveNote(st, isStale); note.textContent = text; note.hidden = !text; }
     }
@@ -527,7 +581,6 @@
   let source = null, oneOff = false, retry = 0, redrawTimer = 0, refreshTimer = 0, paused = false;
   const liveHosts = () => $$('[data-host-metrics="live"]').map(n => n.dataset.host).filter(Boolean);
   const eligible = () => document.visibilityState === 'visible' && !document.querySelector('dialog[open]');
-  const liveMessage = $('[data-hosts-live]');
   function setLive(text) { for (const n of $$('[data-hosts-live]')) n.textContent = text; }
 
   function closeStream() { source?.close(); source = null; oneOff = false; clearTimeout(retry); retry = 0; }
@@ -595,40 +648,64 @@
     }
     note('');
     if (!source || oneOff) openStream();
-    if (!refreshTimer) refreshTimer = setTimeout(async () => { refreshTimer = 0; await refreshRegion(); sync(); }, p.interval * 1000);
+    // The Dashboard reads its rows with the rest of the page.
+    if (!page.hasAttribute('data-hosts-owned') && !refreshTimer) refreshTimer = setTimeout(async () => { refreshTimer = 0; await refreshRegion(); sync(); }, p.interval * 1000);
   }
 
   // ------------------------------------------------------------ region refresh
 
   // Re-reads the page and swaps only the part that shows state, so charts and
   // dialogs on the page are untouched.
+  let lastRegion = '';
   async function refreshRegion() {
-    const selector = detail ? '#host-head' : '#hosts-region';
-    const current = $(selector);
-    if (!current) return false;
+    const selectors = detail ? ['#host-head'] : ['#hosts-head', '#hosts-region'];
+    if (!selectors.every(selector => $(selector))) return false;
     try {
-      const response = await fetch(page.dataset.regionSrc || location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' }, cache: 'no-store' });
+      const response = await fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html', 'X-Brine-Wait': 'all' }, cache: 'no-store' });
       if (!response.ok || new URL(response.url).pathname === '/login') throw new Error(String(response.status));
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
-      // A source of its own answers the region's content, not a page.
-      const next = page.dataset.regionSrc ? Object.assign(document.createElement('div'), { id: 'hosts-region', innerHTML: doc.body.innerHTML }) : $(selector, doc);
-      if (!next) throw new Error('missing');
-      const before = liveHosts().join(',');
-      current.replaceWith(document.importNode(next, true));
-      document.dispatchEvent(new CustomEvent('htmx:afterSwap', { detail: { target: $(selector) } }));
-      if (detail) { const meta = $('[data-hosts-page]'); const fresh = $('[data-hosts-page]', doc); if (meta && fresh) meta.dataset.hostMetrics = fresh.dataset.hostMetrics; }
-      render();
-      if (liveHosts().join(',') !== before && source) openStream();
+      const next = selectors.map(selector => $(selector, doc));
+      if (next.some(node => !node)) throw new Error('missing');
+      const text = next.map(node => node.outerHTML).join('');
+      // The same answer again is left alone, so nothing under the reader moves.
+      if (text !== lastRegion) {
+        lastRegion = text;
+        const before = liveHosts().join(',');
+        const focused = document.activeElement?.id;
+        selectors.forEach((selector, i) => {
+          $(selector).replaceWith(document.importNode(next[i], true));
+          document.dispatchEvent(new CustomEvent('htmx:afterSwap', { detail: { target: $(selector) } }));
+        });
+        if (focused && document.activeElement === document.body) document.getElementById(focused)?.focus({ preventScroll: true });
+        if (detail) { const meta = $('[data-hosts-page]'); const fresh = $('[data-hosts-page]', doc); if (meta && fresh) meta.dataset.hostMetrics = fresh.dataset.hostMetrics; }
+        render();
+        if (liveHosts().join(',') !== before && source) openStream();
+      }
+      for (const selector of selectors) $(selector).removeAttribute('data-stale');
       return true;
     } catch (_) {
+      for (const selector of selectors) $(selector)?.setAttribute('data-stale', '');
       setLive('Could not refresh. What is shown may be out of date.');
       return false;
     }
   }
 
-  $('[data-hosts-refresh]')?.addEventListener('click', async () => {
+  // The page was drawn before every host had answered: it is read once more.
+  if ($('#hosts-region[data-still-reading]')) refreshRegion().then(() => render());
+
+  // The Dashboard's rows arrive and change with the page's own reads.
+  let watched = '';
+  document.addEventListener('htmx:afterSwap', event => {
+    if (event.detail.target?.id !== 'stack-inventory') return;
+    const now = liveHosts().join(',');
+    render();
+    if (now !== watched) { watched = now; closeStream(); sync(); }
+  });
+
+  document.addEventListener('click', async event => {
+    if (!event.target.closest('[data-hosts-refresh]')) return;
     setLive('Refreshing…');
-    await refreshRegion();
+    if (!page.hasAttribute('data-hosts-owned')) await refreshRegion();
     if (!prefs().enabled || !source) openStream({ once: true });
     lastNote = null; sync();
   });
@@ -707,7 +784,7 @@
     };
     const applied = (doc, edit, created, name, access) => {
       const joined = node => Date.parse(node?.dataset.joined || '') >= created;
-      if (!edit) return $$('tr[data-host]', doc).some(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
+      if (!edit) return $$('[data-host]', doc).some(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
       const bar = $('.ui-statusline', doc)?.textContent || '';
       return joined($('[data-hosts-page]', doc)) && !!bar && !/Disconnected|\(last known\)/.test(bar)
         && $('h1', doc)?.textContent.trim() === name && accessOf(bar) === access;
@@ -716,9 +793,9 @@
     // the reason the page gives, rather than calling it paired.
     const refusalOf = (doc, edit, created, name) => {
       const joined = node => Date.parse(node?.dataset.joined || '') >= created;
-      const scope = edit ? doc : $$('tr[data-host]', doc).find(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
-      if (!scope || $('.ui-state', scope)?.textContent.trim() !== 'Refused') return '';
-      return $(edit ? '.hosts-note-line' : '.hosts-note', scope)?.textContent.trim() || 'Brine refused it';
+      const scope = edit ? doc : $$('[data-host]', doc).find(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
+      if (!scope || $(edit ? '.ui-state' : '.ui-host-word', scope)?.textContent.trim().toLowerCase() !== 'refused') return '';
+      return (edit ? $('.hosts-note-line', scope)?.textContent.trim() : scope.dataset.note) || 'Brine refused it';
     };
     function watch(created, name, access) {
       const edit = dialog.dataset.mode === 'edit', mine = generation;
@@ -836,6 +913,6 @@
   // Test hooks for the browser specs; they read state and change nothing.
   window.brineHosts = { state: () => hosts, render };
 
+  render();
   sync();
-  void liveMessage;
 })();

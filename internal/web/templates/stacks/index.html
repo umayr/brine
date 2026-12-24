@@ -3,83 +3,30 @@
 {{define "title"}}Stacks — Brine{{end}}
 
 {{define "content"}}
-<div class="stacks-page">
-  <div class="ui-head">
-    <h1 class="sr-only" id="stack-inventory-heading">Stacks<span class="ui-head-count" data-stack-count></span></h1>
-    <span class="ui-head-spacer"></span>
-    {{template "ui/host-filter" .}}
-    {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
-  </div>
-  <div class="ui-toolbar" data-stack-toolbar hidden>
+<div class="stacks-page home">
+  <h1 class="sr-only" id="stack-inventory-heading">Stacks</h1>
+  <div class="ui-toolbar stacks-toolbar" data-stack-toolbar hidden>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter stacks</span><input type="text" data-filter placeholder="Filter stacks" autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
-    <div class="ui-chips" role="group" aria-label="Filter by state">
+    <div class="ui-chips" role="group" aria-label="Show">
       <button type="button" class="ui-chip" data-stack-chip="all" aria-pressed="true">All<span class="ui-chip-count" data-chip-count="all"></span></button>
-      <button type="button" class="ui-chip" data-stack-chip="running" aria-pressed="false">Running<span class="ui-chip-count" data-chip-count="running"></span></button>
-      <button type="button" class="ui-chip" data-stack-chip="attention" aria-pressed="false">Needs attention<span class="ui-chip-count" data-chip-count="attention"></span></button>
+      <button type="button" class="ui-chip" data-stack-chip="attention" aria-pressed="false">Needs you<span class="ui-chip-count" data-chip-count="attention"></span></button>
+      <button type="button" class="ui-chip" data-stack-chip="waiting" aria-pressed="false">Waiting<span class="ui-chip-count" data-chip-count="waiting"></span></button>
       <button type="button" class="ui-chip" data-stack-chip="stopped" aria-pressed="false">Stopped<span class="ui-chip-count" data-chip-count="stopped"></span></button>
     </div>
     <span class="ui-grow"></span>
-    <button type="button" class="ui-live" id="stack-refresh" title="Read the stack list again">{{icon "refresh-cw"}}<span>Refresh</span></button>
-    <details class="ui-menu" data-stack-columns>
-      <summary class="ui-button ui-button-outline ui-button-sm" title="Choose columns">{{icon "columns-3"}}<span class="ui-label-collapse">Columns</span></summary>
-      <div class="ui-menu-pop">
-        <div class="ui-menu-title">Show columns</div>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="services" checked>Services</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="source" checked>Source</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="target" checked>Target</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="updated" checked>Updated</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="revision">Revision</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="engine">Engine</label>
-        <label class="ui-menu-item"><input type="checkbox" data-col-toggle="created">Created</label>
-      </div>
-    </details>
+    <button type="button" class="ui-live" id="stack-refresh" data-refresh data-tip="Read the stack list again">{{icon "refresh-cw"}}<span>Refresh</span></button>
+    {{template "ui/view-switch" .View}}
+    {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-outline home-new" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </div>
-  <div id="stack-inventory" hx-get="{{.At "/web/stacks"}}" hx-trigger="load, every 5s [stackPollAllowed()], refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop"
-    hx-on::send-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }"
-    hx-on::response-error="if (event.detail.elt === this) { this.innerHTML = document.getElementById('stacks-request-error').innerHTML; htmx.process(this.querySelector('button')); }">
+  <div id="stack-region-error" data-region-error></div>
+  <div id="stack-inventory" hx-get="{{.At "/web/stacks"}}" hx-trigger="load, every 5s [stackPollAllowed()], refresh-stacks" hx-swap="innerHTML" hx-sync="this:drop">
     <div class="stacks-state"><span class="ui-spinner ui-spinner-sm" aria-hidden="true"></span> <span role="status">Loading stacks…</span></div>
   </div>
-  <template id="stacks-request-error"><div class="stacks-state" data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-close"}}<button class="ui-button ui-button-outline ui-button-sm" hx-get="{{.At "/web/stacks"}}" hx-target="#stack-inventory" hx-swap="innerHTML" hx-sync="#stack-inventory:replace">Retry</button></div></template>
+  <template id="stacks-request-error"><div data-stack-error>{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Stacks could not be loaded. Inventory is unavailable.</span>{{template "ui/alert-buttons"}}<button class="ui-button ui-button-outline ui-button-xs" type="button" data-refresh>Retry</button>{{template "ui/alert-end"}}</div></template>
+  {{if .CanOwn}}<p class="home-foot"><a class="home-foot-new" href="/stacks/new">+ New stack</a></p>{{end}}
 </div>
 <script src="/static/stack-list.js" defer></script>
-
 <script>
-// The list follows Live Updates. No poll either while the tab is hidden or a
-// dialog is being read: it would also take the focus that closing the dialog
-// gives back. Every offered interval is a multiple of the trigger's 5s.
-let stacksReadAt = 0;
-function stackPollAllowed() {
-  if (document.hidden || document.querySelector('dialog[open]')) return false;
-  let prefs = null;
-  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) {}
-  if (prefs?.enabled === false) return false;
-  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
-  return Date.now() - stacksReadAt >= interval * 1000 - 1000;
-}
-document.getElementById('stack-inventory').addEventListener('htmx:beforeRequest', event => {
-  if (event.detail.elt === event.currentTarget) stacksReadAt = Date.now();
-});
-
-const stackActions = new Map();
-const stackButtonMarkup = new WeakMap();
-
-function updateStackActions() {
-  document.querySelectorAll('#stack-inventory [data-stack-action]').forEach(button => {
-    const action = stackActions.get(button.dataset.stackName);
-    if (action) {
-      if (!stackButtonMarkup.has(button)) stackButtonMarkup.set(button, button.innerHTML);
-      button.disabled = true;
-      if (action === button.dataset.stackAction) {
-        button.innerHTML = '<span class="ui-spinner ui-spinner-xs"></span> ' + (action === 'deploy' ? 'Deploying' : 'Deleting');
-      }
-    } else if (stackButtonMarkup.has(button)) {
-      button.disabled = false;
-      button.innerHTML = stackButtonMarkup.get(button);
-      stackButtonMarkup.delete(button);
-    }
-  });
-}
-document.getElementById('stack-inventory').addEventListener('htmx:afterSwap', updateStackActions);
 // A stack page sends its reader here after deleting the stack.
 document.addEventListener('DOMContentLoaded', () => {
   const gone = sessionStorage.getItem('brine-stack-gone');
@@ -88,42 +35,5 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('main-content').focus();
   showToast(gone, 'success');
 });
-
-function deleteUnreadableStack(name) {
-  confirmAction('Delete stack', `Delete ${name}? Its folder in Brine, with the files in it, is removed. Anything it deployed keeps running, and a request it sent may still be unfinished.`,
-    typed => deleteStack(name, false, typed), {name, confirmLabel: 'Delete'});
-}
-
-async function deleteStack(name, removeContainers, confirmed) {
-  if (stackActions.has(name)) return;
-  stackActions.set(name, 'delete');
-  updateStackActions();
-  try {
-    const res = await fetch(`/api/stacks/${name}`, {
-      method: 'DELETE',
-      headers: brineHeaders({'Content-Type': 'application/json'}),
-      body: JSON.stringify({ remove_containers: !!removeContainers, ...(confirmed && { confirm: confirmed }) }),
-    });
-    if (!res.ok) {
-      const text = await res.text();
-      let msg = text;
-      try { msg = JSON.parse(text).error || text; } catch {}
-      showToast('Delete failed: ' + msg.slice(0, 300), 'error');
-      return;
-    }
-    const inventory = document.getElementById('stack-inventory');
-    htmx.trigger(inventory, 'htmx:abort');
-    inventory.innerHTML = '<div class="stacks-state"><span role="status">Loading stacks…</span></div>';
-    htmx.trigger(inventory, 'refresh-stacks');
-    // The row that had the focus is gone.
-    document.getElementById('main-content').focus();
-    showToast(removeContainers ? 'Stack and containers removed' : 'Stack deleted', 'success');
-  } catch {
-    showToast('Delete failed', 'error');
-  } finally {
-    stackActions.delete(name);
-    updateStackActions();
-  }
-}
 </script>
 {{end}}
