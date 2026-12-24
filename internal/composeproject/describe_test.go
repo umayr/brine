@@ -1,6 +1,7 @@
 package composeproject
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -252,5 +253,128 @@ func TestAProjectWithoutServicesFails(t *testing.T) {
 	once := member("web", base(), container.Config{Labels: map[string]string{oneOffLabel: "True"}}, container.HostConfig{})
 	if _, err := Describe(input(once)); err == nil {
 		t.Fatal("described")
+	}
+}
+
+// part is a member that says what it depends on.
+func part(service, depends string, hc container.HostConfig) Container {
+	return member(service, base(), container.Config{User: "app", Labels: map[string]string{dependsLabel: depends}}, hc)
+}
+
+func sharedText(out Description) string {
+	var all []string
+	for _, s := range out.Shared {
+		all = append(all, s.Kind+" "+s.Name+" "+s.Text)
+	}
+	return strings.Join(all, "\n")
+}
+
+func TestAPartKeepsWhatItSharesUnderItsName(t *testing.T) {
+	volume := func(c Container, name string) Container {
+		c.Inspect.Mounts = []container.MountPoint{{Type: mount.TypeVolume, Name: name, Destination: "/data", RW: true}}
+		return c
+	}
+	db := volume(part("db", "", container.HostConfig{}), "app_data")
+	web := part("web", "db:service_healthy:false", container.HostConfig{})
+	worker := volume(part("worker", "web:service_started:false", container.HostConfig{}), "app_data")
+	web.Inspect.NetworkSettings.Networks["app_front"] = &network.EndpointSettings{}
+	in := input(db, web, worker)
+	in.Networks["app_front"] = composeNetwork("front")
+	in.Volumes = map[string]string{"app_data": "app"}
+
+	in.Services = []string{"web"}
+	out, err := Describe(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"name: app_default", "external: true", "- web\n", "name: app-front"} {
+		if !strings.Contains(out.Compose, want) {
+			t.Errorf("missing %q in\n%s", want, out.Compose)
+		}
+	}
+	if strings.Contains(out.Compose, "depends_on") || strings.Contains(out.Compose, "example/db") {
+		t.Error(out.Compose)
+	}
+	text := sharedText(out)
+	for _, want := range []string{"network app_default Used by web, and outside this stack by db, worker.", "web depends on db, which is left behind",
+		"worker is left behind and depends on web: docker compose up would start the old web again."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("missing %q in\n%s", want, text)
+		}
+	}
+	if len(out.Services) != 3 || strings.Contains(text, "app_front") || !out.Shared[0].ByCompose {
+		t.Error(out.Services, text)
+	}
+
+	// The rest, once the first part is a stack of its own and its old container
+	// is gone.
+	in = input(db, worker)
+	in.Volumes = map[string]string{"app_data": "app"}
+	in.Others = []Neighbour{{Name: "front_web", Networks: []string{"app_default"}}}
+	if out, err = Describe(in); err != nil {
+		t.Fatal(err)
+	}
+	if text := sharedText(out); !strings.Contains(out.Compose, "name: app_default") || !strings.Contains(text, "container front_web") || strings.Contains(text, "volume") {
+		t.Errorf("%s\n%s", out.Compose, text)
+	}
+	in.Services = []string{"gone"}
+	if _, err := Describe(in); !errors.Is(err, ErrServiceGone) {
+		t.Error(err)
+	}
+}
+
+func TestWhatCannotBeSplitBlocksTheChoice(t *testing.T) {
+	target := part("db", "", container.HostConfig{})
+	id := target.Inspect.ID
+	linked := part("web", "", container.HostConfig{})
+	linked.Inspect.NetworkSettings.Networks["app_default"].Links = []string{"app-db-1:database"}
+	for want, user := range map[string]Container{
+		"web uses the network of db":   part("web", "", container.HostConfig{NetworkMode: container.NetworkMode("container:" + id)}),
+		"web mounts the volumes of db": part("web", "", container.HostConfig{VolumesFrom: []string{id + ":ro"}}),
+		"web is linked to db":          linked,
+	} {
+		for _, chosen := range []string{"web", "db"} {
+			in := input(target, user)
+			in.Services = []string{chosen}
+			out, err := Describe(in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(out.Shared) == 0 || !out.Shared[0].Blocks || out.Shared[0].Text != want+". Choose both or neither." {
+				t.Errorf("%s of %q: %+v", chosen, want, out.Shared)
+			}
+		}
+		out, err := Describe(input(target, user))
+		if err != nil || len(out.Shared) != 0 {
+			t.Errorf("both of %q: %v %+v", want, err, out.Shared)
+		}
+	}
+}
+
+func TestTheVersionFollowsTheAppAndNotTheStacksName(t *testing.T) {
+	read := func(change func(*Input)) string {
+		in := input(part("web", "", container.HostConfig{}), part("db", "", container.HostConfig{}))
+		in.Networks["app_front"] = composeNetwork("front")
+		in.Containers[0].Inspect.NetworkSettings.Networks["app_front"] = &network.EndpointSettings{}
+		change(&in)
+		out, err := Describe(in)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out.Version
+	}
+	same := read(func(*Input) {})
+	if same != read(func(in *Input) { in.Stack = "other" }) || same != read(func(in *Input) { in.Services = []string{"web", "db"} }) {
+		t.Error("the version changes with the name")
+	}
+	for name, change := range map[string]func(*Input){
+		"container": func(in *Input) { in.Containers[1].Inspect.ID = "new" },
+		"choice":    func(in *Input) { in.Services = []string{"web"} },
+		"neighbour": func(in *Input) { in.Others = []Neighbour{{Name: "proxy", Networks: []string{"app_default"}}} },
+		"memory":    func(in *Input) { in.Containers[0].Inspect.HostConfig.Memory = 64 << 20 },
+	} {
+		if read(change) == same {
+			t.Errorf("the version stays the same with another %s", name)
+		}
 	}
 }
