@@ -283,7 +283,7 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--secrets-dir` | `/var/lib/dill/secrets` | Where Dill reads [secret files](docs/secrets.md) |
 | `--secret-providers` | none | Absolute path of the provider policy ([secrets](docs/secrets.md)) |
 | `--keep-images` | `2` | Replaced images kept per service for [going back](docs/going-back.md). `0` keeps none; kept ones stay until a teardown |
-| `--console` | off | [Console](docs/containers.md#console) on this machine |
+| `--console` | off | [Console](docs/containers.md#console) on Brine's own host |
 | `--agent-image` | this release's | Image that paired hosts run |
 | `--auth-user` (`BRINE_AUTH_USER`) | stored, or `admin` | Owner user name |
 | `--auth-password` (`BRINE_AUTH_PASSWORD`) | generated | Owner password |

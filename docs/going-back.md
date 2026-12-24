@@ -12,7 +12,7 @@ None of these restores a database or volume except **Restore data**, which only
 covers what your snapshot command saved. None pushes to Git, or changes
 variables or secret stores.
 
-Rollback, Recover and Go back are Dill's, on this machine and on paired hosts
+Rollback, Recover and Go back are Dill's, on Brine's own host and on paired hosts
 whose agent supports them.
 
 ## Rollback

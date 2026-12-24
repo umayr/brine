@@ -104,7 +104,7 @@ docker run ... -v /etc/brine/providers:/etc/brine/providers:ro \
 ## Bind a secret
 
 On the stack's **Variables** tab, the **Secrets** panel lists granted secrets,
-whether Brine manages them, and the file status Dill reports for this machine
+whether Brine manages them, and the file status Dill reports for Brine's own host
 (unknown for hosts that are not connected, read-only or silent). In a secret's
 row, **Bind** it to a connection and reference, or
 [type the value](#type-a-value); **Bind another name** is for one the source does

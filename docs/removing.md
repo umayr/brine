@@ -63,7 +63,7 @@ stay, and the stack is not deleted if the removal fails.
   connected, shows none of the stack's containers and no request is open.
   Otherwise use **Teardown** first. For an unreachable host see
   [move or forget](hosts.md#change-upgrade-move-remove).
-- **On this machine**, the page takes the stack down first and deletes it only if
+- **On Brine's own host**, the page takes the stack down first and deletes it only if
   that succeeds. If the project cannot be used, containers are removed by label,
   which needs the stack's name (the stack page asks; the list refuses).
   `<data-dir>/local-agent/stacks/<stack>` and its data stay, and a new stack of

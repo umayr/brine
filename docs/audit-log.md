@@ -9,7 +9,7 @@ Filter by actor, action, object, host, stack or revision.
 ## Fields
 
 `time`, `actor` (user or `anonymous`), `via` (cookie, bearer, key, none),
-`action` (such as `stack.deploy`), `object`, `host` (`local` for this machine),
+`action` (such as `stack.deploy`), `object`, `host` (`local` for Brine's own host),
 `stack`, `revision`, `options`, `volumes`, `result`, `status`, `request_id`,
 `remote` and `op`.
 

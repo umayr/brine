@@ -61,7 +61,7 @@ add `"take_over_volumes":[…]` with exactly the names in the refusal to `/up`,
 `take_over_not_needed` means nothing is left to take over.
 
 **Plan:** `GET .../plan` returns `{"target":"host","host":…,"action":"up","plan":{…}}`,
-also for this machine (host `local`). It saves nothing.
+also for Brine's own host (host `local`). It saves nothing.
 
 `GET .../updates` says whether [newer images](deploying.md#newer-images) exist:
 `enabled`, `known`, `checked_at`, `note` and `services` (`service`, `image`,
@@ -89,7 +89,7 @@ POST /api/stacks/{name}/accept-data    {"services":["db"],"confirm":"<stack>"}
 
 ## Delete
 
-`DELETE /api/stacks/{name}`. On this machine **containers keep running** unless
+`DELETE /api/stacks/{name}`. On Brine's own host **containers keep running** unless
 you send `{"remove_containers": true}`; add `"confirm":"<stack name>"` to allow
 removal by label when the project cannot be used (answers `200`, not `204`).
 `"remove_secret_files": true` also removes the secret files Brine wrote, or
@@ -106,7 +106,7 @@ stacks.
 
 ## Containers and images
 
-These act on this machine; add `?host=<id>` (from **Hosts**) for a paired host.
+These act on Brine's own host; add `?host=<id>` (from **Hosts**) for a paired host.
 Owner only; the metrics key gets `403`.
 
 | Route | Does |

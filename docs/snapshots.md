@@ -2,7 +2,7 @@
 
 A service with a `snapshot` block has its data saved before an update replaces
 it, and can have it put back. You write the save and restore commands; Dill runs
-them in a container. It works on this machine and on paired hosts whose agent
+them in a container. It works on Brine's own host and on paired hosts whose agent
 reports it.
 
 **A snapshot is not a backup.** Data goes where your command puts it, often the

@@ -167,8 +167,11 @@ root); otherwise it refuses and says why.
 
 ## Hosts and their pages
 
-**Hosts** lists this machine first, then paired hosts with state, CPU and memory,
-engine data disk, access, engine and last seen. A host page has live charts for
+**Hosts** lists the machine Brine runs on first, then paired hosts with state, CPU and memory,
+engine data disk, access, engine and last seen. Each host goes by name: Brine's own
+by the one its engine reports (**this host** until it has), a paired host by the one
+you gave it; two alike are numbered. With more than one host, the dashboard,
+**Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for
 the last 15 minutes, which follow your Live Updates setting. See
 [containers across hosts](containers.md#other-hosts) for containers, images and
 consoles, and [metrics history](metrics.md#metrics-history) for longer charts.

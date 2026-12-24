@@ -24,6 +24,22 @@ loop therefore reads the same on every load.
 - With Docker, a container page shows live CPU, memory, network, health and
   restarts. Nothing is stored.
 
+## Address of a stack
+
+The stack list shows where a stack answers. Say so in the recipe, with a
+`brine.address` label on one of its services (adding it recreates that container
+at the next deploy):
+
+```pkl
+labels {
+  ["brine.address"] = "https://photos.example.com"
+}
+```
+
+An `http` or `https` address, or a bare host name (opened with `https`). Anything
+else, or one carrying a user name or password, is ignored. Without the label the
+list shows the first published port.
+
 ## Images, networks and volumes
 
 **Images** lists, pulls and removes. For a private registry, open **Private
@@ -71,7 +87,7 @@ without a current one is named, never counted as fine.
 A shell in a running container (`bash`, or `sh`), as the container's user. **Off
 by default**, set per machine:
 
-- this machine: `--console`;
+- Brine's own host: `--console`;
 - a host: tick **Allow consoles** in Add or Edit host and run the new command
   (needs deploy access).
 

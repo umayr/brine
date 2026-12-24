@@ -115,7 +115,7 @@ Rotating a secret sets `secret_files` until the next deploy, so it is not in
 ## Metrics history
 
 Off by default. `--metrics-history-enabled` records one sample a minute per host,
-this machine included, into `metrics-history.db` in the data folder (or
+Brine's own included, into `metrics-history.db` in the data folder (or
 `--metrics-history-dir`), and adds 1 h, 24 h and 7 d charts. A gap reads **not
 recorded**, never zero.
 

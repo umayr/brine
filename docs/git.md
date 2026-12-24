@@ -67,7 +67,7 @@ once, without review, to the stack's target.
 - [Rollback](going-back.md#automatic-deploys) follows the stack's setting.
   Expired snapshots are [deleted](snapshots.md#deleting-expired-snapshots)
   without review.
-- If Brine's own agent did not start, auto-deploy on this machine is paused.
+- If Brine's own agent did not start, auto-deploy on Brine's own host is paused.
 
 ## Git trust
 
