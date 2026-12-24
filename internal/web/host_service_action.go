@@ -58,7 +58,7 @@ func (h *Handler) serviceRun(ctx context.Context, r *http.Request, stack, servic
 		if !strings.Contains(n.Text, "Nothing was sent") {
 			msg += " Nothing was sent."
 		}
-		if held, _ := hostdeploy.HeldReason(err); held != "" && action == hostdeploy.ActionStop {
+		if held, _ := hostdeploy.HeldReason(err); strings.HasPrefix(held, "agent_source") && action == hostdeploy.ActionStop {
 			msg += " Stop on the stack's page stops all of it without reading its source."
 		}
 		return nil, strings.TrimSpace(msg)

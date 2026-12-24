@@ -138,7 +138,7 @@
     </div>
   </dialog>
   {{end}}
-  {{if and .HostDeploy .CanRun}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"><input type="hidden" name="volumes"><input type="hidden" name="prune"></form>{{end}}
+  {{if and .HostDeploy .CanRun}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"><input type="hidden" name="volumes"><input type="hidden" name="prune"><input type="hidden" name="recreate"></form>{{end}}
   {{if .HostCanRunJob}}<form id="host-job-form" class="ui-panel stack-job-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="find button" hidden>
     <input type="hidden" name="action" value="job"><input type="hidden" name="retry_job" value="">
     <div id="host-job-choice" class="stack-job-choice" hx-get="/web/stacks/{{$name}}/jobs" hx-trigger="brine:jobs" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this"><p class="ui-label-hint" role="status">Reading the recipe's jobs…</p></div>
@@ -163,13 +163,14 @@
     {{if .CanRun}}<button type="button" id="tab-Compose" role="tab" aria-controls="panel-Compose" aria-selected="{{not $overview}}" tabindex="{{if $overview}}-1{{else}}0{{end}}" data-stack-tab="Compose" data-key="c" data-tip="Compose (c)">Compose</button>{{end}}
     <button type="button" id="tab-Logs" role="tab" aria-controls="panel-Logs" aria-selected="false" tabindex="-1" data-stack-tab="Logs" data-key="l" data-tip="Logs (l)">Logs</button>
     {{if .CanOwn}}<button type="button" id="tab-Variables" role="tab" aria-controls="panel-Variables" aria-selected="false" tabindex="-1" data-stack-tab="Variables" data-behind>Variables{{if not .Variables.Unavailable}}<span class="ui-tab-count" aria-hidden="true">{{len .Variables.Rows}}</span>{{end}}</button>{{end}}
+    {{if .DataFiles}}<button type="button" id="tab-Files" role="tab" aria-controls="panel-Files" aria-selected="false" tabindex="-1" data-stack-tab="Files" data-behind>Files</button>{{end}}
     <button type="button" id="tab-History" role="tab" aria-controls="panel-History" aria-selected="false" tabindex="-1" data-stack-tab="History" data-behind>History</button>
     <button type="button" id="tab-Backups" role="tab" aria-controls="panel-Backups" aria-selected="false" tabindex="-1" data-stack-tab="Backups" data-behind>Backups</button>
     {{if .CanRun}}<button type="button" id="tab-Plan" role="tab" aria-controls="panel-Plan" aria-selected="false" tabindex="-1" data-stack-tab="Plan" hidden>Plan</button>{{end}}
   </div>
   <details class="stack-more-tabs">
     <summary><span data-more-label>More</span> {{icon "chevron-down"}}</summary>
-    <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
+    <div>{{if .CanOwn}}<button type="button" data-more-tab="Variables">Variables</button>{{end}}{{if .DataFiles}}<button type="button" data-more-tab="Files">Files</button>{{end}}<button type="button" data-more-tab="History">History</button><button type="button" data-more-tab="Backups">Backups</button></div>
   </details>
   </div>
   <section id="panel-Overview" role="tabpanel" aria-labelledby="tab-Overview" tabindex="0" class="stack-section"{{if ne .DefaultTab "Overview"}} hidden{{end}}>
@@ -199,8 +200,9 @@
             <select name="host" class="ui-input" aria-label="Target"><option value=""{{if not .Stack.Host}} selected{{end}}>{{.LocalName}}</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
             <button type="submit" class="ui-button ui-button-outline ui-button-xs">Set target</button>
           </form>
-          <span class="stack-help">Moving a stack never removes anything. It is refused while the stack has containers on its current target.</span>
-          <div id="host-target-result" role="status"></div>{{end}}</dd></div>
+          <span class="stack-help">Set target changes only where the stack deploys, not its data. It is refused while the stack has containers on its current target.</span>
+          <div id="host-target-result" role="status"></div>{{end}}
+          {{if and .Movable .CanOwn}}<a class="ui-button ui-button-outline ui-button-xs" id="stack-move-link" href="/stacks/{{$name}}/move">Move to another host</a>{{end}}</dd></div>
         <div><dt>Engine</dt><dd>{{.EngineAlignment.RuntimeEngine}}</dd></div>
         <div><dt>Entrypoint</dt><dd>{{.Stack.EffectiveEntrypoint}}</dd></div>
         {{if .NewerRecipe}}<div id="stack-recipe"><dt>Catalog</dt><dd>The catalog has a newer recipe for this app <a class="ui-button ui-button-outline ui-button-xs" href="/stacks/{{$name}}/recipe">Review</a></dd></div>{{end}}
@@ -209,6 +211,8 @@
           {{with .LastDeploy}}<span data-last-deploy><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if not $.Deployed.Show}}{{if $.Sent}}not known{{else}}none recorded{{end}}{{end}}{{end}}</dd></div>
         {{if .Drift}}<div><dt>Running</dt><dd>{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}</dd></div>{{end}}
         {{if or .Updates .UpdateRule.Rule}}<div><dt>Updates</dt><dd>{{with .Updates}}{{template "stack-updates" .}}{{template "stack-versions" .}}{{end}}{{template "stack-update-rule-line" .UpdateRule}}</dd></div>{{end}}
+        {{with .Reliability}}<div><dt>Reliability</dt><dd>{{template "stack-reliability-line" .}}
+          {{if .CanHold}}<span class="stack-help">After a reboot this stack may start before its storage is there. <button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button data-hold-storage hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","recreate":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}'>Hold until storage is there</button></span>{{end}}</dd></div>{{end}}
         <div><dt>Saved</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
         <div><dt>Created</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
     {{$needs := and .Stack.Approval .Stack.Approval.Required}}
@@ -289,6 +293,7 @@
           {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><div class="ui-field-caption">Last auto-deploy</div><div class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</div></div>{{end}}
           <div id="git-state-values" class="stack-contents">
             <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
+            {{if .GitModules.Err}}<div><div class="ui-field-caption">Submodules</div><div class="stack-mono">Unavailable</div></div>{{else if .GitModules.List}}<div id="git-submodules-at"><div class="ui-field-caption">Submodules</div>{{template "ui/submodules" .GitModules.List}}</div>{{end}}
             <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
             {{if .GitUnpushed}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-git-unpushed" ""))}}<span>{{.GitUnpushed}}</span>{{template "ui/alert-close"}}{{end}}
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
@@ -326,7 +331,8 @@
                 <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
               </div>{{end}}
               <div class="stack-form-wide stack-flow">
-                {{if not .Stack.Git.Repository}}<label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>{{end}}
+                {{if not .Stack.Git.Repository}}<label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
+                <label class="stack-check"><input type="checkbox" name="git_submodules" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.Submodules}}checked{{end}} /><span class="ui-label-text">Fetch submodules, from the next pull on</span></label>{{end}}
                 <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} aria-describedby="git-auto-deploy-note" /><span class="ui-label-text">{{if .HostDeploy}}Auto-deploy new commits{{else}}Save auto-deploy preference (paused; deploy manually){{end}}</span></label>
                 <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}{{.LocalName}}{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the recipe has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
               </div>
@@ -406,6 +412,18 @@
   </section>
   {{end}}
 
+  {{if .DataFiles}}
+  <section id="panel-Files" role="tabpanel" aria-labelledby="tab-Files" tabindex="0" class="stack-section" hidden>
+    <p class="stack-help">What this stack's containers have stored on {{.HostName}}. Files can hold secrets, and one that an app writes to right now can be part old and part new.</p>
+    <p id="stack-data-failed" class="data-failed" role="alert"></p>
+    <div id="stack-data" hx-post="/web/stacks/{{$name}}/data" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML settle:0ms" hx-sync="this:replace" hx-indicator="#stack-data-reading" hx-history="false" hx-request='{"timeout":150000}'
+      hx-on::before-request="document.getElementById('stack-data-failed').textContent = ''"
+      hx-on::send-error="document.getElementById('stack-data-failed').textContent = 'Brine could not be reached. Try again.'"
+      hx-on::timeout="document.getElementById('stack-data-failed').textContent = 'The host did not answer in time. Try again.'"
+      hx-on::response-error="document.getElementById('stack-data-failed').textContent = 'This could not be opened. Reload the page: it may have been switched off, or your session ended.'"></div>
+    <p id="stack-data-reading" class="htmx-indicator stack-help" role="status">Reading…</p>
+  </section>
+  {{end}}
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>
     {{if and (or .Stack.Host .LocalDeploy) (not .Owner)}}
     <p class="ui-action-note" id="stack-history-owner">{{icon "info"}}<span>Deploy history and snapshots are read only for the signed-in owner, so they are not shown here.</span></p>
@@ -516,6 +534,7 @@
 {{if .Drift}}<script src="/static/stack-drift.js" defer></script>{{end}}
 <script src="/static/stack-workspace.js" defer></script>
 {{if or .Stack.Host .LocalDeploy}}<script src="/static/host-deploy.js" defer></script>{{end}}
+{{if and .HostDeploy .CanRun}}{{template "network-slot"}}{{end}}
 <script src="/static/stack-containers-view.js" defer></script>
 <script src="/static/log-prefs.js" defer></script>
 <script src="/static/log-viewer.js" defer></script>

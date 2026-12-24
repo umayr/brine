@@ -321,6 +321,13 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		h.deleteHostStack(w, r, stack, opts)
 		return
 	}
+	// A stack that is being moved keeps its record, whichever way it is deleted.
+	if h.hosts != nil {
+		if err := h.hosts.Moving(stack.Name); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error() + ". Nothing was deleted.", "code": "not_deleted"})
+			return
+		}
+	}
 	byLabels := false
 	if opts.RemoveContainers {
 		if h.refuseUnreachable(w, stack) {
@@ -422,7 +429,11 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 	defer cancel()
 	release, err := h.hosts.Hold(holdCtx, stack.Name)
 	if err != nil {
-		refuse(http.StatusConflict, "A request for this stack on "+host.Name+" is being planned or sent. Nothing was deleted.")
+		msg := "A request for this stack on " + host.Name + " is being planned or sent."
+		if held, words := hostdeploy.HeldReason(err); held != "" {
+			msg = words + "."
+		}
+		refuse(http.StatusConflict, msg+" Nothing was deleted.")
 		return
 	}
 	defer release()
@@ -504,7 +515,11 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 	defer cancel()
 	release, err := h.hosts.Hold(holdCtx, stack.Name)
 	if err != nil {
-		refuse(http.StatusConflict, "A request for this stack is being planned or sent.")
+		msg := "A request for this stack is being planned or sent."
+		if held, words := hostdeploy.HeldReason(err); held != "" {
+			msg = words + "."
+		}
+		refuse(http.StatusConflict, msg)
 		return
 	}
 	defer release()
@@ -1041,6 +1056,10 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		}
 		defer unlock()
 	}
+	if req.Git.PollInterval, req.Git.Submodules, err = h.git.Settings.New(req.Git.PollInterval, req.Submodules); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
 	stack, err := gitpkg.CreateStack(ctx, h.store, h.git, req.Name, &req.Git, req.Entrypoint)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, gitpkg.CreateFailure(err))
@@ -1057,6 +1076,7 @@ type gitCreate struct {
 	Name       string
 	Entrypoint string // filename within folder, default compose.pkl
 	Git        store.GitSource
+	Submodules *bool // nil is the default in Settings → Git
 }
 
 // gitCreateRequest reads what a Git stack is made from. Its error names the
@@ -1078,6 +1098,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 		ReadOnly     bool   `json:"read_only"`
 		AutoDeploy   bool   `json:"auto_deploy"`
 		PollInterval string `json:"poll_interval"`
+		Submodules   *bool  `json:"submodules"`
 	}
 	if len(body.Git) > 0 {
 		if err := httpx.DecodeStrict(bytes.NewReader(body.Git), &src, "git."); err != nil {
@@ -1105,7 +1126,7 @@ func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) 
 	if src.Branch == "" {
 		src.Branch = "main"
 	}
-	req.Name, req.Entrypoint = body.Name, body.Entrypoint
+	req.Name, req.Entrypoint, req.Submodules = body.Name, body.Entrypoint, src.Submodules
 	req.Git = store.GitSource{URL: src.URL, Branch: src.Branch, Folder: src.Folder, ReadOnly: src.ReadOnly, AutoDeploy: src.AutoDeploy, PollInterval: src.PollInterval}
 	return req, nil
 }
@@ -1127,7 +1148,19 @@ func (h *stackHandler) gitInfo(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "stack is not git-backed")
 		return
 	}
-	writeJSON(w, http.StatusOK, stack.Git.Redacted())
+	repoDir, err := h.store.RepoDir(name)
+	var modules []gitpkg.Submodule
+	if err == nil {
+		modules, err = h.git.Submodules(repoDir, stack.Git.Folder)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "the checkout cannot be read")
+		return
+	}
+	writeJSON(w, http.StatusOK, struct {
+		*store.GitSource
+		SubmoduleCommits []gitpkg.Submodule `json:"submodule_commits,omitempty"`
+	}{stack.Git.Redacted(), modules})
 }
 
 // gitPull fetches and merges from origin.
@@ -1158,7 +1191,7 @@ func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git)
 	if err != nil {
 		writeError(w, http.StatusBadGateway, err.Error())
 		return
@@ -1327,6 +1360,7 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		ReadOnly     *bool   `json:"read_only"`
 		AutoDeploy   *bool   `json:"auto_deploy"`
 		PollInterval *string `json:"poll_interval"`
+		Submodules   *bool   `json:"submodules"`
 	}
 	if err := decodeJSON(w, r, &patch); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -1348,7 +1382,10 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	if patch.PollInterval != nil {
 		src.PollInterval = *patch.PollInterval
 	}
-	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder {
+	if patch.Submodules != nil {
+		src.Submodules = *patch.Submodules
+	}
+	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder || src.Submodules != stack.Git.Submodules {
 		made, ok := h.changing(w, r, name)
 		if !ok {
 			return

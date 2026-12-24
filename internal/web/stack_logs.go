@@ -170,7 +170,9 @@ func (h *Handler) stackLogsSave(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+"-logs-"+since.UTC().Format("20060102T150405Z")+".log"))
-	writeSavedLogs(ctx, w, timed, targets, since, until)
+	out := &dataSender{w: w, control: http.NewResponseController(w)}
+	writeSavedLogs(ctx, out, timed, targets, since, until)
+	_ = out.control.SetWriteDeadline(time.Time{}) // the connection is used again
 }
 
 func (b *logBudget) save(host string) (release func(), ok bool) {

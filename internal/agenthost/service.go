@@ -82,6 +82,7 @@ type Service struct {
 	logStreams, metricStreams, pulls, consoles counter
 	limits                                     consoleLimits
 	changing                                   sync.Map // container ID while a change runs
+	storageChecks                              sync.Map // stack while its storage is checked
 	metrics                                    metricsHub
 	deploying                                  deployState
 
@@ -91,6 +92,9 @@ type Service struct {
 	imagesChangedAt atomic.Int64
 	diskMu          sync.Mutex
 	diskRead        *diskRead
+	// networks is held while one is made or removed, so that what was checked
+	// still holds.
+	networks sync.Mutex
 }
 
 // counter limits how many of one long call run at once.
@@ -160,6 +164,9 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 	}
 	if out.Access == agentapi.Access_ACCESS_DEPLOY && engine.Offers[engine.ImageOriginReader](s.Engine) {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
+	}
+	if _, ok := s.Engine.(engine.NetworkManager); ok {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_NETWORKS)
 	}
 	if engine.Offers[engine.DiskUsageReader](s.Engine) {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_DISK_USAGE)

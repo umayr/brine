@@ -129,6 +129,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
+	containers = h.markWaiting(stack, containers)
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
@@ -264,6 +265,8 @@ func serviceNews(v stackOverview) []stackAlert {
 			text = "crashed"
 		case "unknown":
 			text = "state not known"
+		case "waiting for storage":
+			text = "waits for its storage"
 		}
 		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: text, Tip: row.Raw,
 			Links: []alertAction{{Label: "Logs", Href: row.LogsHref, Aria: "Logs of " + s.Name}}}
@@ -327,6 +330,9 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		out = append(out, a)
 	}
 
+	if a := h.moveAlert(stack); a != nil {
+		out = append(out, *a)
+	}
 	if a := d.LastAttempt; a != nil {
 		r := a.record
 		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.pendingAfter() {
@@ -355,7 +361,9 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	if held != nil {
 		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source. Nothing deploys it on its own until a person has applied its plan and that succeeded.",
 			Tip: "Triggers, schedules, auto-deploy, updates, jobs and tokens are refused until then, a scheduled stop too, so the app keeps running. A change of the files after Plan needs another one. Stop here still works.", Buttons: planButtons("plan", "Plan")}
-		if !errors.Is(held, hostdeploy.ErrAgentSource) {
+		if errors.Is(held, hostdeploy.ErrMovedSource) {
+			a.ID, a.Text = "stack-moved-source", "Its repository has another address, branch or folder. Nothing deploys it on its own until a person has applied its plan and that succeeded."
+		} else if !errors.Is(held, hostdeploy.ErrAgentSource) {
 			a.Level, a.Text = levelUnknown, "Whether an agent wrote its source cannot be read, so nothing deploys it on its own."
 		}
 		out = append(out, a)
@@ -488,6 +496,9 @@ func (h *Handler) fillStackPage(r *http.Request, d *stackDetailData) {
 	row := h.pageRow(r, stack, on)
 	d.Overview = h.stackOverviewOf(r, stack, on, row)
 	d.Address, d.Version = row.Address, row.Version
+	if d.Reliability != nil && on.known && mayOf(r).CanRun() {
+		d.Reliability.CanHold = h.holdable(r.Context(), stack, serviceContainers(stack.Name, on.by[stack.Name]))
+	}
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)
 		d.LastAttempt = h.stackAttempt(stack)

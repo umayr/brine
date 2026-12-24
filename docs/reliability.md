@@ -1,0 +1,63 @@
+# Apps that come back by themselves
+
+**Settings → Reliability** says what Brine does by itself for an app in trouble.
+A stack can differ: **Details → Reliability → Edit** on its page. An owner's
+browser session changes both. It needs `--webhooks-enabled`, and works on this
+machine and on paired hosts, with Docker and Podman.
+
+| Setting | Default |
+|---|---|
+| Start apps when storage is back | on; alert after 10 minutes |
+| Restart unhealthy apps | off; after 5 minutes, at most 3 tries |
+
+## Storage that is late after a reboot
+
+After a reboot a NAS can be mounted later than the engine starts, and an app
+would run on an empty folder. For a folder or volume with a
+[storage marker](stack-files.md#storage-markers), the engine refuses to start the
+app and the services that depend on it while the marker file is missing. The app
+shows **waiting for storage**. Once the storage is there with the right marker,
+Brine starts what waited, in the recipe's order.
+
+- **A stack from before this version** is not held back yet. If its recipe
+  expects a marker, its Details offer **Hold until storage is there**: a plan that
+  recreates its containers. An ordinary deploy that recreates them does it too.
+- **Alert:** when an app still waits after the time you set, or its storage is back
+  but it did not start (it is tried 5 times).
+- **Storage that disappears while an app runs** gives an alert. Nothing is
+  stopped.
+- Brine must run when the storage comes back, and on a paired host its agent. If
+  not, the app stays down until Brine is back, or until you run `dill start`.
+- Not held back: a stack with a `privileged` service or a `networkOwner`, and
+  volumes on Docker before 26 or Podman before 5.4.
+
+## Restarting an unhealthy app
+
+When a service's health check has failed for the time you set, Brine restarts that
+service. The second try comes at least 15 minutes after the first, later ones an
+hour apart. After the last one you get an alert. An hour of health, or a deploy,
+starts the count again. A service without a health check is never restarted, nor
+one whose storage is gone.
+
+## When Brine does nothing
+
+- a request on the stack is open, or its outcome is unknown
+- you stopped the stack
+- the stack is being moved to another host
+- its state or these settings cannot be read
+- an agent wrote its source and nobody has [reviewed it](security.md#agents)
+- Brine never deployed it
+- the agent on its host is older than this feature: the page says **not supported**
+
+Each start and restart is an ordinary request. It is in the stack's History as
+**Brine (reliability)** and in the [audit log](audit-log.md) as `brine`.
+
+## What it costs
+
+Brine uses the samples it already takes for [alerts](alerts.md#an-app-broke). Only
+stacks that are held for storage cost more: a look makes and removes one small
+container for each storage, 0.2 to 0.4 seconds. An app that runs is looked at
+every 5 minutes, one that waits every 30 seconds (about a minute on a paired host),
+with longer pauses when the engine does not answer. A host has one look at a time,
+and at most 4 starts and restarts run at once. So 20 such stacks are 4 looks a
+minute; stacks without a marker cost nothing, however many containers they have.

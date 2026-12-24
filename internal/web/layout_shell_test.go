@@ -21,7 +21,7 @@ func renderShellPage(t *testing.T, h *Handler, page string, data any) string {
 }
 
 func links(body, landmark string) []string {
-	nav := regexp.MustCompile(`(?s)<nav class="[^"]*" aria-label="` + landmark + `">(.*?)</nav>`).FindStringSubmatch(body)
+	nav := regexp.MustCompile(`(?s)<nav class="[^"]*" aria-label="` + landmark + `"[^>]*>(.*?)</nav>`).FindStringSubmatch(body)
 	if nav == nil {
 		return nil
 	}
@@ -95,7 +95,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 }
 
 func TestSettingsSideNav(t *testing.T) {
-	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "Logs /settings/logs", "General /settings/general", "API tokens /settings/tokens", "Agents /settings/agents", "Secrets /settings/secrets", "Git /settings/git", "Catalogs /settings/catalogs", "Registries /settings/registries", "Source History /settings/source-history", "Metrics History /settings/metrics-history", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Audit log /settings/audit", "Backup /settings/backup", "Variables /variables"}
+	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "Logs /settings/logs", "API tokens /settings/tokens", "Agents /settings/agents", "Git /settings/git", "Catalogs /settings/catalogs", "Registries /settings/registries", "Secrets /settings/secrets", "Variables /variables", "Updates /settings/updates", "Reliability /settings/reliability", "Files /settings/files", "Source History /settings/source-history", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Metrics History /settings/metrics-history", "Audit log /settings/audit", "General /settings/general", "Backup /settings/backup"}
 	pages := map[string]struct {
 		page, current string
 		data          any

@@ -8,6 +8,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/umayr/brine/internal/auth"
+	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/store"
 )
@@ -81,7 +82,7 @@ func (h *Handler) stackGitRemoteApply(w http.ResponseWriter, r *http.Request) {
 	}
 	defer made()
 	paused := false
-	commit, err := h.git.UseRemote(ctx, repo, stack.Git.Branch, r.PostFormValue("token"), func() error {
+	commit, err := h.git.UseRemote(gitpkg.SourceContext(ctx, stack.Git), repo, stack.Git.Branch, r.PostFormValue("token"), func() error {
 		if !stack.Git.AutoDeploy {
 			return nil
 		}

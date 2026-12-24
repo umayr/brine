@@ -126,6 +126,8 @@ func (f *fakeHostStacks) Remove(_ *http.Request, stack, actor, confirm string) H
 	return f.run
 }
 
+func (f *fakeHostStacks) Moving(string) error { return nil }
+
 func (f *fakeHostStacks) Hold(_ context.Context, stack string) (func(), error) {
 	f.calls = append(f.calls, "hold:"+stack)
 	return func() { f.calls = append(f.calls, "release:"+stack) }, f.holdErr

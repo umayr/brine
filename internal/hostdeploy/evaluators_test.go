@@ -23,7 +23,7 @@ import (
 // call by reflection, and another function of its own package that evaluates under
 // a name not among these: what it uses itself is listed instead.
 var evaluating = strings.Fields(`Validate ValidateContent Copy copy Jobs CheckLive CheckDraft ConfinedSecrets evaluate
-	Plan Apply PlanDraft SecretRequirements upload
+	Plan Apply PlanDraft SecretRequirements SurveyMove CheckMoveTarget upload
 	Automate ApplyReviewed AskUnknown Requirements TypeSecret RewriteSecrets DriftPlan Confined
 	Seen`)
 
@@ -38,7 +38,7 @@ var evaluators = map[string]string{
 	// Automation, tokens and the buttons without a review.
 	"hostdeploy.Service.Automate":          refused + ", but for a recover and a deletion by typed name, which take nothing of the source",
 	"hostdeploy.Service.AskUnknown":        refused,
-	"web.Handler.automate":                 refused + ": trigger, schedule, token, plan of either, and one container's button",
+	"web.Handler.automate":                 refused + ": trigger, schedule, token, plan of either, one container's button, and what Brine starts or restarts by itself",
 	"web.Handler.AutomateUnattendedDeploy": refused,
 	"web.Handler.automateUpdate":           refused,
 	"web.Handler.AutomateHostUp":           refused,
@@ -82,6 +82,13 @@ var evaluators = map[string]string{
 	"web.Handler.RewriteSecrets":          lastDeploy,
 	"server.Server.rewriteSecrets":        lastDeploy,
 
+	// A stack whose source is held is not moved.
+	"hostdeploy.Service.SurveyMove":      refused + ": planUpload asks",
+	"hostdeploy.Service.CheckMoveTarget": refused + ": planUpload asks",
+	"server.moveWork.Survey":             refused + ": planUpload asks",
+	"server.moveWork.Check":              refused + ": planUpload asks",
+	"server.moveWork.Down":               "evaluates it; a person typed the stack's name, and the down goes by its labels while the source is held",
+
 	// What runs, by the files it was deployed from.
 	"web.Handler.checkDrift": "plans the files of the last deploy that succeeded",
 
@@ -114,6 +121,8 @@ var evaluators = map[string]string{
 	"agenthost.Service.Apply":              "the host's side of a request that Brine let through",
 	"agenthost.Service.unseenRefusal":      "the host's side of a request that Brine let through",
 	"agenthost.Service.SecretRequirements": "the host's side of a request that Brine let through",
+	"agenthost.Service.SurveyMove":         "the host's side of a request that Brine let through",
+	"agenthost.Service.CheckMoveTarget":    "the host's side of a request that Brine let through",
 	"cmd/brine-fixture.fixtureAgent.Apply": "the browser tests' host",
 }
 

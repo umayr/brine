@@ -328,6 +328,21 @@ func NoteObject(ctx context.Context, object string) {
 	n.mu.Unlock()
 }
 
+// NotePath is NoteObject for a path in a stack's data, up to maxDataPath bytes.
+// One that is longer keeps its end.
+func NotePath(ctx context.Context, path string) {
+	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)
+	if !ok {
+		return
+	}
+	if cut := len(path) - maxDataPath; cut > 0 {
+		path = "…" + strings.ToValidUTF8(path[cut+len("…"):], "")
+	}
+	n.mu.Lock()
+	n.object = path
+	n.mu.Unlock()
+}
+
 // NoteTarget names the host, stack and source revision of the request being
 // audited, when its route does not: a stack's host, or the revision a deploy
 // sends. An empty argument leaves that field as it was. Only pass identifiers:

@@ -21,6 +21,20 @@ func setAsideContainers() []engine.ContainerInfo {
 	return []engine.ContainerInfo{{ID: "f6666666666666666666666666666666", Name: "grafana.dill-previous", Image: "grafana/grafana:11.3", State: "exited", Status: "Exited (0) 5 minutes ago", Stack: "observability", Labels: map[string]string{"dill.stack": "observability"}}}
 }
 
+// photosStack waits for storage that is late after a reboot; musicStack names its
+// storage in its recipe, but its container is from before Brine held it back.
+const photosStack, musicStack = "photos", "music"
+
+func storageContainers() []engine.ContainerInfo {
+	of := func(id, stack, service, state, status string) engine.ContainerInfo {
+		return engine.ContainerInfo{ID: hexRun(id, 32), Name: stack + "-" + service, Image: "example/" + service + ":1", State: state, Status: status, Stack: stack,
+			Labels: map[string]string{"dill.stack": stack, "dill.service": service}}
+	}
+	web := of("7", photosStack, "web", "exited", "Exited (127) 12 minutes ago")
+	web.HoldsStorage = true
+	return []engine.ContainerInfo{web, of("8", photosStack, "db", "running", "Up 12 minutes"), of("9", musicStack, "web", "running", "Up 3 days")}
+}
+
 // rollbackPlan answers what this fixture adds to the plans, or nil.
 func rollbackPlan(req *agentapi.DeployRequest, plan *agentapi.DeployPlan) *agentapi.PlanResponse {
 	grafana := &agentapi.DeployResource{Kind: "container", Name: "grafana", Service: "grafana"}

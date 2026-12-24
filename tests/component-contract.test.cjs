@@ -43,7 +43,7 @@ test('production class-bearing strings do not use DaisyUI component or color cla
   const sources = [
     ...files('internal/web/templates', ['.html']),
     ...files('internal/web', ['.go']),
-    'internal/web/static/ui.js', 'internal/web/assets/editor.js', 'internal/auth/auth.go',
+    'internal/web/static/ui.js', 'internal/web/assets/editor.js', 'internal/auth/auth.go', 'internal/auth/factor_pages.go',
   ];
   for (const file of sources) {
     const source = read(file);

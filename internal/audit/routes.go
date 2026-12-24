@@ -21,7 +21,9 @@ type Rule struct {
 var Routes = map[string]Rule{
 	// Authentication and sessions.
 	"POST /login":                  {"auth.login", nil},
+	"POST /login/factor":           {"auth.factor", nil},
 	"POST /logout":                 {"auth.logout", nil},
+	"POST /settings/second-factor": {"second-factor.update", nil},
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
@@ -45,6 +47,13 @@ var Routes = map[string]Rule{
 	"POST /drafts/{id}/accept":          {"draft.accept", []string{"id"}},
 	"POST /drafts/{id}/discard":         {"draft.discard", []string{"id"}},
 
+	// Looking into a stack's data. The object of a view or a download is the
+	// place and the path, which the handler notes.
+	"POST /settings/files":                  {"files.settings", nil},
+	"POST /web/stacks/{name}/data":          {"stack.data.list", []string{"name"}},
+	"POST /web/stacks/{name}/data/view":     {"stack.data.view", nil},
+	"POST /web/stacks/{name}/data/download": {"stack.data.download", nil},
+
 	// People who signed in through the provider.
 	"POST /settings/people/role":           {"person.role", nil},
 	"POST /settings/people/disable":        {"person.disable", nil},
@@ -56,7 +65,8 @@ var Routes = map[string]Rule{
 	"POST /web/stacks/{name}/logs/save": {"stack.logs.save", []string{"name"}},
 
 	// Checks for newer images.
-	"POST /settings/general/image-updates":    {"settings.image-updates", nil},
+	"POST /settings/updates/checks":           {"settings.image-updates", nil},
+	"POST /settings/updates/wait":             {"settings.update-wait", nil},
 	"POST /web/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/version":         {"stack.image.version", []string{"name"}},
 	"POST /stacks/{name}/recipe":              {"stack.recipe.review", []string{"name"}},
@@ -65,6 +75,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/update-rule":     {"stack.update-rule.set", []string{"name"}},
 	"POST /web/stacks/{name}/update-rule/off": {"stack.update-rule.off", []string{"name"}},
+	"POST /web/stacks/{name}/reliability":     {"stack.reliability.set", []string{"name"}},
 	"PUT /api/stacks/{name}/update-rule":      {"stack.update-rule.set", []string{"name"}},
 	"DELETE /api/stacks/{name}/update-rule":   {"stack.update-rule.off", []string{"name"}},
 
@@ -87,6 +98,10 @@ var Routes = map[string]Rule{
 	"POST /api/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
 	"POST /api/repositories/{id}/stacks":         {"repository.stacks.add", []string{"id"}},
 	"POST /api/repositories/{id}/switch":         {"repository.stack.switch", []string{"id"}},
+	"POST /api/repositories/{id}/place/review":   {"repository.place.review", []string{"id"}},
+	"POST /api/repositories/{id}/place":          {"repository.place.set", []string{"id"}},
+	"POST /web/repositories/{id}/place/review":   {"repository.place.review", []string{"id"}},
+	"POST /web/repositories/{id}/place":          {"repository.place.set", []string{"id"}},
 	"POST /web/repositories":                     {"repository.connect", nil},
 	"POST /web/repositories/{id}/remove":         {"repository.remove", []string{"id"}},
 	"POST /web/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
@@ -143,6 +158,9 @@ var Routes = map[string]Rule{
 	"DELETE /api/images/{id}":                    {"image.remove", []string{"id"}},
 	"POST /api/images/remove-unused":             {"image.remove_unused", nil},
 	"POST /web/disk/remove":                      {"image.remove_unused", nil},
+	"POST /web/networks":                         {"network.create", nil},
+	"POST /web/networks/remove":                  {"network.remove", nil},
+	"POST /settings/general/network-range":       {"settings.network_range", nil},
 	"POST /api/recipes":                          {"snippet.create", nil},
 	"PUT /api/recipes/{slug}":                    {"snippet.update", []string{"slug"}},
 	"PATCH /api/recipes/{slug}":                  {"snippet.update", []string{"slug"}},
@@ -156,6 +174,12 @@ var Routes = map[string]Rule{
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},
+	"POST /web/stacks/{name}/move/review":             {"stack.move.review", []string{"name"}},
+	"POST /web/stacks/{name}/move/start":              {"stack.move.start", []string{"name"}},
+	"POST /web/stacks/{name}/move/cancel":             {"stack.move.cancel", []string{"name"}},
+	"POST /web/stacks/{name}/move/continue":           {"stack.move.continue", []string{"name"}},
+	"POST /web/stacks/{name}/move/return":             {"stack.move.return", []string{"name"}},
+	"POST /web/stacks/{name}/move/unmark":             {"stack.move.unmark", []string{"name"}},
 	"POST /web/stacks/{name}/host/plan":               {"stack.host_plan", []string{"name"}},
 	"POST /web/stacks/{name}/host/apply":              {"stack.host_deploy", []string{"name"}},
 	"POST /web/stacks/{name}/host/update-pull":        {"stack.host_update_pull", []string{"name"}},
@@ -207,12 +231,14 @@ var Routes = map[string]Rule{
 	"POST /settings/source-history": {"settings.source-history", nil},
 	// Git credentials: the form is never recorded, only that it was sent.
 	"POST /settings/git":             {"git.credential.save", nil},
+	"POST /settings/git/defaults":    {"git.defaults.save", nil},
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
 	// Registry logins: likewise.
 	"POST /settings/registries":        {"registry.login.save", nil},
 	"POST /settings/registries/delete": {"registry.login.delete", nil},
 	"POST /settings/registries/test":   {"registry.login.test", nil},
+	"POST /settings/reliability":       {"reliability.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},

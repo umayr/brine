@@ -260,6 +260,7 @@ func TestAPlanWithoutChangesEndsTheHold(t *testing.T) {
 type unreadableAgents struct{}
 
 func (unreadableAgents) AgentUnseen(string) (bool, error)        { return false, errors.New("synthetic") }
+func (unreadableAgents) SourceMoved(string) (bool, error)        { return false, errors.New("synthetic") }
 func (unreadableAgents) AgentSourceSeen(string, time.Time) error { return errors.New("synthetic") }
 
 // Not knowing whether an agent wrote it is no permission.

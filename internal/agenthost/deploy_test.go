@@ -64,6 +64,14 @@ func (f *fakeDeployer) HoldImages(context.Context) (map[string]host.ImageUse, fu
 	return f.held, func() {}, nil
 }
 
+func (f *fakeDeployer) HoldApplies() (func(), error) {
+	if f.holdErr != nil {
+		return nil, f.holdErr
+	}
+	f.holds++
+	return func() {}, nil
+}
+
 func newFakeDeployer() *fakeDeployer {
 	return &fakeDeployer{
 		info:    host.Info{API: host.APIVersion, Engine: host.Docker, EngineID: "docker:ENGINE-ONE", Actions: []host.Action{host.Up}},

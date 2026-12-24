@@ -1,0 +1,33 @@
+<dialog class="ui-dialog" aria-labelledby="network-dialog-title" data-network-dialog{{if .Replan}} data-replan-after{{end}}>
+  <form class="ui-dialog-panel" hx-post="/web/networks" hx-target="#network-dialog-result" hx-swap="innerHTML" hx-disabled-elt="find button[type=submit]">
+    <h3 id="network-dialog-title" class="ui-dialog-title">New network</h3>
+    <p class="ui-dialog-text">A bridge network{{if not .Hosts}} on {{.HostName}}{{end}} that stacks can share.</p>
+    {{if .Hosts}}<div class="ui-field ui-dialog-field">
+      <label class="ui-label" for="network-host"><span class="ui-label-text">Host</span></label>
+      <select id="network-host" name="host" class="ui-select">{{range .Hosts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>
+    </div>{{else}}<input type="hidden" name="host" value="{{.Host}}">{{end}}
+    <div class="ui-field ui-dialog-field">
+      <label class="ui-label" for="network-name"><span class="ui-label-text">Name</span></label>
+      <input id="network-name" name="name" class="ui-input" value="{{.Name}}" required maxlength="63" pattern="[A-Za-z0-9][A-Za-z0-9_.\-]*" spellcheck="false" autocomplete="off" autofocus>
+    </div>
+    <details class="ui-dialog-field">
+      <summary>More</summary>
+      <div class="ui-field ui-dialog-field">
+        <label class="ui-label" for="network-subnet"><span class="ui-label-text">Subnet</span></label>
+        <input id="network-subnet" name="subnet" class="ui-input" placeholder="10.20.0.0/24" spellcheck="false" autocomplete="off" aria-describedby="network-subnet-hint">
+        <p id="network-subnet-hint" class="ui-label-hint">{{if .RangeUnreadable}}The range in Settings cannot be read, so give a subnet.{{else if .Range}}Left empty, a free one is taken from {{.Range}}.{{else}}Left empty, the engine picks one.{{end}}</p>
+      </div>
+      <div class="ui-field ui-dialog-field">
+        <label class="ui-label" for="network-gateway"><span class="ui-label-text">Gateway</span></label>
+        <input id="network-gateway" name="gateway" class="ui-input" placeholder="10.20.0.1" spellcheck="false" autocomplete="off">
+      </div>
+      <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="internal" value="1"><span class="ui-label-text">Internal</span><span class="ui-label-hint">No way out of the host.</span></label>
+      <label class="ui-label hosts-choice"><input type="checkbox" class="ui-checkbox" name="ipv6" value="1"><span class="ui-label-text">IPv6</span></label>
+    </details>
+    <div id="network-dialog-result"></div>
+    <div class="ui-dialog-actions">
+      <button type="button" class="ui-button ui-button-ghost" data-network-close>Cancel</button>
+      <button type="submit" class="ui-button ui-button-primary">Make network</button>
+    </div>
+  </form>
+</dialog>

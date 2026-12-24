@@ -69,6 +69,8 @@
 @import "./pages/disk.css" layer(pages);
 @import "./pages/repositories.css" layer(pages);
 @import "./pages/runs.css" layer(pages);
+@import "./pages/move.css" layer(pages);
+@import "./pages/stack-data.css" layer(pages);
 
 /* Application frame last: it overrides page rules, as the old frame styles did. */
 @import "./pages/app.css" layer(pages);

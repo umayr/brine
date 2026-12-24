@@ -76,6 +76,25 @@ const (
 	// it again or name it in [Request.AcceptData].
 	ReasonDataUnknown Reason = "data_unknown"
 
+	// ReasonStackMoving is a stack that a move has marked here: Detail says why
+	// and MoveID names the move.
+	ReasonStackMoving Reason = "stack_moving"
+	// ReasonMoveState is a call that the move is not ready for, or past; see
+	// Detail.
+	ReasonMoveState Reason = "move_state"
+	// ReasonCopyFailed is a copy of a move that did not complete, and
+	// ReasonCopyDiffers one that is not what the old host sent. Neither leaves
+	// data on the new host that anything takes for a copy.
+	ReasonCopyFailed  Reason = "copy_failed"
+	ReasonCopyDiffers Reason = "copy_differs"
+
+	// ReasonFileRefused is a file of a stack that is not read: a link, a device,
+	// one over the limit or one that changed meanwhile. Detail says which.
+	ReasonFileRefused Reason = "file_refused"
+	// ReasonReadFailed is a listing or a read of a stack's data that did not
+	// complete.
+	ReasonReadFailed Reason = "read_failed"
+
 	// While running.
 	ReasonEngineUnavailable Reason = "engine_unavailable"
 	ReasonEngineError       Reason = "engine_error"
@@ -109,6 +128,8 @@ type Error struct {
 	Checks []Check
 	// DataUnknown says, for ReasonDataUnknown, whose data is unknown.
 	DataUnknown []DataUnknown
+	// MoveID is the move behind ReasonStackMoving.
+	MoveID string
 }
 
 // Error returns a fixed text naming the reason, without Detail, so that logging

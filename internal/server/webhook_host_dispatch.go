@@ -281,7 +281,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 			if request.Change == nil {
 				return hostdeploy.AutomateResult{}, hostdeploy.ErrNothingToUpdate
 			}
-			return d.s.web.AutomateRuleUpdate(runCtx, st.Name, actor, t.Steps, *request.Change, before)
+			return d.s.web.AutomateRuleUpdate(runCtx, st.Name, actor, t, *request.Change, before)
 		}
 		return d.s.web.AutomateHostDeploy(runCtx, st.Name, actor, action, "", t.Action != "plan", before)
 	})

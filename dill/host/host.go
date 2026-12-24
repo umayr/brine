@@ -43,6 +43,11 @@ type Options struct {
 	// a tag of Dill's. Zero makes none and removes none: tags made before it
 	// was set back to zero stay until a teardown.
 	KeepImages int
+	// MoveImage names a local image with GNU tar and findutils, which copies
+	// data when a stack moves, and with this version of dill, which reads it for
+	// [Host.ListFiles]. Its error says why there is none. Unset, this Host does
+	// neither.
+	MoveImage func(context.Context) (string, error) `json:"-"`
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.
@@ -57,6 +62,7 @@ type Host struct {
 	// engines, when set, opens the engine in place of the socket. Tests only.
 	engines    func(context.Context) (orchestrator.Engine, error)
 	keepImages int
+	moveImage  func(context.Context) (string, error)
 }
 
 // Open checks the options and connects to the engine. The only change it
@@ -93,7 +99,7 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err != nil {
 		return nil, journalError(err)
 	}
-	h := &Host{keepImages: options.KeepImages, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
+	h := &Host{keepImages: options.KeepImages, moveImage: options.MoveImage, state: state, stateDir: options.StateDir, kind: options.Engine, socket: options.Socket, secrets: secrets,
 		pkl: ValidateOptions{PklPath: options.PklPath, PklCacheDir: options.PklCacheDir}}
 	if _, err := h.Info(ctx); err != nil {
 		state.Close()
@@ -102,6 +108,9 @@ func Open(ctx context.Context, options Options) (*Host, error) {
 	if err := h.ensureMarker(ctx); err != nil {
 		state.Close()
 		return nil, err
+	}
+	if h.moveImage != nil {
+		h.sweepHelpers(ctx)
 	}
 	return h, nil
 }
@@ -150,4 +159,12 @@ type Info struct {
 	DeleteVolumes bool
 	// Drafts reports that Plan takes [Request.Draft].
 	Drafts bool
+	// Moves reports that a stack can be moved from and to this host with its
+	// data, see [Host.SurveyMove].
+	Moves bool
+	// Files reports that a stack's data can be looked into, see [Host.FilePlaces].
+	Files bool
+	// Storage reports that containers are held back until their storage is
+	// there, and that [Host.Storage] looks for it.
+	Storage bool
 }

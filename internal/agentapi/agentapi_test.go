@@ -60,6 +60,22 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_CheckRegistryLogin_FullMethodName:   true,
 		HostService_CheckImageVersions_FullMethodName:   true,
 		HostService_Console_FullMethodName:              true,
+		HostService_CreateNetwork_FullMethodName:        true,
+		HostService_RemoveNetwork_FullMethodName:        true,
+		HostService_SurveyMove_FullMethodName:           true,
+		HostService_CheckMoveTarget_FullMethodName:      true,
+		HostService_MarkMove_FullMethodName:             true,
+		HostService_MoveStatus_FullMethodName:           true,
+		HostService_ReadMoveData_FullMethodName:         true,
+		HostService_WriteMoveData_FullMethodName:        true,
+		HostService_VerifyMoveData_FullMethodName:       true,
+		HostService_FinishMove_FullMethodName:           true,
+		HostService_CancelMove_FullMethodName:           true,
+		// These change nothing, but their answers hold a stack's data.
+		HostService_ListFilePlaces_FullMethodName: true,
+		HostService_ListFiles_FullMethodName:      true,
+		HostService_ReadFiles_FullMethodName:      true,
+		HostService_CheckStorage_FullMethodName:   true,
 		// It changes nothing, but its answer holds environment values.
 		HostService_DescribeProject_FullMethodName: true,
 	}

@@ -267,7 +267,10 @@ func recordStatus(r *hostdeploy.Record) web.GitAutoDeployStatus {
 // webhook journal does: the pull's, Dill's and the host's own words stay out of
 // the log.
 func gitAutoDeployReason(w *web.Handler, err error) string {
+	held, _ := hostdeploy.HeldReason(err)
 	switch {
+	case held != "":
+		return held
 	case errors.Is(err, web.ErrGitStackBusy):
 		return "stack_busy"
 	case errors.Is(err, gitpkg.ErrSignIn):

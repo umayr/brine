@@ -75,6 +75,14 @@ service HostService {
   rpc Console(stream ConsoleRequest) returns (stream ConsoleResponse);
 
   rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
+  // CreateNetwork makes a bridge network labelled as made by Brine, after
+  // refusing one that overlaps a network or a route of the host. Served when
+  // FEATURE_NETWORKS is listed.
+  rpc CreateNetwork(CreateNetworkRequest) returns (CreateNetworkResponse);
+  // RemoveNetwork removes one network, if no container is attached and it is
+  // not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+  // listed.
+  rpc RemoveNetwork(RemoveNetworkRequest) returns (RemoveNetworkResponse);
 
   // DescribeProject reads the containers of one Compose project, running or
   // not, and describes them as Compose data for Brine's converter. It changes
@@ -128,6 +136,68 @@ service HostService {
   rpc SecretStatus(SecretStatusRequest) returns (SecretStatusResponse);
   rpc WriteSecret(WriteSecretRequest) returns (WriteSecretResponse);
   rpc RemoveSecret(RemoveSecretRequest) returns (RemoveSecretResponse);
+
+  // Moving a stack to another host with its data. Served when FEATURE_MOVE is
+  // listed; all need deploy. See "Moving a stack" below for the order.
+
+  // SurveyMove looks, on the old host, at what a move would copy and at every
+  // reason not to. It changes nothing and does not need the app to stop. It
+  // reads each volume's file list, which can take minutes, so it reports
+  // progress. A request without a survey at its end says nothing.
+  rpc SurveyMove(SurveyMoveRequest) returns (stream SurveyMoveResponse);
+  // CheckMoveTarget judges, on the new host, a survey of the old one. It plans
+  // an up of the recipe as if the data had arrived. It changes nothing.
+  rpc CheckMoveTarget(CheckMoveTargetRequest) returns (CheckMoveTargetResponse);
+  // MarkMove marks the stack on this host. Once it has answered with the state,
+  // nothing starts the stack here: an up, start, restart, recover or job is
+  // refused with "stack_moving", by the dill command too, also after a restart.
+  // It is refused while the stack has a container or an unsettled request here,
+  // so it comes after a down. Repeating it with the same move is safe.
+  rpc MarkMove(MarkMoveRequest) returns (MarkMoveResponse);
+  // MoveStatus is what this host has on record of the stack's last move. It
+  // changes nothing. After a lost call or a restart, it is what to go by.
+  rpc MoveStatus(MoveStatusRequest) returns (MoveStatusResponse);
+  // ReadMoveData streams one item from the old host, read-only. Only an end
+  // means that all of it was sent.
+  rpc ReadMoveData(ReadMoveDataRequest) returns (stream ReadMoveDataResponse);
+  // WriteMoveData writes one item on the new host, into a volume or folder it
+  // makes. It never writes into one that exists; what an earlier try of this
+  // move left unfinished is deleted first. A call that ends in any way but with
+  // a state leaves the item to be written again.
+  rpc WriteMoveData(stream WriteMoveDataRequest) returns (WriteMoveDataResponse);
+  // VerifyMoveData reads a written item back and compares it with the hash the
+  // old host gave. A copy that differs is deleted and refused with
+  // "copy_differs". It can be repeated without copying again.
+  rpc VerifyMoveData(VerifyMoveDataRequest) returns (stream VerifyMoveDataResponse);
+  // FinishMove ends the move on the new host: the data folders go to their
+  // place and the mark is removed, so the stack can be deployed. It is refused
+  // unless every item is verified. Repeating it is safe.
+  rpc FinishMove(FinishMoveRequest) returns (FinishMoveResponse);
+  // CancelMove stops this move's copies and removes its mark, so the stack can
+  // start here. On the new host it first deletes what this move wrote, and it is
+  // refused once the move is finished there. On the old host it deletes nothing,
+  // and is also how a person returns to the old copy later. Repeating it is safe.
+  rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse);
+
+  // Looking into a stack's data, for an owner. Served when FEATURE_FILES is
+  // listed; all need deploy. They change nothing. What can be opened is what the
+  // stack's containers have mounted: volumes, and folders in the stack's own data
+  // folder. No link is followed. One listing or read runs at a time on a host;
+  // another waits a moment and is then refused as BUSY.
+
+  // ListFilePlaces lists those volumes and folders.
+  rpc ListFilePlaces(ListFilePlacesRequest) returns (ListFilePlacesResponse);
+  // ListFiles lists one folder.
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+  // ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
+  // means that all of it was sent.
+  rpc ReadFiles(ReadFilesRequest) returns (stream ReadFilesResponse);
+  // CheckStorage looks whether the storage is there without which containers of
+  // a stack do not start. It starts nothing and evaluates no recipe, but it
+  // makes and removes a container for each storage. One check of a stack runs at
+  // a time; another is refused as busy. Needs deploy. Served when
+  // FEATURE_STORAGE is listed.
+  rpc CheckStorage(CheckStorageRequest) returns (CheckStorageResponse);
 }
 
 enum Access {
@@ -186,9 +256,22 @@ enum Feature {
   // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
   // CheckImageVersions.
   FEATURE_IMAGE_VERSIONS = 14;
+  // FEATURE_NETWORKS is listed when the agent serves CreateNetwork and
+  // RemoveNetwork and fills in what Network says of owners.
+  FEATURE_NETWORKS = 17;
+  // FEATURE_MOVE is listed with FEATURE_DEPLOY when the agent serves SurveyMove
+  // and the other calls of a move. Both hosts need it.
+  FEATURE_MOVE = 15;
+  // FEATURE_FILES is listed with FEATURE_DEPLOY when the agent serves
+  // ListFilePlaces, ListFiles and ReadFiles.
+  FEATURE_FILES = 18;
+  // FEATURE_STORAGE is listed with FEATURE_DEPLOY when the agent serves
+  // CheckStorage and fills Container.holds_storage. Its Dill also gives the
+  // containers it makes what they are held back by.
+  FEATURE_STORAGE = 16;
   // FEATURE_LOG_TIMES is listed when StreamContainerLogs takes timestamps,
   // since and until.
-  FEATURE_LOG_TIMES = 15;
+  FEATURE_LOG_TIMES = 19;
 }
 
 message DescribeRequest {}
@@ -296,6 +379,9 @@ message Container {
   // self is the agent's own container, which it refuses to stop or restart.
   // An older agent does not say.
   bool self = 13;
+  // holds_storage says that the container does not start while storage it needs
+  // is missing. See CheckStorage. An older agent does not say.
+  bool holds_storage = 14;
 }
 
 message InspectContainerRequest {
@@ -563,6 +649,50 @@ message Network {
   repeated string containers = 6;
   // unused_candidate is the engine's hint, not permission to delete.
   optional bool unused_candidate = 7;
+  // The rest is filled in by an agent that lists FEATURE_NETWORKS.
+  // made_by_brine says that CreateNetwork made it.
+  bool made_by_brine = 8;
+  // stacks are the dill.stack labels of the containers attached to it.
+  repeated string stacks = 9;
+  // fixed says why it is never removed, as the engine's own; empty otherwise.
+  string fixed = 10;
+}
+
+message CreateNetworkRequest {
+  string name = 1;
+  // subnet is IPv4 CIDR, or empty to have one chosen; gateway needs a subnet.
+  string subnet = 2;
+  string gateway = 3;
+  bool internal = 4;
+  bool ipv6 = 5;
+  // range is the IPv4 CIDR a subnet is chosen from when none is given. Empty
+  // leaves the choice to the engine.
+  string range = 6;
+}
+
+enum NetworkOutcome {
+  // Whether it happened is not known.
+  NETWORK_OUTCOME_UNSPECIFIED = 0;
+  NETWORK_OUTCOME_DONE = 1;
+  // Nothing was changed, for the reason given.
+  NETWORK_OUTCOME_REFUSED = 2;
+}
+
+message CreateNetworkResponse {
+  NetworkOutcome outcome = 1;
+  string reason = 2;
+}
+
+message RemoveNetworkRequest {
+  string id = 1;
+  string name = 2;
+  // confirm is the name as typed, needed for a network Brine did not make.
+  string confirm = 3;
+}
+
+message RemoveNetworkResponse {
+  NetworkOutcome outcome = 1;
+  string reason = 2;
 }
 
 message Volumes {
@@ -584,6 +714,8 @@ message Volume {
   string stack = 6;
   // compose_project is the com.docker.compose.project label, else empty.
   string compose_project = 7;
+  // move_id is the move that made this volume, else empty.
+  string move_id = 8;
 }
 
 message DescribeProjectRequest {
@@ -716,6 +848,9 @@ message CheckImageVersionsRequest {
   string reference = 3;
   // login, for the reference's registry, is used for this check only.
   RegistryCredentials login = 4;
+  // also_tags are later tags answered before, to be answered in also while the
+  // registry still lists them.
+  repeated string also_tags = 5;
 }
 
 // NewerTag is a later version of the deployed tag.
@@ -738,6 +873,9 @@ message CheckImageVersionsResponse {
   string source = 4;
   // not_sent is as in CheckImageUpdateResponse.
   string not_sent = 5;
+  // also are those of also_tags that are not in newer and are still listed,
+  // with no step.
+  repeated NewerTag also = 6;
 }
 
 message StreamHostMetricsRequest {
@@ -983,6 +1121,8 @@ message Refusal {
   repeated PlanCheck checks = 6;
   // data_unknown is whose data is unknown, for "data_unknown".
   repeated UnknownData data_unknown = 7;
+  // move_id is the move behind "stack_moving".
+  string move_id = 8;
 }
 
 message Diagnostic {
@@ -1440,4 +1580,382 @@ message CancelRequest {
 // is not running on this agent.
 message CancelResponse {
   RecordAnswer answer = 1;
+}
+
+// ---- Moving a stack ----
+//
+// Brine leads and keeps the record; each host keeps a mark and a state of its
+// own that survive a restart. The order:
+//
+//  1. SurveyMove on the old host, CheckMoveTarget with its answer on the new
+//     one. Any reason that is not a warning stops the move.
+//  2. A down on the old host, as an ordinary request.
+//  3. MarkMove on both hosts, with the items of the survey.
+//  4. For each item, one at a time: ReadMoveData into WriteMoveData, then
+//     VerifyMoveData.
+//  5. Brine switches the target, then FinishMove on the new host.
+//  6. Plan and Apply on the new host, as ever.
+//
+// The old host keeps its mark after the move, and its volumes: no call here
+// deletes them. To move back, end that mark with CancelMove first.
+//
+// A copy has no time limit. A host ends one in which nothing has moved for
+// MoveStall (access.go), whichever side is slow. One call copies at a time for a
+// stack on a host; a second is refused with "stack_busy". Ending the call, or
+// the connection, ends the copy.
+//
+// Refusals carry Dill's reasons. Those of a move:
+//   stack_moving   the stack is marked, by the move in Refusal.move_id
+//   move_state     the move is not at a point where this can be done
+//   copy_failed    the copy did not complete; detail says why
+//   copy_differs   the copy read back is not what the old host sent
+
+// MoveItem is one thing to copy. Brine passes items on as the survey gave them.
+message MoveItem {
+  // kind is "volume" or "folder".
+  string kind = 1;
+  // name is the volume's name on the engine, or the folder's path relative to
+  // the stack's folder. It is the same on both hosts.
+  string name = 2;
+  // size_bytes is the disk space it takes, and max_id the highest owner or
+  // group ID of its files. Unset is unknown, which comes with a reason.
+  optional uint64 size_bytes = 3;
+  optional uint64 file_count = 4;
+  optional uint32 max_id = 5;
+  // external is a volume the recipe declares as external. The new host makes it
+  // without the stack's labels, so that Dill never deletes it.
+  bool external = 6;
+  // labels are those the recipe declares for a volume.
+  map<string, string> labels = 7;
+  repeated string services = 8;
+  // delivered are the files in a folder that came with the project and that
+  // the stack has not changed, relative to the folder. Give them back unchanged
+  // in MarkMove: the new host then knows them as its own at the next deploy.
+  repeated string delivered = 9;
+}
+
+// MoveReason is one reason not to move, or a warning.
+message MoveReason {
+  // code is Dill's word, such as "volume_in_use". Brine shows one it does not
+  // know by its detail, and stops for it unless warning is set.
+  string code = 1;
+  bool warning = 2;
+  DeployResource resource = 3;
+  string detail = 4;
+  string remedy = 5;
+}
+
+// MoveHost is what a host is, as far as a move cares.
+message MoveHost {
+  EngineKind engine = 1;
+  // architecture is as Go names it, such as amd64.
+  string architecture = 2;
+  bool rootless = 3;
+  // max_id is the highest user ID, and group ID, that a file can have here.
+  uint32 max_id = 4;
+}
+
+message MoveSurvey {
+  MoveHost host = 1;
+  repeated MoveItem items = 2;
+  repeated MoveReason reasons = 3;
+}
+
+message SurveyMoveRequest {
+  string stack = 1;
+  DeployRecipe recipe = 2;
+}
+
+message SurveyMoveResponse {
+  oneof part {
+    // measuring is the item whose files are being read. It is sent again while
+    // that goes on.
+    MoveItem measuring = 1;
+    // survey is the last message, as is refusal.
+    MoveSurvey survey = 2;
+    Refusal refusal = 3;
+  }
+}
+
+message CheckMoveTargetRequest {
+  // stack and recipe are those the new host is to deploy.
+  string stack = 1;
+  DeployRecipe recipe = 2;
+  // source is the answer of SurveyMove.
+  MoveSurvey source = 3;
+}
+
+message CheckMoveTargetResponse {
+  oneof answer {
+    MoveTarget target = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message MoveTarget {
+  MoveHost host = 1;
+  // reasons are those of this host only.
+  repeated MoveReason reasons = 2;
+  // plan is what the up after the move would do. It has no digest, so nothing
+  // can apply it. It is unset when the recipe is refused, which is a reason.
+  DeployPlan plan = 3;
+}
+
+enum MoveRole {
+  MOVE_ROLE_UNSPECIFIED = 0;
+  MOVE_ROLE_SOURCE = 1; // the old host
+  MOVE_ROLE_TARGET = 2; // the new host
+}
+
+message MarkMoveRequest {
+  string stack = 1;
+  // move_id is 32 lowercase hexadecimal characters, chosen by Brine. One that
+  // was finished or cancelled here cannot be marked again.
+  string move_id = 2;
+  MoveRole role = 3;
+  // items are all that this move may read or write here. They cannot change
+  // when the call is repeated.
+  repeated MoveItem items = 4;
+  // other_host is what people call the other host. It is shown with the refusal
+  // to start the stack. At most 100 characters.
+  string other_host = 5;
+}
+
+// MoveState is a host's own record of a move.
+message MoveState {
+  string move_id = 1;
+  MoveRole role = 2;
+  // state is "marked", then "finished" or "cancelled". "finishing" and
+  // "cancelling" are of a call that was cut short: repeat it. The stack can
+  // start here only in "finished" and "cancelled".
+  string state = 3;
+  string other_host = 4;
+  repeated MoveItemState items = 5;
+}
+
+message MoveItemState {
+  MoveItem item = 1;
+  // state is "waiting", "writing", "written" or "verified" on the new host, and
+  // empty on the old one. An item that is "writing" while nothing copies was cut
+  // short, and is written again from the start.
+  string state = 2;
+  // sha256 and stream_bytes are the ReadMoveDataEnd it was written with.
+  bytes sha256 = 3;
+  uint64 stream_bytes = 4;
+}
+
+// MoveAnswer is the state after the call. MoveStatus answers "not_found" for a
+// stack that has no move on record here.
+message MoveAnswer {
+  oneof answer {
+    MoveState state = 1;
+    Refusal refusal = 2;
+  }
+}
+
+message MarkMoveResponse {
+  MoveAnswer answer = 1;
+}
+
+message MoveStatusRequest {
+  string stack = 1;
+}
+
+message MoveStatusResponse {
+  MoveAnswer answer = 1;
+}
+
+// MoveItemRef names an item of a move this host is marked for.
+message MoveItemRef {
+  string stack = 1;
+  string move_id = 2;
+  string kind = 3;
+  string name = 4;
+}
+
+message ReadMoveDataRequest {
+  MoveItemRef item = 1;
+}
+
+message ReadMoveDataResponse {
+  oneof part {
+    // chunk continues a tar archive, at most MoveChunkBytes (access.go).
+    bytes chunk = 1;
+    ReadMoveDataEnd end = 2;
+    Refusal refusal = 3;
+  }
+}
+
+// ReadMoveDataEnd says that all of the item was read without an error.
+message ReadMoveDataEnd {
+  // sha256 is of what the archive holds, not of its bytes: every path with its
+  // type, owner, mode, time, links, attributes and content.
+  bytes sha256 = 1;
+  // stream_bytes is the length of all chunks together.
+  uint64 stream_bytes = 2;
+}
+
+// WriteMoveDataRequest is one message of the client stream: begin, the chunks
+// as they came, then the end as it came. A stream closed without end is a copy
+// that was cut short.
+message WriteMoveDataRequest {
+  oneof part {
+    MoveItemRef begin = 1;
+    bytes chunk = 2;
+    ReadMoveDataEnd end = 3;
+  }
+}
+
+message WriteMoveDataResponse {
+  // answer has the item as "written": nothing has compared it yet.
+  MoveAnswer answer = 1;
+}
+
+message VerifyMoveDataRequest {
+  MoveItemRef item = 1;
+}
+
+message VerifyMoveDataResponse {
+  oneof part {
+    // read_bytes is how much of the archive has been read back so far.
+    uint64 read_bytes = 1;
+    // answer is the last message, with the item as "verified" or a refusal.
+    MoveAnswer answer = 2;
+  }
+}
+
+message FinishMoveRequest {
+  string stack = 1;
+  string move_id = 2;
+}
+
+message FinishMoveResponse {
+  MoveAnswer answer = 1;
+}
+
+message CancelMoveRequest {
+  string stack = 1;
+  string move_id = 2;
+}
+
+message CancelMoveResponse {
+  MoveAnswer answer = 1;
+}
+
+// Looking into a stack's data. A refusal has a host.Reason: "not_found";
+// "file_refused" for what is not read, such as a link, a device or a file over
+// the limit, with a detail that says which; "stack_busy" while a move copies; or
+// "read_failed" for what did not complete.
+
+// FilePlace is a volume or folder that the stack's containers have mounted.
+message FilePlace {
+  // kind is "volume" or "folder". name is the engine's of a volume, and a path in
+  // the stack's data folder of a folder.
+  string kind = 1;
+  string name = 2;
+  // unnamed is a volume the engine made without a name.
+  bool unnamed = 3;
+  repeated FileMount mounts = 4;
+  // closed says why it cannot be opened. Empty means it can.
+  string closed = 5;
+}
+
+message FileMount {
+  string service = 1;
+  string target = 2;
+}
+
+// FileRef names a file or folder in a place.
+message FileRef {
+  string stack = 1;
+  string kind = 2;
+  string name = 3;
+  // path is in the place, its parts separated by slashes, and empty for the place
+  // itself. A part is any bytes a file system takes, but not "..".
+  bytes path = 4;
+}
+
+message FileEntry {
+  bytes name = 1;
+  // kind is "file", "folder", "link", "pipe", "socket" or "device".
+  string kind = 2;
+  // size_bytes is the length of a file, holes included.
+  uint64 size_bytes = 3;
+  google.protobuf.Timestamp modified_at = 4;
+  // target is what a link points at.
+  bytes target = 5;
+}
+
+message ListFilePlacesRequest {
+  string stack = 1;
+}
+
+message ListFilePlacesResponse {
+  repeated FilePlace places = 1;
+  // refusal is set instead of places.
+  Refusal refusal = 2;
+}
+
+message ListFilesRequest {
+  FileRef ref = 1;
+}
+
+message ListFilesResponse {
+  // entries are sorted by name, 1000 at most.
+  repeated FileEntry entries = 1;
+  // more says that the folder has more than these.
+  bool more = 2;
+  // refusal is set instead of entries.
+  Refusal refusal = 3;
+}
+
+message ReadFilesRequest {
+  FileRef ref = 1;
+  // max_bytes is the longest file that is sent. An archive that gets longer ends
+  // in a refusal.
+  uint64 max_bytes = 2;
+}
+
+message ReadFilesResponse {
+  oneof part {
+    // begin comes first, with the size of a file.
+    FileEntry begin = 1;
+    // chunk is at most MoveChunkBytes (access.go).
+    bytes chunk = 2;
+    ReadFilesEnd end = 3;
+    // refusal can also come after chunks: what was sent is then not whole.
+    Refusal refusal = 4;
+  }
+}
+
+message ReadFilesEnd {}
+// ---- Storage that is late after a reboot
+
+message CheckStorageRequest {
+  string stack = 1;
+}
+
+message CheckStorageResponse {
+  // storage is empty for a stack without containers that hold any.
+  repeated HeldStorage storage = 1;
+  // waiting names the services that are down because the engine found storage
+  // missing when it last started them. A service that someone stopped, or that
+  // ended by itself, is not among them.
+  repeated string waiting = 2;
+}
+
+// HeldStorage is one storage. Where it is stays on the host.
+message HeldStorage {
+  // services do not start without it.
+  repeated string services = 1;
+  StorageState state = 2;
+}
+
+enum StorageState {
+  STORAGE_STATE_UNSPECIFIED = 0;
+  // PRESENT says that the marker file is there. A start checks what is in it.
+  STORAGE_STATE_PRESENT = 1;
+  STORAGE_STATE_MISSING = 2;
+  // UNREADABLE is storage that could not be looked at, or not in time.
+  STORAGE_STATE_UNREADABLE = 3;
 }

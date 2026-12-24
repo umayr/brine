@@ -42,6 +42,9 @@ func runRecover(ctx context.Context, opts commandOptions, args []string) error {
 		return err
 	}
 	defer held.release()
+	if err := orchestrator.CheckNotMoving(ctx, engine, st.Name); err != nil {
+		return err
+	}
 	if held.dir != "" {
 		// Its previous containers must not start on the new files.
 		if keeps, err := host.KeepsFiles(held.dir, st.Name); err != nil || keeps {

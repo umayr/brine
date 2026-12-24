@@ -59,6 +59,8 @@ const (
 	HostService_CheckImageVersions_FullMethodName   = "/brine.agent.v1.HostService/CheckImageVersions"
 	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
+	HostService_CreateNetwork_FullMethodName        = "/brine.agent.v1.HostService/CreateNetwork"
+	HostService_RemoveNetwork_FullMethodName        = "/brine.agent.v1.HostService/RemoveNetwork"
 	HostService_DescribeProject_FullMethodName      = "/brine.agent.v1.HostService/DescribeProject"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
@@ -76,6 +78,19 @@ const (
 	HostService_SecretStatus_FullMethodName         = "/brine.agent.v1.HostService/SecretStatus"
 	HostService_WriteSecret_FullMethodName          = "/brine.agent.v1.HostService/WriteSecret"
 	HostService_RemoveSecret_FullMethodName         = "/brine.agent.v1.HostService/RemoveSecret"
+	HostService_SurveyMove_FullMethodName           = "/brine.agent.v1.HostService/SurveyMove"
+	HostService_CheckMoveTarget_FullMethodName      = "/brine.agent.v1.HostService/CheckMoveTarget"
+	HostService_MarkMove_FullMethodName             = "/brine.agent.v1.HostService/MarkMove"
+	HostService_MoveStatus_FullMethodName           = "/brine.agent.v1.HostService/MoveStatus"
+	HostService_ReadMoveData_FullMethodName         = "/brine.agent.v1.HostService/ReadMoveData"
+	HostService_WriteMoveData_FullMethodName        = "/brine.agent.v1.HostService/WriteMoveData"
+	HostService_VerifyMoveData_FullMethodName       = "/brine.agent.v1.HostService/VerifyMoveData"
+	HostService_FinishMove_FullMethodName           = "/brine.agent.v1.HostService/FinishMove"
+	HostService_CancelMove_FullMethodName           = "/brine.agent.v1.HostService/CancelMove"
+	HostService_ListFilePlaces_FullMethodName       = "/brine.agent.v1.HostService/ListFilePlaces"
+	HostService_ListFiles_FullMethodName            = "/brine.agent.v1.HostService/ListFiles"
+	HostService_ReadFiles_FullMethodName            = "/brine.agent.v1.HostService/ReadFiles"
+	HostService_CheckStorage_FullMethodName         = "/brine.agent.v1.HostService/CheckStorage"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -123,6 +138,14 @@ type HostServiceClient interface {
 	// already started stops. Nothing of the session is kept. Needs deploy.
 	Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse], error)
 	ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error)
+	// CreateNetwork makes a bridge network labelled as made by Brine, after
+	// refusing one that overlaps a network or a route of the host. Served when
+	// FEATURE_NETWORKS is listed.
+	CreateNetwork(ctx context.Context, in *CreateNetworkRequest, opts ...grpc.CallOption) (*CreateNetworkResponse, error)
+	// RemoveNetwork removes one network, if no container is attached and it is
+	// not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+	// listed.
+	RemoveNetwork(ctx context.Context, in *RemoveNetworkRequest, opts ...grpc.CallOption) (*RemoveNetworkResponse, error)
 	// DescribeProject reads the containers of one Compose project, running or
 	// not, and describes them as Compose data for Brine's converter. It changes
 	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
@@ -165,6 +188,57 @@ type HostServiceClient interface {
 	SecretStatus(ctx context.Context, in *SecretStatusRequest, opts ...grpc.CallOption) (*SecretStatusResponse, error)
 	WriteSecret(ctx context.Context, in *WriteSecretRequest, opts ...grpc.CallOption) (*WriteSecretResponse, error)
 	RemoveSecret(ctx context.Context, in *RemoveSecretRequest, opts ...grpc.CallOption) (*RemoveSecretResponse, error)
+	// SurveyMove looks, on the old host, at what a move would copy and at every
+	// reason not to. It changes nothing and does not need the app to stop. It
+	// reads each volume's file list, which can take minutes, so it reports
+	// progress. A request without a survey at its end says nothing.
+	SurveyMove(ctx context.Context, in *SurveyMoveRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SurveyMoveResponse], error)
+	// CheckMoveTarget judges, on the new host, a survey of the old one. It plans
+	// an up of the recipe as if the data had arrived. It changes nothing.
+	CheckMoveTarget(ctx context.Context, in *CheckMoveTargetRequest, opts ...grpc.CallOption) (*CheckMoveTargetResponse, error)
+	// MarkMove marks the stack on this host. Once it has answered with the state,
+	// nothing starts the stack here: an up, start, restart, recover or job is
+	// refused with "stack_moving", by the dill command too, also after a restart.
+	// It is refused while the stack has a container or an unsettled request here,
+	// so it comes after a down. Repeating it with the same move is safe.
+	MarkMove(ctx context.Context, in *MarkMoveRequest, opts ...grpc.CallOption) (*MarkMoveResponse, error)
+	// MoveStatus is what this host has on record of the stack's last move. It
+	// changes nothing. After a lost call or a restart, it is what to go by.
+	MoveStatus(ctx context.Context, in *MoveStatusRequest, opts ...grpc.CallOption) (*MoveStatusResponse, error)
+	// ReadMoveData streams one item from the old host, read-only. Only an end
+	// means that all of it was sent.
+	ReadMoveData(ctx context.Context, in *ReadMoveDataRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadMoveDataResponse], error)
+	// WriteMoveData writes one item on the new host, into a volume or folder it
+	// makes. It never writes into one that exists; what an earlier try of this
+	// move left unfinished is deleted first. A call that ends in any way but with
+	// a state leaves the item to be written again.
+	WriteMoveData(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteMoveDataRequest, WriteMoveDataResponse], error)
+	// VerifyMoveData reads a written item back and compares it with the hash the
+	// old host gave. A copy that differs is deleted and refused with
+	// "copy_differs". It can be repeated without copying again.
+	VerifyMoveData(ctx context.Context, in *VerifyMoveDataRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[VerifyMoveDataResponse], error)
+	// FinishMove ends the move on the new host: the data folders go to their
+	// place and the mark is removed, so the stack can be deployed. It is refused
+	// unless every item is verified. Repeating it is safe.
+	FinishMove(ctx context.Context, in *FinishMoveRequest, opts ...grpc.CallOption) (*FinishMoveResponse, error)
+	// CancelMove stops this move's copies and removes its mark, so the stack can
+	// start here. On the new host it first deletes what this move wrote, and it is
+	// refused once the move is finished there. On the old host it deletes nothing,
+	// and is also how a person returns to the old copy later. Repeating it is safe.
+	CancelMove(ctx context.Context, in *CancelMoveRequest, opts ...grpc.CallOption) (*CancelMoveResponse, error)
+	// ListFilePlaces lists those volumes and folders.
+	ListFilePlaces(ctx context.Context, in *ListFilePlacesRequest, opts ...grpc.CallOption) (*ListFilePlacesResponse, error)
+	// ListFiles lists one folder.
+	ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error)
+	// ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
+	// means that all of it was sent.
+	ReadFiles(ctx context.Context, in *ReadFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFilesResponse], error)
+	// CheckStorage looks whether the storage is there without which containers of
+	// a stack do not start. It starts nothing and evaluates no recipe, but it
+	// makes and removes a container for each storage. One check of a stack runs at
+	// a time; another is refused as busy. Needs deploy. Served when
+	// FEATURE_STORAGE is listed.
+	CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error)
 }
 
 type hostServiceClient struct {
@@ -366,6 +440,26 @@ func (c *hostServiceClient) ListResources(ctx context.Context, in *ListResources
 	return out, nil
 }
 
+func (c *hostServiceClient) CreateNetwork(ctx context.Context, in *CreateNetworkRequest, opts ...grpc.CallOption) (*CreateNetworkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateNetworkResponse)
+	err := c.cc.Invoke(ctx, HostService_CreateNetwork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveNetwork(ctx context.Context, in *RemoveNetworkRequest, opts ...grpc.CallOption) (*RemoveNetworkResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveNetworkResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveNetwork_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) DescribeProject(ctx context.Context, in *DescribeProjectRequest, opts ...grpc.CallOption) (*DescribeProjectResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DescribeProjectResponse)
@@ -560,6 +654,175 @@ func (c *hostServiceClient) RemoveSecret(ctx context.Context, in *RemoveSecretRe
 	return out, nil
 }
 
+func (c *hostServiceClient) SurveyMove(ctx context.Context, in *SurveyMoveRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[SurveyMoveResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[7], HostService_SurveyMove_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[SurveyMoveRequest, SurveyMoveResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_SurveyMoveClient = grpc.ServerStreamingClient[SurveyMoveResponse]
+
+func (c *hostServiceClient) CheckMoveTarget(ctx context.Context, in *CheckMoveTargetRequest, opts ...grpc.CallOption) (*CheckMoveTargetResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckMoveTargetResponse)
+	err := c.cc.Invoke(ctx, HostService_CheckMoveTarget_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) MarkMove(ctx context.Context, in *MarkMoveRequest, opts ...grpc.CallOption) (*MarkMoveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MarkMoveResponse)
+	err := c.cc.Invoke(ctx, HostService_MarkMove_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) MoveStatus(ctx context.Context, in *MoveStatusRequest, opts ...grpc.CallOption) (*MoveStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(MoveStatusResponse)
+	err := c.cc.Invoke(ctx, HostService_MoveStatus_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ReadMoveData(ctx context.Context, in *ReadMoveDataRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadMoveDataResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[8], HostService_ReadMoveData_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ReadMoveDataRequest, ReadMoveDataResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ReadMoveDataClient = grpc.ServerStreamingClient[ReadMoveDataResponse]
+
+func (c *hostServiceClient) WriteMoveData(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[WriteMoveDataRequest, WriteMoveDataResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[9], HostService_WriteMoveData_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[WriteMoveDataRequest, WriteMoveDataResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WriteMoveDataClient = grpc.ClientStreamingClient[WriteMoveDataRequest, WriteMoveDataResponse]
+
+func (c *hostServiceClient) VerifyMoveData(ctx context.Context, in *VerifyMoveDataRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[VerifyMoveDataResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[10], HostService_VerifyMoveData_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[VerifyMoveDataRequest, VerifyMoveDataResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_VerifyMoveDataClient = grpc.ServerStreamingClient[VerifyMoveDataResponse]
+
+func (c *hostServiceClient) FinishMove(ctx context.Context, in *FinishMoveRequest, opts ...grpc.CallOption) (*FinishMoveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(FinishMoveResponse)
+	err := c.cc.Invoke(ctx, HostService_FinishMove_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) CancelMove(ctx context.Context, in *CancelMoveRequest, opts ...grpc.CallOption) (*CancelMoveResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CancelMoveResponse)
+	err := c.cc.Invoke(ctx, HostService_CancelMove_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ListFilePlaces(ctx context.Context, in *ListFilePlacesRequest, opts ...grpc.CallOption) (*ListFilePlacesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFilePlacesResponse)
+	err := c.cc.Invoke(ctx, HostService_ListFilePlaces_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ListFiles(ctx context.Context, in *ListFilesRequest, opts ...grpc.CallOption) (*ListFilesResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListFilesResponse)
+	err := c.cc.Invoke(ctx, HostService_ListFiles_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) ReadFiles(ctx context.Context, in *ReadFilesRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[ReadFilesResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[11], HostService_ReadFiles_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ReadFilesRequest, ReadFilesResponse]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ReadFilesClient = grpc.ServerStreamingClient[ReadFilesResponse]
+
+func (c *hostServiceClient) CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckStorageResponse)
+	err := c.cc.Invoke(ctx, HostService_CheckStorage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -605,6 +868,14 @@ type HostServiceServer interface {
 	// already started stops. Nothing of the session is kept. Needs deploy.
 	Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error
 	ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error)
+	// CreateNetwork makes a bridge network labelled as made by Brine, after
+	// refusing one that overlaps a network or a route of the host. Served when
+	// FEATURE_NETWORKS is listed.
+	CreateNetwork(context.Context, *CreateNetworkRequest) (*CreateNetworkResponse, error)
+	// RemoveNetwork removes one network, if no container is attached and it is
+	// not the engine's, Brine's or a stack's. Served when FEATURE_NETWORKS is
+	// listed.
+	RemoveNetwork(context.Context, *RemoveNetworkRequest) (*RemoveNetworkResponse, error)
 	// DescribeProject reads the containers of one Compose project, running or
 	// not, and describes them as Compose data for Brine's converter. It changes
 	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
@@ -647,6 +918,57 @@ type HostServiceServer interface {
 	SecretStatus(context.Context, *SecretStatusRequest) (*SecretStatusResponse, error)
 	WriteSecret(context.Context, *WriteSecretRequest) (*WriteSecretResponse, error)
 	RemoveSecret(context.Context, *RemoveSecretRequest) (*RemoveSecretResponse, error)
+	// SurveyMove looks, on the old host, at what a move would copy and at every
+	// reason not to. It changes nothing and does not need the app to stop. It
+	// reads each volume's file list, which can take minutes, so it reports
+	// progress. A request without a survey at its end says nothing.
+	SurveyMove(*SurveyMoveRequest, grpc.ServerStreamingServer[SurveyMoveResponse]) error
+	// CheckMoveTarget judges, on the new host, a survey of the old one. It plans
+	// an up of the recipe as if the data had arrived. It changes nothing.
+	CheckMoveTarget(context.Context, *CheckMoveTargetRequest) (*CheckMoveTargetResponse, error)
+	// MarkMove marks the stack on this host. Once it has answered with the state,
+	// nothing starts the stack here: an up, start, restart, recover or job is
+	// refused with "stack_moving", by the dill command too, also after a restart.
+	// It is refused while the stack has a container or an unsettled request here,
+	// so it comes after a down. Repeating it with the same move is safe.
+	MarkMove(context.Context, *MarkMoveRequest) (*MarkMoveResponse, error)
+	// MoveStatus is what this host has on record of the stack's last move. It
+	// changes nothing. After a lost call or a restart, it is what to go by.
+	MoveStatus(context.Context, *MoveStatusRequest) (*MoveStatusResponse, error)
+	// ReadMoveData streams one item from the old host, read-only. Only an end
+	// means that all of it was sent.
+	ReadMoveData(*ReadMoveDataRequest, grpc.ServerStreamingServer[ReadMoveDataResponse]) error
+	// WriteMoveData writes one item on the new host, into a volume or folder it
+	// makes. It never writes into one that exists; what an earlier try of this
+	// move left unfinished is deleted first. A call that ends in any way but with
+	// a state leaves the item to be written again.
+	WriteMoveData(grpc.ClientStreamingServer[WriteMoveDataRequest, WriteMoveDataResponse]) error
+	// VerifyMoveData reads a written item back and compares it with the hash the
+	// old host gave. A copy that differs is deleted and refused with
+	// "copy_differs". It can be repeated without copying again.
+	VerifyMoveData(*VerifyMoveDataRequest, grpc.ServerStreamingServer[VerifyMoveDataResponse]) error
+	// FinishMove ends the move on the new host: the data folders go to their
+	// place and the mark is removed, so the stack can be deployed. It is refused
+	// unless every item is verified. Repeating it is safe.
+	FinishMove(context.Context, *FinishMoveRequest) (*FinishMoveResponse, error)
+	// CancelMove stops this move's copies and removes its mark, so the stack can
+	// start here. On the new host it first deletes what this move wrote, and it is
+	// refused once the move is finished there. On the old host it deletes nothing,
+	// and is also how a person returns to the old copy later. Repeating it is safe.
+	CancelMove(context.Context, *CancelMoveRequest) (*CancelMoveResponse, error)
+	// ListFilePlaces lists those volumes and folders.
+	ListFilePlaces(context.Context, *ListFilePlacesRequest) (*ListFilePlacesResponse, error)
+	// ListFiles lists one folder.
+	ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error)
+	// ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
+	// means that all of it was sent.
+	ReadFiles(*ReadFilesRequest, grpc.ServerStreamingServer[ReadFilesResponse]) error
+	// CheckStorage looks whether the storage is there without which containers of
+	// a stack do not start. It starts nothing and evaluates no recipe, but it
+	// makes and removes a container for each storage. One check of a stack runs at
+	// a time; another is refused as busy. Needs deploy. Served when
+	// FEATURE_STORAGE is listed.
+	CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -708,6 +1030,12 @@ func (UnimplementedHostServiceServer) Console(grpc.BidiStreamingServer[ConsoleRe
 func (UnimplementedHostServiceServer) ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListResources not implemented")
 }
+func (UnimplementedHostServiceServer) CreateNetwork(context.Context, *CreateNetworkRequest) (*CreateNetworkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateNetwork not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveNetwork(context.Context, *RemoveNetworkRequest) (*RemoveNetworkResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveNetwork not implemented")
+}
 func (UnimplementedHostServiceServer) DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DescribeProject not implemented")
 }
@@ -758,6 +1086,45 @@ func (UnimplementedHostServiceServer) WriteSecret(context.Context, *WriteSecretR
 }
 func (UnimplementedHostServiceServer) RemoveSecret(context.Context, *RemoveSecretRequest) (*RemoveSecretResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveSecret not implemented")
+}
+func (UnimplementedHostServiceServer) SurveyMove(*SurveyMoveRequest, grpc.ServerStreamingServer[SurveyMoveResponse]) error {
+	return status.Error(codes.Unimplemented, "method SurveyMove not implemented")
+}
+func (UnimplementedHostServiceServer) CheckMoveTarget(context.Context, *CheckMoveTargetRequest) (*CheckMoveTargetResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckMoveTarget not implemented")
+}
+func (UnimplementedHostServiceServer) MarkMove(context.Context, *MarkMoveRequest) (*MarkMoveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MarkMove not implemented")
+}
+func (UnimplementedHostServiceServer) MoveStatus(context.Context, *MoveStatusRequest) (*MoveStatusResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method MoveStatus not implemented")
+}
+func (UnimplementedHostServiceServer) ReadMoveData(*ReadMoveDataRequest, grpc.ServerStreamingServer[ReadMoveDataResponse]) error {
+	return status.Error(codes.Unimplemented, "method ReadMoveData not implemented")
+}
+func (UnimplementedHostServiceServer) WriteMoveData(grpc.ClientStreamingServer[WriteMoveDataRequest, WriteMoveDataResponse]) error {
+	return status.Error(codes.Unimplemented, "method WriteMoveData not implemented")
+}
+func (UnimplementedHostServiceServer) VerifyMoveData(*VerifyMoveDataRequest, grpc.ServerStreamingServer[VerifyMoveDataResponse]) error {
+	return status.Error(codes.Unimplemented, "method VerifyMoveData not implemented")
+}
+func (UnimplementedHostServiceServer) FinishMove(context.Context, *FinishMoveRequest) (*FinishMoveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method FinishMove not implemented")
+}
+func (UnimplementedHostServiceServer) CancelMove(context.Context, *CancelMoveRequest) (*CancelMoveResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CancelMove not implemented")
+}
+func (UnimplementedHostServiceServer) ListFilePlaces(context.Context, *ListFilePlacesRequest) (*ListFilePlacesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFilePlaces not implemented")
+}
+func (UnimplementedHostServiceServer) ListFiles(context.Context, *ListFilesRequest) (*ListFilesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ListFiles not implemented")
+}
+func (UnimplementedHostServiceServer) ReadFiles(*ReadFilesRequest, grpc.ServerStreamingServer[ReadFilesResponse]) error {
+	return status.Error(codes.Unimplemented, "method ReadFiles not implemented")
+}
+func (UnimplementedHostServiceServer) CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckStorage not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -1061,6 +1428,42 @@ func _HostService_ListResources_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_CreateNetwork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateNetworkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CreateNetwork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CreateNetwork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CreateNetwork(ctx, req.(*CreateNetworkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveNetwork_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveNetworkRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveNetwork(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveNetwork_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveNetwork(ctx, req.(*RemoveNetworkRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_DescribeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DescribeProjectRequest)
 	if err := dec(in); err != nil {
@@ -1331,6 +1734,201 @@ func _HostService_RemoveSecret_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_SurveyMove_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(SurveyMoveRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).SurveyMove(m, &grpc.GenericServerStream[SurveyMoveRequest, SurveyMoveResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_SurveyMoveServer = grpc.ServerStreamingServer[SurveyMoveResponse]
+
+func _HostService_CheckMoveTarget_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckMoveTargetRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CheckMoveTarget(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CheckMoveTarget_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CheckMoveTarget(ctx, req.(*CheckMoveTargetRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_MarkMove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MarkMoveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).MarkMove(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_MarkMove_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).MarkMove(ctx, req.(*MarkMoveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_MoveStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(MoveStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).MoveStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_MoveStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).MoveStatus(ctx, req.(*MoveStatusRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ReadMoveData_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ReadMoveDataRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).ReadMoveData(m, &grpc.GenericServerStream[ReadMoveDataRequest, ReadMoveDataResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ReadMoveDataServer = grpc.ServerStreamingServer[ReadMoveDataResponse]
+
+func _HostService_WriteMoveData_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(HostServiceServer).WriteMoveData(&grpc.GenericServerStream[WriteMoveDataRequest, WriteMoveDataResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_WriteMoveDataServer = grpc.ClientStreamingServer[WriteMoveDataRequest, WriteMoveDataResponse]
+
+func _HostService_VerifyMoveData_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(VerifyMoveDataRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).VerifyMoveData(m, &grpc.GenericServerStream[VerifyMoveDataRequest, VerifyMoveDataResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_VerifyMoveDataServer = grpc.ServerStreamingServer[VerifyMoveDataResponse]
+
+func _HostService_FinishMove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(FinishMoveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).FinishMove(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_FinishMove_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).FinishMove(ctx, req.(*FinishMoveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_CancelMove_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CancelMoveRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CancelMove(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CancelMove_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CancelMove(ctx, req.(*CancelMoveRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ListFilePlaces_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFilePlacesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListFilePlaces(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListFilePlaces_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListFilePlaces(ctx, req.(*ListFilePlacesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ListFiles_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListFilesRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).ListFiles(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_ListFiles_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).ListFiles(ctx, req.(*ListFilesRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_ReadFiles_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(ReadFilesRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(HostServiceServer).ReadFiles(m, &grpc.GenericServerStream[ReadFilesRequest, ReadFilesResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type HostService_ReadFilesServer = grpc.ServerStreamingServer[ReadFilesResponse]
+
+func _HostService_CheckStorage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckStorageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CheckStorage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CheckStorage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CheckStorage(ctx, req.(*CheckStorageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1395,6 +1993,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _HostService_ListResources_Handler,
 		},
 		{
+			MethodName: "CreateNetwork",
+			Handler:    _HostService_CreateNetwork_Handler,
+		},
+		{
+			MethodName: "RemoveNetwork",
+			Handler:    _HostService_RemoveNetwork_Handler,
+		},
+		{
 			MethodName: "DescribeProject",
 			Handler:    _HostService_DescribeProject_Handler,
 		},
@@ -1446,6 +2052,38 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "RemoveSecret",
 			Handler:    _HostService_RemoveSecret_Handler,
 		},
+		{
+			MethodName: "CheckMoveTarget",
+			Handler:    _HostService_CheckMoveTarget_Handler,
+		},
+		{
+			MethodName: "MarkMove",
+			Handler:    _HostService_MarkMove_Handler,
+		},
+		{
+			MethodName: "MoveStatus",
+			Handler:    _HostService_MoveStatus_Handler,
+		},
+		{
+			MethodName: "FinishMove",
+			Handler:    _HostService_FinishMove_Handler,
+		},
+		{
+			MethodName: "CancelMove",
+			Handler:    _HostService_CancelMove_Handler,
+		},
+		{
+			MethodName: "ListFilePlaces",
+			Handler:    _HostService_ListFilePlaces_Handler,
+		},
+		{
+			MethodName: "ListFiles",
+			Handler:    _HostService_ListFiles_Handler,
+		},
+		{
+			MethodName: "CheckStorage",
+			Handler:    _HostService_CheckStorage_Handler,
+		},
 	},
 	Streams: []grpc.StreamDesc{
 		{
@@ -1482,6 +2120,31 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "Apply",
 			Handler:       _HostService_Apply_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "SurveyMove",
+			Handler:       _HostService_SurveyMove_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "ReadMoveData",
+			Handler:       _HostService_ReadMoveData_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WriteMoveData",
+			Handler:       _HostService_WriteMoveData_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "VerifyMoveData",
+			Handler:       _HostService_VerifyMoveData_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "ReadFiles",
+			Handler:       _HostService_ReadFiles_Handler,
 			ServerStreams: true,
 		},
 	},

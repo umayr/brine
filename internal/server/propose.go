@@ -21,6 +21,7 @@ func (s *Server) mountAgents(r chi.Router) {
 	}
 	s.agents = &agents.Server{Service: service, Settings: agents.SettingsStore{Dir: s.cfg.DataDir}, Address: publicOrigin(s.cfg.OIDC.PublicURL), Version: func() string { return s.Version }}
 	s.web.EnableAgents(s.agents)
+	s.web.EnableFiles(s.cfg.DataDir)
 	s.agents.Mount(r)
 	// Webhooks add to this once they are on; see configureWebhooks.
 	s.mount.OnStackDeleted(func(ctx context.Context, st *store.Stack) error { s.forgetStack(ctx, st); return nil })

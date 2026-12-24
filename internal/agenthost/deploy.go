@@ -31,6 +31,7 @@ type Deployer interface {
 	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
 	KeptImages(context.Context) (map[string]host.ImageUse, error)
 	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
+	HoldApplies() (func(), error)
 }
 
 // Deploying is what the agent needs to deploy. It is set once Dill's host
@@ -60,6 +61,13 @@ type Deploying struct {
 	// the uploaded project is the source of those files; where BindRoot is the
 	// stack's own project folder there is nothing to ship.
 	ShipBinds bool
+	// Mover moves stacks with their data. Nil leaves that out.
+	Mover Mover
+	// Files reads stacks' data. Nil leaves that out.
+	Files FileReader
+	// Storage checks storage that containers do not start without. Nil leaves
+	// that out.
+	Storage StorageChecker
 }
 
 // deployState is what the agent has once it can deploy.
@@ -67,9 +75,12 @@ type deployState struct {
 	mu       sync.Mutex
 	deploy   *Deploying
 	running  map[string]*operation // by request ID
-	draining bool                  // the agent is stopping: nothing new starts
+	moves    map[*operation]struct{}
+	draining bool // the agent is stopping: nothing new starts
 	uploads  counter
 	drafts   counter
+	// files holds the one listing or read of stacks' data that runs.
+	files chan struct{}
 	// unoffered is why Describe last left deploying out, or "".
 	unoffered string
 	snapshot  sync.Mutex // one change to the snapshot folders at a time
@@ -82,6 +93,7 @@ type operation struct {
 	done     chan struct{}
 	snapshot string // snapshot ID the request uses, or ""
 	stack    string
+	move     string // the move whose data the call copies, or ""
 }
 
 // EnableDeploy lets the agent deploy. Describe lists FEATURE_DEPLOY only after
@@ -92,6 +104,9 @@ func (s *Service) EnableDeploy(d *Deploying) {
 	s.deploying.mu.Lock()
 	defer s.deploying.mu.Unlock()
 	s.deploying.deploy = d
+	if s.deploying.files == nil {
+		s.deploying.files = make(chan struct{}, 1)
+	}
 }
 
 // deployer returns what deploys, or refuses the call with a reason that says
@@ -140,6 +155,15 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	out.Deploy = &agentapi.DeployInfo{Api: info.API, Actions: actions, SecretFiles: info.SecretFiles, PinnedImages: info.PinnedImages, PlanImages: true,
 		Snapshots: info.Snapshots, Restore: info.Restore, SnapshotRemoval: info.SnapshotRemoval, DeleteVolumes: info.DeleteVolumes, PlanDrafts: info.Drafts && d.canPlanDrafts()}
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
+	if info.Moves && d.Mover != nil {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_MOVE)
+	}
+	if info.Files && d.Files != nil {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_FILES)
+	}
+	if info.Storage && d.Storage != nil {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_STORAGE)
+	}
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {
 		if out.Engine.Id != info.EngineID && s.Logf != nil {
@@ -421,7 +445,7 @@ func refusalOf(ctx context.Context, err error) (*agentapi.Refusal, error) {
 		}
 		return nil, agentapi.NewError(agentapi.ReasonInternal, "the agent could not complete this")
 	}
-	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown)}
+	out := &agentapi.Refusal{Reason: string(refusal.Reason), Detail: refusal.Detail, BlockingRequestId: refusal.BlockingRequestID, MoveId: refusal.MoveID, Checks: checkMessages(refusal.Checks), DataUnknown: unknownMessages(refusal.DataUnknown)}
 	for _, secret := range refusal.Secrets {
 		out.Secrets = append(out.Secrets, secretStateMessage(secret))
 	}
@@ -452,10 +476,12 @@ func (s *Service) stopping() error {
 // no new uploads, plans or applies, but it lets the running applies finish, for
 // no longer than wait, and logs what it waits for. Those still running then are
 // cancelled, as Shutdown cancels them, and left as Dill records them. It returns
-// whether every operation finished.
+// whether every operation finished. A copy of a move is cancelled at once: it
+// can take hours, and starts again without harm.
 func (s *Service) Drain(wait time.Duration, logf func(format string, args ...any)) bool {
 	s.deploying.mu.Lock()
 	s.deploying.draining = true
+	copies := s.deploying.cancelMoves()
 	running := make([]*operation, 0, len(s.deploying.running))
 	names := make([]string, 0, len(s.deploying.running))
 	for id, op := range s.deploying.running {
@@ -463,12 +489,19 @@ func (s *Service) Drain(wait time.Duration, logf func(format string, args ...any
 		names = append(names, fmt.Sprintf("%s (request %s)", op.stack, id))
 	}
 	s.deploying.mu.Unlock()
+	limit := time.After(wait)
+	for _, op := range copies {
+		select {
+		case <-op.done:
+		case <-limit:
+			return false
+		}
+	}
 	if len(running) == 0 {
 		return true
 	}
 	sort.Strings(names)
 	logf("Brine is stopping: waiting up to %s for %d running deploys to finish: %s", wait, len(running), strings.Join(names, ", "))
-	limit := time.After(wait)
 	for _, op := range running {
 		select {
 		case <-op.done:
@@ -492,7 +525,7 @@ func (s *Service) Drain(wait time.Duration, logf func(format string, args ...any
 func (s *Service) Shutdown(wait time.Duration) bool {
 	s.deploying.mu.Lock()
 	s.deploying.draining = true
-	running := make([]*operation, 0, len(s.deploying.running))
+	running := s.deploying.cancelMoves()
 	for _, op := range s.deploying.running {
 		running = append(running, op)
 	}

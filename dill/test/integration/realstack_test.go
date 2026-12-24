@@ -1303,13 +1303,13 @@ func realStackTakeover(t *testing.T, s *realStack) {
 // The upgrade case starts from the newest release. At each release, set
 // releasedDillVersion to it and releasedDillSums to the dill-* lines of its
 // SHA256SUMS (gh release download v<version> -R umayr/brine -p SHA256SUMS -O -).
-const releasedDillVersion = "0.37.0"
+const releasedDillVersion = "0.38.0"
 
 var releasedDillSums = map[string]string{
-	"darwin-amd64": "e6a497d10cd2497521e1be285e66147df593b8ab47ff278fee758c747eb48fd1",
-	"darwin-arm64": "075d024a251a92655e6628095deab210f38304e9d41b2470ba975b3e69f19c05",
-	"linux-amd64":  "13c457694eca5dddb76b6787b8fd1167aba496d23595ef5e05ed26158b934f04",
-	"linux-arm64":  "c80cbe4ce7ea107e14c846b045d5f67dd71c976fa4ad74328bf0f77b27ff10e0",
+	"darwin-amd64": "c86206251629127cace8150083317402e36f760c9d04b315075c84e5d2e0e7d8",
+	"darwin-arm64": "d1e4f7efc41a2772c228572098ea8225d981c6eeee5916e828750a5f73e0cf66",
+	"linux-amd64":  "ff22290edec2aabf9d06981200906d303ec90a5e3e8d7bde2801c63e957c7a9c",
+	"linux-arm64":  "20f3f10f1228d8d2cee6adb92b85d2e2df3b16cf19a510d9cd984459c800423f",
 }
 
 // releasedDill is that release's binary for this platform.

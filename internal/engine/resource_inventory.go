@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"sort"
 	"strings"
 
@@ -36,6 +37,12 @@ type NetworkResource struct {
 	Containers []string `json:"containers"`
 	// UnusedCandidate is an advisory engine claim, not permission to delete.
 	UnusedCandidate *bool `json:"unused_candidate"`
+	// MadeByBrine says that CreateNetwork made it.
+	MadeByBrine bool `json:"-"`
+	// Stacks are the dill.stack labels of the attached containers.
+	Stacks []string `json:"-"`
+	// Fixed says why it is never removed; empty otherwise.
+	Fixed string `json:"-"`
 }
 
 type VolumeResource struct {
@@ -49,6 +56,8 @@ type VolumeResource struct {
 	Stack string `json:"-"`
 	// ComposeProject is the Compose project that labelled the volume.
 	ComposeProject string `json:"-"`
+	// MoveID is the move that made the volume, if one did.
+	MoveID string `json:"-"`
 }
 
 func (r NetworkResource) UsageSignal() string { return usageSignal(r.UnusedCandidate) }
@@ -100,6 +109,9 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 	volumes, ve := e.cli.VolumeList(ctx, volume.ListOptions{})
 	containers, ce := e.cli.ContainerList(ctx, container.ListOptions{All: true})
 	netNames, volNames := map[string][]string{}, map[string][]string{}
+	// By ID, and by name too: a container that never ran has no network ID, and
+	// Podman gives the name as one.
+	netStacks, named, namedStacks := map[string][]string{}, map[string][]string{}, map[string][]string{}
 	out.AttachmentsComplete = ce == nil && len(containers) <= inventoryLimit
 	if out.AttachmentsComplete {
 		for _, c := range containers {
@@ -116,12 +128,21 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 				}
 			}
 			if c.NetworkSettings != nil {
-				for _, n := range c.NetworkSettings.Networks {
-					if n == nil || n.NetworkID == "" {
+				for name, n := range c.NetworkSettings.Networks {
+					var id string
+					if n != nil {
+						id = n.NetworkID
+					}
+					if id == "" && name == "" {
 						out.AttachmentsComplete = false
 						continue
 					}
-					netNames[n.NetworkID] = append(netNames[n.NetworkID], names...)
+					netNames[id] = append(netNames[id], names...)
+					named[name] = append(named[name], names...)
+					if stack := c.Labels["dill.stack"]; stack != "" {
+						netStacks[id] = append(netStacks[id], stack)
+						namedStacks[name] = append(namedStacks[name], stack)
+					}
 				}
 			}
 			for _, m := range c.Mounts {
@@ -155,7 +176,13 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 				out.Networks = nil
 				break
 			}
-			r := NetworkResource{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Containers: uniqueSorted(netNames[n.ID])}
+			r := NetworkResource{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope,
+				Containers:  uniqueSorted(slices.Concat(netNames[n.ID], named[n.Name])),
+				Stacks:      uniqueSorted(slices.Concat(netStacks[n.ID], namedStacks[n.Name])),
+				MadeByBrine: n.Labels[MadeByBrineLabel] == "true", Fixed: fixedNetwork(n.Name, n.Labels["dill.stack"])}
+			if len(r.Stacks) == 0 {
+				r.Stacks = nil
+			}
 			for _, ip := range n.IPAM.Config {
 				if ip.Subnet != "" {
 					r.Subnets = append(r.Subnets, ip.Subnet)
@@ -196,6 +223,10 @@ func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInvent
 				break
 			}
 			r := VolumeResource{Name: v.Name, Driver: v.Driver, Scope: v.Scope, Containers: uniqueSorted(volNames[v.Name]), ComposeProject: v.Labels["com.docker.compose.project"]}
+			// The mark of a move names it too, but holds nothing.
+			if v.Labels["dill.move-mark"] == "" {
+				r.MoveID = v.Labels["dill.move"]
+			}
 			if v.Labels["dill.managed"] == "true" {
 				r.Stack = v.Labels["dill.stack"]
 			}

@@ -276,6 +276,7 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 	if resp.Mounts != nil {
 		info.Mounts = make([]MountAttachment, 0, len(resp.Mounts))
 		for _, mount := range resp.Mounts {
+			info.HoldsStorage = info.HoldsStorage || holdsStorage(mount.Destination)
 			info.Mounts = append(info.Mounts, MountAttachment{
 				Destination: mount.Destination, Type: string(mount.Type), Volume: mount.Name, Writable: mount.RW, Source: mount.Source,
 			})
@@ -455,6 +456,10 @@ func (e *DockerEngine) Close() error {
 	return e.cli.Close()
 }
 
+// holdsStorage reports whether a mount is a marker file that Dill gives a
+// container so that it does not start without its storage.
+func holdsStorage(target string) bool { return strings.HasPrefix(target, "/.dill/storage/") }
+
 // toContainerInfo converts a Docker API container summary to our ContainerInfo type.
 func toContainerInfo(c container.Summary) ContainerInfo {
 	name := ""
@@ -472,23 +477,26 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 		created = time.Unix(c.Created, 0)
 	}
 	var mounted []string
+	holds := false
 	for _, m := range c.Mounts {
+		holds = holds || holdsStorage(m.Destination)
 		if m.Type == mount.TypeImage {
 			mounted = append(mounted, cmp.Or(m.Name, m.Source))
 		}
 	}
 	return ContainerInfo{
-		Created:     created,
-		ImageID:     c.ImageID,
-		ImageMounts: mounted,
-		ID:          c.ID,
-		Name:        name,
-		Image:       c.Image,
-		State:       c.State,
-		Status:      c.Status,
-		Ports:       ports,
-		Labels:      c.Labels,
-		Stack:       c.Labels["dill.stack"],
+		Created:      created,
+		ImageID:      c.ImageID,
+		ImageMounts:  mounted,
+		HoldsStorage: holds,
+		ID:           c.ID,
+		Name:         name,
+		Image:        c.Image,
+		State:        c.State,
+		Status:       c.Status,
+		Ports:        ports,
+		Labels:       c.Labels,
+		Stack:        c.Labels["dill.stack"],
 		// This API version's list has no health field; Docker puts it in
 		// Status.
 		HealthStatus: healthOfStatus(c.Status),

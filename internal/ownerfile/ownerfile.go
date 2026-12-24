@@ -1,15 +1,58 @@
-// Package ownerfile keeps a list of secrets in one file that only Brine's own
-// user can read.
+// Package ownerfile keeps small JSON files that only Brine's own user can read or
+// change: a list of secrets, or the settings of one page.
 package ownerfile
 
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/sys/unix"
 )
+
+// maxDocument is the largest file ReadDocument takes.
+const maxDocument = 64 << 10
+
+// ReadDocument reads the one document at path, and says whether there is a file.
+// Nothing is guessed: a link, a file others may change, or one with anything doc
+// has no field for is an error.
+func ReadDocument(path string, doc any) (found bool, err error) {
+	fd, err := unix.Open(path, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return true, err
+	}
+	f := os.NewFile(uintptr(fd), path)
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return true, err
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o022 != 0 || info.Size() > maxDocument {
+		return true, errors.New("the file is not the owner's alone, or too large")
+	}
+	d := json.NewDecoder(io.LimitReader(f, maxDocument))
+	d.DisallowUnknownFields()
+	if d.Decode(doc) != nil || d.Decode(new(any)) != io.EOF {
+		return true, errors.New("the file is not readable JSON")
+	}
+	return true, nil
+}
+
+// WriteDocument replaces the document at path.
+func WriteDocument(path string, doc any) error {
+	data, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return err
+	}
+	return replace(path, append(data, '\n'))
+}
 
 // Read returns the entries at path, none when there is no file. A file that is
 // there and cannot be used, or that others may read, is an error, never none.
@@ -38,6 +81,10 @@ func Write[T any](path string, entries []T) error {
 	if err != nil {
 		return err
 	}
+	return replace(path, data)
+}
+
+func replace(path string, data []byte) error {
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	f, err := os.CreateTemp(filepath.Dir(path), "."+name+"-*") // mode 0600
 	if err != nil {
@@ -48,5 +95,12 @@ func Write[T any](path string, entries []T) error {
 	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(f.Name(), path)
+	if err := os.Rename(f.Name(), path); err != nil {
+		return err
+	}
+	if dir, err := os.Open(filepath.Dir(path)); err == nil {
+		_ = dir.Sync()
+		_ = dir.Close()
+	}
+	return nil
 }

@@ -63,6 +63,8 @@ type HostStacks interface {
 	// Hold keeps any request for the stack from being planned or sent until the
 	// returned func is called.
 	Hold(ctx context.Context, stack string) (func(), error)
+	// Moving refuses a stack that is being moved to another host.
+	Moving(stack string) error
 	// Unresolved reports whether a request the stack sent to its host is still
 	// unresolved. An error means the records could not be read.
 	Unresolved(stack string) (bool, error)

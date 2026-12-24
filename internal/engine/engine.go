@@ -32,6 +32,11 @@ type ContainerInfo struct {
 	// Self is set for a paired host's own agent, which cannot stop or restart
 	// itself.
 	Self bool `json:"-"`
+	// HoldsStorage says that it does not start while storage it needs is missing.
+	// An older paired host does not say.
+	HoldsStorage bool `json:"-"`
+	// WaitsForStorage is set by Brine for one that is down because of it.
+	WaitsForStorage bool `json:"-"`
 }
 
 type NetworkAttachment struct {

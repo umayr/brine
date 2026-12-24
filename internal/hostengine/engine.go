@@ -78,7 +78,7 @@ func containerInfo(c *agentapi.Container) engine.ContainerInfo {
 		ID: c.GetId(), Name: c.GetName(), Image: c.GetImage(), State: c.GetState(), Status: c.GetStatus(),
 		Ports: c.GetPorts(), Labels: c.GetLabels(), Stack: c.GetStack(),
 		HealthStatus: c.HealthStatus, HealthConfigured: c.HealthConfigured, RestartCount: c.RestartCount,
-		Created: at(c.GetCreatedAt()), Self: c.GetSelf(),
+		Created: at(c.GetCreatedAt()), Self: c.GetSelf(), HoldsStorage: c.GetHoldsStorage(),
 	}
 	// An older agent reports a container between restarts as running.
 	engine.SettleState(&info)
@@ -474,7 +474,7 @@ func (e *Engine) ReadResourceInventory(ctx context.Context) engine.ResourceInven
 	if networks := response.GetNetworks(); networks != nil {
 		out.Networks = make([]engine.NetworkResource, 0, len(networks.GetItems()))
 		for _, n := range networks.GetItems() {
-			out.Networks = append(out.Networks, engine.NetworkResource{ID: n.GetId(), Name: n.GetName(), Driver: n.GetDriver(), Scope: n.GetScope(), Subnets: list(n.GetSubnets()), Containers: list(n.GetContainers()), UnusedCandidate: n.UnusedCandidate})
+			out.Networks = append(out.Networks, engine.NetworkResource{ID: n.GetId(), Name: n.GetName(), Driver: n.GetDriver(), Scope: n.GetScope(), Subnets: list(n.GetSubnets()), Containers: list(n.GetContainers()), UnusedCandidate: n.UnusedCandidate, MadeByBrine: n.GetMadeByBrine(), Stacks: n.GetStacks(), Fixed: n.GetFixed()})
 		}
 	}
 	if volumes := response.GetVolumes(); volumes != nil {

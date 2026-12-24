@@ -117,6 +117,10 @@ func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		text, link = "an automatic deploy is waiting for you ("+item.State+"). Open the stack.", page
 	case item.Kind == "app_broke" && item.State == "fine":
 		text, link = "fine again.", page
+	case item.Type == StorageLate:
+		text, link = lateWords[item.State], page
+	case item.Type == RestartsSpent:
+		text, link = "still unhealthy after its restarts: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "app_broke":
 		text, link = "broken: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "snapshot_failed":
@@ -125,6 +129,11 @@ func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		text, link = "the update failed and was rolled back. Data was not restored; check the stack.", history
 	case item.Kind == "deploy_succeeded":
 		text, link = "deployed.", history
+	case item.Type == MoveWaiting:
+		text, link = "its move to another host stopped and needs you. Open the move.", page
+		if name.Stack != "" {
+			link += "/move"
+		}
 	case item.Kind == "deploy_failed" && item.State == "unknown":
 		text, link = "deploy outcome unknown. Inspect the target before retrying.", history
 	case item.Kind == "deploy_failed" && item.State == "rejected":

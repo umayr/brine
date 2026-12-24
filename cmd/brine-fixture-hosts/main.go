@@ -34,6 +34,7 @@ func main() {
 	containers := flag.Bool("containers", false, "pair hosts that serve synthetic containers, for the Containers page")
 	history := flag.Bool("history", false, "add This machine and a metrics history seeded with synthetic samples")
 	withRuns := flag.Bool("runs", false, "with --containers, add stacks and saved runs for the Runs pages")
+	withMoves := flag.Bool("moves", false, "pair hosts that stacks move between, for the page of a move")
 	flag.Parse()
 
 	dir, err := os.MkdirTemp("", "brine-fixture-hosts-")
@@ -58,7 +59,7 @@ func main() {
 		control *fixtureControl
 		stacks  *store.FSStore
 	)
-	if *containers {
+	if *containers || *withMoves {
 		if stacks, err = store.NewFSStore(dir); err != nil {
 			log.Fatal(err)
 		}
@@ -69,6 +70,7 @@ func main() {
 		handler = web.New(nil, nil, nil, nil, "docker", false, authn, 30*time.Second)
 	}
 	handler.EnableAudit(auditLog)
+	handler.EnableFiles(dir)
 	web.Mount(r, handler, httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second})
 	var stop func()
 	if *containers {
@@ -76,6 +78,8 @@ func main() {
 		if err == nil && *withRuns {
 			err = enableFixtureRuns(handler, stacks, dir)
 		}
+	} else if *withMoves {
+		stop, err = enableFixtureMoves(handler, stacks, dir)
 	} else {
 		stop, err = enableFixtureHosts(handler, *history)
 	}

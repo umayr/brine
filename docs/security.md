@@ -7,12 +7,12 @@ route it does not list is the owner's.
 
 | Who | Reaches |
 | --- | --- |
-| Anyone | `/login`, `/api/health`, `/static/` |
+| Anyone | `/login`, `/login/factor`, `/api/health`, `/static/` |
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
 | A viewer | What is running, logs, deploy history, saved-data lists, [runs](runs.md) and update notices. No source, variables, secrets or label values |
-| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images, making a [shared network](containers.md#shared-networks). A go back can also pause Git auto-deploy |
 | An agent's token | `/api/agent/*` and, when switched on, `/mcp`, for the stacks it was made for ([below](#agents)). Nothing else |
 | The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 
@@ -37,7 +37,7 @@ entries out; refusals are also limited for each account.
 **Settings → API tokens** makes one, with a name of lowercase letters, digits,
 `.`, `-` and `_`, a role and an end date of at most a year, after your password.
 The audit log calls it `token:<name>`, followed by whose it is for a person's.
-Someone who signed in [through a provider](sign-in.md) makes their own, up to
+Someone who signed in [through a provider](sign-in.md#sign-in-through-a-provider) makes their own, up to
 their role, within ten minutes of proving who they are there (or with the
 owner's password). Such a token does no more than its person may now, and works
 only while they are enabled and signed in within the last 30 days. You revoke
@@ -116,7 +116,8 @@ agent; they are sent marked as data.
     variables. After a restart a host gets the files of the last deploy.
   - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). Once
     an agent has written source of a stack, a **Restore** from its History is held the
-    same way.
+    same way, and so is a stack that got other files with [another address of its
+    repository](git.md#another-address-branch-or-folder) (`repository_moved`).
 - **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
   check and plan send none to a host, and an agent is not told of any. The draft's page tells
   you which new images would be pulled with one.
@@ -138,7 +139,7 @@ image removal (`DELETE /api/images/{id}?force=true`), also on a paired host with
 `?host=<id>`. These are audited with the option.
 
 These need a browser session and refuse the token: credentials and the metrics
-key, source history, managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
+key, source history, [files of a stack](#files-of-a-stack), managed secret bindings and typed secret values, Git credentials, registry logins, pairing and
 revoking hosts, consoles, the stack page's deploy controls (plan, apply, cancel,
 acknowledge, fence, target), a stack's
 [update rule](deploying.md#updates-by-themselves), changes to People, and changes to webhooks. The token does deploy,
@@ -153,7 +154,7 @@ the host's answer.
 
 ## Sign-in through a provider
 
-Off unless [its flags](sign-in.md) are given; a session cannot add or change a
+Off unless [its flags](sign-in.md#sign-in-through-a-provider) are given; a session cannot add or change a
 provider.
 
 - Authorization code with PKCE, `state` and `nonce`, held by Brine and tied to a
@@ -185,6 +186,16 @@ provider.
   Flags and environment lock their fields; with both password and token set that
   way there is no credentials file and no metrics key.
 - Sessions are in memory; a restart signs you out.
+- With a [second factor](sign-in.md#a-second-factor), the right password gives no
+  session, only a cookie for `/login/factor` that lasts five minutes and opens
+  nothing else. Factors are changed only by a browser session of the local login.
+  A passkey's signature is checked for its address and challenge; Brine asks for
+  no attestation, so it does not know what kind of device made it.
+- `<data-dir>/factors.json` (0600) holds the secret of one-time codes, public keys
+  of passkeys and hashes of recovery codes. If it is damaged, unreadable or changed
+  while Brine runs, nobody signs in with the password until it is repaired or
+  [removed](sign-in.md#a-second-factor); the provider and tokens still work.
+  Brine v0.37.0 and older ignore it and ask for the password only.
 - `/login/oidc` does not follow a link from another site.
 - 20 sign-in attempts per client IP in 5 minutes, successes included; sign-ins
   through a provider are counted apart. A password given to confirm something is
@@ -213,8 +224,29 @@ The host enforces its access level:
 - **deploy:** also deploys, start/stop/restart, image pull and removal, secret
   files and, if allowed, consoles. When the owner
   [brings a running app in](deploying.md#bring-in-a-running-app), its
-  environment values are sent to Brine and saved as variables. **Close to root on
-  that host.**
+  environment values are sent to Brine and saved as variables. It also reads and
+  writes the data of a stack that moves. **Close to root on that host.**
+
+The container that copies a moving stack's data has no network, a read-only root
+and only the capabilities that file owners need; the old host's data is mounted
+read-only in it. The new host compares a hash of what it wrote with the old
+host's before the stack can start there.
+
+### Files of a stack
+
+[Looking into a stack's data](stack-data.md) is off until an owner turns it on for a
+host. While it is off its addresses answer 404 and no agent is asked. Every request
+needs an owner's browser session and the CSRF token, and carries the path in its
+body, so no path is in an address.
+
+The agent finds what may be opened in the containers' own mounts at each request. A
+container of the kind that copies a moving stack's data reads it: no network, a
+read-only root, the data mounted read-only, no capability but to read files of any
+owner, 256 MiB of memory and 64 processes. It is removed afterwards, or when the agent
+starts again. It opens each part of a path without following links, so a link
+swapped in meanwhile leads nowhere. Files are sent as downloads that a browser never
+runs, and texts are escaped. Brine stores none of it. **What a file holds is not
+checked: a password in one is shown.**
 
 Brine's own agent has deploy access. **Whoever signs in as the owner controls
 every host with deploy access.** The engine socket is host-level control.
@@ -229,9 +261,9 @@ after a successful deploy.
 
 ## Backups
 
-Drafts and the settings of the MCP server are not backed up, so it is off after a
-restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
-until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials,
+Drafts, the settings of the MCP server and those of **Settings → Files** are not
+backed up, so both are off after a restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
+until you revoke them once more. A backup contains credential hashes, the secret of [one-time codes](sign-in.md#a-second-factor), pairing and agent keys, Git credentials,
 registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a
 restore, regenerate the API token and revoke the metrics key.
@@ -241,6 +273,7 @@ restore, regenerate the API token and revoke the metrics key.
 | Lost | Do |
 |---|---|
 | Owner password | [Reset it](../README.md#first-login); set by flag or environment, change it there |
+| Second factor | A recovery code, or [remove them on the host](sign-in.md#a-second-factor) |
 | API token | **Settings → General**, regenerate; the old one stops at once |
 | Metrics key | It is never shown again; create a new one |
 | `<data-dir>/hosts` | Restore it, or remove it and pair every host again |
