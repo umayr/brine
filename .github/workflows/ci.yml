@@ -184,10 +184,7 @@ jobs:
           build-args: |
             VERSION=ci
       - name: Smoke test bundled binaries
-        run: |
-          docker run --rm brine:ci --version
-          test "$(docker run --rm --entrypoint /usr/local/bin/dill brine:ci version)" = ci
-          docker run --rm --entrypoint /usr/local/bin/pkl brine:ci --version
+        run: scripts/full-checks.sh step image-smoke
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
@@ -196,23 +193,5 @@ jobs:
         run: |
           npm ci
           npx playwright install --with-deps chromium
-      - name: Packaged source-only restore in Chromium
-        run: node scripts/ci-source-restore.cjs
-      - name: Packaged container attachment inspection in Chromium
-        run: node scripts/ci-container-attachments.cjs
-      - name: Packaged cleanup recovery in Chromium
-        run: node scripts/ci-cleanup-recovery.cjs
-      - name: Packaged local deploy interrupted by a kill, recovered in Chromium
-        timeout-minutes: 8
-        run: node scripts/ci-local-deploy-interruption.cjs
-      - name: Packaged health check follows the port
-        run: |
-          cid=$(docker run -d -p 127.0.0.1:18089:18089 brine:ci --port 18089 --bind 0.0.0.0 --api-token synthetic-ci-token)
-          trap 'docker rm -f "$cid" >/dev/null' EXIT
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:18089/api/health >/dev/null && break || sleep 1; done
-          # The image's own health check follows --port, not 8080.
-          docker exec "$cid" brine healthcheck
-      - name: Packaged private registry pull in Chromium
-        run: node scripts/ci-registry-pull.cjs
-      - name: Packaged local Docker console in Chromium
-        run: node scripts/ci-local-console.cjs
+      - name: Packaged checks in Chromium
+        run: scripts/full-checks.sh step image-browser

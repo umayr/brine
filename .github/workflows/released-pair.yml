@@ -57,11 +57,4 @@ jobs:
           test "$(uname -s)" = Linux
           test ! -e /.dockerenv
           sudo systemctl is-active --quiet docker
-          pkl --version
-          docker --host unix:///var/run/docker.sock pull docker.io/library/alpine:3.22
-          set -o pipefail
-          BRINE_DEPLOY_TEST_HOST=unix:///var/run/docker.sock BRINE_DEPLOY_TEST_KIND=docker \
-            go test ./cmd/brine -run '^TestBrinesOwnAgent' -count=1 -v -timeout 10m | tee "$RUNNER_TEMP/agent.log"
-          # A skipped test proves nothing.
-          if grep -- '--- SKIP' "$RUNNER_TEMP/agent.log"; then exit 1; fi
-          grep -c -- '--- PASS: TestBrinesOwnAgent' "$RUNNER_TEMP/agent.log"
+          scripts/full-checks.sh step agent

@@ -27,12 +27,15 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Test the harness itself
-        run: python3 -m unittest discover -s tests/e2e -v
+        run: scripts/full-checks.sh step e2e-harness
       - name: Name the engine
         run: docker context create brine-e2e --docker host=unix:///var/run/docker.sock
       - name: Run the suite
         timeout-minutes: 21 # leaves time to keep the logs
-        run: python3 tests/e2e/run.py --docker-context brine-e2e --logs "$RUNNER_TEMP/e2e-logs"
+        env:
+          E2E_CONTEXT: brine-e2e
+          E2E_LOGS: ${{ runner.temp }}/e2e-logs
+        run: scripts/full-checks.sh step e2e-docker
       - name: Show the results
         if: always()
         run: cat "$RUNNER_TEMP/e2e-logs/summary.md" >> "$GITHUB_STEP_SUMMARY" || echo 'The suite did not finish.' >> "$GITHUB_STEP_SUMMARY"
@@ -62,7 +65,7 @@ jobs:
           go-version-file: go.mod
           cache: true
       - name: Test the harness itself
-        run: python3 -m unittest discover -s tests/e2e -v
+        run: scripts/full-checks.sh step e2e-harness
       # Both sockets, whichever Brine runs on: the other is the paired host.
       - name: Start the Podman sockets
         env:
@@ -99,7 +102,9 @@ jobs:
           } >> "$GITHUB_ENV"
       - name: Run the suite
         timeout-minutes: 21
-        run: python3 tests/e2e/run.py --podman-socket "$PODMAN_SOCKET" --paired-podman-socket "$PAIRED_SOCKET" --logs "$RUNNER_TEMP/e2e-logs"
+        env:
+          E2E_LOGS: ${{ runner.temp }}/e2e-logs
+        run: scripts/full-checks.sh step e2e-podman
       - name: Show the results
         if: always()
         run: cat "$RUNNER_TEMP/e2e-logs/summary.md" >> "$GITHUB_STEP_SUMMARY" || echo 'The suite did not finish.' >> "$GITHUB_STEP_SUMMARY"

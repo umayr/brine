@@ -12,8 +12,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { chromium, expect } = require('@playwright/test');
 
-assert.equal(process.env.GITHUB_ACTIONS, 'true');
-assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
+assert.ok(process.env.BRINE_DISPOSABLE_ENGINE === 'yes' || (process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'));
 assert.equal(process.platform, 'linux');
 for (const key of ['DOCKER_HOST', 'DOCKER_CONTEXT', 'DOCKER_TLS_VERIFY', 'DOCKER_CERT_PATH']) {
   assert.ok(!process.env[key], `${key} overrides are forbidden`);
