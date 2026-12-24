@@ -266,6 +266,8 @@ func serviceNews(v stackOverview) []stackAlert {
 			text = "crashed"
 		case "unknown":
 			text = "state not known"
+		case "waiting for storage":
+			text = "waits for its storage"
 		}
 		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: text, Tip: row.Raw,
 			Links: []alertAction{{Label: "Logs", Href: row.LogsHref, Aria: "Logs of " + s.Name}}}

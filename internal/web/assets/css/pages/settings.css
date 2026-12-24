@@ -22,6 +22,7 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .appearance-statuses { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); }
 .appearance-table { margin-bottom: var(--space-5); }
 .set-interval { min-width: 8rem; width: auto; }
+.set-number { width: 6rem; }
 
 /* Stacked forms and lists inside a settings section (General, Variables). */
 .set-subhead { margin: var(--space-6) 0 var(--space-2); font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); }

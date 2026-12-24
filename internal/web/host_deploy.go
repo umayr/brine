@@ -2221,6 +2221,7 @@ func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][
 			ID: ct.GetId(), Name: ct.GetName(), Image: ct.GetImage(), State: ct.GetState(), Status: ct.GetStatus(),
 			Ports: ct.GetPorts(), Labels: ct.GetLabels(), Stack: ct.GetStack(),
 			HealthStatus: ct.HealthStatus, HealthConfigured: ct.HealthConfigured, RestartCount: ct.RestartCount,
+			HoldsStorage: ct.GetHoldsStorage(),
 		}
 		if ct.GetCreatedAt() != nil {
 			info.Created = ct.GetCreatedAt().AsTime()

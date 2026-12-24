@@ -141,6 +141,7 @@
 .stack-update-rule-edit legend { padding: 0 0 var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
 .stack-update-rule-hours { display: flex; flex-wrap: wrap; gap: var(--space-3); }
 .stack-update-rule-hours .ui-field { flex: 1 1 8rem; min-width: 0; }
+.stack-reliability-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: var(--space-3); }
 .stack-drift-note { display: block; }
 .stack-logs-pick label { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; }
 .stack-logs-pick span { color: var(--text-dim); }

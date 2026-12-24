@@ -75,7 +75,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	}
 	features := []agentapi.Feature{agentapi.Feature_FEATURE_SAVED_LOGINS, agentapi.Feature_FEATURE_DISK_USAGE}
 	if a.rollback {
-		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
+		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS, agentapi.Feature_FEATURE_STORAGE)
 	}
 	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
 		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
@@ -279,8 +279,11 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager, logins *registrylogin.Store) (func(), *hostdeploy.Store, error) {
 	if rollback {
-		for _, name := range []string{rollbackRefusedStack, earlierStack} {
+		for _, name := range []string{rollbackRefusedStack, earlierStack, photosStack, musicStack} {
 			recipe := fixturePkl(name)
+			if name == photosStack || name == musicStack {
+				recipe += "\n// expect { new StorageMarker { name = \"nas\" } }\n"
+			}
 			if name == earlierStack {
 				recipe += "\nlocal dbImage = \"" + fixtureVersionedImage + "\"\n"
 			}
@@ -336,6 +339,13 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 	h.EnableHostDeploys(svc)
 	if rollback {
 		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
+		since := time.Now().Add(-12 * time.Minute)
+		h.EnableReliability(func(s *store.Stack) ([]string, time.Time) {
+			if s.Name != photosStack {
+				return nil, time.Time{}
+			}
+			return []string{"web"}, since
+		})
 	}
 	h.EnableLocalDeploys()
 	return local.Close, records, nil

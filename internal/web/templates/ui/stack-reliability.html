@@ -9,7 +9,7 @@
     <summary class="ui-button ui-button-ghost ui-button-xs" aria-label="Edit what Brine does by itself for this stack"{{if .Saved}} autofocus{{end}}>Edit</summary>
     <form hx-post="/web/stacks/{{.Stack}}/reliability" hx-target="#stack-reliability" hx-swap="outerHTML" hx-disabled-elt="find button">
       {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
-      <div class="stack-update-rule-hours">
+      <div class="stack-reliability-fields">
         {{template "stack-reliability-choice" (dict "Name" "start_held" "Label" "Start when storage is back" "On" (.Choice .Own.StartHeld) "All" (.OnOff .All.StartHeld))}}
         {{template "stack-reliability-choice" (dict "Name" "restart" "Label" "Restart when unhealthy" "On" (.Choice .Own.Restart) "All" (.OnOff .All.Restart))}}
         <label class="ui-field"><span class="ui-label-text">Unhealthy minutes</span><input class="ui-input" type="number" name="minutes" min="1" max="1440" value="{{with .Own.Minutes}}{{.}}{{end}}" placeholder="{{.All.Minutes}}"></label>
@@ -18,7 +18,6 @@
       <div class="ui-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button></div>
     </form>
   </details>{{end}}{{end}}
-  {{if .CanHold}}<span class="stack-help">After a reboot this stack may start before its storage is there. <button type="button" class="ui-button ui-button-outline ui-button-xs" data-stack-action data-host-plan-button data-hold-storage hx-post="/web/stacks/{{.Stack}}/host/plan" hx-vals='{"action":"up","recreate":"on"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}'>Hold until storage is there</button></span>{{end}}
 </div>
 {{end}}
 {{define "stack-reliability-choice"}}<label class="ui-field"><span class="ui-label-text">{{.Label}}</span><select class="ui-select" name="{{.Name}}"><option value="">As all stacks ({{.All}})</option><option value="on"{{if eq .On "on"}} selected{{end}}>On</option><option value="off"{{if eq .On "off"}} selected{{end}}>Off</option></select></label>{{end}}

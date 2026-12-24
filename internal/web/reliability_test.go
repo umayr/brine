@@ -195,16 +195,12 @@ func TestRecreateIsReviewed(t *testing.T) {
 
 func TestStackPageSaysWhatWaits(t *testing.T) {
 	r, _ := reliabilityRig(t)
-	r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web_web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
+	r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web_web", Stack: "web", State: "exited", HoldsStorage: true, Labels: map[string]string{"dill.managed": "true", "dill.stack": "web", "dill.service": "web"}}}
 	since := time.Now().Add(-3 * time.Minute)
 	waits := []string{"web"}
 	r.handler.EnableReliability(func(*store.Stack) ([]string, time.Time) { return waits, since })
 	page := func() string { return r.do("GET", "/stacks/web", r.session, nil).Body.String() }
-	if body := page(); !strings.Contains(body, "Waiting for storage") {
-		t.Error("not said on the page")
-	}
+	hasAll(t, "waiting", page(), "waits for its storage", "Waiting for storage: web")
 	waits = nil
-	if body := page(); strings.Contains(body, "Waiting for storage") {
-		t.Error("said of a container that is only stopped")
-	}
+	hasNone(t, "only stopped", page(), "waits for its storage", "Waiting for storage")
 }
