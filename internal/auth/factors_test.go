@@ -666,11 +666,14 @@ func TestRemovingStoredFactorsKeepsTheRest(t *testing.T) {
 	if found, _, err := RemoveStoredFactors(f.dir); found || err != nil {
 		t.Fatal("removed what was not there", err)
 	}
-	f.codes(f.session())
+	_, recovery := f.codes(f.session())
 	if found, required, err := RemoveStoredFactors(f.dir); !found || required || err != nil {
 		t.Fatal(found, required, err)
 	}
-	// Brine still running has what it had, and changes nothing any more.
+	// The Brine still running has what it had, and lets nobody in by it any more.
+	if res := f.form(factorSignInPath, "192.0.2.1", url.Values{"code": {recovery[0]}}, f.waiting("192.0.2.1")); res.StatusCode != http.StatusServiceUnavailable || !f.a.Factors().Unreadable {
+		t.Fatal("went on with a file changed under it", res.StatusCode)
+	}
 	if found, _, err := RemoveStoredFactors(f.dir); found || err != nil {
 		t.Fatal("removed twice", err)
 	}

@@ -177,6 +177,8 @@ func (a *Authenticator) checkSignInFactor(w http.ResponseWriter, r *http.Request
 	case errors.Is(err, ErrFactorRate):
 		noteReason(r.Context(), "too many wrong one-time codes")
 		status, message = http.StatusTooManyRequests, "Too many wrong one-time codes. Use a passkey or a recovery code, or try again in an hour."
+	case errors.Is(err, errLoginChanged):
+		noteReason(r.Context(), "the sign-in was changed meanwhile")
 	default:
 		noteReason(r.Context(), "wrong "+how)
 		if a.delay > 0 {

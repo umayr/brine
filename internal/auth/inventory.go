@@ -2,8 +2,8 @@ package auth
 
 import "path/filepath"
 
-// AccountInventory names the owner, the personal tokens and the second factors stored in a data
-// directory. It never creates credentials and returns no secret.
+// AccountInventory names the owner, the personal tokens and the second factors
+// stored in a data directory. It never creates credentials and returns no secret.
 func AccountInventory(dataDir string) ([]string, error) {
 	accounts, err := ownerInventory(dataDir)
 	if err != nil {

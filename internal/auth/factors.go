@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -145,6 +146,9 @@ func (a *Authenticator) EnableFactors(dir string) error {
 		_, statErr := os.Lstat(filepath.Join(f.dir, factorsFile))
 		f.off = errors.Is(statErr, fs.ErrNotExist)
 		f.broken = !f.off
+		if f.off {
+			log.Printf("no second factor can be added: the data folder %s must belong to the user Brine runs as, with mode 0700, and nobody else may write to a folder above it", f.dir)
+		}
 	} else if exists {
 		f.storedFactors, err = parseFactors(data)
 		f.broken, f.digest = err != nil, sha256.Sum256(data)
@@ -191,8 +195,10 @@ func (a *Authenticator) changeFactorsLocked(change func(*storedFactors)) error {
 	})
 	if errors.Is(err, errDocumentChanged) {
 		f.broken = true
+		err = errors.New("it was changed outside Brine, so nobody can sign in with the local password until Brine is restarted")
 	}
 	if err != nil {
+		log.Printf("%s could not be saved: %v", filepath.Join(f.dir, factorsFile), err)
 		return ErrFactorsUnavailable
 	}
 	f.storedFactors, f.digest = next, digest
