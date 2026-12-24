@@ -64,20 +64,8 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 	var problems host.ComposeProblems
 	switch {
 	case err == nil:
-		// A variable the Variables tab cannot take would never get a value.
-		var unusable []string
-		for _, v := range result.Variables {
-			if !configvars.ValidName(v.Name) {
-				unusable = append(unusable, v.Name)
-			}
-		}
-		for _, name := range slices.Sorted(maps.Keys(result.Values)) {
-			if len(result.Values[name]) > configvars.MaxValueBytes {
-				return none, fmt.Errorf("The value of %s is larger than a variable can hold (16 KiB). Keep it in a file and use secrets.", name)
-			}
-		}
-		if len(unusable) > 0 {
-			return none, fmt.Errorf("Brine cannot hold these variables: %s. A variable's name has capital letters, digits and _, starts with a letter and is at most 64 long. Rename them in the file.", strings.Join(unusable, ", "))
+		if err := variablesFit(result); err != nil {
+			return none, err
 		}
 		return result, nil
 	case errors.As(err, &problems):
@@ -90,4 +78,24 @@ func ConvertCompose(r ComposeRequest, engine string) (host.ComposeResult, error)
 		return none, errors.New("The name: at the top of the file is not a project name. Give the project name yourself.")
 	}
 	return none, errors.New("This file cannot be converted. Check that it is a Compose file, that no two services use one port or container name, and that depends_on has no loop.")
+}
+
+// variablesFit is whether the Variables tab can take what a recipe reads: a
+// variable it cannot take would never get a value.
+func variablesFit(result host.ComposeResult) error {
+	var unusable []string
+	for _, v := range result.Variables {
+		if !configvars.ValidName(v.Name) {
+			unusable = append(unusable, v.Name)
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(result.Values)) {
+		if len(result.Values[name]) > configvars.MaxValueBytes {
+			return fmt.Errorf("The value of %s is larger than a variable can hold (16 KiB). Keep it in a file and use secrets.", name)
+		}
+	}
+	if len(unusable) > 0 {
+		return fmt.Errorf("Brine cannot hold these variables: %s. A variable's name has capital letters, digits and _, starts with a letter and is at most 64 long. Rename them in the file.", strings.Join(unusable, ", "))
+	}
+	return nil
 }

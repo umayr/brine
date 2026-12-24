@@ -41,6 +41,7 @@ var requiredAccess = map[string]Access{
 	HostService_GetContainerStats_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_ListImages_FullMethodName:           Access_ACCESS_READ_ONLY,
 	HostService_ListResources_FullMethodName:        Access_ACCESS_READ_ONLY,
+	HostService_DescribeProject_FullMethodName:      Access_ACCESS_DEPLOY,
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_Plan_FullMethodName:                 Access_ACCESS_DEPLOY,
 	HostService_PlanDraft_FullMethodName:            Access_ACCESS_DEPLOY,

@@ -139,16 +139,28 @@ func variableFor(name string) string {
 	return name[:min(len(name), maxVariableName)]
 }
 
-// useEnvFiles puts what the env files give each service into its environment,
-// as reads of variables, and returns the values of those variables. environment
-// wins over env_file, and a later file over an earlier one.
+// useValues puts what the env files and the engine give each service into its
+// environment, as reads of variables. It returns the values of those variables
+// and which of them look like secrets. environment wins over both, the engine
+// over env_file, and a later file over an earlier one.
 //
 // A name keeps one variable for as long as its value is the same. ${...} is
 // filled in by Compose from .env and nothing else of these files, so a name the
 // Compose file reads takes its value from there; a service that gets another
 // value, or one from another file, gets a variable named after it.
-func useEnvFiles(order []string, services map[string]service, refs []envRef, read map[string]map[string]string) map[string]string {
+func useValues(order []string, services map[string]service, refs []envRef, read, reported map[string]map[string]string) (map[string]string, []Secret, error) {
 	values := map[string]string{}
+	var secrets []Secret
+	for name, env := range reported {
+		if _, ok := services[name]; !ok {
+			return nil, nil, fmt.Errorf("compose: values are given for a service that is not in the file")
+		}
+		for key := range env {
+			if key == "" || strings.ContainsAny(key, "=\x00") {
+				return nil, nil, fmt.Errorf("compose: an environment name is not one an engine takes")
+			}
+		}
+	}
 	// taken holds a variable's value, or nil when the reader has to set it.
 	taken := map[string]*string{}
 	for _, v := range findVariables(services) {
@@ -164,6 +176,7 @@ func useEnvFiles(order []string, services map[string]service, refs []envRef, rea
 				maps.Copy(given, read[ref.name])
 			}
 		}
+		maps.Copy(given, reported[name])
 		s := services[name]
 		for _, key := range slices.Sorted(maps.Keys(given)) {
 			if _, set := s.env[key]; set {
@@ -187,6 +200,9 @@ func useEnvFiles(order []string, services map[string]service, refs []envRef, rea
 				s.env = map[string]string{}
 			}
 			s.env[key] = "${" + variable + "}"
+			if looksSecret(key, value) {
+				secrets = append(secrets, Secret{Service: name, Key: key, Variable: variable})
+			}
 			if variable != key {
 				if s.renamed == nil {
 					s.renamed = map[string]string{}
@@ -196,5 +212,5 @@ func useEnvFiles(order []string, services map[string]service, refs []envRef, rea
 		}
 		services[name] = s
 	}
-	return values
+	return values, secrets, nil
 }

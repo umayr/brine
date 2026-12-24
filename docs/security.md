@@ -207,7 +207,10 @@ The host enforces its access level:
 - **read-only:** inventory, logs, metrics. Environment values never leave the
   host.
 - **deploy:** also deploys, start/stop/restart, image pull and removal, secret
-  files and, if allowed, consoles. **Close to root on that host.**
+  files and, if allowed, consoles. When the owner
+  [brings a running app in](deploying.md#bring-in-a-running-app), its
+  environment values are sent to Brine and saved as variables. **Close to root on
+  that host.**
 
 Brine's own agent has deploy access. **Whoever signs in as the owner controls
 every host with deploy access.** The engine socket is host-level control.

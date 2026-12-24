@@ -94,6 +94,10 @@ func (h *Handler) unreadableStacks() ([]store.UnreadableStack, error) {
 }
 
 func (h *Handler) stackNew(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Query().Has("project") {
+		h.bringPage(w, r)
+		return
+	}
 	byCategory, _ := h.recipes.ListByCategory()
 	h.render(w, r, "stacks/new.html", &stackNewData{
 		pageData:           pageData{Page: "stacks", ParentHref: "/stacks"},
@@ -387,6 +391,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		NeededSecrets:      neededSecrets(r),
 		ComposeProject:     composeProject(r),
 		ComposeVariables:   composeVariables(r),
+		BroughtProject:     broughtProject(r),
 		ManagedSecrets:     h.usesManagedSecrets(name),
 		VariableNames:      h.variableNames(name),
 	})

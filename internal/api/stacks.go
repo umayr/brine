@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -45,6 +46,7 @@ type stackHandler struct {
 	hostReads       *pairedHosts
 	// engine is the engine of this machine, which a converted recipe names.
 	engine        string
+	agents        dill.HostAgents
 	onDeleted     func(context.Context, *store.Stack) error
 	removeSecrets func(context.Context, *store.Stack) error
 }

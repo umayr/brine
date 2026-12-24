@@ -6,14 +6,19 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/store"
 )
 
 // UseEngine names this machine's engine. Call it before serving.
 func (s *Startup) UseEngine(engine string) { s.sh.engine = engine }
+
+// SetAgents is startup-only: reaches each host's agent, to read a running app.
+func (s *Startup) SetAgents(agents dill.HostAgents) { s.sh.agents = agents }
 
 // maxComposeBody holds a Compose file of the largest size as a JSON string.
 const maxComposeBody = 6*dill.MaxComposeBytes + 4<<10
@@ -26,6 +31,9 @@ type composeRequest struct {
 	Folder  string `json:"folder"`
 	// EnvFiles is the text of each file env_file names, by the name in the file.
 	EnvFiles map[string]string `json:"env_files"`
+	// Host, "local" or a paired host's ID, reads the running project there
+	// instead of a file. Project names it, and no other field but name is taken.
+	Host string `json:"host"`
 }
 
 type composeProblem struct {
@@ -52,6 +60,8 @@ type composeSecret struct {
 	Service string `json:"service"`
 	Key     string `json:"key"`
 	Line    int    `json:"line,omitempty"`
+	// Variable holds the value; without it the value is in the recipe.
+	Variable string `json:"variable,omitempty"`
 }
 
 type composeResponse struct {
@@ -63,6 +73,8 @@ type composeResponse struct {
 	Project   string            `json:"project,omitempty"`
 	Folders   []string          `json:"folders"`
 	EnvFiles  []composeEnvFile  `json:"env_files"`
+	// Blockers are what a running app may not work without and Dill cannot do.
+	Blockers []string `json:"blockers,omitempty"`
 }
 
 // compose converts Compose text into a recipe and what needs attention. It
@@ -84,15 +96,21 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	result, ok := h.convertCompose(w, req)
+	converted, ok := h.convertCompose(w, r, req)
 	if !ok {
 		return
 	}
+	result := converted.Result
 	out := composeResponse{
 		Recipe: string(result.Pkl), Project: result.Project,
 		Variables: []composeVariable{}, Secrets: []composeSecret{},
 		Notes: append([]string{}, result.Notes...), Volumes: append([]string{}, result.Volumes...),
-		Folders: append([]string{}, result.Folders...),
+		Folders: append([]string{}, result.Folders...), Blockers: converted.Blockers,
+	}
+	// A running app's volumes and folders are those it has now.
+	if req.Host != "" {
+		out.Volumes = append([]string{}, converted.Volumes...)
+		out.Folders = append([]string{}, converted.Folders...)
 	}
 	out.EnvFiles = composeEnvFiles(result.EnvFiles)
 	for _, v := range result.Variables {
@@ -112,9 +130,23 @@ func composeEnvFiles(files []host.ComposeEnvFile) []composeEnvFile {
 	return out
 }
 
-// convertCompose converts, or writes why it cannot.
-func (h *stackHandler) convertCompose(w http.ResponseWriter, req composeRequest) (host.ComposeResult, bool) {
-	result, err := dill.ConvertCompose(dill.ComposeRequest(req), h.engine)
+// convertCompose converts a file or a running app, or writes why it cannot.
+func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, req composeRequest) (dill.Running, bool) {
+	if req.Host != "" {
+		if req.Compose != "" || req.Folder != "" || len(req.EnvFiles) > 0 || req.Running {
+			writeError(w, http.StatusBadRequest, "a running app is read from its host: give only name, host and project")
+			return dill.Running{}, false
+		}
+		audit.NoteOption(r.Context(), "from-host")
+		running, err := dill.FromHost(r.Context(), h.agents, req.Host, req.Project, req.Name)
+		if err != nil {
+			writeError(w, http.StatusUnprocessableEntity, err.Error())
+			return running, false
+		}
+		return running, true
+	}
+	result, err := dill.ConvertCompose(dill.ComposeRequest{Compose: req.Compose, Name: req.Name, Running: req.Running,
+		Project: req.Project, Folder: req.Folder, EnvFiles: req.EnvFiles}, h.engine)
 	var problems host.ComposeProblems
 	if errors.As(err, &problems) {
 		out := make([]composeProblem, len(problems))
@@ -123,13 +155,13 @@ func (h *stackHandler) convertCompose(w http.ResponseWriter, req composeRequest)
 		}
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the Compose file cannot be converted",
 			"problems": out, "env_files": composeEnvFiles(result.EnvFiles)})
-		return result, false
+		return dill.Running{}, false
 	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
-		return result, false
+		return dill.Running{}, false
 	}
-	return result, true
+	return dill.Running{Result: result}, true
 }
 
 // createFromCompose stores a stack converted from Compose with the variables its
@@ -142,7 +174,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	req.Name = name
-	result, ok := h.convertCompose(w, req)
+	converted, ok := h.convertCompose(w, r, req)
 	if !ok {
 		return
 	}
@@ -155,6 +187,7 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	defer unlock()
+	result := converted.Result
 	content := pklContent
 	if content == "" {
 		content = string(result.Pkl)
@@ -168,6 +201,13 @@ func (h *stackHandler) createFromCompose(w http.ResponseWriter, r *http.Request,
 		}
 		writeError(w, status, err.Error())
 		return
+	}
+	if paired := req.Host; paired != "" && paired != hostdeploy.LocalHost {
+		if err := h.store.SetHost(name, paired); err != nil {
+			writeError(w, http.StatusInternalServerError, "The stack was created, but its target could not be set. Set it before you plan.")
+			return
+		}
+		stack.Host = paired
 	}
 	if err := h.store.RecordChange(name, auth.By(r.Context())); err != nil {
 		writeError(w, http.StatusInternalServerError, "The stack was created, but who made it could not be saved")

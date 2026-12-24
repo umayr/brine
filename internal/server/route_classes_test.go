@@ -197,6 +197,8 @@ var routeClasses = map[string]string{
 	"POST /api/compose":                               "owner",
 	"POST /web/compose":                               "owner",
 	"POST /web/compose/stacks":                        "owner",
+	"POST /web/compose/running":                       "owner",
+	"POST /web/compose/running/stacks":                "owner",
 	"POST /api/images/pull":                           "owner",
 	"POST /api/recipes/":                              "owner",
 	"POST /api/stacks/":                               "owner",
