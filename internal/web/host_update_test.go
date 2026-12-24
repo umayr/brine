@@ -187,7 +187,7 @@ func TestUpdateStopsAtAFailedPull(t *testing.T) {
 		end        error
 	}{
 		{"refused", "The pull of " + dbImage + " failed.", []string{`{"error":"the engine reported a pull error"}`}, errors.New("internal")},
-		{"no login", "registry login missing or refused.", []string{`{"error":"` + agentapi.PullLoginText + `"}`}, errors.New("internal")},
+		{"no login", "docker.io refused it, and no saved login was used.",[]string{`{"error":"` + agentapi.PullLoginText + `"}`}, errors.New("internal")},
 		{"lost", "The pull of " + dbImage + " could not be confirmed.", []string{`{"status":"Pulling"}`}, errors.New("connection lost")},
 		{"silent", "The pull of " + dbImage + " could not be confirmed.", nil, nil},
 	} {

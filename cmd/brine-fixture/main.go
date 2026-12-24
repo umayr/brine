@@ -30,6 +30,7 @@ import (
 	"github.com/umayr/brine/internal/gitcred"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/secrets"
 	"github.com/umayr/brine/internal/store"
@@ -217,6 +218,8 @@ func main() {
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
+	logins := registrylogin.Open(dir)
+	webHandler.EnableRegistryLogins(logins)
 	var manager *secretfiles.Manager
 	if *syntheticManaged {
 		manager = secretfiles.NewManager(secretfiles.NewStore(dir, fixtureStacks))
@@ -230,7 +233,7 @@ func main() {
 	// through Brine's own. Activity's "deploys-off" mode leaves it out.
 	var deploys *hostdeploy.Store
 	if *activityMode != "deploys-off" {
-		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng, manager)
+		closeLocal, records, err := enableFixtureLocalDeploys(webHandler, st, dir, *localDeploys, *syntheticRollback, eng, manager, logins)
 		if err != nil {
 			log.Fatal(err)
 		}

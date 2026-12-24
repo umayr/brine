@@ -181,6 +181,49 @@ func TestAFailingRegistryBacksOff(t *testing.T) {
 	}
 }
 
+// A login the registry refuses is tried once a check, not once a service, and
+// then not in the background until a day has passed or the login changed.
+func TestARefusedLoginIsNotTriedAgain(t *testing.T) {
+	x := newFixture(t, 1)
+	ref := "ghcr.io/acme/app:1"
+	x.fake.deploys["s0"] = Deploy{ID: "d1", Host: "local", Images: []Image{{Service: "a", Reference: ref}, {Service: "b", Reference: ref}, {Service: "c", Reference: ref}}}
+	x.fake.state, x.fake.reason = cannot, loginRefused
+	asked := func(want int) {
+		t.Helper()
+		if len(x.fake.asked) != want {
+			t.Fatalf("asked %d times, not %d", len(x.fake.asked), want)
+		}
+	}
+	x.after(0)
+	x.after(firstSpread)
+	asked(1)
+	r, _ := x.Result(x.fake.stacks[0])
+	for _, s := range r.Services {
+		if s.State != CannotTell || s.Reason != reasons[loginRefused] {
+			t.Errorf("%+v", s)
+		}
+	}
+	x.after(maxBackoff - time.Hour)
+	asked(1)
+	if err := x.Check(t.Context(), x.fake.stacks[0]); err != nil {
+		t.Fatal(err)
+	}
+	asked(2)
+	x.LoginChanged("ghcr.io")
+	x.after(maxBackoff - time.Hour)
+	asked(3)
+}
+
+func TestUnreadableLoginsAreSaid(t *testing.T) {
+	x := newFixture(t, 1)
+	x.fake.err = ErrLogins
+	x.after(0)
+	x.after(firstSpread)
+	if r, ok := x.Result(x.fake.stacks[0]); !ok || !strings.Contains(r.Note, "saved registry logins cannot be read") || len(r.Services) != 0 {
+		t.Errorf("%+v", r)
+	}
+}
+
 func TestEachNewDigestIsPublishedOnce(t *testing.T) {
 	x := newFixture(t, 1)
 	var published []string
