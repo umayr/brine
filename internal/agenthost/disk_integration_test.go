@@ -43,8 +43,15 @@ func TestRealRemoval(t *testing.T) {
 		if out, err := cmd.CombinedOutput(); err != nil {
 			t.Fatal(err, string(out))
 		}
-		t.Cleanup(func() { _ = exec.Command(cli, "rmi", name).Run() })
-		return run("image", "inspect", "-f", "{{.Id}}", name)
+		t.Cleanup(func() {
+			_ = exec.Command(cli, "rmi", name).Run()
+			// The step before the last stays behind on Podman, without a name.
+			for _, id := range strings.Fields(run("image", "ls", "-aq", "--filter", "label=brine.test="+name)) {
+				_ = exec.Command(cli, "rmi", id).Run()
+			}
+		})
+		// Podman leaves out "sha256:" here and has it in its list.
+		return "sha256:" + hexID(run("image", "inspect", "-f", "{{.Id}}", name))
 	}
 	real, err := engine.NewDockerEngineWithHost(os.Getenv("DOCKER_HOST"))
 	if err != nil {
@@ -64,7 +71,14 @@ func TestRealRemoval(t *testing.T) {
 		run("create", "--name", "brine-test-used", used, "/none"),
 		run("create", "--name", "brine-test-mounts", "--mount", "type=image,src="+ids[mounted]+",dst=/m", used, "/none"),
 	}
-	t.Cleanup(func() { run(append([]string{"rm"}, containers...)...) })
+	t.Cleanup(func() {
+		// Podman removes a container that mounts an image without layers, and
+		// still reports an error: what counts is that both are gone.
+		_ = exec.Command(cli, append([]string{"rm"}, containers...)...).Run()
+		if left := run("ps", "-aq", "--no-trunc", "--filter", "name=brine-test-"); left != "" {
+			t.Error("containers left:", left)
+		}
+	})
 
 	for name, want := range map[string]agentapi.ImageRemoval{
 		used:    agentapi.ImageRemoval_IMAGE_REMOVAL_IN_USE,
@@ -78,6 +92,7 @@ func TestRealRemoval(t *testing.T) {
 	}
 	left := strings.Fields(run("image", "ls", "-q", "--no-trunc"))
 	if slices.Contains(left, ids[unused]) || !slices.Contains(left, ids[used]) || !slices.Contains(left, ids[mounted]) {
-		t.Fatal(left)
+		t.Fatalf("want %v without %s, have %v", ids, unused, left)
 	}
+	t.Log("nameless steps of the removed image that stay:", len(strings.Fields(run("image", "ls", "-aq", "--filter", "label=brine.test="+unused))))
 }

@@ -63,6 +63,8 @@ does not report reads **not reported** (Podman's build cache, for one).
 An owner can remove unused images there. They are listed with their sizes, all
 chosen except those no stack here ran; untick any and press **Remove chosen
 images**. Images share layers, so a removal frees **up to** the sizes shown.
+On Podman, an image built there can leave its build steps behind as images
+without a name: they are listed at the next review.
 Volumes, containers and build cache are only shown.
 
 An image stays, with its reason, when:
