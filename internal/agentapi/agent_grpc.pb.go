@@ -49,6 +49,8 @@ const (
 	HostService_ListImages_FullMethodName           = "/brine.agent.v1.HostService/ListImages"
 	HostService_PullImage_FullMethodName            = "/brine.agent.v1.HostService/PullImage"
 	HostService_RemoveImage_FullMethodName          = "/brine.agent.v1.HostService/RemoveImage"
+	HostService_GetDiskUsage_FullMethodName         = "/brine.agent.v1.HostService/GetDiskUsage"
+	HostService_RemoveUnusedImage_FullMethodName    = "/brine.agent.v1.HostService/RemoveUnusedImage"
 	HostService_CheckImageAccess_FullMethodName     = "/brine.agent.v1.HostService/CheckImageAccess"
 	HostService_CheckImageUpdate_FullMethodName     = "/brine.agent.v1.HostService/CheckImageUpdate"
 	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
@@ -85,6 +87,14 @@ type HostServiceClient interface {
 	ListImages(ctx context.Context, in *ListImagesRequest, opts ...grpc.CallOption) (*ListImagesResponse, error)
 	PullImage(ctx context.Context, in *PullImageRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[PullImageResponse], error)
 	RemoveImage(ctx context.Context, in *RemoveImageRequest, opts ...grpc.CallOption) (*RemoveImageResponse, error)
+	// GetDiskUsage asks the engine what takes up its disk, which is slow on a big
+	// engine: Brine calls it only when a person looks. Calls that arrive while one
+	// runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+	GetDiskUsage(ctx context.Context, in *GetDiskUsageRequest, opts ...grpc.CallOption) (*GetDiskUsageResponse, error)
+	// RemoveUnusedImage removes one image after a review, without force, if it is
+	// still unused and nothing keeps it. Needs deploy. Served when
+	// FEATURE_DISK_USAGE is listed.
+	RemoveUnusedImage(ctx context.Context, in *RemoveUnusedImageRequest, opts ...grpc.CallOption) (*RemoveUnusedImageResponse, error)
 	// CheckImageAccess asks the registry, through the engine and without a login,
 	// whether an image can be read. It downloads nothing. Needs deploy.
 	CheckImageAccess(ctx context.Context, in *CheckImageAccessRequest, opts ...grpc.CallOption) (*CheckImageAccessResponse, error)
@@ -244,6 +254,26 @@ func (c *hostServiceClient) RemoveImage(ctx context.Context, in *RemoveImageRequ
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(RemoveImageResponse)
 	err := c.cc.Invoke(ctx, HostService_RemoveImage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) GetDiskUsage(ctx context.Context, in *GetDiskUsageRequest, opts ...grpc.CallOption) (*GetDiskUsageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDiskUsageResponse)
+	err := c.cc.Invoke(ctx, HostService_GetDiskUsage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *hostServiceClient) RemoveUnusedImage(ctx context.Context, in *RemoveUnusedImageRequest, opts ...grpc.CallOption) (*RemoveUnusedImageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RemoveUnusedImageResponse)
+	err := c.cc.Invoke(ctx, HostService_RemoveUnusedImage_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -479,6 +509,14 @@ type HostServiceServer interface {
 	ListImages(context.Context, *ListImagesRequest) (*ListImagesResponse, error)
 	PullImage(*PullImageRequest, grpc.ServerStreamingServer[PullImageResponse]) error
 	RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error)
+	// GetDiskUsage asks the engine what takes up its disk, which is slow on a big
+	// engine: Brine calls it only when a person looks. Calls that arrive while one
+	// runs share its answer. Served when FEATURE_DISK_USAGE is listed.
+	GetDiskUsage(context.Context, *GetDiskUsageRequest) (*GetDiskUsageResponse, error)
+	// RemoveUnusedImage removes one image after a review, without force, if it is
+	// still unused and nothing keeps it. Needs deploy. Served when
+	// FEATURE_DISK_USAGE is listed.
+	RemoveUnusedImage(context.Context, *RemoveUnusedImageRequest) (*RemoveUnusedImageResponse, error)
 	// CheckImageAccess asks the registry, through the engine and without a login,
 	// whether an image can be read. It downloads nothing. Needs deploy.
 	CheckImageAccess(context.Context, *CheckImageAccessRequest) (*CheckImageAccessResponse, error)
@@ -562,6 +600,12 @@ func (UnimplementedHostServiceServer) PullImage(*PullImageRequest, grpc.ServerSt
 }
 func (UnimplementedHostServiceServer) RemoveImage(context.Context, *RemoveImageRequest) (*RemoveImageResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method RemoveImage not implemented")
+}
+func (UnimplementedHostServiceServer) GetDiskUsage(context.Context, *GetDiskUsageRequest) (*GetDiskUsageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDiskUsage not implemented")
+}
+func (UnimplementedHostServiceServer) RemoveUnusedImage(context.Context, *RemoveUnusedImageRequest) (*RemoveUnusedImageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method RemoveUnusedImage not implemented")
 }
 func (UnimplementedHostServiceServer) CheckImageAccess(context.Context, *CheckImageAccessRequest) (*CheckImageAccessResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CheckImageAccess not implemented")
@@ -785,6 +829,42 @@ func _HostService_RemoveImage_Handler(srv interface{}, ctx context.Context, dec 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(HostServiceServer).RemoveImage(ctx, req.(*RemoveImageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_GetDiskUsage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDiskUsageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).GetDiskUsage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_GetDiskUsage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).GetDiskUsage(ctx, req.(*GetDiskUsageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _HostService_RemoveUnusedImage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RemoveUnusedImageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).RemoveUnusedImage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_RemoveUnusedImage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).RemoveUnusedImage(ctx, req.(*RemoveUnusedImageRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1129,6 +1209,14 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RemoveImage",
 			Handler:    _HostService_RemoveImage_Handler,
+		},
+		{
+			MethodName: "GetDiskUsage",
+			Handler:    _HostService_GetDiskUsage_Handler,
+		},
+		{
+			MethodName: "RemoveUnusedImage",
+			Handler:    _HostService_RemoveUnusedImage_Handler,
 		},
 		{
 			MethodName: "CheckImageAccess",
