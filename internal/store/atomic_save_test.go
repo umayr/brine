@@ -4,6 +4,7 @@ package store
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -29,7 +30,20 @@ func limitFileSize(t *testing.T, n uint64) (restore func()) {
 	return restore
 }
 
+// The limit is the whole process's, and go test's own log of the files a test
+// opens would run into it. So the test runs in a process of its own, which has
+// no such log.
 func TestFailedSaveKeepsTheOldFile(t *testing.T) {
+	const child = "BRINE_TEST_FILE_SIZE_LIMIT"
+	if os.Getenv(child) == "" {
+		cmd := exec.Command(os.Args[0], "-test.run=^"+t.Name()+"$", "-test.v")
+		cmd.Env = append(os.Environ(), child+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), "--- PASS: "+t.Name()+"/entrypoint") {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
 	dir := t.TempDir()
 	st, err := NewFSStore(dir)
 	if err != nil {
