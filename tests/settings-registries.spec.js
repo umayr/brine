@@ -30,6 +30,28 @@ test('A registry login is saved, tested, never shown again and removed, by keybo
   await page.getByLabel('User name', { exact: true }).fill('');
   await page.getByLabel('Password or token', { exact: true }).fill('');
 
+  // An address that each host has for itself is not offered to all of them.
+  const all = add.getByRole('checkbox', { name: 'All, also those added later' });
+  const own = add.getByText('This address is another registry on each host');
+  await type('localhost:5000', 'bot');
+  await expect(all).toBeHidden();
+  await expect(own).toBeVisible();
+  await expect(add.getByRole('checkbox')).toHaveCount(1);
+  await expect(add.getByRole('checkbox')).not.toBeChecked();
+  for (const [colorScheme, width] of [['dark', 1440], ['light', 390]]) {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width, height: 1000 });
+    await page.screenshot({ path: test.info().outputPath(`settings-registries-own-${colorScheme}-${width}.png`), fullPage: true });
+  }
+  await page.keyboard.press('Enter');
+  await expect(add).toContainText('Choose the hosts that may use it');
+  await page.getByLabel('Address', { exact: true }).fill('');
+  await page.getByLabel('Address', { exact: true }).blur();
+  await expect(all).toBeChecked();
+  await expect(own).toBeHidden();
+  await page.getByLabel('User name', { exact: true }).fill('');
+  await page.getByLabel('Password or token', { exact: true }).fill('');
+
   // Single hosts are offered once "All" is off, and one must be chosen.
   await type('GHCR.io', 'bot');
   await expect(add.getByRole('checkbox')).toHaveCount(1);

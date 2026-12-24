@@ -160,8 +160,20 @@ Save a login under **Settings → Registries**: the address as images name it
 token, and the hosts that may use it. Only an owner can. It is never shown again.
 
 - Deploys, updates and update checks use it for images of exactly that registry.
-  The review says "with the saved login for ghcr.io". It is sent to no other
-  host, except the token service the registry itself names.
+  The review says "with the saved login for ghcr.io". On Podman, `nginx` or
+  `docker.io` alone names no registry, so write `docker.io/library/nginx`.
+- Before it pulls, the host asks each registry once. It sends the login over
+  HTTPS only, to the registry and to the token service that names. If the
+  registry has no HTTPS, names a token service that uses http, or sends the login
+  on, the deploy ends with "The login for … was not sent", before any change.
+- The engine then asks the registry by itself. A registry that answers it
+  differently is not caught, so save logins only for registries you trust.
+- The host must trust the registry's certificate, also where the engine has its
+  own setting for it. A token service at a private IP address cannot be asked by
+  **Test**, a deploy with a saved login or an update check. For such a registry,
+  save no login and log in on the host.
+- An address such as `localhost:5000` or `registry:5000` is another registry on
+  each host, so you choose the hosts for it.
 - It goes to the target with each request that needs it, and is kept there
   nowhere. If a deploy is cut off, plan and apply again.
 - Where Brine has no login for a registry, one the host has works as before.
