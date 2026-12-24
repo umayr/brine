@@ -162,14 +162,17 @@ func (e *Engine) containerID(ctx context.Context, ref string) (string, error) {
 }
 
 func (e *Engine) StartContainer(ctx context.Context, id string) error {
+	defer engine.Changing()()
 	return e.change(ctx, id, agentapi.ContainerChange_CONTAINER_CHANGE_START)
 }
 
 func (e *Engine) StopContainer(ctx context.Context, id string) error {
+	defer engine.Changing()()
 	return e.change(ctx, id, agentapi.ContainerChange_CONTAINER_CHANGE_STOP)
 }
 
 func (e *Engine) RestartContainer(ctx context.Context, id string) error {
+	defer engine.Changing()()
 	return e.change(ctx, id, agentapi.ContainerChange_CONTAINER_CHANGE_RESTART)
 }
 
@@ -357,6 +360,7 @@ func (e *Engine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 // RemoveImage takes an image ID, whole or shortened as the image list shows it.
 // A tag is refused: removing the image it names could remove its other tags.
 func (e *Engine) RemoveImage(ctx context.Context, ref string, force bool) error {
+	defer engine.Changing()()
 	id := ref
 	if !fullImageID.MatchString(ref) {
 		if !shortImageID.MatchString(ref) {

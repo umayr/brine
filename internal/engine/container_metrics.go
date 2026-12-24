@@ -65,6 +65,15 @@ type metricStats struct {
 }
 
 func (e *DockerEngine) ReadContainerMetrics(ctx context.Context, id string) (ContainerMetrics, error) {
+	if e == nil || !IsSharedRead(ctx) {
+		return e.readContainerMetrics(ctx, id)
+	}
+	return Share(&e.reads, ctx, "metrics/"+id, func(ctx context.Context) (ContainerMetrics, error) {
+		return e.readContainerMetrics(ctx, id)
+	})
+}
+
+func (e *DockerEngine) readContainerMetrics(ctx context.Context, id string) (ContainerMetrics, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 	if e == nil || e.cli == nil || id == "" {

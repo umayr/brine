@@ -76,8 +76,9 @@ func flightKey(id, kind string) string { return id + "/" + kind }
 
 // hostRead is the last read that worked, by Brine's clock.
 type hostRead struct {
-	val any
-	at  time.Time
+	val     any
+	at      time.Time
+	changes uint64
 	// engine is the host's engine ID when the read began, if Brine knew it.
 	engine string
 }
@@ -90,8 +91,10 @@ type readFailure struct {
 
 type readCall struct {
 	done chan struct{}
-	val  any
-	err  error
+	// changes is engine.Changes() as the read began.
+	changes uint64
+	val     any
+	err     error
 }
 
 // imagesRead is what an image read gives: the images, and whether the
@@ -136,16 +139,23 @@ func (e *hostEngines) read(ctx context.Context, id, kind string) (any, error) {
 func (e *hostEngines) readWithin(ctx context.Context, id, kind string, age time.Duration) (any, error) {
 	key := flightKey(id, kind)
 	engineID := e.engineOf(id)
+	// Pages that ask at about the same time share one read of a host that
+	// answers.
+	if age == 0 && engine.IsSharedRead(ctx) && e.connected(id) {
+		age = engine.SharedFor
+	}
+	current := engine.Changes()
 	e.mu.Lock()
 	_, failedSince := e.failed[key]
-	if last := e.last[key]; age > 0 && last != nil && !failedSince && e.now().Sub(last.at) < age && last.engine != "" && last.engine == engineID {
+	if last := e.last[key]; age > 0 && last != nil && !failedSince && last.changes == current && e.now().Sub(last.at) < age && last.engine != "" && last.engine == engineID {
 		val := last.val
 		e.mu.Unlock()
 		return val, nil
 	}
 	call, running := e.flight[key]
-	if !running {
-		call = &readCall{done: make(chan struct{})}
+	// A read that began before a change does not answer for after it.
+	if !running || call.changes != current {
+		call = &readCall{done: make(chan struct{}), changes: current}
 		e.flight[key] = call
 		go e.run(id, kind, call)
 	}
@@ -166,18 +176,29 @@ func (e *hostEngines) run(id, kind string, call *readCall) {
 	err = readFailed(ctx, err)
 	paired := e.paired(id)
 	e.mu.Lock()
-	if !paired {
-		// Revoked while it was read: nothing of it is kept.
+	key := flightKey(id, kind)
+	if !paired || e.flight[key] != call {
+		// Revoked or overtaken while it was read: nothing of it is kept.
 	} else if err == nil {
-		e.last[flightKey(id, kind)] = &hostRead{val: val, at: e.now(), engine: engineID}
-		delete(e.failed, flightKey(id, kind))
+		e.last[key] = &hostRead{val: val, at: e.now(), engine: engineID, changes: call.changes}
+		delete(e.failed, key)
 	} else {
-		e.failed[flightKey(id, kind)] = readFailure{at: e.now(), state: readState(err)}
+		e.failed[key] = readFailure{at: e.now(), state: readState(err)}
 	}
-	delete(e.flight, flightKey(id, kind))
+	if e.flight[key] == call {
+		delete(e.flight, key)
+	}
 	e.mu.Unlock()
 	call.val, call.err = val, err
 	close(call.done)
+}
+
+func (e *hostEngines) connected(id string) bool {
+	if e.dir == nil {
+		return false
+	}
+	host, ok := e.dir.Get(id)
+	return ok && host.Connected
 }
 
 // paired is whether the directory still has the host.

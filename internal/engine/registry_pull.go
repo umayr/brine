@@ -130,6 +130,7 @@ func (d *DockerEngine) PullImagePlatform(ctx context.Context, ref, platform stri
 		}
 		options.RegistryAuth = payload
 	}
+	Changed()
 	stream, err := d.cli.ImagePull(ctx, ref, options)
 	if err != nil && creds != nil {
 		if PullNeedsLogin(err) {
@@ -140,7 +141,10 @@ func (d *DockerEngine) PullImagePlatform(ctx context.Context, ref, platform stri
 		}
 		return nil, errRegistryPull
 	}
-	return stream, err
+	if err != nil {
+		return nil, err
+	}
+	return changedOnClose{stream}, nil
 }
 
 // PullImagePlatform forwards the optional capability; it never falls back to a
@@ -175,6 +179,7 @@ func (d *DockerEngine) PullImageWithRegistryCredentials(ctx context.Context, ref
 	if err != nil {
 		return nil, errRegistryPull
 	}
+	Changed()
 	stream, err := d.cli.ImagePull(ctx, ref, image.PullOptions{RegistryAuth: payload})
 	if err != nil {
 		if PullNeedsLogin(err) {
@@ -185,7 +190,7 @@ func (d *DockerEngine) PullImageWithRegistryCredentials(ctx context.Context, ref
 		}
 		return nil, errRegistryPull
 	}
-	return stream, nil
+	return changedOnClose{stream}, nil
 }
 
 // PullImageWithRegistryCredentials forwards only the optional capability; it

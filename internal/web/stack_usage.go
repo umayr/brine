@@ -27,7 +27,7 @@ const (
 	// usageTimeout ends a read; what it did not get is not available.
 	usageTimeout = 6 * time.Second
 	// usageFor is how long a reading is served again.
-	usageFor = 4 * time.Second
+	usageFor = engine.SharedFor
 )
 
 // serviceUsage is one service's share. CPU and Memory are empty when they are
@@ -56,9 +56,10 @@ type stackUsageView struct {
 }
 
 type usageRead struct {
-	done chan struct{}
-	view stackUsageView
-	at   time.Time
+	done    chan struct{}
+	changes uint64
+	view    stackUsageView
+	at      time.Time
 }
 
 type usageCache struct {
@@ -70,17 +71,21 @@ type usageCache struct {
 func (c *usageCache) read(ctx context.Context, key string, fn func(context.Context) stackUsageView) (stackUsageView, bool) {
 	c.mu.Lock()
 	call := c.by[key]
+	if call != nil && call.changes != engine.Changes() {
+		call = nil
+	}
 	if call != nil {
 		select {
 		case <-call.done:
-			if time.Since(call.at) >= usageFor {
+			// A failed read is not kept.
+			if call.view.Note != "" || time.Since(call.at) >= usageFor {
 				call = nil
 			}
 		default:
 		}
 	}
 	if call == nil {
-		call = &usageRead{done: make(chan struct{})}
+		call = &usageRead{done: make(chan struct{}), changes: engine.Changes()}
 		if c.by == nil {
 			c.by = map[string]*usageRead{}
 		}

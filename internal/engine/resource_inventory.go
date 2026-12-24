@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 
@@ -76,6 +77,21 @@ func (g *LifecycleGuard) ReadResourceInventory(ctx context.Context) ResourceInve
 }
 
 func (e *DockerEngine) ReadResourceInventory(ctx context.Context) ResourceInventory {
+	if e == nil || !IsSharedRead(ctx) {
+		return e.readResourceInventory(ctx)
+	}
+	out, _ := Share(&e.reads, ctx, "resources", func(ctx context.Context) (ResourceInventory, error) {
+		inv := e.readResourceInventory(ctx)
+		// A list that did not come is a failed read, which is not kept.
+		if inv.Networks == nil || inv.Volumes == nil {
+			return inv, errors.New("inventory incomplete")
+		}
+		return inv, nil
+	})
+	return out
+}
+
+func (e *DockerEngine) readResourceInventory(ctx context.Context) ResourceInventory {
 	var out ResourceInventory
 	if e == nil || e.cli == nil {
 		return out

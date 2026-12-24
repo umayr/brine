@@ -308,8 +308,8 @@ func TestStackUsageRoute(t *testing.T) {
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "1.5%") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Errorf("local: %d %s", w.Code, w.Body)
 	}
-	// The test host has no FEATURE_CONTAINER_STATS, as an old agent has not.
-	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "not available") {
+	// The paired host does not say it reports readings, as an old agent does not.
+	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-service") {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
 	}
 	agentHandle.Stop()
@@ -365,5 +365,84 @@ func TestStackRowLastDeploy(t *testing.T) {
 	}
 	if row := stackRowOf(t, r.do("GET", "/web/stacks", hostsBearer(), nil).Body.String(), "web"); strings.Contains(row, "deployed <span") {
 		t.Errorf("a token was given deploy history: %s", row)
+	}
+}
+
+// A paired host's readings come through its agent.
+func TestStackUsageOfAPairedHost(t *testing.T) {
+	rig, st := quietRig(t)
+	far := hosttest.NewEngine("far", stackContainer("far", "web", "running", "Up 2 hours"), stackContainer("other", "db", "running", "Up"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_READ_ONLY, far, func(s *hosttest.Service) {
+		s.Description.Features = append(s.Description.Features, agentapi.Feature_FEATURE_CONTAINER_STATS)
+	})
+	addStack(t, st, "far", id)
+	body := rig.get("/web/stacks/far/usage").Body.String()
+	for _, want := range []string{`data-usage-service="web"`, `aria-label="web CPU 1.5% of one core"`, `aria-label="web memory `, "ui-mark-ok"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("paired usage lacks %q: %s", want, body)
+		}
+	}
+	if strings.Contains(body, "data-usage-note") || strings.Contains(body, `data-usage-service="db"`) {
+		t.Errorf("paired usage: %s", body)
+	}
+}
+
+// Pages that ask a paired host together share one read, and none is answered
+// from before a change.
+func TestPairedReadsAreSharedUntilAChange(t *testing.T) {
+	rig := newGroupsRig(t)
+	eng := hosttest.NewEngine("e", running("web"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	engines := rig.handler.hosts.engines
+	read := func(ctx context.Context) {
+		t.Helper()
+		if _, err := engines.read(ctx, id, kindContainers); err != nil {
+			t.Fatal(err)
+		}
+	}
+	shared := engine.SharedRead(context.Background())
+	before := eng.Lists()
+	for range 10 {
+		read(shared)
+	}
+	if n := eng.Lists() - before; n != 1 {
+		t.Errorf("ten pages made %d reads", n)
+	}
+	engine.Changed()
+	read(shared)
+	if n := eng.Lists() - before; n != 2 {
+		t.Errorf("after a change: %d reads, want 2", n)
+	}
+	// A reader that decides something reads for itself.
+	read(context.Background())
+	if n := eng.Lists() - before; n != 3 {
+		t.Errorf("an unshared read was answered from another: %d reads, want 3", n)
+	}
+	// A read that fails is not kept.
+	engine.Changed()
+	eng.Down = true
+	if _, err := engines.read(shared, id, kindContainers); err == nil {
+		t.Fatal("a down engine answered")
+	}
+	eng.Down = false
+	read(shared)
+}
+
+// Only a request that reads is answered from a shared read, and any other
+// request expires what was read before it.
+func TestSharedReadsByMethod(t *testing.T) {
+	for _, method := range []string{http.MethodGet, http.MethodHead, http.MethodPost, http.MethodPut, http.MethodDelete} {
+		reads := method == http.MethodGet || method == http.MethodHead
+		before := engine.Changes()
+		var during uint64
+		SharedReads(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			during = engine.Changes()
+			if engine.IsSharedRead(r.Context()) != reads {
+				t.Errorf("%s: shared = %v", method, !reads)
+			}
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(method, "/", nil))
+		if changed := during != before && engine.Changes() != during; changed == reads {
+			t.Errorf("%s: changed = %v", method, changed)
+		}
 	}
 }

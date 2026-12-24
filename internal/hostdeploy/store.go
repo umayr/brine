@@ -27,6 +27,7 @@ import (
 	"google.golang.org/protobuf/encoding/protojson"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -409,6 +410,9 @@ func (s *Store) stackDir(stack string) (string, error) {
 // Save writes the record durably: the file and its folder are synced before it
 // returns, so a request that was about to be sent is known after a crash.
 func (s *Store) Save(r *Record) error {
+	// A record is written as a request is sent and as it ends: no page that
+	// reads after either is shown the engine from before.
+	defer engine.Changing()()
 	if !ValidRequestID(r.RequestID) {
 		return errors.New("invalid request id")
 	}
