@@ -368,9 +368,10 @@ type hostsListData struct {
 	PairingOff   string
 	LoopbackOnly bool
 	// Paired counts the paired hosts.
-	Paired int
-	// Compact leaves out Access and Engine, for reuse on the dashboard.
+	Paired   int
 	Headline string
+	// Reading is set when a host has not answered yet: the page asks again.
+	Reading bool
 	// Alerts are the news about hosts.
 	Alerts []dashAlert
 	// History is whether metrics history is on, for the sparklines.
@@ -388,11 +389,21 @@ func (h *Handler) localRow(ctx context.Context) hostView {
 			Tone: "unknown", Label: "Unknown", Note: h.localDeploysOffReason(),
 			Metrics: "none", MetricsNote: "Brine's own agent is not running"}
 		if h.agent != nil && h.agent.Engine() != nil {
-			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			defer cancel()
-			if _, err := h.agent.Engine().ListContainers(ctx); err != nil {
-				v.Tone, v.Label = "err", "Unavailable"
+			var err error
+			live := liveOf(ctx)
+			if live != nil {
+				err = live.containersErr
 			} else {
+				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+				_, err = h.agent.Engine().ListContainers(ctx)
+			}
+			switch {
+			case live != nil && live.reading:
+				v.Tone, v.Label = "unknown", hostStillReading
+			case err != nil:
+				v.Tone, v.Label = "err", "Unavailable"
+			default:
 				v.Tone, v.Label = "ok", "Reachable"
 			}
 		}
@@ -439,6 +450,11 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := h.localHost(r.Context()); !ok {
+		wait, stop := liveContext(r)
+		defer stop()
+		r = withLive(r, h.readLive(wait, nil, false))
+	}
 	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
 	if h.hosts != nil {
 		data.Paired = len(h.hosts.dir.List())
@@ -450,6 +466,7 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	}
 	data.Hosts = h.hostRowViews(r, scope, signIn, stacks, err != nil || h.store == nil)
 	data.Headline, data.History = hostsHeadline(data.Hosts), h.metricsHistory != nil
+	data.Reading = slices.ContainsFunc(data.Hosts, func(row hostRow) bool { return row.Kind == levelReading })
 	data.Alerts = h.hostAlerts(r, scope)
 	h.render(w, r, "hosts/index.html", data)
 }

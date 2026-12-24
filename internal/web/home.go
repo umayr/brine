@@ -2,13 +2,11 @@ package web
 
 import (
 	"cmp"
-	"context"
 	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/umayr/brine/internal/engine"
@@ -61,6 +59,7 @@ type stackItem struct {
 	NotDeployed bool
 	// Stale is set when the values are the last a silent host reported.
 	Stale      bool
+	Reading    bool
 	Unreadable bool
 
 	// Tags are the chips the row answers, and Filter the text the filter reads.
@@ -95,6 +94,8 @@ type stacksView struct {
 	// Multi is set with more than one host shown: the list then has a head per
 	// host and the table a Host column.
 	Multi bool
+	// Reading is set when a stack's host has not answered yet.
+	Reading bool
 	may
 }
 
@@ -111,6 +112,8 @@ func (v stacksView) Count(tag string) int {
 
 func stackSentence(row stackRow) string {
 	switch {
+	case row.Level == levelReading:
+		return "Reading"
 	case row.Level == levelUnknown && !row.ReadAt.IsZero():
 		return "Last reported; its host does not answer"
 	case row.Words == "":
@@ -126,7 +129,7 @@ func itemOf(row stackRow) stackItem {
 		Name: row.Name, Href: stackHref(row.Name), HostID: row.HostID, HostName: row.HostName,
 		Level: row.Level, Words: row.Words, More: row.More, Sentence: stackSentence(row),
 		Address: row.Address, Version: row.Version, Deployed: row.Deployed, Update: row.Updates > 0,
-		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level],
+		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level], Reading: row.Reading,
 	}
 	i.NotDeployed = row.NotDeployed
 	read := row.Available || i.Stale
@@ -227,6 +230,7 @@ func buildStacks(rows []stackRow, unreadable []store.UnreadableStack, groups []s
 	}
 	for _, row := range rows {
 		v.Items = append(v.Items, itemOf(row))
+		v.Reading = v.Reading || row.Reading
 	}
 	slices.SortStableFunc(v.Items, func(a, b stackItem) int {
 		return cmp.Or(cmp.Compare(a.Rank, b.Rank), strings.Compare(a.Name, b.Name), strings.Compare(a.HostName, b.HostName))
@@ -304,6 +308,8 @@ type headlineInput struct {
 	StacksUnavailable, ContainersUnavailable, ImagesUnavailable bool
 	// NotRead names hosts whose containers are not known.
 	NotRead string
+	// Reading names hosts that have not answered yet.
+	Reading []string
 	Items   []stackItem
 	Needs   []subject
 	Waits   int
@@ -322,6 +328,10 @@ func headlineText(in headlineInput) string {
 		return "Containers could not be read."
 	case len(in.Needs) > 0:
 		text = countSubjects(in.Needs)
+	case len(in.Reading) == 1:
+		text = "Still reading " + in.Reading[0] + "."
+	case len(in.Reading) > 1:
+		text = fmt.Sprintf("Still reading %d hosts.", len(in.Reading))
 	case unknown:
 		text = "Not everything is known."
 	case len(in.Items) == 0:
@@ -401,6 +411,8 @@ type dashboardView struct {
 	// Unread is set when the stacks could not be read, which is not the same as
 	// there being none.
 	Unread bool
+	// Reading is set when a host has not answered yet: the page asks again.
+	Reading bool
 	may
 }
 
@@ -452,7 +464,7 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 	}
 	more = max(len(items)-attentionPanelLimit, 0)
 	for _, row := range rows {
-		if row.Level == levelOK || row.Level == levelOff || named[row.Name] {
+		if row.Level == levelOK || row.Level == levelOff || row.Level == levelReading || named[row.Name] {
 			continue
 		}
 		// A silent host's own item speaks for its stacks.
@@ -488,11 +500,10 @@ func dashboardNews(items []attentionItem, rows []stackRow, multi bool, role may)
 func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView {
 	ctx := r.Context()
 	role := mayOf(r)
-	// The paired hosts are read first, together with the reads other pages share,
-	// so that the queue has their containers. A host with stacks is read as the
+	// The hosts are asked first, together with the reads other pages share, so
+	// that the queue has their containers. A host with stacks is read as the
 	// Stacks page reads it; one without is only counted, so a recent read does.
-	var count containerCount
-	read := map[string]hostReading{}
+	ages := map[string]time.Duration{}
 	if h.fleetOn(r) {
 		bound := map[string]bool{}
 		if h.store != nil {
@@ -501,60 +512,75 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 				bound[s.Host] = true
 			}
 		}
-		var mu sync.Mutex
-		var wg sync.WaitGroup
 		for _, host := range h.hosts.dir.List() {
 			if !scope.Covers(host.ID) {
 				continue
 			}
-			age := attentionReread
+			ages[host.ID] = attentionReread
 			if bound[host.ID] {
-				age = 0
-			}
-			// The page does not wait again for a host whose last read failed: the
-			// read is started, and a later refresh has its answer.
-			wait, stop := context.WithCancel(ctx)
-			if h.hosts.engines.failing(host.ID) {
-				stop()
-			}
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				defer stop()
-				on := h.readHost(wait, host.ID, age)
-				mu.Lock()
-				defer mu.Unlock()
-				read[host.ID] = on
-			}()
-		}
-		wg.Wait()
-		for _, on := range read {
-			if on.known {
-				for _, list := range on.by {
-					count.add(list, false)
-				}
-				continue
-			}
-			count.uncounted++
-			for _, list := range on.stale {
-				count.add(list, true)
+				ages[host.ID] = 0
 			}
 		}
 	}
-	snap := h.readAttention(r)
+	wait, stop := liveContext(r)
+	defer stop()
+	live := h.readLive(wait, ages, true)
+	r = withLive(r, live)
+
+	var count containerCount
+	var reading []string
+	names := h.hostNames(ctx)
+	for id, on := range live.hosts {
+		if id == hostdeploy.LocalHost {
+			continue
+		}
+		if on.reading {
+			reading = append(reading, id)
+			continue
+		}
+		if on.known {
+			for _, list := range on.by {
+				count.add(list, false)
+			}
+			continue
+		}
+		count.uncounted++
+		for _, list := range on.stale {
+			count.add(list, true)
+		}
+	}
+	snap := h.readAttention(r, reading...)
 	in := snap.Input
 	stacks := slices.DeleteFunc(slices.Clone(snap.Stacks), func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
-	rows, _ := h.stackRows(r, stacks, read)
+	rows, _ := h.stackRows(r, stacks, live.hosts)
 	groups := h.groupsInView(r, scope)
 	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.metricsHistory != nil, Hosts: h.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
-	// Brine's own host does not look fine when its containers were not read.
+	localReading := live.reading && scope.Covers(hostdeploy.LocalHost)
+	var readingNames []string
+	if localReading {
+		readingNames = append(readingNames, names[hostdeploy.LocalHost])
+	}
+	for _, id := range reading {
+		readingNames = append(readingNames, names[id])
+	}
+	slices.Sort(readingNames)
+	v.Reading = len(readingNames) > 0
+	// A host that has not answered is neither fine nor a problem, and Brine's
+	// own does not look fine when its containers were not read.
 	for i := range v.Hosts {
+		if v.Hosts[i].Local && localReading || slices.Contains(reading, v.Hosts[i].ID) {
+			v.Hosts[i].setReading()
+			continue
+		}
 		if v.Hosts[i].Local && in.ContainersUnavailable && v.Hosts[i].Kind == levelOK {
 			v.Hosts[i].Kind, v.Hosts[i].Sentence = levelUnknown, "Containers not read"
 			v.Hosts[i].Word, v.Hosts[i].WordKind = "containers not read", levelUnknown
 		}
 	}
 	v.Stacks = buildStacks(rows, in.Unreadable, groups, viewOf(r, "dashboard"), role)
+	for _, name := range readingNames {
+		snap.NotRead = slices.DeleteFunc(snap.NotRead, func(n string) bool { return n == name })
+	}
 	queue := h.scopedQueue(snap, scope)
 	var needs []subject
 	var waits int
@@ -566,7 +592,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	v.Others = count.others
 
 	input := headlineInput{StacksUnavailable: in.StacksUnavailable, ContainersUnavailable: in.ContainersUnavailable && scope.Covers(hostdeploy.LocalHost),
-		ImagesUnavailable: in.ImagesUnavailable && scope.Covers(hostdeploy.LocalHost), NotRead: queue.NotRead, Items: v.Stacks.Items, Needs: needs, Waits: waits}
+		ImagesUnavailable: in.ImagesUnavailable && scope.Covers(hostdeploy.LocalHost), NotRead: queue.NotRead, Reading: readingNames, Items: v.Stacks.Items, Needs: needs, Waits: waits}
 	for _, row := range rows {
 		if row.Running != "" {
 			input.Running = append(input.Running, row.Name)
@@ -579,7 +605,7 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 // behindText is the counts the headline opens into.
 func behindText(in headlineInput, hostList []hostRow, c containerCount) string {
 	var out []string
-	if len(hostList) > 1 {
+	if len(hostList) > 1 && len(in.Reading) == 0 {
 		answer := 0
 		for _, host := range hostList {
 			if host.Answers {
@@ -595,7 +621,7 @@ func behindText(in headlineInput, hostList []hostRow, c containerCount) string {
 	if in.ContainersUnavailable {
 		out = append(out, "This machine's containers could not be read.")
 	}
-	if !in.ContainersUnavailable || c.total > 0 {
+	if !in.ContainersUnavailable && len(in.Reading) == 0 || c.total > 0 {
 		verb := "run"
 		if c.total == 1 {
 			verb = "runs"
@@ -613,6 +639,9 @@ func behindText(in headlineInput, hostList []hostRow, c containerCount) string {
 	}
 	if in.ImagesUnavailable {
 		out = append(out, "Images could not be read.")
+	}
+	if len(in.Reading) > 0 {
+		out = append(out, "The containers on "+strings.Join(in.Reading, ", ")+" are still being read.")
 	}
 	if in.NotRead != "" {
 		out = append(out, "The containers on "+in.NotRead+" were not read.")

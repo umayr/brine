@@ -640,7 +640,7 @@
     const selectors = detail ? ['#host-head'] : ['#hosts-head', '#hosts-region'];
     if (!selectors.every(selector => $(selector))) return false;
     try {
-      const response = await fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html' }, cache: 'no-store' });
+      const response = await fetch(location.href, { credentials: 'same-origin', headers: { Accept: 'text/html', 'X-Brine-Wait': 'all' }, cache: 'no-store' });
       if (!response.ok || new URL(response.url).pathname === '/login') throw new Error(String(response.status));
       const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
       const next = selectors.map(selector => $(selector, doc));
@@ -668,6 +668,9 @@
       return false;
     }
   }
+
+  // The page was drawn before every host had answered: it is read once more.
+  if ($('#hosts-region[data-still-reading]')) refreshRegion().then(() => render());
 
   // The Dashboard's rows arrive and change with the page's own reads.
   let watched = '';

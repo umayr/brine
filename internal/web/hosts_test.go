@@ -247,7 +247,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		"metrics-off": {`ui-mark-ok`, `data-host-metrics="off"`, ">metrics off<", ">read-only<", "does not report metrics"},
 		"no-engine":   {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
 		"gone":        {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
-		"unseen":      {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">stacks unknown<", "agent —"},
+		"unseen":      {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
 	}
 	for name, parts := range want {
 		for _, part := range parts {

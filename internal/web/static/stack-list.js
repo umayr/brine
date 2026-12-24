@@ -91,7 +91,11 @@ function stackPollAllowed() {
 
   // ------------------------------------------------------------ reading
 
+  // The first answer does not wait for a slow host. A page that already shows something asks
+  // for all of it, and one that shows a host as being read asks once more.
+  let quick = true;
   function reread() {
+    quick = true;
     last = null;
     htmx.trigger(root, 'htmx:abort');
     htmx.trigger(root, 'refresh-stacks');
@@ -111,6 +115,9 @@ function stackPollAllowed() {
   }
 
   const own = event => event.detail.elt === root;
+  root.addEventListener('htmx:configRequest', event => {
+    if (own(event) && !quick) event.detail.headers['X-Brine-Wait'] = 'all';
+  });
   root.addEventListener('htmx:beforeRequest', event => { if (own(event)) stacksReadAt = Date.now(); });
   root.addEventListener('htmx:beforeSwap', event => {
     if (event.detail.target !== root) return;
@@ -135,6 +142,8 @@ function stackPollAllowed() {
     if (event.detail.target !== root) return;
     for (const id of openParts) document.getElementById(id)?.setAttribute('open', '');
     apply();
+    quick = false;
+    if (root.querySelector('[data-still-reading]')) setTimeout(() => htmx.trigger(root, 'refresh-stacks'), 0);
   });
   root.addEventListener('htmx:sendError', event => { if (own(event)) failed(); });
   root.addEventListener('htmx:responseError', event => { if (own(event)) failed(); });

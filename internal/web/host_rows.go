@@ -27,6 +27,9 @@ type hostRow struct {
 func hostRowOf(v hostView, now time.Time) hostRow {
 	r := hostRow{hostView: v, Kind: hostMark(v.Tone, v.Label), Sentence: v.Label, Answers: true}
 	switch {
+	case v.Label == hostStillReading:
+		r.setReading()
+		return r
 	case v.Label == hostRefused:
 		r.Word, r.Answers = "refused", false
 	case v.Label == hostDisconnected:
@@ -58,6 +61,13 @@ func hostRowOf(v hostView, now time.Time) hostRow {
 	return r
 }
 
+// hostStillReading is the label of a host that has not answered yet.
+const hostStillReading = "Reading"
+
+func (r *hostRow) setReading() {
+	r.Kind, r.Sentence, r.Word, r.WordKind = levelReading, hostStillReading, "reading", levelReading
+}
+
 // hostRowViews are hostRows as the lists draw them, with each host's stacks
 // counted.
 func (h *Handler) hostRowViews(r *http.Request, scope hostScope, live bool, stacks []*store.Stack, stacksUnread bool) []hostRow {
@@ -77,19 +87,16 @@ func (h *Handler) hostRowViews(r *http.Request, scope hostScope, live bool, stac
 
 // StacksText is the Stacks column.
 func (r hostRow) StacksText() string {
-	switch {
-	case !r.StacksKnown:
-		return "stacks unknown"
-	case r.Stacks == 1:
-		return "1 stack"
+	if !r.StacksKnown {
+		return "unknown"
 	}
-	return strconv.Itoa(r.Stacks) + " stacks"
+	return strconv.Itoa(r.Stacks)
 }
 
 // hostsHeadline is the Hosts page's heading.
 func hostsHeadline(rows []hostRow) string {
 	text := plural(len(rows), "host", "hosts") + "."
-	silent, wrong, unknown := 0, 0, 0
+	silent, wrong, unknown, reading := 0, 0, 0, 0
 	for _, r := range rows {
 		switch {
 		case !r.Answers:
@@ -98,6 +105,8 @@ func hostsHeadline(rows []hostRow) string {
 			wrong++
 		case r.Kind == levelUnknown:
 			unknown++
+		case r.Kind == levelReading:
+			reading++
 		}
 	}
 	verb := func(n int, one, many string) string {
@@ -118,7 +127,10 @@ func hostsHeadline(rows []hostRow) string {
 	if unknown > 0 {
 		text += verb(unknown, "is not known", "are not known")
 	}
-	if silent+wrong+unknown == 0 {
+	if reading > 0 {
+		text += verb(reading, "is being read", "are being read")
+	}
+	if silent+wrong+unknown+reading == 0 {
 		if len(rows) == 1 {
 			return text + " It answers."
 		}

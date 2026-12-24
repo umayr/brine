@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/umayr/brine/internal/audit"
@@ -55,7 +56,17 @@ func (h *Handler) stackInventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stacks = slices.DeleteFunc(stacks, func(s *store.Stack) bool { return !scope.Covers(cmp.Or(s.Host, hostdeploy.LocalHost)) })
-	rows, _ := h.stackRows(r, stacks, nil)
+	ages := map[string]time.Duration{}
+	for _, s := range stacks {
+		if s.Host != "" && h.hosts != nil {
+			ages[s.Host] = 0
+		}
+	}
+	wait, stop := liveContext(r)
+	defer stop()
+	live := h.readLive(wait, ages, false)
+	r = withLive(r, live)
+	rows, _ := h.stackRows(r, stacks, live.hosts)
 	h.renderPartial(w, r, "stack-inventory", struct {
 		Stacks stacksView
 		// HostName names the host the list is filtered to.

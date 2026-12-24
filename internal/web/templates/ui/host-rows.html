@@ -31,7 +31,7 @@
     {{if $.Full}}
     <span class="ui-host-more" role="cell">{{if .EngineKnown}}{{.Engine}}{{else if .EngineDown}}unavailable{{else}}<span data-tip="not reported">—</span>{{end}}{{if and .LastKnown .EngineKnown}} <small>last known</small>{{end}}</span>
     <span class="ui-host-more" role="cell">{{.StacksText}}</span>
-    <span class="ui-host-more" role="cell">{{if not .Local}}{{if .AgentVersion.Known}}agent {{.AgentVersion.Text}}{{else}}<span data-tip="not reported">agent —</span>{{end}}{{end}}</span>
+    <span class="ui-host-more" role="cell">{{if not .Local}}{{if .AgentVersion.Known}}{{.AgentVersion.Text}}{{else}}<span data-tip="not reported">—</span>{{end}}{{end}}</span>
     {{end}}
   </div>
   {{if .Last}}<p class="sr-only" data-last-at>Metrics of {{.Title}} last reported {{template "ui/time" .Last.At}}</p>{{end}}

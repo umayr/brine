@@ -1,6 +1,6 @@
 {{/* ui/stacks: the stacks of a page as a list or a table (web.stacksView), for the Dashboard and Stacks. The list has a
      head per host when there are several; the table a Host column. static/stack-list.js filters and sorts. */ -}}
-{{define "ui/stacks"}}<div class="ui-stacks" data-stack-list data-view="{{.View}}" data-total="{{len .Items}}" data-attention="{{.Count "attention"}}" data-waiting="{{.Count "waiting"}}" data-stopped="{{.Count "stopped"}}">
+{{define "ui/stacks"}}<div class="ui-stacks" data-stack-list{{if .Reading}} data-still-reading{{end}} data-view="{{.View}}" data-total="{{len .Items}}" data-attention="{{.Count "attention"}}" data-waiting="{{.Count "waiting"}}" data-stopped="{{.Count "stopped"}}">
 {{if eq .View "table"}}
 <table class="ui-tv" aria-label="Stacks">
   <thead><tr>

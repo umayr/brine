@@ -16,7 +16,7 @@ import (
 // A tone that is not known is never shown as fine.
 func markKind(tone string) string {
 	switch tone {
-	case "ok", "off", "wrong", "waiting", "unknown":
+	case "ok", "off", "wrong", "waiting", "unknown", "reading":
 		return tone
 	case "success":
 		return "ok"
@@ -37,6 +37,8 @@ func levelName(level string) string {
 		return "Wrong"
 	case "waiting":
 		return "Waiting"
+	case "reading":
+		return "Reading"
 	}
 	return "Not known"
 }

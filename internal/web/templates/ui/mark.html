@@ -1,4 +1,4 @@
-{{/* ui/mark: Kind (ok|off|wrong|waiting|unknown), Label (one short sentence: the accessible name and tooltip; leave out
+{{/* ui/mark: Kind (ok|off|wrong|waiting|unknown|reading), Label (one short sentence: the accessible name and tooltip; leave out
      when words beside the mark already say it), optional Tip (tooltip when it differs from Label). */ -}}
 {{define "ui/mark"}}<span class="ui-mark ui-mark-{{.Kind}}"{{if .Label}} role="img" aria-label="{{.Label}}" data-tip="{{if .Tip}}{{.Tip}}{{else}}{{.Label}}{{end}}"{{else}} aria-hidden="true"{{end}}></span>{{end}}
 {{/* ui/state: a reported state as mark and short words. Tone (ok|warn|err|info|unknown|neutral|run), Label, optional Mark

@@ -1,0 +1,64 @@
+package web
+
+import (
+	"maps"
+	"strings"
+	"testing"
+	"time"
+
+	agentapi "github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
+)
+
+// A host that takes 5 s holds no page: what Brine knows is shown at once, the
+// host as being read, and the request that waits for all of it has its answer.
+func TestASlowHostHoldsNoPage(t *testing.T) {
+	rig := newGroupsRig(t)
+	slow := hosttest.NewEngine("es", stackContainer("shop", "web", "running", "Up"))
+	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, slow)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.handler.store = stacks
+	if _, err := stacks.Create("shop", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.SetHost("shop", id); err != nil {
+		t.Fatal(err)
+	}
+	rig.handler.hosts.engines.timeout = 10 * time.Second
+	slow.SetListDelay(5 * time.Second)
+
+	for _, path := range []string{"/web/dashboard", "/web/stacks", "/hosts"} {
+		started := time.Now()
+		body := rig.get(path).Body.String()
+		if took := time.Since(started); took > 2*time.Second {
+			t.Errorf("%s waited %v for the slow host", path, took)
+		}
+		if path == "/hosts" {
+			continue // it asks the paired hosts nothing
+		}
+		for _, want := range []string{"shop", "data-still-reading", `data-level="reading"`, ">reading<"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %q: %s", path, want, body)
+			}
+		}
+		for _, unwanted := range []string{" fine", "need you", "needs you", `data-level="ok"`, `data-level="wrong"`, "data-attention=\"err", "data-attention=\"warn", "data-attention=\"unknown"} {
+			if strings.Contains(body, unwanted) {
+				t.Errorf("%s: unexpected %q while reading: %s", path, unwanted, body)
+			}
+		}
+		if path == "/web/dashboard" && !strings.Contains(body, "Still reading alpha.") {
+			t.Errorf("headline: %s", body)
+		}
+	}
+
+	all := maps.Clone(rig.session)
+	all[waitHeader] = "all"
+	body := rig.do("GET", "/web/dashboard", all, nil).Body.String()
+	if strings.Contains(body, "data-still-reading") || strings.Contains(body, `data-level="reading"`) || !strings.Contains(body, `data-level="ok"`) {
+		t.Errorf("the request that waits: %s", body)
+	}
+}

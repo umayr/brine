@@ -1,4 +1,4 @@
-<div class="home-body" data-home-body>
+<div class="home-body" data-home-body{{if .Reading}} data-still-reading{{end}}>
   <header class="home-top">
     <details class="ui-headline" id="headline">
       <summary id="headline-summary" data-tip="Show the count behind this sentence"><h1 class="ui-headline-text">{{.Headline.Text}}</h1>{{icon "chevron-down"}}</summary>

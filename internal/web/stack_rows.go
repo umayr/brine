@@ -24,11 +24,13 @@ const (
 	levelWrong   = "wrong"
 	levelUnknown = "unknown"
 	levelWaiting = "waiting"
+	// levelReading is a host that has not answered yet.
+	levelReading = "reading"
 	levelOff     = "off"
 	levelOK      = "ok"
 )
 
-var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2, levelOff: 3, levelOK: 4}
+var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelReading: 1, levelWaiting: 2, levelOff: 3, levelOK: 4}
 
 // stackPip is one container of a stack: run, warn, err, stop, unknown or stale
 // (last reported by a host that does not answer).
@@ -69,6 +71,8 @@ type stackFacts struct {
 	// ReadAt is when the containers were read, set only when they are the last
 	// ones a silent host reported.
 	ReadAt time.Time
+	// Reading is set when the stack's host has not answered yet.
+	Reading bool
 }
 
 // stackRow is one stack of a list.
@@ -96,6 +100,8 @@ type hostReading struct {
 	staleAt time.Time
 	// words say why it cannot be read.
 	words string
+	// reading is set when the host has not answered yet.
+	reading bool
 }
 
 func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
@@ -113,7 +119,9 @@ func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
 func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[string]hostReading) (rows []stackRow, available bool) {
 	ctx := r.Context()
 	local := hostReading{words: "not read"}
-	if h.agent != nil && len(stacks) > 0 {
+	if on, done := read[hostdeploy.LocalHost]; done {
+		local = on
+	} else if h.agent != nil && len(stacks) > 0 {
 		if observed, err := h.agent.Engine().ListContainers(ctx); err == nil {
 			local = hostReading{known: true, by: byStack(observed)}
 		}
@@ -145,7 +153,11 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 			containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
 		}
 		var said []saying
-		if !on.known {
+		row.Reading = on.reading
+		switch {
+		case on.reading:
+			said = append(said, saying{levelReading, on.words})
+		case !on.known:
 			said = append(said, saying{levelUnknown, on.words})
 		}
 		containers = serviceContainers(stack.Name, containers)
@@ -214,10 +226,15 @@ func (h *Handler) readHost(ctx context.Context, id string, age time.Duration) ho
 		out.words = "host removed"
 		return out
 	}
-	if v, err := h.hosts.engines.readWithin(ctx, id, kindContainers, age); err == nil {
+	v, err := h.hosts.engines.readWithin(ctx, id, kindContainers, age)
+	if err == nil {
 		return hostReading{known: true, by: byStack(v.([]engine.ContainerInfo))}
 	}
-	out.words = silentWords(host, time.Now())
+	if out.reading = overdue(ctx, err); out.reading {
+		out.words = "reading"
+	} else {
+		out.words = silentWords(host, time.Now())
+	}
 	if rows, at, ok := h.hosts.engines.lastKnown(host); ok {
 		out.stale, out.staleAt = byStack(rows), at
 	}

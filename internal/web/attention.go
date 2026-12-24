@@ -758,7 +758,10 @@ type attentionSnapshot struct {
 // readAttention reads the sources and builds the queue. Recorded outcomes need an
 // interactive browser session, as on their own pages; without one they are not read
 // and not reported.
-func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
+//
+// reading names paired hosts that have not answered this request: nothing is
+// said of their containers.
+func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSnapshot {
 	snap := attentionSnapshot{}
 	in := attentionInput{Now: time.Now().UTC(), PendingAfter: 15 * time.Minute}
 	if h.deployTimeout > 0 {
@@ -774,8 +777,14 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
 	}
 	if h.agent != nil {
-		snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
-		in.ContainersUnavailable = err != nil
+		live := liveOf(r.Context())
+		if live != nil {
+			// One that has not answered yet is not one that failed.
+			snap.Containers, err = live.containers, live.containersErr
+		} else {
+			snap.Containers, err = h.agent.Engine().ListContainers(r.Context())
+		}
+		in.ContainersUnavailable = err != nil && (live == nil || !live.reading)
 		// A restart count costs one inspect per container, so read it only for the
 		// containers that are restarting right now (the cache cap bounds the rest).
 		var looping []int
@@ -794,8 +803,12 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 				snap.Containers[i].RestartCount = subset[j].RestartCount
 			}
 		}
-		snap.Images, err = h.agent.Engine().ListImages(r.Context())
-		in.ImagesUnavailable = err != nil
+		if live != nil {
+			snap.Images, err = live.images, live.imagesErr
+		} else {
+			snap.Images, err = h.agent.Engine().ListImages(r.Context())
+		}
+		in.ImagesUnavailable = err != nil && (live == nil || !live.reading)
 	}
 	if in.StacksUnavailable {
 		snap.Stacks = nil
@@ -824,7 +837,9 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 		}
 		in.HostContainers = map[string]hostContainers{}
 		for _, host := range in.Hosts {
-			in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+			if !slices.Contains(reading, host.ID) {
+				in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)
+			}
 		}
 	}
 
