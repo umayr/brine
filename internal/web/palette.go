@@ -94,7 +94,7 @@ func (h *Handler) palette(w http.ResponseWriter, r *http.Request) {
 		Unavailable: []string{},
 	}
 	if h.fleetOn(r) {
-		out.Pages = append(out.Pages, h.hostPalette()...)
+		out.Pages = append(out.Pages, h.hostPalette(r.Context())...)
 	}
 	if !mayOf(r).CanOwn() {
 		out.Pages = slices.DeleteFunc(out.Pages, func(p palettePage) bool {

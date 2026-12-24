@@ -797,6 +797,10 @@ func (h *Handler) readAttention(r *http.Request) attentionSnapshot {
 	in.Stacks, in.Containers = snap.Stacks, snap.Containers
 	if h.fleetOn(r) {
 		in.Hosts = h.hosts.dir.List()
+		names := h.hostNames(r.Context())
+		for i := range in.Hosts {
+			in.Hosts[i].Name = names[in.Hosts[i].ID]
+		}
 		in.HostContainers = map[string]hostContainers{}
 		for _, host := range in.Hosts {
 			in.HostContainers[host.ID] = h.hosts.engines.lastContainers(host)

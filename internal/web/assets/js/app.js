@@ -120,7 +120,9 @@ $$('[data-keys-close]').forEach(button => button.addEventListener('click', () =>
 // ---------------------------------------------------------------- chords
 
 const CHORD_HINT = [['d', 'dashboard'], ['s', 'stacks'], ['c', 'containers'], ['i', 'images'], ['h', 'hosts'], ['y', 'activity'], [',', 'settings']];
-const chordTargets = () => ({ d: '/', s: '/stacks', c: '/containers', i: '/images', h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
+// The navigation's own links keep the host filter; a shortcut goes where they go.
+const navHref = path => $(`.ui-shell-nav a[data-nav-to="${path}"]`)?.getAttribute('href') || path;
+const chordTargets = () => ({ d: navHref('/'), s: navHref('/stacks'), c: navHref('/containers'), i: '/images', h: hostsHref() || undefined,y: $('a[href="/activity"]') ? '/activity' : undefined, ',': '/settings' });
 let chordTimer = 0;
 let chordActive = false;
 
@@ -293,7 +295,7 @@ function runItem(index) {
   const item = items[index];
   if (!item) return;
   palette.close();
-  if (item.href) location.assign(item.href);
+  if (item.href) location.assign(navHref(item.href));
   else if (item.run) setTimeout(item.run, 0);
 }
 

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/store"
@@ -19,6 +20,12 @@ type alphaHost struct{ hosts.Directory }
 
 func (alphaHost) Get(id string) (hosts.Host, bool) {
 	return hosts.Host{ID: id, Name: "alpha"}, id == "h1"
+}
+
+func (alphaHost) List() []hosts.Host { return []hosts.Host{{ID: "h1", Name: "alpha"}} }
+
+func (alphaHost) Client(string) (agentapi.HostServiceClient, error) {
+	return nil, hosts.ErrNotConnected
 }
 
 func deployAt(stack, host, action, outcome string, age time.Duration) stackDeploy {
@@ -104,7 +111,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &Handler{hosts: &hostsAccess{dir: alphaHost{}}}
-	h.EnableHostDeploys(hostdeploy.New(nil, st, nil))
+	h.EnableHostDeploys(hostdeploy.New(alphaHost{}, st, nil))
 	stacks := []*store.Stack{{Name: "local"}, {Name: "paired", Host: "h1"}}
 
 	names := func(ds []stackDeploy) []string {
@@ -124,7 +131,7 @@ func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 		t.Fatalf("local deploys on: %v %v", names(got), bad)
 	}
 	for _, d := range got {
-		if want := map[string]string{"local": "this machine", "paired": "alpha"}[d.Stack]; d.HostName != want {
+		if want := map[string]string{"local": "this host", "paired": "alpha"}[d.Stack]; d.HostName != want {
 			t.Errorf("host name %q", d.HostName)
 		}
 	}

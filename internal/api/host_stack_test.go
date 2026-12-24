@@ -68,7 +68,7 @@ func TestHostStackIsNeverRunLocally(t *testing.T) {
 		return w
 	}
 	for _, action := range []string{"up", "update", "update/pull", "down", "stop", "start", "restart", "teardown", "delete", "delete-keep", "plan"} {
-		if w := request(action); w.Code != 409 || !strings.Contains(w.Body.String(), "Nothing was run on this machine") {
+		if w := request(action); w.Code != 409 || !strings.Contains(w.Body.String(), "Nothing was run on Brine's own host") {
 			t.Errorf("%s: %d %s", action, w.Code, w.Body.String())
 		}
 	}

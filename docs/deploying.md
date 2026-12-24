@@ -3,11 +3,11 @@
 To stop, tear down or delete a stack, see [removing stacks](removing.md).
 
 Every action on a stack is planned on the target, reviewed, then sent once. The
-**target** is this machine or a [paired host](hosts.md) (**Details → Target**);
+**target** is Brine's own host or a [paired host](hosts.md) (**Details → Target**);
 it is separate from the **source**, a workspace or [Git](git.md). The target
 needs deploy access, and `config.engine` must match its engine (not checked for a
 host that has not reported its engine since Brine started). Brine never falls
-back to running `dill` or to this machine.
+back to running `dill` or to its own host.
 
 On the stack page only the owner, signed in with a browser, can plan, apply,
 cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
@@ -221,7 +221,7 @@ The first deploy, update or job of a stack Brine has not deployed asks you to
 
 - On a paired host: containers, and volumes labelled for the stack's name or
   named `<stack>_<volume>`.
-- On this machine: only such volumes, and only for a stack with no containers
+- On Brine's own host: only such volumes, and only for a stack with no containers
   and no earlier deploy or request on record. A volume that a deploy or job made
   before it failed, labelled by Dill for the stack, is not asked about.
 
@@ -254,7 +254,7 @@ asking Dill to plan that deploy again. Nothing is uploaded or written.
 It is checked when the page opens, under Live Updates (at most every 30
 seconds), and with **Check again**.
 
-## This machine
+## Brine's own host
 
 Stacks here deploy through Brine's own agent, which keeps Dill's state in
 `<data-dir>/local-agent`. Deploying needs a local `unix://` engine socket. If the

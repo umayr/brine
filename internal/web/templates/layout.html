@@ -13,7 +13,7 @@
   <script src="/static/vendor/htmx.min.js"></script>
   <script src="/static/vendor/htmx-sse.js"></script>
   <script src="/static/ui.js"></script>
-  <script src="/static/vendor/app.js?v=shell-2" type="module" defer></script>
+  <script src="/static/vendor/app.js?v=shell-3" type="module" defer></script>
 
 </head>
 <body class="ui-app-body">
@@ -22,14 +22,14 @@
 <div class="ui-app">
   <header class="ui-shell">
     {{block "back" .}}{{end}}
-    <a href="/" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
+    <a href="{{.At "/"}}" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
     <div class="ui-shell-navrow">
       <nav class="ui-shell-nav" aria-label="Main navigation">
-        <a href="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
-        <a href="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
-        <a href="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
+        <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
+        <a href="{{.At "/stacks"}}" data-nav-to="/stacks" title="Stacks (g s)" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
+        <a href="{{.At "/containers"}}" data-nav-to="/containers" title="Containers (g c)" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
         <a href="/images" title="Images (g i)" {{if eq .Page "images"}}aria-current="page"{{end}}>Images</a>
-        <a href="{{.HostsPath}}" data-nav="hosts" title="{{.HostsLabel}} (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
+        <a href="{{.At .HostsPath}}" data-nav-to="{{.HostsPath}}" data-nav="hosts" title="{{.HostsLabel}} (g h)" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
         <a href="/settings" title="Settings (g ,)" {{if or (eq .Page "settings") (eq .Page "variables")}}aria-current="page"{{end}}>Settings</a>
       </nav>
       <details class="ui-menu ui-shell-more" data-shell-more>

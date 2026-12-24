@@ -1330,7 +1330,7 @@ func refuseHostStack(w http.ResponseWriter, stack *store.Stack) bool {
 	if stack.Host == "" {
 		return false
 	}
-	writeError(w, http.StatusConflict, "This stack deploys to a host, which this operation does not reach yet. Nothing was run on this machine.")
+	writeError(w, http.StatusConflict, "This stack deploys to a host, which this operation does not reach yet. Nothing was run on Brine's own host.")
 	return true
 }
 

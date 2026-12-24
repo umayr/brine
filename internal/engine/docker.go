@@ -29,6 +29,8 @@ import (
 type DockerEngine struct {
 	cli *client.Client
 
+	reads Reads
+
 	restartMu    sync.Mutex
 	restartCache map[string]restartSample
 
@@ -94,6 +96,15 @@ func podmanMachineSocket() string {
 }
 
 func (e *DockerEngine) ListContainers(ctx context.Context) ([]ContainerInfo, error) {
+	if !IsSharedRead(ctx) {
+		return e.listContainers(ctx)
+	}
+	list, err := Share(&e.reads, ctx, "containers", e.listContainers)
+	// Callers add to the rows they are given.
+	return slices.Clone(list), err
+}
+
+func (e *DockerEngine) listContainers(ctx context.Context) ([]ContainerInfo, error) {
 	list, err := e.cli.ContainerList(ctx, container.ListOptions{All: true})
 	if err != nil {
 		return nil, fmt.Errorf("list containers: %w", err)
@@ -282,15 +293,18 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 }
 
 func (e *DockerEngine) StartContainer(ctx context.Context, id string) error {
+	defer Changing()()
 	return e.cli.ContainerStart(ctx, id, container.StartOptions{})
 }
 
 func (e *DockerEngine) StopContainer(ctx context.Context, id string) error {
+	defer Changing()()
 	timeout := 10
 	return e.cli.ContainerStop(ctx, id, container.StopOptions{Timeout: &timeout})
 }
 
 func (e *DockerEngine) RestartContainer(ctx context.Context, id string) error {
+	defer Changing()()
 	timeout := 10
 	return e.cli.ContainerRestart(ctx, id, container.StopOptions{Timeout: &timeout})
 }
@@ -331,6 +345,14 @@ func (e *DockerEngine) ContainerLogs(ctx context.Context, id string, follow bool
 }
 
 func (e *DockerEngine) ListImages(ctx context.Context) ([]ImageInfo, error) {
+	if !IsSharedRead(ctx) {
+		return e.listImages(ctx)
+	}
+	images, err := Share(&e.reads, ctx, "images", e.listImages)
+	return slices.Clone(images), err
+}
+
+func (e *DockerEngine) listImages(ctx context.Context) ([]ImageInfo, error) {
 	list, err := e.cli.ImageList(ctx, image.ListOptions{All: false})
 	if err != nil {
 		return nil, fmt.Errorf("list images: %w", err)
@@ -362,10 +384,24 @@ func imageVersion(label string) string {
 }
 
 func (e *DockerEngine) PullImage(ctx context.Context, ref string) (io.ReadCloser, error) {
-	return e.cli.ImagePull(ctx, ref, image.PullOptions{})
+	Changed()
+	progress, err := e.cli.ImagePull(ctx, ref, image.PullOptions{})
+	if err != nil {
+		return nil, err
+	}
+	// The pull has ended when its progress is closed.
+	return changedOnClose{progress}, nil
+}
+
+type changedOnClose struct{ io.ReadCloser }
+
+func (c changedOnClose) Close() error {
+	defer Changed()
+	return c.ReadCloser.Close()
 }
 
 func (e *DockerEngine) RemoveImage(ctx context.Context, id string, force bool) error {
+	defer Changing()()
 	_, err := e.cli.ImageRemove(ctx, id, image.RemoveOptions{Force: force, PruneChildren: false})
 	return err
 }

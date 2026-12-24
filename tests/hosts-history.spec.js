@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 
-// Metrics history and This machine (cmd/brine-fixture-hosts --history): This
+// Metrics history and Brine's own host (cmd/brine-fixture-hosts --history): This
 // machine is an in-process synthetic agent, and the history is seeded with
 // synthetic samples for it and for "media", with nothing recorded from 20 to 35
 // minutes ago and from 30 to 36 hours ago. Nothing here reaches a real host.
@@ -41,11 +41,11 @@ async function hoverAt(page, share) {
   return card(page, 'cpu').locator('.ui-chart-tip');
 }
 
-test('This machine is listed first, with live metrics', async ({ browser }) => {
+test('Brine\'s own host is listed first, with live metrics', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
   const first = page.locator('tr[data-host]').first();
   await expect(first).toHaveAttribute('data-host', 'local');
-  await expect(first.locator('.hosts-name')).toHaveText('This machine');
+  await expect(first.locator('.hosts-name')).toHaveText('synthetic');
   await expect(first).toContainText('Docker 28.0.1');
   await expect(first.locator('[data-spark="cpu"] svg.ui-spark path.ui-chart-line')).toBeVisible();
   await expect(row(page, 'media')).toBeVisible();
@@ -54,9 +54,10 @@ test('This machine is listed first, with live metrics', async ({ browser }) => {
   await context.close();
 });
 
-test('This machine has live charts and history, and no Edit or Revoke', async ({ browser }) => {
+test('Brine\'s own host has live charts and history, and no Edit or Revoke', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts/local');
-  await expect(page.locator('h1')).toHaveText('This machine');
+  await expect(page.locator('h1 bdi')).toHaveText('synthetic');
+  await expect(page.locator('h1 .ui-here')).toHaveText('here');
   await expect(page.locator('.hosts-meta')).toContainText("Brine's own");
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);

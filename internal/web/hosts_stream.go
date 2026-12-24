@@ -137,6 +137,9 @@ func (h *Handler) hostsStream(w http.ResponseWriter, r *http.Request) {
 			if !open {
 				return
 			}
+			if ev.Kind == "sample" {
+				h.noteSample(ev)
+			}
 			data, err := json.Marshal(ev)
 			if err != nil {
 				continue

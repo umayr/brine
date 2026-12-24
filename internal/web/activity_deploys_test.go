@@ -25,6 +25,11 @@ func (namedHosts) Get(id string) (hosts.Host, bool) {
 	return hosts.Host{}, false
 }
 
+func (d namedHosts) List() []hosts.Host {
+	host, _ := d.Get("h1")
+	return []hosts.Host{host}
+}
+
 func deploysHarness(t *testing.T, recs ...*hostdeploy.Record) (*activityHarness, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -90,7 +95,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 		t.Fatalf("got %d records, want 2 (reviewed is skipped): %+v", len(got), got)
 	}
 	l, p := got[local.RequestID], got[paired.RequestID]
-	if l.Target != "this machine" || l.Stack != "demo" || l.Action != "up" || l.Source != "UI" || !strings.HasPrefix(l.ID, "d-") || !validActivityID(l.ID) {
+	if l.Target != "this host" || l.Stack != "demo" || l.Action != "up" || l.Source != "UI" || !strings.HasPrefix(l.ID, "d-") || !validActivityID(l.ID) {
 		t.Errorf("local %+v", l)
 	}
 	if p.Target != "box-one" || p.Stack != "other" || p.Action != "down" || p.Outcome != outFailed {
@@ -110,7 +115,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 	if p.Links[0].Href != "/stacks/other?tab=history" {
 		t.Errorf("history link %q", p.Links[0].Href)
 	}
-	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-one") || !strings.Contains(strings.Join(got, ","), "this machine") {
+	if got := distinct(snap.Records, func(r activityRecord) string { return r.Target }); !strings.Contains(strings.Join(got, ","), "box-one") || !strings.Contains(strings.Join(got, ","), "this host") {
 		t.Errorf("targets %v", got)
 	}
 	if got := (activityFilter{Target: "box-one"}).apply(snap.Records); len(got) != 1 || got[0].ID != p.ID {

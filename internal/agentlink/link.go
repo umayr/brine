@@ -229,6 +229,7 @@ func Accept(ctx context.Context, conn net.Conn, identity *Identity, decide func(
 				return nil, net.ErrClosed
 			}
 		}),
+		grpc.WithUnaryInterceptor(markSharedRead),
 		grpc.WithIdleTimeout(0), // gRPC would otherwise hang up after 30 quiet minutes
 		grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: pingEvery, Timeout: pingTimeout, PermitWithoutStream: true}),
 		grpc.WithDefaultCallOptions(

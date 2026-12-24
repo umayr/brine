@@ -171,6 +171,12 @@ const (
 
 type hostView struct {
 	ID, Name, Href string
+	// Title is Name as lists and headings show it, told apart from another
+	// host of the same name. Here marks the machine Brine runs on.
+	Title string
+	Here  bool
+	// Last is what a silent host last reported, or nil.
+	Last *hostLast
 	// RowHref is where the list's row opens. Socket and Location are of Brine's
 	// own machine; Location is empty when its engine is a local one.
 	RowHref, Socket, Location string
@@ -269,7 +275,7 @@ func hostDownText(host hosts.Host) string {
 }
 
 func buildHostView(host hosts.Host) hostView {
-	v := hostView{ID: host.ID, Name: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected, Local: host.ID == hostdeploy.LocalHost}
+	v := hostView{ID: host.ID, Name: host.Name, Title: host.Name, Href: hostsPath + "/" + host.ID, Connected: host.Connected, Local: host.ID == hostdeploy.LocalHost}
 	v.RowHref = v.Href
 	d := host.Description
 	v.Described = d != nil
@@ -375,7 +381,7 @@ func (h *Handler) localRow(ctx context.Context) hostView {
 	if local, ok := h.localHost(ctx); ok {
 		v = buildHostView(local)
 	} else {
-		v = hostView{ID: hostdeploy.LocalHost, Name: localHostName, Local: true,
+		v = hostView{ID: hostdeploy.LocalHost, Name: h.machineName(ctx), Local: true,
 			Tone: "unknown", Label: "Unknown", Note: h.localDeploysOffReason(),
 			Metrics: "none", MetricsNote: "Brine's own agent is not running"}
 		if h.agent != nil && h.agent.Engine() != nil {
@@ -404,31 +410,67 @@ func (h *Handler) localRow(ctx context.Context) hostView {
 			}
 		}
 	}
-	v.RowHref = "/containers"
+	v.RowHref, v.Title, v.Here = "/containers", v.Name, h.machineIsHere()
+	return v
+}
+
+// pairedView is a paired host as the lists show it.
+func (h *Handler) pairedView(ctx context.Context, host hosts.Host, names map[string]string) hostView {
+	v := buildHostView(host)
+	v.Title = names[host.ID]
+	if !v.Connected {
+		v.Last = h.lastLoad(ctx, host.ID)
+	}
 	return v
 }
 
 func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	// Without sign-in there is no owner to require: the page then shows only
-	// this machine, and links to no page that needs one.
+	// Brine's own host, and links to no page that needs one.
 	signIn := h.auth == nil || h.auth.Enabled()
 	if signIn && !hostsOwner(w, r) {
 		return
 	}
-	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
-	local := h.localRow(r.Context())
-	if !signIn {
-		local.Href, local.Metrics, local.MetricsNote = "/containers", "none", "Live charts need sign-in"
+	scope, ok := h.scoped(w, r)
+	if !ok {
+		return
 	}
-	data.Hosts = []hostView{local}
+	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
 	if h.hosts != nil {
+		data.Paired = len(h.hosts.dir.List())
+	}
+	data.Hosts = h.hostRows(r, scope, signIn)
+	h.render(w, r, "hosts/index.html", data)
+}
+
+// hostRows are the rows of a list of hosts: Brine's own machine first, then the
+// paired hosts, as the filter allows. live is whether the reader may be sent
+// metrics at all.
+func (h *Handler) hostRows(r *http.Request, scope hostScope, live bool) []hostView {
+	ctx := r.Context()
+	var out []hostView
+	if scope.Covers(hostdeploy.LocalHost) {
+		local := h.localRow(ctx)
+		local.RowHref = pageData{Scope: scope}.At("/containers")
+		if !live {
+			local.Href, local.Metrics, local.MetricsNote = local.RowHref, "none", "Live charts need sign-in"
+		} else if local.Href == "/containers" {
+			local.Href = local.RowHref
+		}
+		out = append(out, local)
+	}
+	// Paired hosts are an account's to see. Without sign-in the Hosts page has
+	// always listed them.
+	if h.hosts != nil && (auth.IsAccount(r) || h.auth != nil && !h.auth.Enabled()) {
+		names := h.hostNames(ctx)
 		for _, host := range h.hosts.dir.List() {
-			data.Hosts = append(data.Hosts, buildHostView(host))
-			data.Paired++
+			if scope.Covers(host.ID) {
+				out = append(out, h.pairedView(ctx, host, names))
+			}
 		}
 	}
-	h.render(w, r, "hosts/index.html", data)
+	return out
 }
 
 type hostDetailData struct {
@@ -452,11 +494,15 @@ func (h *Handler) hostDetail(w http.ResponseWriter, r *http.Request) {
 	host, ok := h.hostDirectory(r.Context()).Get(id)
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
-		h.render(w, r, "hosts/missing.html", &hostsListData{pageData: pageData{Page: "hosts"}})
+		h.render(w, r, "hosts/missing.html", &missingHostData{pageData: pageData{Page: "hosts"}, Back: hostsPath})
 		return
 	}
-	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: buildHostView(host), History: h.historyView(), PairingOff: h.pairingOffReason()}
-	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: host.Name}}
+	view := h.pairedView(r.Context(), host, h.hostNames(r.Context()))
+	if view.Local {
+		view.Title, view.Here = view.Name, h.machineIsHere()
+	}
+	data := &hostDetailData{pageData: pageData{Page: "hosts"}, Host: view, History: h.historyView(), PairingOff: h.pairingOffReason()}
+	data.Crumbs = []Crumb{{Label: hostsLabel, Href: hostsPath}, {Label: view.Title}}
 	if h.store != nil {
 		stacks, err := h.store.List()
 		data.BoundUnknown = err != nil

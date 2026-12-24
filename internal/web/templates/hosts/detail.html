@@ -1,8 +1,8 @@
 {{template "layout.html" .}}
 
-{{define "title"}}{{.Host.Name}} — {{.HostsLabel}} — Brine{{end}}
+{{define "title"}}{{.Host.Title}} — {{.HostsLabel}} — Brine{{end}}
 {{define "header"}}{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" .HostsPath "Label" .HostsLabel)}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At .HostsPath) "Label" .HostsLabel)}}{{end}}
 
 {{define "content"}}
 {{$h := .Host}}
@@ -11,7 +11,7 @@
   <div id="host-head">
     <header class="ui-head">
       <div>
-        <h1 class="ui-head-title"><bdi>{{$h.Name}}</bdi></h1>
+        <h1 class="ui-head-title"><bdi>{{$h.Title}}</bdi>{{if $h.Here}} {{template "ui/here"}}{{end}}</h1>
         <div class="ui-statusline">
           {{template "ui/state" (dict "Tone" $h.Tone "Mark" (hostMark $h.Tone $h.Label) "Label" $h.Label)}}
           {{if $h.HasLastSeen}}<span>{{if $h.Connected}}last answered{{else}}last seen{{end}} <time data-relative datetime="{{$h.LastSeen.ISO}}">{{$h.LastSeen.Exact}}</time><span class="exact-time" hidden>{{$h.LastSeen.Exact}}</span></span>

@@ -276,6 +276,11 @@ func (h *Handler) withGlobalTemplateData(r *http.Request, data any) any {
 	if page, ok := data.(hostsPageData); ok {
 		page.setHosts()
 	}
+	if page, ok := data.(scopedPageData); ok {
+		if s, known := h.scopeOf(r); known {
+			page.setScope(s)
+		}
+	}
 	if page, ok := data.(interface{ setMay(may) }); ok {
 		page.setMay(mayOf(r))
 	}

@@ -1,7 +1,7 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Stack.Name}} — Brine{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" "/stacks" "Label" "Stacks")}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At "/stacks") "Label" "Stacks")}}{{end}}
 
 {{define "auto-rollback"}}
 <form id="auto-rollback" hx-post="/web/stacks/{{.Stack.Name}}/auto-rollback" hx-target="#auto-rollback-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find button"
@@ -78,28 +78,28 @@
   <p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys to {{.HostName}} through its agent. {{if .HostActionsUnknown}}The host could not be asked what it offers, so only Plan is shown. {{end}}{{.HostNoUpdate}}Update, start, stop, restart{{if .CanOwn}}, down and teardown{{else}} and down{{end}} are offered when the host lists them, and each is reviewed before it is sent.</span></p>
   {{else}}
   <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Stack actions" data-bar-actions>
-    <button data-bar id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: review what a deploy would change on this machine before anything is sent (p)"
+    <button data-bar id="host-plan-button" class="ui-button ui-button-primary" data-stack-action data-palette-action="Plan" data-key="p" aria-keyshortcuts="p" title="Plan: review what a deploy would change on {{$.LocalName}} before anything is sent (p)"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "file-diff"}}<span>Plan</span>{{template "ui/kbd-hint" "p"}}</button>
     <span class="ui-actions-gap" aria-hidden="true"></span>
-    {{if .HostCanUpdate}}<button data-bar id="host-update-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Update" title="Pull newer images on this machine, then review what changes before anything is recreated"
+    {{if .HostCanUpdate}}<button data-bar id="host-update-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Update" title="Pull newer images on {{$.LocalName}}, then review what changes before anything is recreated"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"update"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{else if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "download"}}<span>Update</span></button>{{end}}
-    {{if .HostCanRestart}}<button data-bar id="host-restart-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Restart" title="Plan restarting this stack's containers on this machine and review it before anything is sent"
+    {{if .HostCanRestart}}<button data-bar id="host-restart-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Restart" title="Plan restarting this stack's containers on {{$.LocalName}} and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"restart"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "rotate-ccw"}}<span>Restart</span></button>{{end}}
-    {{if .HostCanStop}}<button data-bar id="host-stop-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Stop" title="Plan a stop on this machine and review it before anything is sent"
+    {{if .HostCanStop}}<button data-bar id="host-stop-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Stop" title="Plan a stop on {{$.LocalName}} and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"stop"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "pause"}}<span>Stop</span><span class="ui-action-does" aria-hidden="true">Stop the containers and keep them</span></button>{{end}}
-    {{if .HostCanStart}}<button id="host-start-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Start" title="Plan starting this stack's stopped containers on this machine and review it before anything is sent"
+    {{if .HostCanStart}}<button id="host-start-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Start" title="Plan starting this stack's stopped containers on {{$.LocalName}} and review it before anything is sent"
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"start"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "play"}}<span>Start</span><span class="ui-action-does" aria-hidden="true">Start the containers that are stopped</span></button>{{end}}
-    {{if .HostCanRunJob}}<button type="button" id="host-job-button" class="ui-button ui-button-ghost" data-stack-action data-palette-action="Run job" aria-expanded="false" aria-controls="host-job-form" title="Run one of this stack's jobs on this machine, reviewed before anything is sent"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "terminal"}}<span>Run job</span><span class="ui-action-does" aria-hidden="true">Run one of this stack&#39;s jobs, reviewed first</span></button>{{end}}
+    {{if .HostCanRunJob}}<button type="button" id="host-job-button" class="ui-button ui-button-ghost" data-stack-action data-palette-action="Run job" aria-expanded="false" aria-controls="host-job-form" title="Run one of this stack's jobs on {{$.LocalName}}, reviewed before anything is sent"{{if .EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "terminal"}}<span>Run job</span><span class="ui-action-does" aria-hidden="true">Run one of this stack&#39;s jobs, reviewed first</span></button>{{end}}
     {{if and .CanOwn $.SourceHistory}}<button type="button" class="ui-button ui-button-ghost" data-stack-action data-open-history title="Review and restore a retained source revision. Source only; nothing is deployed.">{{icon "history"}}<span>Restore</span><span class="ui-action-does" aria-hidden="true">Bring back an earlier source revision. Nothing is deployed.</span></button>{{end}}
     <span class="ui-grow"></span>
-    {{if .HostCanDown}}<button data-bar-danger id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Removes this stack's containers on this machine and runs its down jobs. Keeps images, volumes, networks and files. You review it first."
+    {{if .HostCanDown}}<button data-bar-danger id="host-down-button" class="ui-button ui-button-ghost" data-stack-action data-host-plan-button data-palette-action="Down" title="Removes this stack's containers on {{$.LocalName}} and runs its down jobs. Keeps images, volumes, networks and files. You review it first."
       hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"down"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "arrow-down-to-line"}}<span>Down</span><span class="ui-action-does" aria-hidden="true">Remove the containers. Keeps images, volumes, networks and files.</span></button>{{end}}
     {{if .CanOwn}}<div class="ui-actions-danger">
-      {{if .HostCanTeardown}}<button data-bar-danger id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine, as before{{else}}Removes this stack's containers, images and networks on this machine. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run.{{end}}"
+      {{if .HostCanTeardown}}<button data-bar-danger id="host-teardown-button" class="ui-button ui-button-outline ui-button-danger" data-stack-action data-host-plan-button data-palette-action="Teardown" title="{{if .EngineAlignment.Blocked}}{{$engineReason}}; teardown is refused on a mismatched engine, as before{{else}}Removes this stack's containers, images and networks on {{$.LocalName}}. Keeps volumes and files unless you choose in the review to delete the data. Down jobs do not run.{{end}}"
         hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"teardown"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this"{{if $.EngineAlignment.Blocked}} disabled aria-describedby="engine-disabled-reason"{{end}}>{{icon "trash-2"}}<span>Teardown</span><span class="ui-action-does" aria-hidden="true">Remove containers, images and networks. Asks before any data.</span></button>
       <span class="ui-actions-rule" aria-hidden="true"></span>{{end}}
       <button id="stack-delete-button" class="ui-button ui-button-outline ui-button-danger" data-bar-danger data-stack-action title="Remove this stack from Brine and stop its containers. Asks you to type the stack name."
-        onclick="withStackVolumes('{{$name}}', (volumes, secrets) => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on this machine.{{end}}' + volumes, '{{$name}}', (confirmed, drop) => deleteStack('{{$name}}', true, confirmed, false, drop), 'Delete', secrets))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Take the stack down and remove it from Brine. Asks you to type its name.</span></button>
+        onclick="withStackVolumes('{{$name}}', (volumes, secrets) => confirmStackName('Delete stack', 'Remove {{$name}} from Brine? Its containers will be stopped and removed.{{if .LocalDataPath}} The folder {{.LocalDataPath}}, with its bound files and the data its containers wrote, stays on Brine\'s own host.{{end}}' + volumes, '{{$name}}', (confirmed, drop) => deleteStack('{{$name}}', true, confirmed, false, drop), 'Delete', secrets))"{{if .LocalDeploysOff}} disabled aria-describedby="local-deploys-off-reason"{{end}}>{{icon "x"}}<span>Delete</span><span class="ui-action-does" aria-hidden="true">Take the stack down and remove it from Brine. Asks you to type its name.</span></button>
     </div>{{end}}
     <button type="button" class="ui-bar-more" data-sheet="actions-sheet" aria-haspopup="dialog">More</button>
   </div>
@@ -120,7 +120,7 @@
         <input type="hidden" name="move" value="1">
         <div class="ui-field">
           <label class="ui-label" for="move-host-target"><span class="ui-label-text">Move to</span></label>
-          <select id="move-host-target" name="host" class="ui-input">{{range .HostChoices}}{{if not .Selected}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}<option value="">This machine</option></select>
+          <select id="move-host-target" name="host" class="ui-input">{{range .HostChoices}}{{if not .Selected}}<option value="{{.ID}}">{{.Name}}</option>{{end}}{{end}}<option value="">{{$.LocalName}}</option></select>
           <label class="ui-label" for="move-host-confirm"><span class="ui-label-text">Type {{$name}} to continue</span></label>
           <input id="move-host-confirm" type="text" name="confirm" class="ui-input ui-mono" autocomplete="off" spellcheck="false" required>
         </div>
@@ -161,7 +161,7 @@
 
   <div class="ui-meta" role="group" aria-label="Stack overview">
     <span><span class="ui-meta-l">Source</span>{{if .Stack.Git}}Git{{else}}Workspace{{end}}{{if .Stack.Git}} · {{.Stack.Git.Branch}}{{end}}</span>
-    <span><span class="ui-meta-l">Target</span>{{if .Stack.Host}}{{.HostName}}{{else}}{{.Target.Location}}{{end}}</span>
+    <span><span class="ui-meta-l">Target</span>{{if .Stack.Host}}{{.HostName}}{{else}}{{.LocalName}}{{if ne .Target.Location "Local"}} <span class="ui-cell-sub">{{.Target.Location}}</span>{{end}}{{end}}</span>
     <span><span class="ui-meta-l">Engine</span>{{.EngineAlignment.RuntimeEngine}}</span>
     <span><span class="ui-meta-l">Updated</span><span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
     <button type="button" class="ui-meta-toggle" data-details-toggle aria-expanded="false" aria-controls="stack-details">Details {{icon "chevron-down"}}</button>
@@ -178,7 +178,7 @@
     <div><dt>Created</dt><dd><span class="relative-time"><time data-relative datetime="{{.Stack.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></dd></div>
     {{if .HostChoices}}<div><dt>Target</dt><dd>
       <form class="stack-host-target" hx-post="/web/stacks/{{$name}}/host" hx-target="#host-target-result" hx-swap="innerHTML">
-        <select name="host" class="ui-input" aria-label="Target"><option value=""{{if not .Stack.Host}} selected{{end}}>This machine</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+        <select name="host" class="ui-input" aria-label="Target"><option value=""{{if not .Stack.Host}} selected{{end}}>{{.LocalName}}</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
         <button type="submit" class="ui-button ui-button-outline ui-button-xs">Set target</button>
       </form>
       <span class="stack-help">Moving a stack never removes anything. It is refused while the stack has containers on its current target.</span>
@@ -315,7 +315,7 @@
               <div class="stack-form-wide stack-flow">
                 <label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
                 <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} aria-describedby="git-auto-deploy-note" /><span class="ui-label-text">{{if .HostDeploy}}Auto-deploy new commits{{else}}Save auto-deploy preference (paused; deploy manually){{end}}</span></label>
-                <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}this machine{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the recipe has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
+                <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}{{.LocalName}}{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the recipe has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
               </div>
               <div class="stack-form-wide"><button id="git-settings-save" type="submit" class="ui-button ui-button-sm ui-button-primary">Save settings</button></div>
               <div id="git-settings-result" class="stack-form-wide" role="status"></div>
@@ -343,7 +343,7 @@
       <h2 id="stack-containers-heading" class="ui-section-title">Containers</h2>
       <span class="ui-section-count" id="stack-containers-count"></span>
       <span class="ui-grow"></span>
-      <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-button ui-button-outline ui-button-sm" id="stack-containers-refresh">{{icon "refresh-cw"}}<span>Refresh</span></button>
+      <button type="button" hx-get="/web/stacks/{{$name}}/containers" hx-target="#stack-containers" hx-swap="innerHTML" class="ui-button ui-button-outline ui-button-sm" id="stack-containers-refresh" onclick="htmx.trigger('#stack-usage', 'usage-read')">{{icon "refresh-cw"}}<span>Refresh</span></button>
     </div>
     <div class="ui-toolbar" id="stack-containers-controls" hidden>
       <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter containers</span><input type="text" id="stack-containers-filter" placeholder="Filter containers" autocomplete="off" spellcheck="false"></label>
@@ -369,6 +369,8 @@
         <div role="status" class="stack-loading"><span class="ui-spinner" aria-hidden="true"></span>Loading containers…</div>
       </div>
     </div>
+    <div id="stack-usage" hx-get="/web/stacks/{{$name}}/usage" hx-trigger="every 1s [usagePollAllowed()], usage-read" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":10000}'
+      hx-on::response-error="this.textContent = 'CPU and memory are not available.'" hx-on::send-error="this.textContent = 'CPU and memory are not available.'" hx-on::timeout="this.textContent = 'CPU and memory are not available.'"></div>
   </section>
 
   {{if .CanOwn}}
@@ -802,6 +804,22 @@ function highlightSource() {
   });
 }
 highlightSource();
+</script>
+<script>
+// CPU and memory are read only while the Containers tab is on screen. With Live
+// Updates off they are read once, and again on Refresh.
+let usageReadAt = 0;
+function usagePollAllowed() {
+  const usage = document.getElementById('stack-usage');
+  if (!usage || document.hidden || document.querySelector('dialog[open]') || !usage.parentElement.checkVisibility()) return false;
+  if (!usageReadAt) return true;
+  let prefs = null;
+  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) {}
+  if (prefs?.enabled === false) return false;
+  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
+  return Date.now() - usageReadAt >= interval * 1000 - 500;
+}
+document.getElementById('stack-usage').addEventListener('htmx:beforeRequest', () => { usageReadAt = Date.now(); });
 </script>
 <script>
 // Container actions in this stack run through Dill and can take a while. Report

@@ -257,7 +257,7 @@ func (d *webhookDispatcher) Execute(ctx context.Context, t webhooks.Trigger, req
 	reason := "admission_denied"
 	if slices.Contains(agentActions, t.Action) {
 		reason = "local_deploys_off"
-		log.Printf("webhooks: %s on stack %q refused: stacks on this machine cannot deploy", t.Action, stackName)
+		log.Printf("webhooks: %s on stack %q refused: stacks on Brine's own host cannot deploy", t.Action, stackName)
 	}
 	result.Reason = reason
 	finish("operation.rejected", "unavailable", "none", reason)

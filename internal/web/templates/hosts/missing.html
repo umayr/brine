@@ -6,6 +6,7 @@
 
 {{define "content"}}
 <div class="hosts">
-  {{template "ui/empty" (dict "Title" "Host not found" "Icon" "layers" "Text" "This host is not paired. It may have been removed." "ActionLabel" "All hosts" "ActionHref" .HostsPath)}}
+  <h1 class="sr-only">Unknown host</h1>
+  {{template "ui/alert-open" (dict "Level" "unknown")}}<b>Host not found</b> <span>This host is not paired. It may have been removed.</span>{{template "ui/alert-buttons"}}<a class="ui-button ui-button-xs ui-button-outline" href="{{.Back}}">All hosts</a>{{template "ui/alert-end"}}
 </div>
 {{end}}

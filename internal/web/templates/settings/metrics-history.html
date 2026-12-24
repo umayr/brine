@@ -9,9 +9,9 @@
     <h3 id="metrics-history-heading" class="set-subhead">Recording</h3>
     {{if not .On}}
       <p><strong>Off.</strong> Host pages chart only what arrives while they are open.</p>
-      <p class="set-lead">Start Brine with <code>--metrics-history-enabled</code> to record the CPU, memory, disk and load of this machine and every connected host once a minute, for the 1 h, 24 h and 7 d charts on each host page. A week of one host takes about 1 MB. It changes only at restart; turning it off keeps what was recorded.</p>
+      <p class="set-lead">Start Brine with <code>--metrics-history-enabled</code> to record the CPU, memory, disk and load of Brine's own host and every connected host once a minute, for the 1 h, 24 h and 7 d charts on each host page. A week of one host takes about 1 MB. It changes only at restart; turning it off keeps what was recorded.</p>
     {{else}}
-      {{if .Recording}}<p><strong>Recording</strong> this machine and every connected host once a minute.</p>
+      {{if .Recording}}<p><strong>Recording</strong> Brine's own host and every connected host once a minute.</p>
       {{else}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "metrics-history-stopped"))}}<b>Not recording.</b> <span>{{.Reason}}</span>{{template "ui/alert-close"}}{{end}}
       <dl class="bak-facts">
         <div class="ui-field-row"><div><dt class="ui-field-row-label">File</dt><dd class="ui-field-row-desc bak-dd"><code>{{.Path}}</code></dd></div></div>

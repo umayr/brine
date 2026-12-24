@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
 )
 
 const (
@@ -239,7 +240,9 @@ func (s *Service) readHost(ctx context.Context) hostSample {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
 	dataRoot := ""
-	if details, err := s.hostDetails(ctx); err == nil {
+	// Each stream is due at its own moment; those close together share the
+	// engine's answer.
+	if details, err := s.hostDetails(engine.SharedRead(ctx)); err == nil {
 		dataRoot = details.DataRoot
 		if id, err := s.engineID(ctx, details); err == nil && id != "" {
 			sample.engineID = &id

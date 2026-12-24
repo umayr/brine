@@ -48,7 +48,7 @@ test('lists every outcome from every source with distinct states', async ({ brow
   // Deploys through Brine's own agent, with Dill's outcome and who started them.
   await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy' }).first()).toBeVisible();
   await expect(page.locator('[data-activity-row]', { hasText: 'Host deploy (webhook)' })).toHaveCount(1);
-  await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Host deploy (webhook)' })).toContainText('this machine');
+  await expect(page.locator('[data-activity-row][data-outcome="succeeded"]', { hasText: 'Host deploy (webhook)' })).toContainText('this host');
   await expect(page.locator('[data-activity-row][data-outcome="failed"]', { hasText: 'Host deploy' }).filter({ hasText: 'edge-docs' })).toHaveCount(1);
   await expect(page.getByRole('status').filter({ hasText: /Showing 1–50 of 76/ })).toBeVisible();
   // Nothing is unavailable or off in the full fixture.
@@ -83,9 +83,12 @@ test('filters by outcome chip, stack, target and text', async ({ browser }) => {
   for (const stack of await rows(page).evaluateAll(list => list.map(r => r.cells[2].textContent.trim()))) expect(stack).toBe('media');
 
   await page.goto(new URL('/activity', page.url()).href);
-  await page.getByLabel('Target').selectOption('Local');
-  await expect(page).toHaveURL(/target=Local/);
-  await expect(rows(page)).toHaveCount(5);
+  await page.getByLabel('Target').selectOption('this host');
+  await expect(page).toHaveURL(/target=this(\+|%20)host/);
+  // Brine's own deploys, jobs and webhooks all go by the one name.
+  await expect(rows(page)).toHaveCount(50);
+  for (const target of await rows(page).evaluateAll(list => list.map(r => r.cells[3].textContent.trim()))) expect(target).toBe('this host');
+  await expect(rows(page).filter({ hasText: 'Host deploy (webhook)' }).first()).toBeVisible();
 
   await page.goto(new URL('/activity', page.url()).href);
   const filter = page.locator('input[data-filter]');

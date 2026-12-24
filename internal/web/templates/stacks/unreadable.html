@@ -1,7 +1,7 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Name}} — Brine{{end}}
-{{define "back"}}{{template "ui/back" (dict "Href" "/stacks" "Label" "Stacks")}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (.At "/stacks") "Label" "Stacks")}}{{end}}
 
 {{define "content"}}
 <div class="stack-page">

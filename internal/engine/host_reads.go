@@ -28,6 +28,13 @@ type HostDetails struct {
 // ReadHostDetails asks the engine about itself. Podman's ID here is random on
 // every call, so a Podman engine is recognised by ReadPodmanStorage instead.
 func (e *DockerEngine) ReadHostDetails(ctx context.Context) (HostDetails, error) {
+	if !IsSharedRead(ctx) {
+		return e.readHostDetails(ctx)
+	}
+	return Share(&e.reads, ctx, "details", e.readHostDetails)
+}
+
+func (e *DockerEngine) readHostDetails(ctx context.Context) (HostDetails, error) {
 	info, err := e.cli.Info(ctx)
 	if err != nil {
 		return HostDetails{}, err

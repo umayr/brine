@@ -52,7 +52,7 @@ func TestShellNavigation(t *testing.T) {
 	}
 	for _, want := range []string{
 		`id="attention-pill"`, `data-palette-open`, `Search or run…`, `id="palette"`, `id="keys-dialog"`,
-		`<script src="/static/vendor/app.js?v=shell-2" type="module" defer>`,
+		`<script src="/static/vendor/app.js?v=shell-3" type="module" defer>`,
 		`href="#main-content"`, `id="main-content"`, `id="toasts"`, `id="confirm-modal"`, `data-desk-theme`,
 	} {
 		if !strings.Contains(body, want) {

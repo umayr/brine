@@ -56,7 +56,7 @@ for (const theme of ['dark', 'light']) {
       await expect(review.getByRole('heading', { name: 'Run job migrate', exact: true })).toBeVisible();
       await expect(review).toContainText('job migrate');
       await expect(review.locator('[data-host-job-retry]')).toHaveCount(0);
-      await expect(review.getByRole('button', { name: 'Run job on this machine' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Run job on this host' })).toBeVisible();
       await fits();
 
       await name.selectOption('seed');
@@ -66,7 +66,7 @@ for (const theme of ['dark', 'light']) {
       await page.screenshot({ path: testInfo.outputPath(`job-retry-offer-${theme}-${label}.png`) });
       await result.getByRole('button', { name: 'Plan a retry' }).click();
       await expect(review.locator('[data-host-job-retry]')).toBeVisible();
-      await expect(review.getByRole('button', { name: 'Run again on this machine' })).toBeVisible();
+      await expect(review.getByRole('button', { name: 'Run again on this host' })).toBeVisible();
       // The retry was that one request: planning again asks without it.
       await plan.click();
       await expect(result.locator('[data-host-retry-offer]')).toBeVisible();

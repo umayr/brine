@@ -108,7 +108,7 @@ func (h *Handler) typedSecret(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// As the panel names it.
-	where := "this host"
+	where := h.machineName(r.Context())
 	if stack.Host != "" {
 		where = h.hostName(stack.Host)
 	}

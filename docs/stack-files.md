@@ -40,7 +40,7 @@ them from the repository.
 A relative source such as `./data` resolves to a folder of the stack's own on the
 target:
 
-- this machine: `<data-dir>/local-agent/stacks/<stack>/`
+- Brine's own host: `<data-dir>/local-agent/stacks/<stack>/`
 - a paired host: `<deploy-dir>/stacks/<stack>/`
 
 On each deploy, before changing containers, Dill:

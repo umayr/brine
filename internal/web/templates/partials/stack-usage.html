@@ -1,0 +1,10 @@
+<div data-stack-usage-result>
+{{if .Note}}{{template "ui/alert-open" (dict "Level" "unknown" "Attr" (attr "data-usage-note" ""))}}<span>{{.Note}} CPU and memory are not available.</span>{{template "ui/alert-close"}}
+{{else if .Services}}<table class="ui-table ui-table-sm" aria-label="CPU and memory of {{.Name}}">
+  <thead><tr><th scope="col">Service</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead>
+  <tbody>{{range .Services}}<tr data-usage-service="{{.Service}}"><th scope="row">{{template "ui/mark" (dict "Kind" .Mark "Label" .MarkLabel)}} {{.Service}}</th>
+    {{if not .Running}}<td colspan="2" class="ui-cell-muted">not running</td>
+    {{else}}<td data-usage="cpu">{{with .CPUMeter}}{{template "ui/meter" .}}{{else}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not available")}}{{end}}</td>
+    <td data-usage="memory">{{if .MemoryMeter}}{{template "ui/meter" .MemoryMeter}}{{else if .Memory}}{{.Memory}}{{else}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not available")}}{{end}}</td>{{end}}</tr>{{end}}</tbody>
+</table>{{end}}
+</div>

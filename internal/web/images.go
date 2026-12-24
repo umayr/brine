@@ -23,7 +23,7 @@ func (h *Handler) imageList(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		data.Groups, data.HostChoices = groups, choices
-		data.PullHosts = h.pullHosts(r.URL.Query().Get("host"))
+		data.PullHosts = h.pullHosts(r.Context(), r.URL.Query().Get("host"))
 	}
 	h.render(w, r, "images/index.html", data)
 }

@@ -76,7 +76,7 @@ func run() error {
 	flag.StringVar(&cfg.DataDir, "data-dir", cfg.DataDir, "directory for storing stack configs")
 	flag.StringVar(&cfg.Engine, "engine", cfg.Engine, "container engine: docker or podman")
 	flag.StringVar(&cfg.EngineSocket, "engine-socket", cfg.EngineSocket, "container engine socket/host, e.g. unix:///var/run/docker.sock")
-	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in this machine's containers. Needs HTTPS (--secure-cookies) or a loopback address")
+	flag.BoolVar(&cfg.Console, "console", false, "let the owner open a shell in the containers on Brine's own host. Needs HTTPS (--secure-cookies) or a loopback address")
 	flag.StringVar(&cfg.SecretProviders, "secret-providers", "", "absolute private operator policy of secret provider connections (Vault KV v2, Infisical, allowlisted files)")
 	flag.StringVar(&cfg.SecretsDir, "secrets-dir", cfg.SecretsDir, "directory on this host where Dill reads secret files")
 	flag.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
@@ -241,7 +241,7 @@ func run() error {
 	// Wire up local agent.
 	ag := agent.NewLocalAgent(eng, runner)
 	if runner.InProcess, err = localValidateOptions(cfg.DataDir); err != nil {
-		log.Printf("the editor cannot validate or format stacks on this machine: %v", err)
+		log.Printf("the editor cannot validate or format stacks on Brine's own host: %v", err)
 	}
 
 	// Initialise git runner.
@@ -258,7 +258,7 @@ func run() error {
 	// other way to deploy.
 	own, err := startLocalAgent(cfg.DataDir, cfg.SecretsDir, cfg.Engine, effectiveHost, docker, log.Printf)
 	if err != nil {
-		log.Printf("Brine's own agent did not start, so stacks on this machine cannot deploy: %v", err)
+		log.Printf("Brine's own agent did not start, so stacks on Brine's own host cannot deploy: %v", err)
 	} else {
 		defer own.Close()
 	}
@@ -272,7 +272,7 @@ func run() error {
 		// The agent still reads: the Containers tab and the stack list use it.
 		srv.EnableLocalAgent(own.Client())
 		srv.SetLocalDeploysOff(own.deployOff)
-		log.Printf("stacks on this machine cannot deploy: %s", own.deployOff)
+		log.Printf("stacks on Brine's own host cannot deploy: %s", own.deployOff)
 	default:
 		srv.EnableLocalAgent(own.Client())
 		srv.SetShutdownDrain(own.Drain)

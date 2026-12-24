@@ -11,7 +11,7 @@ type resourceInventoryData struct {
 	Inventory engine.ResourceInventory
 	// Groups is empty unless hosts are paired; the page is then the plain one.
 	Groups      []hostGroup
-	HostChoices []hostChoice
+	HostChoices []scopeChoice
 }
 
 func (h *Handler) resourceInventory(w http.ResponseWriter, r *http.Request) {

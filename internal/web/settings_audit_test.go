@@ -155,7 +155,7 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 	for _, want := range []string{
 		`<th scope="col">Host</th><th scope="col">Stack</th>`,
 		`container.stop <span class="ui-word ui-word-waiting">emergency</span>`,
-		`<td data-l="Host"><bdi class="audit-host">h1</bdi></td>`, `<td data-l="Host"><bdi class="audit-host">local</bdi></td>`,
+		`<td data-l="Host"><bdi class="audit-host">h1</bdi></td>`, `<td data-l="Host"><bdi class="audit-host">this host</bdi></td>`,
 		`<bdi>web</bdi><div class="ui-cell-sub ui-mono" title="` + revision + `">abababababab</div>`,
 	} {
 		if !strings.Contains(body, want) {

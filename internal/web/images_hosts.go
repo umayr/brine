@@ -32,10 +32,11 @@ func pullRefusal(host hosts.Host) string {
 }
 
 // pullHosts is the Host select: this host, then the paired hosts by name.
-func (h *Handler) pullHosts(want string) []pullHost {
-	out := []pullHost{{ID: localGroupID, Name: "This host"}}
+func (h *Handler) pullHosts(ctx context.Context, want string) []pullHost {
+	names := h.hostNames(ctx)
+	out := []pullHost{{ID: localGroupID, Name: names[localGroupID]}}
 	for _, host := range h.hosts.dir.List() {
-		out = append(out, pullHost{ID: host.ID, Name: host.Name, Why: pullRefusal(host), Selected: want == host.ID})
+		out = append(out, pullHost{ID: host.ID, Name: names[host.ID], Why: pullRefusal(host), Selected: want == host.ID})
 	}
 	picked := false
 	for _, p := range out {

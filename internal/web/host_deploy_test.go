@@ -462,7 +462,7 @@ func TestHostTargetIsRefusedWhileContainersAreThere(t *testing.T) {
 	local := hosttest.NewEngine("local-engine", engine.ContainerInfo{Name: "web-app", State: "running", Stack: "web"})
 	r.handler.agent = agent.NewLocalAgent(local, nil)
 	w := r.post("/web/stacks/web/host", url.Values{"host": {"h1"}})
-	if !strings.Contains(w.Body.String(), "containers on this machine") {
+	if !strings.Contains(w.Body.String(), "containers on synthetic") {
 		t.Fatalf("local containers: %s", w.Body.String())
 	}
 	if st, _ := r.store.Get("web"); st.Host != "" {

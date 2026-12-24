@@ -2,10 +2,10 @@
      A page takes the bar for its own actions by giving its action group the classes ui-bar and ui-bar-actions (see
      docs/ui-components.md); the places then give way to it. A wide page shows neither this bar nor its sheet. */ -}}
 {{define "ui/bar"}}<nav class="ui-bar ui-bar-nav" aria-label="Main navigation">
-  <a href="/" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
-  <a href="/stacks" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
-  <a href="/containers" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
-  <a href="{{.HostsPath}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
+  <a href="{{.At "/"}}" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
+  <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
+  <a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
+  <a href="{{.At .HostsPath}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
   <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "resources")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">

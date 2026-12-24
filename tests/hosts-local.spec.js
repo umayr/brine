@@ -1,12 +1,12 @@
 const { test, expect } = require('@playwright/test');
 
-// This machine's row on the Hosts page, on the fixture without sign-in.
+// Brine's own row on the Hosts page, on the fixture without sign-in.
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 test.skip(!base, 'Read-only fixture required');
 
 for (const theme of ['dark', 'light']) {
   for (const [label, width] of [['desktop', 1440], ['mobile', 390]]) {
-    test(`this machine is the first host, with its engine, socket and state: ${theme} ${label}`, async ({ page }, testInfo) => {
+    test(`Brine's own host is the first, with its engine, socket and state: ${theme} ${label}`, async ({ page }, testInfo) => {
       await page.addInitScript(t => localStorage.setItem('theme', t), theme);
       await page.setViewportSize({ width, height: 850 });
       await page.goto(base + '/hosts');
@@ -14,7 +14,7 @@ for (const theme of ['dark', 'light']) {
       await expect(page.getByRole('heading', { name: /^Hosts/, level: 1 })).toBeVisible();
       await expect(page.getByRole('navigation', { name: 'Main navigation', exact: true }).getByRole('link', { name: 'Hosts', exact: true })).toHaveAttribute('aria-current', 'page');
       const row = page.locator('tr[data-host]').first();
-      await expect(row).toContainText('This machine');
+      await expect(row).toContainText('this host');
       await expect(row).toContainText('Docker');
       await expect(row.locator('.hosts-socket')).toContainText('unused.sock');
       await expect(row.locator('.ui-state')).toBeVisible();
@@ -27,7 +27,7 @@ for (const theme of ['dark', 'light']) {
   }
 }
 
-test('the palette reaches Hosts and Enter on this machine opens its containers', async ({ page }) => {
+test('the palette reaches Hosts and Enter on its own host opens its containers', async ({ page }) => {
   await page.goto(base + '/');
   await page.keyboard.press('ControlOrMeta+k');
   await page.locator('#palette-input').fill('hosts');

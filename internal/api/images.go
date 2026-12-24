@@ -83,7 +83,7 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if creds != nil {
-		writeError(w, http.StatusBadRequest, "Registry credentials are sent only with a paired host (?host=); this machine's pull takes none. Nothing was pulled.")
+		writeError(w, http.StatusBadRequest, "Registry credentials are sent only with a paired host (?host=); a pull on Brine's own host takes none. Nothing was pulled.")
 		return
 	}
 	rc, err := h.agent.Engine().PullImage(r.Context(), req.Ref)

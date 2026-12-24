@@ -6,7 +6,7 @@ test('stack workspace separates source, runtime and variables without hiding act
  await expect(tab('Compose')).toHaveAttribute('aria-selected','true');
  await expect(page.locator('.pk-panel:visible')).toBeVisible();
  await expect(page.locator('.ui-meta')).toContainText('Git');
- await expect(page.locator('.ui-meta')).toContainText('Local');
+ await expect(page.locator('.ui-meta')).toContainText('this host');
  const git=page.getByRole('button',{name:'Git source'});
  await git.click(); await expect(page.locator('#git-source-panel')).toBeHidden();
  await git.click(); await expect(page.locator('#git-source-actions')).toBeVisible();

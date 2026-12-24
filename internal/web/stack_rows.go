@@ -1,0 +1,416 @@
+package web
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
+	"github.com/umayr/brine/internal/hostdeploy"
+	"github.com/umayr/brine/internal/hosts"
+	"github.com/umayr/brine/internal/store"
+)
+
+// The levels of a stack row, worst first.
+const (
+	levelWrong   = "wrong"
+	levelUnknown = "unknown"
+	levelWaiting = "waiting"
+	levelOff     = "off"
+	levelOK      = "ok"
+)
+
+var levelRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2, levelOff: 3, levelOK: 4}
+
+// stackPip is one container of a stack: run, warn, err, stop, unknown or stale
+// (last reported by a host that does not answer).
+type stackPip struct{ State, Label string }
+
+// lastDeploy is the newest deploy of a stack: who sent it and when.
+type lastDeploy struct {
+	Who, Outcome string
+	At           time.Time
+}
+
+// stackFacts is what a list says of one stack. Nothing in it is a guess: what
+// was not read is unknown, never fine.
+type stackFacts struct {
+	Level string
+	// Words says the worst thing in a few words, and More how many other things
+	// there are to say. Words is empty for a stack that is fine.
+	Words string
+	More  int
+	Pips  []stackPip
+	// HostID is "local" for Brine's own machine, HostName what the pages call
+	// it, and Here whether it is the machine Brine runs on.
+	HostID, HostName string
+	Here             bool
+	Address          stackAddress
+	// Version is the main image's tag and Image its reference as reported.
+	Version, Image string
+	// Deployed is nil for a stack with no deploy record, and for a reader who
+	// is not given deploy history.
+	Deployed *lastDeploy
+	// ReadAt is when the containers were read, set only when they are the last
+	// ones a silent host reported.
+	ReadAt time.Time
+}
+
+// stackRow is one stack of a list.
+type stackRow struct {
+	*store.Stack
+	StackSummary
+	stackFacts
+	// AutoDeploys is set when Git auto-deploy runs for the stack, and
+	// AutoStatus is its last pass.
+	AutoDeploys bool
+	AutoStatus  *GitAutoDeployStatus
+	// Updates counts the services with a newer image, PinOutdated those
+	// whose tag moved past the pinned digest.
+	Updates, PinOutdated int
+}
+
+// hostReading is one host's containers by stack, or what is left of them when
+// it cannot be read.
+type hostReading struct {
+	by    map[string][]engine.ContainerInfo
+	known bool
+	// stale is the last read of a host that cannot be read now, and staleAt
+	// when it was made.
+	stale   map[string][]engine.ContainerInfo
+	staleAt time.Time
+	// words say why it cannot be read.
+	words string
+}
+
+func byStack(list []engine.ContainerInfo) map[string][]engine.ContainerInfo {
+	out := map[string][]engine.ContainerInfo{}
+	for _, c := range list {
+		out[c.Stack] = append(out[c.Stack], c)
+	}
+	return out
+}
+
+// stackRows is everything a list needs of these stacks, from one read of each
+// host they are on and none per stack. available is whether the local engine
+// was read.
+func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack) (rows []stackRow, available bool) {
+	ctx := r.Context()
+	local := hostReading{words: "not read"}
+	if h.agent != nil && len(stacks) > 0 {
+		if observed, err := h.agent.Engine().ListContainers(ctx); err == nil {
+			local = hostReading{known: true, by: byStack(observed)}
+		}
+	}
+	names := h.hostNames(ctx)
+	read := map[string]hostReading{}
+	// Deploy history is for a signed-in browser, as on the stack's page.
+	history := auth.CookieAuthenticated(r) && h.hostDeploy != nil
+	for _, stack := range stacks {
+		on, id := local, hostdeploy.LocalHost
+		if stack.Host != "" {
+			id = stack.Host
+			cached, done := read[id]
+			if !done {
+				cached = h.readHost(ctx, id)
+				read[id] = cached
+			}
+			on = cached
+		}
+		row := stackRow{Stack: stack, AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
+			StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
+		row.Updates, row.PinOutdated = h.updateCounts(stack)
+		row.HostID, row.HostName, row.Here = id, cmp.Or(names[id], "its removed host"), stack.Host == "" && h.machineIsHere()
+
+		containers, stale := on.by[stack.Name], false
+		if !on.known {
+			containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
+		}
+		var said []saying
+		if !on.known {
+			said = append(said, saying{levelUnknown, on.words})
+		}
+		containers = serviceContainers(stack.Name, containers)
+		row.Pips, said = pipsOf(stack.Name, containers, stale, said)
+		if on.known {
+			said = append(said, runningSayings(containers)...)
+		}
+		row.Address = addressOf(containers)
+		if main, ok := mainContainer(containers); ok {
+			row.Version, row.Image = imageTag(main.Image), main.Image
+		}
+		if history {
+			row.Deployed, said = h.deployFacts(stack, row.HostName, said)
+		}
+		if row.Updates > 0 {
+			said = append(said, saying{levelWaiting, "update"})
+		}
+		if row.PinOutdated > 0 {
+			said = append(said, saying{levelWaiting, "pin outdated"})
+		}
+		if h.waitingOf(stack.Name) != nil {
+			said = append(said, saying{levelWaiting, "waits for approval"})
+		}
+		if s := row.AutoStatus; s != nil && row.AutoDeploys {
+			switch s.State {
+			case "failed":
+				said = append(said, saying{levelWrong, "auto-deploy failed"})
+			case "unknown":
+				said = append(said, saying{levelUnknown, "auto-deploy unknown"})
+			}
+		}
+		row.Level, row.Words, row.More = verdict(said)
+		rows = append(rows, row)
+	}
+	return rows, local.known
+}
+
+// readHost reads a paired host's containers once, sharing a read that is
+// already running. A host that cannot be read keeps its last read, marked as
+// such.
+func (h *Handler) readHost(ctx context.Context, id string) hostReading {
+	out := hostReading{words: "not read"}
+	if h.hosts == nil {
+		if !h.hostDeployOn() {
+			return out
+		}
+		if by, err := h.hostContainers(ctx, id); err == nil {
+			return hostReading{known: true, by: by}
+		}
+		return out
+	}
+	host, paired := h.hosts.dir.Get(id)
+	if !paired {
+		out.words = "host removed"
+		return out
+	}
+	if v, err := h.hosts.engines.read(ctx, id, kindContainers); err == nil {
+		return hostReading{known: true, by: byStack(v.([]engine.ContainerInfo))}
+	}
+	out.words = silentWords(host, time.Now())
+	if rows, at, ok := h.hosts.engines.lastKnown(host); ok {
+		out.stale, out.staleAt = byStack(rows), at
+	}
+	return out
+}
+
+func silentWords(host hosts.Host, now time.Time) string {
+	switch {
+	case host.Refused != "":
+		return "host refused"
+	case host.Connected:
+		return "not read"
+	case host.LastSeen.IsZero():
+		return "no answer"
+	}
+	return "no answer, " + shortAge(now.Sub(host.LastSeen))
+}
+
+// shortAge is "now", "14 min", "3 h" or "2 d".
+func shortAge(d time.Duration) string {
+	switch {
+	case d < time.Minute:
+		return "under 1 min"
+	case d < time.Hour:
+		return fmt.Sprintf("%d min", int(d/time.Minute))
+	case d < 24*time.Hour:
+		return fmt.Sprintf("%d h", int(d/time.Hour))
+	}
+	return fmt.Sprintf("%d d", int(d/(24*time.Hour)))
+}
+
+// serviceContainers are a stack's containers in a stable order, by service and
+// name. A job's container that ended well is not one of the stack's services.
+func serviceContainers(stack string, list []engine.ContainerInfo) []engine.ContainerInfo {
+	out := slices.DeleteFunc(slices.Clone(list), func(c engine.ContainerInfo) bool {
+		_, job := c.Labels["dill.job"]
+		code, ok := exitCode(c.Status)
+		return job && c.State == "exited" && ok && code == 0
+	})
+	slices.SortStableFunc(out, func(a, b engine.ContainerInfo) int {
+		return cmp.Or(strings.Compare(serviceOf(a, stack), serviceOf(b, stack)), strings.Compare(a.Name, b.Name))
+	})
+	return out
+}
+
+type saying struct{ level, words string }
+
+// pipsOf is one pip per container, and what its containers have to say that is
+// wrong or not known.
+func pipsOf(stack string, containers []engine.ContainerInfo, stale bool, said []saying) ([]stackPip, []saying) {
+	var pips []stackPip
+	bad := map[string][]string{} // words to the services they are said of
+	var order []saying
+	for _, c := range containers {
+		cl, service := classifyContainer(c), serviceOf(c, stack)
+		state, level, words := "unknown", "", ""
+		switch cl.Class {
+		case "running":
+			state = "run"
+		case "unhealthy":
+			state, level, words = "warn", levelWrong, "unhealthy"
+		case "restarting":
+			state, level, words = "warn", levelWrong, "restarting"
+		case "failed":
+			state, level, words = "err", levelWrong, "crashed"
+		case "aside":
+			state, level, words = "stop", levelWrong, "set aside"
+		case "stopped", "completed", "paused":
+			state = "stop"
+		default:
+			level, words = levelUnknown, "not known"
+		}
+		label := service + " " + cmp.Or(words, map[string]string{"run": "running", "stop": "stopped"}[state])
+		if stale {
+			state, label = "stale", "last reported: "+label
+		} else if level != "" {
+			if _, seen := bad[words]; !seen {
+				order = append(order, saying{level, words})
+			}
+			bad[words] = append(bad[words], service)
+		}
+		pips = append(pips, stackPip{State: state, Label: label})
+	}
+	for _, s := range order {
+		if services := bad[s.words]; len(services) > 1 {
+			said = append(said, saying{s.level, fmt.Sprintf("%d %s", len(services), s.words)})
+		} else {
+			said = append(said, saying{s.level, map[string]string{
+				"unhealthy": services[0] + " is unhealthy", "restarting": services[0] + " is restarting",
+				"crashed": services[0] + " crashed", "set aside": "update interrupted", "not known": services[0] + " state not known",
+			}[s.words]})
+		}
+	}
+	return pips, said
+}
+
+// runningSayings says what is off: a stack with nothing running, or part of it.
+func runningSayings(containers []engine.ContainerInfo) []saying {
+	stopped := 0
+	for _, c := range containers {
+		if classifyContainer(c).Group == "stopped" {
+			stopped++
+		}
+	}
+	switch {
+	case len(containers) == 0:
+		return []saying{{levelOff, "not running"}}
+	case stopped == len(containers):
+		return []saying{{levelOff, "stopped"}}
+	case stopped > 0:
+		return []saying{{levelOff, fmt.Sprintf("%d stopped", stopped)}}
+	}
+	return nil
+}
+
+// verdict is the worst level said, its words, and how many more things there
+// are to say.
+func verdict(said []saying) (level, words string, more int) {
+	if len(said) == 0 {
+		return levelOK, "", 0
+	}
+	slices.SortStableFunc(said, func(a, b saying) int { return levelRank[a.level] - levelRank[b.level] })
+	for _, s := range said[1:] {
+		if s.level != levelOff {
+			more++
+		}
+	}
+	return said[0].level, said[0].words, more
+}
+
+// deployCache keeps what each stack's records said until they change, so that a
+// list that is read every few seconds does not parse them every time.
+type deployCache struct {
+	mu sync.Mutex
+	by map[string]deployRead
+}
+
+type deployRead struct {
+	host        string
+	born, stamp time.Time
+	newest      *hostdeploy.Record // newest request sent, jobs left out
+	deploy      *hostdeploy.Record // newest deploy or update sent
+	driftKey    string
+}
+
+func (h *Handler) readDeployFacts(st *store.Stack, host string) (deployRead, error) {
+	records := h.hostDeploy.Store
+	stamp, err := records.Stamp(st.Name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return deployRead{}, nil
+	}
+	if err != nil {
+		return deployRead{}, err
+	}
+	h.lastDeploys.mu.Lock()
+	defer h.lastDeploys.mu.Unlock()
+	if c, ok := h.lastDeploys.by[st.Name]; ok && c.host == host && c.born.Equal(st.CreatedAt) && c.stamp.Equal(stamp) {
+		return c, nil
+	}
+	recs, err := records.ListSince(st.Name, st.CreatedAt)
+	if err != nil {
+		return deployRead{}, err
+	}
+	out := deployRead{host: host, born: st.CreatedAt, stamp: stamp}
+	for _, r := range recs {
+		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
+			continue
+		}
+		if out.newest == nil || sentAt(r).After(sentAt(out.newest)) {
+			out.newest = r
+		}
+		if hostdeploy.IsDeploy(r.ActionName()) && !r.Fenced && (out.deploy == nil || sentAt(r).After(sentAt(out.deploy))) {
+			out.deploy = r
+		}
+	}
+	if d := deployStateOf(recs, host, h.pendingAfter()); d.Last != nil {
+		out.driftKey = d.Last.RequestID + " " + d.Newest
+	}
+	delete(h.lastDeploys.by, st.Name)
+	// A folder changed this recently may change again within the same tick of
+	// the file system's clock, so it is read again next time.
+	if time.Since(stamp) > 2*time.Second {
+		if h.lastDeploys.by == nil {
+			h.lastDeploys.by = map[string]deployRead{}
+		}
+		h.lastDeploys.by[st.Name] = out
+	}
+	return out, nil
+}
+
+// deployFacts is the stack's last deploy, and what its records and last check
+// have to say. Records that cannot be read say the state is not known.
+func (h *Handler) deployFacts(st *store.Stack, hostName string, said []saying) (*lastDeploy, []saying) {
+	host, hosted := h.deployHost(st)
+	if !hosted {
+		return nil, said
+	}
+	read, err := h.readDeployFacts(st, host)
+	if err != nil {
+		return nil, append(said, saying{levelUnknown, "history not read"})
+	}
+	if r := read.newest; r != nil {
+		now := time.Now()
+		if item, ok := deployAttention(stackDeploy{Stack: st.Name, HostName: hostName, Record: r}, now, h.pendingAfter()); ok {
+			level := map[string]string{attentionErr: levelWrong, attentionUnknown: levelUnknown}[item.Sev]
+			said = append(said, saying{cmp.Or(level, levelWaiting), strings.ToLower(item.Kind[:1]) + item.Kind[1:]})
+		} else if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) {
+			said = append(said, saying{levelWaiting, recordAction(r) + " running"})
+		}
+	}
+	if v, ok := h.driftCache.seen(st.Name, read.driftKey); ok && v.Running == "changed" {
+		said = append(said, saying{levelWrong, "changed outside Brine"})
+	}
+	if r := read.deploy; r != nil {
+		return &lastDeploy{Who: r.Actor, At: sentAt(r), Outcome: r.Outcome}, said
+	}
+	return nil, said
+}

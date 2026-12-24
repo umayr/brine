@@ -83,6 +83,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// and the health endpoint.
 	r.Use(authn.Middleware)
 	r.Use(audit.Throttle)
+	r.Use(web.SharedReads)
 	// The role table is read against the router's own patterns.
 	authn.SetRoutes(r)
 

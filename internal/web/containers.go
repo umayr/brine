@@ -23,6 +23,9 @@ import (
 )
 
 func (h *Handler) containerList(w http.ResponseWriter, r *http.Request) {
+	if _, ok := h.scoped(w, r); !ok {
+		return
+	}
 	data := &containerListData{pageData: pageData{Page: "containers"}}
 	if h.groupsOn(r) && !h.containerGroupsPage(w, r, data) {
 		return
@@ -113,7 +116,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 		return
 	}
 	if host, _ := h.deployHost(stack); host != hostdeploy.LocalHost {
-		http.Error(w, "Owning stack deploys to a host, not this machine; no action was taken", http.StatusConflict)
+		http.Error(w, "Owning stack deploys to a host, not Brine's own; no action was taken", http.StatusConflict)
 		return
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)

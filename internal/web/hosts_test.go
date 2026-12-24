@@ -239,7 +239,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
-	if len(rows) != 6 || !strings.Contains(rows[localHostName], `data-host="local"`) {
+	if len(rows) != 6 || !strings.Contains(rows[thisHost], `data-host="local"`) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{

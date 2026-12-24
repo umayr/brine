@@ -25,42 +25,34 @@ func (h *Handler) groupsOn(r *http.Request) bool {
 	return h.hosts != nil && auth.IsAccount(r) && len(h.hosts.dir.List()) > 0
 }
 
-type hostChoice struct {
-	ID, Name string
-	Selected bool
-}
-
 // containerGroupsPage builds the groups of the list: this host first, then the
 // paired hosts by name. A group that has not been read yet is a skeleton, which
 // reads itself when it is on screen.
 func (h *Handler) containerGroupsPage(w http.ResponseWriter, r *http.Request, data *containerListData) bool {
-	groups, choices, ok := h.groupsPage(w, r, kindContainers)
-	data.Groups, data.HostChoices = groups, choices
+	groups, _, ok := h.groupsPage(w, r, kindContainers)
+	data.Groups = groups
 	return ok
 }
 
 // groupsPage is the skeletons of a page that lists one kind of inventory by host,
-// and the host select that narrows it with ?host=.
-func (h *Handler) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, choices []hostChoice, ok bool) {
-	want := r.URL.Query().Get("host")
-	all := h.hosts.dir.List()
-	if want != "" && want != localGroupID {
-		if _, found := h.hosts.dir.Get(want); !found {
-			http.Error(w, "Host not found", http.StatusNotFound)
-			return nil, nil, false
+// and the hosts that narrow it with ?host=.
+func (h *Handler) groupsPage(w http.ResponseWriter, r *http.Request, kind string) (groups []hostGroup, choices []scopeChoice, ok bool) {
+	scope, ok := h.scoped(w, r)
+	if !ok {
+		return nil, nil, false
+	}
+	names := h.hostNames(r.Context())
+	if scope.Covers(localGroupID) {
+		groups = append(groups, localSkeleton(kind, names[localGroupID]))
+	}
+	for _, host := range h.hosts.dir.List() {
+		if scope.Covers(host.ID) {
+			g := h.hosts.engines.skeleton(host, kind)
+			g.Name = names[host.ID]
+			groups = append(groups, g)
 		}
 	}
-	choices = []hostChoice{{ID: "", Name: "All hosts", Selected: want == ""}, {ID: localGroupID, Name: "This host", Selected: want == localGroupID}}
-	if want == "" || want == localGroupID {
-		groups = append(groups, localSkeleton(kind))
-	}
-	for _, host := range all {
-		choices = append(choices, hostChoice{ID: host.ID, Name: host.Name, Selected: want == host.ID})
-		if want == "" || want == host.ID {
-			groups = append(groups, h.hosts.engines.skeleton(host, kind))
-		}
-	}
-	return groups, choices, true
+	return groups, scope.Choices, true
 }
 
 // containerGroup is one host's group, read now. ?kind= says what to list; it is
@@ -89,6 +81,7 @@ func (h *Handler) containerGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		g = h.hosts.engines.groupOf(r.Context(), host, kind)
+		g.Name = h.hostName(host.ID)
 	}
 	g.limit(mayOf(r))
 	h.renderPartial(w, r, "container-group", g)

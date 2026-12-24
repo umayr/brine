@@ -41,7 +41,7 @@ func localEngineHandler(eng containerListEngine) *Handler {
 // Without Brine's own agent the row is what one container listing observed.
 func TestThisMachineRow(t *testing.T) {
 	row, body := thisMachineRow(t, localEngineHandler(containerListEngine{}))
-	for _, want := range []string{`data-href="/containers"`, "This machine", "Docker", "unix:///synthetic/docker.sock", "ui-state-ok", "Reachable", `href="/containers"`, "stacks on this machine cannot deploy"} {
+	for _, want := range []string{`data-href="/containers"`, ">this host<", "Docker", "unix:///synthetic/docker.sock", "ui-state-ok", "Reachable", `href="/containers"`, "stacks on Brine&#39;s own host cannot deploy"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("row lacks %q: %s", want, row)
 		}
