@@ -568,11 +568,9 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.composed, err = ports.ListComposeMounts(ctx); err != nil {
 		return out, err
 	}
+	// Only a note depends on it, so an engine that does not say stops no plan.
 	boots, err := orchestrator.StartsUnlessStopped(ctx, engine)
-	if err != nil {
-		return out, err
-	}
-	out.staysDown = !boots
+	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
 	return out, nil
