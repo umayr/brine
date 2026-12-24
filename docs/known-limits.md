@@ -10,7 +10,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   cgroups).
 - Registry credentials are never stored. Deploys use the registry logins Dill
   already has.
-- Notifications are outgoing webhooks only.
+- Notifications are outgoing webhooks only. A [later
+  version](deploying.md#later-versions) sends none.
+- A version is judged by its number, not by when it was published. An old tag
+  with a higher number is offered as newer: check the plan and release notes.
 
 ## Pruning deletes what Dill keeps
 

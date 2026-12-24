@@ -67,8 +67,12 @@ also for Brine's own host (host `local`). It saves nothing.
 `enabled`, `known`, `checked_at`, `note` and `services` (`service`, `image`,
 `state` of `available`, `current`, `pin_outdated`, `cannot_tell` or
 `not_running`, `reason`, `digest`, `checked_at`, `since`). `pin_outdated` means
-the recipe's digest has to be edited: an update does not fetch `digest`. `known: false` does not mean up to date. `POST .../updates`
-checks now and answers the same.
+the recipe's digest has to be edited: an update does not fetch `digest`.
+`known: false` does not mean up to date. A service with a version tag also has
+`versions` ([later versions](deploying.md#later-versions)): `state`, `reason`,
+`newer` (`step`, `tag`, `digest`), `release_notes` and `checked_at`. No
+`versions`, or `no_versions: true` for an older agent, does not mean there is
+none. `POST .../updates` checks now and answers the same.
 
 ## Saved data
 

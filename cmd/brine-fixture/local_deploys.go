@@ -248,7 +248,11 @@ func fixtureCheckout(st *store.FSStore, name, repo, origin string) error {
 func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gitStacks, rollback bool, eng *fixtureEngine, secrets *secretfiles.Manager) (func(), *hostdeploy.Store, error) {
 	if rollback {
 		for _, name := range []string{rollbackRefusedStack, earlierStack} {
-			if _, err := st.Create(name, fixturePkl(name)); err != nil {
+			recipe := fixturePkl(name)
+			if name == earlierStack {
+				recipe += "\nlocal dbImage = \"" + fixtureVersionedImage + "\"\n"
+			}
+			if _, err := st.Create(name, recipe); err != nil {
 				return nil, nil, err
 			}
 		}

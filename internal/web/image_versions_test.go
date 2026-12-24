@@ -25,18 +25,18 @@ func (d *deployHost) CheckImageVersions(_ context.Context, r *agentapi.CheckImag
 
 func TestReleaseNotesLink(t *testing.T) {
 	for source, want := range map[string]string{
-		"https://github.com/grafana/grafana":                 "https://github.com/grafana/grafana/releases",
-		"https://github.com/nginx/docker-nginx.git#main:x":   "https://github.com/nginx/docker-nginx/releases",
-		"https://github.com/a/b/tree/main/docker?token=x":    "https://github.com/a/b/releases",
-		"https://gitlab.com/group/sub/app/-/tree/main":       "https://gitlab.com/group/sub/app/-/releases",
-		"https://codeberg.org/forgejo/forgejo":               "https://codeberg.org/forgejo/forgejo/releases",
-		"https://git.example.com/app":                        "https://git.example.com/app",
-		"https://github.com/":                                "https://github.com/",
-		"http://github.com/a/b":                              "",
-		"https://user:secret@github.com/a/b":                 "",
-		"javascript:alert(1)":                                "",
-		"git@github.com:a/b.git":                             "",
-		"":                                                   "",
+		"https://github.com/grafana/grafana":               "https://github.com/grafana/grafana/releases",
+		"https://github.com/nginx/docker-nginx.git#main:x": "https://github.com/nginx/docker-nginx/releases",
+		"https://github.com/a/b/tree/main/docker?token=x":  "https://github.com/a/b/releases",
+		"https://gitlab.com/group/sub/app/-/tree/main":     "https://gitlab.com/group/sub/app/-/releases",
+		"https://codeberg.org/forgejo/forgejo":             "https://codeberg.org/forgejo/forgejo/releases",
+		"https://git.example.com/app":                      "https://git.example.com/app",
+		"https://github.com/":                              "https://github.com/",
+		"http://github.com/a/b":                            "",
+		"https://user:secret@github.com/a/b":               "",
+		"javascript:alert(1)":                              "",
+		"git@github.com:a/b.git":                           "",
+		"":                                                 "",
 	} {
 		if got := releaseNotes(source); got != want {
 			t.Errorf("%q: %q, want %q", source, got, want)
