@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -216,11 +217,17 @@ func TestCatalogFromGit(t *testing.T) {
 	if header.Get("HX-Redirect") != "/settings/catalogs" {
 		t.Fatal(body)
 	}
-	sources, err := f.s.web.CatalogSources().List()
-	if err != nil || len(sources) != 1 {
-		t.Fatal(sources, err)
+	var list struct {
+		Apps []struct{ Source string }
 	}
-	id := sources[0].ID
+	if err := json.Unmarshal(request(f.s, http.MethodGet, "/api/catalog", "", bearer).Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(list.Apps, func(a struct{ Source string }) bool { return a.Source != "brine" })
+	if i < 0 {
+		t.Fatal("no app of the added catalog", list)
+	}
+	id := list.Apps[i].Source
 	_, page, _ := f.get("/catalog")
 	if strings.Contains(page, "<script>alert") || !strings.Contains(page, "&lt;script&gt;alert") || strings.Count(page, `aria-label="Use Uptime Kuma from `) != 2 || !strings.Contains(page, "format 9") {
 		t.Fatal(page)

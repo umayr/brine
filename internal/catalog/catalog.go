@@ -269,7 +269,7 @@ func (a App) check() error {
 var (
 	// Any read of the recipe, and the one kind an app may make.
 	anyRead = regexp.MustCompile(`\bread[?*]?\s*\(`)
-	envRead = regexp.MustCompile(`\bread\??\s*\(\s*"env:BRINE_VAR_([A-Z0-9_]*)"\s*\)`)
+	envRead = regexp.MustCompile(`\bread\??\s*\(\s*"env:BRINE_VAR_([A-Z0-9_]{0,128})"\s*\)`)
 )
 
 // checkRecipe refuses a recipe that reads anything no input names, or whose

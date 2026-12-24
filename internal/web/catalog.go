@@ -32,9 +32,6 @@ const (
 // the built-in one is offered.
 func (h *Handler) EnableCatalog(s *catalog.Sources) { h.catalogSources = s }
 
-// CatalogSources are the catalogs an owner added, or nil.
-func (h *Handler) CatalogSources() *catalog.Sources { return h.catalogSources }
-
 // catalogShelf is one catalog as it is read now.
 type catalogShelf struct {
 	// ID is catalog.BuiltinSource or an added source's.
