@@ -17,9 +17,7 @@ import (
 func (s *Server) mountAgents(r chi.Router) {
 	service := &agents.Service{Stacks: s.store, Drafts: drafts.Open(s.cfg.DataDir)}
 	if s.agent != nil {
-		if service.Dill = s.agent.Dill(); service.Dill != nil {
-			service.CheckDraft = service.Dill.CheckDraft
-		}
+		service.Dill = s.agent.Dill()
 	}
 	s.agents = &agents.Server{Service: service, Settings: agents.SettingsStore{Dir: s.cfg.DataDir}, Address: publicOrigin(s.cfg.OIDC.PublicURL), Version: func() string { return s.Version }}
 	s.web.EnableAgents(s.agents)

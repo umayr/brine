@@ -52,6 +52,7 @@ type BoundStack struct {
 type Proposal struct {
 	Stacks []BoundStack `json:"stacks,omitempty"`
 	Logs   bool         `json:"logs,omitempty"`       // read the containers' logs
+	Values bool         `json:"values,omitempty"`     // read the values of the stacks' variables
 	New    bool         `json:"new_stacks,omitempty"` // propose stacks that do not exist
 }
 
@@ -90,6 +91,8 @@ func (p Proposal) names(name string) bool {
 // Proposer is the token behind a request that proposes changes.
 type Proposer struct {
 	TokenID, Token string
+	// Maker is who made the token, as [Who] names people.
+	Maker string
 	Proposal
 }
 

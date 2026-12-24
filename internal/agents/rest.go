@@ -87,6 +87,9 @@ func (s *Server) Mount(r chi.Router) {
 func (s *Server) rest(name string, status int, call func(*http.Request, auth.Proposer) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		audit.NoteObject(r.Context(), name)
+		if name != ToolSaveDraft && name != callDiscardDraft {
+			audit.Repeats(r.Context())
+		}
 		p, ok := auth.ProposerOf(r.Context())
 		if !ok {
 			writeProblem(w, &Problem{403, "only a token for proposing changes can be used here"})

@@ -25,7 +25,7 @@ func TestMCPIsOffUnlessItsSettingsSayOn(t *testing.T) {
 	file := filepath.Join(rig.dir, agents.SettingsFile)
 	expect := func(what string, on bool) {
 		t.Helper()
-		rig.s.agents.ResetLimits()
+		rig.unlimited()
 		for _, method := range []string{"POST", "GET", "DELETE"} {
 			w := rig.do(token, method, "/mcp", `{"jsonrpc":"2.0","id":1,"method":"initialize"}`)
 			want := 404
@@ -131,7 +131,7 @@ func TestAToolThatIsOffIsNotThere(t *testing.T) {
 		t.Fatal("a tool is not covered here")
 	}
 	for _, off := range allTools() {
-		rig.s.agents.ResetLimits()
+		rig.unlimited()
 		on := slices.DeleteFunc(allTools(), func(name string) bool { return name == off })
 		rig.mcpOn(on...)
 		if got := rig.tools(token); !slices.Equal(got, on) {
@@ -231,7 +231,7 @@ func TestMCPProtocol(t *testing.T) {
 		"two origins":              {"tools/list", nil, header("Origin", "http://localhost", "http://localhost"), 403, -32600},
 		"localhost":                {"tools/list", nil, func(r *http.Request) { r.Host = "localhost:8080"; r.Header.Set("Origin", "http://localhost:8080") }, 200, 0},
 	} {
-		rig.s.agents.ResetLimits()
+		rig.unlimited()
 		w := rig.rpc(token, c.method, c.params, c.change)
 		var out struct {
 			JSONRPC string
@@ -242,7 +242,7 @@ func TestMCPProtocol(t *testing.T) {
 		}
 	}
 
-	rig.s.agents.ResetLimits()
+	rig.unlimited()
 	w := rig.rpc(token, "server/discover", nil, nil)
 	for _, want := range []string{`"supportedVersions":["2026-07-28","2025-11-25","2025-06-18"]`, `"ttlMs":0`, `"cacheScope":"private"`, `"resultType":"complete"`, `"name":"brine"`} {
 		if !strings.Contains(w.Body.String(), want) {
@@ -285,7 +285,7 @@ func TestMCPProtocol(t *testing.T) {
 		{"2025-11-25", `{"jsonrpc":"2.0","id":2,"result":{}}`, 400, `-32600`},
 		{"2025-11-25", `{`, 400, `-32700`},
 	} {
-		rig.s.agents.ResetLimits()
+		rig.unlimited()
 		if w := old(c.version, c.body); w.Code != c.status || !strings.Contains(w.Body.String(), c.want) {
 			t.Errorf("%s: %d %s", c.body, w.Code, w.Body)
 		}

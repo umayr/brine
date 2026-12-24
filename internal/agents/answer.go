@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
@@ -46,20 +48,24 @@ type CheckAnswer struct {
 }
 
 func checkAnswer(c checked) *CheckAnswer {
-	hide := func(s string) string { return hideValues(s, c.given) }
-	out := &CheckAnswer{Valid: c.Valid, Reason: string(c.Reason), Detail: hide(c.Detail), NotGiven: c.notGiven, NotSet: c.notSet}
+	out := &CheckAnswer{Valid: c.Valid, Reason: string(c.Reason), Detail: c.Detail, NotGiven: c.notGiven, NotSet: c.notSet}
 	for _, d := range c.Diagnostics {
-		out.Places = append(out.Places, Place{File: d.File, Line: d.Line, Column: d.Column, Message: hide(d.Message)})
+		out.Places = append(out.Places, Place{File: d.File, Line: d.Line, Column: d.Column, Message: d.Message})
 	}
 	for _, n := range c.Needs {
-		out.Asks = append(out.Asks, Asks{string(n.Kind), n.Workload, hide(n.Value)})
+		out.Asks = append(out.Asks, Asks{string(n.Kind), n.Workload, n.Value})
 	}
+	var notes []string
 	switch {
 	case c.NeedsNetwork:
-		out.Note = "The recipe needs something from the network, which a draft never gets: a package this Brine has not downloaded, or an https: read. Import what the stack's files already import, or ask a person."
+		notes = append(notes, "The recipe needs something from the network, which a draft never gets: a package this Brine has not downloaded, or an https: read. Import what the stack's files already import, or ask a person.")
 	case len(c.notGiven) > 0:
-		out.Note = "A draft is given only the variables the stack's saved files already read by a plain name. A person can still accept it and set the others."
+		notes = append(notes, "A draft is given only the variables the stack's saved files already read by a plain name. A person can still accept it and set the others.")
 	}
+	if c.standIns {
+		notes = append(notes, "Checked with stand-ins for the variables' values, which this token may not read: as many digits for a number, true for a boolean, <NAME> for anything else. With the real values the answer can differ.")
+	}
+	out.Note = strings.Join(notes, " ")
 	return out
 }
 
@@ -74,7 +80,12 @@ func (s *Service) Check(ctx context.Context, p auth.Proposer, in Input) (*CheckA
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.check(ctx, got)
+	leave, err := s.agents.enter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	c, err := s.check(ctx, got, p.Values)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +98,16 @@ type PlanField struct {
 	Before string `json:"before,omitempty"`
 	After  string `json:"after,omitempty"`
 	Hidden bool   `json:"hidden,omitempty"`
+	// Note says that what Before would be is left out.
+	Note string `json:"note,omitempty"`
 }
+
+const oldValueNote = "changes; old value not shown"
+
+// showsBefore reports whether an agent may read a field as it is now. What runs
+// was deployed with values an agent may not know; its images and ports it can
+// see anyway, or are nothing private.
+func showsBefore(field string) bool { return field == "image" || strings.HasPrefix(field, "port.") }
 
 // PlanChange is what a deploy would do to one thing.
 type PlanChange struct {
@@ -148,7 +168,12 @@ func (s *Service) Plan(ctx context.Context, p auth.Proposer, id, brine string) (
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.check(ctx, got)
+	leave, err := s.agents.enter(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	c, err := s.check(ctx, got, p.Values)
 	if err != nil {
 		return nil, err
 	}
@@ -157,17 +182,31 @@ func (s *Service) Plan(ctx context.Context, p auth.Proposer, id, brine string) (
 		out.Refused = "the recipe is not valid"
 		return out, nil
 	}
-	plan, err := s.plan(ctx, got, c.given)
+	given := c.given
+	if !p.Values {
+		if readsMore(got.files()) {
+			out.Refused = "the recipe reads variables, or something by a name it works out, and this token may not read variables' values; a person sees the plan on the review page"
+			return out, nil
+		}
+		given = map[string]string{}
+	}
+	plan, err := s.plan(ctx, got, given)
 	if err != nil {
-		out.Refused, out.Detail = refusal(err, c.given)
+		out.Refused, out.Detail = refusal(err)
 		return out, nil
 	}
-	fillPlan(out, plan, c.given)
+	fillPlan(out, plan)
 	return out, nil
 }
 
+// readsMore reports whether a plan of files made without any variable could
+// differ from the one a deploy makes.
+func readsMore(files map[string]string) bool {
+	return len(drafts.Reads(files)) > 0 || slices.ContainsFunc(drafts.Unclears(files), func(u drafts.Unclear) bool { return u.Kind == drafts.WorkedOut })
+}
+
 // refusal says why a host planned nothing, in words an agent may read.
-func refusal(err error, given map[string]string) (why, detail string) {
+func refusal(err error) (why, detail string) {
 	var refused *hostdeploy.Refused
 	var problem *Problem
 	switch {
@@ -178,7 +217,7 @@ func refusal(err error, given map[string]string) (why, detail string) {
 	case errors.As(err, &refused):
 		switch reason := refused.Refusal.GetReason(); host.Reason(reason) {
 		case host.ReasonEvaluationFailed, host.ReasonInvalidConfig:
-			return "the host refused the recipe", hideValues(refused.Refusal.GetDetail(), given)
+			return "the host refused the recipe", refused.Refusal.GetDetail()
 		case "":
 			return "the host refused the plan; the review page says why", ""
 		default:
@@ -188,16 +227,19 @@ func refusal(err error, given map[string]string) (why, detail string) {
 	return "the host could not plan it right now", ""
 }
 
-func fillPlan(out *PlanAnswer, plan *agentapi.DeployPlan, given map[string]string) {
+func fillPlan(out *PlanAnswer, plan *agentapi.DeployPlan) {
 	out.Planned = true
 	for _, c := range plan.GetChanges() {
-		change := PlanChange{Kind: c.GetResource().GetKind(), Name: hideValues(c.GetResource().GetName(), given), Service: c.GetResource().GetService(), Verb: c.GetVerb()}
+		change := PlanChange{Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), Verb: c.GetVerb()}
 		for _, f := range c.GetFields() {
-			if f.GetRedacted() {
-				change.Fields = append(change.Fields, PlanField{Name: f.GetName(), Hidden: true})
-				continue
+			field := PlanField{Name: f.GetName(), Before: f.GetBefore(), After: f.GetAfter()}
+			switch {
+			case f.GetRedacted():
+				field = PlanField{Name: f.GetName(), Hidden: true}
+			case field.Before != "" && !showsBefore(field.Name):
+				field.Before, field.Note = "", oldValueNote
 			}
-			change.Fields = append(change.Fields, PlanField{Name: f.GetName(), Before: hideValues(f.GetBefore(), given), After: hideValues(f.GetAfter(), given)})
+			change.Fields = append(change.Fields, field)
 		}
 		out.Changes = append(out.Changes, change)
 	}

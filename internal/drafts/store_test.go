@@ -12,7 +12,7 @@ import (
 )
 
 func draft(stack string) Draft {
-	return Draft{Stack: stack, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "config {}\n"}, Author: "token:ci", AuthorID: "one"}
+	return Draft{Stack: stack, Made: "made", Base: "base", Files: map[string]string{"compose.pkl": "config {}\n"}, Author: "token:ci", AuthorID: "one", Maker: "ada"}
 }
 
 func save(t *testing.T, s *Store, d Draft) Draft {
@@ -81,7 +81,7 @@ func TestDraftRules(t *testing.T) {
 	if _, err := s.Save(d); err == nil {
 		t.Error("a note that reorders text was kept")
 	}
-	d = Draft{Stack: "fresh", New: true, Files: map[string]string{"other.pkl": ""}, Author: "a", AuthorID: "one"}
+	d = Draft{Stack: "fresh", New: true, Files: map[string]string{"other.pkl": ""}, Author: "a", AuthorID: "one", Maker: "ada"}
 	if _, err := s.Save(d); err == nil {
 		t.Error("a new stack without its recipe was kept")
 	}
@@ -230,7 +230,7 @@ func TestWaitingFollowsEveryChange(t *testing.T) {
 	}
 	save := func(stack string) Draft {
 		t.Helper()
-		d, err := s.Save(Draft{Stack: stack, New: true, Files: map[string]string{Entrypoint: "// x"}, Author: "a", AuthorID: "a"})
+		d, err := s.Save(Draft{Stack: stack, New: true, Files: map[string]string{Entrypoint: "// x"}, Author: "a", AuthorID: "a", Maker: "ada"})
 		if err != nil {
 			t.Fatal(err)
 		}

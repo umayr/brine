@@ -168,6 +168,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, p auth.Proposer,
 	case req.Method == "tools/call":
 		if t := toolNamed(params.Name); t != nil {
 			audit.NoteObject(r.Context(), t.Name)
+			if !t.writes {
+				audit.Repeats(r.Context())
+			}
 		} else {
 			audit.NoteObject(r.Context(), "unknown tool")
 		}

@@ -104,11 +104,18 @@ type proposeRig struct {
 
 func newProposeRig(t *testing.T) *proposeRig {
 	t.Helper()
+	return newProposeRigWith(t, func(*classFixture) {})
+}
+
+// newProposeRigWith has prepare change who can sign in before Brine starts.
+func newProposeRigWith(t *testing.T, prepare func(*classFixture)) *proposeRig {
+	t.Helper()
 	pkl, err := exec.LookPath("pkl")
 	if err != nil {
 		t.Skip("pkl is not installed")
 	}
 	f := newClassFixture(t)
+	prepare(f)
 	rig := &proposeRig{classFixture: f, t: t, dir: t.TempDir()}
 	if rig.stacks, err = store.NewFSStore(rig.dir); err != nil {
 		t.Fatal(err)
@@ -139,7 +146,7 @@ func newProposeRig(t *testing.T) *proposeRig {
 	rig.host = &proposeHost{syntheticHost: &syntheticHost{actions: []string{"up"}}, drafts: true, answer: &agentapi.PlanDraftResponse{Answer: &agentapi.PlanDraftResponse_Plan{Plan: &agentapi.DeployPlan{
 		UncheckedSecrets: []string{"db"},
 		Changes: []*agentapi.PlannedChange{{Verb: "recreate", Resource: &agentapi.DeployResource{Kind: "container", Name: "app-web", Service: "web"},
-			Fields: []*agentapi.PlannedField{{Name: "image", Before: "old", After: givenValue}, {Name: "env.KEY", Before: "secret-before", After: "secret-after", Redacted: true}}}},
+			Fields: []*agentapi.PlannedField{{Name: "image", Before: "old", After: "new"}, {Name: "env.KEY", Before: "secret-before", After: "secret-after", Redacted: true}}}},
 		Checks: &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{{Id: "ports", Status: "failed", Detail: "taken by other-stack-container"}}},
 	}}}}
 	rig.host.existing = []*agentapi.Container{container("id-app", "app-web", "app"), container("id-other", "other-web", "other"), container("id-none", "loose", "")}
@@ -312,9 +319,10 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 	files := map[string]string{"compose.pkl": proposeRecipe(`read("env:BRINE_VAR_IMAGE")`) + "// " + draftText + "\n"}
 	in := draftOf("app", files)
 	in["source_digest"], in["note"] = read.Digest, "a note"
-	if got := rig.ok(token, "POST", "/api/agent/check", in); got["valid"] != true || strings.Contains(fmt.Sprint(got), givenValue) || !strings.Contains(fmt.Sprint(got["asks_for"]), "[hidden]") {
+	if got := rig.ok(token, "POST", "/api/agent/check", in); got["valid"] != true || strings.Contains(fmt.Sprint(got), givenValue) || !strings.Contains(fmt.Sprint(got["asks_for"]), "<IMAGE>") {
 		t.Fatal(got)
 	}
+	files["compose.pkl"] = proposeRecipe(`"example.test/web:2"`)
 	saved := rig.ok(token, "POST", "/api/agent/drafts", in)
 	id := saved["id"].(string)
 	if saved["review"] != "/drafts/"+id {
@@ -330,9 +338,9 @@ func TestAnAgentReadsSavesChecksAndPlans(t *testing.T) {
 			t.Errorf("the plan shows %s", hidden)
 		}
 	}
-	// The host was given the one variable the saved source reads, and nothing
-	// but the draft's plan was asked of it.
-	if len(rig.host.sent) != 1 || len(rig.host.sent[0].Variables) != 1 || rig.host.sent[0].Variables["BRINE_VAR_IMAGE"] != givenValue {
+	// The host was given no variable, and nothing but the draft's plan was asked
+	// of it.
+	if len(rig.host.sent) != 1 || len(rig.host.sent[0].Variables) != 0 {
 		t.Fatal(rig.host.sent)
 	}
 	if rig.host.syntheticHost.sent() != 0 {
@@ -531,7 +539,7 @@ func TestADraftReachesNothing(t *testing.T) {
 			}
 		}
 		// The rate limit is not what is tested here.
-		rig.s.agents.ResetLimits()
+		rig.unlimited()
 	}
 	select {
 	case <-asked:

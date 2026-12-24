@@ -799,7 +799,7 @@ func (a *Authenticator) personalToken(secret string) (actor, person string, role
 	role, _ = ParseRole(found.Role)
 	if found.Proposal != nil {
 		role = rolePropose
-		proposer = &Proposer{TokenID: found.ID, Token: found.Name, Proposal: *found.Proposal.clone()}
+		proposer = &Proposer{TokenID: found.ID, Token: found.Name, Maker: cmp.Or(found.Person, LocalOwner), Proposal: *found.Proposal.clone()}
 	}
 	expires = found.Expires
 	if found.Person != "" {

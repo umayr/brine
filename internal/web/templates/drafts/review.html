@@ -20,28 +20,28 @@
   {{if and .Review (not .Blocked)}}<form id="draft-accept" method="post" action="/drafts/{{.ID}}/accept" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"></form>{{end}}
   <form id="draft-discard" method="post" action="/drafts/{{.ID}}/discard" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
   <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Draft actions">
-    {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" aria-describedby="draft-accept-note">Accept</button>{{end}}
+    {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" disabled autocomplete="off" aria-describedby="draft-accept-note{{if or .Unattended .UnattendedUnknown}} draft-unattended{{end}}">Accept</button>{{end}}
     <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-outline" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button>
   </div>
   {{if .Review}}
-  {{if not .Blocked}}<p class="set-note" id="draft-accept-note">Accepting saves these files as the stack's, as if you typed them. It deploys nothing: plan the stack afterwards.</p>
+  {{if not .Blocked}}{{if .Unattended}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "note" "Attr" (attr "id" "draft-unattended"))}}<b>These run the accepted files without anyone reading a plan</b> <span>{{range $i, $t := .Unattended}}{{if $i}} {{end}}{{$t}}{{end}}</span>{{template "ui/alert-close"}}
+  {{else if .UnattendedUnknown}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "note" "Attr" (attr "id" "draft-unattended"))}}<span>The stack's schedules and triggers cannot be read, so one may deploy the accepted files without anyone reading a plan.</span>{{template "ui/alert-close"}}{{end}}
+  <p class="set-note" id="draft-accept-note">Accept waits for the check below. It saves these files as the stack's, as if you typed them, and deploys nothing: you plan the stack next.</p>
   <section aria-labelledby="draft-check">
     <h2 id="draft-check" class="ui-section-title">Check and plan</h2>
-    <div id="draft-findings" hx-post="/drafts/{{.ID}}/review" hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"
-      hx-on::send-error="this.textContent = 'Brine did not answer, so nothing is known about this draft. Reload to ask again.'"
-      hx-on::timeout="this.textContent = 'The check took too long, so nothing is known about this draft. Reload to ask again.'"
-      hx-on::response-error="this.textContent = 'The check failed, so nothing is known about this draft. Reload to ask again.'"><p class="ui-note" role="status">Checking the draft and planning it on its host. Nothing is changed…</p></div>
-    <noscript><p class="ui-note">The check and the plan need JavaScript.</p></noscript>
+    <div id="draft-findings" data-digest="{{.Digest}}" hx-post="/drafts/{{.ID}}/review" hx-vals='{"digest":"{{.Digest}}"}' hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"><p class="ui-note" role="status">Checking the draft and planning it on its host. Nothing is changed…</p></div>
+    <noscript><p class="ui-note">The check, the plan and Accept need JavaScript.</p></noscript>
   </section>{{end}}
   <section aria-labelledby="draft-files">
     <h2 id="draft-files" class="ui-section-title">Files</h2>
-    {{range .Files}}<div class="draft-file"><h3><code>{{.Path}}</code> <span class="ui-cell-sub">{{if eq .Change "Add"}}new file{{else}}changed{{end}}</span></h3>
+    {{range .Files}}<div class="draft-file"><h3><code>{{.Path}}</code> <span class="ui-cell-sub">{{if .New}}new file{{else}}changed{{end}}</span></h3>
     {{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>This file holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-close"}}{{end}}
-    {{if .Unavailable}}<p class="set-note">{{.Unavailable}} This is the whole new file.</p><pre class="ui-diff-src" tabindex="0" aria-label="New text of {{.Path}}">{{.Text}}</pre>
-    {{else}}<pre class="ui-diff-src" tabindex="0" aria-label="Difference in {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{end}}</div>
+    {{with .Unshown}}<p class="set-note">{{.}}</p>{{else}}{{if .Whole}}<p class="set-note">Too much changed to compare line by line: this is all of the old text (−), then all of the new (+).</p>{{end}}{{end}}
+    {{if .Lines}}<pre class="ui-diff-src" tabindex="0" aria-label="Difference in {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{else if not .Unshown}}<p class="set-note">{{if .New}}The file is empty.{{else}}Everything in it is removed.{{end}}</p>{{end}}</div>
     {{else}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
   </section>
   {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other drafts for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{.Author}}, {{.Saved.UTC.Format "2 Jan 15:04 UTC"}}</a></li>{{end}}</ul></section>{{end}}
+  <script src="/static/draft-review.js" defer></script>
   {{end}}
 </div>
 {{end}}

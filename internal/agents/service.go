@@ -5,20 +5,16 @@
 package agents
 
 import (
-	"cmp"
 	"context"
 	"errors"
-	"io"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
-	"github.com/umayr/brine/internal/configvars"
 	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
@@ -29,7 +25,7 @@ import (
 // Limits on what one call takes and gives.
 const (
 	checkTime = 45 * time.Second
-	planTime  = 2 * time.Minute
+	planTime  = time.Minute
 	readTime  = 20 * time.Second
 	lockTime  = 10 * time.Second
 
@@ -63,6 +59,7 @@ var (
 	ErrNotOwn        = &Problem{403, "another token saved this draft, so this one can only read it"}
 	ErrTooMany       = &Problem{429, "this token made too many calls; wait a moment"}
 	ErrBusyAgent     = &Problem{429, "this token already has a check or plan running; wait for its answer"}
+	errBusy          = &Problem{429, "another draft is being checked; try again"}
 	errLines         = &Problem{400, "ask for 1 to 500 lines"}
 	errBody          = &Problem{413, "what was sent is too large or was cut off"}
 	errSource        = &Problem{503, "this stack's files cannot all be read; planning the stack in Brine says why"}
@@ -74,9 +71,7 @@ var (
 type Service struct {
 	Stacks store.StackStore
 	Drafts *drafts.Store
-	Dill   *dill.Runner // nil without one; it holds the stacks' locks
-	// CheckDraft evaluates files as dill.Runner does, or is nil.
-	CheckDraft func(ctx context.Context, stack, entrypoint string, files, variables map[string]string) (host.Validation, error)
+	Dill   *dill.Runner // nil without one; it holds the stacks' locks and checks drafts
 	// Deploy reaches the hosts, Brine's own agent included, or is nil.
 	Deploy func() *hostdeploy.Service
 	// Host is where a stack deploys, and whether that can be asked.
@@ -84,7 +79,8 @@ type Service struct {
 	// Variables are a stack's variables with their values, as a deploy gets them.
 	Variables func(stack string) (map[string]string, error)
 
-	limits limits
+	limits         limits
+	agents, people lane
 }
 
 // ---------------------------------------------------------------- reading
@@ -138,6 +134,7 @@ type StackView struct {
 type StackList struct {
 	Stacks []StackRef `json:"stacks"`
 	Logs   bool       `json:"may_read_logs"`
+	Values bool       `json:"may_read_values_of_variables"`
 	New    bool       `json:"may_propose_new_stacks"`
 }
 
@@ -147,7 +144,7 @@ func (s *Service) Stacklist(p auth.Proposer) (*StackList, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &StackList{all, p.Logs, p.New}, nil
+	return &StackList{all, p.Logs, p.Values, p.New}, nil
 }
 
 // ListStacks are the token's stacks that exist.
@@ -472,7 +469,7 @@ func (p proposal) files() map[string]string { return p.Over(p.source) }
 // propose turns what was sent into a draft over the stack's source as it is
 // now. It saves nothing.
 func (s *Service) propose(ctx context.Context, p auth.Proposer, in Input) (proposal, error) {
-	d := drafts.Draft{Stack: in.Stack, New: in.New, Files: maps.Clone(in.Files), Note: in.Note, Author: "token:" + p.Token, AuthorID: p.TokenID}
+	d := drafts.Draft{Stack: in.Stack, New: in.New, Files: maps.Clone(in.Files), Note: in.Note, Author: "token:" + p.Token, AuthorID: p.TokenID, Maker: p.Maker}
 	out := proposal{Draft: d, entrypoint: drafts.Entrypoint}
 	if in.New {
 		noteStack(ctx, in.Stack)
@@ -629,106 +626,4 @@ func (s *Service) open(ctx context.Context, d drafts.Draft) (proposal, error) {
 		return out, ErrSourceChanged
 	}
 	return out, nil
-}
-
-// ---------------------------------------------------------------- checking
-
-// checked is what evaluating a draft found.
-type checked struct {
-	host.Validation
-	// notGiven are the names of variables the draft reads and the saved source
-	// does not, so the draft was evaluated without them; notSet are those both
-	// read and nobody has set.
-	notGiven, notSet []string
-	given            map[string]string
-}
-
-// variables are what a draft may read: those the saved source already reads by
-// a plain name. A new stack has none.
-func (s *Service) variables(p proposal) (given map[string]string, notGiven, notSet []string, err error) {
-	given = map[string]string{}
-	var may []string
-	if p.stack != nil {
-		may = drafts.Reads(p.source)
-		values, err := s.Variables(p.stack.Name)
-		if err != nil {
-			return nil, nil, nil, errUnavailable
-		}
-		for _, name := range may {
-			if value, ok := values[name]; ok {
-				given[name] = value
-			}
-		}
-	}
-	for _, name := range drafts.Reads(p.files()) {
-		switch _, ok := given[name]; {
-		case ok:
-		case slices.Contains(may, name):
-			notSet = append(notSet, name)
-		default:
-			notGiven = append(notGiven, name)
-		}
-	}
-	return given, shortNames(notGiven), shortNames(notSet), nil
-}
-
-// shortNames are variables' names as the Variables page has them.
-func shortNames(names []string) []string {
-	out := make([]string, len(names))
-	for i, name := range names {
-		out[i] = strings.TrimPrefix(name, configvars.Prefix)
-	}
-	return out
-}
-
-func (s *Service) check(ctx context.Context, p proposal) (checked, error) {
-	given, notGiven, notSet, err := s.variables(p)
-	if err != nil {
-		return checked{}, err
-	}
-	if s.CheckDraft == nil {
-		return checked{}, errUnavailable
-	}
-	ctx, cancel := context.WithTimeout(ctx, checkTime)
-	defer cancel()
-	found, err := s.CheckDraft(ctx, p.Stack, p.entrypoint, p.files(), given)
-	switch {
-	case errors.Is(err, dill.ErrDraftBusy):
-		return checked{}, &Problem{429, "another draft is being checked; try again"}
-	case ctx.Err() != nil:
-		return checked{}, &Problem{504, "the check took too long"}
-	case err != nil:
-		return checked{}, &Problem{422, hideValues(err.Error(), given)}
-	}
-	return checked{Validation: found, notGiven: notGiven, notSet: notSet, given: given}, nil
-}
-
-// plan asks the draft's host what deploying it would do.
-func (s *Service) plan(ctx context.Context, p proposal, given map[string]string) (*agentapi.DeployPlan, error) {
-	st := cmp.Or(p.stack, &store.Stack{Name: p.Stack})
-	hosts, where, err := s.deploy(st)
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(ctx, planTime)
-	defer cancel()
-	files := p.files()
-	return hosts.PlanDraft(ctx, hostdeploy.DraftInput{Stack: p.Stack, Host: where, Entrypoint: p.entrypoint, New: p.New, Variables: given,
-		Source: hostdeploy.Source{Kind: "draft", Archive: func() (io.ReadCloser, error) {
-			return hostdeploy.ArchiveFiles(slices.Collect(maps.Keys(files)), func(name string) (string, error) { return files[name], nil })
-		}}})
-}
-
-// hideValues removes the given variables' values from text. It finds them as
-// they are: a draft can still show one in another form, which is why it is only
-// given what the saved source reads.
-func hideValues(text string, given map[string]string) string {
-	values := slices.Collect(maps.Values(given))
-	slices.SortFunc(values, func(a, b string) int { return len(b) - len(a) })
-	for _, value := range values {
-		if len(value) >= 4 {
-			text = strings.ReplaceAll(text, value, "[hidden]")
-		}
-	}
-	return text
 }

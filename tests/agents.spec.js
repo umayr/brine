@@ -64,6 +64,9 @@ test('A token for an agent is made for chosen stacks', async ({ page }) => {
   await expect(stacks).toBeVisible();
   await stacks.getByLabel('homepage').check();
   await expect(page.getByLabel(/logs/)).not.toBeChecked();
+  const values = page.getByRole('checkbox', { name: "Read the values of these stacks' variables" });
+  await expect(values).not.toBeChecked();
+  await expect(values).toHaveAccessibleDescription(/learn every value its recipes may read/);
   await fitsEverywhere(page, 'token');
   await page.getByLabel(/password/i).fill(password);
   await page.getByRole('button', { name: 'Create' }).click();
@@ -77,26 +80,41 @@ test('The stack and Attention lead to a draft, which shows what it asks for and 
   await page.goto(`${root}/stacks/homepage`);
   const alert = page.locator('#stack-drafts');
   await expect(alert).toContainText('2 drafts to review');
+  // The check is held back, to see the page before it answers.
+  let check;
+  const held = new Promise(resolve => { check = resolve; });
+  await page.route('**/drafts/*/review', async route => { await held; await route.continue(); });
   await alert.getByRole('link', { name: /Review/ }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Draft for homepage');
+  const accept = page.getByRole('button', { name: 'Accept' });
+  await expect(accept).toBeDisabled();
+  check();
+  await expect(accept).toBeEnabled();
+  await expect(page.locator('#draft-unattended')).toContainText('nightly');
+  await expect(accept).toHaveAccessibleDescription(/nightly/);
+  await expect(page.locator('#draft-now')).toContainText('now');
   const asks = page.locator('#draft-asks');
   await expect(asks).toContainText('Newly asks for');
   await expect(page.locator('#draft-plan')).toContainText('homepage-web');
   await asks.getByText('Newly asks for').click();
   await expect(asks).toContainText('/var/run/docker.sock');
+  await expect(asks).toContainText('Reads something by a name it works out');
   await expect(page.getByText('Secrets not on the host yet')).toBeVisible();
   await expect(page.getByLabel('Difference in compose.pkl')).toContainText('homepage-with-a-long-name:2.0.0');
   await fitsEverywhere(page, 'draft');
   await page.setViewportSize({ width: 390, height: 800 });
-  await expect(page.getByRole('button', { name: 'Accept' })).toBeInViewport();
+  await expect(accept).toBeInViewport();
   await expect(page.getByRole('button', { name: 'Discard' })).toBeInViewport();
   await page.setViewportSize({ width: 1440, height: 1000 });
 
-  await page.getByRole('button', { name: 'Accept' }).focus();
+  await accept.focus();
   await page.keyboard.press('Enter');
-  await page.waitForURL('**/stacks/homepage');
+  await page.waitForURL('**/stacks/homepage?accepted=1');
+  await expect(page.locator('#stack-draft-accepted')).toContainText('Nothing was deployed');
+  await expect(page.locator('#host-plan-button')).toBeFocused();
   await expect(page.getByRole('main')).toContainText('homepage-with-a-long-name');
+  await fitsEverywhere(page, 'accepted');
   // The other draft was made from the files before.
   await expect(alert).toContainText('Draft to review');
   await alert.getByRole('link', { name: 'Review' }).click();

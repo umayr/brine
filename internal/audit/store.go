@@ -100,6 +100,9 @@ type Entry struct {
 	Remote    string   `json:"remote,omitempty"`
 	// Op links the started and result entries of one operation-starting request.
 	Op string `json:"op,omitempty"`
+	// Count is how many requests alike this entry stands for, when it is not
+	// one alone. Only an agent's entries have it; see Repeats.
+	Count int `json:"count,omitempty"`
 
 	// Untrusted marks an entry with no authenticated actor. Such entries are rate
 	// limited and may use only part of the limit. It is not stored.
@@ -158,6 +161,7 @@ type Store struct {
 	writeFailed        bool
 	anonymous          bucket
 	refusals           map[string]*bucket // by actor
+	repeats            map[repeatKey]*repeat
 }
 
 // bucket is what is left of a limit on how often something is recorded.

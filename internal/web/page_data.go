@@ -91,8 +91,10 @@ type stackDetailData struct {
 	SourceHistory bool
 	pageData
 	CheckpointNotice string
-	Variables        stackVariablesData
-	ManagedSecrets   bool
+	// DraftAccepted is set right after a draft was, when Plan is the next step.
+	DraftAccepted  bool
+	Variables      stackVariablesData
+	ManagedSecrets bool
 	// NeededSecrets names the secrets a stack just made from Git still lacks.
 	NeededSecrets []string
 	// Updates is nil for a stack never deployed.

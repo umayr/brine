@@ -16,7 +16,6 @@ const (
 // limits count what each token does, in memory.
 type limits struct {
 	mu     sync.Mutex
-	now    func() time.Time // for tests
 	tokens map[string]*allowance
 }
 
@@ -27,11 +26,7 @@ type allowance struct {
 }
 
 func (l *limits) of(token string) *allowance {
-	now := time.Now
-	if l.now != nil {
-		now = l.now
-	}
-	at := now()
+	at := time.Now()
 	a := l.tokens[token]
 	if a == nil {
 		if l.tokens == nil {
@@ -81,11 +76,4 @@ func (l *limits) heavy(token string) (release func(), err error) {
 		defer l.mu.Unlock()
 		a.running = false
 	}, nil
-}
-
-// ResetLimits forgets what each token did, for tests.
-func (s *Service) ResetLimits() {
-	s.limits.mu.Lock()
-	defer s.limits.mu.Unlock()
-	s.limits.tokens = nil
 }

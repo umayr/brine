@@ -132,6 +132,10 @@ func Middleware(store *Store, routes chi.Routes) func(http.Handler) http.Handler
 				if (sink.Nothing() || note.quiet()) && e.Result == ResultAccepted {
 					return
 				}
+				if note.repeats() && e.Result == ResultAccepted {
+					store.recordRepeat(e)
+					return
+				}
 				store.Record(e)
 			}()
 			next.ServeHTTP(ww, r.WithContext(ctx))
@@ -209,6 +213,7 @@ type objectNote struct {
 	host, stack, revision string
 	options, volumes      []string
 	unrecorded, stopped   bool
+	repeated              bool
 }
 
 func (n *objectNote) hold() {

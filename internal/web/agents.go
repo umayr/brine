@@ -1,12 +1,13 @@
 package web
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/go-chi/chi/v5"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // EnableAgents is startup-only: it gives what agents may do the stacks' hosts
@@ -168,7 +170,7 @@ func (h *Handler) tokenStacks() (out []tokenStack) {
 
 // createAgentToken makes a token that only proposes changes.
 func (h *Handler) createAgentToken(r *http.Request, name string, life time.Duration) (string, error) {
-	p := auth.Proposal{Logs: r.PostFormValue("logs") == "on", New: r.PostFormValue("new_stacks") == "on"}
+	p := auth.Proposal{Logs: r.PostFormValue("logs") == "on", Values: r.PostFormValue("values") == "on", New: r.PostFormValue("new_stacks") == "on"}
 	for _, stack := range r.PostForm["stack"] {
 		st, err := h.store.Get(stack)
 		if err != nil {
@@ -203,6 +205,9 @@ func tokenScope(p *auth.Proposal) string {
 	if p.Logs {
 		out += "; reads logs"
 	}
+	if p.Values {
+		out += "; reads variables' values"
+	}
 	return out
 }
 
@@ -218,15 +223,11 @@ type draftPageData struct {
 	Files []draftFile
 	// Blocked is why it cannot be accepted; Error is what just failed.
 	Blocked, Error string
-	Others         []drafts.Ref
-}
-
-// draftFile is one file a draft changes. All of it is shown: Text is the whole
-// proposed file where there is no line by line difference.
-type draftFile struct {
-	sourceDiff
-	Text   string
-	Hidden bool // it holds characters that do not show
+	// Unattended are the schedules and triggers that would run the accepted files
+	// without a plan being read. UnattendedUnknown is set when nobody can tell.
+	Unattended        []string
+	UnattendedUnknown bool
+	Others            []drafts.Ref
 }
 
 func (h *Handler) draftPage(w http.ResponseWriter, r *http.Request) {
@@ -256,8 +257,11 @@ func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, 
 			data.ParentHref = "/attention"
 		}
 		data.Files = draftFiles(review.Before, review.After)
-		if review.Blocked != nil {
+		if data.Blocked = draftUnshown(data.Files); review.Blocked != nil {
 			data.Blocked = draftBlocked(review.Blocked)
+		}
+		if data.Blocked == "" && !review.New {
+			data.Unattended, data.UnattendedUnknown = h.draftUnattended(r.Context(), review.Stack)
 		}
 		data.Others, _, _ = h.agents.Drafts.Waiting()
 		data.Others = slices.DeleteFunc(data.Others, func(d drafts.Ref) bool { return d.ID == id || d.Stack != review.Stack })
@@ -284,37 +288,53 @@ func draftBlocked(err error) string {
 	return "The stack cannot be read right now: " + err.Error() + "."
 }
 
-func draftFiles(before, after map[string]string) (out []draftFile) {
-	raw := func(files map[string]string) map[string][]byte {
-		m := make(map[string][]byte, len(files))
-		for name, text := range files {
-			m[name] = []byte(text)
-		}
-		return m
+// draftUnattended says, for each enabled schedule and trigger, how it would run a
+// draft's files once they are the stack's, without anyone having read a plan.
+// unknown is set when they cannot be read.
+func (h *Handler) draftUnattended(ctx context.Context, name string) (out []string, unknown bool) {
+	stack, err := h.store.Get(name)
+	if err != nil || h.webhooks == nil {
+		return nil, err != nil
 	}
-	for _, d := range diffSource(raw(before), raw(after), true) {
-		if d.Change == "Unchanged" {
+	// A deploy and a changed backup job wait for a person then.
+	if stack.Approval != nil && stack.Approval.Required {
+		return nil, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	triggers, err := h.webhooks.Triggers(ctx)
+	if err != nil {
+		return nil, true
+	}
+	id := webhooks.StackID(stack.Name, stack.CreatedAt)
+	for _, t := range triggers {
+		if t.StackID != id || !t.Enabled || t.Expired(time.Now()) {
 			continue
 		}
-		f := draftFile{sourceDiff: d, Hidden: hidesText(after[d.Path])}
-		if d.Unavailable != "" {
-			f.Text = after[d.Path]
+		what := ""
+		switch t.Action {
+		case "deploy", webhooks.ActionUpdate:
+			what = "deploys them"
+		case webhooks.ActionBackup:
+			what = "runs their job " + t.Job
+		default:
+			continue // the others run nothing of the files
 		}
-		out = append(out, f)
+		when := "whenever it is called"
+		if t.Schedule != nil {
+			when = "daily at " + t.Schedule.At + " (" + t.Schedule.Zone + ")"
+		}
+		out = append(out, fmt.Sprintf("“%s” %s %s.", t.Name, what, when))
 	}
-	return out
-}
-
-// hidesText reports whether text holds what a page does not show, or shows in
-// another order than it is read.
-func hidesText(text string) bool {
-	return strings.ContainsFunc(text, func(r rune) bool {
-		return r != '\n' && r != '\t' && r != '\r' && r != ' ' && (unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || unicode.IsSpace(r))
-	})
+	slices.Sort(out)
+	return out, false
 }
 
 type draftFindingsData struct {
 	ID, Error string
+	// Digest is that of the draft these are the findings of. The page offers
+	// Accept with it; it is empty when the draft is another one by now.
+	Digest string
 	*agents.Findings
 	Asks                    []draftAsk
 	Changes                 []hostChange
@@ -332,15 +352,22 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.Quiet(r.Context())
-	data := draftFindingsData{ID: chi.URLParam(r, "id")}
-	found, err := h.agents.Findings(r.Context(), data.ID)
+	r.Body = http.MaxBytesReader(w, r.Body, maxAgentForm)
+	data := draftFindingsData{ID: chi.URLParam(r, "id"), Digest: r.PostFormValue("digest")}
+	found, err := h.agents.Findings(r.Context(), data.ID, data.Digest)
 	if err != nil {
 		audit.Failed(w)
 		data.Error = sentence(draftError(err)) + "."
+		if errors.Is(err, drafts.ErrChanged) || errors.Is(err, drafts.ErrNotFound) {
+			data.Digest = ""
+		}
 		h.renderPartial(w, r, "draft-findings", data)
 		return
 	}
 	data.Findings = found
+	for _, u := range found.Unclear {
+		data.Asks = append(data.Asks, draftAsk{unclearWords[u.Kind], u.Text, u.File})
+	}
 	for _, n := range found.Asks {
 		data.Asks = append(data.Asks, askOf(n))
 	}
@@ -389,6 +416,11 @@ var askWords = map[host.NeedKind]string{
 	host.NeedGroup:        "Joins a group",
 }
 
+var unclearWords = map[string]string{
+	drafts.WorkedOut: "Reads something by a name it works out",
+	drafts.Reflects:  "Can learn where it runs, and act by it",
+}
+
 func askOf(n host.Need) draftAsk {
 	what, ok := askWords[n.Kind]
 	if !ok {
@@ -430,12 +462,15 @@ func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
 	checkpoint, release := h.BeginSourceSave(r)
 	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentForm)
-	id := chi.URLParam(r, "id")
+	id, digest := chi.URLParam(r, "id"), r.PostFormValue("digest")
 	var stack string
 	var retained store.SourceCheckpointStatus
-	err := h.agents.Accept(r.Context(), id, r.PostFormValue("digest"), auth.By(r.Context()), func(name string) {
-		stack, retained = name, checkpoint(name)
-	})
+	err := h.draftReviewed(r.Context(), id, digest, r.PostFormValue("reviewed"))
+	if err == nil {
+		err = h.agents.Accept(r.Context(), id, digest, auth.By(r.Context()), func(name string) {
+			stack, retained = name, checkpoint(name)
+		})
+	}
 	if errors.Is(err, drafts.ErrNotFound) {
 		http.Error(w, sentence(err.Error())+". Nothing was changed.", http.StatusNotFound)
 		return
@@ -445,7 +480,31 @@ func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.NoteTarget(r.Context(), "", stack, "")
-	http.Redirect(w, r, checkpointNotice(w, retained, "/stacks/"+stack), http.StatusSeeOther)
+	http.Redirect(w, r, checkpointNotice(w, retained, "/stacks/"+stack+"?"+draftAccepted+"=1"), http.StatusSeeOther)
+}
+
+// draftAccepted in a stack's address has its page lead on to Plan.
+const draftAccepted = "accepted"
+
+// draftReviewed refuses to accept what could not be reviewed: a draft whose page
+// had no findings of this very draft and did not say that there are none, and
+// one that could not be shown whole.
+func (h *Handler) draftReviewed(ctx context.Context, id, digest, reviewed string) error {
+	review, err := h.agents.Review(ctx, id)
+	switch {
+	case err != nil:
+		return err
+	case review.Blocked != nil:
+		return review.Blocked
+	case review.Digest != digest:
+		return drafts.ErrChanged
+	case reviewed != digest:
+		return &agents.Problem{Status: http.StatusConflict, Why: "the page did not show yet what checking this draft found"}
+	}
+	if why := draftUnshown(draftFiles(review.Before, review.After)); why != "" {
+		return &agents.Problem{Status: http.StatusConflict, Why: strings.TrimSuffix(why, ".")}
+	}
+	return nil
 }
 
 func (h *Handler) draftDiscard(w http.ResponseWriter, r *http.Request) {

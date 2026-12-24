@@ -50,27 +50,45 @@ type Findings struct {
 	// then everything the draft asks for.
 	Asks     []host.Need
 	Compared bool
+	// Unclear are the places in the draft that do not say what they read, and
+	// that the stack's files do not have.
+	Unclear []drafts.Unclear
 	// Plan is nil when the host planned nothing, and PlanErr is then why, unless
 	// the recipe is not valid.
 	Plan    *agentapi.DeployPlan
 	PlanErr error
 }
 
-// Findings checks and plans a draft, as an agent's call does.
-func (s *Service) Findings(ctx context.Context, id string) (*Findings, error) {
+// Findings checks and plans a draft with the variables' own values. digest is
+// that of what the person sees; it is refused when the draft is another one by
+// now.
+func (s *Service) Findings(ctx context.Context, id, digest string) (*Findings, error) {
 	d, err := s.Drafts.Get(id)
 	if err != nil {
 		return nil, err
+	}
+	if d.Digest() != digest {
+		return nil, drafts.ErrChanged
 	}
 	got, err := s.open(ctx, d)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.check(ctx, got)
+	leave, err := s.people.enter(ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := &Findings{Validation: c.Validation, NotGiven: c.notGiven, NotSet: c.notSet}
+	defer leave()
+	c, err := s.check(ctx, got, true)
+	if err != nil {
+		return nil, err
+	}
+	out := &Findings{Validation: c.Validation, NotGiven: c.notGiven, NotSet: c.notSet, Unclear: drafts.Unclears(got.files())}
+	for _, u := range drafts.Unclears(got.source) {
+		if i := slices.Index(out.Unclear, u); i >= 0 {
+			out.Unclear = slices.Delete(out.Unclear, i, i+1)
+		}
+	}
 	if !c.Valid {
 		return out, nil
 	}
@@ -78,7 +96,7 @@ func (s *Service) Findings(ctx context.Context, id string) (*Findings, error) {
 	if !d.New {
 		saved := got
 		saved.Draft.Files = nil
-		if now, err := s.check(ctx, saved); err == nil && now.Valid {
+		if now, err := s.check(ctx, saved, true); err == nil && now.Valid {
 			out.Compared = true
 			out.Asks = slices.DeleteFunc(slices.Clone(c.Needs), func(n host.Need) bool { return slices.Contains(now.Needs, n) })
 		}
@@ -89,7 +107,7 @@ func (s *Service) Findings(ctx context.Context, id string) (*Findings, error) {
 
 // PlanProblem is why a draft was not planned, for a person.
 func PlanProblem(err error) (why, detail string) {
-	why, detail = refusal(err, nil)
+	why, detail = refusal(err)
 	var refused *hostdeploy.Refused
 	if errors.As(err, &refused) {
 		return "the host refused the plan", refused.Refusal.GetDetail()
@@ -128,6 +146,13 @@ func (s *Service) Accept(ctx context.Context, id, digest, by string, saved func(
 
 var errNotSaved = &Problem{500, "the draft could not be saved, so nothing changed"}
 
+// recordAuthors names whoever accepts a draft and whoever made the token that
+// wrote it as authors of the change, so that neither is the second person who
+// approves deploying it.
+func (s *Service) recordAuthors(d drafts.Draft, by string) error {
+	return errors.Join(s.Stacks.RecordChange(d.Stack, by), s.Stacks.RecordChange(d.Stack, d.Maker))
+}
+
 func (s *Service) create(d drafts.Draft, by string) error {
 	if err := s.nameFree(d.Stack); err != nil {
 		return err
@@ -139,7 +164,7 @@ func (s *Service) create(d drafts.Draft, by string) error {
 	if _, err := creator.CreateFiles(d.Stack, drafts.Entrypoint, d.Files); err != nil {
 		return &Problem{409, "the stack could not be made: " + err.Error()}
 	}
-	if s.Stacks.RecordChange(d.Stack, by) != nil {
+	if s.recordAuthors(d, by) != nil {
 		if s.Stacks.Delete(d.Stack) != nil {
 			return &Problem{500, "the stack was made, but who made it could not be saved"}
 		}
@@ -158,7 +183,7 @@ func (s *Service) replace(d drafts.Draft, by string) error {
 		return ErrSourceChanged
 	}
 	// Before and after, as every save does: see web's changing.
-	if s.Stacks.RecordChange(d.Stack, by) != nil {
+	if s.recordAuthors(d, by) != nil {
 		return errNotSaved
 	}
 	// The entrypoint last, so that it never names a file that is not there yet.
@@ -178,7 +203,7 @@ func (s *Service) replace(d drafts.Draft, by string) error {
 		}
 		return &Problem{409, name + " could not be saved, so nothing changed: " + err.Error()}
 	}
-	if s.Stacks.RecordChange(d.Stack, by) != nil {
+	if s.recordAuthors(d, by) != nil {
 		log.Print("Who changed a stack could not be saved again after a draft was accepted")
 	}
 	return nil

@@ -36,6 +36,7 @@
   </div>
   <div id="stack-news" class="stack-news">
     {{if .CheckpointNotice}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span>{{.CheckpointNotice}}</span>{{template "ui/alert-close"}}{{end}}
+    {{if .DraftAccepted}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-draft-accepted"))}}<b>Draft accepted</b> <span>Nothing was deployed. Next, press Plan: that plan is what counts.</span>{{template "ui/alert-close"}}{{end}}
     {{range .News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}
     {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
     {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}

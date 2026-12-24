@@ -43,6 +43,8 @@
         </fieldset>
         <fieldset class="set-checks"><legend>It may also</legend>
           <label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="logs"> Read these stacks' logs, which can hold private data</label>
+          <label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="values" aria-describedby="token-values-note"> Read the values of these stacks' variables</label>
+          <p class="set-note" id="token-values-note">With it, an agent can learn every value its recipes may read. Without it, checks use stand-ins, and a draft that reads variables is planned only for you.</p>
           <label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="new_stacks"> Propose new stacks</label>
         </fieldset>
       </div>{{end}}

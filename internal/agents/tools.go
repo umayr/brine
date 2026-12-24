@@ -77,7 +77,7 @@ var tools = []Tool{
 	{
 		Name: ToolReadStack, Title: "Read a stack",
 		Allows:      "Read those stacks' files, their variables' names and what runs. Anything secret written into a file is read with it.",
-		description: "One stack's files, the names of the variables they read, its containers and its open drafts. Values of variables and secrets are never given.",
+		description: "One stack's files, the names of the variables they read, its containers and its open drafts. It gives no values of variables or secrets.",
 		schema:      `{"type":"object","properties":{"stack":{"type":"string","description":"The stack's name."}},"required":["stack"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, _ string) (any, error) {
 			var in struct {
@@ -112,7 +112,7 @@ var tools = []Tool{
 	{
 		Name: ToolCheckDraft, Title: "Check a draft",
 		Allows:      "Have files checked as a recipe, without saving them.",
-		description: "Evaluate files over a stack's own without saving anything. Says what is wrong and what the recipe asks of the host. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read.",
+		description: "Evaluate files over a stack's own without saving anything. Says what is wrong and what the recipe asks of the host. It has no network, so a package Brine has not downloaded cannot be used, and it gets only variables the stack's saved files already read: stand-ins for their values, unless the token may read them. The answer says which.",
 		schema:      `{"type":"object","properties":{` + draftFields + `},"required":["stack","files"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, _ string) (any, error) {
 			var in Input
@@ -143,7 +143,7 @@ var tools = []Tool{
 	{
 		Name: ToolPlanDraft, Title: "Plan a draft",
 		Allows:      "See what deploying a draft would change on the stack's host.",
-		description: "What deploying a saved draft would change on its host, and the address where a person reviews it. Nothing is changed and no secret is written; secrets that are not on the host are named as not checked. It cannot be applied from here: give the address to a person.",
+		description: "What deploying a saved draft would change on its host, and the address where a person reviews it. Nothing is changed and no secret is written; secrets that are not on the host are named as not checked. A draft that reads variables is planned only if the token may read their values. A plan cannot be applied from here: give the address to a person.",
 		schema:      `{"type":"object","properties":{"draft":{"type":"string","description":"The draft's ID, from save_draft or read_stack."}},"required":["draft"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, brine string) (any, error) {
 			var in struct {

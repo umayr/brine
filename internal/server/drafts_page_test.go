@@ -68,19 +68,19 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 
 	w := rig.page("GET", "/drafts/"+id, nil)
 	body := w.Body.String()
-	for _, want := range []string{"Draft for app", "bot", "example.test/web:2", "extra.pkl", rig.digest(id), "It deploys nothing"} {
+	for _, want := range []string{"Draft for app", "bot", "example.test/web:2", "extra.pkl", rig.digest(id), "deploys nothing"} {
 		if w.Code != 200 || !strings.Contains(body, want) {
 			t.Fatalf("%d without %q", w.Code, want)
 		}
 	}
-	w = rig.page("POST", "/drafts/"+id+"/review", url.Values{})
+	w = rig.page("POST", "/drafts/"+id+"/review", url.Values{"digest": {rig.digest(id)}})
 	for _, want := range []string{"example.test/web:2", "app-web", "recreate", "Secrets not on the host yet", "Value hidden by the host"} {
 		if w.Code != 200 || !strings.Contains(w.Body.String(), want) {
 			t.Fatalf("%d without %q: %s", w.Code, want, w.Body)
 		}
 	}
 
-	w = rig.page("POST", "/drafts/"+id+"/accept", url.Values{"digest": {rig.digest(id)}})
+	w = rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id))
 	if w.Code != 303 || !strings.HasPrefix(w.Header().Get("Location"), "/stacks/app") {
 		t.Fatal(w.Code, w.Header(), w.Body)
 	}
@@ -104,7 +104,7 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if w := rig.page("POST", "/drafts/"+id+"/accept", url.Values{"digest": {rig.digest(id)}}); w.Code != 303 {
+	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code != 303 {
 		t.Fatal(w.Code, w.Body)
 	}
 	if rig.source("fresh", "compose.pkl") != reviewed.Files["compose.pkl"] || !strings.Contains(reviewed.Files["compose.pkl"], `name = "fresh"`) {
@@ -127,7 +127,7 @@ func TestADraftIsAcceptedOnlyAsReviewed(t *testing.T) {
 	seen := rig.digest(id)
 	refused := func(digest string, status int, why string) {
 		t.Helper()
-		w := rig.page("POST", "/drafts/"+id+"/accept", url.Values{"digest": {digest}})
+		w := rig.page("POST", "/drafts/"+id+"/accept", url.Values{"digest": {digest}, "reviewed": {digest}})
 		if w.Code != status || !strings.Contains(w.Body.String(), why) {
 			t.Fatalf("%d, want %d %q", w.Code, status, why)
 		}
@@ -173,7 +173,7 @@ func TestTwoPeopleAcceptingAtOnce(t *testing.T) {
 		codes := make([]int, len(ids))
 		requests := make([]*http.Request, len(ids))
 		for i, id := range ids {
-			requests[i] = rig.submit(rig.owner, "/drafts/"+id+"/accept", url.Values{"digest": {rig.digest(id)}})
+			requests[i] = rig.submit(rig.owner, "/drafts/"+id+"/accept", rig.accepting(id))
 		}
 		var wg sync.WaitGroup
 		for i, r := range requests {
@@ -220,8 +220,8 @@ func TestOnlyAnOwnerInABrowserReviewsDrafts(t *testing.T) {
 		form         url.Values
 	}{
 		{"GET", "/drafts/" + id, nil},
-		{"POST", "/drafts/" + id + "/review", url.Values{}},
-		{"POST", "/drafts/" + id + "/accept", url.Values{"digest": {digest}}},
+		{"POST", "/drafts/" + id + "/review", url.Values{"digest": {digest}}},
+		{"POST", "/drafts/" + id + "/accept", url.Values{"digest": {digest}, "reviewed": {digest}}},
 		{"POST", "/drafts/" + id + "/discard", url.Values{}},
 		{"POST", "/settings/agents", url.Values{"on": {"on"}, "tool": {"list_stacks"}, "password": {rig.password}}},
 	}
@@ -409,6 +409,17 @@ func TestTheTokenFormMakesAnAgentsToken(t *testing.T) {
 	}
 	if w := rig.do(secret[1], http.MethodGet, "/api/agent/stacks/app/logs?container=id-app", nil); w.Code/100 != 4 {
 		t.Fatal("reads logs without the choice", w.Code)
+	}
+	if got := rig.ok(secret[1], "GET", "/api/agent/stacks", nil); got["may_read_values_of_variables"] != false {
+		t.Fatal("reads variables' values without the choice", got)
+	}
+	w = create(url.Values{"name": {"v"}, "password": {rig.password}, "stack": {"app"}, "values": {"on"}})
+	secret = regexp.MustCompile(`<code>([^<]{20,})</code>`).FindStringSubmatch(w.Body.String())
+	if secret == nil || !strings.Contains(w.Body.String(), "app; reads variables&#39; values") {
+		t.Fatal(w.Code, w.Body)
+	}
+	if got := rig.ok(secret[1], "GET", "/api/agent/stacks", nil); got["may_read_values_of_variables"] != true {
+		t.Fatal(got)
 	}
 	// A deployer cannot make one.
 	p := rig.session(t, "dan", auth.RoleDeployer)

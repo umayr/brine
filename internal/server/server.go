@@ -285,7 +285,9 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		stopHistory()
 		// Close hijacked sockets before HTTP shutdown.
 		s.web.CloseLocalConsole()
-		return shutdownHTTP(srv, 10*time.Second)
+		err := shutdownHTTP(srv, 10*time.Second)
+		s.audit.Flush()
+		return err
 	}
 }
 

@@ -78,17 +78,20 @@ type Draft struct {
 	// Note is what the author says of it: text to show, never to act on.
 	Note string `json:"note,omitempty"`
 	// Author is the token's name as the audit log has it, and AuthorID the token.
-	Author   string    `json:"author"`
-	AuthorID string    `json:"author_id"`
-	Created  time.Time `json:"created"`
-	Saved    time.Time `json:"saved"`
-	Expires  time.Time `json:"expires"`
+	Author   string `json:"author"`
+	AuthorID string `json:"author_id"`
+	// Maker is the person who made the token. The draft is theirs too, where a
+	// stack needs a second person.
+	Maker   string    `json:"maker"`
+	Created time.Time `json:"created"`
+	Saved   time.Time `json:"saved"`
+	Expires time.Time `json:"expires"`
 }
 
 // Digest names everything of a draft that a person reviews.
 func (d Draft) Digest() string {
 	h := sha256.New()
-	for _, part := range []string{d.ID, d.Stack, fmt.Sprint(d.New), d.Made, d.Base, d.Note, d.Author} {
+	for _, part := range []string{d.ID, d.Stack, fmt.Sprint(d.New), d.Made, d.Base, d.Note, d.Author, d.Maker} {
 		fmt.Fprintf(h, "%d:%s", len(part), part)
 	}
 	hashFiles(h, d.Files)
@@ -296,7 +299,7 @@ func (s *Store) read(id string) (Draft, error) {
 	}
 	d := json.NewDecoder(strings.NewReader(string(data)))
 	d.DisallowUnknownFields()
-	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || doc.Version != version || doc.ID != id || doc.Expires.IsZero() || doc.Check() != nil {
+	if d.Decode(&doc) != nil || d.Decode(new(any)) != io.EOF || doc.Version != version || doc.ID != id || doc.Expires.IsZero() || doc.Maker == "" || doc.Check() != nil {
 		return Draft{}, ErrDamaged
 	}
 	return doc.Draft, nil
@@ -424,7 +427,7 @@ func (s *Store) Save(d Draft) (Draft, error) {
 	if err := d.Check(); err != nil {
 		return Draft{}, err
 	}
-	if d.Author == "" || d.AuthorID == "" || d.New != (d.Made == "") || d.New != (d.Base == "") {
+	if d.Author == "" || d.AuthorID == "" || d.Maker == "" || d.New != (d.Made == "") || d.New != (d.Base == "") {
 		return Draft{}, ErrUnavailable
 	}
 	s.mu.Lock()

@@ -12,26 +12,46 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/dill"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
+	"github.com/umayr/brine/internal/webhooks"
 )
 
 // enableFixtureAgents mounts what agents may do over fixed checks, with drafts
-// waiting: two for "homepage", one for "status", and two of new stacks.
+// waiting: two for "homepage", which a schedule deploys, one for "status", and
+// two of new stacks.
 func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) error {
-	service := &agents.Service{Stacks: stacks, Drafts: drafts.Open(dir), CheckDraft: checkFixtureDraft}
+	checker := dill.New()
+	var err error
+	if checker.InProcess, err = fixtureDraftOptions(dir); err != nil {
+		return err
+	}
+	service := &agents.Service{Stacks: stacks, Drafts: drafts.Open(dir), Dill: checker}
 	h.EnableAgents(&agents.Server{Service: service, Settings: agents.SettingsStore{Dir: dir}, Version: func() string { return "fixture" }})
 	if _, err := stacks.Create("status", fixturePkl("status")); err != nil {
 		return err
 	}
-	bot := auth.Proposer{TokenID: "fixture", Token: "coding-agent", Proposal: auth.Proposal{New: true}}
+	bot := auth.Proposer{TokenID: "fixture", Token: "coding-agent", Maker: auth.LocalOwner, Proposal: auth.Proposal{New: true}}
 	for _, name := range []string{"homepage", "status"} {
 		st, err := stacks.Get(name)
 		if err != nil {
 			return err
 		}
 		bot.Stacks = append(bot.Stacks, auth.BoundStack{Name: name, Made: st.CreatedAt})
+	}
+	home, err := stacks.Get("homepage")
+	if err != nil {
+		return err
+	}
+	hooks, err := enableFixtureWebhooks(h, stacks, dir)
+	if err != nil {
+		return err
+	}
+	if _, _, err := hooks.SaveTrigger(context.Background(), webhooks.Trigger{Name: "nightly", StackID: webhooks.StackID(home.Name, home.CreatedAt), TargetID: "hook_local",
+		Action: "deploy", Enabled: true, Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}); err != nil {
+		return err
 	}
 	recipe := func(name, services string) string {
 		return strings.Replace(fixturePkl(name), "\n}\n", "\n"+services+"}\n", 1)
@@ -40,7 +60,7 @@ func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) er
 		{Stack: "homepage", Files: map[string]string{"compose.pkl": recipe("homepage", "  // An earlier try.\n")}},
 		{Stack: "homepage", Note: "Moves the page to version 2, which needs the engine's socket to list containers.\nI have not run it.",
 			Files: map[string]string{
-				"compose.pkl": recipe("homepage", "  services {\n    [\"web\"] {\n      image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n      ports { \"8080:80\" }\n      volumes { \"/var/run/docker.sock:/var/run/docker.sock:ro\" }\n    }\n  }\n"),
+				"compose.pkl": recipe("homepage", "  local page = \"links\"\n  local links = read(\"\\(page).yaml\").text\n  services {\n    [\"web\"] {\n      image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n      ports { \"8080:80\" }\n      volumes { \"/var/run/docker.sock:/var/run/docker.sock:ro\" }\n    }\n  }\n"),
 				"links.yaml":  "- Synthetic:\n    href: https://example.test\n",
 			}},
 		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "  // not valid\n")}},
@@ -53,23 +73,6 @@ func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) er
 		time.Sleep(2 * time.Millisecond) // so that their order is certain
 	}
 	return nil
-}
-
-// checkFixtureDraft answers by what the text holds. Nothing is evaluated.
-func checkFixtureDraft(_ context.Context, _, _ string, files map[string]string, _ map[string]string) (host.Validation, error) {
-	text := files["compose.pkl"]
-	if strings.Contains(text, "// not valid") {
-		return host.Validation{Reason: host.ReasonEvaluationFailed, Diagnostics: []host.Diagnostic{{File: "compose.pkl", Line: 6, Message: "Cannot find property `servces`."}}}, nil
-	}
-	out := host.Validation{Valid: true}
-	if strings.Contains(text, "docker.sock") {
-		out.Needs = []host.Need{
-			{Kind: host.NeedEngineSocket, Workload: "web", Value: "/var/run/docker.sock"},
-			{Kind: host.NeedImage, Workload: "web", Value: "registry.example.com/synthetic/homepage-with-a-long-name:2.0.0"},
-			{Kind: host.NeedPort, Workload: "web", Value: "0.0.0.0:8080/tcp"},
-		}
-	}
-	return out, nil
 }
 
 // PlanDraft answers a fixed plan. The stack "wiki" is refused.
