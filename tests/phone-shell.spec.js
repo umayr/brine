@@ -229,7 +229,11 @@ test('a applies a plan by keyboard', async ({ page }) => {
 
 test('a container and a host have a way back in the header', async ({ page }) => {
   await page.goto(new URL('/containers', base).href);
-  await page.locator('a[href^="/containers/"]').first().click();
+  const rows = page.locator('#containers-body [data-inventory-row]');
+  await expect(rows.first()).toBeAttached();
+  const chevron = page.locator('#containers-body [data-ctr-chev]').first();
+  if (await chevron.getAttribute('aria-expanded') !== 'true') await chevron.click();
+  await rows.first().locator('.ctr-row-name a').click();
   await expect(page.locator('.ui-shell-back')).toHaveText('Containers');
   await page.locator('.ui-shell-back').click();
   await expect(page).toHaveURL(/\/containers$/);

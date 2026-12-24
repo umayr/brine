@@ -17,8 +17,8 @@
   hx-on::response-error="document.getElementById('recipe-stack-result').textContent = 'Creation could not be confirmed. Check the stack list before retrying.'">
   <div class="ui-form">
     <label for="recipe-stack-name">Stack name</label>
-    {{if .Recipe.UsesSecrets}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z][a-z0-9\-]*" aria-describedby="recipe-stack-name-help">
-    <p id="recipe-stack-name-help" class="ui-form-hint">Lowercase letters, digits and '-', starting with a letter: this stack uses a secret.</p>{{else}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">{{end}}
+    {{if .Recipe.UsesSecrets}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z][a-z0-9\-]*" aria-describedby="recipe-stack-name-help">
+    <p id="recipe-stack-name-help" class="ui-form-hint">Lowercase letters, digits and '-', starting with a letter: this stack uses a secret.</p>{{else}}<input id="recipe-stack-name" type="text" name="stack" class="ui-input" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">{{end}}
     {{range .Recipe.Fields}}
     <label for="recipe-field-{{.Name}}">{{.Label}}</label>
     <input id="recipe-field-{{.Name}}" name="{{.Name}}" value="{{.Value}}" class="ui-input ui-mono" required aria-describedby="recipe-help-{{.Name}}"
