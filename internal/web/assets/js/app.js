@@ -132,6 +132,19 @@ function pageActions() {
   return $$('[data-palette-action]').filter(el => el.dataset.paletteAction && enabled(el) && (isVisible(el) || el.closest('.ui-sheet')));
 }
 
+// ------------------------------------------------- the Settings menu on a narrow screen
+
+const settingsToggle = $('[data-settings-menu]');
+if (settingsToggle) {
+  settingsToggle.addEventListener('click', () => settingsToggle.setAttribute('aria-expanded', String(settingsToggle.getAttribute('aria-expanded') !== 'true')));
+  settingsToggle.parentElement.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || settingsToggle.getAttribute('aria-expanded') !== 'true') return;
+    event.preventDefault();
+    settingsToggle.setAttribute('aria-expanded', 'false');
+    settingsToggle.focus();
+  });
+}
+
 // ---------------------------------------------------------------- shortcuts dialog
 
 function openKeys() {

@@ -1,8 +1,12 @@
 /* Settings layout: side navigation + body of label/description rows with a control. */
 .ui-settings { --set-nav: 11.25rem; display: grid; grid-template-columns: var(--set-nav) minmax(0, 1fr); gap: var(--space-7); }
 .ui-settings-body { max-width: 62.5rem; min-width: 0; }
-.ui-settings-nav { display: flex; flex-direction: column; gap: var(--space-0-5); }
-.ui-settings-nav a { padding: var(--space-1-5) var(--space-2-5); border-radius: var(--radius-control); color: var(--text-muted); }
+.ui-settings-side { min-width: 0; }
+.ui-settings-nav { display: flex; flex-direction: column; gap: var(--space-2); }
+.ui-settings-links { display: flex; flex-direction: column; gap: var(--space-0-5); }
+.ui-settings-heading { display: block; padding: 0 var(--space-2-5) var(--space-0-5); color: var(--text-dim); font-size: var(--font-size-sm); }
+.ui-settings .ui-settings-toggle { display: none; }
+.ui-settings-nav a { padding: var(--space-1) var(--space-2-5); border-radius: var(--radius-control); color: var(--text-muted); }
 .ui-settings-nav a:hover { color: var(--text-default); text-decoration: none; }
 .ui-settings-nav a[aria-current] { background: var(--surface-raised); color: var(--text-default); }
 .ui-field-row { display: flex; align-items: center; justify-content: space-between; gap: var(--space-5); padding: var(--space-3-5) 0; border-top: var(--border-width) solid var(--line-default); max-width: 42.5rem; }
@@ -25,8 +29,14 @@
 .ui-switch-xs { --sw-w: var(--space-7); --sw-h: var(--space-4); }
 @media (max-width: 900px) {
   .ui-field-row { flex-wrap: wrap; }
-  .ui-settings { grid-template-columns: 1fr; }
-  /* Wrap onto full rows rather than scroll: every section stays visible and unclipped. */
-  .ui-settings-nav { flex-direction: row; flex-wrap: wrap; gap: var(--space-0-5) var(--space-1); }
-  .ui-settings-nav a { white-space: nowrap; }
+  .ui-settings { grid-template-columns: 1fr; gap: var(--space-4); }
+  /* The menu is one button until opened; its links then wrap beside their group's name. */
+  .ui-settings .ui-settings-toggle { display: inline-flex; }
+  .ui-settings-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+  .ui-settings-toggle[aria-expanded="false"] + .ui-settings-nav { display: none; }
+  .ui-settings-nav { margin-top: var(--space-2); gap: var(--space-1); }
+  .ui-settings-group { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); align-items: start; }
+  .ui-settings-heading { padding: var(--space-1-5) 0; }
+  .ui-settings-links { flex-direction: row; flex-wrap: wrap; gap: var(--space-0-5) var(--space-1); }
+  .ui-settings-nav a { padding-block: var(--space-1-5); white-space: nowrap; }
 }

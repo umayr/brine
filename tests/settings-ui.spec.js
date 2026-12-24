@@ -112,5 +112,15 @@ test('settings rows keep label and control reachable on mobile', async ({ page }
     expect(box.x).toBeGreaterThanOrEqual(0);
     expect(box.x + box.width).toBeLessThanOrEqual(390);
   }
-  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link')).toHaveCount(16);
+  const links = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link');
+  await expect(links).toHaveCount(0);
+  const toggle = page.getByRole('button', { name: 'Settings: Appearance' });
+  await toggle.focus();
+  await page.keyboard.press('Enter');
+  await expect(links).toHaveCount(16);
+  await page.keyboard.press('Tab');
+  await expect(links.first()).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(toggle).toBeFocused();
+  await expect(links).toHaveCount(0);
 });
