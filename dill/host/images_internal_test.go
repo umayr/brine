@@ -6,14 +6,23 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
+// closingEngine is a taggingEngine that a Host may close.
+type closingEngine struct{ *taggingEngine }
+
+func (closingEngine) Close() error { return nil }
+
 func TestHoldImages(t *testing.T) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	id := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
 	engine := &taggingEngine{}
 	engine.tags = []orchestrator.TaggedImage{
@@ -22,9 +31,16 @@ func TestHoldImages(t *testing.T) {
 		{Ref: "localhost/dill-other/x:y", ID: id("3")},
 		{Ref: "nginx:1", ID: id("4")},
 	}
-	state := openState(t, ctx, t.TempDir())
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	state := openState(t, ctx, dir)
 	h := &Host{state: state}
-	h.SetEngine(engine)
+	h.SetEngine(closingEngine{engine})
 	if err := state.WriteSnapshots("e", "app", []byte(`{"records":[
 		{"id":"a","state":"saved","imageId":"`+id("5")+`"},
 		{"id":"b","state":"unknown","imageId":"`+id("6")+`"},
