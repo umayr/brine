@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	cerrdefs "github.com/containerd/errdefs"
+
+	"github.com/umayr/brine/dill/host"
 )
 
 // ImageAccess is what a registry answers when an image is asked for without a
@@ -23,22 +25,11 @@ type ImageAccessChecker interface {
 	CheckImageAccess(context.Context, string) ImageAccess
 }
 
-// loginAnswers are the words engines and registries use for a missing or
-// refused login. An engine often reports them as its own internal error, so the
-// status alone does not say it.
-var loginAnswers = []string{
-	"no basic auth credentials",
-	"401 unauthorized",
-	"unauthorized: authentication required",
-	"unauthorized: incorrect username or password",
-	"invalid username/password",
-}
-
 // LoginAnswer reports whether an engine's error text is a definite
 // authentication refusal. Anything unclear is not.
 func LoginAnswer(text string) bool {
 	text = strings.ToLower(text)
-	for _, answer := range loginAnswers {
+	for _, answer := range host.LoginAnswers {
 		if strings.Contains(text, answer) {
 			return true
 		}

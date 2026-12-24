@@ -10,6 +10,17 @@ type ApplyRequest struct {
 	Request   Request
 	// Digest is the Digest of the Plan of the same Request.
 	Digest string
+	// Logins sign in the pulls of images whose [LoginRegistry] has one. They are
+	// used by this call only: they are no part of Digest, the journal, an event
+	// or an error, so they need not be those of an earlier call. A pull without
+	// one has the logins the engine has itself.
+	//
+	// Before the first pull from a registry with one, [CheckLogin] asks it; a
+	// login it blocks is not given to the engine and fails the pull. The engine
+	// then sends the login itself, to the registry and to the token service that
+	// names. Docker also sends the one for docker.io to the mirrors its daemon is
+	// configured with.
+	Logins []Login `json:"-"`
 }
 
 // EventKind is a step of an operation.

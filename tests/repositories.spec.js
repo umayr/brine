@@ -83,7 +83,7 @@ for (const theme of ['light', 'dark']) {
       await fits(page);
       await page.screenshot({ path: info.outputPath(`phone${at.replaceAll('/', '-')}-${theme}.png`), fullPage: true });
     }
-    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.screenshot({ path: info.outputPath(`desk-${theme}.png`), fullPage: true });
   });
 }

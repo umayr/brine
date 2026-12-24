@@ -23,6 +23,9 @@ type HostDetails struct {
 	// Rootless is whether the engine runs as an ordinary user. Docker and
 	// Podman both report it as "name=rootless" in their security options.
 	Rootless bool
+	// RegistryMirrors is whether Docker asks mirrors for Docker Hub's images.
+	// It sends them the login of the pull too. Podman does not.
+	RegistryMirrors bool
 }
 
 // ReadHostDetails asks the engine about itself. Podman's ID here is random on
@@ -47,7 +50,8 @@ func (e *DockerEngine) readHostDetails(ctx context.Context) (HostDetails, error)
 		ID: info.ID, Version: version.Version,
 		Hostname: info.Name, OperatingSystem: info.OperatingSystem, Architecture: info.Architecture, OSVersion: info.OSVersion,
 		CPUCount: info.NCPU, MemoryTotal: info.MemTotal, DataRoot: info.DockerRootDir,
-		Rootless: slices.Contains(info.SecurityOptions, "name=rootless"),
+		Rootless:        slices.Contains(info.SecurityOptions, "name=rootless"),
+		RegistryMirrors: info.RegistryConfig != nil && len(info.RegistryConfig.Mirrors) > 0,
 	}
 	return details, nil
 }

@@ -3,17 +3,16 @@
 package gitcred
 
 import (
-	"encoding/json"
 	"errors"
-	"io/fs"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 
 	"golang.org/x/crypto/ssh"
+
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 const (
@@ -58,33 +57,15 @@ type Store struct {
 func Open(dataDir string) *Store { return &Store{path: filepath.Join(dataDir, File)} }
 
 func (s *Store) read() ([]Entry, error) {
-	info, err := os.Lstat(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
-		return nil, ErrUnreadable
-	}
-	data, err := os.ReadFile(s.path)
-	var entries []Entry
-	if err != nil || json.Unmarshal(data, &entries) != nil {
+	entries, err := ownerfile.Read[Entry](s.path)
+	if err != nil {
 		return nil, ErrUnreadable
 	}
 	return entries, nil
 }
 
 func (s *Store) write(entries []Entry) error {
-	data, err := json.Marshal(entries)
-	if err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(filepath.Dir(s.path), ".git-credentials-*") // mode 0600
-	if err != nil {
-		return errors.New("the credential could not be saved")
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if errors.Join(err, f.Sync(), f.Close()) != nil || os.Rename(f.Name(), s.path) != nil {
+	if ownerfile.Write(s.path, entries) != nil {
 		return errors.New("the credential could not be saved")
 	}
 	return nil
