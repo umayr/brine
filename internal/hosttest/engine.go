@@ -15,6 +15,7 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 
 	"github.com/umayr/brine/internal/agenthost"
+	"github.com/umayr/brine/internal/composeproject"
 	"github.com/umayr/brine/internal/engine"
 )
 
@@ -49,6 +50,8 @@ type Engine struct {
 	consoleClosed int
 	consoleSizes  []string
 
+	// Projects are the Compose projects ReadComposeProject answers, by name.
+	Projects map[string]composeproject.Input
 	// DaemonID is the engine's identity.
 	DaemonID string
 	// ListDelay holds back every list, as a slow host does. It ends when the
@@ -202,6 +205,16 @@ func (e *Engine) ReadContainerDetail(ctx context.Context, ref string) (engine.Co
 	c.Networks = []engine.NetworkAttachment{{Name: "bridge", IPv4: "172.17.0.2"}}
 	c.Mounts = []engine.MountAttachment{}
 	return engine.ContainerDetail{ContainerInfo: *c}, nil
+}
+
+func (e *Engine) ReadComposeProject(_ context.Context, project string) (composeproject.Input, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.calls++
+	if e.Down {
+		return composeproject.Input{}, errDown
+	}
+	return e.Projects[project], nil
 }
 
 func (e *Engine) change(ctx context.Context, verb, ref string) error {

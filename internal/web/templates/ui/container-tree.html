@@ -10,6 +10,7 @@
     {{if .Href}}<a class="ctr-name" href="{{.Href}}">{{.Name}}</a>{{else}}<b class="ctr-name">{{.Name}}</b>{{end}}
     {{template "ui/pips" .Pips}}
     {{range .Words}}<span class="ui-word ui-word-{{.Level}}">{{.Text}}</span>{{end}}
+    {{if .Bring}}<a class="ui-button ui-button-ghost ui-button-xs ctr-bring" href="{{.Bring}}" aria-label="Bring {{.Name}} into Brine">Bring into Brine</a>{{end}}
   </div>
   <ul class="ctr-members" id="{{.ID}}"{{if not .Open}} hidden{{end}}>{{range .Members}}
     <li class="ctr-row" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}" data-search="{{.Search}}">

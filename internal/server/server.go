@@ -127,6 +127,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Parse the page templates before any request, so no request pays for it.
 	// Run refuses to start if they don't parse.
 	s.templatesErr = h.PrepareTemplates()
+	mount.SetAgents(s.deployDirectory())
 	s.installSecrets()
 	s.enableRuns()
 	h.EnableSecrets(s.secrets)
