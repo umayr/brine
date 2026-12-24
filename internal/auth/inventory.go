@@ -2,7 +2,7 @@ package auth
 
 import "path/filepath"
 
-// AccountInventory names the owner and the personal tokens stored in a data
+// AccountInventory names the owner, the personal tokens and the second factors stored in a data
 // directory. It never creates credentials and returns no secret.
 func AccountInventory(dataDir string) ([]string, error) {
 	accounts, err := ownerInventory(dataDir)
@@ -19,6 +19,19 @@ func AccountInventory(dataDir string) ([]string, error) {
 	}
 	for _, t := range stored.Tokens {
 		accounts = append(accounts, "token "+t.Name+" ("+t.Role+")")
+	}
+	data, exists, err := readDocument(abs, factorsFile, maxFactorsBytes)
+	if err != nil {
+		return nil, ErrFactorsUnavailable
+	}
+	if exists {
+		factors, err := parseFactors(data)
+		if err != nil {
+			return nil, ErrFactorsUnavailable
+		}
+		for _, one := range factors.Factors {
+			accounts = append(accounts, "second factor "+one.Name)
+		}
 	}
 	return accounts, nil
 }

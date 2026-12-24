@@ -133,6 +133,7 @@ func run() error {
 	ver := flag.Bool("version", false, "print version and exit")
 	printSchema := flag.Bool("print-schema", false, "print the Dill schema that new stacks amend and exit")
 	resetPassword := flag.Bool("reset-owner-password", false, "offline: give the owner a new password, print it once, then exit")
+	resetFactors := flag.Bool("reset-second-factor", false, "offline: remove the local login's second factors and recovery codes, then exit")
 	flag.Parse()
 
 	if keepImages < 0 {
@@ -140,6 +141,9 @@ func run() error {
 	}
 	if *resetPassword {
 		return resetOwnerPassword(flag.CommandLine, cfg.DataDir, cfg.AuthPassword, os.Stdout)
+	}
+	if *resetFactors {
+		return resetSecondFactor(flag.CommandLine, cfg, os.Stdout)
 	}
 	if *ver {
 		fmt.Println(version)
@@ -347,6 +351,9 @@ func buildAuth(cfg *config.Config, out io.Writer) (*auth.Authenticator, error) {
 	}
 	if err := authn.EnablePeople(cfg.DataDir); err != nil {
 		log.Printf("personal API tokens are not accepted and nobody can sign in through a provider: %v", err)
+	}
+	if err := authn.EnableFactors(cfg.DataDir); err != nil {
+		log.Printf("nobody can sign in with the local password: %v: inspect the file, or stop Brine and remove the second factors with brine --reset-second-factor --data-dir %s", err, cfg.DataDir)
 	}
 	if cfg.OIDC.Set() {
 		if err := authn.EnableOIDC(cfg.OIDC); err != nil {

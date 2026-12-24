@@ -17,7 +17,7 @@ func useCredentialSession(t *testing.T, a *Authenticator) (*http.Request, string
 	a.mu.Lock()
 	login := a.login
 	a.mu.Unlock()
-	id, err := a.createSession(login)
+	id, err := a.newSession(login, RoleOwner)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestManagedCredentialsPersistAndInvalidate(t *testing.T) {
 		t.Fatal("sign-in update didn't revoke all sessions", err)
 	}
 	<-ctx.Done()
-	if _, err := a.createSession(oldLogin); !errors.Is(err, errLoginChanged) {
+	if _, err := a.newSession(oldLogin, RoleOwner); !errors.Is(err, errLoginChanged) {
 		t.Fatal("in-flight authentication could create an old-login session", err)
 	}
 	if user, ok, _ := a.tokenIdentity(rotated.Token); !ok || user != username {

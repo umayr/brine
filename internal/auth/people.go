@@ -251,15 +251,6 @@ func parsePeople(data []byte) (storedPeople, error) {
 	return p, nil
 }
 
-func lockPeople(dir string) (*credentialState, error) {
-	state, err := lockCredentialState(dir, false)
-	if err != nil {
-		return nil, err
-	}
-	state.name, state.limit = peopleFile, maxPeopleBytes
-	return state, nil
-}
-
 // readPeople reads people.json in dir. A missing folder or document holds
 // nothing.
 func readPeople(dir string) (storedPeople, [sha256.Size]byte, error) {
@@ -267,12 +258,7 @@ func readPeople(dir string) (storedPeople, [sha256.Size]byte, error) {
 	if _, err := os.Lstat(dir); errors.Is(err, fs.ErrNotExist) {
 		return storedPeople{}, none, nil
 	}
-	state, err := lockPeople(dir)
-	if err != nil {
-		return storedPeople{}, none, ErrTokensUnavailable
-	}
-	defer state.close()
-	data, exists, err := state.read()
+	data, exists, err := readDocument(dir, peopleFile, maxPeopleBytes)
 	if err != nil {
 		return storedPeople{}, none, ErrTokensUnavailable
 	}
@@ -312,38 +298,24 @@ func (a *Authenticator) changePeopleLocked(change func(*storedPeople) error) err
 	if p == nil || p.broken {
 		return ErrTokensUnavailable
 	}
-	state, err := lockPeople(p.dir)
-	if err != nil {
-		return ErrTokensUnavailable
-	}
-	defer state.close()
-	data, exists, err := state.read()
-	if err != nil {
-		return ErrTokensUnavailable
-	}
-	if !exists {
-		data = nil
-	}
-	if sha256.Sum256(data) != p.digest {
+	next := storedPeople{People: slices.Clone(p.People), Tokens: slices.Clone(p.Tokens), Retired: slices.Clone(p.Retired)}
+	var refused error
+	digest, err := replaceDocument(p.dir, peopleFile, maxPeopleBytes, p.digest, func() (any, error) {
+		refused = change(&next)
+		return next, refused
+	})
+	switch {
+	case refused != nil:
+		return refused
+	case errors.Is(err, errDocumentChanged):
 		// It can no longer be changed, so nothing it said may stay admitted.
 		a.breakPeopleLocked()
 		return ErrTokensUnavailable
-	}
-	next := storedPeople{People: slices.Clone(p.People), Tokens: slices.Clone(p.Tokens), Retired: slices.Clone(p.Retired)}
-	if err := change(&next); err != nil {
-		return err
-	}
-	data, err = json.MarshalIndent(next, "", "  ")
-	if err != nil {
-		return ErrTokensUnavailable
-	}
-	data = append(data, '\n')
-	err = state.write(data)
-	if err != nil && !errors.Is(err, errCredentialDurability) {
+	case err != nil:
 		return ErrTokensUnavailable
 	}
 	// Published even if the directory could not be synced.
-	p.storedPeople, p.digest = next, sha256.Sum256(data)
+	p.storedPeople, p.digest = next, digest
 	return nil
 }
 
