@@ -316,10 +316,11 @@ reason() {
 # it. Such a volume may be a host agent's, so it is not removed; the parts that
 # run Dill on their own are skipped. Brine under test claims what it likes.
 claimed_engine() { # part, engines
-  local e
+  local e engines=$2
   [[ $1 != e2e-* && $1 != image ]] || return 0
+  if [[ $1 == private-pull-podman ]]; then engines=r; fi # Docker only holds its registry
   for e in d f r; do
-    [[ $2 == *$e* && -n $(engine_cli "$e" volume ls -q --filter label=dill.state-marker) ]] && echo "$e" && return
+    [[ $engines == *$e* && -n $(engine_cli "$e" volume ls -q --filter label=dill.state-marker) ]] && echo "$e" && return
   done
   return 0
 }
