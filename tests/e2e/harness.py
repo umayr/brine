@@ -121,8 +121,9 @@ class Engine:
             self.run("build", "-q", "-t", ref, tmp)
 
     def inside(self, container):
-        """the second engine, running in a container of this one"""
-        return Engine("docker", self.argv + ["exec", "-i", container, "docker", "-H", "unix:///dsock/docker.sock"],
+        """the second engine, running in a container of this one. A join command's
+        secret reaches its client by name, on no command line"""
+        return Engine("docker", self.argv + ["exec", "-i", "-e", "BRINE_JOIN", container, "docker", "-H", "unix:///dsock/docker.sock"],
                       "/dsock/docker.sock", self.runner)
 
     def copy_images(self, other, refs):
