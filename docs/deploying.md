@@ -116,8 +116,8 @@ way, as another stack.
 
 **Settings → General → Apps brought in** holds whether an automatic deploy that
 fails is [rolled back](going-back.md#rollback) (on) and an
-[update rule](#updates-by-themselves) (off: nothing changes by itself). The review shows the
-same choice, and changes there are for those stacks only.
+[update rule](#updates-by-themselves) (off: nothing changes by itself). The review
+shows the same choice, and changes there are for those stacks only.
 
 ## Plan and apply
 
