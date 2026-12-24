@@ -170,20 +170,21 @@ const (
 )
 
 // What agents proposed is not Brine's state, and a restored Brine must have
-// their server off, which it is without its settings.
+// their server off, and stacks' data closed, which they are without their settings.
 const (
 	drafted       = "data/drafts"
 	agentSettings = "data/agents.json"
+	fileSettings  = "data/files.json"
 )
 
-// temporary reports what a snapshot leaves out: drafts, the agents' settings and
+// temporary reports what a snapshot leaves out: drafts, those settings and
 // Brine's own in-progress staging names, only where Brine creates them; a
 // repository file with such a name is kept.
 func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", incomingCopies, "data/stacks/.git-attempt-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.registry-logins-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
+	for _, pattern := range []string{"data/brine.lock", drafted, agentSettings, "data/.agents-*", fileSettings, "data/.files-*", incomingCopies, "data/stacks/.git-attempt-*", "data/repositories/.new-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.registry-logins-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/catalog-stacks/.tie-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}

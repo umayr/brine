@@ -121,6 +121,8 @@ until they expire. Stacks bound to it can only be moved or forgotten.
   left out. Missing values are never shown as zero.
 - When a stack moves with its data, its volumes and data folders go through Brine
   to the other host. Brine does not store them.
+- Files of a [stack's volumes and data folders](stack-data.md) leave it when an owner
+  opens or downloads them, once that is allowed for the host. It needs deploy access.
 - An agent cannot stop or restart its own container. Do that on the host.
 - Planning needs deploy access, because Pkl can read files and the network.
 
@@ -182,7 +184,9 @@ cancelled there. A move never deletes a volume of the old host.
 Data is read and written by short-lived containers, named
 `dill-move-…-helper`, from the image the agent itself runs in. An agent that runs
 as a plain program uses `ghcr.io/umayr/brine` of its own version, which has to be
-on that host's engine; a development build cannot move data. A helper left by an
+on that host's engine; a development build cannot move data. The same containers read
+[a stack's files](stack-data.md), so only one of
+the two runs for a stack at a time. A helper left by an
 agent that was killed is removed when the agent starts again.
 
 ## Hosts and their pages

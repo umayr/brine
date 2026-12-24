@@ -45,6 +45,13 @@ var Routes = map[string]Rule{
 	"POST /drafts/{id}/accept":          {"draft.accept", []string{"id"}},
 	"POST /drafts/{id}/discard":         {"draft.discard", []string{"id"}},
 
+	// Looking into a stack's data. The object of a view or a download is the
+	// place and the path, which the handler notes.
+	"POST /settings/files":                  {"files.settings", nil},
+	"POST /web/stacks/{name}/data":          {"stack.data.list", []string{"name"}},
+	"POST /web/stacks/{name}/data/view":     {"stack.data.view", nil},
+	"POST /web/stacks/{name}/data/download": {"stack.data.download", nil},
+
 	// People who signed in through the provider.
 	"POST /settings/people/role":           {"person.role", nil},
 	"POST /settings/people/disable":        {"person.disable", nil},

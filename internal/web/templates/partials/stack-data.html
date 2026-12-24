@@ -1,0 +1,39 @@
+{{$post := printf "/web/stacks/%s/data" .Stack}}
+{{if .Crumbs}}
+<form method="post" action="{{$post}}/download">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="name" value="{{.Place}}">
+  <div class="data-head">
+    <nav class="ui-crumbs data-crumbs" aria-label="Path"><button type="button" hx-post="{{$post}}" hx-vals='{"kind":"","name":""}'>All</button>
+      {{$last := len (slice .Crumbs 1)}}{{range $i, $c := .Crumbs}}<span aria-hidden="true">/</span>{{if eq $i $last}}<h2 aria-current="page" tabindex="-1" autofocus><bdi>{{$c.Name}}</bdi></h2>{{else}}<button type="button" name="path" value="{{$c.Path}}" hx-post="{{$post}}"><bdi>{{$c.Name}}</bdi></button>{{end}}{{end}}</nav>
+    {{if or .Listed .Viewed}}<button type="submit" class="ui-button ui-button-outline ui-button-xs" name="path" value="{{.Path}}">{{icon "download"}}<span>Download{{if .Listed}} all as .tar{{end}}</span></button>{{end}}
+  </div>
+  {{template "stack-data-problem" .}}
+  {{if .Viewed}}{{if .Text}}<pre class="ui-code data-text" tabindex="0" aria-label="{{.Name}}">{{.Text}}</pre>{{else}}<p class="stack-help">This file is empty.</p>{{end}}{{end}}
+  {{if .Rows}}
+  <table class="ui-table ui-table-cards data-table" aria-label="{{.Name}}">
+    <thead><tr><th scope="col">Name</th><th scope="col">Size</th><th scope="col">Changed</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
+    <tbody>{{range .Rows}}
+      <tr class="ui-row">
+        <td class="ui-cell-name">{{if eq .Kind "folder"}}<button type="button" class="data-name" name="path" value="{{.Path}}" hx-post="{{$post}}">{{icon "folder"}}<bdi>{{.Name}}</bdi></button>
+          {{else}}<span class="data-name">{{if eq .Kind "link"}}{{icon "link"}}{{else}}{{icon "file"}}{{end}}<span><bdi>{{.Name}}</bdi>{{if eq .Kind "link"}} <span class="ui-cell-sub">link to <bdi>{{.Target}}</bdi></span>{{else if ne .Kind "file"}} <span class="ui-cell-sub">{{.Kind}}</span>{{end}}</span></span>{{end}}</td>
+        <td class="ui-cell-num">{{if eq .Kind "file"}}{{formatBytes .Size}}{{end}}</td>
+        <td class="data-when"><span class="relative-time"><time data-relative datetime="{{.Modified.Format "2006-01-02T15:04:05Z07:00"}}">{{.Modified.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Modified.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
+        <td class="ui-cell-act ui-cell-right">{{if eq .Kind "file"}}{{if .Viewable}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" name="path" value="{{.Path}}" hx-post="{{$post}}/view">View<span class="sr-only"> {{.Name}}</span></button>{{end}}{{end}}
+          {{if .TooLarge}}<span class="ui-cell-sub">over the limit of {{formatBytes $.Limit}}</span>{{else if or (eq .Kind "file") (eq .Kind "folder")}}<button type="submit" class="ui-button ui-button-ghost ui-button-xs" name="path" value="{{.Path}}">Download<span class="sr-only"> {{.Name}}</span></button>{{end}}</td>
+      </tr>{{end}}
+    </tbody>
+  </table>
+  {{else if .Listed}}<p class="stack-help">This folder is empty.</p>{{end}}
+  {{if .More}}<p class="ui-table-foot">Only the first {{len .Rows}} by name are shown. The download has them all.</p>{{end}}
+</form>
+{{else}}
+{{template "stack-data-problem" .}}
+{{if .Places}}
+<h2 class="sr-only" tabindex="-1"{{if .Moved}} autofocus{{end}}>All volumes and folders</h2>
+<ul class="data-places">{{range .Places}}
+  <li>{{if .Closed}}<span class="data-name">{{icon "folder"}}<bdi>{{.Shown}}</bdi></span>{{else}}<button type="button" class="data-name" hx-post="{{$post}}" hx-vals="{{toJSON (dict "kind" .Kind "name" .Name)}}">{{icon "folder"}}<bdi>{{.Shown}}</bdi></button>{{end}}
+    <span class="ui-cell-sub">{{.Kind}}{{range $i, $m := .Mounts}}{{if $i}},{{else}} ·{{end}} <bdi>{{$m}}</bdi>{{end}}{{with .Closed}} · cannot be opened: {{.}}{{end}}</span></li>{{end}}
+</ul>
+{{else if .Listed}}<p class="stack-help">No container of this stack has a volume or a data folder. A stack that was taken down has no containers, so its data is not listed here.</p>{{end}}
+{{end}}
+{{define "stack-data-problem"}}{{with .Problem}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}{{end}}

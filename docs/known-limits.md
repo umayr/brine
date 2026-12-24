@@ -80,6 +80,18 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   stops deploys then, but not `dill`.
 - SELinux hosts and Docker with user namespaces are untested (may).
 
+## What the Files tab does not show
+
+- A stack without containers shows nothing: Brine finds the data by what containers
+  have mounted. Data of a stack that was taken down is still there.
+- Volumes with another driver or with options, and single mounted files, cannot be
+  opened.
+- A file that an app writes meanwhile can arrive part old and part new. What is
+  added to it is left out, and one that gets shorter fails.
+- Holes in a file are sent as zeros, and hard links as separate files, so a folder
+  can be larger than on disk.
+- SELinux hosts are untested (may).
+
 ## Pruning deletes what Dill keeps
 
 - **You see:** a restore says "the image of this data is no longer on the

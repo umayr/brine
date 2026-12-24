@@ -28,6 +28,10 @@ Filter by actor, action, object, host, stack or revision.
   each step ended, such as `stack.move.copy`, in the name of whoever started it.
   `op` is the move, and `options` the reason's word if it stopped.
 - A person's token is `token:<name> (sso:<handle>)`.
+- Looking into a [stack's data](stack-data.md) is `stack.data.list`,
+  `stack.data.view` or `stack.data.download`. A view and a download have an entry
+  each, with the path in `object`. Of listings of one stack, the first has one at
+  once, and those of the next hour share one whose `count` is how many they were.
 - An agent's call, by API or MCP, is `agent.call`, reads included, with the
   token, the tool and the stack. What it sent and was answered is not recorded.
   Reads, checks and plans that are alike leave one entry an hour: the first at

@@ -23,8 +23,7 @@ type repeat struct {
 
 // Repeats has the request being audited, if it is accepted, counted with those
 // like it: the first is recorded at once, and those of each hour after it in one
-// entry with their number. It is for a program that reads the same thing many
-// times over. A refusal or a failure is recorded as any other. Outside an
+// entry with their number. It is for reading the same thing many times over. A refusal or a failure is recorded as any other. Outside an
 // audited request it does nothing.
 func Repeats(ctx context.Context) {
 	n, ok := ctx.Value(objectNoteKey{}).(*objectNote)

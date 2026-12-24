@@ -70,6 +70,7 @@ func main() {
 		handler = web.New(nil, nil, nil, nil, "docker", false, authn, 30*time.Second)
 	}
 	handler.EnableAudit(auditLog)
+	handler.EnableFiles(dir)
 	web.Mount(r, handler, httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second})
 	var stop func()
 	if *containers {

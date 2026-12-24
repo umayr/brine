@@ -50,6 +50,7 @@ type Handler struct {
 	repositoryMoved   func(string)
 	catalogSources    *catalog.Sources
 	agents            *agents.Server
+	files             *hostdeploy.FileSettingsStore
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	runs              *runs.Service

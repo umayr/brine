@@ -250,6 +250,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		detail.UpdateRule = h.updateRuleView(r.Context(), stack)
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
+	detail.DataFiles = h.dataFilesOpen(r, stack)
 	detail.Waiting = h.waitingOf(name)
 	detail.Drafts = h.waitingDrafts(r, name)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.auth.Person(r) == "" || !h.auth.FreshSignIn(r))

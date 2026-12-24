@@ -1,0 +1,160 @@
+const { test, expect } = require('@playwright/test');
+const { readFileSync } = require('node:fs');
+
+// Settings → Files and a stack's Files tab, over the fixture's synthetic volume.
+const root = process.env.BRINE_FILES_BASE_URL;
+const password = 'fixture-only-not-a-secret';
+
+// One sign-in and one page: what the first test switches on, the others use.
+test.describe.configure({ mode: 'serial' });
+let page;
+test.beforeAll(async ({ browser }) => {
+  page = await (await browser.newContext({ viewport: { width: 1440, height: 1000 } })).newPage();
+  await page.goto(`${root}/login?next=%2Fstacks%2Fhomepage`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL('**/stacks/homepage');
+});
+test.afterAll(() => page.context().close());
+
+async function fitsEverywhere(name) {
+  for (const theme of ['light', 'dark']) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(value => { localStorage.setItem('theme', value); document.documentElement.dataset.theme = value; }, theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} ${theme} ${width}`).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`${name}-${theme}-${width}.png`), fullPage: true });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
+
+const files = () => page.locator('#stack-data');
+const here = () => page.getByRole('navigation', { name: 'Path' }).locator('[aria-current]');
+const row = name => files().getByRole('row', { name });
+
+test('Files are off until an owner opens them for a host, with the password', async () => {
+  await expect(page.getByRole('tab', { name: 'Variables' })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Files' })).toHaveCount(0);
+  await page.goto(`${root}/settings/files`);
+  const on = page.getByRole('checkbox', { name: "Open stacks' files" });
+  await expect(on).not.toBeChecked();
+  await expect(page.getByRole('spinbutton')).toHaveValue('1024');
+  await on.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  const host = page.getByRole('group', { name: 'Hosts' }).getByRole('checkbox');
+  await expect(host).toBeFocused();
+  await expect(host).not.toBeChecked();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('Nothing was changed');
+  await expect(on).not.toBeChecked();
+
+  await on.check();
+  await host.check();
+  await page.getByLabel(/password/i).fill(password);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(host).toBeChecked();
+  await fitsEverywhere('settings');
+});
+
+test('A folder is opened, shown and left by keyboard alone', async () => {
+  await page.goto(`${root}/stacks/homepage`);
+  await page.getByRole('tab', { name: 'Variables' }).focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
+  await expect(page.getByRole('tabpanel', { name: 'Files' })).toContainText('Files can hold secrets');
+  await expect(files()).toContainText('web at /srv');
+  await expect(files()).toContainText('cannot be opened: it is not a plain local volume');
+  await expect(files().getByRole('button', { name: 'media-on-nfs' })).toHaveCount(0);
+  // What loads by itself leaves the focus where it is.
+  await expect(page.getByRole('tab', { name: 'Files' })).toBeFocused();
+  await fitsEverywhere('places');
+
+  await files().getByRole('button', { name: 'homepage_data' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(here()).toHaveText('homepage_data');
+  await expect(here()).toBeFocused();
+  await expect(row(/^current/)).toContainText('link to /etc/passwd');
+  await expect(row(/^current/).getByRole('button')).toHaveCount(0);
+  await expect(row(/^app.sock/).getByRole('button')).toHaveCount(0);
+  await expect(row(/^disk.img/)).toContainText('over the limit of 1.0 GB');
+  await expect(row(/^disk.img/).getByRole('button')).toHaveCount(0);
+  await fitsEverywhere('folder');
+
+  await files().getByRole('button', { name: 'config', exact: true }).focus();
+  await page.keyboard.press('Enter');
+  await expect(here()).toHaveText('config');
+  await row(/^settings.yaml/).getByRole('button', { name: 'View' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(here()).toBeFocused();
+  await expect(files().locator('pre')).toContainText('# <b>not markup</b>');
+  await fitsEverywhere('text');
+  await page.getByRole('navigation', { name: 'Path' }).getByRole('button', { name: 'homepage_data' }).press('Enter');
+  await expect(here()).toHaveText('homepage_data');
+  await row(/^logo.png/).getByRole('button', { name: 'View' }).click();
+  await expect(files()).toContainText('This is a binary file');
+  await page.getByRole('navigation', { name: 'Path' }).getByRole('button', { name: 'All' }).press('Enter');
+  await expect(files().getByRole('heading', { name: 'All volumes and folders' })).toBeFocused();
+  await files().getByRole('button', { name: 'data/cache' }).click();
+  await expect(files()).toContainText('This folder is empty');
+  expect(page.url()).not.toContain('cache');
+});
+
+test('A long path breaks into its folders on a phone', async () => {
+  await page.setViewportSize({ width: 390, height: 800 });
+  await page.goto(`${root}/stacks/homepage`);
+  await page.locator('.stack-more-tabs > summary').click();
+  await page.locator('[data-more-tab="Files"]').click();
+  await files().getByRole('button', { name: 'homepage_data' }).click();
+  await files().getByRole('button', { name: 'uploads' }).click();
+  await expect(files()).toContainText(String.raw`"two\nlines.txt"`);
+  for (const name of [/^a-folder/, /^another-folder/, '2026', '12']) await files().getByRole('row').getByRole('button', { name, exact: typeof name === 'string' }).first().click();
+  await row(/^a-file-with/).getByRole('button', { name: 'View' }).click();
+  await expect(files().locator('pre')).toHaveText('deep\n');
+  await expect(page.getByRole('navigation', { name: 'Path' }).getByRole('button')).toHaveCount(7);
+  await fitsEverywhere('long-path');
+});
+
+test('A file and a folder are downloaded, and one that is cut short fails', async () => {
+  await page.goto(`${root}/stacks/homepage?tab=files`);
+  await files().getByRole('button', { name: 'homepage_data' }).click();
+  const download = async name => {
+    const [file] = await Promise.all([page.waitForEvent('download'), row(name).getByRole('button', { name: 'Download' }).click()]);
+    return file;
+  };
+  const logo = await download(/^logo.png/);
+  expect(logo.suggestedFilename()).toBe('logo.png');
+  expect(readFileSync(await logo.path()).toString('latin1')).toBe('\x89PNG\r\n\x1a\n\x00synthetic');
+  expect((await download(/^config/)).suggestedFilename()).toBe('config.tar');
+  expect(await (await download(/^live.log/)).failure()).not.toBeNull();
+
+  const [all] = await Promise.all([page.waitForEvent('download'), files().getByRole('button', { name: 'Download all as .tar' }).click()]);
+  expect(all.suggestedFilename()).toBe('homepage_data.tar');
+  expect(await all.failure()).toBeNull();
+
+  await files().getByRole('button', { name: 'uploads' }).click();
+  await row(/two/).getByRole('button', { name: 'Download' }).click();
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Nothing was downloaded');
+  await expect(page.getByRole('alert')).toContainText('it changed while it was read');
+  await fitsEverywhere('refused');
+  await page.getByRole('link', { name: 'Back to Files' }).click();
+  await expect(files()).toContainText('web at /srv');
+});
+
+test('Switching it off closes the tab that is open', async () => {
+  const other = await page.context().newPage();
+  await other.goto(`${root}/settings/files`);
+  await other.getByRole('checkbox', { name: "Open stacks' files" }).uncheck();
+  await other.getByRole('button', { name: 'Save' }).click();
+  await expect(other.getByText('Saved.')).toBeVisible();
+  await other.close();
+  await files().getByRole('button', { name: 'homepage_data' }).click();
+  await expect(page.locator('#stack-data-failed')).toContainText('switched off');
+  await page.reload();
+  await expect(page.getByRole('tab', { name: 'Files' })).toHaveCount(0);
+});
