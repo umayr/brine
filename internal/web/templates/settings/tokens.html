@@ -3,17 +3,17 @@
 {{define "title"}}API tokens — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "tokens" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "tokens" "Person" .Person)}}{{end}}<div class="ui-settings-body">
   <h2 class="ui-section-title">API tokens</h2>
   <p class="set-lead">For your scripts. A token does what its role may do, and ends on its date.</p>
   {{if not .BrowserSession}}
-  <p class="ui-notice ui-notice-info">{{if .AuthEnabled}}Sign in with a browser session to manage tokens.{{else}}Authentication is disabled, so there are no tokens.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage tokens.{{else}}Authentication is disabled, so there are no tokens.{{end}}</p>
   {{else if .Unreadable}}
-  <p class="ui-notice ui-notice-error" role="alert">people.json cannot be read, so no token is accepted. It was not changed. Repair it and restart Brine.</p>
+  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so no token is accepted. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-close"}}
   {{else}}
-  {{if .Error}}<p class="ui-notice ui-notice-error" role="alert">{{.Error}}</p>{{end}}
-  {{if .Done}}<p class="ui-notice ui-notice-info" role="status">{{.Done}}</p>{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Done}}{{template "ui/okline" .Done}}{{end}}
   {{if .Secret}}<p class="set-secret" role="status"><strong>Save the token for {{.SecretName}} now: </strong><code>{{.Secret}}</code></p>{{end}}
   {{if .Tokens}}
   <table class="ui-table ui-table-cards">

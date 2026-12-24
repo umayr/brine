@@ -51,11 +51,11 @@ for (const theme of ['dark', 'light']) {
         await expect(page.locator('#plan-result')).toContainText('Rollback cannot be used with a lifecycle job');
         await expect(page.locator('[data-host-apply-button]')).toHaveCount(0);
         // The notice reads as one column: its title is not squeezed beside the text.
-        const title = await page.locator('.stack-host-notice > strong').boundingBox();
+        const title = await page.locator('[data-host-notice] .ui-alert-text > b').boundingBox();
         expect((await offer.boundingBox()).y).toBeGreaterThan(title.y + title.height - 1);
         expect(await overflow(page)).toBeLessThanOrEqual(0);
         // What a host says at length wraps inside the notice.
-        const fits = await page.locator('.stack-host-notice').evaluate(notice => {
+        const fits = await page.locator('[data-host-notice] .ui-alert-more').evaluate(notice => {
           const detail = notice.appendChild(document.createElement('pre'));
           detail.textContent = 'these paths in the stack folder block the deploy '.repeat(8);
           const fit = detail.scrollWidth <= detail.clientWidth;

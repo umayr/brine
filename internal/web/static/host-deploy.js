@@ -35,10 +35,8 @@
   // was planned, so nothing can be applied. htmx swaps no error response.
   const isPlan = elt => elt === button || elt?.hasAttribute?.('data-host-plan-button') || elt?.hasAttribute?.('data-host-waiting');
   function planFailed(status, message) {
-    const note = document.createElement('p');
-    note.className = 'ui-notice ui-notice-warning';
-    note.setAttribute('role', 'status');
-    note.dataset.hostPlanFailed = '';
+    const { box, text: note } = BrineUI.alert(document, 'unknown', 'status');
+    box.dataset.hostPlanFailed = '';
     if (status === 401 || status === 403) {
       const link = document.createElement('a');
       link.href = '/login?next=' + encodeURIComponent(location.pathname);
@@ -49,7 +47,7 @@
     } else {
       note.textContent = 'Plan unavailable: Brine could not be reached or failed to answer. Nothing was planned; try again.';
     }
-    result.replaceChildren(note);
+    result.replaceChildren(box);
   }
   document.addEventListener('htmx:sendError', event => { if (isPlan(event.detail.elt)) planFailed(0); });
   document.addEventListener('htmx:timeout', event => { if (isPlan(event.detail.elt)) planFailed(0); });
@@ -70,11 +68,9 @@
   // A list that could not be read at all says so, and offers nothing to run.
   for (const failed of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
     jobChoice?.addEventListener(failed, () => {
-      const note = document.createElement('p');
-      note.className = 'ui-notice ui-notice-warning';
-      note.setAttribute('role', 'alert');
-      note.textContent = 'The jobs are unknown: Brine did not answer. Close this form and open it again.';
-      jobChoice.replaceChildren(note);
+      const { box, text } = BrineUI.alert(document, 'unknown', 'alert');
+      text.textContent = 'The jobs are unknown: Brine did not answer. Close this form and open it again.';
+      jobChoice.replaceChildren(box);
     });
   }
   // A retry is offered only after the host refused for that reason, and is one
@@ -134,10 +130,8 @@
     const final = section.querySelector('[data-host-final]');
     if (!final) return;
     section.querySelector('[data-host-lost]')?.remove();
-    const note = document.createElement('p');
-    note.className = 'ui-notice ui-notice-warning';
-    note.setAttribute('role', 'status');
-    note.dataset.hostLost = '';
+    const { box, text: note } = BrineUI.alert(document, 'unknown', 'status');
+    box.dataset.hostLost = '';
     const link = document.createElement('a');
     if (status === 401 || status === 403) {
       link.href = '/login?next=' + encodeURIComponent(location.pathname + '?tab=history');
@@ -151,7 +145,7 @@
       link.textContent = 'Reload to see its result';
       note.append('Lost connection to Brine; the deploy may still be finishing. ', link, '.');
     }
-    final.before(note);
+    final.before(box);
   }
 
   async function readStatus(section, stack, id) {
@@ -200,11 +194,9 @@
     if (!event.target.closest('[data-host-pull-cancel]')) return;
     const stopped = pulling;
     pulling?.abort();
-    const note = document.createElement('p');
-    note.className = 'ui-notice ui-notice-warning';
-    note.setAttribute('role', 'status');
+    const { box, text: note } = BrineUI.alert(document, 'waiting', 'status');
     note.textContent = stopped ? 'Update cancelled. Nothing was recreated. Images already pulled stay on the host.' : 'Update cancelled. Nothing was pulled or recreated.';
-    result.replaceChildren(note);
+    result.replaceChildren(box);
   });
   window.hostPull = (event, form) => {
     event.preventDefault();

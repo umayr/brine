@@ -15,7 +15,7 @@ for (const width of [1440, 390]) {
     expect(asked, 'nothing is read while the tab is hidden').toBe(0);
     await page.getByRole('tab', { name: /^Containers/ }).click();
     const row = page.locator('[data-usage-service="grafana"]');
-    await expect(row.locator('[data-usage="cpu"]')).toHaveText(/%$/);
+    await expect(row.locator('[data-usage="cpu"]')).toContainText('%');
     await expect(row.locator('[data-usage="memory"]')).toHaveText(/B$/);
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBeLessThanOrEqual(1);
     await page.getByRole('tab', { name: 'Compose' }).click();

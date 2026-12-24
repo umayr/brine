@@ -58,7 +58,7 @@ test('unavailable stack inventory has bounded keyboard retry and can recover to 
   });
   await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
   const inventory = page.locator('#stack-containers');
-  await expect(inventory.getByRole('alert')).toHaveText('Stack container inventory is unavailable.');
+  await expect(inventory.getByRole('alert').locator('.ui-alert-text > b')).toHaveText('Stack container inventory is unavailable.');
   await expect(inventory).not.toContainText('No containers in this stack.');
   await expect(inventory).not.toContainText('/nonexistent-brine-fixture-dill');
   await expect(inventory).not.toContainText('lifecycle requires an explicit local engine endpoint');

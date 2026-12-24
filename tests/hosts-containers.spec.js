@@ -174,7 +174,7 @@ test('stop and start an unmanaged container on a host', async ({ browser }) => {
   await expect(row()).toContainText('Completed');
   await expect(row().getByRole('button', { name: 'Start', exact: true })).toBeVisible();
   await row().getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(row()).toContainText('Running');
+  await expect(row().getByRole('img', { name: 'Running' })).toBeVisible();
   // The same from the detail page.
   await row().getByRole('link', { name: 'web', exact: true }).click();
   await page.getByRole('button', { name: 'Stop', exact: true }).click();
@@ -199,7 +199,7 @@ test('a read-only host shows disabled buttons with the reason, and a forced requ
   await stop.click({ force: true });
   await page.waitForTimeout(300);
   expect(requests).toEqual([]);
-  await expect(row).toContainText('Running');
+  await expect(row.getByRole('img', { name: 'Running' })).toBeVisible();
   await snap(page, 'list-readonly-dark-1440');
 
   // The detail page says the same, and the server refuses a request made anyway.
@@ -233,7 +233,7 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   const href = await row('brine-agent').getByRole('link', { name: 'brine-agent', exact: true }).getAttribute('href');
   const forced = await context.request.post(new URL(href.replace('/hosts/', '/web/hosts/') + '/stop', page.url()).href, { headers: { 'X-CSRF-Token': await csrf(page) } });
   expect(await forced.text()).toContain("it can't stop or restart itself");
-  await expect(row('brine-agent')).toContainText('Running');
+  await expect(row('brine-agent').getByRole('img', { name: 'Running' })).toBeVisible();
   await snap(page, 'list-managed-dark-1440');
   await row('tempo').getByRole('button', { name: 'Emergency stop', exact: true }).click();
   await expect(row('tempo')).toContainText(/Stopped|Completed/);

@@ -41,7 +41,7 @@
       </details>
     </div>
     <div class="ui-shell-right">
-      <a id="attention-pill" class="ui-attention-pill" href="/attention" hidden></a>
+      <a id="attention-pill" class="ui-count" href="/" data-count="0" hidden></a>
       <button type="button" class="ui-shell-search" data-palette-open aria-label="Search or run a command" aria-keyshortcuts="Control+K Meta+K">
         {{icon "search"}}<span class="ui-shell-search-label">Search or run…</span>{{template "ui/kbd" "⌘K"}}
       </button>
@@ -66,7 +66,7 @@
           <summary class="runtime-summary">
             <span class="runtime-label">ENGINE</span>
             <span class="ui-app-engine">{{.RuntimeEngine}}</span>
-            {{template "ui/badge" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}
+            {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}
           </summary>
           <div class="runtime-details-body">
             <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
@@ -97,7 +97,7 @@
     <div id="modal-name-wrap" class="ui-field ui-dialog-field" hidden>
       <label class="ui-label" for="modal-name"><span class="ui-label-text" id="modal-name-label"></span></label>
       <input type="text" id="modal-name" class="ui-input ui-mono" autocomplete="off" spellcheck="false" aria-describedby="modal-name-error">
-      <p id="modal-name-error" role="alert"></p>
+      <div id="modal-name-error" role="alert"></div>
     </div>
     <div class="ui-dialog-actions">
       <button class="ui-button ui-button-ghost ui-button-sm" onclick="document.getElementById('confirm-modal').close()">Cancel</button>
@@ -261,12 +261,12 @@
     document.getElementById('modal-name-wrap').hidden = !opts.name;
     document.getElementById('modal-name-label').textContent = opts.name ? `Type ${opts.name} to continue` : '';
     typed.value = '';
-    mismatch.textContent = '';
+    BrineUI.tell(mismatch, '');
     const btn = document.getElementById('modal-confirm-btn');
     btn.textContent = opts.confirmLabel || 'Confirm';
     btn.onclick = () => {
       if (opts.name && typed.value !== opts.name) {
-        mismatch.textContent = 'That is not the stack name. Nothing was changed.';
+        BrineUI.tell(mismatch, 'That is not the stack name. Nothing was changed.');
         typed.focus();
         return;
       }

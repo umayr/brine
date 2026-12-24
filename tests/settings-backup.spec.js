@@ -21,7 +21,7 @@ test('Backup is off: plain explanation naming the flags, no fabricated data or b
   await expect(page.locator('.bak')).toContainText('--backup-dir');
   await expect(page.locator('.bak')).toContainText('--backup-keep');
   await expect(nowButton(page)).toHaveCount(0);
-  await expect(page.locator('.bak .ui-badge')).toHaveCount(0);
+  await expect(page.locator('.bak .ui-state')).toHaveCount(0);
   await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Backup' })).toHaveAttribute('aria-current', 'page');
 });
 
@@ -38,7 +38,7 @@ test('Configured: last run, schedule, retention, destination and newest-first hi
   await expect(rows).toHaveCount(5);
   await expect(rows.first()).toContainText('brine-20260103T230000');
   await expect(rows.nth(3)).toContainText('the destination is not writable');
-  await expect(rows.nth(3).locator('.ui-badge')).toHaveText('Failed');
+  await expect(rows.nth(3).locator('.ui-state')).toHaveText('Failed');
   // Relative time with the exact time revealed on hover.
   const when = rows.first().locator('time[data-relative]');
   await expect(when).toHaveText(/ago/);

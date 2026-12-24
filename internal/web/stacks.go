@@ -1199,14 +1199,28 @@ func (h *Handler) stackAutoRollback(w http.ResponseWriter, r *http.Request) {
 	h.renderAlert(w, "success", "Automatic deploy setting saved")
 }
 
-// renderAlert writes a Brine notice fragment for HTMX swap targets.
+// renderAlert writes what an action did, for an HTMX swap target: an error as
+// an alert, anything else as a line or a waiting alert.
 func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
 	if alertType == "error" {
 		audit.Failed(w)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	fmt.Fprintf(w, `<div class="ui-notice ui-notice-%s ui-notice-flash"><pre class="ui-notice-text">%s</pre></div>`,
-		alertType, htmlEscape(msg))
+	switch alertType {
+	case "success":
+		fmt.Fprintf(w, `<p class="ui-okline" role="status"><span class="ui-mark ui-mark-ok" role="img" aria-label="Done"></span><span>%s</span></p>`, htmlEscape(msg))
+	case "error":
+		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("wrong"), htmlEscape(msg))
+	case "warning": // what happened could not be confirmed
+		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("unknown"), htmlEscape(msg))
+	default:
+		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("waiting"), htmlEscape(msg))
+	}
+}
+
+// alertStart opens an alert written without a template, as ui/alert-open does.
+func alertStart(level string) string {
+	return `<div class="ui-alert ui-alert-` + level + `"><span class="ui-mark ui-mark-` + level + `" role="img" aria-label="` + levelName(level) + `"></span>`
 }
 
 // renderValidationFailure renders a validation error. When Dill reported
@@ -1220,9 +1234,9 @@ func (h *Handler) renderValidationFailure(w http.ResponseWriter, prefix string, 
 		return
 	}
 	var b strings.Builder
-	b.WriteString(`<div class="ui-notice ui-notice-error ui-notice-flash"><div class="ui-diag"><pre class="ui-notice-text">`)
+	b.WriteString(alertStart("wrong") + `<p class="ui-alert-text ui-alert-raw">`)
 	b.WriteString(htmlEscape(prefix + ev.Message))
-	b.WriteString(`</pre><p class="ui-diag-title">Locations reported by Dill`)
+	b.WriteString(`</p><div class="ui-alert-more"><p class="ui-diag-title">Locations reported by Dill`)
 	if draft {
 		for _, d := range ev.Diagnostics {
 			if d.File == editorFile {

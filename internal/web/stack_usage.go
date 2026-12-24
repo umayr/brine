@@ -37,6 +37,11 @@ type serviceUsage struct {
 	// Containers is how many the service has, Running how many of them run.
 	Containers, Running int
 	CPU, Memory         string
+	// Mark is the service's worst state, a ui/mark kind, and MarkLabel says it.
+	Mark, MarkLabel string
+	// The meters are nil when there is no share to draw: no reading, or memory
+	// without a limit.
+	CPUMeter, MemoryMeter *meterView
 	// CPUPercent is of one core. MemoryBytes and MemoryLimit are sums.
 	CPUPercent               *float64
 	MemoryBytes, MemoryLimit *uint64
@@ -192,16 +197,20 @@ func readStackUsage(ctx context.Context, name string, eng engine.Engine) stackUs
 // sumUsage adds the containers of each service. containers are in service order.
 func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine.ContainerMetrics) []serviceUsage {
 	var out []serviceUsage
-	var cpuMissing, memoryMissing []bool
+	var cpuMissing, memoryMissing, limitMissing []bool
 	for i, c := range containers {
 		service := serviceOf(c, stack)
 		if len(out) == 0 || out[len(out)-1].Service != service {
 			out = append(out, serviceUsage{Service: service})
 			cpuMissing, memoryMissing = append(cpuMissing, false), append(memoryMissing, false)
+			limitMissing = append(limitMissing, false)
 		}
 		n := len(out) - 1
 		u := &out[n]
 		u.Containers++
+		if mark := serviceMark(c); u.Mark == "" || levelRank[mark] < levelRank[u.Mark] {
+			u.Mark, u.MarkLabel = mark, u.Service+" "+serviceWords[mark]
+		}
 		if c.State != "running" {
 			continue
 		}
@@ -216,7 +225,9 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 			memoryMissing[n] = true
 		} else {
 			u.MemoryBytes = add(u.MemoryBytes, *m.MemoryUsage)
-			if m.MemoryLimit != nil {
+			if m.MemoryLimit == nil {
+				limitMissing[n] = true
+			} else {
 				u.MemoryLimit = add(u.MemoryLimit, *m.MemoryLimit)
 			}
 		}
@@ -226,17 +237,40 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 		if cpuMissing[i] {
 			u.CPUPercent = nil
 		}
+		if limitMissing[i] {
+			u.MemoryLimit = nil
+		}
 		if memoryMissing[i] {
 			u.MemoryBytes, u.MemoryLimit = nil, nil
 		}
 		if u.CPUPercent != nil {
 			u.CPU = fmt.Sprintf("%.1f%%", *u.CPUPercent)
+			m := meter(*u.CPUPercent, u.Service+" CPU "+u.CPU+" of one core", u.CPU, false)
+			u.CPUMeter = &m
 		}
 		if u.MemoryBytes != nil {
 			u.Memory = strings.TrimSpace(hostBytes(*u.MemoryBytes))
+			if u.MemoryLimit != nil && *u.MemoryLimit > 0 {
+				m := meter(100*float64(*u.MemoryBytes)/float64(*u.MemoryLimit), u.Service+" memory "+u.Memory+" of "+strings.TrimSpace(hostBytes(*u.MemoryLimit)), u.Memory, false)
+				u.MemoryMeter = &m
+			}
 		}
 	}
 	return out
+}
+
+var serviceWords = map[string]string{levelWrong: "needs a look", levelUnknown: "state not known", levelOff: "not all running", levelOK: "running"}
+
+func serviceMark(c engine.ContainerInfo) string {
+	switch classifyContainer(c).Class {
+	case "running":
+		return levelOK
+	case "unhealthy", "restarting", "failed", "aside":
+		return levelWrong
+	case "stopped", "completed", "paused":
+		return levelOff
+	}
+	return levelUnknown
 }
 
 func add[T float64 | uint64](sum *T, v T) *T {

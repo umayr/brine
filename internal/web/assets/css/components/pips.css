@@ -1,0 +1,9 @@
+/* One square per container; the shape says what is wrong with it. */
+.ui-pips { --pip: 0.4375rem; --pip-run: var(--text-muted); --pip-err: var(--status-err); --pip-stale: var(--status-unknown); display: inline-flex; align-items: center; gap: 3px; flex: none; vertical-align: middle; }
+.ui-pip { box-sizing: border-box; width: var(--pip); height: var(--pip); border-radius: 1.5px; }
+.ui-pip-run { background: color-mix(in srgb, var(--pip-run) 55%, transparent); }
+.ui-pip-stop { border: 1.5px solid var(--pip-run); }
+.ui-pip-err { width: 0.5625rem; height: 0.5625rem; border-radius: 0; background: linear-gradient(45deg, transparent 42%, var(--pip-err) 42% 58%, transparent 58%), linear-gradient(-45deg, transparent 42%, var(--pip-err) 42% 58%, transparent 58%); }
+.ui-pip-warn { width: 0.5625rem; height: 0.5rem; border-radius: 0; background: var(--pip-err); clip-path: polygon(50% 0, 100% 100%, 0 100%); }
+.ui-pip-stale { border: 1.5px dotted var(--pip-stale); }
+.ui-pip-more { font-style: normal; font-size: var(--font-size-2xs); color: var(--text-dim); }

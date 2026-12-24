@@ -37,7 +37,6 @@
 .ui-shell-theme .ui-icon-moon { display: none; }
 :root[data-theme="light"] .ui-shell-theme .ui-icon-sun { display: none; }
 :root[data-theme="light"] .ui-shell-theme .ui-icon-moon { display: inline-block; }
-.ui-attention-pill[hidden] { display: none; }
 
 /* Chord hint ("g then ..."). */
 .ui-chord {

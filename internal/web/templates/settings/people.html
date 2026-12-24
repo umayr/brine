@@ -3,17 +3,17 @@
 {{define "title"}}People — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "people" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">People</h2>
   <p class="set-lead">{{if .Groups}}Roles come from your provider’s groups.{{else}}A new person has no access until you give a role.{{end}} Disable stops a person at once.</p>
   {{if not .BrowserSession}}
-  <p class="ui-notice ui-notice-info">Sign in with a browser session to manage people.</p>
+  <p class="ui-note">Sign in with a browser session to manage people.</p>
   {{else if .Unreadable}}
-  <p class="ui-notice ui-notice-error" role="alert">people.json cannot be read, so nobody can sign in through the provider. It was not changed. Repair it and restart Brine.</p>
+  {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>people.json cannot be read, so nobody can sign in through the provider. It was not changed. Repair it and restart Brine.</span>{{template "ui/alert-close"}}
   {{else}}
-  {{if .Error}}<p class="ui-notice ui-notice-error" role="alert">{{.Error}}</p>{{end}}
-  {{if .Done}}<p class="ui-notice ui-notice-info" role="status">{{.Done}}</p>{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Done}}{{template "ui/okline" .Done}}{{end}}
   {{if .Confirm}}
   <section class="set-section" aria-labelledby="confirm-owner">
     <h3 id="confirm-owner" class="set-subhead">Make {{.Confirm}} an owner</h3>

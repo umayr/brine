@@ -23,7 +23,7 @@
       <tr class="ui-row" id="stack-row-{{.Name}}" data-row data-href="/stacks/{{.Name}}" data-stack-name="{{.Name}}" data-chip="attention" data-filter-text="{{.Name}} unreadable" data-unreadable-stack="{{.Name}}">
         <td class="ui-cell-chev"></td>
         <td class="ui-cell-name"><a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a></td>
-        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" "unknown" "Label" "unreadable")}}</td>
+        <td class="ui-cell-state">{{template "ui/state" (dict "Tone" "unknown" "Label" "unreadable")}}</td>
         <td data-col="services" class="ui-cell-muted" data-l="">?</td>
         <td data-col="source" class="ui-cell-muted" data-l="">?</td>
         <td data-col="target" class="ui-cell-muted" data-l="">?</td>
@@ -43,10 +43,10 @@
         <td class="ui-cell-chev"><button type="button" class="stacks-chev" data-expand-toggle aria-label="Show containers of {{.Name}}" aria-controls="stack-exp-{{.Name}}" aria-expanded="false">{{icon "chevron-right"}}</button></td>
         <td class="ui-cell-name">
           <a id="stack-inventory-open-{{.Name}}" href="/stacks/{{.Name}}">{{.Name}}</a>
-          {{if .Git}}{{if .Git.AutoDeploy}}{{if .AutoDeploys}}{{with .AutoStatus}}{{if ne .State "succeeded"}}<span class="ui-status {{if eq .State "unknown"}}ui-status-unknown{{else if eq .State "failed"}}ui-status-error{{else}}ui-status-warning{{end}} ui-status-xs" title="Last auto-deploy: {{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}} {{.Label}}{{if .Reason}} ({{.Reason}}){{end}}, {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">auto-deploy {{.State}}</span>{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Last auto-deploy: {{.Commit}} succeeded, {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">auto-deploy</span>{{end}}{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Pulls on its poll interval and deploys each new commit once">auto-deploy</span>{{end}}{{else}}<span class="ui-status ui-status-info ui-status-xs" title="Saved preference only; background auto-deploy is paused">auto-deploy paused</span>{{end}}{{end}}{{end}}
+          {{if .Git}}{{if .Git.AutoDeploy}}{{if .AutoDeploys}}{{with .AutoStatus}}{{if ne .State "succeeded"}}<span data-auto-deploy data-tip="Last auto-deploy: {{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}} {{.Label}}{{if .Reason}} ({{.Reason}}){{end}}, {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">{{template "ui/state" (dict "Tone" (autoTone .State) "Label" (printf "auto-deploy %s" .State))}}</span>{{else}}<span class="ui-word" data-auto-deploy data-tip="Last auto-deploy: {{.Commit}} succeeded, {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">auto-deploy</span>{{end}}{{else}}<span class="ui-word" data-auto-deploy data-tip="Pulls on its poll interval and deploys each new commit once">auto-deploy</span>{{end}}{{else}}<span class="ui-word" data-auto-deploy data-tip="Saved preference only; background auto-deploy is paused">auto-deploy paused</span>{{end}}{{end}}{{end}}
           <div class="ui-cell-sub" data-stack-facts>{{$sep := ""}}{{if .Words}}<span data-stack-words>{{.Words}}{{if .More}}, +{{.More}}{{end}}</span>{{$sep = " · "}}{{end}}{{if .Address.URL}}{{$sep}}<a href="{{.Address.URL}}" target="_blank" rel="noopener noreferrer" data-stack-address>{{.Address.Text}}</a>{{$sep = " · "}}{{else if .Address.Port}}{{$sep}}<span data-stack-port>{{.Address.Port}}</span>{{$sep = " · "}}{{end}}{{with .Version}}{{$sep}}<span data-stack-version>{{.}}</span>{{$sep = " · "}}{{end}}{{with .Deployed}}{{$sep}}deployed {{template "stack-time" .At}}{{with .Who}} by <bdi>{{.}}</bdi>{{end}}{{end}}</div>
         </td>
-        <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}{{if .Updates}} <span class="ui-status ui-status-warning ui-status-xs" data-stack-update title="A newer image exists for {{.Updates}} {{if eq .Updates 1}}service{{else}}services{{end}}. Open the stack to review an update.">update</span>{{end}}{{if .PinOutdated}} <span class="ui-status ui-status-warning ui-status-xs" data-stack-pin title="The tag has a newer image than the digest the recipe pins. Update will not fetch it: edit the recipe.">pin outdated</span>{{end}}</td>
+        <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}{{if .Updates}} <span data-stack-update data-tip="A newer image exists for {{.Updates}} {{if eq .Updates 1}}service{{else}}services{{end}}. Open the stack to review an update.">{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "update")}}</span>{{end}}{{if .PinOutdated}} <span data-stack-pin data-tip="The tag has a newer image than the digest the recipe pins. Update will not fetch it: edit the recipe.">{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "pin outdated")}}</span>{{end}}</td>
         <td data-col="services" data-l="">{{template "stack-services" .StackSummary}}</td>
         <td data-col="source" data-l="">{{if .Git}}Git <span class="ui-cell-sub">{{.Git.Branch}}{{if .Git.ReadOnly}} · ro{{end}}</span>{{else}}Workspace{{end}}</td>
         <td data-col="target" class="ui-cell-muted" data-l="">{{.HostName}}</td>
@@ -81,7 +81,7 @@
             {{if .Problems}}
             <div class="ui-cell-sub">Problems · {{len .Problems}}</div>
             <table class="ui-mini-table" aria-label="Problem containers of {{.Name}}"><tbody>
-              {{range .TopProblems}}<tr><td>{{.Name}}</td><td>{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td><td class="ui-cell-muted">{{.Status}}</td></tr>{{end}}
+              {{range .TopProblems}}<tr><td>{{.Name}}</td><td>{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td><td class="ui-cell-muted">{{.Status}}</td></tr>{{end}}
             </tbody></table>
             {{if .MoreProblems}}<div class="ui-cell-sub">and {{.MoreProblems}} more</div>{{end}}
             {{end}}
@@ -91,7 +91,7 @@
           {{else}}
           {{if .Reason}}<p class="stacks-note">{{.Reason}}</p>{{end}}
           <table class="ui-mini-table" aria-label="Containers of {{.Name}}"><tbody>
-            {{range .Containers}}<tr><td>{{.Name}}</td><td>{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td><td class="ui-cell-muted">{{.Status}}</td><td class="ui-cell-muted">{{template "ui/image-ref" .Image}}</td><td class="ui-cell-muted">{{range .Ports}}{{.}} {{end}}</td></tr>{{end}}
+            {{range .Containers}}<tr><td>{{.Name}}</td><td>{{template "ui/state" (dict "Tone" .Tone "Label" .Label "Quiet" true)}}</td><td class="ui-cell-muted">{{.Status}}</td><td class="ui-cell-muted">{{template "ui/image-ref" .Image}}</td><td class="ui-cell-muted">{{range .Ports}}{{.}} {{end}}</td></tr>{{end}}
           </tbody></table>
           {{end}}
         </div></td>

@@ -120,7 +120,7 @@
   // A failed read (here or in live-updates.js) must not leave the last state presented as current.
   function markUnknown() {
     const slot = document.getElementById('stack-state');
-    if (slot) slot.innerHTML = '<span class="ui-badge ui-badge-unknown">Unavailable</span><span data-observed>state unknown</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-reason">Container inventory unavailable; the last state is unknown.</span>';
+    if (slot) slot.innerHTML = '<span class="ui-state"><span class="ui-mark ui-mark-unknown" aria-hidden="true"></span><span class="ui-word ui-word-unknown">Unavailable</span></span><span data-observed>state unknown</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-reason">Container inventory unavailable; the last state is unknown.</span>';
     for (const id of ['tab-count-containers', 'stack-containers-count']) { const el = document.getElementById(id); if (el) el.textContent = ''; }
   }
   new MutationObserver(() => {

@@ -154,7 +154,7 @@ func TestAuditPageShowsHostStackRevisionAndOptions(t *testing.T) {
 	body := auditGet(auditPageRouter(t, store, false), "/settings/audit", true).Body.String()
 	for _, want := range []string{
 		`<th scope="col">Host</th><th scope="col">Stack</th>`,
-		`container.stop <span class="ui-badge ui-badge-warn ui-badge-plain">emergency</span>`,
+		`container.stop <span class="ui-word ui-word-waiting">emergency</span>`,
 		`<td data-l="Host"><bdi class="audit-host">h1</bdi></td>`, `<td data-l="Host"><bdi class="audit-host">this host</bdi></td>`,
 		`<bdi>web</bdi><div class="ui-cell-sub ui-mono" title="` + revision + `">abababababab</div>`,
 	} {

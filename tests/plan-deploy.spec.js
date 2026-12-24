@@ -66,7 +66,7 @@ for (const [outcome, record, label] of [
       return route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' });
     });
     await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({
-      contentType: 'text/html', body: `<section data-host-record><span class="ui-badge">${record}</span></section>`,
+      contentType: 'text/html', body: `<section data-host-record><span data-host-outcome>${record}</span></section>`,
     }));
     await page.goto(new URL('/stacks/observability', baseURL).href);
     await page.locator('#host-plan-button').click();
@@ -108,7 +108,7 @@ test('a lost apply connection reads the host record and is never sent again', as
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.route('**/web/stacks/observability/host/apply', route => { applies++; return route.abort(); });
   await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({
-    contentType: 'text/html', body: '<section data-host-record><span class="ui-badge">Unknown</span></section>',
+    contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Unknown</span></section>',
   }));
   await page.goto(new URL('/stacks/observability', baseURL).href);
   await page.locator('#host-plan-button').click();
@@ -122,7 +122,7 @@ test('a lost apply connection reads the host record and is never sent again', as
 test('after an apply the stack header is read again', async ({ page }) => {
   await page.route(planRoute, route => route.fulfill({ body: review, contentType: 'text/html' }));
   await page.route('**/web/stacks/observability/host/apply', route => route.fulfill({ status: 200, headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'applying…\n' }));
-  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: '<section data-host-record><span class="ui-badge">Succeeded</span></section>' }));
+  await page.route('**/web/stacks/observability/host/status**', route => route.fulfill({ contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Succeeded</span></section>' }));
   const url = new URL('/stacks/observability', baseURL).href;
   await page.goto(url);
   await page.route(url, async route => {

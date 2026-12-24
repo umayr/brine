@@ -345,7 +345,7 @@ func TestDashboardLoad(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	body := rig.get("/web/dashboard/load?host=" + id).Body.String()
-	for _, want := range []string{"Metrics last reported", `title="last reported">50%`, `title="last reported">75%`} {
+	for _, want := range []string{"Metrics last reported", `aria-label="CPU 50%, last reported"`, `aria-label="Engine disk 75%, last reported"`, "ui-meter-stale"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("silent host lacks %q: %s", want, body)
 		}

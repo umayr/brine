@@ -243,11 +243,11 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
-		"live":        {`ui-badge-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-live="disk"`, "Deploy", "Docker 27.4"},
-		"metrics-off": {`ui-badge-ok`, `data-host-metrics="off"`, ">off<", "Read-only", "does not report metrics"},
-		"no-engine":   {`ui-badge-err`, "Engine unavailable", "Unavailable", "cannot reach its container engine"},
-		"gone":        {`ui-badge-unknown`, "Disconnected", "last known", "Docker 27.4", "Deploy"},
-		"unseen":      {`ui-badge-unknown`, "Disconnected", "Not seen since Brine started", "Paired", ">Unknown<"},
+		"live":        {`ui-state-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-live="disk"`, "Deploy", "Docker 27.4"},
+		"metrics-off": {`ui-state-ok`, `data-host-metrics="off"`, ">off<", "Read-only", "does not report metrics"},
+		"no-engine":   {`ui-state-err`, "Engine unavailable", "Unavailable", "cannot reach its container engine"},
+		"gone":        {`ui-state-unknown`, "Disconnected", "last known", "Docker 27.4", "Deploy"},
+		"unseen":      {`ui-state-unknown`, "Disconnected", "Not seen since Brine started", "Paired", ">Unknown<"},
 	}
 	for name, parts := range want {
 		for _, part := range parts {

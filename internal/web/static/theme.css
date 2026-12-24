@@ -12,8 +12,8 @@
                         Defined once in :root, referencing primitives only, so it holds
                         for every theme.
    TIER 3  Component    Declared at the top of each component file under
-                        internal/web/assets/css/components/ (e.g. .ui-badge { --badge-bg:
-                        var(--status-ok-fill) }) and derived only from tier 2.
+                        internal/web/assets/css/components/ (e.g. .ui-mark { --mark-ok:
+                        var(--status-ok) }) and derived only from tier 2.
 
    To re-theme: edit tier 1 in this file (nothing else needs to change). data-theme / data-accent / data-density are set
    by theme.js; status colours never depend on the accent. Breakpoints live in the CSS
@@ -64,6 +64,8 @@
   --syntax-annotation: #dbb0aa;
   --syntax-punctuation: #a3a3a3;
 
+  --pal-tint-wrong: 20%;
+  --pal-tint-unknown: 10%;
   --pal-scrim: #000000bd;
   --pal-terminal: #000; /* the console terminal keeps xterm's own black in both themes */
   --pal-shadow: #0006;
@@ -107,6 +109,8 @@
   --syntax-annotation: #943f54;
   --syntax-punctuation: #525252;
 
+  --pal-tint-wrong: 10%;
+  --pal-tint-unknown: 6.5%;
   --pal-scrim: #00000088;
   --pal-terminal: #000;
 }
@@ -123,6 +127,7 @@
 
 /* Non-colour primitives: the raw scales. */
 :root {
+  --font-stack-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-stack-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
@@ -202,18 +207,22 @@
   --code-annotation: var(--syntax-annotation);
   --code-punctuation: var(--syntax-punctuation);
 
+  /* alert: a tint always means "look at this"; waiting has none */
+  --alert-wrong-tint: color-mix(in srgb, var(--hue-err) var(--pal-tint-wrong), transparent);
+  --alert-unknown-tint: color-mix(in srgb, var(--n-8) var(--pal-tint-unknown), transparent);
+
   /* diff */
   --diff-add: var(--status-ok-fill);
   --diff-del: var(--status-err-fill);
 
   /* type */
-  --font-family: var(--font-stack-mono);
-  --font-family-code: var(--font-family);
+  --font-family: var(--font-stack-ui); /* names and sentences */
+  --font-family-code: var(--font-stack-mono); /* code, images, ports, versions, logs, raw status, diffs */
   --font-size-root: 16px;
-  --font-size-2xs: 0.65625rem;
-  --font-size-xs: 0.6875rem;
-  --font-size-sm: 0.75rem;
-  --font-size-base: 0.8125rem;
+  --font-size-2xs: 0.6875rem;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.8125rem;
+  --font-size-base: 0.875rem;
   --font-size-lg: 0.9375rem;
   --font-size-xl: 1.125rem;
   --font-size-2xl: 1.625rem;

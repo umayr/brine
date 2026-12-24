@@ -11,7 +11,7 @@
   <a class="ui-button ui-button-outline" href="/resources">{{icon "rotate-cw"}}<span>Refresh inventory</span></a>
 </div>
 <p class="set-lead">Read-only inventory from the configured local engine ({{.RuntimeEngine}}).</p>
-<div class="ui-notice ui-notice-info"><div>Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</div></div>
+<p class="ui-note">Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</p>
 {{if not .Inventory.AttachmentsComplete}}<p class="set-note" role="status">Container attachment information is incomplete or unavailable.</p>{{end}}
 
 <div class="ui-toolbar lib-toolbar">
@@ -22,7 +22,7 @@
   <section class="lib-section" aria-labelledby="networks-title">
     <h2 id="networks-title" class="ui-section-title">Networks{{if .Inventory.Networks}}<span class="ui-section-count">{{len .Inventory.Networks}}</span>{{end}}</h2>
     {{if eq .Inventory.Networks nil}}
-    <p class="ui-notice ui-notice-warning" role="status">Network inventory unavailable.</p>
+    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Network inventory</b> unavailable.{{template "ui/alert-close"}}
     {{else if not .Inventory.Networks}}
     <p class="set-empty">No networks reported.</p>
     {{else}}
@@ -46,7 +46,7 @@
   <section class="lib-section" aria-labelledby="volumes-title">
     <h2 id="volumes-title" class="ui-section-title">Volumes{{if .Inventory.Volumes}}<span class="ui-section-count">{{len .Inventory.Volumes}}</span>{{end}}</h2>
     {{if eq .Inventory.Volumes nil}}
-    <p class="ui-notice ui-notice-warning" role="status">Volume inventory unavailable.</p>
+    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Volume inventory</b> unavailable.{{template "ui/alert-close"}}
     {{else if not .Inventory.Volumes}}
     <p class="set-empty">No volumes reported.</p>
     {{else}}
@@ -75,7 +75,7 @@
   <header class="ui-head">
     <h1 id="resources-heading" class="ui-head-title" tabindex="-1">Networks &amp; volumes<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
   </header>
-  <div class="ui-notice ui-notice-info"><div>Read-only inventory from each host's engine. Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</div></div>
+  <p class="ui-note">Read-only inventory from each host's engine. Unused candidates are reported by the engine and may change at any time. An unused candidate is not necessarily safe to remove. No changes can be made here.</p>
   <div class="ui-toolbar" data-inventory-controls="resources-groups">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search networks and volumes</span><input type="search" data-inventory-search data-filter placeholder="Filter networks and volumes" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <form method="get" action="/resources" class="ui-host-select">

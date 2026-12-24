@@ -1,7 +1,5 @@
-<template data-inventory-statusline>{{template "ui/badge" (dict "Tone" "unknown" "Label" "Unavailable")}}<span data-observed>state unknown</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-reason">Container inventory unavailable; the last state is unknown.</span></template>
-<div class="stacks-state">
-  <div role="alert" class="stacks-state-title">Stack container inventory is unavailable.</div>
-  <p class="ui-cell-muted">{{.Message}} No empty inventory has been confirmed.</p>
+<template data-inventory-statusline>{{template "ui/state" (dict "Tone" "unknown" "Label" "Unavailable")}}<span data-observed>state unknown</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-reason">Container inventory unavailable; the last state is unknown.</span></template>
+{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<b>Stack container inventory is unavailable.</b>{{template "ui/alert-more"}}<span>{{.Message}} No empty inventory has been confirmed.</span>
   <button type="button" id="stack-containers-retry" class="ui-button ui-button-outline ui-button-sm"
     hx-get="/web/stacks/{{.Name}}/containers"
     hx-target="#stack-containers"
@@ -10,5 +8,4 @@
     hx-request='{"timeout":10000}'
     hx-disabled-elt="this"
     aria-label="Retry stack container inventory"
-  >Retry</button>
-</div>
+  >Retry</button>{{template "ui/alert-end"}}

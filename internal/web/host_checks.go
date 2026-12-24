@@ -16,6 +16,8 @@ import (
 type hostCheck struct {
 	// Status is Dill's word, and Tone and Label how the page shows it.
 	Status, Tone, Label string
+	// Mark is the ui/mark kind: nothing that was not passed looks fine.
+	Mark                string
 	Kind, Name, Service string
 	Detail, Remedy      string
 	ID                  string
@@ -41,7 +43,7 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 	slices.SortStableFunc(sorted, func(a, b *agentapi.PlanCheck) int { return cmp.Compare(rank(a.GetStatus()), rank(b.GetStatus())) })
 	for _, c := range sorted {
 		v := hostCheck{
-			Status: c.GetStatus(), Label: c.GetStatus(), Tone: "warning", ID: c.GetId(),
+			Status: c.GetStatus(), Label: c.GetStatus(), Tone: "warning", Mark: "unknown", ID: c.GetId(),
 			Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(),
 			Detail: c.GetDetail(), Remedy: c.GetRemedy(),
 		}
@@ -51,10 +53,10 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			passed = append(passed, v)
 			continue
 		case "fail":
-			v.Tone, v.Label = "error", "failed"
+			v.Tone, v.Label, v.Mark = "error", "failed", "wrong"
 			failed++
 		case "deferred":
-			v.Tone, v.Label = "neutral", "later"
+			v.Tone, v.Label, v.Mark = "neutral", "later", "waiting"
 			// A mount's marker can only be read by the deploy itself.
 			if c.GetId() == "storage.marker" {
 				v.Label = "checked when deploying"
@@ -67,7 +69,7 @@ func hostChecks(checks []*agentapi.PlanCheck) (shown, passed []hostCheck, failed
 			}
 			// A running container was seen writing the data.
 			if c.GetId() == "data.in-use" {
-				v.Label = "warning"
+				v.Label, v.Mark = "warning", "wrong"
 			}
 			// Dill says what is left, and has no remedy of its own for it.
 			if c.GetId() == "snapshot.ready" && v.Remedy == "" && strings.HasPrefix(v.Detail, "an earlier removal of a stored snapshot") {
@@ -90,4 +92,14 @@ func checkLines(checks []*agentapi.PlanCheck) []string {
 		out = append(out, line)
 	}
 	return out
+}
+
+// unchecked counts the checks that could not be made.
+func unchecked(checks []hostCheck) (n int) {
+	for _, c := range checks {
+		if c.Status == "unknown" {
+			n++
+		}
+	}
+	return n
 }

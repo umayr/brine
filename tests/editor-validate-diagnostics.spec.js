@@ -78,7 +78,7 @@ test('plain-text failures are listed with no line, and a new run clears marks', 
   await page.locator('#validate-btn').click();
   const problems = page.getByRole('list', { name: 'Problems' });
   await expect(problems.getByText('Type mismatch')).toHaveCount(3);
-  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div class="ui-notice ui-notice-error"><pre class="ui-notice-text">Draft validation failed:\nplain words</pre></div>' }));
+  await page.route('**/web/stacks/homepage/validate', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div class="ui-alert ui-alert-wrong"><p class="ui-alert-text ui-alert-raw">Draft validation failed:\nplain words</p></div>' }));
   await page.locator('#validate-btn').click();
   await expect(page.locator('#edit-result')).toContainText('plain words');
   await expect(problems.getByText('Type mismatch')).toHaveCount(0);

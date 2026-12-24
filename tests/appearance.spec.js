@@ -27,15 +27,15 @@ test('Settings navigation exposes only functional browser-local appearance contr
 test('native accent radios support keyboard selection, preserve semantic status and persist', async ({ page }) => {
   await page.goto(url('/settings'));
   await page.locator('[data-pref="theme:dark"]').click();
-  const status = page.locator('.appearance-statuses .ui-badge-ok');
-  const color = await status.evaluate(el => getComputedStyle(el).color);
+  const status = page.locator('.appearance-statuses .ui-mark-ok');
+  const color = await status.evaluate(el => getComputedStyle(el, '::before').backgroundColor);
   const sage = page.getByRole('radio', { name: 'Sage', exact: true });
   await sage.focus();
   await page.keyboard.press('ArrowRight');
   await expect(page.getByRole('radio', { name: 'Glacier', exact: true })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Glacier', exact: true })).toBeFocused();
   await expect(page.locator('html')).toHaveAttribute('data-accent', 'glacier');
-  await expect(status).toHaveCSS('color', color);
+  expect(await status.evaluate(el => getComputedStyle(el, '::before').backgroundColor)).toBe(color);
   await expect(accentCard(page, 'glacier')).toHaveCSS('outline-style', 'solid');
   await page.reload();
   await expect(page.getByRole('radio', { name: 'Glacier', exact: true })).toBeChecked();

@@ -24,7 +24,7 @@ const (
 // hostLast is what was last known of a silent host. An empty value was not
 // reported.
 type hostLast struct {
-	CPU, Memory, Disk string
+	CPU, Memory, Disk *meterView
 	At                hostStamp
 }
 
@@ -96,15 +96,18 @@ func (h *Handler) recordedLast(ctx context.Context, id string) loadSample {
 	return out
 }
 
-func percentOf(v *float64) string {
+// lastMeter draws a share that was last reported, or nothing when it was not.
+func lastMeter(what string, v *float64) *meterView {
 	if v == nil {
-		return ""
+		return nil
 	}
 	// As the live cells write it.
+	text := fmt.Sprintf("%.0f%%", *v*100)
 	if p := *v * 100; p > 0 && p < 10 {
-		return fmt.Sprintf("%.1f%%", p)
+		text = fmt.Sprintf("%.1f%%", p)
 	}
-	return fmt.Sprintf("%.0f%%", *v*100)
+	m := meter(*v*100, what+" "+text+", last reported", text, true)
+	return &m
 }
 
 // lastLoad is the newer of the two, or nil when nothing was ever seen.
@@ -120,5 +123,5 @@ func (h *Handler) lastLoad(ctx context.Context, id string) *hostLast {
 		return nil
 	}
 	at, _ := hostStampOf(s.at)
-	return &hostLast{CPU: percentOf(s.cpu), Memory: percentOf(s.memory), Disk: percentOf(s.disk), At: at}
+	return &hostLast{CPU: lastMeter("CPU", s.cpu), Memory: lastMeter("Memory", s.memory), Disk: lastMeter("Engine disk", s.disk), At: at}
 }

@@ -2,11 +2,11 @@
 {{define "title"}}Live Updates — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "live-updates" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "live-updates" "Person" .Person)}}{{end}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Live updates</h2>
   <p class="set-lead">Choose how often Brine reads the stack list and a stack's containers while you view them. Saved in this browser.</p>
-  <noscript><div class="ui-notice ui-notice-info">Live update preferences require JavaScript.</div></noscript>
+  <noscript><p class="ui-note">Live update preferences require JavaScript.</p></noscript>
   <div class="ui-field-row">
     <div><label id="auto-refresh-label" for="auto-refresh" class="ui-field-row-label">Auto-refresh</label><div class="ui-field-row-desc">Refresh the visible inventory automatically.</div></div>
     <input type="checkbox" class="ui-switch" id="auto-refresh" checked>

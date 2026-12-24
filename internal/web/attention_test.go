@@ -126,7 +126,7 @@ func TestBuildAttention(t *testing.T) {
 				{Endpoint: "old", Status: "exhausted", Attempts: 8, At: attentionNow.Add(-time.Hour)},
 				{Endpoint: "old", Status: "delivered", At: attentionNow},
 			}},
-			want: []string{"warn:chat:Webhook retrying", "warn:release:Webhook delivery failed"},
+			want: []string{"warn:release:Webhook delivery failed", "warn:chat:Webhook retrying"},
 		},
 		{
 			name: "unreadable recorded outcomes are unknown, not silently fine",
@@ -144,7 +144,7 @@ func TestBuildAttention(t *testing.T) {
 			want: []string{"unknown:Audit log:Unavailable"},
 		},
 		{
-			name: "order is severity first, then newest",
+			name: "order is wrong, not known, waiting; then newest",
 			in: attentionInput{Now: attentionNow, PendingAfter: time.Minute,
 				Stacks:  []*store.Stack{{Name: "git-old", Git: &store.GitSource{SyncError: "x", LastSyncAt: &syncedAt}}},
 				Hooks:   []hookOutcome{{Endpoint: "hook-new", Status: "exhausted", At: attentionNow}},
@@ -152,7 +152,7 @@ func TestBuildAttention(t *testing.T) {
 				Containers: []engine.ContainerInfo{
 					{ID: "1", Name: "no-time-err", State: "dead", Status: "Dead"},
 				}},
-			want: []string{"err:deploy-err:Up failed", "err:no-time-err:Dead", "unknown:deploy-unknown:Up outcome unknown", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed"},
+			want: []string{"err:deploy-err:Up failed", "err:no-time-err:Dead", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Up outcome unknown"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -234,9 +234,9 @@ func TestAttentionCountFragment(t *testing.T) {
 		want       []string
 		notWanted  []string
 	}{
-		{"errors use the error pill", problems, []string{`id="attention-pill"`, "ui-attention-pill-err", `data-count="2"`, `aria-label="2 need attention"`}, []string{" hidden"}},
-		{"warnings only keep the warning pill", problems[1:], []string{`data-count="1"`, `aria-label="1 needs attention"`}, []string{"ui-attention-pill-err", " hidden"}},
-		{"nothing to report hides the pill", nil, []string{`id="attention-pill"`, `data-count="0"`, " hidden>"}, []string{"ui-attention-pill-err"}},
+		{"errors use the wrong mark", problems, []string{`id="attention-pill"`, `data-level="wrong"`, "ui-mark-wrong", `data-count="2"`, `aria-label="2 need attention"`}, []string{" hidden"}},
+		{"a restarting container alone is wrong too", problems[1:], []string{`data-count="1"`, `aria-label="1 needs attention"`, `data-level="wrong"`}, []string{" hidden"}},
+		{"nothing to report hides the pill", nil, []string{`id="attention-pill"`, `data-count="0"`, " hidden>"}, []string{"ui-mark-wrong"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			w := httptest.NewRecorder()
@@ -267,7 +267,7 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	w := httptest.NewRecorder()
 	attentionHandler(many).dashboard(w, httptest.NewRequest(http.MethodGet, "/", nil))
 	body := w.Body.String()
-	if n := strings.Count(body, `class="ui-attention-item `); n != attentionPanelLimit {
+	if n := strings.Count(body, `data-attention="`); n != attentionPanelLimit {
 		t.Errorf("dashboard shows %d items, want %d", n, attentionPanelLimit)
 	}
 	for _, want := range []string{"8 need attention", "2 more", `href="/attention"`, ">show all<"} {
@@ -279,13 +279,13 @@ func TestDashboardAttentionLimitAndAllClear(t *testing.T) {
 	w = httptest.NewRecorder()
 	attentionHandler(many).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
 	body = w.Body.String()
-	if n := strings.Count(body, `class="ui-attention-item `); n != 8 || strings.Contains(body, "show all") {
+	if n := strings.Count(body, `data-attention="`); n != 8 || strings.Contains(body, "show all") {
 		t.Errorf("attention page shows %d items (want 8, no show-all link)", n)
 	}
 
 	w = httptest.NewRecorder()
 	attentionHandler(nil).attentionPage(w, httptest.NewRequest(http.MethodGet, "/attention", nil))
-	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "ui-attention-item") {
+	if body := w.Body.String(); !strings.Contains(body, "All clear") || strings.Contains(body, "data-attention=") {
 		t.Errorf("empty attention page: %s", body)
 	}
 }

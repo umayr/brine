@@ -4,7 +4,7 @@
 {{end}}
 
 {{define "resource-usage"}}
-{{if eq . "unavailable"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" "Unavailable")}}
-{{else if eq . "unused-candidate"}}{{template "ui/badge" (dict "Tone" "warn" "Label" "Unused candidate")}}
-{{else}}{{template "ui/badge" (dict "Tone" "neutral" "Label" "Not flagged")}}{{end}}
+{{if eq . "unavailable"}}{{template "ui/state" (dict "Tone" "unknown" "Label" "Unavailable")}}
+{{else if eq . "unused-candidate"}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "Unused candidate")}}
+{{else}}<span class="ui-cell-muted">Not flagged</span>{{end}}
 {{end}}

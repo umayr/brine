@@ -54,7 +54,6 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .bak-reason { color: var(--text-muted); overflow-wrap: anywhere; }
 .bak-table { margin-top: var(--space-2); }
 .bak-foot { margin-top: var(--space-5); }
-.bak .ui-banner { margin-top: var(--space-2); }
 /* Host names keep their hyphens: "edge-1" never breaks across lines. */
 .audit-host { white-space: nowrap; }
 /* Alerts */
@@ -64,4 +63,3 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-checks label { display: flex; align-items: center; gap: var(--space-2); }
 .set-alert-edit > summary { cursor: pointer; justify-self: start; }
 .set-alert-edit[open] > summary { margin-bottom: var(--space-3); }
-.set-provider p.set-alert-error { color: var(--status-err); }

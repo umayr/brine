@@ -1,26 +1,19 @@
 {{/* ui/attention: Items ([]web.attentionItem), Summary (web.attentionSummary), optional Limit (0 = all) and
-     MoreHref/More (the "N more · show all" link). Every row has an icon, kind, raw reason, where/when and one action. */ -}}
-{{define "ui/attention"}}<section class="ui-attention{{if .Summary.Err}} ui-attention-err{{end}}" aria-labelledby="attention-heading">
-  <header class="ui-attention-head">
-    <h2 id="attention-heading">{{len .Items}} {{if eq (len .Items) 1}}needs{{else}}need{{end}} attention</h2>
-    <span class="ui-attention-sum">{{if .Summary.Err}}<span class="ui-attention-sum-err"><b>{{.Summary.Err}}</b> failing</span>{{end}}{{if .Summary.Unknown}}<span><b>{{.Summary.Unknown}}</b> unknown</span>{{end}}{{if .Summary.Warn}}<span class="ui-attention-sum-warn"><b>{{.Summary.Warn}}</b> {{if eq .Summary.Warn 1}}warning{{else}}warnings{{end}}</span>{{end}}</span>
-  </header>
-  <ul class="ui-attention-list">
-    {{range $i, $item := .Items}}{{if or (not $.Limit) (lt $i $.Limit)}}<li class="ui-attention-item ui-attention-item-{{$item.Sev}}" {{if $item.Href}}data-row data-href="{{$item.Href}}"{{end}}>
-      <i class="ui-attention-icon" aria-hidden="true"></i>
-      <div><div class="ui-attention-title">{{$item.Title}}<span class="ui-attention-kind">{{$item.Kind}}</span></div><div class="ui-attention-reason">{{$item.Reason}}</div></div>
-      <span class="ui-attention-when">{{with $item.Meta}}{{.}}{{end}}{{if not $item.At.IsZero}}{{if $item.Meta}} · {{end}}{{with $item.AtLabel}}{{.}} {{end}}<time data-relative datetime="{{$item.At.Format "2006-01-02T15:04:05Z07:00"}}">{{$item.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$item.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span>{{end}}</span>
-      {{if $item.Href}}<a class="ui-button ui-button-sm ui-button-outline" href="{{$item.Href}}" aria-label="{{$item.Action}}: {{$item.Title}} {{$item.Kind}}">{{$item.Action}}</a>{{end}}
-    </li>{{end}}{{end}}
-  </ul>
-  {{if .More}}<div class="ui-attention-more">{{.More}} more · <a class="ui-button ui-button-link" href="{{.MoreHref}}">show all</a></div>{{end}}
+     MoreHref/More (the "N more · show all" link). Each item is an alert. */ -}}
+{{define "ui/attention"}}<section class="attention-needs" aria-labelledby="attention-heading">
+  <h2 id="attention-heading" class="ui-section-title">{{len .Items}} {{if eq (len .Items) 1}}needs{{else}}need{{end}} attention</h2>
+  <p class="ui-note attention-sum">{{if .Summary.Err}}<span><b>{{.Summary.Err}}</b> failing</span> {{end}}{{if .Summary.Unknown}}<span><b>{{.Summary.Unknown}}</b> unknown</span> {{end}}{{if .Summary.Warn}}<span><b>{{.Summary.Warn}}</b> {{if eq .Summary.Warn 1}}warning{{else}}warnings{{end}}</span>{{end}}</p>
+  <div class="ui-alerts" role="list">
+    {{range $i, $item := .Items}}{{if or (not $.Limit) (lt $i $.Limit)}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.Meta "Text" $item.Kind "At" $item.At "AtLabel" $item.AtLabel "Tip" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href))}}{{end}}{{end}}
+  </div>
+  {{if .More}}<p class="ui-note">{{.More}} more · <a class="ui-button ui-button-link" href="{{.MoreHref}}">show all</a></p>{{end}}
 </section>{{end}}
 {{/* ui/attention-clear: the calm line shown when the queue is empty. Text says what was checked. */ -}}
-{{define "ui/attention-clear"}}<div class="ui-attention-ok" role="status">{{template "ui/badge" (dict "Tone" "ok" "Label" "All clear")}}<span>Nothing is flagged by the current checks. This is not a health check.</span></div>{{end}}
+{{define "ui/attention-clear"}}{{template "ui/okline" "All clear. Nothing is flagged by the current checks. This is not a health check."}}{{end}}
 {{/* ui/attention-queue: the queue with its paired hosts (web.attentionQueue). With Reread it reads the hosts' containers
      once, when the page opens, and replaces itself; the answer never asks again. A host whose containers were not
      read is named, so the list never reads as all of them being fine. */ -}}
 {{define "ui/attention-queue"}}<div class="attention-queue" id="attention-queue"{{if .Reread}} hx-get="/web/attention/hosts?view={{.View}}{{with .Host}}&amp;host={{.}}{{end}}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"{{end}}>
   {{if .Items}}{{template "ui/attention" (dict "Items" .Items "Summary" .Summary "Limit" .Limit "More" .More "MoreHref" "/attention")}}{{else}}{{template "ui/attention-clear"}}{{end}}
-  {{if .NotRead}}<p class="attention-unread" role="status">{{if .Reread}}Reading the containers on {{.NotRead}}…{{else}}The containers on {{.NotRead}} were not read in the last 10 minutes, so their problems are not listed here.{{end}}</p>{{end}}
+  {{if .NotRead}}{{if .Reread}}<p class="ui-note" role="status" data-unread>Reading the containers on {{.NotRead}}…</p>{{else}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-unread" ""))}}<span>The containers on {{.NotRead}} were not read in the last 10 minutes, so their problems are not listed here.</span>{{template "ui/alert-close"}}{{end}}{{end}}
 </div>{{end}}

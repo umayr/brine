@@ -29,7 +29,7 @@
     {{range $recipes}}
     <tr class="ui-row" id="recipe-{{.Slug}}" data-row data-href="/recipes/{{.Slug}}/edit">
       <td class="ui-cell-name ui-mono">{{.Name}}</td>
-      <td data-l="">{{template "ui/badge" (dict "Tone" "neutral" "Label" .Category "Plain" true)}}</td>
+      <td data-l=""><span class="ui-cell-muted">{{.Category}}</span></td>
       <td class="ui-cell-muted" data-l="">{{.Description}}</td>
       <td class="ui-cell-muted ui-mono" data-l="Updated"><span class="relative-time"><time data-relative datetime="{{.UpdatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
       <td class="ui-cell-right ui-cell-act">

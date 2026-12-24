@@ -1,7 +1,7 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Container.Name}} — Brine{{end}}
-{{define "header"}}Containers{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
 <div class="cd">
@@ -58,20 +58,14 @@
   </header>
   {{$k := containerClass .Container}}
   <div class="ui-statusline">
-    <span id="container-state" role="status">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</span>
-    <span id="container-status">{{.Container.Status}}</span>
+    <div id="container-state" role="status">{{template "ui/container-state" .Container}}</div>
+    <span id="container-status" class="ui-mono">{{.Container.Status}}</span>
     <span id="container-run-state" data-state="{{.Container.State}}" hidden></span>
   </div>
-  <div id="container-detail-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title">Not confirmed</span>
-    <span class="ui-banner-text">Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Row.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-detail-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Container action could not be confirmed. The displayed state may be stale; inspect the container before retrying. <a href="{{if .Remote}}{{.Remote.Row.Href}}{{else}}/containers/{{.Container.ID}}{{end}}">Reload details</a>.</span>{{template "ui/alert-close"}}
 
   {{if .Remote}}
-  <div id="host-action-notice" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title" data-notice-title></span>
-    <span class="ui-banner-text" data-notice-text></span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
   {{if .Remote.Why}}<p class="cd-note" id="detail-why">{{.Remote.Why}}</p>{{end}}
   {{end}}
   <div class="ui-meta">
@@ -93,7 +87,7 @@
   <section id="container-logs" class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading">
     <header class="cd-panel-head cd-logs-head">
       <h2 id="container-logs-heading">Logs</h2>
-      <span id="log-status" class="ui-status ui-status-queued ui-status-xs" role="status">connecting</span>
+      <span id="log-status" class="ui-state" role="status"><span class="ui-mark ui-mark-waiting" aria-hidden="true"></span><span class="ui-word ui-word-waiting">connecting</span></span>
       <span class="ui-head-spacer"></span>
       <div class="cd-log-tools">
         <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
@@ -212,9 +206,10 @@ const logEncoder = new TextEncoder();
 let logByteCount = 0;
 let logSource = null;
 
-function setLogStatus(text, cls) {
-  logStatus.textContent = text;
-  logStatus.className = 'ui-status ui-status-xs ' + cls;
+function setLogStatus(text, kind) {
+  logStatus.firstElementChild.className = 'ui-mark ui-mark-' + kind;
+  logStatus.lastElementChild.className = 'ui-word ui-word-' + kind;
+  logStatus.lastElementChild.textContent = text;
 }
 
 function appendLog(html) {
@@ -245,7 +240,7 @@ function connectLogs() {
   closeLogs();
   noLines('');
   const follow = followToggle.checked;
-  setLogStatus(follow ? 'connecting' : 'loading snapshot', 'ui-status-queued');
+  setLogStatus(follow ? 'connecting' : 'loading snapshot', 'waiting');
   const tail = encodeURIComponent(tailSelect.value || '100');
   const source = new EventSource('{{if .Remote}}{{.Remote.LogsURL}}{{else}}/web/containers/{{.Container.ID}}/logs{{end}}?tail=' + tail + '&follow=' + (follow ? '1' : '0'));
   logSource = source;
@@ -256,7 +251,7 @@ function connectLogs() {
   };
   source.onopen = () => {
     if (logSource !== source || !follow) return;
-    setLogStatus('live', 'ui-status-running');
+    setLogStatus('live', 'ok');
     noLines('No log lines yet.');
   };
   source.onmessage = event => {
@@ -264,17 +259,17 @@ function connectLogs() {
   };
   source.addEventListener('done', () => {
     if (logSource === source) noLines('The engine sent no log lines.');
-    finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'ui-status-neutral');
+    finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'off');
   });
   source.addEventListener('stream-error', () => {
     if (logSource === source) noLines('');
-    finish('stream failed — reload to retry', 'ui-status-error');
+    finish('stream failed — reload to retry', 'wrong');
   });
   // Native EventSource retries from the beginning of the tail. Stop instead of
   // duplicating old entries or implying the stream is gap-free.
   source.onerror = () => {
     if (logSource === source) noLines('');
-    finish('disconnected — reload to try again', 'ui-status-warning');
+    finish('disconnected — reload to try again', 'unknown');
   };
 }
 
@@ -287,13 +282,13 @@ followToggle.addEventListener('change', () => {
   if (followToggle.checked) restartLogs();
   else {
     closeLogs();
-    setLogStatus('paused — reload for a snapshot', 'ui-status-neutral');
+    setLogStatus('paused — reload for a snapshot', 'off');
   }
 });
 window.addEventListener('pagehide', () => {
   closeLogs();
   clearLogs();
-  setLogStatus('closed — reload to view logs', 'ui-status-neutral');
+  setLogStatus('closed — reload to view logs', 'off');
 });
 tailSelect.addEventListener('change', restartLogs);
 logFilter.addEventListener('input', () => BrineUI.filterLogLines(logContainer, logFilter.value));

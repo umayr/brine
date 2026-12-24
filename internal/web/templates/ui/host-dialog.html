@@ -40,10 +40,10 @@
           <input id="host-brine-url" name="brine_url" type="url" class="ui-input" required spellcheck="false" placeholder="https://brine.example.com" aria-describedby="host-url-warning">
           <p id="host-url-warning" class="hosts-warning" data-url-warning role="note" hidden>This address points at this computer. Another host cannot reach it. Use an address the host can reach, such as Brine's name on your network.</p>
         </div>
-        <p class="hosts-error" data-host-error role="alert" hidden></p>
+        <div id="host-dialog-error" data-host-error role="alert" hidden></div>
         <div class="ui-dialog-actions">
           <button type="button" class="ui-button ui-button-ghost" data-host-close>Cancel</button>
-          <button type="submit" class="ui-button ui-button-primary" data-host-submit>Create command</button>
+          <button type="submit" class="ui-button ui-button-primary" data-host-submit aria-describedby="host-dialog-error">Create command</button>
         </div>
       </form>
     </div>

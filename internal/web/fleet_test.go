@@ -109,7 +109,7 @@ func TestDashboardHostCountsLoadApartAndSilentHostsAreUnknown(t *testing.T) {
 	}
 	// The Dashboard's reads of the two connected hosts failed: each is
 	// "Containers not read", apart from the disconnected one, and never fine.
-	if strings.Contains(att, "Not answering") || strings.Contains(att, `href="/hosts/`+d+`"`) || strings.Count(att, `ui-attention-kind">Containers not read`) != 2 || !strings.Contains(att, `href="/containers?host=`+d+`"`) {
+	if strings.Contains(att, "Not answering") || strings.Contains(att, `href="/hosts/`+d+`"`) || strings.Count(att, `<span>Containers not read`) != 2 || !strings.Contains(att, `href="/containers?host=`+d+`"`) {
 		t.Errorf("attention: the failed reads are not their own items: %s", att)
 	}
 	if !strings.Contains(rig.get("/web/attention/count").Body.String(), `data-count="3"`) {
@@ -206,7 +206,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	}
 
 	part := rig.get("/web/attention/hosts?view=page").Body.String()
-	for _, want := range []string{"sick", "Unhealthy", "alpha · nginx:1", `href="/hosts/` + id + `/containers/`, "read <time", `id="attention-count" hx-swap-oob="true">1<`} {
+	for _, want := range []string{"sick", "Unhealthy", "alpha · nginx:1", `href="/hosts/` + id + `/containers/`, `<small>read <span class="relative-time"><time`, `id="attention-count" hx-swap-oob="true">1<`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("read: missing %q in %s", want, part)
 		}

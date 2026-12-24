@@ -210,7 +210,7 @@ func TestGroupPartialStates(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	off := group()
-	for _, want := range []string{`data-host-state="disconnected"`, "alpha is disconnected · last seen", "Containers can't be read.", `aria-label="unknown"`, ">—<"} {
+	for _, want := range []string{`data-host-state="disconnected"`, "<b>alpha</b> <span>is disconnected · last seen", "Containers can't be read.", `aria-label="unknown"`, ">—<"} {
 		if !strings.Contains(off, want) {
 			t.Errorf("disconnected: missing %q in %s", want, off)
 		}

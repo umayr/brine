@@ -47,6 +47,57 @@ func severityRank(sev string) int {
 	return 2
 }
 
+// Level is the item's alert level: something wrong, not known, or only waiting.
+func (i attentionItem) Level() string {
+	switch {
+	case i.Sev == attentionErr:
+		return "wrong"
+	case i.Sev == attentionUnknown:
+		return "unknown"
+	}
+	switch i.Kind {
+	case "Waiting list nearly full", "Waiting for approval", "Approval expired", "Webhook retrying", "Backup overdue", "Trigger expired":
+		return "waiting"
+	}
+	return "wrong"
+}
+
+// rank orders the queue: wrong, not known, waiting; a failure before a warning.
+func (i attentionItem) rank() int {
+	switch i.Level() {
+	case "wrong":
+		if i.Sev == attentionErr {
+			return 0
+		}
+		return 1
+	case "unknown":
+		return 2
+	}
+	return 3
+}
+
+// Actions is the one thing the item's alert offers.
+func (i attentionItem) Actions() []alertAction {
+	if i.Href == "" {
+		return nil
+	}
+	return []alertAction{{Label: i.Action, Href: i.Href, Aria: i.Action + ": " + i.Title + " " + i.Kind}}
+}
+
+// highestLevel is the level the header's count shows.
+func highestLevel(items []attentionItem) string {
+	level := "waiting"
+	for _, item := range items {
+		switch item.Level() {
+		case "wrong":
+			return "wrong"
+		case "unknown":
+			level = "unknown"
+		}
+	}
+	return level
+}
+
 type attentionSummary struct{ Err, Unknown, Warn int }
 
 func summarizeAttention(items []attentionItem) attentionSummary {
@@ -348,7 +399,7 @@ func buildAttention(in attentionInput) []attentionItem {
 	// ones of the same severity; ties keep a stable order.
 	sort.SliceStable(items, func(i, j int) bool {
 		a, b := items[i], items[j]
-		if ra, rb := severityRank(a.Sev), severityRank(b.Sev); ra != rb {
+		if ra, rb := a.rank(), b.rank(); ra != rb {
 			return ra < rb
 		}
 		if a.At.IsZero() != b.At.IsZero() {
@@ -862,8 +913,8 @@ func (h *Handler) attentionCount(w http.ResponseWriter, r *http.Request) {
 	snap := h.readAttention(r)
 	h.renderPartial(w, r, "attention-pill", struct {
 		Count int
-		Err   bool
-	}{len(snap.Items), summarizeAttention(snap.Items).Err > 0})
+		Level string
+	}{len(snap.Items), highestLevel(snap.Items)})
 }
 
 // triggerAttention is an item for each incoming trigger past its end date.

@@ -11,7 +11,14 @@
 @import "./components/image-ref.css" layer(components);
 @import "./components/button.css" layer(components);
 @import "./components/icon.css" layer(components);
-@import "./components/badge.css" layer(components);
+@import "./components/status.css" layer(components);
+@import "./components/mark.css" layer(components);
+@import "./components/pips.css" layer(components);
+@import "./components/meter.css" layer(components);
+@import "./components/here.css" layer(components);
+@import "./components/tip.css" layer(components);
+@import "./components/alert.css" layer(components);
+@import "./components/count.css" layer(components);
 @import "./components/statebar.css" layer(components);
 @import "./components/table.css" layer(components);
 @import "./components/tabs.css" layer(components);
@@ -19,8 +26,6 @@
 @import "./components/menu.css" layer(components);
 @import "./components/meta.css" layer(components);
 @import "./components/statusline.css" layer(components);
-@import "./components/attention.css" layer(components);
-@import "./components/banner.css" layer(components);
 @import "./components/dialog.css" layer(components);
 @import "./components/palette.css" layer(components);
 @import "./components/kbd.css" layer(components);
