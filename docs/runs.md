@@ -2,7 +2,8 @@
 
 A run is one action over several stacks, in an order: **update**, **restart** or
 **back up**. The stacks can be on different hosts. Start it by hand or give it a
-daily time. Runs are under **Runs** in the menu next to Settings.
+daily time. Find them under **Runs** in the menu next to Settings
+(**More** on a phone).
 
 Each step is an ordinary request of its stack, with the same checks, approval,
 audit and History as if you made it on the stack's page. The run keeps only the

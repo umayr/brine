@@ -28,7 +28,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
   test(`a run is saved, planned and run by keyboard (${theme}, ${width}px)`, async ({ browser }) => {
     const { page, context } = await open(browser, theme, width);
     const name = `evening ${width}`;
-    await page.getByText('New run').press('Enter');
+    await page.locator('summary', { hasText: 'New run' }).press('Enter');
     await page.getByLabel('Name').fill(name);
     await page.getByLabel('Action').selectOption('restart');
     await page.getByLabel('Stacks, one per line, in order').fill('shop\nreports\nmedia');
@@ -58,13 +58,13 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
     await noSideScroll(page);
     await snap(page, `runs-stopped-${theme}-${width}`);
 
-    await page.getByRole('link', { name: 'Runs', exact: true }).first().click();
+    await page.goto(new URL('/runs', base).href);
     await expect(page.getByRole('link', { name })).toBeVisible();
     await noSideScroll(page);
     await snap(page, `runs-list-${theme}-${width}`);
 
     await page.getByRole('link', { name }).press('Enter');
-    await page.getByText('Edit run').press('Enter');
+    await page.locator('summary', { hasText: 'Edit run' }).press('Enter');
     await page.getByRole('button', { name: 'Delete run' }).press('Enter');
     await page.locator('#confirm-modal').getByRole('button', { name: 'Confirm' }).press('Enter');
     await expect(page).toHaveURL(new URL('/runs', base).href);

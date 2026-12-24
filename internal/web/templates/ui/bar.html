@@ -6,7 +6,7 @@
   <a href="{{.At "/stacks"}}" {{if eq .Page "stacks"}}aria-current="page"{{end}}>Stacks</a>
   <a href="{{.At "/containers"}}" {{if eq .Page "containers"}}aria-current="page"{{end}}>Containers</a>
   <a href="{{.At .HostsPath}}" {{if eq .Page "hosts"}}aria-current="page"{{end}}>{{.HostsLabel}}</a>
-  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "resources")}} aria-current="true"{{end}}>More</button>
+  <button type="button" data-sheet="places-sheet" aria-haspopup="dialog"{{if or (eq .Page "images") (eq .Page "settings") (eq .Page "variables") (eq .Page "activity") (eq .Page "recipes") (eq .Page "resources") (eq .Page "runs")}} aria-current="true"{{end}}>More</button>
 </nav>
 <dialog id="places-sheet" class="ui-sheet" aria-label="More pages">
   <div class="ui-sheet-in" tabindex="-1" autofocus>
@@ -15,6 +15,7 @@
     {{if .AuthEnabled}}<a class="ui-sheet-row" href="/activity" {{if eq .Page "activity"}}aria-current="page"{{end}}>Activity</a>{{end}}
     {{if .CanOwn}}<a class="ui-sheet-row" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
     <a class="ui-sheet-row" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks and volumes</a>
+    <a class="ui-sheet-row" href="/runs" {{if eq .Page "runs"}}aria-current="page"{{end}}>Runs</a>
     <hr>
     {{if .ShowsEngine}}<p class="ui-sheet-note" data-sheet-engine>Engine {{.RuntimeEngine}} {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}<br>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p>{{end}}
     <button type="button" class="ui-sheet-row" data-theme-toggle>Light or dark</button>

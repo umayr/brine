@@ -69,7 +69,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	current := func(page string) string {
 		body := renderShellPage(t, h, "settings/appearance.html", &pageData{Page: page})
 		wide, phone, _ := strings.Cut(body, `class="ui-bar ui-bar-nav"`)
-		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources": "/resources"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
+		if sheet := map[string]string{"variables": "/settings", "recipes": "/recipes", "resources": "/resources", "runs": "/runs"}[page]; !strings.Contains(phone, `href="`+sheet+`" aria-current="page"`) || !strings.Contains(phone, `aria-haspopup="dialog" aria-current="true"`) {
 			t.Errorf("%s page is not current on a phone", page)
 		}
 		body = wide
@@ -88,6 +88,9 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 	}
 	if got := current("resources"); got != "Networks &amp; volumes,Appearance" {
 		t.Errorf("resources page current: %q", got)
+	}
+	if got := current("runs"); got != "Runs,Appearance" {
+		t.Errorf("runs page current: %q", got)
 	}
 }
 

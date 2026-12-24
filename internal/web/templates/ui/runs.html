@@ -1,6 +1,4 @@
 {{/* What the runs page and its live panel both draw. */ -}}
-{{define "run-time"}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}
-
 {{define "run-latest"}}
 {{if .CanRun}}{{if not .Active}}
 <form method="post" action="/web/runs/{{.ID}}/plan">
@@ -11,7 +9,7 @@
 {{end}}{{end}}
 {{with .Current}}
 <section class="runs-current" aria-label="Latest run">
-  <p role="status">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "run-time" .At}} <span class="runs-what">{{if .Scheduled}}scheduled{{else}}by {{.Person.Name}}{{end}}</span></p>
+  <p role="status">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "stack-time" .At}} <span class="runs-what">{{if .Scheduled}}scheduled{{else}}by {{.Person.Name}}{{end}}</span></p>
   {{with .Why}}<p class="set-note">{{.}}</p>{{end}}
   {{template "run-steps" .Rows}}
   {{if eq .State "blocked"}}<p class="set-note">Fix the refused stacks or take them out of the run, then plan again.</p>{{end}}
