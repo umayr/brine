@@ -4,7 +4,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 
 ## Built-in limits
 
-- One engine per Brine or agent process; a stack has one target.
+- One engine per Brine or agent process; a stack has one target. Changing it
+  moves no data: [move a stack by hand](moving-a-stack.md).
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
