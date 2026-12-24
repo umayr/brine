@@ -1,0 +1,34 @@
+{{template "layout.html" .}}
+{{define "title"}}Repositories — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<div class="inv repo">
+  <h1 class="ui-section-title">Repositories</h1>
+  <p class="set-lead">Connect a repository once and add the stacks in it.</p>
+  {{if .Repositories}}<table class="ui-table ui-table-cards" aria-label="Repositories">
+    <thead><tr><th>Repository</th><th>Address</th><th>Branch</th><th>State</th></tr></thead>
+    <tbody>{{range .Repositories}}<tr class="ui-row">
+      <td data-l="" class="ui-cell-name"><a href="/repositories/{{.ID}}">{{.ID}}</a></td>
+      <td data-l="Address" class="ui-mono">{{.URL}}</td>
+      <td data-l="Branch" class="ui-mono">{{.Branch}}</td>
+      <td data-l="" class="ui-cell-state">{{if .SyncError}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not synchronised")}}{{else}}{{template "ui/state" (dict "Tone" "ok" "Label" "synchronised")}}{{end}}</td>
+    </tr>{{end}}</tbody>
+  </table>{{else}}<p class="set-empty">No repository connected.</p>{{end}}
+  <section class="set-section" aria-labelledby="repo-connect">
+    <h2 id="repo-connect" class="set-subhead">Connect a repository</h2>
+    <form class="ui-form" hx-post="/web/repositories" hx-target="#repo-result" hx-disabled-elt="find button">
+      <label for="repo-url">Address</label>
+      <input class="ui-input ui-mono" id="repo-url" name="url" required autocapitalize="off" spellcheck="false" placeholder="https://github.com/you/homelab.git">
+      <p class="ui-form-hint">A private repository uses the credential saved for its host in <a href="/settings/git">Settings → Git</a>.</p>
+      <label for="repo-branch">Branch</label>
+      <input class="ui-input ui-mono" id="repo-branch" name="branch" placeholder="main" autocapitalize="off" spellcheck="false">
+      <label for="repo-folder">Folder to look in</label>
+      <input class="ui-input ui-mono" id="repo-folder" name="folder" placeholder="all of it" autocapitalize="off" spellcheck="false">
+      <label for="repo-poll">Poll interval</label>
+      <input class="ui-input ui-mono" id="repo-poll" name="poll_interval" placeholder="5m">
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Connect</button></div>
+      <div id="repo-result" class="ui-form-wide" role="status" aria-live="polite"></div>
+    </form>
+  </section>
+</div>
+{{end}}

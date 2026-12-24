@@ -269,6 +269,7 @@
       </div>
       <div id="git-source-panel">
         <div class="stack-facts git-source-grid">
+          {{with .Stack.Git.Repository}}<div><div class="ui-field-caption">Repository</div><div class="stack-mono">{{if $.CanOwn}}<a href="/repositories/{{.}}">{{.}}</a>{{else}}{{.}}{{end}}</div></div>{{end}}
           <div><div class="ui-field-caption">URL</div><div class="stack-mono stack-break">{{.Stack.Git.DisplayURL}}</div></div>
           <div><div class="ui-field-caption">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
           {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
@@ -300,7 +301,7 @@
               hx-on::response-error="reportGitSettingsUnconfirmed()"
               class="stack-form"
             >
-              <div class="ui-field">
+              {{if not .Stack.Git.Repository}}<div class="ui-field">
                 <label class="ui-label" for="git-branch"><span class="ui-label-text">Branch</span></label>
                 <input id="git-branch" type="text" name="git_branch" class="ui-input ui-input-sm ui-mono" value="{{.Stack.Git.Branch}}" />
               </div>
@@ -311,9 +312,9 @@
               <div class="ui-field">
                 <label class="ui-label" for="git-poll-interval"><span class="ui-label-text">Poll interval</span></label>
                 <input id="git-poll-interval" type="text" name="git_poll_interval" class="ui-input ui-input-sm ui-mono" value="{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}" placeholder="5m" />
-              </div>
+              </div>{{end}}
               <div class="stack-form-wide stack-flow">
-                <label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>
+                {{if not .Stack.Git.Repository}}<label class="stack-check"><input type="checkbox" name="git_read_only" class="ui-checkbox ui-checkbox-warning ui-checkbox-sm" {{if .Stack.Git.ReadOnly}}checked{{end}} /><span class="ui-label-text">Read-only — disable editor and push</span></label>{{end}}
                 <label class="stack-check"><input type="checkbox" name="git_auto_deploy" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" {{if .Stack.Git.AutoDeploy}}checked{{end}} aria-describedby="git-auto-deploy-note" /><span class="ui-label-text">{{if .HostDeploy}}Auto-deploy new commits{{else}}Save auto-deploy preference (paused; deploy manually){{end}}</span></label>
                 <p id="git-auto-deploy-note" class="ui-action-note">{{icon "info"}}<span>{{if .HostDeploy}}Brine pulls on the poll interval and deploys each new commit once to {{if .LocalDeploy}}{{.LocalName}}{{else}}{{.HostName}}{{end}}, unattended, like a webhook's deploy. A deploy that needs a review, such as a take-over, is refused and logged. It also deletes expired snapshots, for good, where the recipe has a remove command.{{else}}Git auto-deploy runs only for stacks that deploy through an agent. Pull, review and deploy manually.{{end}}</span></p>
               </div>
