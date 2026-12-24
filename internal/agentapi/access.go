@@ -26,7 +26,7 @@ const (
 	ConsoleSizeBytes  = 16
 )
 
-// The limits of one copy of a move. A host sends chunks of MoveChunkBytes at
+// The limits of one copy of a move; chunks of ReadFiles have the same. A host sends chunks of MoveChunkBytes at
 // most, and ends a copy in which nothing has moved for MoveStall.
 const (
 	MoveChunkBytes = 256 << 10
@@ -84,6 +84,9 @@ var requiredAccess = map[string]Access{
 	HostService_VerifyMoveData_FullMethodName:       Access_ACCESS_DEPLOY,
 	HostService_FinishMove_FullMethodName:           Access_ACCESS_DEPLOY,
 	HostService_CancelMove_FullMethodName:           Access_ACCESS_DEPLOY,
+	HostService_ListFilePlaces_FullMethodName:       Access_ACCESS_DEPLOY,
+	HostService_ListFiles_FullMethodName:            Access_ACCESS_DEPLOY,
+	HostService_ReadFiles_FullMethodName:            Access_ACCESS_DEPLOY,
 }
 
 // Allowed reports whether an agent granted the given access may serve the call

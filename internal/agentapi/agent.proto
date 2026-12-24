@@ -170,6 +170,20 @@ service HostService {
   // refused once the move is finished there. On the old host it deletes nothing,
   // and is also how a person returns to the old copy later. Repeating it is safe.
   rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse);
+
+  // Looking into a stack's data, for an owner. Served when FEATURE_FILES is
+  // listed; all need deploy. They change nothing. What can be opened is what the
+  // stack's containers have mounted: volumes, and folders in the stack's own data
+  // folder. No link is followed. One listing or read runs at a time on a host;
+  // another waits a moment and is then refused as BUSY.
+
+  // ListFilePlaces lists those volumes and folders.
+  rpc ListFilePlaces(ListFilePlacesRequest) returns (ListFilePlacesResponse);
+  // ListFiles lists one folder.
+  rpc ListFiles(ListFilesRequest) returns (ListFilesResponse);
+  // ReadFiles streams a file as it is, or a folder as a tar archive. Only an end
+  // means that all of it was sent.
+  rpc ReadFiles(ReadFilesRequest) returns (stream ReadFilesResponse);
 }
 
 enum Access {
@@ -231,6 +245,9 @@ enum Feature {
   // FEATURE_MOVE is listed with FEATURE_DEPLOY when the agent serves SurveyMove
   // and the other calls of a move. Both hosts need it.
   FEATURE_MOVE = 15;
+  // FEATURE_FILES is listed with FEATURE_DEPLOY when the agent serves
+  // ListFilePlaces, ListFiles and ReadFiles.
+  FEATURE_FILES = 18;
 }
 
 message DescribeRequest {}
@@ -1740,3 +1757,91 @@ message CancelMoveRequest {
 message CancelMoveResponse {
   MoveAnswer answer = 1;
 }
+
+// Looking into a stack's data. A refusal has a host.Reason: "not_found";
+// "file_refused" for what is not read, such as a link, a device or a file over
+// the limit, with a detail that says which; "stack_busy" while a move copies; or
+// "read_failed" for what did not complete.
+
+// FilePlace is a volume or folder that the stack's containers have mounted.
+message FilePlace {
+  // kind is "volume" or "folder". name is the engine's of a volume, and a path in
+  // the stack's data folder of a folder.
+  string kind = 1;
+  string name = 2;
+  // unnamed is a volume the engine made without a name.
+  bool unnamed = 3;
+  repeated FileMount mounts = 4;
+  // closed says why it cannot be opened. Empty means it can.
+  string closed = 5;
+}
+
+message FileMount {
+  string service = 1;
+  string target = 2;
+}
+
+// FileRef names a file or folder in a place.
+message FileRef {
+  string stack = 1;
+  string kind = 2;
+  string name = 3;
+  // path is in the place, its parts separated by slashes, and empty for the place
+  // itself. A part is any bytes a file system takes, but not "..".
+  bytes path = 4;
+}
+
+message FileEntry {
+  bytes name = 1;
+  // kind is "file", "folder", "link", "pipe", "socket" or "device".
+  string kind = 2;
+  // size_bytes is the length of a file, holes included.
+  uint64 size_bytes = 3;
+  google.protobuf.Timestamp modified_at = 4;
+  // target is what a link points at.
+  bytes target = 5;
+}
+
+message ListFilePlacesRequest {
+  string stack = 1;
+}
+
+message ListFilePlacesResponse {
+  repeated FilePlace places = 1;
+  // refusal is set instead of places.
+  Refusal refusal = 2;
+}
+
+message ListFilesRequest {
+  FileRef ref = 1;
+}
+
+message ListFilesResponse {
+  // entries are sorted by name, 1000 at most.
+  repeated FileEntry entries = 1;
+  // more says that the folder has more than these.
+  bool more = 2;
+  // refusal is set instead of entries.
+  Refusal refusal = 3;
+}
+
+message ReadFilesRequest {
+  FileRef ref = 1;
+  // max_bytes is the longest file that is sent. An archive that gets longer ends
+  // in a refusal.
+  uint64 max_bytes = 2;
+}
+
+message ReadFilesResponse {
+  oneof part {
+    // begin comes first, with the size of a file.
+    FileEntry begin = 1;
+    // chunk is at most MoveChunkBytes (access.go).
+    bytes chunk = 2;
+    ReadFilesEnd end = 3;
+    // refusal can also come after chunks: what was sent is then not whole.
+    Refusal refusal = 4;
+  }
+}
+
+message ReadFilesEnd {}

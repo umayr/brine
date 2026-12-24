@@ -193,6 +193,9 @@ const (
 	// FEATURE_MOVE is listed with FEATURE_DEPLOY when the agent serves SurveyMove
 	// and the other calls of a move. Both hosts need it.
 	Feature_FEATURE_MOVE Feature = 15
+	// FEATURE_FILES is listed with FEATURE_DEPLOY when the agent serves
+	// ListFilePlaces, ListFiles and ReadFiles.
+	Feature_FEATURE_FILES Feature = 18
 )
 
 // Enum value maps for Feature.
@@ -214,6 +217,7 @@ var (
 		13: "FEATURE_DISK_USAGE",
 		14: "FEATURE_IMAGE_VERSIONS",
 		15: "FEATURE_MOVE",
+		18: "FEATURE_FILES",
 	}
 	Feature_value = map[string]int32{
 		"FEATURE_UNSPECIFIED":          0,
@@ -232,6 +236,7 @@ var (
 		"FEATURE_DISK_USAGE":           13,
 		"FEATURE_IMAGE_VERSIONS":       14,
 		"FEATURE_MOVE":                 15,
+		"FEATURE_FILES":                18,
 	}
 )
 
@@ -11105,6 +11110,700 @@ func (x *CancelMoveResponse) GetAnswer() *MoveAnswer {
 	return nil
 }
 
+// FilePlace is a volume or folder that the stack's containers have mounted.
+type FilePlace struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// kind is "volume" or "folder". name is the engine's of a volume, and a path in
+	// the stack's data folder of a folder.
+	Kind string `protobuf:"bytes,1,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name string `protobuf:"bytes,2,opt,name=name,proto3" json:"name,omitempty"`
+	// unnamed is a volume the engine made without a name.
+	Unnamed bool         `protobuf:"varint,3,opt,name=unnamed,proto3" json:"unnamed,omitempty"`
+	Mounts  []*FileMount `protobuf:"bytes,4,rep,name=mounts,proto3" json:"mounts,omitempty"`
+	// closed says why it cannot be opened. Empty means it can.
+	Closed        string `protobuf:"bytes,5,opt,name=closed,proto3" json:"closed,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FilePlace) Reset() {
+	*x = FilePlace{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[150]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FilePlace) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FilePlace) ProtoMessage() {}
+
+func (x *FilePlace) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[150]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FilePlace.ProtoReflect.Descriptor instead.
+func (*FilePlace) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{150}
+}
+
+func (x *FilePlace) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *FilePlace) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FilePlace) GetUnnamed() bool {
+	if x != nil {
+		return x.Unnamed
+	}
+	return false
+}
+
+func (x *FilePlace) GetMounts() []*FileMount {
+	if x != nil {
+		return x.Mounts
+	}
+	return nil
+}
+
+func (x *FilePlace) GetClosed() string {
+	if x != nil {
+		return x.Closed
+	}
+	return ""
+}
+
+type FileMount struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Service       string                 `protobuf:"bytes,1,opt,name=service,proto3" json:"service,omitempty"`
+	Target        string                 `protobuf:"bytes,2,opt,name=target,proto3" json:"target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileMount) Reset() {
+	*x = FileMount{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[151]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileMount) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileMount) ProtoMessage() {}
+
+func (x *FileMount) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[151]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileMount.ProtoReflect.Descriptor instead.
+func (*FileMount) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{151}
+}
+
+func (x *FileMount) GetService() string {
+	if x != nil {
+		return x.Service
+	}
+	return ""
+}
+
+func (x *FileMount) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
+// FileRef names a file or folder in a place.
+type FileRef struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Stack string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	Kind  string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	Name  string                 `protobuf:"bytes,3,opt,name=name,proto3" json:"name,omitempty"`
+	// path is in the place, its parts separated by slashes, and empty for the place
+	// itself. A part is any bytes a file system takes, but not "..".
+	Path          []byte `protobuf:"bytes,4,opt,name=path,proto3" json:"path,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileRef) Reset() {
+	*x = FileRef{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[152]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileRef) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileRef) ProtoMessage() {}
+
+func (x *FileRef) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[152]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileRef.ProtoReflect.Descriptor instead.
+func (*FileRef) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{152}
+}
+
+func (x *FileRef) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+func (x *FileRef) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *FileRef) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *FileRef) GetPath() []byte {
+	if x != nil {
+		return x.Path
+	}
+	return nil
+}
+
+type FileEntry struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Name  []byte                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
+	// kind is "file", "folder", "link", "pipe", "socket" or "device".
+	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
+	// size_bytes is the length of a file, holes included.
+	SizeBytes  uint64                 `protobuf:"varint,3,opt,name=size_bytes,json=sizeBytes,proto3" json:"size_bytes,omitempty"`
+	ModifiedAt *timestamppb.Timestamp `protobuf:"bytes,4,opt,name=modified_at,json=modifiedAt,proto3" json:"modified_at,omitempty"`
+	// target is what a link points at.
+	Target        []byte `protobuf:"bytes,5,opt,name=target,proto3" json:"target,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FileEntry) Reset() {
+	*x = FileEntry{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[153]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FileEntry) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FileEntry) ProtoMessage() {}
+
+func (x *FileEntry) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[153]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FileEntry.ProtoReflect.Descriptor instead.
+func (*FileEntry) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{153}
+}
+
+func (x *FileEntry) GetName() []byte {
+	if x != nil {
+		return x.Name
+	}
+	return nil
+}
+
+func (x *FileEntry) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *FileEntry) GetSizeBytes() uint64 {
+	if x != nil {
+		return x.SizeBytes
+	}
+	return 0
+}
+
+func (x *FileEntry) GetModifiedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ModifiedAt
+	}
+	return nil
+}
+
+func (x *FileEntry) GetTarget() []byte {
+	if x != nil {
+		return x.Target
+	}
+	return nil
+}
+
+type ListFilePlacesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Stack         string                 `protobuf:"bytes,1,opt,name=stack,proto3" json:"stack,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFilePlacesRequest) Reset() {
+	*x = ListFilePlacesRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[154]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFilePlacesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFilePlacesRequest) ProtoMessage() {}
+
+func (x *ListFilePlacesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[154]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFilePlacesRequest.ProtoReflect.Descriptor instead.
+func (*ListFilePlacesRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{154}
+}
+
+func (x *ListFilePlacesRequest) GetStack() string {
+	if x != nil {
+		return x.Stack
+	}
+	return ""
+}
+
+type ListFilePlacesResponse struct {
+	state  protoimpl.MessageState `protogen:"open.v1"`
+	Places []*FilePlace           `protobuf:"bytes,1,rep,name=places,proto3" json:"places,omitempty"`
+	// refusal is set instead of places.
+	Refusal       *Refusal `protobuf:"bytes,2,opt,name=refusal,proto3" json:"refusal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFilePlacesResponse) Reset() {
+	*x = ListFilePlacesResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[155]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFilePlacesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFilePlacesResponse) ProtoMessage() {}
+
+func (x *ListFilePlacesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[155]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFilePlacesResponse.ProtoReflect.Descriptor instead.
+func (*ListFilePlacesResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{155}
+}
+
+func (x *ListFilePlacesResponse) GetPlaces() []*FilePlace {
+	if x != nil {
+		return x.Places
+	}
+	return nil
+}
+
+func (x *ListFilePlacesResponse) GetRefusal() *Refusal {
+	if x != nil {
+		return x.Refusal
+	}
+	return nil
+}
+
+type ListFilesRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Ref           *FileRef               `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFilesRequest) Reset() {
+	*x = ListFilesRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[156]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFilesRequest) ProtoMessage() {}
+
+func (x *ListFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[156]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFilesRequest.ProtoReflect.Descriptor instead.
+func (*ListFilesRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{156}
+}
+
+func (x *ListFilesRequest) GetRef() *FileRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+type ListFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// entries are sorted by name, 1000 at most.
+	Entries []*FileEntry `protobuf:"bytes,1,rep,name=entries,proto3" json:"entries,omitempty"`
+	// more says that the folder has more than these.
+	More bool `protobuf:"varint,2,opt,name=more,proto3" json:"more,omitempty"`
+	// refusal is set instead of entries.
+	Refusal       *Refusal `protobuf:"bytes,3,opt,name=refusal,proto3" json:"refusal,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ListFilesResponse) Reset() {
+	*x = ListFilesResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[157]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ListFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ListFilesResponse) ProtoMessage() {}
+
+func (x *ListFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[157]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ListFilesResponse.ProtoReflect.Descriptor instead.
+func (*ListFilesResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{157}
+}
+
+func (x *ListFilesResponse) GetEntries() []*FileEntry {
+	if x != nil {
+		return x.Entries
+	}
+	return nil
+}
+
+func (x *ListFilesResponse) GetMore() bool {
+	if x != nil {
+		return x.More
+	}
+	return false
+}
+
+func (x *ListFilesResponse) GetRefusal() *Refusal {
+	if x != nil {
+		return x.Refusal
+	}
+	return nil
+}
+
+type ReadFilesRequest struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Ref   *FileRef               `protobuf:"bytes,1,opt,name=ref,proto3" json:"ref,omitempty"`
+	// max_bytes is the longest file that is sent. An archive that gets longer ends
+	// in a refusal.
+	MaxBytes      uint64 `protobuf:"varint,2,opt,name=max_bytes,json=maxBytes,proto3" json:"max_bytes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadFilesRequest) Reset() {
+	*x = ReadFilesRequest{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[158]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadFilesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadFilesRequest) ProtoMessage() {}
+
+func (x *ReadFilesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[158]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadFilesRequest.ProtoReflect.Descriptor instead.
+func (*ReadFilesRequest) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{158}
+}
+
+func (x *ReadFilesRequest) GetRef() *FileRef {
+	if x != nil {
+		return x.Ref
+	}
+	return nil
+}
+
+func (x *ReadFilesRequest) GetMaxBytes() uint64 {
+	if x != nil {
+		return x.MaxBytes
+	}
+	return 0
+}
+
+type ReadFilesResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// Types that are valid to be assigned to Part:
+	//
+	//	*ReadFilesResponse_Begin
+	//	*ReadFilesResponse_Chunk
+	//	*ReadFilesResponse_End
+	//	*ReadFilesResponse_Refusal
+	Part          isReadFilesResponse_Part `protobuf_oneof:"part"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadFilesResponse) Reset() {
+	*x = ReadFilesResponse{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[159]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadFilesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadFilesResponse) ProtoMessage() {}
+
+func (x *ReadFilesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[159]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadFilesResponse.ProtoReflect.Descriptor instead.
+func (*ReadFilesResponse) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{159}
+}
+
+func (x *ReadFilesResponse) GetPart() isReadFilesResponse_Part {
+	if x != nil {
+		return x.Part
+	}
+	return nil
+}
+
+func (x *ReadFilesResponse) GetBegin() *FileEntry {
+	if x != nil {
+		if x, ok := x.Part.(*ReadFilesResponse_Begin); ok {
+			return x.Begin
+		}
+	}
+	return nil
+}
+
+func (x *ReadFilesResponse) GetChunk() []byte {
+	if x != nil {
+		if x, ok := x.Part.(*ReadFilesResponse_Chunk); ok {
+			return x.Chunk
+		}
+	}
+	return nil
+}
+
+func (x *ReadFilesResponse) GetEnd() *ReadFilesEnd {
+	if x != nil {
+		if x, ok := x.Part.(*ReadFilesResponse_End); ok {
+			return x.End
+		}
+	}
+	return nil
+}
+
+func (x *ReadFilesResponse) GetRefusal() *Refusal {
+	if x != nil {
+		if x, ok := x.Part.(*ReadFilesResponse_Refusal); ok {
+			return x.Refusal
+		}
+	}
+	return nil
+}
+
+type isReadFilesResponse_Part interface {
+	isReadFilesResponse_Part()
+}
+
+type ReadFilesResponse_Begin struct {
+	// begin comes first, with the size of a file.
+	Begin *FileEntry `protobuf:"bytes,1,opt,name=begin,proto3,oneof"`
+}
+
+type ReadFilesResponse_Chunk struct {
+	// chunk is at most MoveChunkBytes (access.go).
+	Chunk []byte `protobuf:"bytes,2,opt,name=chunk,proto3,oneof"`
+}
+
+type ReadFilesResponse_End struct {
+	End *ReadFilesEnd `protobuf:"bytes,3,opt,name=end,proto3,oneof"`
+}
+
+type ReadFilesResponse_Refusal struct {
+	// refusal can also come after chunks: what was sent is then not whole.
+	Refusal *Refusal `protobuf:"bytes,4,opt,name=refusal,proto3,oneof"`
+}
+
+func (*ReadFilesResponse_Begin) isReadFilesResponse_Part() {}
+
+func (*ReadFilesResponse_Chunk) isReadFilesResponse_Part() {}
+
+func (*ReadFilesResponse_End) isReadFilesResponse_Part() {}
+
+func (*ReadFilesResponse_Refusal) isReadFilesResponse_Part() {}
+
+type ReadFilesEnd struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ReadFilesEnd) Reset() {
+	*x = ReadFilesEnd{}
+	mi := &file_internal_agentapi_agent_proto_msgTypes[160]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ReadFilesEnd) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ReadFilesEnd) ProtoMessage() {}
+
+func (x *ReadFilesEnd) ProtoReflect() protoreflect.Message {
+	mi := &file_internal_agentapi_agent_proto_msgTypes[160]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ReadFilesEnd.ProtoReflect.Descriptor instead.
+func (*ReadFilesEnd) Descriptor() ([]byte, []int) {
+	return file_internal_agentapi_agent_proto_rawDescGZIP(), []int{160}
+}
+
 var File_internal_agentapi_agent_proto protoreflect.FileDescriptor
 
 const file_internal_agentapi_agent_proto_rawDesc = "" +
@@ -11887,7 +12586,50 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x17\n" +
 	"\amove_id\x18\x02 \x01(\tR\x06moveId\"H\n" +
 	"\x12CancelMoveResponse\x122\n" +
-	"\x06answer\x18\x01 \x01(\v2\x1a.brine.agent.v1.MoveAnswerR\x06answer*I\n" +
+	"\x06answer\x18\x01 \x01(\v2\x1a.brine.agent.v1.MoveAnswerR\x06answer\"\x98\x01\n" +
+	"\tFilePlace\x12\x12\n" +
+	"\x04kind\x18\x01 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04name\x18\x02 \x01(\tR\x04name\x12\x18\n" +
+	"\aunnamed\x18\x03 \x01(\bR\aunnamed\x121\n" +
+	"\x06mounts\x18\x04 \x03(\v2\x19.brine.agent.v1.FileMountR\x06mounts\x12\x16\n" +
+	"\x06closed\x18\x05 \x01(\tR\x06closed\"=\n" +
+	"\tFileMount\x12\x18\n" +
+	"\aservice\x18\x01 \x01(\tR\aservice\x12\x16\n" +
+	"\x06target\x18\x02 \x01(\tR\x06target\"[\n" +
+	"\aFileRef\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x12\n" +
+	"\x04name\x18\x03 \x01(\tR\x04name\x12\x12\n" +
+	"\x04path\x18\x04 \x01(\fR\x04path\"\xa7\x01\n" +
+	"\tFileEntry\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\fR\x04name\x12\x12\n" +
+	"\x04kind\x18\x02 \x01(\tR\x04kind\x12\x1d\n" +
+	"\n" +
+	"size_bytes\x18\x03 \x01(\x04R\tsizeBytes\x12;\n" +
+	"\vmodified_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"modifiedAt\x12\x16\n" +
+	"\x06target\x18\x05 \x01(\fR\x06target\"-\n" +
+	"\x15ListFilePlacesRequest\x12\x14\n" +
+	"\x05stack\x18\x01 \x01(\tR\x05stack\"~\n" +
+	"\x16ListFilePlacesResponse\x121\n" +
+	"\x06places\x18\x01 \x03(\v2\x19.brine.agent.v1.FilePlaceR\x06places\x121\n" +
+	"\arefusal\x18\x02 \x01(\v2\x17.brine.agent.v1.RefusalR\arefusal\"=\n" +
+	"\x10ListFilesRequest\x12)\n" +
+	"\x03ref\x18\x01 \x01(\v2\x17.brine.agent.v1.FileRefR\x03ref\"\x8f\x01\n" +
+	"\x11ListFilesResponse\x123\n" +
+	"\aentries\x18\x01 \x03(\v2\x19.brine.agent.v1.FileEntryR\aentries\x12\x12\n" +
+	"\x04more\x18\x02 \x01(\bR\x04more\x121\n" +
+	"\arefusal\x18\x03 \x01(\v2\x17.brine.agent.v1.RefusalR\arefusal\"Z\n" +
+	"\x10ReadFilesRequest\x12)\n" +
+	"\x03ref\x18\x01 \x01(\v2\x17.brine.agent.v1.FileRefR\x03ref\x12\x1b\n" +
+	"\tmax_bytes\x18\x02 \x01(\x04R\bmaxBytes\"\xcd\x01\n" +
+	"\x11ReadFilesResponse\x121\n" +
+	"\x05begin\x18\x01 \x01(\v2\x19.brine.agent.v1.FileEntryH\x00R\x05begin\x12\x16\n" +
+	"\x05chunk\x18\x02 \x01(\fH\x00R\x05chunk\x120\n" +
+	"\x03end\x18\x03 \x01(\v2\x1c.brine.agent.v1.ReadFilesEndH\x00R\x03end\x123\n" +
+	"\arefusal\x18\x04 \x01(\v2\x17.brine.agent.v1.RefusalH\x00R\arefusalB\x06\n" +
+	"\x04part\"\x0e\n" +
+	"\fReadFilesEnd*I\n" +
 	"\x06Access\x12\x16\n" +
 	"\x12ACCESS_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10ACCESS_READ_ONLY\x10\x01\x12\x11\n" +
@@ -11896,7 +12638,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"EngineKind\x12\x1b\n" +
 	"\x17ENGINE_KIND_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12ENGINE_KIND_DOCKER\x10\x01\x12\x16\n" +
-	"\x12ENGINE_KIND_PODMAN\x10\x02*\xa8\x03\n" +
+	"\x12ENGINE_KIND_PODMAN\x10\x02*\xbb\x03\n" +
 	"\aFeature\x12\x17\n" +
 	"\x13FEATURE_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14FEATURE_HOST_METRICS\x10\x01\x12\x1b\n" +
@@ -11914,7 +12656,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x18FEATURE_DESCRIBE_PROJECT\x10\f\x12\x16\n" +
 	"\x12FEATURE_DISK_USAGE\x10\r\x12\x1a\n" +
 	"\x16FEATURE_IMAGE_VERSIONS\x10\x0e\x12\x10\n" +
-	"\fFEATURE_MOVE\x10\x0f*\x88\x01\n" +
+	"\fFEATURE_MOVE\x10\x0f\x12\x11\n" +
+	"\rFEATURE_FILES\x10\x12*\x88\x01\n" +
 	"\x0fContainerChange\x12 \n" +
 	"\x1cCONTAINER_CHANGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CONTAINER_CHANGE_START\x10\x01\x12\x19\n" +
@@ -11987,7 +12730,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\bMoveRole\x12\x19\n" +
 	"\x15MOVE_ROLE_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10MOVE_ROLE_SOURCE\x10\x01\x12\x14\n" +
-	"\x10MOVE_ROLE_TARGET\x10\x022\x9b\x1f\n" +
+	"\x10MOVE_ROLE_TARGET\x10\x022\xa2!\n" +
 	"\vHostService\x12M\n" +
 	"\bDescribe\x12\x1f.brine.agent.v1.DescribeRequest\x1a .brine.agent.v1.DescribeResponse\x12_\n" +
 	"\x0eListContainers\x12%.brine.agent.v1.ListContainersRequest\x1a&.brine.agent.v1.ListContainersResponse\x12e\n" +
@@ -12036,7 +12779,10 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"FinishMove\x12!.brine.agent.v1.FinishMoveRequest\x1a\".brine.agent.v1.FinishMoveResponse\x12S\n" +
 	"\n" +
-	"CancelMove\x12!.brine.agent.v1.CancelMoveRequest\x1a\".brine.agent.v1.CancelMoveResponseB*Z(github.com/umayr/brine/internal/agentapib\x06proto3"
+	"CancelMove\x12!.brine.agent.v1.CancelMoveRequest\x1a\".brine.agent.v1.CancelMoveResponse\x12_\n" +
+	"\x0eListFilePlaces\x12%.brine.agent.v1.ListFilePlacesRequest\x1a&.brine.agent.v1.ListFilePlacesResponse\x12P\n" +
+	"\tListFiles\x12 .brine.agent.v1.ListFilesRequest\x1a!.brine.agent.v1.ListFilesResponse\x12R\n" +
+	"\tReadFiles\x12 .brine.agent.v1.ReadFilesRequest\x1a!.brine.agent.v1.ReadFilesResponse0\x01B*Z(github.com/umayr/brine/internal/agentapib\x06proto3"
 
 var (
 	file_internal_agentapi_agent_proto_rawDescOnce sync.Once
@@ -12051,7 +12797,7 @@ func file_internal_agentapi_agent_proto_rawDescGZIP() []byte {
 }
 
 var file_internal_agentapi_agent_proto_enumTypes = make([]protoimpl.EnumInfo, 13)
-var file_internal_agentapi_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 159)
+var file_internal_agentapi_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 170)
 var file_internal_agentapi_agent_proto_goTypes = []any{
 	(Access)(0),                          // 0: brine.agent.v1.Access
 	(EngineKind)(0),                      // 1: brine.agent.v1.EngineKind
@@ -12216,17 +12962,28 @@ var file_internal_agentapi_agent_proto_goTypes = []any{
 	(*FinishMoveResponse)(nil),           // 160: brine.agent.v1.FinishMoveResponse
 	(*CancelMoveRequest)(nil),            // 161: brine.agent.v1.CancelMoveRequest
 	(*CancelMoveResponse)(nil),           // 162: brine.agent.v1.CancelMoveResponse
-	nil,                                  // 163: brine.agent.v1.Container.LabelsEntry
-	nil,                                  // 164: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
-	nil,                                  // 165: brine.agent.v1.ServiceEnvironment.ValuesEntry
-	nil,                                  // 166: brine.agent.v1.DeployRecipe.VariablesEntry
-	nil,                                  // 167: brine.agent.v1.DeployRequest.ImagesEntry
-	nil,                                  // 168: brine.agent.v1.DeployRequest.JobImagesEntry
-	nil,                                  // 169: brine.agent.v1.DeployRequest.RestoreEntry
-	nil,                                  // 170: brine.agent.v1.PlanDraftBegin.VariablesEntry
-	nil,                                  // 171: brine.agent.v1.MoveItem.LabelsEntry
-	(*timestamppb.Timestamp)(nil),        // 172: google.protobuf.Timestamp
-	(*durationpb.Duration)(nil),          // 173: google.protobuf.Duration
+	(*FilePlace)(nil),                    // 163: brine.agent.v1.FilePlace
+	(*FileMount)(nil),                    // 164: brine.agent.v1.FileMount
+	(*FileRef)(nil),                      // 165: brine.agent.v1.FileRef
+	(*FileEntry)(nil),                    // 166: brine.agent.v1.FileEntry
+	(*ListFilePlacesRequest)(nil),        // 167: brine.agent.v1.ListFilePlacesRequest
+	(*ListFilePlacesResponse)(nil),       // 168: brine.agent.v1.ListFilePlacesResponse
+	(*ListFilesRequest)(nil),             // 169: brine.agent.v1.ListFilesRequest
+	(*ListFilesResponse)(nil),            // 170: brine.agent.v1.ListFilesResponse
+	(*ReadFilesRequest)(nil),             // 171: brine.agent.v1.ReadFilesRequest
+	(*ReadFilesResponse)(nil),            // 172: brine.agent.v1.ReadFilesResponse
+	(*ReadFilesEnd)(nil),                 // 173: brine.agent.v1.ReadFilesEnd
+	nil,                                  // 174: brine.agent.v1.Container.LabelsEntry
+	nil,                                  // 175: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
+	nil,                                  // 176: brine.agent.v1.ServiceEnvironment.ValuesEntry
+	nil,                                  // 177: brine.agent.v1.DeployRecipe.VariablesEntry
+	nil,                                  // 178: brine.agent.v1.DeployRequest.ImagesEntry
+	nil,                                  // 179: brine.agent.v1.DeployRequest.JobImagesEntry
+	nil,                                  // 180: brine.agent.v1.DeployRequest.RestoreEntry
+	nil,                                  // 181: brine.agent.v1.PlanDraftBegin.VariablesEntry
+	nil,                                  // 182: brine.agent.v1.MoveItem.LabelsEntry
+	(*timestamppb.Timestamp)(nil),        // 183: google.protobuf.Timestamp
+	(*durationpb.Duration)(nil),          // 184: google.protobuf.Duration
 }
 var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	0,   // 0: brine.agent.v1.DescribeResponse.access:type_name -> brine.agent.v1.Access
@@ -12235,42 +12992,42 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	17,  // 3: brine.agent.v1.DescribeResponse.engine:type_name -> brine.agent.v1.EngineInfo
 	15,  // 4: brine.agent.v1.DescribeResponse.deploy:type_name -> brine.agent.v1.DeployInfo
 	1,   // 5: brine.agent.v1.EngineInfo.kind:type_name -> brine.agent.v1.EngineKind
-	172, // 6: brine.agent.v1.ListContainersResponse.observed_at:type_name -> google.protobuf.Timestamp
+	183, // 6: brine.agent.v1.ListContainersResponse.observed_at:type_name -> google.protobuf.Timestamp
 	20,  // 7: brine.agent.v1.ListContainersResponse.containers:type_name -> brine.agent.v1.Container
-	163, // 8: brine.agent.v1.Container.labels:type_name -> brine.agent.v1.Container.LabelsEntry
-	172, // 9: brine.agent.v1.Container.created_at:type_name -> google.protobuf.Timestamp
-	172, // 10: brine.agent.v1.InspectContainerResponse.observed_at:type_name -> google.protobuf.Timestamp
+	174, // 8: brine.agent.v1.Container.labels:type_name -> brine.agent.v1.Container.LabelsEntry
+	183, // 9: brine.agent.v1.Container.created_at:type_name -> google.protobuf.Timestamp
+	183, // 10: brine.agent.v1.InspectContainerResponse.observed_at:type_name -> google.protobuf.Timestamp
 	20,  // 11: brine.agent.v1.InspectContainerResponse.container:type_name -> brine.agent.v1.Container
 	23,  // 12: brine.agent.v1.InspectContainerResponse.networks:type_name -> brine.agent.v1.NetworkAttachments
 	25,  // 13: brine.agent.v1.InspectContainerResponse.mounts:type_name -> brine.agent.v1.MountAttachments
 	24,  // 14: brine.agent.v1.NetworkAttachments.items:type_name -> brine.agent.v1.NetworkAttachment
 	26,  // 15: brine.agent.v1.MountAttachments.items:type_name -> brine.agent.v1.MountAttachment
-	172, // 16: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	183, // 16: brine.agent.v1.GetContainerStatsResponse.sampled_at:type_name -> google.protobuf.Timestamp
 	3,   // 17: brine.agent.v1.ChangeContainerStateRequest.change:type_name -> brine.agent.v1.ContainerChange
-	172, // 18: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	183, // 18: brine.agent.v1.ListImagesResponse.observed_at:type_name -> google.protobuf.Timestamp
 	35,  // 19: brine.agent.v1.ListImagesResponse.images:type_name -> brine.agent.v1.Image
-	172, // 20: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
+	183, // 20: brine.agent.v1.Image.created_at:type_name -> google.protobuf.Timestamp
 	37,  // 21: brine.agent.v1.PullImageRequest.credentials:type_name -> brine.agent.v1.RegistryCredentials
 	41,  // 22: brine.agent.v1.ConsoleRequest.open:type_name -> brine.agent.v1.ConsoleOpen
 	40,  // 23: brine.agent.v1.ConsoleRequest.size:type_name -> brine.agent.v1.ConsoleSize
 	43,  // 24: brine.agent.v1.ConsoleResponse.ready:type_name -> brine.agent.v1.ConsoleReady
-	172, // 25: brine.agent.v1.GetDiskUsageResponse.observed_at:type_name -> google.protobuf.Timestamp
+	183, // 25: brine.agent.v1.GetDiskUsageResponse.observed_at:type_name -> google.protobuf.Timestamp
 	47,  // 26: brine.agent.v1.GetDiskUsageResponse.images:type_name -> brine.agent.v1.Amount
 	47,  // 27: brine.agent.v1.GetDiskUsageResponse.stopped_containers:type_name -> brine.agent.v1.Amount
 	47,  // 28: brine.agent.v1.GetDiskUsageResponse.volumes:type_name -> brine.agent.v1.Amount
 	47,  // 29: brine.agent.v1.GetDiskUsageResponse.build_cache:type_name -> brine.agent.v1.Amount
 	47,  // 30: brine.agent.v1.GetDiskUsageResponse.unused_images:type_name -> brine.agent.v1.Amount
 	49,  // 31: brine.agent.v1.GetDiskUsageResponse.disk_images:type_name -> brine.agent.v1.DiskImage
-	172, // 32: brine.agent.v1.DiskImage.created_at:type_name -> google.protobuf.Timestamp
-	172, // 33: brine.agent.v1.RemoveUnusedImageRequest.reviewed_at:type_name -> google.protobuf.Timestamp
+	183, // 32: brine.agent.v1.DiskImage.created_at:type_name -> google.protobuf.Timestamp
+	183, // 33: brine.agent.v1.RemoveUnusedImageRequest.reviewed_at:type_name -> google.protobuf.Timestamp
 	4,   // 34: brine.agent.v1.RemoveUnusedImageResponse.outcome:type_name -> brine.agent.v1.ImageRemoval
-	172, // 35: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
+	183, // 35: brine.agent.v1.ListResourcesResponse.observed_at:type_name -> google.protobuf.Timestamp
 	54,  // 36: brine.agent.v1.ListResourcesResponse.networks:type_name -> brine.agent.v1.Networks
 	56,  // 37: brine.agent.v1.ListResourcesResponse.volumes:type_name -> brine.agent.v1.Volumes
 	55,  // 38: brine.agent.v1.Networks.items:type_name -> brine.agent.v1.Network
 	57,  // 39: brine.agent.v1.Volumes.items:type_name -> brine.agent.v1.Volume
-	164, // 40: brine.agent.v1.DescribeProjectResponse.environment:type_name -> brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
-	165, // 41: brine.agent.v1.ServiceEnvironment.values:type_name -> brine.agent.v1.ServiceEnvironment.ValuesEntry
+	175, // 40: brine.agent.v1.DescribeProjectResponse.environment:type_name -> brine.agent.v1.DescribeProjectResponse.EnvironmentEntry
+	176, // 41: brine.agent.v1.ServiceEnvironment.values:type_name -> brine.agent.v1.ServiceEnvironment.ValuesEntry
 	5,   // 42: brine.agent.v1.CheckImageAccessResponse.access:type_name -> brine.agent.v1.ImageAccess
 	37,  // 43: brine.agent.v1.CheckImageUpdateRequest.login:type_name -> brine.agent.v1.RegistryCredentials
 	37,  // 44: brine.agent.v1.CheckRegistryLoginRequest.login:type_name -> brine.agent.v1.RegistryCredentials
@@ -12281,19 +13038,19 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	7,   // 49: brine.agent.v1.CheckImageVersionsResponse.state:type_name -> brine.agent.v1.UpdateState
 	8,   // 50: brine.agent.v1.CheckImageVersionsResponse.reason:type_name -> brine.agent.v1.UpdateReason
 	68,  // 51: brine.agent.v1.CheckImageVersionsResponse.newer:type_name -> brine.agent.v1.NewerTag
-	172, // 52: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
+	183, // 52: brine.agent.v1.StreamHostMetricsResponse.sampled_at:type_name -> google.protobuf.Timestamp
 	72,  // 53: brine.agent.v1.StreamHostMetricsResponse.engine_disk:type_name -> brine.agent.v1.DiskUsage
 	74,  // 54: brine.agent.v1.UploadProjectRequest.begin:type_name -> brine.agent.v1.UploadBegin
 	75,  // 55: brine.agent.v1.UploadProjectRequest.end:type_name -> brine.agent.v1.UploadEnd
-	166, // 56: brine.agent.v1.DeployRecipe.variables:type_name -> brine.agent.v1.DeployRecipe.VariablesEntry
+	177, // 56: brine.agent.v1.DeployRecipe.variables:type_name -> brine.agent.v1.DeployRecipe.VariablesEntry
 	9,   // 57: brine.agent.v1.DeployRequest.action:type_name -> brine.agent.v1.DeployAction
 	77,  // 58: brine.agent.v1.DeployRequest.recipe:type_name -> brine.agent.v1.DeployRecipe
 	11,  // 59: brine.agent.v1.DeployRequest.pull:type_name -> brine.agent.v1.PullPolicy
-	173, // 60: brine.agent.v1.DeployRequest.timeout:type_name -> google.protobuf.Duration
+	184, // 60: brine.agent.v1.DeployRequest.timeout:type_name -> google.protobuf.Duration
 	10,  // 61: brine.agent.v1.DeployRequest.recover:type_name -> brine.agent.v1.RecoverChoice
-	167, // 62: brine.agent.v1.DeployRequest.images:type_name -> brine.agent.v1.DeployRequest.ImagesEntry
-	168, // 63: brine.agent.v1.DeployRequest.job_images:type_name -> brine.agent.v1.DeployRequest.JobImagesEntry
-	169, // 64: brine.agent.v1.DeployRequest.restore:type_name -> brine.agent.v1.DeployRequest.RestoreEntry
+	178, // 62: brine.agent.v1.DeployRequest.images:type_name -> brine.agent.v1.DeployRequest.ImagesEntry
+	179, // 63: brine.agent.v1.DeployRequest.job_images:type_name -> brine.agent.v1.DeployRequest.JobImagesEntry
+	180, // 64: brine.agent.v1.DeployRequest.restore:type_name -> brine.agent.v1.DeployRequest.RestoreEntry
 	95,  // 65: brine.agent.v1.PlanCheck.resource:type_name -> brine.agent.v1.DeployResource
 	79,  // 66: brine.agent.v1.PlanChecks.items:type_name -> brine.agent.v1.PlanCheck
 	81,  // 67: brine.agent.v1.PlanImages.items:type_name -> brine.agent.v1.PlannedImage
@@ -12306,7 +13063,7 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	84,  // 74: brine.agent.v1.PlanResponse.refusal:type_name -> brine.agent.v1.Refusal
 	88,  // 75: brine.agent.v1.PlanDraftRequest.begin:type_name -> brine.agent.v1.PlanDraftBegin
 	75,  // 76: brine.agent.v1.PlanDraftRequest.end:type_name -> brine.agent.v1.UploadEnd
-	170, // 77: brine.agent.v1.PlanDraftBegin.variables:type_name -> brine.agent.v1.PlanDraftBegin.VariablesEntry
+	181, // 77: brine.agent.v1.PlanDraftBegin.variables:type_name -> brine.agent.v1.PlanDraftBegin.VariablesEntry
 	90,  // 78: brine.agent.v1.PlanDraftResponse.plan:type_name -> brine.agent.v1.DeployPlan
 	84,  // 79: brine.agent.v1.PlanDraftResponse.refusal:type_name -> brine.agent.v1.Refusal
 	96,  // 80: brine.agent.v1.DeployPlan.changes:type_name -> brine.agent.v1.PlannedChange
@@ -12317,18 +13074,18 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	94,  // 85: brine.agent.v1.DeployPlan.data_unknown:type_name -> brine.agent.v1.UnknownData
 	91,  // 86: brine.agent.v1.DeployPlan.removals:type_name -> brine.agent.v1.PlannedRemoval
 	92,  // 87: brine.agent.v1.PlannedRemoval.snapshots:type_name -> brine.agent.v1.RemovableSnapshot
-	172, // 88: brine.agent.v1.RemovableSnapshot.created:type_name -> google.protobuf.Timestamp
-	172, // 89: brine.agent.v1.PlannedSnapshot.created:type_name -> google.protobuf.Timestamp
+	183, // 88: brine.agent.v1.RemovableSnapshot.created:type_name -> google.protobuf.Timestamp
+	183, // 89: brine.agent.v1.PlannedSnapshot.created:type_name -> google.protobuf.Timestamp
 	95,  // 90: brine.agent.v1.PlannedChange.resource:type_name -> brine.agent.v1.DeployResource
 	98,  // 91: brine.agent.v1.PlannedChange.fields:type_name -> brine.agent.v1.PlannedField
 	97,  // 92: brine.agent.v1.PlannedChange.container:type_name -> brine.agent.v1.PlannedContainer
-	172, // 93: brine.agent.v1.PlannedContainer.created:type_name -> google.protobuf.Timestamp
+	183, // 93: brine.agent.v1.PlannedContainer.created:type_name -> google.protobuf.Timestamp
 	78,  // 94: brine.agent.v1.ApplyRequest.request:type_name -> brine.agent.v1.DeployRequest
 	37,  // 95: brine.agent.v1.ApplyRequest.logins:type_name -> brine.agent.v1.RegistryCredentials
 	102, // 96: brine.agent.v1.ApplyResponse.event:type_name -> brine.agent.v1.DeployEvent
 	103, // 97: brine.agent.v1.ApplyResponse.result:type_name -> brine.agent.v1.DeployResult
 	84,  // 98: brine.agent.v1.ApplyResponse.refusal:type_name -> brine.agent.v1.Refusal
-	172, // 99: brine.agent.v1.DeployEvent.time:type_name -> google.protobuf.Timestamp
+	183, // 99: brine.agent.v1.DeployEvent.time:type_name -> google.protobuf.Timestamp
 	95,  // 100: brine.agent.v1.DeployEvent.resource:type_name -> brine.agent.v1.DeployResource
 	104, // 101: brine.agent.v1.DeployResult.resources:type_name -> brine.agent.v1.ResourceResult
 	79,  // 102: brine.agent.v1.DeployResult.checks:type_name -> brine.agent.v1.PlanCheck
@@ -12353,11 +13110,11 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	126, // 121: brine.agent.v1.ListDataSnapshotsResponse.snapshots:type_name -> brine.agent.v1.DataSnapshots
 	84,  // 122: brine.agent.v1.ListDataSnapshotsResponse.refusal:type_name -> brine.agent.v1.Refusal
 	127, // 123: brine.agent.v1.DataSnapshots.items:type_name -> brine.agent.v1.DataSnapshot
-	172, // 124: brine.agent.v1.DataSnapshot.created:type_name -> google.protobuf.Timestamp
+	183, // 124: brine.agent.v1.DataSnapshot.created:type_name -> google.protobuf.Timestamp
 	130, // 125: brine.agent.v1.ListSnapshotsResponse.snapshots:type_name -> brine.agent.v1.Snapshot
-	172, // 126: brine.agent.v1.Snapshot.uploaded_at:type_name -> google.protobuf.Timestamp
+	183, // 126: brine.agent.v1.Snapshot.uploaded_at:type_name -> google.protobuf.Timestamp
 	108, // 127: brine.agent.v1.CancelResponse.answer:type_name -> brine.agent.v1.RecordAnswer
-	171, // 128: brine.agent.v1.MoveItem.labels:type_name -> brine.agent.v1.MoveItem.LabelsEntry
+	182, // 128: brine.agent.v1.MoveItem.labels:type_name -> brine.agent.v1.MoveItem.LabelsEntry
 	95,  // 129: brine.agent.v1.MoveReason.resource:type_name -> brine.agent.v1.DeployResource
 	1,   // 130: brine.agent.v1.MoveHost.engine:type_name -> brine.agent.v1.EngineKind
 	137, // 131: brine.agent.v1.MoveSurvey.host:type_name -> brine.agent.v1.MoveHost
@@ -12393,98 +13150,115 @@ var file_internal_agentapi_agent_proto_depIdxs = []int32{
 	147, // 161: brine.agent.v1.VerifyMoveDataResponse.answer:type_name -> brine.agent.v1.MoveAnswer
 	147, // 162: brine.agent.v1.FinishMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
 	147, // 163: brine.agent.v1.CancelMoveResponse.answer:type_name -> brine.agent.v1.MoveAnswer
-	60,  // 164: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry.value:type_name -> brine.agent.v1.ServiceEnvironment
-	13,  // 165: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
-	18,  // 166: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
-	21,  // 167: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
-	27,  // 168: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
-	29,  // 169: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
-	31,  // 170: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
-	33,  // 171: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
-	36,  // 172: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
-	44,  // 173: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
-	46,  // 174: brine.agent.v1.HostService.GetDiskUsage:input_type -> brine.agent.v1.GetDiskUsageRequest
-	50,  // 175: brine.agent.v1.HostService.RemoveUnusedImage:input_type -> brine.agent.v1.RemoveUnusedImageRequest
-	61,  // 176: brine.agent.v1.HostService.CheckImageAccess:input_type -> brine.agent.v1.CheckImageAccessRequest
-	63,  // 177: brine.agent.v1.HostService.CheckImageUpdate:input_type -> brine.agent.v1.CheckImageUpdateRequest
-	64,  // 178: brine.agent.v1.HostService.CheckRegistryLogin:input_type -> brine.agent.v1.CheckRegistryLoginRequest
-	67,  // 179: brine.agent.v1.HostService.CheckImageVersions:input_type -> brine.agent.v1.CheckImageVersionsRequest
-	39,  // 180: brine.agent.v1.HostService.Console:input_type -> brine.agent.v1.ConsoleRequest
-	52,  // 181: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
-	58,  // 182: brine.agent.v1.HostService.DescribeProject:input_type -> brine.agent.v1.DescribeProjectRequest
-	70,  // 183: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
-	73,  // 184: brine.agent.v1.HostService.UploadProject:input_type -> brine.agent.v1.UploadProjectRequest
-	83,  // 185: brine.agent.v1.HostService.Plan:input_type -> brine.agent.v1.PlanRequest
-	87,  // 186: brine.agent.v1.HostService.PlanDraft:input_type -> brine.agent.v1.PlanDraftRequest
-	100, // 187: brine.agent.v1.HostService.Apply:input_type -> brine.agent.v1.ApplyRequest
-	133, // 188: brine.agent.v1.HostService.Cancel:input_type -> brine.agent.v1.CancelRequest
-	105, // 189: brine.agent.v1.HostService.Status:input_type -> brine.agent.v1.StatusRequest
-	106, // 190: brine.agent.v1.HostService.Fence:input_type -> brine.agent.v1.FenceRequest
-	107, // 191: brine.agent.v1.HostService.Acknowledge:input_type -> brine.agent.v1.AcknowledgeRequest
-	128, // 192: brine.agent.v1.HostService.ListSnapshots:input_type -> brine.agent.v1.ListSnapshotsRequest
-	131, // 193: brine.agent.v1.HostService.RemoveSnapshot:input_type -> brine.agent.v1.RemoveSnapshotRequest
-	124, // 194: brine.agent.v1.HostService.ListDataSnapshots:input_type -> brine.agent.v1.ListDataSnapshotsRequest
-	114, // 195: brine.agent.v1.HostService.SecretRequirements:input_type -> brine.agent.v1.SecretRequirementsRequest
-	117, // 196: brine.agent.v1.HostService.SecretStatus:input_type -> brine.agent.v1.SecretStatusRequest
-	120, // 197: brine.agent.v1.HostService.WriteSecret:input_type -> brine.agent.v1.WriteSecretRequest
-	122, // 198: brine.agent.v1.HostService.RemoveSecret:input_type -> brine.agent.v1.RemoveSecretRequest
-	139, // 199: brine.agent.v1.HostService.SurveyMove:input_type -> brine.agent.v1.SurveyMoveRequest
-	141, // 200: brine.agent.v1.HostService.CheckMoveTarget:input_type -> brine.agent.v1.CheckMoveTargetRequest
-	144, // 201: brine.agent.v1.HostService.MarkMove:input_type -> brine.agent.v1.MarkMoveRequest
-	149, // 202: brine.agent.v1.HostService.MoveStatus:input_type -> brine.agent.v1.MoveStatusRequest
-	152, // 203: brine.agent.v1.HostService.ReadMoveData:input_type -> brine.agent.v1.ReadMoveDataRequest
-	155, // 204: brine.agent.v1.HostService.WriteMoveData:input_type -> brine.agent.v1.WriteMoveDataRequest
-	157, // 205: brine.agent.v1.HostService.VerifyMoveData:input_type -> brine.agent.v1.VerifyMoveDataRequest
-	159, // 206: brine.agent.v1.HostService.FinishMove:input_type -> brine.agent.v1.FinishMoveRequest
-	161, // 207: brine.agent.v1.HostService.CancelMove:input_type -> brine.agent.v1.CancelMoveRequest
-	14,  // 208: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
-	19,  // 209: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
-	22,  // 210: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
-	28,  // 211: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
-	30,  // 212: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
-	32,  // 213: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
-	34,  // 214: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
-	38,  // 215: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
-	45,  // 216: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
-	48,  // 217: brine.agent.v1.HostService.GetDiskUsage:output_type -> brine.agent.v1.GetDiskUsageResponse
-	51,  // 218: brine.agent.v1.HostService.RemoveUnusedImage:output_type -> brine.agent.v1.RemoveUnusedImageResponse
-	62,  // 219: brine.agent.v1.HostService.CheckImageAccess:output_type -> brine.agent.v1.CheckImageAccessResponse
-	66,  // 220: brine.agent.v1.HostService.CheckImageUpdate:output_type -> brine.agent.v1.CheckImageUpdateResponse
-	65,  // 221: brine.agent.v1.HostService.CheckRegistryLogin:output_type -> brine.agent.v1.CheckRegistryLoginResponse
-	69,  // 222: brine.agent.v1.HostService.CheckImageVersions:output_type -> brine.agent.v1.CheckImageVersionsResponse
-	42,  // 223: brine.agent.v1.HostService.Console:output_type -> brine.agent.v1.ConsoleResponse
-	53,  // 224: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
-	59,  // 225: brine.agent.v1.HostService.DescribeProject:output_type -> brine.agent.v1.DescribeProjectResponse
-	71,  // 226: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
-	76,  // 227: brine.agent.v1.HostService.UploadProject:output_type -> brine.agent.v1.UploadProjectResponse
-	86,  // 228: brine.agent.v1.HostService.Plan:output_type -> brine.agent.v1.PlanResponse
-	89,  // 229: brine.agent.v1.HostService.PlanDraft:output_type -> brine.agent.v1.PlanDraftResponse
-	101, // 230: brine.agent.v1.HostService.Apply:output_type -> brine.agent.v1.ApplyResponse
-	134, // 231: brine.agent.v1.HostService.Cancel:output_type -> brine.agent.v1.CancelResponse
-	109, // 232: brine.agent.v1.HostService.Status:output_type -> brine.agent.v1.StatusResponse
-	110, // 233: brine.agent.v1.HostService.Fence:output_type -> brine.agent.v1.FenceResponse
-	111, // 234: brine.agent.v1.HostService.Acknowledge:output_type -> brine.agent.v1.AcknowledgeResponse
-	129, // 235: brine.agent.v1.HostService.ListSnapshots:output_type -> brine.agent.v1.ListSnapshotsResponse
-	132, // 236: brine.agent.v1.HostService.RemoveSnapshot:output_type -> brine.agent.v1.RemoveSnapshotResponse
-	125, // 237: brine.agent.v1.HostService.ListDataSnapshots:output_type -> brine.agent.v1.ListDataSnapshotsResponse
-	115, // 238: brine.agent.v1.HostService.SecretRequirements:output_type -> brine.agent.v1.SecretRequirementsResponse
-	118, // 239: brine.agent.v1.HostService.SecretStatus:output_type -> brine.agent.v1.SecretStatusResponse
-	121, // 240: brine.agent.v1.HostService.WriteSecret:output_type -> brine.agent.v1.WriteSecretResponse
-	123, // 241: brine.agent.v1.HostService.RemoveSecret:output_type -> brine.agent.v1.RemoveSecretResponse
-	140, // 242: brine.agent.v1.HostService.SurveyMove:output_type -> brine.agent.v1.SurveyMoveResponse
-	142, // 243: brine.agent.v1.HostService.CheckMoveTarget:output_type -> brine.agent.v1.CheckMoveTargetResponse
-	148, // 244: brine.agent.v1.HostService.MarkMove:output_type -> brine.agent.v1.MarkMoveResponse
-	150, // 245: brine.agent.v1.HostService.MoveStatus:output_type -> brine.agent.v1.MoveStatusResponse
-	153, // 246: brine.agent.v1.HostService.ReadMoveData:output_type -> brine.agent.v1.ReadMoveDataResponse
-	156, // 247: brine.agent.v1.HostService.WriteMoveData:output_type -> brine.agent.v1.WriteMoveDataResponse
-	158, // 248: brine.agent.v1.HostService.VerifyMoveData:output_type -> brine.agent.v1.VerifyMoveDataResponse
-	160, // 249: brine.agent.v1.HostService.FinishMove:output_type -> brine.agent.v1.FinishMoveResponse
-	162, // 250: brine.agent.v1.HostService.CancelMove:output_type -> brine.agent.v1.CancelMoveResponse
-	208, // [208:251] is the sub-list for method output_type
-	165, // [165:208] is the sub-list for method input_type
-	165, // [165:165] is the sub-list for extension type_name
-	165, // [165:165] is the sub-list for extension extendee
-	0,   // [0:165] is the sub-list for field type_name
+	164, // 164: brine.agent.v1.FilePlace.mounts:type_name -> brine.agent.v1.FileMount
+	183, // 165: brine.agent.v1.FileEntry.modified_at:type_name -> google.protobuf.Timestamp
+	163, // 166: brine.agent.v1.ListFilePlacesResponse.places:type_name -> brine.agent.v1.FilePlace
+	84,  // 167: brine.agent.v1.ListFilePlacesResponse.refusal:type_name -> brine.agent.v1.Refusal
+	165, // 168: brine.agent.v1.ListFilesRequest.ref:type_name -> brine.agent.v1.FileRef
+	166, // 169: brine.agent.v1.ListFilesResponse.entries:type_name -> brine.agent.v1.FileEntry
+	84,  // 170: brine.agent.v1.ListFilesResponse.refusal:type_name -> brine.agent.v1.Refusal
+	165, // 171: brine.agent.v1.ReadFilesRequest.ref:type_name -> brine.agent.v1.FileRef
+	166, // 172: brine.agent.v1.ReadFilesResponse.begin:type_name -> brine.agent.v1.FileEntry
+	173, // 173: brine.agent.v1.ReadFilesResponse.end:type_name -> brine.agent.v1.ReadFilesEnd
+	84,  // 174: brine.agent.v1.ReadFilesResponse.refusal:type_name -> brine.agent.v1.Refusal
+	60,  // 175: brine.agent.v1.DescribeProjectResponse.EnvironmentEntry.value:type_name -> brine.agent.v1.ServiceEnvironment
+	13,  // 176: brine.agent.v1.HostService.Describe:input_type -> brine.agent.v1.DescribeRequest
+	18,  // 177: brine.agent.v1.HostService.ListContainers:input_type -> brine.agent.v1.ListContainersRequest
+	21,  // 178: brine.agent.v1.HostService.InspectContainer:input_type -> brine.agent.v1.InspectContainerRequest
+	27,  // 179: brine.agent.v1.HostService.StreamContainerLogs:input_type -> brine.agent.v1.StreamContainerLogsRequest
+	29,  // 180: brine.agent.v1.HostService.GetContainerStats:input_type -> brine.agent.v1.GetContainerStatsRequest
+	31,  // 181: brine.agent.v1.HostService.ChangeContainerState:input_type -> brine.agent.v1.ChangeContainerStateRequest
+	33,  // 182: brine.agent.v1.HostService.ListImages:input_type -> brine.agent.v1.ListImagesRequest
+	36,  // 183: brine.agent.v1.HostService.PullImage:input_type -> brine.agent.v1.PullImageRequest
+	44,  // 184: brine.agent.v1.HostService.RemoveImage:input_type -> brine.agent.v1.RemoveImageRequest
+	46,  // 185: brine.agent.v1.HostService.GetDiskUsage:input_type -> brine.agent.v1.GetDiskUsageRequest
+	50,  // 186: brine.agent.v1.HostService.RemoveUnusedImage:input_type -> brine.agent.v1.RemoveUnusedImageRequest
+	61,  // 187: brine.agent.v1.HostService.CheckImageAccess:input_type -> brine.agent.v1.CheckImageAccessRequest
+	63,  // 188: brine.agent.v1.HostService.CheckImageUpdate:input_type -> brine.agent.v1.CheckImageUpdateRequest
+	64,  // 189: brine.agent.v1.HostService.CheckRegistryLogin:input_type -> brine.agent.v1.CheckRegistryLoginRequest
+	67,  // 190: brine.agent.v1.HostService.CheckImageVersions:input_type -> brine.agent.v1.CheckImageVersionsRequest
+	39,  // 191: brine.agent.v1.HostService.Console:input_type -> brine.agent.v1.ConsoleRequest
+	52,  // 192: brine.agent.v1.HostService.ListResources:input_type -> brine.agent.v1.ListResourcesRequest
+	58,  // 193: brine.agent.v1.HostService.DescribeProject:input_type -> brine.agent.v1.DescribeProjectRequest
+	70,  // 194: brine.agent.v1.HostService.StreamHostMetrics:input_type -> brine.agent.v1.StreamHostMetricsRequest
+	73,  // 195: brine.agent.v1.HostService.UploadProject:input_type -> brine.agent.v1.UploadProjectRequest
+	83,  // 196: brine.agent.v1.HostService.Plan:input_type -> brine.agent.v1.PlanRequest
+	87,  // 197: brine.agent.v1.HostService.PlanDraft:input_type -> brine.agent.v1.PlanDraftRequest
+	100, // 198: brine.agent.v1.HostService.Apply:input_type -> brine.agent.v1.ApplyRequest
+	133, // 199: brine.agent.v1.HostService.Cancel:input_type -> brine.agent.v1.CancelRequest
+	105, // 200: brine.agent.v1.HostService.Status:input_type -> brine.agent.v1.StatusRequest
+	106, // 201: brine.agent.v1.HostService.Fence:input_type -> brine.agent.v1.FenceRequest
+	107, // 202: brine.agent.v1.HostService.Acknowledge:input_type -> brine.agent.v1.AcknowledgeRequest
+	128, // 203: brine.agent.v1.HostService.ListSnapshots:input_type -> brine.agent.v1.ListSnapshotsRequest
+	131, // 204: brine.agent.v1.HostService.RemoveSnapshot:input_type -> brine.agent.v1.RemoveSnapshotRequest
+	124, // 205: brine.agent.v1.HostService.ListDataSnapshots:input_type -> brine.agent.v1.ListDataSnapshotsRequest
+	114, // 206: brine.agent.v1.HostService.SecretRequirements:input_type -> brine.agent.v1.SecretRequirementsRequest
+	117, // 207: brine.agent.v1.HostService.SecretStatus:input_type -> brine.agent.v1.SecretStatusRequest
+	120, // 208: brine.agent.v1.HostService.WriteSecret:input_type -> brine.agent.v1.WriteSecretRequest
+	122, // 209: brine.agent.v1.HostService.RemoveSecret:input_type -> brine.agent.v1.RemoveSecretRequest
+	139, // 210: brine.agent.v1.HostService.SurveyMove:input_type -> brine.agent.v1.SurveyMoveRequest
+	141, // 211: brine.agent.v1.HostService.CheckMoveTarget:input_type -> brine.agent.v1.CheckMoveTargetRequest
+	144, // 212: brine.agent.v1.HostService.MarkMove:input_type -> brine.agent.v1.MarkMoveRequest
+	149, // 213: brine.agent.v1.HostService.MoveStatus:input_type -> brine.agent.v1.MoveStatusRequest
+	152, // 214: brine.agent.v1.HostService.ReadMoveData:input_type -> brine.agent.v1.ReadMoveDataRequest
+	155, // 215: brine.agent.v1.HostService.WriteMoveData:input_type -> brine.agent.v1.WriteMoveDataRequest
+	157, // 216: brine.agent.v1.HostService.VerifyMoveData:input_type -> brine.agent.v1.VerifyMoveDataRequest
+	159, // 217: brine.agent.v1.HostService.FinishMove:input_type -> brine.agent.v1.FinishMoveRequest
+	161, // 218: brine.agent.v1.HostService.CancelMove:input_type -> brine.agent.v1.CancelMoveRequest
+	167, // 219: brine.agent.v1.HostService.ListFilePlaces:input_type -> brine.agent.v1.ListFilePlacesRequest
+	169, // 220: brine.agent.v1.HostService.ListFiles:input_type -> brine.agent.v1.ListFilesRequest
+	171, // 221: brine.agent.v1.HostService.ReadFiles:input_type -> brine.agent.v1.ReadFilesRequest
+	14,  // 222: brine.agent.v1.HostService.Describe:output_type -> brine.agent.v1.DescribeResponse
+	19,  // 223: brine.agent.v1.HostService.ListContainers:output_type -> brine.agent.v1.ListContainersResponse
+	22,  // 224: brine.agent.v1.HostService.InspectContainer:output_type -> brine.agent.v1.InspectContainerResponse
+	28,  // 225: brine.agent.v1.HostService.StreamContainerLogs:output_type -> brine.agent.v1.StreamContainerLogsResponse
+	30,  // 226: brine.agent.v1.HostService.GetContainerStats:output_type -> brine.agent.v1.GetContainerStatsResponse
+	32,  // 227: brine.agent.v1.HostService.ChangeContainerState:output_type -> brine.agent.v1.ChangeContainerStateResponse
+	34,  // 228: brine.agent.v1.HostService.ListImages:output_type -> brine.agent.v1.ListImagesResponse
+	38,  // 229: brine.agent.v1.HostService.PullImage:output_type -> brine.agent.v1.PullImageResponse
+	45,  // 230: brine.agent.v1.HostService.RemoveImage:output_type -> brine.agent.v1.RemoveImageResponse
+	48,  // 231: brine.agent.v1.HostService.GetDiskUsage:output_type -> brine.agent.v1.GetDiskUsageResponse
+	51,  // 232: brine.agent.v1.HostService.RemoveUnusedImage:output_type -> brine.agent.v1.RemoveUnusedImageResponse
+	62,  // 233: brine.agent.v1.HostService.CheckImageAccess:output_type -> brine.agent.v1.CheckImageAccessResponse
+	66,  // 234: brine.agent.v1.HostService.CheckImageUpdate:output_type -> brine.agent.v1.CheckImageUpdateResponse
+	65,  // 235: brine.agent.v1.HostService.CheckRegistryLogin:output_type -> brine.agent.v1.CheckRegistryLoginResponse
+	69,  // 236: brine.agent.v1.HostService.CheckImageVersions:output_type -> brine.agent.v1.CheckImageVersionsResponse
+	42,  // 237: brine.agent.v1.HostService.Console:output_type -> brine.agent.v1.ConsoleResponse
+	53,  // 238: brine.agent.v1.HostService.ListResources:output_type -> brine.agent.v1.ListResourcesResponse
+	59,  // 239: brine.agent.v1.HostService.DescribeProject:output_type -> brine.agent.v1.DescribeProjectResponse
+	71,  // 240: brine.agent.v1.HostService.StreamHostMetrics:output_type -> brine.agent.v1.StreamHostMetricsResponse
+	76,  // 241: brine.agent.v1.HostService.UploadProject:output_type -> brine.agent.v1.UploadProjectResponse
+	86,  // 242: brine.agent.v1.HostService.Plan:output_type -> brine.agent.v1.PlanResponse
+	89,  // 243: brine.agent.v1.HostService.PlanDraft:output_type -> brine.agent.v1.PlanDraftResponse
+	101, // 244: brine.agent.v1.HostService.Apply:output_type -> brine.agent.v1.ApplyResponse
+	134, // 245: brine.agent.v1.HostService.Cancel:output_type -> brine.agent.v1.CancelResponse
+	109, // 246: brine.agent.v1.HostService.Status:output_type -> brine.agent.v1.StatusResponse
+	110, // 247: brine.agent.v1.HostService.Fence:output_type -> brine.agent.v1.FenceResponse
+	111, // 248: brine.agent.v1.HostService.Acknowledge:output_type -> brine.agent.v1.AcknowledgeResponse
+	129, // 249: brine.agent.v1.HostService.ListSnapshots:output_type -> brine.agent.v1.ListSnapshotsResponse
+	132, // 250: brine.agent.v1.HostService.RemoveSnapshot:output_type -> brine.agent.v1.RemoveSnapshotResponse
+	125, // 251: brine.agent.v1.HostService.ListDataSnapshots:output_type -> brine.agent.v1.ListDataSnapshotsResponse
+	115, // 252: brine.agent.v1.HostService.SecretRequirements:output_type -> brine.agent.v1.SecretRequirementsResponse
+	118, // 253: brine.agent.v1.HostService.SecretStatus:output_type -> brine.agent.v1.SecretStatusResponse
+	121, // 254: brine.agent.v1.HostService.WriteSecret:output_type -> brine.agent.v1.WriteSecretResponse
+	123, // 255: brine.agent.v1.HostService.RemoveSecret:output_type -> brine.agent.v1.RemoveSecretResponse
+	140, // 256: brine.agent.v1.HostService.SurveyMove:output_type -> brine.agent.v1.SurveyMoveResponse
+	142, // 257: brine.agent.v1.HostService.CheckMoveTarget:output_type -> brine.agent.v1.CheckMoveTargetResponse
+	148, // 258: brine.agent.v1.HostService.MarkMove:output_type -> brine.agent.v1.MarkMoveResponse
+	150, // 259: brine.agent.v1.HostService.MoveStatus:output_type -> brine.agent.v1.MoveStatusResponse
+	153, // 260: brine.agent.v1.HostService.ReadMoveData:output_type -> brine.agent.v1.ReadMoveDataResponse
+	156, // 261: brine.agent.v1.HostService.WriteMoveData:output_type -> brine.agent.v1.WriteMoveDataResponse
+	158, // 262: brine.agent.v1.HostService.VerifyMoveData:output_type -> brine.agent.v1.VerifyMoveDataResponse
+	160, // 263: brine.agent.v1.HostService.FinishMove:output_type -> brine.agent.v1.FinishMoveResponse
+	162, // 264: brine.agent.v1.HostService.CancelMove:output_type -> brine.agent.v1.CancelMoveResponse
+	168, // 265: brine.agent.v1.HostService.ListFilePlaces:output_type -> brine.agent.v1.ListFilePlacesResponse
+	170, // 266: brine.agent.v1.HostService.ListFiles:output_type -> brine.agent.v1.ListFilesResponse
+	172, // 267: brine.agent.v1.HostService.ReadFiles:output_type -> brine.agent.v1.ReadFilesResponse
+	222, // [222:268] is the sub-list for method output_type
+	176, // [176:222] is the sub-list for method input_type
+	176, // [176:176] is the sub-list for extension type_name
+	176, // [176:176] is the sub-list for extension extendee
+	0,   // [0:176] is the sub-list for field type_name
 }
 
 func init() { file_internal_agentapi_agent_proto_init() }
@@ -12575,13 +13349,19 @@ func file_internal_agentapi_agent_proto_init() {
 		(*VerifyMoveDataResponse_ReadBytes)(nil),
 		(*VerifyMoveDataResponse_Answer)(nil),
 	}
+	file_internal_agentapi_agent_proto_msgTypes[159].OneofWrappers = []any{
+		(*ReadFilesResponse_Begin)(nil),
+		(*ReadFilesResponse_Chunk)(nil),
+		(*ReadFilesResponse_End)(nil),
+		(*ReadFilesResponse_Refusal)(nil),
+	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_internal_agentapi_agent_proto_rawDesc), len(file_internal_agentapi_agent_proto_rawDesc)),
 			NumEnums:      13,
-			NumMessages:   159,
+			NumMessages:   170,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
