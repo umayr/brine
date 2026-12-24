@@ -411,6 +411,15 @@ func (c *moveCall) idle(ctx context.Context, m MoveMark) error {
 		}
 	}
 	if m.Role == MoveTarget {
+		// Made by a move that ended here, they are the stack's data by now. With
+		// this ID on record again, a cancel would delete them.
+		made, err := c.engine.ListMoveVolumes(ctx, m.ID)
+		if err != nil {
+			return err
+		}
+		if len(made) > 0 {
+			return moveError(ReasonMoveState, "volume %s was made by this move before: start a new move", made[0])
+		}
 		return nil
 	}
 	// The new host records these as its own: they must be what Dill wrote.
