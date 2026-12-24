@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -33,11 +34,27 @@ type PullError struct {
 	Image   string
 	Unknown bool
 	Login   bool
+	// Registry is who was asked, where that is known. Saved and Given say which
+	// login was used, if any.
+	Registry     string
+	Saved, Given bool
+}
+
+// Refusal says which registry refused, and whether a saved login was used.
+func (e *PullError) Refusal() string {
+	who := cmp.Or(e.Registry, "the registry")
+	switch {
+	case e.Saved:
+		return who + " refused the saved login, or it has no access to this image"
+	case e.Given:
+		return who + " refused the login you gave, or it has no access to this image; no saved login was used"
+	}
+	return who + " refused it, and no saved login was used"
 }
 
 func (e *PullError) Error() string {
 	if e.Login {
-		return "the pull of " + e.Image + " was refused: registry login missing or refused"
+		return "the pull of " + e.Image + " was refused: " + e.Refusal()
 	}
 	if e.Unknown {
 		return "the pull of " + e.Image + " could not be confirmed"
@@ -59,8 +76,9 @@ func (e *PlatformNeverError) Error() string {
 }
 
 // PlatformLoginError refuses an update that could only pull as it applies, for
-// a service's platform, while an image needs a login: an apply has none, so a
-// review of it could never be applied.
+// a service's platform, while an image needs a login: an agent that cannot pull
+// a platform is older than saved logins, so a review of it could never be
+// applied.
 type PlatformLoginError struct{ Platform, Login []string }
 
 func (e *PlatformLoginError) Error() string {
@@ -183,11 +201,29 @@ func (h *Handler) updateImages(ctx context.Context, in hostdeploy.PlanInput, pul
 		if err := checkLogins(pulls.Refs(), logins); err != nil {
 			return in, err
 		}
+		support, err := h.hostDeploy.Supports(ctx, in.Host)
+		if err != nil {
+			return in, err
+		}
+		// All of them before the first pull, so that saved logins that cannot be
+		// read stop the update while nothing was pulled.
+		used, err := h.updateLogins(in.Host, support, pulls.Refs(), logins)
+		if err != nil {
+			return in, err
+		}
 		host := hostengine.New(h.hostDeploy.Dir, in.Host)
 		for i, pull := range pulls.Images {
 			position := fmt.Sprintf("%d of %d: %s", i+1, len(pulls.Images), pullName(pull))
-			progress("Pulling " + position)
-			if err := pullImage(ctx, host, pull, logins, progress); err != nil {
+			login := used[pull.Ref]
+			if login != nil && login.Saved {
+				progress("Pulling " + position + " with the saved login for " + login.Registry)
+			} else {
+				progress("Pulling " + position)
+			}
+			if err := pullImage(ctx, host, pull, login, progress); err != nil {
+				if refused := (*PullError)(nil); errors.As(err, &refused) {
+					refused.Registry = support.Registry(pull.Ref)
+				}
 				return in, err
 			}
 			progress("Pulled " + position)
@@ -210,15 +246,31 @@ func (h *Handler) updateImages(ctx context.Context, in hostdeploy.PlanInput, pul
 	return in, nil
 }
 
+// updateLogins are the login each image is pulled with: the one given for its
+// registry, or else the one saved in Brine.
+func (h *Handler) updateLogins(host string, support hostdeploy.Support, refs []string, given []engine.RegistryPullCredentials) (map[string]*engine.RegistryPullCredentials, error) {
+	out := map[string]*engine.RegistryPullCredentials{}
+	for _, ref := range refs {
+		if i := slices.IndexFunc(given, func(c engine.RegistryPullCredentials) bool { return c.Registry == registryOf(ref) }); i >= 0 {
+			out[ref] = &given[i]
+			continue
+		}
+		saved, err := h.hostDeploy.PullLogin(host, support, ref)
+		if err != nil {
+			return nil, err
+		}
+		if saved != nil {
+			out[ref] = &engine.RegistryPullCredentials{Registry: saved.GetRegistry(), Username: saved.GetUsername(), Password: saved.GetPassword(), Saved: true}
+		}
+	}
+	return out, nil
+}
+
 // pullImage makes one pull. Only progress that ended cleanly is a success.
-func pullImage(ctx context.Context, host *hostengine.Engine, pull hostdeploy.Pull, logins []engine.RegistryPullCredentials, progress func(string)) error {
+func pullImage(ctx context.Context, host *hostengine.Engine, pull hostdeploy.Pull, login *engine.RegistryPullCredentials, progress func(string)) error {
 	var stream io.ReadCloser
 	var err error
 	ref := pull.Ref
-	var login *engine.RegistryPullCredentials
-	if i := slices.IndexFunc(logins, func(c engine.RegistryPullCredentials) bool { return c.Registry == registryOf(ref) }); i >= 0 {
-		login = &logins[i]
-	}
 	switch {
 	case pull.Platform != "":
 		stream, err = host.PullImagePlatform(ctx, ref, pull.Platform, login)
@@ -238,7 +290,7 @@ func pullImage(ctx context.Context, host *hostengine.Engine, pull hostdeploy.Pul
 	failed, complete := readImagePullProgress(io.TeeReader(stream, steps))
 	switch {
 	case failed && steps.login:
-		return &PullError{Image: ref, Login: true}
+		return &PullError{Image: ref, Login: true, Saved: login != nil && login.Saved, Given: login != nil && !login.Saved}
 	case failed:
 		return &PullError{Image: ref}
 	case !complete || ctx.Err() != nil:
@@ -328,8 +380,9 @@ func (h *Handler) UpdatePull(ctx context.Context, name, actor string, logins []e
 
 // AutomateUnattendedUpdate is Update for triggers and schedules: it pulls on
 // the stack's host, saves data as a review would, and applies, with rollback as
-// the stack's setting chooses. An image that needs a login stops it, as there is
-// nobody to give one. It sends nothing when nothing is newer.
+// the stack's setting chooses. An image that needs a login Brine has not saved
+// stops it, as there is nobody to give one. It sends nothing when nothing is
+// newer.
 func (h *Handler) AutomateUnattendedUpdate(ctx context.Context, name, actor string, before func() error) (hostdeploy.AutomateResult, error) {
 	var out hostdeploy.AutomateResult
 	in, pulls, takeOver, err := h.updateDiscover(ctx, name, actor, nil)
@@ -381,8 +434,10 @@ func (h *Handler) DiscardUpdate(stack, requestID string) { _ = h.hostDeploy.Disc
 type hostUpdateData struct {
 	Stack, HostName string
 	Images          []string
-	Registries      []string // those of the images that can take credentials
-	Kept            []string
+	// Registries are those of the images that can take credentials here, and
+	// SavedLogins those pulled from with a saved login.
+	Registries, SavedLogins []string
+	Kept                    []string
 	// Rollback and Remove are the choices made on an earlier review, carried to
 	// the plan.
 	Rollback, Remove, Prune string
@@ -419,7 +474,7 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 	case errors.As(err, &pull):
 		text := "The pull of " + pull.Image + " failed. Check the image reference and, for a private registry, the credentials."
 		if pull.Login {
-			text = "The pull of " + pull.Image + " was refused: registry login missing or refused."
+			text = sentence(pull.Error()) + "."
 		} else if pull.Unknown {
 			text = "The pull of " + pull.Image + " could not be confirmed. Check the images on the host before trying again."
 		}
@@ -490,7 +545,24 @@ func (h *Handler) hostUpdatePlan(w http.ResponseWriter, r *http.Request, stack *
 	for _, pull := range pulls.Images {
 		d.Images = append(d.Images, pullName(pull))
 	}
+	support, err := h.hostDeploy.Supports(r.Context(), in.Host)
+	if err != nil {
+		h.hostNotice(w, r, h.updateFailure(stack, err))
+		return
+	}
+	saved, err := h.updateLogins(in.Host, support, pulls.Refs(), nil)
+	if err != nil {
+		h.hostNotice(w, r, h.updateFailure(stack, err))
+		return
+	}
 	for _, ref := range pulls.Refs() {
+		// Nothing to type where a login is saved.
+		if login := saved[ref]; login != nil {
+			if !slices.Contains(d.SavedLogins, login.Registry) {
+				d.SavedLogins = append(d.SavedLogins, login.Registry)
+			}
+			continue
+		}
 		registry := registryOf(ref)
 		probe := engine.RegistryPullCredentials{Registry: registry, Username: "u", Password: "p"}
 		if !slices.Contains(d.Registries, registry) && engine.ValidRegistryPull(ref, probe) {

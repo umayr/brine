@@ -10,14 +10,16 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/distribution/reference"
+	"github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/registrycheck"
@@ -57,6 +59,9 @@ var (
 	ErrUnsupported = errors.New("the host's agent cannot check for updates")
 	// ErrHost is a host that could not be asked.
 	ErrHost = errors.New("the host could not be asked")
+	// ErrLogins is a registry not asked, as whether Brine has a login for it is
+	// not known.
+	ErrLogins = errors.New("the saved registry logins cannot be read")
 	// ErrState is state that cannot be read; nothing is written over it.
 	ErrState = errors.New("the saved update checks cannot be read")
 )
@@ -147,8 +152,9 @@ type state struct {
 }
 
 type failure struct {
-	count int
-	until time.Time
+	count  int
+	until  time.Time
+	reason agentapi.UpdateReason
 }
 
 // Checker keeps and renews the results.
@@ -347,6 +353,9 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 	for _, service := range old.Services {
 		before[service.Service] = service
 	}
+	// refused are the registries that refused the saved login in this check. It
+	// is not tried again for each service, which could lock the account.
+	refused := map[string]bool{}
 	for _, image := range d.Images {
 		was := before[image.Service]
 		// What was found before a deploy says nothing of what it started.
@@ -365,11 +374,13 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		// An update pulls no pinned image anyway, so the policy says no more.
 		case image.Never && !pinned:
 			next.State, next.Reason = CannotTell, "the service is set to never pull"
+		case refused[key]:
+			next.State, next.Reason = CannotTell, reasons[loginRefused]
 		case !asked && now.Before(failed.until):
 			// The registry is left alone, and what was known of it stays.
 			next = was
 			if next.State == "" {
-				next = Service{Service: image.Service, Image: image.Reference, State: CannotTell, Reason: reasons[agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER]}
+				next = Service{Service: image.Service, Image: image.Reference, State: CannotTell, Reason: reasons[failed.reason]}
 			}
 			if failed.until.Before(r.Due) {
 				r.Due = failed.until
@@ -389,11 +400,16 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 				r.Note, r.Services = "The host's agent cannot check for updates. It is older, or may not deploy.", nil
 				return c.keep(s, r, turned)
 			}
+			if errors.Is(err, ErrLogins) {
+				r.Note, r.Services = "The saved registry logins cannot be read, so no registry was asked.", nil
+				return c.keep(s, r, turned)
+			}
 			if err != nil {
 				r.Note, r.Services, r.Due = "The host could not be asked.", nil, now.Add(retrySoon)
 				return c.keep(s, r, turned)
 			}
 			c.noteRegistry(key, answer.GetReason())
+			refused[key] = answer.GetReason() == loginRefused
 			next.Digest, next.ImageID = answer.GetDigest(), answer.GetImageId()
 			switch answer.GetState() {
 			case agentapi.UpdateState_UPDATE_STATE_UNCHANGED:
@@ -430,39 +446,47 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 }
 
 var reasons = map[agentapi.UpdateReason]string{
-	agentapi.UpdateReason_UPDATE_REASON_PINNED:         "pinned to a digest",
-	agentapi.UpdateReason_UPDATE_REASON_LOCAL_IMAGE:    "the image was built or loaded on the host",
-	agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED: "the registry needs a login, or has no such repository",
-	agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND:      "the registry does not have this tag",
-	agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED:   "the registry's rate limit is reached",
-	agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER:      "the registry did not answer",
-	agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM:    "the registry has no image for this platform",
-	agentapi.UpdateReason_UPDATE_REASON_ENGINE:         "the engine could not say where the image came from",
+	agentapi.UpdateReason_UPDATE_REASON_PINNED:          "pinned to a digest",
+	agentapi.UpdateReason_UPDATE_REASON_LOCAL_IMAGE:     "the image was built or loaded on the host",
+	agentapi.UpdateReason_UPDATE_REASON_LOGIN_REQUIRED:  "the registry needs a login, or has no such repository",
+	agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND:       "the registry does not have this tag",
+	agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED:    "the registry's rate limit is reached",
+	agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER:       "the registry did not answer",
+	agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM:     "the registry has no image for this platform",
+	agentapi.UpdateReason_UPDATE_REASON_ENGINE:          "the engine could not say where the image came from",
+	agentapi.UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS: "the saved login has no access to this repository, or there is none",
+	loginRefused: "the registry refused the saved login",
 }
 
-func registry(ref string) string {
-	named, err := reference.ParseNormalizedNamed(ref)
-	if err != nil {
-		return ""
-	}
-	return reference.Domain(named)
-}
+const loginRefused = agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED
+
+// registry is who a check of ref asks, as saved logins name it.
+func registry(ref string) string { return host.LoginRegistry(host.Docker, ref) }
 
 func (c *Checker) noteRegistry(key string, reason agentapi.UpdateReason) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if reason != agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER && reason != agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED {
-		delete(c.failed, key)
-		return
-	}
 	f := c.failed[key]
-	// Several services of one pass are one failure.
-	if c.now().Before(f.until) {
-		return
+	switch reason {
+	case loginRefused:
+		// Trying it again soon changes nothing until the owner does.
+		c.failed[key] = failure{until: c.now().Add(maxBackoff), reason: reason}
+	case agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED:
+		// Several services of one pass are one failure.
+		if c.now().Before(f.until) {
+			return
+		}
+		c.failed[key] = failure{count: f.count + 1, until: c.now().Add(min(backoff<<min(f.count, 10), maxBackoff)), reason: reason}
+	default:
+		delete(c.failed, key)
 	}
-	f.until = c.now().Add(min(backoff<<min(f.count, 10), maxBackoff))
-	f.count++
-	c.failed[key] = f
+}
+
+// LoginChanged has the registry asked again when its stacks are next due.
+func (c *Checker) LoginChanged(registry string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	maps.DeleteFunc(c.failed, func(key string, _ failure) bool { return strings.HasSuffix(key, " "+registry) })
 }
 
 func (c *Checker) publish(ctx context.Context, s Stack, r *Result) {

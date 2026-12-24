@@ -185,6 +185,9 @@ func (u updateSource) Ask(ctx context.Context, host string, r *agentapi.CheckIma
 	if !support.ImageUpdates {
 		return nil, updates.ErrUnsupported
 	}
+	if r.Login, err = u.h.hostDeploy.CheckLogin(host, support, r.GetReference()); err != nil {
+		return nil, updates.ErrLogins
+	}
 	client, err := u.h.deployClient(host)
 	if err != nil {
 		return nil, updates.ErrHost
