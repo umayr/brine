@@ -12,6 +12,20 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   already has.
 - Notifications are outgoing webhooks only.
 
+## A macvlan or ipvlan container is cut off from its own host
+
+- **You see:** the host, and Brine or a proxy running on it, cannot reach the
+  container; other machines can.
+- **Why:** Linux does not pass traffic between a parent interface and its macvlan
+  or ipvlan children.
+- **Do:** attach a second, bridge network for what the host must reach.
+
+## A fixed address can already be in use
+
+- **You see:** a container that answers only sometimes.
+- **Why:** nothing can tell whether another machine uses an address.
+- **Do:** keep fixed addresses out of the router's DHCP pool.
+
 ## Pruning deletes what Dill keeps
 
 - **You see:** a restore says "the image of this data is no longer on the

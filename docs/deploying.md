@@ -97,6 +97,15 @@ remove one.
 - After a restart or lost link, Brine asks the host every 30 seconds what became
   of open requests. It never sends one again.
 
+## A container with its own address
+
+A recipe can give a container an address in your home network, with a
+[macvlan or ipvlan network](../dill/docs/networks.md#give-a-container-its-own-address-at-home),
+or fix its address on a bridge network. Read the notes there first: the host
+cannot reach a macvlan container, and nothing can tell whether another machine
+already uses an address. A host whose agent is older than this refuses such a
+recipe before changing anything, and Brine says to upgrade the agent.
+
 ## Needs a second person
 
 An owner turns this on for a stack, under **Details**. Whoever applies a plan
