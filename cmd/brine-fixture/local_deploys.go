@@ -326,14 +326,14 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 // fixture engine already answers.
 type agentEngine struct{ *fixtureEngine }
 
-// ListImages also has the images the fixture's snapshots were saved with; the
-// expired safety copy's is gone.
+// ListImages also has the images the fixture's deploys ran and its snapshots were
+// saved with; the expired safety copy's is gone.
 func (e agentEngine) ListImages(ctx context.Context) ([]engine.ImageInfo, error) {
 	images, err := e.fixtureEngine.ListImages(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, c := range []string{"a", "b"} {
+	for _, c := range []string{"a", "b", "e"} {
 		id := "sha256:" + hexRun(c, 64)
 		images = append(images, engine.ImageInfo{ID: id[7:19], FullID: id})
 	}
