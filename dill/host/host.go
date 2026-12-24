@@ -46,7 +46,7 @@ type Options struct {
 	// MoveImage names a local image with GNU tar and findutils, which copies
 	// data when a stack moves. Its error says why there is none. Unset, this
 	// Host moves no stack.
-	MoveImage func(context.Context) (string, error)
+	MoveImage func(context.Context) (string, error) `json:"-"`
 }
 
 // Host runs operations against one engine. It is safe for concurrent use.

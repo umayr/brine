@@ -433,6 +433,13 @@ func TestMoveMark(t *testing.T) {
 	}
 }
 
+// A caller may hand its options to another process as JSON.
+func TestMoveImageIsNotInTheOptionsJSON(t *testing.T) {
+	if _, err := json.Marshal(Options{MoveImage: func(context.Context) (string, error) { return "", nil }}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // A host that knows nothing of the move refuses each call, and stays up.
 func TestMoveCallsWithoutARecord(t *testing.T) {
 	h := newMoveHost(t, "new")
