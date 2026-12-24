@@ -11,6 +11,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - Registry credentials are never stored. Deploys use the registry logins Dill
   already has.
 - Notifications are outgoing webhooks only.
+- Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
+  be edited in Brine, and a repository's settings cannot be changed: to change
+  one, delete its stacks and connect it again.
 
 ## Pruning deletes what Dill keeps
 

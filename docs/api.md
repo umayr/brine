@@ -17,11 +17,16 @@ All `{name}` routes start with `/api/stacks/{name}`.
 | Route | Does |
 |---|---|
 | `GET/POST /api/stacks` | List, create with `{"name":"…","pkl_content":"…"}` |
-| `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git` |
+| `POST /api/stacks/git` | Create with `{"name":"…","git":{"url":"…","branch":"…"},"entrypoint":"compose.pkl"}`; only the name and URL are required. A stack in a subfolder needs `"folder"` in `git`. An unknown or missing field is named |
 | `GET/PUT/DELETE /api/stacks/{name}` | Read, write, [delete](#delete) |
 | `GET .../validate`, `.../plan`, `.../containers` | Read. `plan` saves no review |
 | `GET .../files`, `GET/PUT/DELETE .../files/{file}` (a `PUT` of `{"content":"…"}` also makes a new file), `POST .../entrypoint` | Stack files. A `PUT` of a file or stack accepts `If-Match` with the SHA-256 of the old content and answers `412` if it changed |
 | `GET/PATCH .../git`, `POST .../git/pull` | [Git](git.md) |
+| `GET/POST /api/repositories` | [Repositories](git.md#a-repository-with-many-stacks). Connect with `{"url":"…","branch":"…","folder":"…","poll_interval":"5m"}`; only `url` is required. Owner |
+| `GET/DELETE /api/repositories/{id}` | Its folders, each `added`, `not added`, `gone` or `unknown`; or remove it |
+| `POST /api/repositories/{id}/sync` | Fetch now; answers the stacks that `moved`. `{"use_remote":true}` takes a rewritten branch |
+| `POST /api/repositories/{id}/stacks` | `{"stacks":[{"folder":"web","name":"web","host":""}]}`; each answers with its own `error` |
+| `GET/POST /api/repositories/{id}/switch` | `GET ?stack=&folder=` shows the difference and a `token`; `POST {"stack","folder","token"}` switches |
 | `GET/POST .../git/push` | See [push](#git-push) |
 | `PUT .../auto-rollback` | `{"auto_rollback":true}` ([automatic deploys](going-back.md#automatic-deploys)) |
 | `GET/POST .../backup` | [Backups](stack-backups.md#api) |

@@ -10,6 +10,41 @@ Repositories are reached over `https`, `ssh` or a local path. `http`, `git` and
 If creating a stack times out or the response is lost, check whether the stack
 exists before retrying. A crash can leave a staging folder to remove by hand.
 
+## A repository with many stacks
+
+**Stacks → New stack → Add every stack in a repository** connects a repository
+once: address, branch, poll interval (default `5m`, minimum `1m`) and, if you
+like, one folder to look in. It uses the [credential](#private-repositories)
+saved for its host.
+
+A folder is listed when it holds `compose.pkl` or `main.pkl` that `amends` Dill's
+`dill.pkl`. The files are only read: no recipe is evaluated until you plan its
+stack. A recipe that amends a module of your own, not `dill.pkl` itself, is not
+listed. Links are not followed. At most 20,000 files and folders, 8 folders deep,
+and 200 stacks are searched, and files over 256 KiB are not read; the page says
+when something was left out.
+
+Tick folders, name each, choose its host and **Add**. Nothing is deployed and
+auto-deploy is off. Then:
+
+- The repository is fetched once per interval for all its stacks. A stack changes
+  only when a file in its folder does, and deploys only if you turn auto-deploy
+  on for it. A failed fetch is tried less often, down to once an hour.
+- The stacks are **read-only**: change them in the repository. Each takes the
+  repository's address and branch.
+- A folder or recipe that goes away is listed as **gone**. Its stack keeps
+  running, with the last files, and shows why.
+- If the branch's history is rewritten, nothing is taken until you press **Use
+  the remote's version**, which turns auto-deploy off for its stacks.
+- A repository is removed only when no stack uses it.
+
+**Switch a workspace stack** to one of the folders on the same page. Brine shows
+the difference first. Only the source changes: nothing is deployed, and the
+workspace's files stay, unused, in `<data-dir>/stacks/<name>/`. There is no
+switching back, and Source history does not show them.
+
+Stacks made with their own address are not affected.
+
 ## Private repositories
 
 Save a credential under **Settings → Git**: a user name and token for HTTPS, or
