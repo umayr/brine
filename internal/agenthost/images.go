@@ -47,8 +47,8 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 	}
 	var credentials *engine.RegistryPullCredentials
 	if c := request.GetCredentials(); c != nil {
-		credentials = &engine.RegistryPullCredentials{Registry: c.GetRegistry(), Username: c.GetUsername(), Password: c.GetPassword()}
-		if !engine.ValidRegistryPull(ref, *credentials) {
+		credentials = &engine.RegistryPullCredentials{Registry: c.GetRegistry(), Username: c.GetUsername(), Password: c.GetPassword(), Saved: c.GetSaved()}
+		if !engine.ValidRegistryPull(ref, *credentials) || (credentials.Saved && s.loginRegistry(ref) != credentials.Registry) {
 			return agentapi.NewError(agentapi.ReasonInvalidArgument, "the credentials are not for this image's registry")
 		}
 	}
