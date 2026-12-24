@@ -375,7 +375,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 				Buttons: planButtons("update", "Update")})
 		}
 		if len(u.Newer) > 0 {
-			out = append(out, stackAlert{Level: levelWaiting, Text: "Newer version", Tip: "A later version tag exists for " + strings.Join(u.Newer, ", ") + ". Details offers the change."})
+			out = append(out, stackAlert{Level: levelWaiting, Text: "Newer version of " + strings.Join(u.Newer, ", "), Tip: "A later version tag exists. Details offers the change."})
 		}
 		if len(u.Pinned) > 0 {
 			out = append(out, stackAlert{Level: levelWaiting, Text: "Pin outdated", Tip: "The tag has a newer image than the digest the recipe pins. Details has the new digest."})
