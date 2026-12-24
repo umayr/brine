@@ -14,6 +14,10 @@ scripts/full-checks.sh agent e2e-docker
 The commands of each part are written only in the script; the **Full checks**
 workflow runs them from it too.
 
+The real stacks here are the short set, as in that workflow. The others are
+skipped, among them the upgrade from the last release (S12b): run **Dill real
+stacks (full set)** on GitHub for those.
+
 **Use a machine with nothing to keep.** The script refuses to start when an engine
 has containers. It needs Linux, Go, Node, Docker, Podman, the pinned Pkl, `jq`,
 and `sudo` without a password. Without Git history it reads the last release from
