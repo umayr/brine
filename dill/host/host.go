@@ -148,4 +148,6 @@ type Info struct {
 	SnapshotRemoval bool
 	// DeleteVolumes reports that a Teardown takes [Request.DeleteVolumes].
 	DeleteVolumes bool
+	// Drafts reports that Plan takes [Request.Draft].
+	Drafts bool
 }

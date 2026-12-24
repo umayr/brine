@@ -99,6 +99,8 @@ type evaluated struct {
 	// for an Apply.
 	root, bindRoot string
 	ship           *shipPlan
+	// unchecked are the secrets of a draft that have no usable file.
+	unchecked []string
 }
 
 func (h *Host) prepareUp(ctx context.Context, request Request) (*preparedUp, error) {
@@ -122,7 +124,9 @@ func (h *Host) evaluate(ctx context.Context, request Request) (*evaluated, error
 // checked for its action.
 func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated, error) {
 	recipe := *request.Recipe
-	evaluator, path, err := prepare(h.pkl, recipe)
+	options := h.pkl
+	options.NoNetwork = request.Draft
+	evaluator, path, err := prepare(options, recipe)
 	if err != nil {
 		return nil, err
 	}
@@ -183,6 +187,14 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 // secretFiles resolves the files the recipe mounts. Apply calls it only with
 // the stack's secrets lock held.
 func (h *Host) secretFiles(ctx context.Context, ev *evaluated) (config.SecretFiles, error) {
+	if ev.request.Draft {
+		files, unchecked, err := h.secrets.ResolveFound(ev.stack, ev.cfg)
+		if err != nil {
+			return files, h.unavailableFiles(ctx, ev.stack, ev.cfg)
+		}
+		ev.unchecked = unchecked
+		return files, nil
+	}
 	files, err := h.secrets.Resolve(ev.stack, ev.cfg)
 	if err != nil {
 		return files, h.unavailableFiles(ctx, ev.stack, ev.cfg)
@@ -325,6 +337,10 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	}{request, stack, engineID, marshal(cfg), files.Mounts, files.JobMounts, computed, found.live, result.Changes[:len(result.Changes)-len(found.kept)], found.created, result.Snapshots, removalDigest(result.Removals)})
 	if review == nil {
 		return Plan{}, &Error{Reason: ReasonInternal}
+	}
+	if request.Draft {
+		result.UncheckedSecrets = ev.unchecked
+		return result, nil
 	}
 	result.Digest = h.state.Sign(review)
 	return result, nil

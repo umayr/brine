@@ -58,6 +58,8 @@ type Validation struct {
 	// NeedsNetwork says that the recipe could not be evaluated without the
 	// network, which NoNetwork refused: nothing is known about it either way.
 	NeedsNetwork bool
+	// Needs are what a valid recipe asks of the host and the engine, sorted.
+	Needs []Need
 }
 
 // Validate evaluates a recipe and checks the configuration, as dill validate
@@ -109,7 +111,7 @@ func Validate(ctx context.Context, options ValidateOptions, recipe Recipe, entry
 		}
 	}
 	if err == nil {
-		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs))}, nil
+		return Validation{Valid: true, Jobs: slices.Sorted(maps.Keys(cfg.Jobs)), Needs: needs(cfg)}, nil
 	}
 
 	return invalidity(ctx, err, recipe, evaluator)

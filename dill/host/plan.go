@@ -128,4 +128,7 @@ type Plan struct {
 	// Images are those the recipe of an [Up] uses, unchanged services
 	// included.
 	Images []PlanImage
+	// UncheckedSecrets names the granted secrets of a [Request.Draft] whose
+	// files are missing or not as granted, in name order.
+	UncheckedSecrets []string `json:",omitempty"`
 }
