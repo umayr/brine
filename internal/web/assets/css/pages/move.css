@@ -1,0 +1,16 @@
+/* Moving a stack: one column of short sections. */
+.move, .move-panel, .move-now, .move-panel > section, .move-form { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.move { max-width: 48rem; }
+.move-panel, .move { gap: var(--space-4); }
+.move p { margin: 0; }
+.move code { overflow-wrap: anywhere; }
+.move-status, .move-choose { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.move-list { margin: 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
+.move-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-1); }
+.move-step { display: flex; align-items: center; gap: var(--space-2); }
+.move-step-next { color: var(--text-dim); }
+.move-step-now { font-weight: var(--font-weight-medium); }
+.move-form { align-items: flex-start; padding-top: var(--space-2); }
+.move-more > summary { cursor: pointer; }
+.move-command { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.move .exact-time { left: 0; right: auto; }

@@ -154,6 +154,10 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if !h.GitAutoDeploys(stack) || h.git == nil {
 		return out, ErrGitAutoDeployOff
 	}
+	// Before anything is pulled. It is not a failure: the move turns it off.
+	if err := h.hostDeploy.NotMoving(ctx, name); err != nil {
+		return out, fmt.Errorf("%w: %w", ErrGitAutoDeployOff, err)
+	}
 	host, _ := h.deployHost(stack)
 	repo, err := h.store.RepoDir(name)
 	if err != nil {

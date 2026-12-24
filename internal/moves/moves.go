@@ -84,8 +84,9 @@ type Host struct {
 	Name string `json:"name"`
 }
 
-// Person is who started the move, as the audit log names them.
-type Person struct{ Name, Via string }
+// Person is who started the move: By is auth.Who's name, and Name and Via are what
+// the audit log records.
+type Person struct{ By, Name, Via string }
 
 // Reason is why a move is refused or waits, or with Warning what to know. Detail
 // is a host's own words or Brine's.
@@ -170,6 +171,15 @@ func (m Move) Returnable() bool {
 	return m.State == Done || m.State == Moving && m.Step == Finish && m.Why != nil
 }
 
+// OldEngine is what the old host's engine is called, and its command.
+func (m Move) OldEngine() string {
+	var survey agentapi.MoveSurvey
+	if protojson.Unmarshal(m.Survey, &survey) == nil && survey.GetHost().GetEngine() == agentapi.EngineKind_ENGINE_KIND_PODMAN {
+		return "podman"
+	}
+	return "docker"
+}
+
 func (m Move) clone() Move {
 	m.Items = slices.Clone(m.Items)
 	return m
@@ -222,7 +232,7 @@ type Work interface {
 	Record(stack, request string) (*hostdeploy.Record, error)
 	Settled(ctx context.Context, stack, request string) (*hostdeploy.Record, error)
 	Target(stack string) (string, error)
-	SetTarget(ctx context.Context, stack, host string) error
+	SetTarget(ctx context.Context, m Move, host string) error
 	// Hold keeps requests of the stack from starting, and fails while one is
 	// unresolved.
 	Hold(ctx context.Context, stack string) (func(), error)
@@ -514,10 +524,8 @@ func (s *Service) Cancel(stack, id, confirm string, unasked bool) error {
 			return ErrNotFound
 		case !m.Cancellable() || unasked:
 			return ErrTooLate
-		case m.State == Returning && m.Step == BackMark:
+		case m.State == Returning: // its mark may be there already
 			m.Step = BackUndo
-		case m.State == Returning:
-			m.State, m.Step, m.Ended = Done, Finish, now
 		case reached(*m, Mark):
 			m.State = Cancelling
 		default: // no host has a mark

@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/registrylogin"
 	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/runs"
@@ -76,6 +77,8 @@ type Server struct {
 	runs       *runs.Service
 	runLife    context.Context
 	endRunLife context.CancelFunc
+	// moves are the stacks being moved to another host with their data.
+	moves *moves.Service
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -148,6 +151,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	mount.SetAgents(s.deployDirectory())
 	s.installSecrets()
 	s.enableRuns()
+	s.enableMoves()
 	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
 	// Always registered, and 404 while off, as other optional routes are.
@@ -235,6 +239,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 	if s.runs != nil {
 		s.startRuns(workerCtx)
 		defer func() { stopWorkers(); s.runs.Wait() }()
+	}
+	// A move tells the webhook store of its steps.
+	if s.moves != nil {
+		wait := s.startMoves(workerCtx)
+		defer func() { stopWorkers(); wait() }()
 	}
 	// Stops before the webhook store it reads is closed.
 	defer s.startBackups(workerCtx)()

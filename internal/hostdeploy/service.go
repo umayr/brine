@@ -1982,8 +1982,8 @@ func (s *Service) Follow(stack, id string) *Run {
 
 // SetTarget runs change, which moves a stack to or from a host, while no
 // request can start on the stack, and only if none is unresolved.
-func (s *Service) SetTarget(stack string, change func() error) error {
-	unlock, err := s.Hold(context.Background(), stack)
+func (s *Service) SetTarget(ctx context.Context, stack string, change func() error) error {
+	unlock, err := s.Hold(ctx, stack)
 	if err != nil {
 		return err
 	}

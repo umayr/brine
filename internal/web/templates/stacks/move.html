@@ -1,0 +1,14 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Move {{.Panel.Stack}} — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (print "/stacks/" .Panel.Stack) "Label" .Panel.Stack)}}{{end}}
+
+{{define "content"}}
+<div class="move">
+  {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Panel.Stack (print "/stacks/" .Panel.Stack) "Move" ""))}}
+  <h1 class="ui-head-title">Move {{.Panel.Stack}} to another host</h1>
+  {{with .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  {{template "move-panel" .Panel}}
+</div>
+{{end}}

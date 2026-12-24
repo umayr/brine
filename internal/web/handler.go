@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/moves"
 	"github.com/umayr/brine/internal/runs"
 
 	"github.com/umayr/brine/internal/agent"
@@ -52,6 +53,7 @@ type Handler struct {
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	runs              *runs.Service
+	moves             *moves.Service
 	backup            BackupControl
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome

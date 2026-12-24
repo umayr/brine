@@ -42,7 +42,9 @@ func (s *Server) appSamples(stacks map[string]*store.Stack, containers map[strin
 			}
 		}
 		if s.deploys != nil {
-			sample.Held = func() bool { return s.deploys.Occupied(st.Name, st.CreatedAt) }
+			sample.Held = func() bool {
+				return s.deploys.Occupied(st.Name, st.CreatedAt) || s.deploys.Moving != nil && s.deploys.Moving(st.Name) != nil
+			}
 		}
 		samples = append(samples, sample)
 	}

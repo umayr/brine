@@ -328,6 +328,9 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 		out = append(out, a)
 	}
 
+	if a := h.moveAlert(stack); a != nil {
+		out = append(out, *a)
+	}
 	if a := d.LastAttempt; a != nil {
 		r := a.record
 		if !r.Fenced && (r.Outcome == "" || r.Outcome == hostdeploy.OutcomeRunning) && time.Since(a.started) <= h.pendingAfter() {

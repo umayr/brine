@@ -139,7 +139,9 @@ type stackDetailData struct {
 	// HostChoices are the paired hosts it can be given, empty without hosts.
 	HostName    string
 	HostChoices []targetChoice
-	HostNote    string
+	// Movable says that it can move to another host with its data.
+	Movable  bool
+	HostNote string
 	// HostPending is that HostNote speaks of a request with no final answer.
 	HostPending bool
 	// ForgetOffered replaces Delete when the stack's host cannot answer it:

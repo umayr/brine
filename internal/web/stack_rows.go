@@ -87,6 +87,8 @@ type stackRow struct {
 	// Updates counts the services with a newer image, PinOutdated those
 	// whose tag moved past the pinned digest.
 	Updates, PinOutdated int
+	// Moving is set while the stack is being moved to another host.
+	Moving bool
 }
 
 // hostReading is one host's containers by stack, or what is left of them when
@@ -186,6 +188,17 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 		row.NotDeployed, running = true, []saying{{levelOff, "not deployed"}}
 	}
 	said = append(said, running...)
+	switch m, err := h.moveOf(stack); {
+	case err != nil:
+		row.Moving = true
+		said = append(said, saying{levelUnknown, "its move cannot be read"})
+	case m != nil && m.Waits():
+		row.Moving = true
+		said = append(said, saying{levelWrong, "move waits for you"})
+	case m != nil && m.Active():
+		row.Moving = true
+		said = append(said, saying{levelWaiting, "moving to " + m.To.Name})
+	}
 	if row.Updates > 0 {
 		said = append(said, saying{levelWaiting, "image update waiting"})
 	}

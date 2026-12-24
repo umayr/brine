@@ -184,7 +184,7 @@ func (s *Service) step(ctx context.Context, m Move) error {
 	case Mark:
 		return s.mark(ctx, m)
 	case Copy:
-		return s.copy(ctx, m)
+		return s.copyItem(ctx, m)
 	case Switch:
 		return s.target(ctx, m, m.To, func(m *Move) { m.Step = Finish })
 	case Finish:
@@ -192,11 +192,7 @@ func (s *Service) step(ctx context.Context, m Move) error {
 	case BackDown:
 		return s.backDown(ctx, m)
 	case BackMark:
-		// Whoever runs dill by hand there is told where the stack went.
-		if _, err := s.markOn(ctx, m.To.ID, &agentapi.MarkMoveRequest{Stack: m.Stack, MoveId: m.BackID, Role: agentapi.MoveRole_MOVE_ROLE_SOURCE, OtherHost: called(m.From)}); err != nil {
-			return err
-		}
-		return s.advance(m, func(m *Move) { m.Step = BackSwitch })
+		return s.backMark(ctx, m)
 	case BackSwitch:
 		return s.target(ctx, m, m.From, func(m *Move) { m.Step = BackOpen })
 	case BackOpen:
@@ -332,9 +328,9 @@ func disagree(m Move) error {
 	return &Reason{Code: "marks_disagree", Detail: "the hosts do not both have this move on record as unfinished", Remedy: "cancel the move and look at the stack on " + m.From.Name + " and " + m.To.Name}
 }
 
-// copy copies one item, or compares one that is written. It goes by what the new
+// copyItem copies one item, or compares one that is written. It goes by what the new
 // host has.
-func (s *Service) copy(ctx context.Context, m Move) error {
+func (s *Service) copyItem(ctx context.Context, m Move) error {
 	from, to, err := s.marks(ctx, m)
 	if err != nil {
 		return err
@@ -401,7 +397,7 @@ func (s *Service) target(ctx context.Context, m Move, host Host, next func(*Move
 		return err
 	}
 	if at != host.ID {
-		if err := s.work.SetTarget(ctx, m.Stack, host.ID); err != nil {
+		if err := s.work.SetTarget(ctx, m, host.ID); err != nil {
 			return err
 		}
 	}
@@ -451,8 +447,8 @@ func (s *Service) cleanUp(ctx context.Context, m Move) error {
 	return s.advance(m, func(m *Move) { m.Left = false })
 }
 
-// backDown takes the stack down on the new host. If the move was never finished
-// there, its copies are deleted instead: the old host has all of the data.
+// backDown sees that nothing of the stack runs on the new host. If the move was
+// never finished there, its copies are deleted: the old host has all of the data.
 func (s *Service) backDown(ctx context.Context, m Move) error {
 	to, err := s.status(ctx, m.To.ID, m.Stack, m.ID, m.BackID)
 	if err != nil {
@@ -464,7 +460,24 @@ func (s *Service) backDown(ctx context.Context, m Move) error {
 		}
 		return s.advance(m, func(m *Move) { m.Step = BackSwitch })
 	}
-	return s.down(ctx, m, m.To, func(m *Move) { m.Step, m.DownAt = BackMark, s.now().UTC() })
+	if m.Request == "" {
+		// The mark is refused while there is a container, so a stack that was not
+		// started there needs no down.
+		err := s.backMark(ctx, m)
+		if err == nil || errors.Is(err, errChanged) || passing(err) {
+			return err
+		}
+	}
+	return s.down(ctx, m, m.To, func(m *Move) { m.Step = BackMark })
+}
+
+// backMark leaves a mark on the new host, which tells whoever runs dill by hand
+// there where the stack went.
+func (s *Service) backMark(ctx context.Context, m Move) error {
+	if _, err := s.markOn(ctx, m.To.ID, &agentapi.MarkMoveRequest{Stack: m.Stack, MoveId: m.BackID, Role: agentapi.MoveRole_MOVE_ROLE_SOURCE, OtherHost: called(m.From)}); err != nil {
+		return err
+	}
+	return s.advance(m, func(m *Move) { m.Step = BackSwitch })
 }
 
 // ---------------------------------------------------------------- the hosts

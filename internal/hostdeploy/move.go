@@ -79,16 +79,44 @@ func (s *Service) CheckMoveTarget(ctx context.Context, in PlanInput, survey *age
 
 // moveRecipe uploads the project to in.Host for a survey or its check.
 func (s *Service) moveRecipe(ctx context.Context, in PlanInput) (agentapi.HostServiceClient, *agentapi.DeployRecipe, error) {
-	client, desc, err := s.describe(ctx, in.Host, ActionDown)
+	client, err := s.mover(ctx, in.Host)
 	if err != nil {
 		return nil, nil, err
-	}
-	if !slices.Contains(desc.GetFeatures(), agentapi.Feature_FEATURE_MOVE) {
-		return nil, nil, ErrMoveUnsupported
 	}
 	upload, err := s.planUpload(ctx, client, in)
 	if err != nil {
 		return nil, nil, err
 	}
 	return client, &agentapi.DeployRecipe{SnapshotId: upload.GetSnapshotId(), Entrypoint: in.Entrypoint, Variables: in.Variables}, nil
+}
+
+func (s *Service) mover(ctx context.Context, host string) (agentapi.HostServiceClient, error) {
+	client, desc, err := s.describe(ctx, host, ActionDown)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.Contains(desc.GetFeatures(), agentapi.Feature_FEATURE_MOVE) {
+		return nil, ErrMoveUnsupported
+	}
+	return client, nil
+}
+
+// MayMove says why a stack cannot move from or to the host, or nil.
+func (s *Service) MayMove(ctx context.Context, host string) error {
+	_, err := s.mover(ctx, host)
+	return err
+}
+
+// NeverDeployed reports whether Brine has no record of having deployed the stack
+// on a paired host, whose containers it then takes down only with a person.
+func (s *Service) NeverDeployed(stack, host string) (bool, error) {
+	if host == LocalHost {
+		return false, nil
+	}
+	born, err := s.known(stack)
+	if err != nil {
+		return false, err
+	}
+	deployed, err := s.Store.Deployed(stack, host, born)
+	return !deployed, err
 }

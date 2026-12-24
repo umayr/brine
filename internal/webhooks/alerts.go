@@ -62,7 +62,7 @@ var silentTypes = []string{
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
-	"stack.broken", "stack.recovered",
+	"stack.broken", "stack.recovered", MoveWaiting,
 }
 
 // approvalWaiting is the event of a plan left for a second person.
@@ -518,6 +518,8 @@ func alertChanges(e Event) []alertChange {
 			c.subject = "snapshot|" + where
 		}
 		return one(c)
+	case MoveWaiting:
+		return one(alertChange{kinds: []string{"deploy_failed"}})
 	case "stack.broken":
 		item.Services, item.State = e.Services, "broken"
 		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: strings.Join(e.Services, ",")})

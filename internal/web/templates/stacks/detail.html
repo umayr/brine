@@ -199,8 +199,9 @@
             <select name="host" class="ui-input" aria-label="Target"><option value=""{{if not .Stack.Host}} selected{{end}}>{{.LocalName}}</option>{{range .HostChoices}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}</select>
             <button type="submit" class="ui-button ui-button-outline ui-button-xs">Set target</button>
           </form>
-          <span class="stack-help">Moving a stack never removes anything. It is refused while the stack has containers on its current target.</span>
-          <div id="host-target-result" role="status"></div>{{end}}</dd></div>
+          <span class="stack-help">Set target changes only where the stack deploys, not its data. It is refused while the stack has containers on its current target.</span>
+          <div id="host-target-result" role="status"></div>{{end}}
+          {{if and .Movable .CanOwn}}<a class="ui-button ui-button-outline ui-button-xs" id="stack-move-link" href="/stacks/{{$name}}/move">Move to another host</a>{{end}}</dd></div>
         <div><dt>Engine</dt><dd>{{.EngineAlignment.RuntimeEngine}}</dd></div>
         <div><dt>Entrypoint</dt><dd>{{.Stack.EffectiveEntrypoint}}</dd></div>
         {{if .NewerRecipe}}<div id="stack-recipe"><dt>Catalog</dt><dd>The catalog has a newer recipe for this app <a class="ui-button ui-button-outline ui-button-xs" href="/stacks/{{$name}}/recipe">Review</a></dd></div>{{end}}

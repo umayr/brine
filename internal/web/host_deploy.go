@@ -2020,7 +2020,7 @@ func (h *Handler) hostSetTarget(w http.ResponseWriter, r *http.Request) {
 	if r.PostFormValue("move") != "" {
 		why, paused, err = h.moveFromLostHost(stack, to, r.PostFormValue("confirm"))
 	} else {
-		err = h.hostDeploy.SetTarget(stack.Name, func() error {
+		err = h.hostDeploy.SetTarget(ctx, stack.Name, func() error {
 			if why = h.hostTargetRefusal(ctx, stack, to); why != "" {
 				return nil
 			}
@@ -2081,7 +2081,7 @@ func (h *Handler) moveFromLostHost(stack *store.Stack, to, confirm string) (why 
 	}
 	if paired {
 		// It may come back and answer.
-		return "", paused, h.hostDeploy.SetTarget(stack.Name, change)
+		return "", paused, h.hostDeploy.SetTarget(context.Background(), stack.Name, change)
 	}
 	err = h.hostDeploy.LeaveHost(stack.Name, stack.Host, change)
 	return "", paused, err
@@ -2112,6 +2112,7 @@ func (h *Handler) addHostTarget(ctx context.Context, d *stackDetailData, stack *
 		return
 	}
 	d.HostDeploy, d.LocalDeploy = true, id == hostdeploy.LocalHost
+	d.Movable = h.moves != nil && len(d.HostChoices) > 0 && !d.ForgetOffered
 	if d.LocalDeploy && h.localStackData != "" {
 		d.LocalDataPath = filepath.Join(h.localStackData, stack.Name)
 	}

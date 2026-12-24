@@ -216,6 +216,8 @@ type attentionInput struct {
 	DeploysUnavailable bool
 	// Waiting are the plans that wait for a second person.
 	Waiting []waitingPlan
+	// Moves are the items of stacks being moved to another host.
+	Moves []attentionItem
 	// Drafts are the items of what agents proposed, for the owner only.
 	Drafts []attentionItem
 	Noted  []stackNoted
@@ -351,6 +353,7 @@ func buildAttention(in attentionInput) []attentionItem {
 		}
 	}
 
+	items = append(items, in.Moves...)
 	for _, w := range in.Waiting {
 		item := attentionItem{Sev: attentionWarn, Title: w.Stack, Kind: "Waiting for approval", Reason: "Planned by " + w.PlannedBy + ". Another person has to approve it.",
 			Href: stackHref(w.Stack) + "?review=waiting", Action: "Review", At: w.At, AtLabel: "planned"}
@@ -787,6 +790,11 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		}
 		in.StacksUnavailable = err != nil
 		in.Waiting = h.waitingPlans(snap.Stacks, in.Now)
+		for _, st := range snap.Stacks {
+			if item, ok := h.moveAttention(st, in.Now); ok {
+				in.Moves = append(in.Moves, item)
+			}
+		}
 	}
 	if h.agent != nil {
 		live := liveOf(r.Context())

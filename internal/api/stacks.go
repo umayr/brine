@@ -321,6 +321,13 @@ func (h *stackHandler) delete(w http.ResponseWriter, r *http.Request) {
 		h.deleteHostStack(w, r, stack, opts)
 		return
 	}
+	// A stack that is being moved keeps its record, whichever way it is deleted.
+	if h.hosts != nil {
+		if err := h.hosts.Moving(stack.Name); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error() + ". Nothing was deleted.", "code": "not_deleted"})
+			return
+		}
+	}
 	byLabels := false
 	if opts.RemoveContainers {
 		if h.refuseUnreachable(w, stack) {
@@ -422,7 +429,11 @@ func (h *stackHandler) deleteHostStack(w http.ResponseWriter, r *http.Request, s
 	defer cancel()
 	release, err := h.hosts.Hold(holdCtx, stack.Name)
 	if err != nil {
-		refuse(http.StatusConflict, "A request for this stack on "+host.Name+" is being planned or sent. Nothing was deleted.")
+		msg := "A request for this stack on " + host.Name + " is being planned or sent."
+		if held, words := hostdeploy.HeldReason(err); held != "" {
+			msg = words + "."
+		}
+		refuse(http.StatusConflict, msg+" Nothing was deleted.")
 		return
 	}
 	defer release()
@@ -504,7 +515,11 @@ func (h *stackHandler) forgetStack(w http.ResponseWriter, r *http.Request, stack
 	defer cancel()
 	release, err := h.hosts.Hold(holdCtx, stack.Name)
 	if err != nil {
-		refuse(http.StatusConflict, "A request for this stack is being planned or sent.")
+		msg := "A request for this stack is being planned or sent."
+		if held, words := hostdeploy.HeldReason(err); held != "" {
+			msg = words + "."
+		}
+		refuse(http.StatusConflict, msg)
 		return
 	}
 	defer release()
