@@ -85,6 +85,7 @@ const (
 	HostService_VerifyMoveData_FullMethodName       = "/brine.agent.v1.HostService/VerifyMoveData"
 	HostService_FinishMove_FullMethodName           = "/brine.agent.v1.HostService/FinishMove"
 	HostService_CancelMove_FullMethodName           = "/brine.agent.v1.HostService/CancelMove"
+	HostService_CheckStorage_FullMethodName         = "/brine.agent.v1.HostService/CheckStorage"
 )
 
 // HostServiceClient is the client API for HostService service.
@@ -212,6 +213,12 @@ type HostServiceClient interface {
 	// refused once the move is finished there. On the old host it deletes nothing,
 	// and is also how a person returns to the old copy later. Repeating it is safe.
 	CancelMove(ctx context.Context, in *CancelMoveRequest, opts ...grpc.CallOption) (*CancelMoveResponse, error)
+	// CheckStorage looks whether the storage is there without which containers of
+	// a stack do not start. It starts nothing and evaluates no recipe, but it
+	// makes and removes a container for each storage. One check of a stack runs at
+	// a time; another is refused as busy. Needs deploy. Served when
+	// FEATURE_STORAGE is listed.
+	CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error)
 }
 
 type hostServiceClient struct {
@@ -727,6 +734,16 @@ func (c *hostServiceClient) CancelMove(ctx context.Context, in *CancelMoveReques
 	return out, nil
 }
 
+func (c *hostServiceClient) CheckStorage(ctx context.Context, in *CheckStorageRequest, opts ...grpc.CallOption) (*CheckStorageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CheckStorageResponse)
+	err := c.cc.Invoke(ctx, HostService_CheckStorage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // HostServiceServer is the server API for HostService service.
 // All implementations must embed UnimplementedHostServiceServer
 // for forward compatibility.
@@ -852,6 +869,12 @@ type HostServiceServer interface {
 	// refused once the move is finished there. On the old host it deletes nothing,
 	// and is also how a person returns to the old copy later. Repeating it is safe.
 	CancelMove(context.Context, *CancelMoveRequest) (*CancelMoveResponse, error)
+	// CheckStorage looks whether the storage is there without which containers of
+	// a stack do not start. It starts nothing and evaluates no recipe, but it
+	// makes and removes a container for each storage. One check of a stack runs at
+	// a time; another is refused as busy. Needs deploy. Served when
+	// FEATURE_STORAGE is listed.
+	CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error)
 	mustEmbedUnimplementedHostServiceServer()
 }
 
@@ -990,6 +1013,9 @@ func (UnimplementedHostServiceServer) FinishMove(context.Context, *FinishMoveReq
 }
 func (UnimplementedHostServiceServer) CancelMove(context.Context, *CancelMoveRequest) (*CancelMoveResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CancelMove not implemented")
+}
+func (UnimplementedHostServiceServer) CheckStorage(context.Context, *CheckStorageRequest) (*CheckStorageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CheckStorage not implemented")
 }
 func (UnimplementedHostServiceServer) mustEmbedUnimplementedHostServiceServer() {}
 func (UnimplementedHostServiceServer) testEmbeddedByValue()                     {}
@@ -1693,6 +1719,24 @@ func _HostService_CancelMove_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_CheckStorage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CheckStorageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).CheckStorage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_CheckStorage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).CheckStorage(ctx, req.(*CheckStorageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // HostService_ServiceDesc is the grpc.ServiceDesc for HostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1827,6 +1871,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CancelMove",
 			Handler:    _HostService_CancelMove_Handler,
+		},
+		{
+			MethodName: "CheckStorage",
+			Handler:    _HostService_CheckStorage_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

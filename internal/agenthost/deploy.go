@@ -62,6 +62,9 @@ type Deploying struct {
 	ShipBinds bool
 	// Mover moves stacks with their data. Nil leaves that out.
 	Mover Mover
+	// Storage checks storage that containers do not start without. Nil leaves
+	// that out.
+	Storage StorageChecker
 }
 
 // deployState is what the agent has once it can deploy.
@@ -146,6 +149,9 @@ func (s *Service) describeDeploy(ctx context.Context, out *agentapi.DescribeResp
 	out.Features = append(out.Features, agentapi.Feature_FEATURE_DEPLOY)
 	if info.Moves && d.Mover != nil {
 		out.Features = append(out.Features, agentapi.Feature_FEATURE_MOVE)
+	}
+	if info.Storage && d.Storage != nil {
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_STORAGE)
 	}
 	// Dill and Brine must agree on which engine this is.
 	if out.Engine != nil && info.EngineID != "" {

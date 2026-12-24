@@ -87,7 +87,7 @@ func TestReadOnlyHostRefusesDeployingCalls(t *testing.T) {
 		agentapi.HostService_MarkMove_FullMethodName, agentapi.HostService_MoveStatus_FullMethodName,
 		agentapi.HostService_ReadMoveData_FullMethodName, agentapi.HostService_WriteMoveData_FullMethodName,
 		agentapi.HostService_VerifyMoveData_FullMethodName, agentapi.HostService_FinishMove_FullMethodName,
-		agentapi.HostService_CancelMove_FullMethodName,
+		agentapi.HostService_CancelMove_FullMethodName, agentapi.HostService_CheckStorage_FullMethodName,
 	} {
 		_, err := a.guard().unary(t.Context(), nil, &grpc.UnaryServerInfo{FullMethod: method}, func(context.Context, any) (any, error) { reached = true; return nil, nil })
 		if agentapi.ReasonOf(err) != agentapi.ReasonAccessDenied {

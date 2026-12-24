@@ -170,6 +170,13 @@ service HostService {
   // refused once the move is finished there. On the old host it deletes nothing,
   // and is also how a person returns to the old copy later. Repeating it is safe.
   rpc CancelMove(CancelMoveRequest) returns (CancelMoveResponse);
+
+  // CheckStorage looks whether the storage is there without which containers of
+  // a stack do not start. It starts nothing and evaluates no recipe, but it
+  // makes and removes a container for each storage. One check of a stack runs at
+  // a time; another is refused as busy. Needs deploy. Served when
+  // FEATURE_STORAGE is listed.
+  rpc CheckStorage(CheckStorageRequest) returns (CheckStorageResponse);
 }
 
 enum Access {
@@ -231,6 +238,10 @@ enum Feature {
   // FEATURE_MOVE is listed with FEATURE_DEPLOY when the agent serves SurveyMove
   // and the other calls of a move. Both hosts need it.
   FEATURE_MOVE = 15;
+  // FEATURE_STORAGE is listed with FEATURE_DEPLOY when the agent serves
+  // CheckStorage and fills Container.holds_storage. Its Dill also gives the
+  // containers it makes what they are held back by.
+  FEATURE_STORAGE = 16;
 }
 
 message DescribeRequest {}
@@ -338,6 +349,9 @@ message Container {
   // self is the agent's own container, which it refuses to stop or restart.
   // An older agent does not say.
   bool self = 13;
+  // holds_storage says that the container does not start while storage it needs
+  // is missing. See CheckStorage. An older agent does not say.
+  bool holds_storage = 14;
 }
 
 message InspectContainerRequest {
@@ -1739,4 +1753,35 @@ message CancelMoveRequest {
 
 message CancelMoveResponse {
   MoveAnswer answer = 1;
+}
+
+// ---- Storage that is late after a reboot
+
+message CheckStorageRequest {
+  string stack = 1;
+}
+
+message CheckStorageResponse {
+  // storage is empty for a stack without containers that hold any.
+  repeated HeldStorage storage = 1;
+  // waiting names the services that are down because the engine found storage
+  // missing when it last started them. A service that someone stopped, or that
+  // ended by itself, is not among them.
+  repeated string waiting = 2;
+}
+
+// HeldStorage is one storage. Where it is stays on the host.
+message HeldStorage {
+  // services do not start without it.
+  repeated string services = 1;
+  StorageState state = 2;
+}
+
+enum StorageState {
+  STORAGE_STATE_UNSPECIFIED = 0;
+  // PRESENT says that the marker file is there. A start checks what is in it.
+  STORAGE_STATE_PRESENT = 1;
+  STORAGE_STATE_MISSING = 2;
+  // UNREADABLE is storage that could not be looked at, or not in time.
+  STORAGE_STATE_UNREADABLE = 3;
 }
