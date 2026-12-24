@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -20,7 +21,12 @@ const (
 
 var roleNames = map[Role]string{RoleViewer: "viewer", RoleDeployer: "deployer", RoleOwner: "owner"}
 
-func (r Role) String() string { return roleNames[r] }
+func (r Role) String() string {
+	if r == rolePropose {
+		return proposeRole
+	}
+	return roleNames[r]
+}
 
 // ParseRole reads a role's name.
 func ParseRole(name string) (Role, bool) {
@@ -162,6 +168,9 @@ func (a *Authenticator) SetRoutes(routes chi.Routes) {
 // permits reports whether role reaches the route r asks for. The path is read
 // as the router reads it, so a spelling it routes elsewhere is judged as that.
 func (a *Authenticator) permits(r *http.Request, role Role) bool {
+	if role == rolePropose || a.proposing(r) {
+		return false // see permitsProposal
+	}
 	if role >= RoleOwner {
 		return true
 	}
@@ -179,8 +188,28 @@ func (a *Authenticator) permits(r *http.Request, role Role) bool {
 
 // route names the route r asks for as the tables do.
 func (a *Authenticator) route(r *http.Request) (string, bool) {
-	if a.routes == nil {
+	match, ok := a.match(r)
+	if !ok {
 		return "", false
+	}
+	if match.RoutePattern() == "/" {
+		return r.Method + " /", true
+	}
+	return r.Method + " " + strings.TrimSuffix(match.RoutePattern(), "/"), true
+}
+
+// routeStack is the stack that the address r asks for names.
+func (a *Authenticator) routeStack(r *http.Request) (string, bool) {
+	match, ok := a.match(r)
+	if !ok || !slices.Contains(match.URLParams.Keys, "name") {
+		return "", false
+	}
+	return match.URLParam("name"), true
+}
+
+func (a *Authenticator) match(r *http.Request) (*chi.Context, bool) {
+	if a.routes == nil {
+		return nil, false
 	}
 	routePath := ""
 	if rctx := chi.RouteContext(r.Context()); rctx != nil {
@@ -192,13 +221,7 @@ func (a *Authenticator) route(r *http.Request) (string, bool) {
 		}
 	}
 	match := chi.NewRouteContext()
-	if !a.routes.Match(match, r.Method, routePath) {
-		return "", false
-	}
-	if match.RoutePattern() == "/" {
-		return r.Method + " /", true
-	}
-	return r.Method + " " + strings.TrimSuffix(match.RoutePattern(), "/"), true
+	return match, a.routes.Match(match, r.Method, routePath)
 }
 
 // ContextRole is the role of the signed-in account that ctx's request is from.
