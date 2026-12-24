@@ -44,7 +44,7 @@ func main() {
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
-	scenario := flag.String("scenario", "", "inventory scenario: clear, busy, unavailable, many or compose (default: the standard four containers)")
+	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many or compose (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
@@ -410,6 +410,10 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 	case "clear":
 		out := append([]engine.ContainerInfo(nil), containers...)
 		out[2].State, out[2].Status = "running", "Up 2 hours"
+		return out
+	case "one":
+		out := append([]engine.ContainerInfo(nil), containers...)
+		out[2].Status = "Exited (1) 2 hours ago"
 		return out
 	case "busy":
 		loki := managed("e5", "loki", "observability", "running", "Up 3 days (unhealthy)")

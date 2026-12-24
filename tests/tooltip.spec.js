@@ -33,7 +33,7 @@ test('on a touch screen a tap on a mark shows its reason and does not open the r
   const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
   const page = await context.newPage();
   await page.goto(fixtures.urls.busy + '/');
-  const alert = page.locator('.attention-needs .ui-alert').first();
+  const alert = page.getByRole('list', { name: 'What needs you' }).locator('.ui-alert').first();
   await alert.locator('.ui-mark').tap();
   await expect(page.getByRole('tooltip')).toContainText('Exited');
   await expect(page).toHaveURL(fixtures.urls.busy + '/');

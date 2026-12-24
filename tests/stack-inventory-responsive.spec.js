@@ -1,72 +1,62 @@
 const { test, expect } = require('@playwright/test');
 const baseURL = process.env.BRINE_FIXTURE_BASE_URL;
 
-test('the native stack inventory table is named independently of its region', async ({ page }) => {
+test('the native stack inventory table is named', async ({ page }) => {
   await page.goto(new URL('/stacks', baseURL).href);
-  const region = page.getByRole('region', { name: 'Stacks table' });
-  const table = region.getByRole('table');
+  const table = page.getByRole('table', { name: 'Stacks' });
   await expect(table.getByRole('link', { name: 'homepage', exact: true })).toBeVisible();
-  await expect(table).toHaveAccessibleName('Stacks');
 });
 
 for (const width of [320, 390]) {
-  test(`phone stack inventory renders rows as cards with every field and action visible at ${width}px`, async ({ page }, testInfo) => {
+  test(`phone stack inventory renders rows with no sideways scroll at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: 850 });
     await page.goto(new URL('/stacks', baseURL).href);
-    const region = page.getByRole('region', { name: 'Stacks table' });
-    const rows = region.locator('tbody tr.ui-row');
+    const table = page.getByRole('table', { name: 'Stacks' });
+    const rows = table.locator('tbody tr.ui-row');
     await expect(rows.first()).toBeVisible();
-    expect(await region.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'no horizontal scrolling').toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     for (const row of await rows.all()) {
-      for (const selector of ['td.ui-cell-name', 'td.ui-cell-state', 'td[data-col="services"]', 'td[data-col="source"]', 'td[data-col="target"]', 'td[data-col="updated"]', 'td.ui-cell-act']) {
+      for (const selector of ['td.ui-tv-name', '.ui-tv-state .ui-mark', 'td.ui-tv-version', 'td.ui-tv-deployed']) {
         const cell = row.locator(selector);
         await expect(cell).toBeVisible();
         const box = await cell.boundingBox();
         expect(box.x).toBeGreaterThanOrEqual(0);
         expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
       }
-      for (const name of ['Review', 'Edit', 'Delete']) {
-        const action = row.getByRole(name === 'Delete' ? 'button' : 'link', { name, exact: true });
-        await action.scrollIntoViewIfNeeded();
-        await expect(action).toBeInViewport();
-        const box = await action.boundingBox();
-        expect(box.x + box.width).toBeLessThanOrEqual(width + 1);
-        expect(box.height).toBeGreaterThanOrEqual(24);
-      }
-      const link = row.locator('.ui-cell-name a');
-      const box = await link.boundingBox();
+      const box = await row.locator('.ui-tv-name a').boundingBox();
       expect(box.height, 'stack name touch target').toBeGreaterThanOrEqual(24);
     }
-    // Labels are presentational; the table keeps its header cells for assistive technology.
-    await expect(region.getByRole('columnheader', { name: 'Updated' })).toBeAttached();
-    await expect(rows.first().getByRole('button', { name: 'Delete' })).toHaveAccessibleDescription('homepage');
-    await page.screenshot({ path: testInfo.outputPath('stack-cards.png'), fullPage: true });
-
-    await region.focus();
-    await region.evaluate(el => el.dataset.beforeRefresh = 'yes');
-    await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
-    await expect(region).not.toHaveAttribute('data-before-refresh', 'yes');
-    await expect(region).toBeFocused();
-    await expect(region.locator('tbody tr.ui-row').first().locator('td[data-col="updated"] time')).toHaveText(/ago|in |just now/);
+    // The table keeps its header cells for assistive technology.
+    await expect(table.getByRole('columnheader', { name: 'Deployed' })).toBeAttached();
+    await page.screenshot({ path: testInfo.outputPath('stack-rows.png'), fullPage: true });
   });
 }
 
-test('desktop keeps the native table with column labels and actions visible', async ({ page }) => {
+test('desktop keeps the native table with column labels', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 850 });
   await page.goto(new URL('/stacks', baseURL).href);
-  const region = page.getByRole('region', { name: 'Stacks table' });
-  await expect(region.getByRole('columnheader', { name: 'Updated' })).toBeVisible();
-  await expect(region.getByRole('button', { name: 'Delete' }).first()).toBeVisible();
-  expect(await region.locator('tbody tr.ui-row').first().evaluate(el => getComputedStyle(el).display)).toBe('table-row');
+  const table = page.getByRole('table', { name: 'Stacks' });
+  for (const name of ['Name', 'State', 'Address', 'Version', 'Deployed']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
+  expect(await table.locator('tbody tr.ui-row').first().evaluate(el => getComputedStyle(el).display)).toBe('table-row');
 });
 
-test('stack updated time is relative with the exact time on focus', async ({ page }) => {
-  await page.goto(new URL('/stacks', baseURL).href);
-  const stamp = page.locator('#stack-row-homepage td[data-col="updated"] time');
+test('stack deployed time is relative with the exact time on focus', async ({ browser }) => {
+  const activity = process.env.BRINE_ACTIVITY_FIXTURE_BASE_URL;
+  test.skip(!activity, 'Activity fixture required');
+  const context = await browser.newContext();
+  const page = await context.newPage();
+  await page.goto(new URL('/login', activity).href);
+  await page.getByLabel('Username').fill('admin');
+  await page.getByLabel('Password').fill(process.env.BRINE_VISUAL_PASSWORD);
+  await page.getByRole('button', { name: /sign in|log in/i }).click();
+  await expect(page).toHaveURL(new URL('/', activity).href);
+  await page.goto(new URL('/stacks', activity).href);
+  const cell = page.locator('.ui-tv-deployed', { has: page.locator('time') }).first();
+  const stamp = cell.locator('time');
   await expect(stamp).toHaveText(/ago|in |just now/);
   await expect(stamp).toHaveAttribute('title', /UTC/);
   await stamp.focus();
-  await expect(page.locator('#stack-row-homepage td[data-col="updated"] .exact-time')).toBeVisible();
+  await expect(cell.locator('.exact-time')).toBeVisible();
   await expect(page).toHaveURL(/\/stacks$/);
+  await context.close();
 });

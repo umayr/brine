@@ -116,7 +116,7 @@
     pulling?.abort();
     result.replaceChildren();
     planTab.hidden = true;
-    document.getElementById('tab-Compose')?.click();
+    document.getElementById('tab-Overview')?.click();
   });
   document.addEventListener('htmx:afterSwap', event => {
     if (event.detail.target === result) focusResult();

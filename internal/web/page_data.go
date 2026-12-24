@@ -67,7 +67,8 @@ type unreadableStackData struct {
 
 type stackListData struct {
 	pageData
-	Stacks []*store.Stack
+	// View is "list" or "table", as the browser chose.
+	View string
 }
 
 type stackNewData struct {
@@ -95,9 +96,7 @@ type stackDetailData struct {
 	// NeededSecrets names the secrets a stack just made from Git still lacks.
 	NeededSecrets []string
 	// Updates is nil for a stack never deployed.
-	Updates *updateView
-	// Console is whether the Containers tab offers consoles.
-	Console         bool
+	Updates         *updateView
 	GitRevision     string
 	GitState        string
 	GitStateDetail  string
@@ -108,12 +107,26 @@ type stackDetailData struct {
 	ActiveFile      string
 	FileContents    map[string]string
 	EngineAlignment engineAlignment
-	// State is what Brine observed about this stack's containers when the page was
-	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
-	// record of a stack on this machine that did not end cleanly, or nil.
-	State       StackSummary
+	// Overview is the head and the services as read when the page was built;
+	// the Overview tab reads them again.
+	Overview stackOverview
+	// News is what the stack's records and host have to say.
+	News     []stackAlert
+	Deployed deployedRevision
+	// LastAttempt is the newest request that did not end cleanly, or nil.
 	LastAttempt *lastAttempt
-	Deployed    deployedRevision
+	// LastDeploy is who deployed last, and Sent is set once any request has
+	// been sent.
+	Sent       bool
+	LastDeploy *lastDeploy
+	Address    stackAddress
+	Version    string
+	// Silent says why the stack's host cannot be asked to do anything now.
+	Silent string
+	// ShowTarget is set when there are several hosts, and the head names which.
+	ShowTarget bool
+	// DefaultTab is the tab a page opens on without one in its address.
+	DefaultTab string
 	// LocalName is the name of Brine's own machine.
 	LocalName string
 	// HostName is the target host's name for a stack that deploys to one.
@@ -121,6 +134,8 @@ type stackDetailData struct {
 	HostName    string
 	HostChoices []targetChoice
 	HostNote    string
+	// HostPending is that HostNote speaks of a request with no final answer.
+	HostPending bool
 	// ForgetOffered replaces Delete when the stack's host cannot answer it:
 	// HostGone means it is no longer paired, and ForgetUnresolved that a request
 	// sent to it has no final answer.

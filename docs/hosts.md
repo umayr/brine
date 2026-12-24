@@ -15,7 +15,7 @@ and restarts containers, pulls and removes images and, with deploy access,
 
 ## Pair a host
 
-Open **Hosts → Add host**, choose the access, engine and Brine's address, then
+Open **Hosts → Pair a host**, choose the access, engine and Brine's address, then
 run the command in a root shell on the host. Do not just prefix `sudo`: the
 Podman command has two parts.
 
@@ -47,7 +47,7 @@ Choose **Podman, rootless**.
 **Edit** changes the name, access, console or engine. Its command stops and
 removes the running `brine-agent` container and starts a new one; the host keeps
 its key and identity. If Brine refuses the new command, the old pairing stays.
-**Add host** never removes a container, so it cannot take over a host paired with
+**Pair a host** never removes a container, so it cannot take over a host paired with
 another Brine.
 
 **Changing engine** (say Docker to rootless Podman): the new command cannot
@@ -168,8 +168,9 @@ root); otherwise it refuses and says why.
 
 ## Hosts and their pages
 
-**Hosts** lists the machine Brine runs on first, then paired hosts with state, CPU and memory,
-engine data disk, access, engine and last seen. Each host goes by name: Brine's own
+**Hosts** lists the machine Brine runs on first, then paired hosts, with CPU, memory,
+engine data disk, engine, stacks and agent version. A host that is silent, refused or
+read-only says so beside its name; open it for the rest. Each host goes by name: Brine's own
 by the one its engine reports (**this host** until it has), a paired host by the one
 you gave it; two alike are numbered. With more than one host, the dashboard,
 **Stacks**, **Containers** and **Hosts** can show just one. A host page has live charts for

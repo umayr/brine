@@ -70,7 +70,7 @@ func TestSecondPersonSetting(t *testing.T) {
 	if on || by == "" {
 		t.Fatalf("off: %v by %q", on, by)
 	}
-	if page := f.send(f.as(f.owner, false, http.MethodGet, "/stacks/web")).Body.String(); !strings.Contains(page, "Second person turned off by "+by) {
+	if page := f.send(f.as(f.owner, false, http.MethodGet, "/stacks/web")).Body.String(); !strings.Contains(page, `<dt>Second person</dt><dd>Turned off by `+by) {
 		t.Error("the stack does not say who turned it off")
 	}
 }
