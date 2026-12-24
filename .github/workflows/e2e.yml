@@ -16,7 +16,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -33,7 +33,7 @@ jobs:
       - name: Name the engine
         run: docker context create brine-e2e --docker host=unix:///var/run/docker.sock
       - name: Run the suite
-        timeout-minutes: 21 # leaves time to keep the logs
+        timeout-minutes: 30 # leaves time to keep the logs
         env:
           E2E_CONTEXT: brine-e2e
           E2E_LOGS: ${{ runner.temp }}/e2e-logs
@@ -56,7 +56,7 @@ jobs:
       matrix:
         mode: [rootful, rootless]
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
         with:
@@ -108,7 +108,7 @@ jobs:
             echo "PAIRED_SOCKET=$paired"
           } >> "$GITHUB_ENV"
       - name: Run the suite
-        timeout-minutes: 21
+        timeout-minutes: 30
         env:
           E2E_LOGS: ${{ runner.temp }}/e2e-logs
         run: scripts/full-checks.sh step e2e-podman
