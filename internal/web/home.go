@@ -57,6 +57,8 @@ type stackItem struct {
 	AddressKnown bool
 	VersionKnown bool
 	DeployKnown  bool
+	// NotDeployed leaves the address, version and deploy cells empty.
+	NotDeployed bool
 	// Stale is set when the values are the last a silent host reported.
 	Stale      bool
 	Unreadable bool
@@ -126,6 +128,7 @@ func itemOf(row stackRow) stackItem {
 		Address: row.Address, Version: row.Version, Deployed: row.Deployed, Update: row.Updates > 0,
 		Stale: !row.Available && !row.ReadAt.IsZero(), Rank: levelRank[row.Level],
 	}
+	i.NotDeployed = row.NotDeployed
 	read := row.Available || i.Stale
 	i.AddressKnown = read
 	i.VersionKnown = read && row.Version != ""
@@ -177,7 +180,7 @@ func itemOf(row stackRow) stackItem {
 		facts = append(facts, "deployed "+ago(i.Deployed.At)+" by "+i.Deployed.Who)
 	case i.Deployed != nil:
 		facts = append(facts, "deployed "+ago(i.Deployed.At))
-	case i.DeployKnown:
+	case i.DeployKnown && !i.NotDeployed:
 		facts = append(facts, "never deployed")
 	}
 	if len(facts) > 0 {
@@ -403,12 +406,13 @@ type dashboardView struct {
 
 type dashAlert struct {
 	Level, Subject, Href, On, Text, Tip, AtLabel, Sev string
+	Since                                             string
 	At                                                time.Time
 	Actions                                           []alertAction
 }
 
 func alertOf(i attentionItem) dashAlert {
-	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.Meta, Text: i.Kind, Tip: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, At: i.At, Actions: i.Actions()}
+	return dashAlert{Level: i.Level(), Subject: i.Title, Href: i.Href, On: i.Meta, Text: i.Kind, Tip: i.Reason, AtLabel: i.AtLabel, Sev: i.Sev, Since: i.Since, At: i.At, Actions: i.Actions()}
 }
 
 var alertRank = map[string]int{levelWrong: 0, levelUnknown: 1, levelWaiting: 2}

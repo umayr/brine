@@ -3,7 +3,7 @@
   <h2 id="attention-heading" class="ui-section-title">{{len .Items}} {{if eq (len .Items) 1}}needs{{else}}need{{end}} attention</h2>
   <p class="ui-note attention-sum">{{if .Summary.Err}}<span><b>{{.Summary.Err}}</b> failing</span> {{end}}{{if .Summary.Unknown}}<span><b>{{.Summary.Unknown}}</b> unknown</span> {{end}}{{if .Summary.Warn}}<span><b>{{.Summary.Warn}}</b> {{if eq .Summary.Warn 1}}warning{{else}}warnings{{end}}</span>{{end}}</p>
   <div class="ui-alerts" role="list">
-    {{range $item := .Items}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.Meta "Text" $item.Kind "At" $item.At "AtLabel" $item.AtLabel "Tip" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href))}}{{end}}
+    {{range $item := .Items}}{{template "ui/alert" (dict "Level" $item.Level "Subject" $item.Title "Href" $item.Href "On" $item.Meta "Text" $item.Kind "Since" $item.Since "At" $item.At "AtLabel" $item.AtLabel "Tip" $item.Reason "Role" "listitem" "Actions" $item.Actions "Attr" (attr "data-attention" $item.Sev "data-row" "" "data-href" $item.Href))}}{{end}}
   </div>
 </section>{{end}}
 {{/* ui/attention-clear: the calm line shown when the queue is empty. Text says what was checked. */ -}}

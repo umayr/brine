@@ -116,9 +116,9 @@ func TestDashboardAvailability(t *testing.T) {
 			notWanted: []string{"Inventory unavailable", "needs you", "could not be read", "engine unavailable"},
 		},
 		{
-			name: "managed stopped container is shown as an observed state", populated: true,
-			want:      []string{"example-stack needs you.", "Not running", "stopped-container: Exited (0) 2 hours ago", `href="/stacks/example-stack"`, "0 of 1 container runs."},
-			notWanted: []string{"Inventory unavailable", " fine.", "No stacks yet"},
+			name: "a stopped stack is shown as stopped, not as an alert", populated: true,
+			want:      []string{`data-level="off"`, ">stopped<", `href="/stacks/example-stack"`, "0 of 1 container runs."},
+			notWanted: []string{"Inventory unavailable", "needs you", "data-attention=\"err", "data-attention=\"warn", "No stacks yet"},
 		},
 		{
 			name: "stack failure is independent", stackErr: unavailable,

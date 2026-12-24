@@ -280,13 +280,13 @@ func TestAttentionReasonCarriesRestartCount(t *testing.T) {
 	} {
 		c := loop
 		c.RestartCount = tc.count
-		p, ok := problemOf(c)
+		p, ok := problemOf(c, false)
 		if !ok || p.Status != tc.want {
 			t.Errorf("count %v: %q (%v), want %q", tc.count, p.Status, ok, tc.want)
 		}
 	}
 	// A running container that restarted in the past is not a new problem.
-	if _, ok := problemOf(engine.ContainerInfo{ID: "b", Name: "web", State: "running", Status: "Up 3 hours", RestartCount: &five}); ok {
+	if _, ok := problemOf(engine.ContainerInfo{ID: "b", Name: "web", State: "running", Status: "Up 3 hours", RestartCount: &five}, false); ok {
 		t.Error("a past restart count alone must not raise attention")
 	}
 }

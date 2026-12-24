@@ -446,3 +446,34 @@ func TestSharedReadsByMethod(t *testing.T) {
 		}
 	}
 }
+
+// The row and the alert read one rule: a stack that was stopped is no news,
+// and one that ended by itself with an error is, in the same words.
+func TestOneRuleForStoppedAndCrashed(t *testing.T) {
+	for _, tc := range []struct {
+		status  string
+		stopped bool // Brine's records say it stopped the stack
+		level   string
+		words   string
+	}{
+		{"Exited (0) 2 hours ago", false, levelOff, "stopped"},
+		{"Exited (143) 2 hours ago", false, levelOff, "stopped"},
+		{"Exited (137) 2 hours ago", true, levelOff, "stopped"},
+		{"Exited (137) 2 hours ago", false, levelWrong, "db crashed"},
+		{"Exited (1) 2 hours ago", true, levelWrong, "db crashed"},
+	} {
+		list := []engine.ContainerInfo{stackContainer("app", "db", "exited", tc.status)}
+		_, said := pipsOf("app", list, false, tc.stopped, nil)
+		level, words, _ := verdict(append(said, runningSayings(list, tc.stopped)...))
+		if level != tc.level || words != tc.words {
+			t.Errorf("row of %q, stopped %v: %s %q", tc.status, tc.stopped, level, words)
+		}
+		items := containerAttention(list, map[string]bool{"app": true}, containerPlace{Stopped: map[string]bool{"app": tc.stopped}})
+		switch {
+		case tc.level == levelOff && len(items) != 0:
+			t.Errorf("alert of %q, stopped %v: %v", tc.status, tc.stopped, summarize(items))
+		case tc.level == levelWrong && (len(items) != 1 || items[0].Level() != levelWrong || items[0].Kind != tc.words || items[0].Since != "2 hours ago"):
+			t.Errorf("alert of %q, stopped %v: %+v", tc.status, tc.stopped, items)
+		}
+	}
+}

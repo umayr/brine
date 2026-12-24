@@ -53,12 +53,12 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "3", Name: "loop", State: "restarting", Status: "Restarting (1) 4 seconds ago"},
 				{ID: "4", Name: "sick", State: "running", Status: "Up 1 hour (unhealthy)", HealthStatus: &unhealthy},
 			}},
-			want: []string{"err:crashed:Exited", "err:gone:Dead", "warn:loop:Restarting", "warn:sick:Unhealthy"},
+			want: []string{"err:crashed:crashed", "err:gone:crashed", "warn:loop:is restarting", "warn:sick:is unhealthy"},
 		},
 		{
 			name: "an exit with no reported code is unknown, never failed or fine",
 			in:   attentionInput{Now: attentionNow, Containers: []engine.ContainerInfo{{ID: "1", Name: "odd", State: "exited", Status: "Exited"}}},
-			want: []string{"unknown:odd:Exit code unknown"},
+			want: []string{"unknown:odd:state not known"},
 		},
 		{
 			name: "managed containers roll up into one stack item at the worst severity",
@@ -67,19 +67,19 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
 				{ID: "3", Name: "cache", State: "restarting", Status: "Restarting", Stack: "media"},
 			}},
-			want: []string{"err:media:Degraded"},
+			want: []string{"err:media:cache is restarting, +1"},
 		},
 		{
-			name: "a managed stack with nothing running is not running, an observed state at warning level",
+			name: "a managed stack that was stopped is no news",
 			in: attentionInput{Now: attentionNow, Stacks: []*store.Stack{stack("media")}, Containers: []engine.ContainerInfo{
 				{ID: "1", Name: "jellyfin", State: "exited", Status: "Exited (0) 2 hours ago", Stack: "media"}}},
-			want: []string{"warn:media:Not running"},
+			want: []string{},
 		},
 		{
 			name: "a container whose stack is not registered stays its own item",
 			in: attentionInput{Now: attentionNow, Stacks: []*store.Stack{stack("a")}, Containers: []engine.ContainerInfo{
 				{ID: "1", Name: "stray", State: "exited", Status: "Exited (2) 1 hour ago", Stack: "gone"}}},
-			want: []string{"err:stray:Exited"},
+			want: []string{"err:stray:crashed"},
 		},
 		{
 			name: "an unreadable container list is one error and invents no container items",
@@ -152,7 +152,7 @@ func TestBuildAttention(t *testing.T) {
 				Containers: []engine.ContainerInfo{
 					{ID: "1", Name: "no-time-err", State: "dead", Status: "Dead"},
 				}},
-			want: []string{"err:deploy-err:Up failed", "err:no-time-err:Dead", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Up outcome unknown"},
+			want: []string{"err:deploy-err:Up failed", "err:no-time-err:crashed", "warn:hook-new:Webhook delivery failed", "warn:git-old:Git sync failed", "unknown:deploy-unknown:Up outcome unknown"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -177,7 +177,7 @@ func TestBuildAttentionCarriesReportedText(t *testing.T) {
 		t.Fatalf("items %v", summarize(items))
 	}
 	got := items[0]
-	if got.Reason != "indexer: Exited (137) 18 minutes ago (+1 more)" || got.Meta != "1/3 running" || got.Href != "/stacks/media" || got.Action != "Open" {
+	if got.Reason != "indexer: Exited (137) 18 minutes ago (+1 more). 1 of 3 running" || got.Meta != "" || got.Since != "18 minutes ago" || got.Href != "/stacks/media" || got.Action != "Open" {
 		t.Fatalf("item %+v", got)
 	}
 }
@@ -284,7 +284,7 @@ func TestUnhealthyReasonCarriesTheHealth(t *testing.T) {
 		"Up 42 seconds":             "Up 42 seconds (unhealthy)",
 		"Up 21 seconds (unhealthy)": "Up 21 seconds (unhealthy)",
 	} {
-		p, ok := problemOf(engine.ContainerInfo{Name: "api", State: "running", Status: status, HealthStatus: &unhealthy})
+		p, ok := problemOf(engine.ContainerInfo{Name: "api", State: "running", Status: status, HealthStatus: &unhealthy}, false)
 		if !ok || p.Kind != "Unhealthy" || p.Status != want {
 			t.Errorf("%q: %+v", status, p)
 		}

@@ -208,10 +208,13 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	}
 
 	part := rig.get("/web/attention/hosts").Body.String()
-	for _, want := range []string{"sick", "Unhealthy", "alpha · nginx:1", `href="/hosts/` + id + `/containers/`, `<small>read <span class="relative-time"><time`, `id="attention-count" hx-swap-oob="true">1<`} {
+	for _, want := range []string{"sick", "is unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, `id="attention-count" hx-swap-oob="true">1<`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("read: missing %q in %s", want, part)
 		}
+	}
+	if strings.Contains(part, "nginx:1</i>") || strings.Contains(part, "<small>read ") {
+		t.Errorf("the alert names the image or when it was read: %s", part)
 	}
 	if strings.Contains(part, "hx-get=") || strings.Contains(part, "not read") {
 		t.Errorf("the answer asks again or names a read host: %s", part)
@@ -279,7 +282,7 @@ func TestHostAttentionTellsAHostFromItsContainers(t *testing.T) {
 	if _, ok := got["unread"]; ok {
 		t.Error("a host not read has an item")
 	}
-	if it := got["shop"]; it.Kind != "Degraded" || it.Meta != "ok · 1/2 running" || !strings.Contains(it.Reason, "shop-db: Exited (1)") || it.Href != "/stacks/shop" || it.AtLabel != "read" {
+	if it := got["shop"]; it.Kind != "db crashed" || it.Meta != "on ok" || it.Since != "1 minute ago" || !strings.Contains(it.Reason, "shop-db: Exited (1)") || it.Href != "/stacks/shop" || it.AtLabel != "" || !it.At.IsZero() {
 		t.Errorf("stack on a paired host: %+v", it)
 	}
 	if len(got) != 4 {

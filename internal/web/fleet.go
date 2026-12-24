@@ -111,7 +111,7 @@ func hostAttention(in attentionInput) []attentionItem {
 			}
 			if read.Read && !in.StacksUnavailable {
 				items = append(items, containerAttention(read.Rows, known[host.ID], containerPlace{
-					Host: host.Name, At: read.At, Told: in.toldJobs,
+					Host: host.Name, Told: in.toldJobs, Stopped: in.Stopped,
 					Href: func(c engine.ContainerInfo) string { return "/hosts/" + host.ID + "/containers/" + c.ID },
 				})...)
 			}
