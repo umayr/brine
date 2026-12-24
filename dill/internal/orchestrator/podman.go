@@ -400,6 +400,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	}
 	s.CapAdd = svc.CapAdd
 	s.CapDrop = svc.CapDrop
+	s.Devices = podmanDevices(svc.Devices, svc.GPUs)
 	if svc.NoNewPrivileges {
 		yes := true
 		s.NoNewPrivileges = &yes
@@ -462,7 +463,10 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		if err == nil {
 			err = checkMarkers(ctx, name, stackName, volumes, p.openProbe(probe))
 		}
-		return "", finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe)
+		if err := finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe); err != nil {
+			return "", err
+		}
+		return "", p.tryDevices(ctx, name, image, svc, stackName)
 	}
 	res, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
 	if err != nil {

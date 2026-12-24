@@ -141,6 +141,7 @@ func TestValidateListsNeeds(t *testing.T) {
       image = "b:1"
       capAdd { "SYS_ADMIN" }
       devices { new { hostPath = "/dev/dri" } }
+      gpus { "0" }
       ports { new Port { target = 80; published = 8080 }; new Port { target = 81; published = 81; hostIp = "127.0.0.1" }; new Port { target = 82; published = 0 }; new Port { target = 83 } }
       hooks { beforeUp { new { job = "migrate" } } }
       secrets { new { name = "db"; target = "/run/secrets/db" } }
@@ -161,6 +162,7 @@ func TestValidateListsNeeds(t *testing.T) {
 	want := []string{
 		"capability|web|SYS_ADMIN",
 		"device|web|/dev/dri (rwm)",
+		"device|web|NVIDIA GPUs (device=0)",
 		"engine-socket|web|../../../../run/docker.sock (read-only)",
 		"engine-socket|web|/var/run",
 		"engine-socket|web|/var/run/docker.sock",

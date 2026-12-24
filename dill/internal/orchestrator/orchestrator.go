@@ -83,6 +83,9 @@ type LiveConfig struct {
 	CapDrop        []string          `json:",omitempty"` // capability names without the CAP_ prefix
 	CapDropKnown   bool              `json:",omitempty"` // CapDrop can be compared: as configured (Docker), or through CapSets (Podman)
 	CapSets        *CapabilitySets   `json:",omitempty"` // Podman only: CapAdd and CapDrop are differences between these
+	Devices        []string          `json:",omitempty"` // as config.Device.String
+	GPUs           string            `json:",omitempty"` // as config.GPUs.String
+	DevicesKnown   bool              `json:",omitempty"` // Docker only: Podman does not report what was asked for
 
 	// AnonymousVolumes are the volume mounts, also in Volumes, that the engine
 	// made without a name. VolumesUnread means it did not say which are.

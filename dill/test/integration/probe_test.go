@@ -178,25 +178,57 @@ func TestConformanceProbeLeavesVolumesAlone(t *testing.T) {
 	runDill(t, true, s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up")
 }
 
-// Docker resolves a device only at start, which a probe never does, so the old
-// container is already gone when the failure shows. Podman has no device
-// mappings at all and refuses them before the engine is opened.
-func TestConformanceBadDevicePath(t *testing.T) {
-	if env := integrationEnv(t); env.engine != "docker" {
-		t.Skip("the podman adapter does not support device mappings")
-	}
+// Docker looks for a device at a start only and both engines for a GPU, so a
+// probe goes that far: the old container runs on when there is none.
+func TestConformanceMissingDeviceStopsNothing(t *testing.T) {
 	s := newProbeStack(t, "device")
-	s.change(t, `image = "docker.io/library/busybox:1.36"; devices { new Device { hostPath = "/dev/dill-absent" } }`)
-	out, err := exec.Command(s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up").CombinedOutput()
-	if err == nil || !strings.Contains(string(out), "/dev/dill-absent") {
-		t.Fatalf("want a start failure, got %v: %s", err, out)
+	const image = `image = "docker.io/library/busybox:1.36"; `
+	s.change(t, image+`devices { new { hostPath = "/dev/dill-absent" } }`)
+	if out := s.refused(t); !strings.Contains(out, "the engine rejected devices[0].hostPath") || !strings.Contains(out, "nothing was stopped") {
+		t.Fatalf("want the device named: %s", out)
 	}
-	if got := runEngine(t, s.engine, "ps", "-aq", "--filter", "name="+s.stack+"_app"); got != "" {
-		t.Fatalf("app container = %q; Docker now rejects the device before removal, update the docs", got)
+
+	if found, _ := filepath.Glob("/dev/nvidia*"); len(found) > 0 {
+		t.Skip("this machine has a GPU")
 	}
-	if got := s.probes(t); got != "" {
-		t.Fatalf("probes left behind: %s", got)
+	for _, gpus := range []string{`gpus = "all"`, `gpus = 1`, `gpus { "0" }`} {
+		s.change(t, image+gpus)
+		if out := s.refused(t); !strings.Contains(out, "cannot give it the GPUs it asks for: ") || !strings.Contains(out, "nothing was stopped") {
+			t.Fatalf("%s: want the reason: %s", gpus, out)
+		}
 	}
+}
+
+// A device reaches the container under its name, stays unchanged for plan and
+// is replaced when the recipe changes. Rootless Docker cannot rename one.
+func TestConformanceDevices(t *testing.T) {
+	s := newProbeStack(t, "devices")
+	const image = `image = "docker.io/library/busybox:1.36"; `
+	apply := func(devices, want, present, absent string) {
+		t.Helper()
+		s.change(t, image+devices)
+		if out := runDill(t, true, s.bin, "-f", s.cfg, "plan"); !strings.Contains(out, want) {
+			t.Fatalf("plan: want %q: %s", want, out)
+		}
+		runDill(t, true, s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up")
+		runEngine(t, s.engine, "exec", s.stack+"_app", "sh", "-c", "test -c "+present+" && test ! -e "+absent)
+		if out := runDill(t, true, s.bin, "-f", s.cfg, "plan"); !strings.Contains(out, "0 to recreate") {
+			t.Fatalf("plan after up: %s", out)
+		}
+	}
+	apply(`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/one" }; new { hostPath = "/dev/net/tun" } }`, "1 to recreate", "/dev/one -a -c /dev/net/tun", "/dev/two")
+	apply(`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/two"; permissions = "rw" } }`, "1 to recreate", "/dev/two", "/dev/one")
+
+	// Only a rootful engine holds a container to less.
+	s.change(t, image+`devices { new { hostPath = "/dev/fuse"; containerPath = "/dev/two"; permissions = "r" } }`)
+	if s.engine == "podman" && runEngine(t, s.engine, "info", "--format", "{{.Host.Security.Rootless}}") == "true" {
+		if out := s.refused(t); !strings.Contains(out, "rootless Podman cannot limit the device /dev/fuse") {
+			t.Fatalf("want the limit: %s", out)
+		}
+		return
+	}
+	runDill(t, true, s.bin, "-f", s.cfg, "--timeout", testTimeout(), "up")
+	runEngine(t, s.engine, "exec", s.stack+"_app", "sh", "-c", ": < /dev/two && ! (: <> /dev/two) 2>/dev/null")
 }
 
 func TestConformancePullFailureStopsNothing(t *testing.T) {

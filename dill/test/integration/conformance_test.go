@@ -188,8 +188,8 @@ func preflightCases(stack string) []preflightCase {
 			app: `hooks { beforeUp { new { job = "stuck" } } }`, afterPull: true, want: "still running"},
 
 		// Unsupported capabilities.
-		{name: "podman-devices", onlyOn: "podman", skip: "Docker supports device mappings",
-			app: `devices { new { hostPath = "/dev/null" } }`, want: "device mappings"},
+		{name: "podman-device-colon", onlyOn: "podman", skip: "Docker takes a colon in a device path",
+			app: `devices { new { hostPath = "/dev/a:b" } }`, want: "device path"},
 		{name: "podman-bridge-mode", onlyOn: "podman", skip: "Docker passes network modes to the engine",
 			services: service("moded", `networkMode = "bridge"`), want: "network mode"},
 		{name: "podman-unpublished-port", onlyOn: "podman", skip: "Docker supports unpublished ports",

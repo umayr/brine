@@ -387,6 +387,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 
 	hostResources := container.Resources{
 		Devices:           toDeviceMappings(svc.Devices),
+		DeviceRequests:    dockerGPUs(svc.GPUs),
 		CpusetCpus:        string(svc.Cpuset),
 		Memory:            resources.Memory,
 		MemoryReservation: resources.MemoryReservation,
@@ -477,11 +478,7 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		}
 	}
 
-	var platform *ocispec.Platform
-	if svc.Platform != "" {
-		os, arch, variant := config.SplitPlatform(svc.Platform)
-		platform = &ocispec.Platform{OS: os, Architecture: arch, Variant: variant}
-	}
+	platform := dockerPlatform(svc)
 	if probe != "" {
 		// A probe joins no network, so network settings are left out.
 		containerCfg.Labels = map[string]string{ProbeLabel: stackName}
@@ -493,7 +490,10 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 		if err == nil {
 			err = checkMarkers(ctx, name, stackName, volumes, d.openProbe(probe))
 		}
-		return "", finishProbe(ctx, name, svc, volumes, probe, err, d.removeProbe)
+		if err := finishProbe(ctx, name, svc, volumes, probe, err, d.removeProbe); err != nil {
+			return "", err
+		}
+		return "", d.tryDevices(ctx, name, image, svc, stackName)
 	}
 	resp, err := d.cli.ContainerCreate(ctx, containerCfg, hostCfg, netCfg, platform, containerName)
 	if err != nil {
@@ -750,6 +750,10 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 			return nil, err
 		}
 	}
+	var devices []string
+	for _, m := range info.HostConfig.Devices {
+		devices = append(devices, config.Device{HostPath: m.PathOnHost, ContainerPath: m.PathInContainer, Permissions: m.CgroupPermissions}.String())
+	}
 	tmpfs := parseDockerTmpfs(info.HostConfig.Tmpfs)
 	for _, m := range info.HostConfig.Mounts {
 		if m.Type != mount.TypeTmpfs {
@@ -802,6 +806,9 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		LogOptions:      maps.Clone(info.HostConfig.LogConfig.Config),
 		Tmpfs:           tmpfs,
 		PIDMode:         string(info.HostConfig.PidMode), IPCMode: string(info.HostConfig.IpcMode), UTSMode: string(info.HostConfig.UTSMode), CgroupNSMode: string(info.HostConfig.CgroupnsMode),
+		Devices:          devices,
+		GPUs:             describeRequests(info.HostConfig.DeviceRequests),
+		DevicesKnown:     true,
 		HasDevices:       len(info.HostConfig.Devices) > 0 || len(info.HostConfig.DeviceRequests) > 0 || len(info.HostConfig.DeviceCgroupRules) > 0,
 		MountsKnown:      true,
 		UserNSMode:       string(info.HostConfig.UsernsMode),
@@ -1081,6 +1088,14 @@ func isPortConflict(err error) bool {
 	return strings.Contains(msg, "address already in use") ||
 		strings.Contains(msg, "port is already allocated") ||
 		strings.Contains(msg, "bind: address already in use")
+}
+
+func dockerPlatform(svc *config.Service) *ocispec.Platform {
+	if svc.Platform == "" {
+		return nil
+	}
+	os, arch, variant := config.SplitPlatform(svc.Platform)
+	return &ocispec.Platform{OS: os, Architecture: arch, Variant: variant}
 }
 
 func toDeviceMappings(devices []config.Device) []container.DeviceMapping {
