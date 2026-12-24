@@ -19,6 +19,11 @@ has containers. It needs Linux, Go, Node, Docker, Podman, the pinned Pkl, `jq`,
 and `sudo` without a password. Without Git history it reads the last release from
 the public repository.
 
+A full run takes well over an hour, most of it Dill's integration tests.
+`DILL_TEST_RUN` narrows those, to run them in pieces:
+`DILL_TEST_RUN='^TestHost'` and `DILL_TEST_RUN='^Test([^H]|H[^o])'` are about
+half each.
+
 It starts its own two Podman services and Docker context and removes them. The
 three engines run side by side; a part holds its engines for itself. What a part
 left behind is named and removed. Pulled base images and the build cache stay.

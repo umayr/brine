@@ -122,6 +122,10 @@ for p in $wanted; do
   grep -qx -- "$p" <<<"$names" || { echo "no part $p; see --list" >&2; exit 2; }
 done
 
+# A lock handed down by the caller (flock) is the caller's to hold. What Podman
+# leaves running, such as its DNS server, must not inherit and keep it.
+exec 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-
+
 refuse() { echo "full-checks: $*" >&2 && exit 2; }
 [[ $(uname -s) == Linux ]] || refuse "needs Linux"
 for tool in go make docker podman pkl python3 node npm jq openssl curl git flock; do
