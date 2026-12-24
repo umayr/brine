@@ -7,7 +7,7 @@ route it does not list is the owner's.
 
 | Who | Reaches |
 | --- | --- |
-| Anyone | `/login`, `/api/health`, `/static/` |
+| Anyone | `/login`, `/login/factor`, `/api/health`, `/static/` |
 | An agent | `GET /agent/connect`, proving its key inside the connection |
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
@@ -37,7 +37,7 @@ entries out; refusals are also limited for each account.
 **Settings → API tokens** makes one, with a name of lowercase letters, digits,
 `.`, `-` and `_`, a role and an end date of at most a year, after your password.
 The audit log calls it `token:<name>`, followed by whose it is for a person's.
-Someone who signed in [through a provider](sign-in.md) makes their own, up to
+Someone who signed in [through a provider](sign-in.md#sign-in-through-a-provider) makes their own, up to
 their role, within ten minutes of proving who they are there (or with the
 owner's password). Such a token does no more than its person may now, and works
 only while they are enabled and signed in within the last 30 days. You revoke
@@ -153,7 +153,7 @@ the host's answer.
 
 ## Sign-in through a provider
 
-Off unless [its flags](sign-in.md) are given; a session cannot add or change a
+Off unless [its flags](sign-in.md#sign-in-through-a-provider) are given; a session cannot add or change a
 provider.
 
 - Authorization code with PKCE, `state` and `nonce`, held by Brine and tied to a
@@ -185,6 +185,16 @@ provider.
   Flags and environment lock their fields; with both password and token set that
   way there is no credentials file and no metrics key.
 - Sessions are in memory; a restart signs you out.
+- With a [second factor](sign-in.md#a-second-factor), the right password gives no
+  session, only a cookie for `/login/factor` that lasts five minutes and opens
+  nothing else. Factors are changed only by a browser session of the local login.
+  A passkey's signature is checked for its address and challenge; Brine asks for
+  no attestation, so it does not know what kind of device made it.
+- `<data-dir>/factors.json` (0600) holds the secret of one-time codes, public keys
+  of passkeys and hashes of recovery codes. If it is damaged, unreadable or changed
+  while Brine runs, nobody signs in with the password until it is repaired or
+  [removed](sign-in.md#a-second-factor); the provider and tokens still work.
+  Brine v0.37.0 and older ignore it and ask for the password only.
 - `/login/oidc` does not follow a link from another site.
 - 20 sign-in attempts per client IP in 5 minutes, successes included; sign-ins
   through a provider are counted apart. A password given to confirm something is
@@ -231,7 +241,7 @@ after a successful deploy.
 
 Drafts and the settings of the MCP server are not backed up, so it is off after a
 restore. Restoring a backup also restores `people.json`, so **revoked tokens work again**
-until you revoke them once more. A backup contains credential hashes, pairing and agent keys, Git credentials,
+until you revoke them once more. A backup contains credential hashes, the secret of [one-time codes](sign-in.md#a-second-factor), pairing and agent keys, Git credentials,
 registry logins and the webhook key with its signing secrets. **Treat it as secret** and encrypt it
 before it leaves the host. See [recovery](control-plane-recovery.md). After a
 restore, regenerate the API token and revoke the metrics key.
@@ -241,6 +251,7 @@ restore, regenerate the API token and revoke the metrics key.
 | Lost | Do |
 |---|---|
 | Owner password | [Reset it](../README.md#first-login); set by flag or environment, change it there |
+| Second factor | A recovery code, or [remove them on the host](sign-in.md#a-second-factor) |
 | API token | **Settings → General**, regenerate; the old one stops at once |
 | Metrics key | It is never shown again; create a new one |
 | `<data-dir>/hosts` | Restore it, or remove it and pair every host again |

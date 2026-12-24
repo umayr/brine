@@ -1,4 +1,44 @@
-# Sign-in through a provider
+# Signing in
+
+## A second factor
+
+For the local login. Someone who signs in [through a provider](#sign-in-through-a-provider)
+has theirs there, and API tokens work without it. Add one in **Settings → General**:
+
+| | Where | |
+|---|---|---|
+| **One-time codes** | Everywhere, plain HTTP too | From an authenticator app. A code works once; the clocks of Brine's machine and the phone may differ by 30 seconds |
+| **Passkey** | Over HTTPS, or at `localhost`; not at an address in numbers | Your device or a security key |
+
+**A passkey works only at the name it was made for**: that of `--public-url` if it
+is set, else the one you had Brine open at. At any other address use a one-time or
+recovery code. Behind a proxy, have it pass the browser's `Host` header on, port
+included.
+
+The first factor asks for your password, counts once it was used successfully, and
+ends your other sessions. It gives **ten recovery codes**, each good for one
+sign-in, shown once. Every later change asks for a factor or a recovery code.
+
+**The local login must have one** makes a sign-in without a factor open only the
+page that adds one.
+
+After the password there are five minutes and five tries, then the sign-in starts
+again. An address has 20 tries in 5 minutes. After ten wrong one-time codes in an
+hour, from anywhere, none is taken until the hour is over; passkeys and recovery
+codes still are.
+
+**Lost them all:** stop Brine and run, as the user that runs it:
+
+```sh
+brine --reset-second-factor --data-dir /var/lib/brine
+```
+
+It removes every factor and recovery code, also from a damaged file, and is in the
+audit log (add `--audit-dir` if Brine runs with it). The password stays, and so does
+the switch above. [Resetting the password](../README.md#first-login) leaves the
+factors. In a container, run it the way shown there.
+
+## Sign-in through a provider
 
 Other people can sign in to Brine through an OpenID Connect provider. The local
 owner's password keeps working, whatever the provider does. Without these flags
@@ -19,7 +59,7 @@ The redirect URI to register at the provider is the public URL plus
 not follow to another one. If the provider's certificate comes from your own CA,
 point `SSL_CERT_FILE` at a bundle that holds it.
 
-## Roles
+### Roles
 
 **With group flags**, the groups decide at every sign-in. Someone in several gets
 the highest; someone in none does not get in. A change at the provider applies at
@@ -45,7 +85,7 @@ had a role, no one else is ever given that name, and they get it back. Changing
 When a sign-in fails, the page says only that it did; Brine's log and audit log
 say why.
 
-## Signing in again
+### Signing in again
 
 Making a token, giving the owner role and turning a protection off ask for the
 owner password, or proof that the person signed in at the provider within the
@@ -62,7 +102,7 @@ kept answering *Failed to confirm your identity*, so Brine does not send that.
 
 Brine also reads `email` and `email_verified`, to show them in People.
 
-## Authelia
+### Authelia
 
 Tried with Authelia 4.39.28, with its file of users. Under
 `identity_providers.oidc` (which also needs `hmac_secret` and an RSA key in
@@ -94,7 +134,7 @@ brine --public-url https://brine.example.com \
 Authelia leaves groups out of the ID token; Brine reads them from UserInfo, so no
 claims policy is needed.
 
-## Authentik
+### Authentik
 
 **Not tried against a running Authentik**; from its documentation.
 
@@ -106,7 +146,7 @@ claims policy is needed.
 - The default `profile` scope lists groups in `groups`; use the group names in
   the group flags.
 
-## Keycloak
+### Keycloak
 
 **Not tried against a running Keycloak**; from its documentation.
 
