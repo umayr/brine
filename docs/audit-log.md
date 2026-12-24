@@ -23,6 +23,8 @@ Filter by actor, action, object, host, stack or revision.
 - Removing [unused images](containers.md#disk-usage) is `image.remove_unused`;
   `object` is how many were removed and their size. The names are on the disk
   usage view (and in `<data-dir>/host-deploys/.image-removals/`, the last 50).
+- [Shared networks](containers.md#shared-networks) are `network.create` and
+  `network.remove`; `object` is the name.
 - A person's token is `token:<name> (sso:<handle>)`.
 - An agent's call, by API or MCP, is `agent.call`, reads included, with the
   token, the tool and the stack. What it sent and was answered is not recorded.

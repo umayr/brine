@@ -12,7 +12,7 @@ route it does not list is the owner's.
 | A webhook sender | `POST /hooks/trg_<id>`, with a valid signature ([webhooks](webhooks.md)) |
 | The metrics key | `GET /metrics` only, no query string ([metrics](metrics.md)) |
 | A viewer | What is running, logs, deploy history, saved-data lists, [runs](runs.md) and update notices. No source, variables, secrets or label values |
-| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images. A go back can also pause Git auto-deploy |
+| A deployer | Also: source, plan, deploy, update, start, stop, restart, down, jobs, backups now, planning and starting a run, Git pull, checking for newer images, making a [shared network](containers.md#shared-networks). A go back can also pause Git auto-deploy |
 | An agent's token | `/api/agent/*` and, when switched on, `/mcp`, for the stacks it was made for ([below](#agents)). Nothing else |
 | The owner | Everything, including alerts, checks of unsaved text and starting from a Compose file, by browser session or owner API token |
 

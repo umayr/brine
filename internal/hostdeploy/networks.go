@@ -19,13 +19,6 @@ var ErrNetworksUnsupported = errors.New("this host's agent cannot make or remove
 // networkWait bounds one change: the host allows itself two minutes.
 const networkWait = 150 * time.Second
 
-// Networks says whether the host's agent can make and remove them, and returns
-// the ID of its engine.
-func (s *Service) Networks(ctx context.Context, host string) (engineID string, err error) {
-	_, d, err := s.networkClient(ctx, host)
-	return d.GetEngine().GetId(), err
-}
-
 func (s *Service) networkClient(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
 	c, err := s.Dir.Client(host)
 	if err != nil {
