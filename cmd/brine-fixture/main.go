@@ -211,7 +211,9 @@ func main() {
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
 			// The synthetic agent's images are removed only in its answer.
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			// Its files are in memory, and the setting is the fixture's own.
+			filesOnly := *localDeploys && r.Method == http.MethodPost && (r.URL.Path == "/settings/files" || strings.HasPrefix(r.URL.Path, "/web/stacks/homepage/data"))
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !diskOnly && !filesOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

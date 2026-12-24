@@ -411,13 +411,13 @@
   {{if .DataFiles}}
   <section id="panel-Files" role="tabpanel" aria-labelledby="tab-Files" tabindex="0" class="stack-section" hidden>
     <p class="stack-help">What this stack's containers have stored on {{.HostName}}. Files can hold secrets, and one that an app writes to right now can be part old and part new.</p>
-    <p id="stack-data-reading" class="htmx-indicator stack-help" role="status">Reading…</p>
-    <p id="stack-data-failed" role="alert"></p>
-    <div id="stack-data" hx-post="/web/stacks/{{$name}}/data" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML" hx-sync="this:replace" hx-indicator="#stack-data-reading" hx-history="false" hx-request='{"timeout":150000}'
+    <p id="stack-data-failed" class="data-failed" role="alert"></p>
+    <div id="stack-data" hx-post="/web/stacks/{{$name}}/data" hx-trigger="intersect once" hx-target="this" hx-swap="innerHTML settle:0ms" hx-sync="this:replace" hx-indicator="#stack-data-reading" hx-history="false" hx-request='{"timeout":150000}'
       hx-on::before-request="document.getElementById('stack-data-failed').textContent = ''"
       hx-on::send-error="document.getElementById('stack-data-failed').textContent = 'Brine could not be reached. Try again.'"
       hx-on::timeout="document.getElementById('stack-data-failed').textContent = 'The host did not answer in time. Try again.'"
       hx-on::response-error="document.getElementById('stack-data-failed').textContent = 'This could not be opened. Reload the page: it may have been switched off, or your session ended.'"></div>
+    <p id="stack-data-reading" class="htmx-indicator stack-help" role="status">Reading…</p>
   </section>
   {{end}}
   <section id="panel-History" role="tabpanel" aria-labelledby="tab-History" tabindex="0" class="stack-section" hidden>

@@ -3,7 +3,7 @@
 <form method="post" action="{{$post}}/download">
   <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="name" value="{{.Place}}">
   <div class="data-head">
-    <nav class="ui-crumbs data-crumbs" aria-label="Path"><button type="button" hx-post="{{$post}}" hx-vals='{"kind":"","name":""}'>All</button>
+    <nav class="data-crumbs" aria-label="Path"><button type="button" hx-post="{{$post}}" hx-vals='{"kind":"","name":""}'>All</button>
       {{$last := len (slice .Crumbs 1)}}{{range $i, $c := .Crumbs}}<span aria-hidden="true">/</span>{{if eq $i $last}}<h2 aria-current="page" tabindex="-1" autofocus><bdi>{{$c.Name}}</bdi></h2>{{else}}<button type="button" name="path" value="{{$c.Path}}" hx-post="{{$post}}"><bdi>{{$c.Name}}</bdi></button>{{end}}{{end}}</nav>
     {{if or .Listed .Viewed}}<button type="submit" class="ui-button ui-button-outline ui-button-xs" name="path" value="{{.Path}}">{{icon "download"}}<span>Download{{if .Listed}} all as .tar{{end}}</span></button>{{end}}
   </div>
