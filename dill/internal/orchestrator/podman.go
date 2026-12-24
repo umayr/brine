@@ -102,10 +102,13 @@ func (p *PodmanEngine) PullImage(ctx context.Context, img string, w io.Writer) e
 	}
 	defer pullSlots.Release(1)
 	logger.Debug("pulling image", "image", img)
-	var pullOptions *images.PullOptions
+	pullOptions := &images.PullOptions{}
+	if l, ok := loginFrom(ctx); ok {
+		pullOptions = pullOptions.WithUsername(l.username).WithPassword(l.password)
+	}
 	if platform := PlatformFrom(ctx); platform != "" {
 		os, arch, variant := config.SplitPlatform(platform)
-		pullOptions = (&images.PullOptions{}).WithOS(os).WithArch(arch)
+		pullOptions = pullOptions.WithOS(os).WithArch(arch)
 		if variant != "" {
 			pullOptions = pullOptions.WithVariant(variant)
 		}

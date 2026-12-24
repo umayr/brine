@@ -67,7 +67,7 @@ mounts or external keys can be recovered.
 ## What a snapshot holds
 
 **It is secret material**: credential hashes, pairing keys, stack source, saved
-Git tokens and SSH keys, and the webhook database **with its key**. Folders are
+Git tokens and SSH keys, registry logins, and the webhook database **with its key**. Folders are
 0700, files 0600.
 
 | Path in the snapshot | Holds |
@@ -76,6 +76,7 @@ Git tokens and SSH keys, and the webhook database **with its key**. Folders are
 | `files/data/audit` or `files/audit` | Audit log, one file for each [journal](audit-log.md#storage) |
 | `files/data/webhooks` | Webhook database, lock and key, with [alert](alerts.md) keys |
 | `files/data/git-credentials.json` | Git credentials |
+| `files/data/registry-logins.json` | Registry logins |
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
 | `files/source-history` | Encrypted source archive |
 | `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |
