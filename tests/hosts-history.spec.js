@@ -56,7 +56,8 @@ test('Brine\'s own host is listed first, with live metrics', async ({ browser })
 
 test('Brine\'s own host has live charts and history, and no Edit or Revoke', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts/local');
-  await expect(page.locator('h1')).toHaveText('synthetic');
+  await expect(page.locator('h1 bdi')).toHaveText('synthetic');
+  await expect(page.locator('h1 .ui-here')).toHaveText('here');
   await expect(page.locator('.hosts-meta')).toContainText("Brine's own");
   await expect(page.getByRole('button', { name: 'Edit' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Revoke' })).toHaveCount(0);
