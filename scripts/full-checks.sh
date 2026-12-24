@@ -158,12 +158,12 @@ insecure = true
 EOF
 export CONTAINERS_REGISTRIES_CONF=$run/registries.conf
 
-# The command line of each engine. Rootful Podman goes over our socket, which
-# needs no root.
+# The command line of each engine. Rootful Podman is asked directly: an
+# interrupt ends our service before the sweep.
 engine_cli() {
   case $1 in
   d) shift && docker "$@" ;;
-  f) shift && podman --remote --url "unix://$rootful" "$@" ;;
+  f) shift && sudo podman "$@" ;;
   r) shift && podman "$@" ;;
   esac
 }
@@ -173,7 +173,7 @@ inventory() {
   engine_cli "$1" volume ls -q | sed 's/^/volume /'
   engine_cli "$1" network ls --format 'network {{.Name}}'
   engine_cli "$1" images --format '{{.Repository}}:{{.Tag}} {{.ID}}' |
-    awk '$1 ~ /^<none>/ {print "image " $2; next}
+    awk '$1 ~ /^<none>/ || $1 ~ /^(localhost|127\.).*:<none>$/ {print "image " $2; next}
          $1 !~ /^(docker\.io\/|ghcr\.io\/|quay\.io\/)/ && $1 ~ /^(localhost|127\.|brine:)/ {print "image " $1}'
 }
 
