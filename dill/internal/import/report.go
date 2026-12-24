@@ -40,12 +40,14 @@ type Variable struct {
 	Required bool
 }
 
-// Secret is where a value that looks like a secret is written. It never holds
-// the value.
+// Secret is where a value that looks like a secret is. It never holds the
+// value. Without Variable it is written in the recipe.
 type Secret struct {
 	Service string
 	Key     string
 	Line    int
+	// Variable is what the recipe reads it from.
+	Variable string
 }
 
 var (
@@ -72,13 +74,19 @@ func plainText(s string) bool {
 	return literal(parts)
 }
 
+// looksSecret is whether an entry's name or value is one of a secret. A name
+// ending in _FILE names where a secret is, not the secret.
+func looksSecret(key, value string) bool {
+	named := secretName.MatchString(key) && !strings.HasSuffix(strings.ToUpper(key), "_FILE")
+	return named || urlPassword.MatchString(value)
+}
+
 // findSecrets looks at a service's environment and labels. lines holds the line
 // of each, by key.
 func findSecrets(name string, s service, lines map[string]int) []Secret {
 	var out []Secret
 	add := func(key, value string) {
-		named := secretName.MatchString(key) && !strings.HasSuffix(strings.ToUpper(key), "_FILE")
-		if (named || urlPassword.MatchString(value)) && plainText(value) {
+		if looksSecret(key, value) && plainText(value) {
 			out = append(out, Secret{Service: name, Key: key, Line: lines[key]})
 		}
 	}

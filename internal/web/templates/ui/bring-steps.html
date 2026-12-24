@@ -1,0 +1,10 @@
+{{/* ui/bring-steps: what is left to do for a stack just brought in from a running project. */ -}}
+{{define "ui/bring-steps"}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Next: move the app over</b>{{template "ui/alert-more"}}
+    <div>The stack was saved. The old containers of <span class="ui-mono">{{.BroughtProject}}</span> still run.</div>
+    <ol class="nf-compose-list nf-compose-steps">
+      <li>Back up the volumes and folders the recipe names.</li>
+      <li>Stop the app where it runs now: in Portainer, or with <span class="ui-mono">docker compose -p {{.BroughtProject}} stop</span>. Do not use <span class="ui-mono">down -v</span>, delete volumes or prune.</li>
+      <li>On the <a href="/stacks/{{.Stack.Name}}">stack page</a>, Plan and Apply.</li>
+      <li>Check the app and its data.</li>
+    </ol>
+    <div>To go back: Stop on the stack page, then start the old app in Portainer or with <span class="ui-mono">docker compose -p {{.BroughtProject}} start</span>. Once you are sure, remove the old containers and keep the volumes: one with restart <span class="ui-mono">always</span> starts again after a reboot.</div>{{template "ui/alert-end"}}{{end}}

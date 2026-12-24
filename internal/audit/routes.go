@@ -88,6 +88,8 @@ var Routes = map[string]Rule{
 	// Stacks: browser pages.
 	"POST /web/compose":                               {"compose.convert", nil},
 	"POST /web/compose/stacks":                        {"stack.create", nil},
+	"POST /web/compose/running":                       {"compose.convert", nil},
+	"POST /web/compose/running/stacks":                {"stack.create", nil},
 	"POST /web/stacks":                                {"stack.create", nil},
 	"POST /web/stacks/git":                            {"stack.create.git", nil},
 	"POST /web/stacks/{name}/host":                    {"stack.host_target", []string{"name"}},

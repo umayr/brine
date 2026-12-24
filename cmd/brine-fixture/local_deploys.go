@@ -77,6 +77,9 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 	if a.rollback {
 		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES)
 	}
+	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
+		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
+	}
 	return &agentapi.DescribeResponse{
 		Features: features,
 		Engine:   &agentapi.EngineInfo{Id: "docker:fixture", Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER},

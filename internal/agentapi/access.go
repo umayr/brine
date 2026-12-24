@@ -43,6 +43,7 @@ var requiredAccess = map[string]Access{
 	HostService_GetDiskUsage_FullMethodName:         Access_ACCESS_READ_ONLY,
 	HostService_RemoveUnusedImage_FullMethodName:    Access_ACCESS_DEPLOY,
 	HostService_ListResources_FullMethodName:        Access_ACCESS_READ_ONLY,
+	HostService_DescribeProject_FullMethodName:      Access_ACCESS_DEPLOY,
 	HostService_StreamHostMetrics_FullMethodName:    Access_ACCESS_READ_ONLY,
 	HostService_Plan_FullMethodName:                 Access_ACCESS_DEPLOY,
 	HostService_ListSnapshots_FullMethodName:        Access_ACCESS_READ_ONLY,

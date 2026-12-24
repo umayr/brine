@@ -58,6 +58,8 @@ func TestReadOnlyAgentRefusesEveryChange(t *testing.T) {
 		HostService_RemoveUnusedImage_FullMethodName:    true,
 		HostService_CheckRegistryLogin_FullMethodName:   true,
 		HostService_Console_FullMethodName:              true,
+		// It changes nothing, but its answer holds environment values.
+		HostService_DescribeProject_FullMethodName: true,
 	}
 	for _, m := range fullMethods() {
 		if got := Allowed(Access_ACCESS_READ_ONLY, m); got == changes[m] {
@@ -108,13 +110,17 @@ func TestUnknownSurvivesTheWire(t *testing.T) {
 	}
 }
 
-// No message may gain a field that carries environment values.
+// No message may gain a field that carries environment values, but the one an
+// owner asks for to bring a running app in.
 func TestNoEnvironmentValues(t *testing.T) {
 	messages := File_internal_agentapi_agent_proto.Messages()
 	for i := range messages.Len() {
 		fields := messages.Get(i).Fields()
 		for j := range fields.Len() {
 			f := fields.Get(j)
+			if f.FullName() == "brine.agent.v1.DescribeProjectResponse.environment" {
+				continue
+			}
 			if strings.Contains(string(f.Name()), "env") && (f.Name() != "environment_names" || f.Kind() != protoreflect.StringKind || f.IsMap()) {
 				t.Errorf("%s may carry environment values", f.FullName())
 			}

@@ -18,7 +18,9 @@
 //     show when something happened and to space points on a chart.
 //   - engine_id says which engine installation answered. If it differs from the
 //     last one Brine saw, earlier records do not describe this engine.
-//   - Environment values never appear in any message.
+//   - Environment values go only two ways: variables to the host for a deploy,
+//     and DescribeProject from a host that allows deploys, for an owner who is
+//     bringing an app into Brine. Brine neither logs nor stores that answer.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
@@ -56,6 +58,7 @@ const (
 	HostService_CheckRegistryLogin_FullMethodName   = "/brine.agent.v1.HostService/CheckRegistryLogin"
 	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
+	HostService_DescribeProject_FullMethodName      = "/brine.agent.v1.HostService/DescribeProject"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
 	HostService_Plan_FullMethodName                 = "/brine.agent.v1.HostService/Plan"
@@ -114,6 +117,10 @@ type HostServiceClient interface {
 	// already started stops. Nothing of the session is kept. Needs deploy.
 	Console(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ConsoleRequest, ConsoleResponse], error)
 	ListResources(ctx context.Context, in *ListResourcesRequest, opts ...grpc.CallOption) (*ListResourcesResponse, error)
+	// DescribeProject reads the containers of one Compose project, running or
+	// not, and describes them as Compose data for Brine's converter. It changes
+	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
+	DescribeProject(ctx context.Context, in *DescribeProjectRequest, opts ...grpc.CallOption) (*DescribeProjectResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error)
 	// UploadProject stores a project on the host as a snapshot. Needs deploy.
@@ -337,6 +344,16 @@ func (c *hostServiceClient) ListResources(ctx context.Context, in *ListResources
 	return out, nil
 }
 
+func (c *hostServiceClient) DescribeProject(ctx context.Context, in *DescribeProjectRequest, opts ...grpc.CallOption) (*DescribeProjectResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DescribeProjectResponse)
+	err := c.cc.Invoke(ctx, HostService_DescribeProject_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[3], HostService_StreamHostMetrics_FullMethodName, cOpts...)
@@ -549,6 +566,10 @@ type HostServiceServer interface {
 	// already started stops. Nothing of the session is kept. Needs deploy.
 	Console(grpc.BidiStreamingServer[ConsoleRequest, ConsoleResponse]) error
 	ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error)
+	// DescribeProject reads the containers of one Compose project, running or
+	// not, and describes them as Compose data for Brine's converter. It changes
+	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
+	DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error
 	// UploadProject stores a project on the host as a snapshot. Needs deploy.
@@ -638,6 +659,9 @@ func (UnimplementedHostServiceServer) Console(grpc.BidiStreamingServer[ConsoleRe
 }
 func (UnimplementedHostServiceServer) ListResources(context.Context, *ListResourcesRequest) (*ListResourcesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListResources not implemented")
+}
+func (UnimplementedHostServiceServer) DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DescribeProject not implemented")
 }
 func (UnimplementedHostServiceServer) StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error {
 	return status.Error(codes.Unimplemented, "method StreamHostMetrics not implemented")
@@ -968,6 +992,24 @@ func _HostService_ListResources_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_DescribeProject_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeProjectRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).DescribeProject(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_DescribeProject_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).DescribeProject(ctx, req.(*DescribeProjectRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_StreamHostMetrics_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(StreamHostMetricsRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -1271,6 +1313,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListResources",
 			Handler:    _HostService_ListResources_Handler,
+		},
+		{
+			MethodName: "DescribeProject",
+			Handler:    _HostService_DescribeProject_Handler,
 		},
 		{
 			MethodName: "Plan",
