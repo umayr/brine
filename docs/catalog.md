@@ -30,11 +30,11 @@ they were, with no value or secret. When the catalog's differ, the stack's
 **Details** say **The catalog has a newer recipe for this app**, with
 **Review**. Built-in apps change with a new Brine, added catalogs when you press
 **Refresh**; apps have no version, so "newer" only means different. Nothing is
-said of an app or catalog that is gone, and stacks made before Brine kept this
-are never told.
+said of an app or catalog that is gone or to a stack that is now from Git, and
+stacks made before Brine kept this are never told.
 
 **Review** puts what the app changed onto the stack's entrypoint, line by line
-(`git merge-file`). Where your edits and the app's meet, you keep yours or take
+(`git merge-file`). Where your edits and the app's overlap, you keep yours or take
 the catalog's, and can then edit the result by hand. The page shows the
 difference to your file, and asks new settings in the form. A value the stack
 already has stays, also when the app's default changed.

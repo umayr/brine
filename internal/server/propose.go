@@ -23,13 +23,17 @@ func (s *Server) mountAgents(r chi.Router) {
 	s.web.EnableAgents(s.agents)
 	s.agents.Mount(r)
 	// Webhooks add to this once they are on; see configureWebhooks.
-	s.mount.OnStackDeleted(func(ctx context.Context, st *store.Stack) error { s.forgetDrafts(ctx, st); return nil })
+	s.mount.OnStackDeleted(func(ctx context.Context, st *store.Stack) error { s.forgetStack(ctx, st); return nil })
 }
 
-// forgetDrafts removes a deleted stack's drafts. One that stays can only be
-// discarded: it names a stack that is gone, also once there is another of the
-// same name.
-func (s *Server) forgetDrafts(_ context.Context, st *store.Stack) {
+// forgetStack removes a deleted stack's drafts, and which app it was made from.
+// A draft that stays can only be discarded: it names a stack that is gone, also
+// once there is another of the same name. A later stack of the name is never taken
+// for one made from the app.
+func (s *Server) forgetStack(_ context.Context, st *store.Stack) {
+	if s.catalogs != nil && s.catalogs.DropTie(st.Name) != nil {
+		log.Printf("stack %s was deleted, but not the record of the app it was made from", st.Name)
+	}
 	if err := s.agents.Drafts.Forget(st.Name); err != nil {
 		log.Printf("stack %s was deleted, but not all of its drafts; discard them under Attention", st.Name)
 	}

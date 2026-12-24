@@ -147,7 +147,7 @@ func (m recipeMerge) result(choose func(int) string) (string, bool) {
 func (h *Handler) mergeRecipe(ctx context.Context, stack *store.Stack, s stackRecipe) (m recipeMerge, refused string) {
 	refuse := func(why string) (recipeMerge, string) { return recipeMerge{}, why }
 	if stack.Git != nil {
-		return refuse("This stack is from Git now, so its files are changed in the repository.")
+		return refuse("This stack is from Git now, so it takes no recipe from the catalog.")
 	}
 	held, err := h.store.AgentUnseen(stack.Name)
 	switch {

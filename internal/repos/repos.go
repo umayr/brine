@@ -29,11 +29,13 @@ const (
 // Repository is a connected repository. Its credential is the one saved for
 // the address's host, as for any Git stack.
 type Repository struct {
-	ID           string     `json:"id"`
-	URL          string     `json:"url"`
-	Branch       string     `json:"branch"`
-	Folder       string     `json:"folder,omitempty"` // where to look; empty is all of it
-	PollInterval string     `json:"poll_interval,omitempty"`
+	ID           string `json:"id"`
+	URL          string `json:"url"`
+	Branch       string `json:"branch"`
+	Folder       string `json:"folder,omitempty"` // where to look; empty is all of it
+	PollInterval string `json:"poll_interval,omitempty"`
+	// AllowChanges lets an owner push changes of its stacks' files. See Change.
+	AllowChanges bool       `json:"allow_changes,omitempty"`
 	CreatedAt    time.Time  `json:"created_at"`
 	LastSyncAt   *time.Time `json:"last_sync_at,omitempty"`
 	LastCommit   string     `json:"last_commit,omitempty"`
@@ -307,6 +309,11 @@ func (quietPull) Finished(bool, error) {}
 // it changed. It touches no stack.
 func (s *Service) Fetch(ctx context.Context, id string) (Repository, error) {
 	defer s.hold(id)()
+	return s.fetch(ctx, id)
+}
+
+// fetch is Fetch for a caller that holds the repository.
+func (s *Service) fetch(ctx context.Context, id string) (Repository, error) {
 	r, err := s.Get(id)
 	if err != nil {
 		return r, err
@@ -387,9 +394,8 @@ func (s *Service) Sync(ctx context.Context, id string) ([]string, error) {
 	var moved []string
 	for _, st := range using {
 		repo, err := s.stacks.RepoDir(st.Name)
-		if err != nil ||
-			st.Git.SyncError == "" && !s.git.FolderChanged(ctx, s.checkout(id), repo) ||
-			st.Git.SyncError == gitpkg.ErrFolderGone.Error() && s.holds(id, st) == Gone {
+		if err != nil || !s.unsettled(st) && (st.Git.SyncError == "" && !s.git.FolderChanged(ctx, s.checkout(id), repo) ||
+			st.Git.SyncError == gitpkg.ErrFolderGone.Error() && s.holds(id, st) == Gone) {
 			continue
 		}
 		if s.pull(ctx, st.Name, repo) {
@@ -399,7 +405,8 @@ func (s *Service) Sync(ctx context.Context, id string) ([]string, error) {
 	return moved, nil
 }
 
-// pull brings one stack's copy up to the checkout and reports whether it moved.
+// pull settles a push of the stack's change, brings its copy up to the checkout
+// and reports whether it moved.
 // PullAndRecord keeps a failure on the stack; a busy stack waits for the next
 // sync.
 func (s *Service) pull(ctx context.Context, name, repo string) bool {
@@ -409,7 +416,7 @@ func (s *Service) pull(ctx context.Context, name, repo string) bool {
 	}
 	defer unlock()
 	st, err := s.stacks.Get(name)
-	if err != nil || st.Git == nil {
+	if err != nil || st.Git == nil || s.settle(ctx, st) != nil {
 		return false
 	}
 	changed, _, err := gitpkg.PullAndRecord(ctx, s.git, s.stacks, name, repo, st.Git.Branch)

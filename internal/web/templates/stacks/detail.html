@@ -22,7 +22,7 @@
 {{define "content"}}
 <div class="stack-page">
   {{$name := .Stack.Name}}
-  {{$readOnly := and .Stack.Git .Stack.Git.ReadOnly}}
+  {{$readOnly := .ReadOnly}}
   <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><span aria-current="page">{{$name}}</span></nav>
   <div class="stack-head">
     <span class="stack-head-name{{if .News}} stack-head-quiet{{end}}" id="stack-head-name">
@@ -256,7 +256,7 @@
         <div class="stack-panel-lead">
           {{icon "git-branch"}}
           <h2 class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source {{icon "chevron-down"}}</button></h2>
-          {{if .Stack.Git.ReadOnly}}<span class="ui-word">read-only</span>{{end}}
+          {{if $readOnly}}<span class="ui-word">read-only</span>{{end}}
           <span id="git-flags" class="stack-contents">{{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-word">auto-deploy on</span>{{else}}<span class="ui-word">auto-deploy paused</span>{{end}}{{end}}</span>
         </div>
         <div id="git-source-actions"><div class="git-source-actions">

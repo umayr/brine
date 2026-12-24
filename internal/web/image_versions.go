@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/updates"
 )
@@ -175,6 +176,13 @@ func (h *Handler) stackVersion(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		say(versionChange{Why: why, Old: ref, New: next, Places: inRepository(st, places)})
+	case h.repos.AllowsChanges(st):
+		file := places[0].File
+		if err := h.repos.WriteFile(r.Context(), st, file, strings.Replace(files[file], `"`+ref+`"`, `"`+next+`"`, 1), auth.By(r.Context())); err != nil {
+			say(versionChange{Why: "The change could not be saved: " + err.Error()})
+			return
+		}
+		w.Header().Set("HX-Redirect", "/stacks/"+name+"/change")
 	case st.Git != nil:
 		say(versionChange{Why: "This stack is from Git, so nothing was written. Commit the change in the repository.", Old: ref, New: next, Places: inRepository(st, places)})
 	default:

@@ -41,6 +41,15 @@
     {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks found" "Text" "No folder here holds a compose.pkl or main.pkl that amends the Dill schema.")}}{{end}}
     <div id="repo-add-result" role="status" aria-live="polite"></div>
   </form>
+  <section class="repo-section" aria-labelledby="repo-changes">
+    <h2 id="repo-changes" class="ui-section-title">Changes</h2>
+    <form class="repo-changes" hx-post="/web/repositories/{{$repo.ID}}/changes" hx-target="#repo-changes-result" hx-disabled-elt="find button">
+      <label class="repo-pick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="allow_changes" aria-describedby="repo-changes-note"{{if $repo.AllowChanges}} checked{{end}}{{if not .MayAllow}} disabled{{end}}><span>Allow changes from Brine</span></label>
+      <p class="ui-note" id="repo-changes-note">Its stacks can then be edited in Brine, and a reviewed change is pushed to <span class="ui-mono">{{$repo.Branch}}</span> as one commit. The saved credential needs write access for that.{{if not .MayAllow}} Only an owner who signed in with a browser can set this.{{end}}</p>
+      <div class="repo-actions"><button type="submit" class="ui-button ui-button-outline"{{if not .MayAllow}} disabled{{end}}>Save</button></div>
+      <div id="repo-changes-result" role="status" aria-live="polite"></div>
+    </form>
+  </section>
   {{if and .Workspace $repo.Found}}<section class="repo-section" aria-labelledby="repo-switch">
     <h2 id="repo-switch" class="ui-section-title">Switch a workspace stack to a folder</h2>
     <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/switch" hx-target="#repo-switch-review">

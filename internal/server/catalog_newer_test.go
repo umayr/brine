@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 )
 
 // ownCatalog is a catalog of one app in a Git repository a test can change.
@@ -218,7 +219,7 @@ func TestCatalogNewerRecipe(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	_, page, _ = c.get("/stacks/notes/recipe")
-	if !strings.Contains(page, "meet in one place") || strings.Contains(page, ">Accept<") || strings.Contains(page, "&lt;&lt;&lt;") {
+	if !strings.Contains(page, "overlap in one place") || strings.Contains(page, ">Accept<") || strings.Contains(page, "&lt;&lt;&lt;") {
 		t.Fatal(page)
 	}
 	choose := c.form(page)
@@ -284,6 +285,36 @@ func TestCatalogNewerRecipeRefused(t *testing.T) {
 		if name == "example" && got.State != "none" {
 			t.Error(got.State)
 		}
+	}
+}
+
+// A stack from Git is not told of a recipe it could only be refused, and a
+// deleted stack leaves no record of its app.
+func TestCatalogNewerRecipeGitAndDeleted(t *testing.T) {
+	c := newOwnCatalog(t)
+	c.make("notes")
+	c.publish(firstMeta, strings.Replace(firstPkl, "notes:1", "notes:2", 1))
+	kept := filepath.Join(c.s.cfg.DataDir, "catalog-stacks", "notes.json")
+	repo, err := c.st.RepoDir("notes")
+	if err != nil || os.MkdirAll(repo, 0o700) != nil || os.WriteFile(filepath.Join(repo, "compose.pkl"), []byte(c.file("notes")), 0o600) != nil {
+		t.Fatal(err)
+	}
+	if err := c.st.SwitchToGit("notes", &store.GitSource{URL: "https://example.invalid/apps.git", Branch: "main"}, "compose.pkl"); err != nil {
+		t.Fatal(err)
+	}
+	_, page, _ := c.get("/stacks/notes")
+	_, review, _ := c.get("/stacks/notes/recipe")
+	if strings.Contains(page, "newer recipe for this app") || !strings.Contains(review, "from Git now") || strings.Contains(review, ">Accept<") {
+		t.Fatal(page, review)
+	}
+	if _, err := os.Stat(kept); err != nil {
+		t.Fatal(err)
+	}
+	if w := request(c.s, http.MethodDelete, "/api/stacks/notes", "", bearer); w.Code >= 300 {
+		t.Fatal(w.Code, w.Body)
+	}
+	if _, err := os.Stat(kept); !os.IsNotExist(err) {
+		t.Fatal("the record stayed:", err)
 	}
 }
 

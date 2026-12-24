@@ -66,6 +66,7 @@ var evaluators = map[string]string{
 	// Brine's own checks, some of which a page starts by itself.
 	"api.stackHandler.validate":  unevaluated,
 	"web.Handler.validateCopy":   unevaluated,
+	"web.Handler.draftCopy":      unevaluated + "; it holds the stack's pending change too, which a person typed",
 	"web.Handler.stackLiveCheck": unevaluated,
 	"web.Handler.stackJobs":      unevaluated,
 

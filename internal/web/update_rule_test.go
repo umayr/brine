@@ -167,10 +167,6 @@ func TestRuleStopsForAPerson(t *testing.T) {
 			c.Fields = []*agentapi.PlannedField{{Name: "reason", After: "dependency web replacement"}}
 			*after = append(*after, c)
 		}},
-		{"a snapshot goes", "removes_snapshot", func(r *deployRig, _, _ *[]*agentapi.PlannedChange) {
-			r.host.saves, r.host.restoring, r.host.removal = true, true, true
-			r.host.removals = []*agentapi.PlannedRemoval{{Service: "web", Snapshots: []*agentapi.RemovableSnapshot{{Id: "s1"}}}}
-		}},
 		{"a second person", "approval_needed", func(r *deployRig, _, _ *[]*agentapi.PlannedChange) {
 			_ = r.store.SetApproval("web", true, "sam")
 		}},
@@ -199,6 +195,27 @@ func TestRuleStopsForAPerson(t *testing.T) {
 			}
 			if read() != old || reviewed(t, r) != 1 {
 				t.Fatal("something was left behind")
+			}
+		})
+	}
+}
+
+// The recipe says how many snapshots to keep, so a rule deletes the older ones as
+// every unattended deploy does, for each kind of update.
+func TestRuleDeletesExpiredSnapshots(t *testing.T) {
+	for _, step := range []string{"minor", "same"} {
+		t.Run(step, func(t *testing.T) {
+			r, _, _, after := ruleRig(t)
+			r.host.saves, r.host.restoring, r.host.removal = true, true, true
+			r.host.removals = []*agentapi.PlannedRemoval{{Service: "web", Snapshots: []*agentapi.RemovableSnapshot{{Id: "s1"}}}}
+			if step == "same" {
+				*after = []*agentapi.PlannedChange{newImage()}
+				r.host.updateState = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
+				r.post("/web/stacks/web/updates", nil)
+			}
+			out, err := r.rule(t, r.due(t, step)[0])
+			if err != nil || !out.Sent || !out.Record.RemovesSnapshots() {
+				t.Fatal(out, err)
 			}
 		})
 	}

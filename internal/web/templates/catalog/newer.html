@@ -17,13 +17,13 @@
 {{else if .Conflicts}}
 <form class="lib-form" method="post" action="/stacks/{{.Stack}}/recipe">
   <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}">
-  <p class="set-note">Your edits and the app's changes meet in {{if eq (len .Conflicts) 1}}one place{{else}}{{len .Conflicts}} places{{end}}. Choose for each; you can edit the result by hand next.</p>
+  <p class="set-note">Your edits and the app's changes overlap in {{if eq (len .Conflicts) 1}}one place{{else}}{{len .Conflicts}} places{{end}}. Choose for each; you can edit the result by hand next.</p>
   {{range .Conflicts}}<fieldset class="recipe-conflict">
-    <legend>Place {{.Number}}</legend>
+    {{if gt (len $.Conflicts) 1}}<legend>Place {{.Number}}</legend>{{else}}<legend class="sr-only">The overlapping lines</legend>{{end}}
     <label><input type="radio" name="choice_{{.N}}" value="mine" required{{if eq .Chosen "mine"}} checked{{end}}> Keep the stack's</label>
-    <pre class="ui-diff-src" tabindex="0" aria-label="The stack's lines, place {{.Number}}">{{if .Mine}}{{.Mine}}{{else}}(nothing){{end}}</pre>
+    <pre class="ui-diff-src" tabindex="0" aria-label="The stack's lines{{if gt (len $.Conflicts) 1}}, place {{.Number}}{{end}}">{{if .Mine}}{{.Mine}}{{else}}(nothing){{end}}</pre>
     <label><input type="radio" name="choice_{{.N}}" value="theirs"{{if eq .Chosen "theirs"}} checked{{end}}> Take the catalog's</label>
-    <pre class="ui-diff-src" tabindex="0" aria-label="The catalog's lines, place {{.Number}}">{{if .Theirs}}{{.Theirs}}{{else}}(nothing){{end}}</pre>
+    <pre class="ui-diff-src" tabindex="0" aria-label="The catalog's lines{{if gt (len $.Conflicts) 1}}, place {{.Number}}{{end}}">{{if .Theirs}}{{.Theirs}}{{else}}(nothing){{end}}</pre>
   </fieldset>{{end}}
   <div class="nf-actions"><button type="submit" class="ui-button ui-button-primary">Show the difference</button></div>
 </form>
@@ -33,7 +33,8 @@
   {{if .Met}}<p class="set-note"><a href="/stacks/{{.Stack}}/recipe">Choose again</a></p>{{end}}
   <section aria-labelledby="recipe-difference">
     <h2 id="recipe-difference" class="ui-section-title">Difference</h2>
-    {{range .Files}}{{template "ui/draft-file" .}}{{else}}<p class="ui-note">The stack's file stays as it is. Accept only records that it has this recipe.</p>{{end}}
+    {{template "ui/file-diffs" .Files}}
+    {{if not .Files}}<p class="ui-note">The stack's file stays as it is. Accept only records that it has this recipe.</p>{{end}}
     {{with .Blocked}}<p class="ui-note">{{.}}</p>{{end}}
   </section>
   <details class="recipe-edit">

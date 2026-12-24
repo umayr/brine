@@ -39,8 +39,8 @@
   </section>{{end}}
   <section aria-labelledby="draft-files">
     <h2 id="draft-files" class="ui-section-title">Files</h2>
-    {{range .Files}}{{template "ui/draft-file" .}}
-    {{else}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
+    {{template "ui/file-diffs" .Files}}
+    {{if not .Files}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
   </section>
   {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other drafts for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{.Author}}, {{.Saved.UTC.Format "2 Jan 15:04 UTC"}}</a></li>{{end}}</ul></section>{{end}}
   <script src="/static/draft-review.js" defer></script>

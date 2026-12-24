@@ -1,5 +1,0 @@
-{{/* ui/draft-file: one web.draftFile, a file with what would change in it. */ -}}
-{{define "ui/draft-file"}}<div class="draft-file"><h3><code>{{.Path}}</code> <span class="ui-cell-sub">{{if .New}}new file{{else}}changed{{end}}</span></h3>
-    {{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>This file holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-close"}}{{end}}
-    {{with .Unshown}}<p class="set-note">{{.}}</p>{{else}}{{if .Whole}}<p class="set-note">Too much changed to compare line by line: this is all of the old text (−), then all of the new (+).</p>{{end}}{{end}}
-    {{if .Lines}}<pre class="ui-diff-src" tabindex="0" aria-label="Difference in {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{else if not .Unshown}}<p class="set-note">{{if .New}}The file is empty.{{else}}Everything in it is removed.{{end}}</p>{{end}}</div>{{end}}

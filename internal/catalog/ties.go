@@ -67,6 +67,14 @@ func (s *Sources) Tie(stack string, created time.Time) (Tie, bool, error) {
 	return t, true, nil
 }
 
+// DropTie forgets what a deleted stack was made from.
+func (s *Sources) DropTie(stack string) error {
+	if err := os.Remove(s.tieFile(stack)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // SaveTie keeps t for the stack. The caller holds the stack.
 func (s *Sources) SaveTie(stack string, t Tie) error {
 	data, err := json.Marshal(t)
