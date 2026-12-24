@@ -75,7 +75,8 @@ for (const theme of ['dark', 'light']) {
 
       test('a removal with no known end stays visible and cannot be acknowledged', async ({ page }, info) => {
         await open(page, 'library');
-        await page.getByRole('tab', { name: 'History' }).click();
+        const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+        await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
         const record = page.locator('[data-host-record]').filter({ has: page.locator('[data-host-removal-note]') }).first();
         await expect(record).toContainText('Succeeded · snapshot removal unknown');
@@ -90,7 +91,8 @@ for (const theme of ['dark', 'light']) {
 
       test('a restore from the list is reviewed and needs the name', async ({ page }, info) => {
         await open(page, 'library');
-        await page.getByRole('tab', { name: 'History' }).click();
+        const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+        await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         // Opening the tab reads the list again, which replaces it.
         await page.waitForLoadState('networkidle');
         const list = page.locator('[data-snapshot-list]');
@@ -117,7 +119,8 @@ for (const theme of ['dark', 'light']) {
 
       test('a snapshot Brine has no record of takes its own confirmation', async ({ page }, info) => {
         await open(page, 'library');
-        await page.getByRole('tab', { name: 'History' }).click();
+        const more = page.locator('.stack-more-tabs > summary'); if (await more.isVisible()) await more.click();
+        await page.locator('[data-more-tab="History"]:visible, [role="tab"]#tab-History:visible').first().click();
         await page.waitForLoadState('networkidle');
         await page.locator('[data-snapshot-list] [data-snapshot]').filter({ hasText: 'No record in Brine' }).getByRole('button', { name: 'Restore data' }).click();
         const review = page.locator('[data-host-review]');

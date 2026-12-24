@@ -1,0 +1,10 @@
+{{/* ui/host-switch: the host filter in the shell (layout.html), only with more than one host. Data: the page's data.
+     Each choice is a link to this page filtered to it. With up to three hosts a wide page shows them all. */ -}}
+{{define "ui/host-switch"}}{{if .Scope.Choices}}{{$n := len .Scope.Choices}}<nav class="ui-hostswitch{{if le $n 4}} ui-hostswitch-few{{end}}" aria-label="Host" data-host-filter>
+  <span class="ui-hostswitch-label">Hosts</span>
+  <span class="ui-hostswitch-all">{{range .Scope.Choices}}<a href="{{$.Scoped .ID}}"{{if .Selected}} aria-current="true"{{end}}>{{if .ID}}{{.Name}}{{if .Here}} {{template "ui/here"}}{{end}}{{else}}All {{$.HostCount}}{{end}}</a>{{end}}</span>
+  <details class="ui-menu">
+    <summary class="ui-button ui-button-ghost ui-button-sm">{{range .Scope.Choices}}{{if .Selected}}{{if .ID}}{{.Name}}{{else}}All {{$.HostCount}}{{end}}{{end}}{{end}}{{icon "chevron-down"}}</summary>
+    <div class="ui-menu-pop">{{range .Scope.Choices}}<a class="ui-menu-item" href="{{$.Scoped .ID}}"{{if .Selected}} aria-current="true"{{end}}>{{if .ID}}{{.Name}}{{if .Here}} {{template "ui/here"}}{{end}}{{else}}All {{$.HostCount}}{{end}}</a>{{end}}</div>
+  </details>
+</nav>{{end}}{{end}}

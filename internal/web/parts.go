@@ -16,7 +16,7 @@ import (
 // A tone that is not known is never shown as fine.
 func markKind(tone string) string {
 	switch tone {
-	case "ok", "off", "wrong", "waiting", "unknown":
+	case "ok", "off", "wrong", "waiting", "unknown", "reading":
 		return tone
 	case "success":
 		return "ok"
@@ -37,6 +37,8 @@ func levelName(level string) string {
 		return "Wrong"
 	case "waiting":
 		return "Waiting"
+	case "reading":
+		return "Reading"
 	}
 	return "Not known"
 }
@@ -53,10 +55,29 @@ type pipsView struct {
 
 const pipLimit = 8
 
+// pipRank orders pips from the worst to the running.
+func pipRank(state string) int {
+	switch state {
+	case "err":
+		return 0
+	case "warn":
+		return 1
+	case "stop":
+		return 3
+	case "run":
+		return 4
+	}
+	return 2
+}
+
 func pips(list []pip) pipsView {
 	if len(list) < 2 {
 		return pipsView{}
 	}
+	// What does not run stands first, so that the cut never hides it behind
+	// what does.
+	list = slices.Clone(list)
+	slices.SortStableFunc(list, func(a, b pip) int { return pipRank(a.State) - pipRank(b.State) })
 	v := pipsView{Shown: slices.Clone(list[:min(len(list), pipLimit)]), More: max(len(list)-pipLimit, 0)}
 	for i, p := range v.Shown {
 		if p.State != "run" && p.State != "stop" && p.State != "err" && p.State != "warn" {

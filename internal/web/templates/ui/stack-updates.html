@@ -1,12 +1,12 @@
 {{define "stack-updates"}}
-<div id="stack-updates" class="ui-statusline" role="status">
+<div id="stack-updates" class="stack-updates" role="status">
   {{if .Available}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "update available")}}<span>{{range $i, $s := .Available}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
   {{else if not .Known}}<span>Updates: not known</span>
   {{else if not (or .Unclear .Pinned)}}<span>{{if .Current}}No newer images{{else}}Updates: nothing running to check{{end}}</span>{{end}}
   {{range .Pinned}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "pin outdated")}}<span>{{.Service}}: the tag has a newer image. Update will not fetch it; edit the recipe’s digest to</span><code class="stack-mono stack-break">{{.Digest}}</code><button type="button" class="ui-button ui-button-ghost ui-button-xs" data-copy="{{.Digest}}" aria-label="Copy the new digest of {{.Service}}"><span>Copy</span></button>{{end}}
-  {{range $i, $s := .Unclear}}{{if or $i $.Available $.Pinned}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{end}}<span>{{$s.Service}}: cannot tell, {{$s.Reason}}</span>{{end}}
-  {{with .Note}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>{{.}}</span>{{end}}
-  {{with .Checked}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>checked <span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
+  {{range $i, $s := .Unclear}}{{if or $i $.Available $.Pinned}}{{end}}<span>{{$s.Service}}: cannot tell, {{$s.Reason}}</span>{{end}}
+  {{with .Note}}<span>{{.}}</span>{{end}}
+  {{with .Checked}}<span>checked <span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
   {{if .MayCheck}}<button type="button" id="stack-updates-check" class="ui-button ui-button-ghost ui-button-xs" hx-post="/web/stacks/{{.Stack}}/updates" hx-target="#stack-updates" hx-swap="outerHTML" hx-disabled-elt="this">{{icon "refresh-cw"}}<span>Check now</span></button>{{end}}
 </div>
 {{end}}

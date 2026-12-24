@@ -28,18 +28,17 @@ async function settledRetry(inventory) {
 const empty = '<div class="px-5 py-8 text-center text-dim">No containers in this stack.</div>';
 const populated = '<table><tbody><tr><td>recovered-web</td><td>running</td></tr></tbody></table>';
 
-test('the populated stack Containers table is named from its heading', async ({ page }) => {
-  await page.goto(new URL('/stacks/homepage?tab=containers', baseURL).href);
-  await expect(page.getByRole('heading', { name: 'Containers', exact: true })).toBeVisible();
+test('the populated stack Overview has a named table of services', async ({ page }) => {
+  await page.goto(new URL('/stacks/homepage', baseURL).href);
   const table = page.locator('#stack-containers').getByRole('table');
   await expect(table.getByRole('link', { name: 'homepage', exact: true })).toBeVisible();
-  await expect(table).toHaveAccessibleName('Containers');
+  await expect(table).toHaveAccessibleName('Services');
 });
 
 for (const [action, stack, target] of [['Stop', 'homepage', 'homepage'], ['Start', 'media', 'jellyfin']]) {
-  test(`the stack Containers ${action} button describes its target`, async ({ page }) => {
-    await page.goto(new URL(`/stacks/${stack}?tab=containers`, baseURL).href);
-    const table = page.locator('#stack-containers').getByRole('table', { name: 'Containers', exact: true });
+  test(`the stack Overview ${action} button describes its target`, async ({ page }) => {
+    await page.goto(new URL(`/stacks/${stack}`, baseURL).href);
+    const table = page.locator('#stack-containers').getByRole('table', { name: 'Services', exact: true });
     const button = table.getByRole('button', { name: action, exact: true });
     await expect(button).toBeVisible();
     await expect(button).toHaveAccessibleDescription(target);
@@ -56,7 +55,7 @@ test('unavailable stack inventory has bounded keyboard retry and can recover to 
     await pending;
     return route.fulfill({ contentType: 'text/html', body: empty });
   });
-  await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
+  await page.goto(new URL('/stacks/observability', downURL).href);
   const inventory = page.locator('#stack-containers');
   await expect(inventory.getByRole('alert').locator('.ui-alert-text > b')).toHaveText('Stack container inventory is unavailable.');
   await expect(inventory).not.toContainText('No containers in this stack.');
@@ -90,7 +89,7 @@ test('a timed-out retry becomes usable again without claiming the stack is empty
     }
     return recovered ? route.fulfill({ contentType: 'text/html', body: populated }) : route.continue();
   });
-  await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
+  await page.goto(new URL('/stacks/observability', downURL).href);
   const inventory = page.locator('#stack-containers');
   const retry = await settledRetry(inventory);
   await expect(retry).toBeEnabled();
@@ -122,7 +121,7 @@ test('stack inventory refresh and polling retain an honest failure and recover t
     requests++;
     return mode === 'unavailable' ? route.continue() : route.fulfill({ contentType: 'text/html', body: populated });
   });
-  await page.goto(new URL('/stacks/observability?tab=containers', downURL).href);
+  await page.goto(new URL('/stacks/observability', downURL).href);
   const inventory = page.locator('#stack-containers');
   await expect(inventory.getByRole('alert')).toContainText('inventory is unavailable');
   // The existing five-second HTMX poll must still work after an error swap.

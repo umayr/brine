@@ -73,6 +73,7 @@ for (const theme of ['dark', 'light']) {
       return route.fulfill({ contentType: 'text/html', body: '<div>Automatic deploy setting saved</div>' });
     });
     await open(page);
+    await page.getByRole('tab', { name: 'Compose' }).click();
     const section = page.locator('details.stack-settings', { hasText: 'Automatic deploys' });
     await section.locator('summary').click();
     const box = section.getByRole('checkbox', { name: 'Put the old containers back if an automatic deploy fails' });
