@@ -451,7 +451,7 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 	var mounted []string
 	for _, m := range c.Mounts {
 		if m.Type == mount.TypeImage {
-			mounted = append(mounted, cmp.Or(m.Source, m.Name))
+			mounted = append(mounted, cmp.Or(m.Name, m.Source))
 		}
 	}
 	return ContainerInfo{
