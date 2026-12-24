@@ -5,12 +5,21 @@ const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_ROLLBACK_BASE_URL;
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
+// One sign-in for the file: the fixture limits them, and other specs sign in to
+// it too.
+let cookies;
 async function open(page, path) {
+  if (cookies) {
+    await page.context().addCookies(cookies);
+    await page.goto(`${base}${path}`);
+    return;
+  }
   await page.goto(`${base}/login?next=${encodeURIComponent(path)}`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(`**${path}`);
+  cookies = await page.context().cookies();
 }
 
 test.describe.configure({ mode: 'serial' });

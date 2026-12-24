@@ -6,12 +6,21 @@ const base = process.env.BRINE_ROLLBACK_BASE_URL;
 const choice = 'Roll back if it fails';
 const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
 
+// One sign-in for the file: the fixture limits them, and other specs sign in to
+// it too.
+let cookies;
 async function open(page, stack) {
+  if (cookies) {
+    await page.context().addCookies(cookies);
+    await page.goto(`${base}/stacks/${stack}`);
+    return;
+  }
   await page.goto(`${base}/login?next=%2Fstacks%2F${stack}`);
   await page.getByLabel('Username', { exact: true }).fill('admin');
   await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await page.waitForURL(`**/stacks/${stack}`);
+  cookies = await page.context().cookies();
 }
 
 for (const theme of ['dark', 'light']) {
