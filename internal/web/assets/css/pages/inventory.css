@@ -4,7 +4,6 @@
 .inv-table tr.ui-row:not([data-href]) { cursor: default; }
 .inv-table td { overflow-wrap: anywhere; }
 .inv-table .ui-cell-act { white-space: nowrap; }
-.inv-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
 .inv-danger { --btn-fg: var(--status-err); }
 .inv .ui-table-empty { text-align: center; }
 .inv .ui-table-empty p { margin: var(--space-1-5) 0 var(--space-2); color: var(--text-muted); overflow-wrap: anywhere; }
@@ -27,6 +26,7 @@
 
 /* A group is a stack: chevron, mark, name, one pip per container and what is wrong. */
 .ctr { --ctr-row: 2.125rem; --ctr-indent: 1.75rem; min-width: 0; }
+:where([data-density="compact"]) .ctr { --ctr-row: 1.75rem; }
 .ctr-label { margin: var(--space-5) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ctr-list, .ctr-members { list-style: none; margin: 0; padding: 0; }
 .ctr-list[hidden], .ctr-group[hidden], .ctr-members[hidden], .ctr-row[hidden] { display: none; }
@@ -44,6 +44,8 @@
 .ctr-status.ui-word-waiting { color: var(--status-info); }
 .ctr-stale { text-decoration: underline dotted; text-underline-offset: 3px; }
 .ctr-act { display: flex; justify-content: flex-end; }
+/* The shell gives every button a touch height; a link in a row is no taller than the row. */
+.ui-app .ctr-act .ui-button { min-block-size: var(--control-height-xs); padding-block: 0; }
 .ctr-empty { margin: var(--space-4) 0; color: var(--text-muted); text-align: center; overflow-wrap: anywhere; }
 .ctr-empty p { margin: var(--space-1-5) 0 var(--space-2); }
 
@@ -54,5 +56,5 @@
   .ctr-act { grid-column: 2; grid-row: 1; }
   .ctr-status { grid-column: 1 / -1; padding-left: 1.375rem; }
   .ctr-what { display: none; }
-  .ctr-act .ui-button { min-height: 2.25rem; }
+  .ui-app .ctr-act .ui-button { min-block-size: 2.25rem; }
 }

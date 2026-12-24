@@ -4,7 +4,7 @@
 <ul class="ctr-list" aria-label="Other tools on {{.HostName}}">{{range .Others}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{end}}
 
 {{define "ui/container-group"}}<li class="ctr-group">
-  <div class="ctr-head" data-row data-ctr-head data-expand-target="{{.ID}}"{{if .Href}} data-href="{{.Href}}"{{end}}>
+  <div class="ctr-head" id="{{.ID}}-head" data-row data-ctr-head data-expand-target="{{.ID}}"{{if .Href}} data-href="{{.Href}}"{{end}}>
     <button type="button" class="ctr-chev" data-ctr-chev data-ctr-key="{{.Key}}" aria-expanded="{{.Open}}" aria-controls="{{.ID}}" aria-label="Show the containers of {{.Name}}">{{icon "chevron-right"}}</button>
     {{template "ui/mark" (dict "Kind" .Level "Label" .Mark)}}
     {{if .Href}}<a class="ctr-name" href="{{.Href}}">{{.Name}}</a>{{else}}<b class="ctr-name">{{.Name}}</b>{{end}}

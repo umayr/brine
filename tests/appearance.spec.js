@@ -61,15 +61,15 @@ test('density changes table padding, survives HTMX replacement, and synchronizes
   const tablePage = await page.context().newPage();
   await tablePage.goto(url('/containers'));
   await expect(tablePage.locator('#containers-body')).toContainText('grafana');
-  const runtimeCell = tablePage.locator('#containers-body td').first();
-  const runtimeCompact = await runtimeCell.evaluate(el => getComputedStyle(el).paddingTop);
+  const runtimeRow = tablePage.locator('#containers-body .ctr-row').first();
+  const runtimeCompact = await runtimeRow.evaluate(el => getComputedStyle(el).minHeight);
   await tablePage.evaluate(async () => {
     await htmx.ajax('GET', '/web/containers', { target: '#containers-body', swap: 'innerHTML' });
   });
-  await expect(runtimeCell).toHaveCSS('padding-top', runtimeCompact);
+  await expect(runtimeRow).toHaveCSS('min-height', runtimeCompact);
   await page.locator('[data-pref="density:comfortable"]').click();
   await expect(tablePage.locator('html')).toHaveAttribute('data-density', 'comfortable');
-  expect(parseFloat(await runtimeCell.evaluate(el => getComputedStyle(el).paddingTop))).toBeGreaterThan(parseFloat(runtimeCompact));
+  expect(parseFloat(await runtimeRow.evaluate(el => getComputedStyle(el).minHeight))).toBeGreaterThan(parseFloat(runtimeCompact));
   await tablePage.close();
 });
 
