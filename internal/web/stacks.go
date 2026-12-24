@@ -1240,11 +1240,11 @@ func (h *Handler) renderAlert(w http.ResponseWriter, alertType, msg string) {
 	case "success":
 		fmt.Fprintf(w, `<p class="ui-okline" role="status"><span class="ui-mark ui-mark-ok" role="img" aria-label="Done"></span><span>%s</span></p>`, htmlEscape(msg))
 	case "error":
-		fmt.Fprintf(w, `%s<p class="ui-alert-text">%s</p></div>`, alertStart("wrong"), htmlEscape(msg))
+		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("wrong"), htmlEscape(msg))
 	case "warning": // what happened could not be confirmed
-		fmt.Fprintf(w, `%s<p class="ui-alert-text">%s</p></div>`, alertStart("unknown"), htmlEscape(msg))
+		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("unknown"), htmlEscape(msg))
 	default:
-		fmt.Fprintf(w, `%s<p class="ui-alert-text">%s</p></div>`, alertStart("waiting"), htmlEscape(msg))
+		fmt.Fprintf(w, `%s<p class="ui-alert-text ui-alert-raw">%s</p></div>`, alertStart("waiting"), htmlEscape(msg))
 	}
 }
 
@@ -1264,7 +1264,7 @@ func (h *Handler) renderValidationFailure(w http.ResponseWriter, prefix string, 
 		return
 	}
 	var b strings.Builder
-	b.WriteString(alertStart("wrong") + `<p class="ui-alert-text">`)
+	b.WriteString(alertStart("wrong") + `<p class="ui-alert-text ui-alert-raw">`)
 	b.WriteString(htmlEscape(prefix + ev.Message))
 	b.WriteString(`</p><div class="ui-alert-more"><p class="ui-diag-title">Locations reported by Dill`)
 	if draft {

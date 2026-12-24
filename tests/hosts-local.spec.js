@@ -17,7 +17,7 @@ for (const theme of ['dark', 'light']) {
       await expect(row).toContainText('This machine');
       await expect(row).toContainText('Docker');
       await expect(row.locator('.hosts-socket')).toContainText('unused.sock');
-      await expect(row.locator('.ui-badge')).toBeVisible();
+      await expect(row.locator('.ui-state')).toBeVisible();
       await expect(row.getByRole('link', { name: 'Containers' })).toBeVisible();
       await expect(page.locator('#hosts-pairing-off')).toContainText('Pairing needs sign-in');
       await expect(page.getByRole('button', { name: 'Add host' })).toHaveCount(0);

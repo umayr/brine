@@ -41,7 +41,7 @@ test('audit log lists entries newest first and filters by actor, action and obje
   await expect(rows.first().locator('td[data-l="Host"]')).toHaveText('edge-1');
   // A host name never breaks at its hyphen.
   expect(await rows.first().locator('td[data-l="Host"] bdi').evaluate(el => el.getClientRects().length)).toBe(1);
-  await expect(rows.first().locator('td[data-l="Action"] .ui-badge')).toHaveText('emergency');
+  await expect(rows.first().locator('td[data-l="Action"] .ui-word')).toHaveText('emergency');
   await expect(rows.last().locator('td[data-l="Stack"]')).toContainText('homepage');
   await expect(rows.last().locator('td[data-l="Stack"] .ui-cell-sub')).toHaveText('9f2c4e7a1b3d');
   const filter = page.locator('input[data-filter]');
@@ -56,8 +56,8 @@ test('audit log lists entries newest first and filters by actor, action and obje
   await filter.fill('');
   await expect(page.locator('#audit-none')).toBeHidden();
   // Refusals and errors are labelled distinctly from accepted requests.
-  await expect(page.locator('.ui-badge', { hasText: 'Refused' }).first()).toBeVisible();
-  await expect(page.locator('.ui-badge', { hasText: 'Error' }).first()).toBeVisible();
+  await expect(page.locator('.ui-state', { hasText: 'Refused' }).first()).toBeVisible();
+  await expect(page.locator('.ui-state', { hasText: 'Error' }).first()).toBeVisible();
   await context.close();
 });
 

@@ -29,7 +29,7 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000 
   return { page, context, go: () => page.goto(new URL(url, base).href) };
 }
 
-const item = (page, title, kind) => page.locator('.ui-attention-item', { has: page.locator('.ui-attention-title', { hasText: title }) }).filter({ has: page.locator('.ui-attention-kind', { hasText: kind }) });
+const item = (page, title, kind) => page.locator('.attention-needs .ui-alert', { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
 
 test('Attention reads the paired hosts once when opened and tells a host from its containers', async ({ browser }) => {
   const { page, context, go } = await open(browser, '/attention');
@@ -39,7 +39,7 @@ test('Attention reads the paired hosts once when opened and tells a host from it
   // Before the read: the page names what it is reading, and lists no remote container.
   const queue = page.locator('#attention-queue');
   await expect(queue).toHaveAttribute('aria-busy', 'true');
-  await expect(page.locator('.attention-unread')).toContainText('Reading the containers on');
+  await expect(page.locator('[data-unread]')).toContainText('Reading the containers on');
   // After it, within the slow host's deadline.
   await expect(queue).not.toHaveAttribute('aria-busy', 'true', { timeout: 15000 });
   await expect(item(page, 'api', 'Unhealthy')).toContainText('alpha ·');
@@ -51,10 +51,10 @@ test('Attention reads the paired hosts once when opened and tells a host from it
   await expect(item(page, 'gone', 'Host disconnected')).toBeVisible();
   await expect(item(page, 'noengine', 'Engine unavailable')).toBeVisible();
   await expect(item(page, 'beta', '')).toHaveCount(0);
-  await expect(page.locator('.attention-unread')).toHaveCount(0);
-  await expect(page.locator('#attention-count')).toHaveText(String(await page.locator('.ui-attention-item').count()));
+  await expect(page.locator('[data-unread]')).toHaveCount(0);
+  await expect(page.locator('#attention-count')).toHaveText(String(await page.locator('.attention-needs .ui-alert').count()));
   // The remote container opens on its host.
-  await expect(item(page, 'api', 'Unhealthy').getByRole('link')).toHaveAttribute('href', /^\/hosts\/[0-9a-f]+\/containers\//);
+  await expect(item(page, 'api', 'Unhealthy').locator('.ui-alert-text > b a')).toHaveAttribute('href', /^\/hosts\/[0-9a-f]+\/containers\//);
   expect(reads).toHaveLength(1);
   await context.close();
 });

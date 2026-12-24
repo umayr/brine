@@ -15,5 +15,5 @@
      read is named, so the list never reads as all of them being fine. */ -}}
 {{define "ui/attention-queue"}}<div class="attention-queue" id="attention-queue"{{if .Reread}} hx-get="/web/attention/hosts?view={{.View}}" hx-trigger="load" hx-swap="outerHTML" aria-busy="true"{{end}}>
   {{if .Items}}{{template "ui/attention" (dict "Items" .Items "Summary" .Summary "Limit" .Limit "More" .More "MoreHref" "/attention")}}{{else}}{{template "ui/attention-clear"}}{{end}}
-  {{if .NotRead}}{{if .Reread}}<p class="ui-note" role="status">Reading the containers on {{.NotRead}}…</p>{{else}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The containers on {{.NotRead}} were not read in the last 10 minutes, so their problems are not listed here.</span>{{template "ui/alert-close"}}{{end}}{{end}}
+  {{if .NotRead}}{{if .Reread}}<p class="ui-note" role="status" data-unread>Reading the containers on {{.NotRead}}…</p>{{else}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-unread" ""))}}<span>The containers on {{.NotRead}} were not read in the last 10 minutes, so their problems are not listed here.</span>{{template "ui/alert-close"}}{{end}}{{end}}
 </div>{{end}}

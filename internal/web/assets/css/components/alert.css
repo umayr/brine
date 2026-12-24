@@ -10,6 +10,7 @@
 .ui-alert-unknown { --alert-tone: var(--text-default); --alert-fill: var(--alert-unknown-tint); }
 .ui-alert > .ui-mark { grid-column: 1; grid-row: 1; justify-self: center; }
 .ui-alert-text { grid-column: 2; grid-row: 1; margin: 0; min-width: 0; color: var(--alert-tone); overflow-wrap: anywhere; }
+.ui-alert-raw { white-space: pre-wrap; }
 .ui-alert-text > b { color: var(--text-default); font-weight: var(--font-weight-semibold); }
 .ui-alert-text > i { color: var(--text-muted); font-style: normal; font-size: var(--font-size-sm); }
 .ui-alert-text > small { margin-left: var(--space-1-5); color: var(--text-muted); font-size: var(--font-size-sm); white-space: nowrap; }
@@ -23,13 +24,17 @@
 .ui-alert-more pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--font-size-sm); }
 /* On a tint the actions are outlined on the page's own surface, so they stay plainly buttons. */
 .ui-alert:not(.ui-alert-waiting) .ui-button:not(.ui-button-danger) { --btn-bg: var(--surface-bg); --btn-line: var(--line-strong); background: var(--surface-bg); border: var(--border-width) solid var(--line-strong); color: var(--text-default); }
+.ui-alert[data-href] { cursor: pointer; }
+.ui-alert[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
 .ui-alerts { display: grid; gap: var(--space-1); max-width: 46rem; margin: 0 0 var(--space-7); padding: 0; list-style: none; }
 .ui-alerts > .ui-alert { margin: 0; }
 .ui-okline { display: flex; align-items: center; gap: var(--space-2-5); min-height: 2.125rem; margin: 0 0 var(--space-4); }
 .ui-note { margin: 0 0 var(--space-4); color: var(--text-muted); font-size: var(--font-size-sm); }
 @media (max-width: 680px) {
   .ui-alert { min-height: 3.25rem; padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3); column-gap: var(--space-3); }
-  .ui-alerts { gap: var(--space-1-5); margin-bottom: var(--space-6); }
+  .ui-alert[data-href] { cursor: pointer; }
+.ui-alert[aria-selected="true"] { box-shadow: inset 2px 0 0 var(--accent); }
+.ui-alerts { gap: var(--space-1-5); margin-bottom: var(--space-6); }
   .ui-alert-text > small { display: block; margin: 0; }
   .ui-alert-actions .ui-button { min-height: 2.25rem; }
   /* The subject's link leads to what the second action shows. */

@@ -14,7 +14,7 @@
 
   {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
 
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "image-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "image-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.</span>{{template "ui/alert-buttons"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Refresh images</button>{{template "ui/alert-end"}}
 
   <div class="ui-toolbar" data-inventory-controls="images-body" hidden>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>

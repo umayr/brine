@@ -7,7 +7,7 @@
 {{if .Groups}}{{template "containers-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="containers">
   <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
-  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>{{template "ui/alert-buttons"}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Refresh containers</button>{{template "ui/alert-end"}}
   <div class="ui-toolbar" data-inventory-controls="containers-body" hidden>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter by name, image or stack" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <div class="ui-chips" role="group" aria-label="Filter by state">

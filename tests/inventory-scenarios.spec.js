@@ -9,31 +9,36 @@ test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => { fixtures = await startScenarios({ busy: testPort(112), clear: testPort(113), unavailable: testPort(114) }); });
 test.afterAll(() => fixtures?.stop());
 
-const item = (page, title) => page.locator('.ui-attention-item').filter({ has: page.locator('.ui-attention-title', { hasText: title }) });
+const item = (page, title) => page.locator('.attention-needs .ui-alert').filter({ has: page.locator('.ui-alert-text > b', { hasText: title }) });
 
-test('attention is ordered failing, then unknown, then warning, and capped at six with a show-all link', async ({ page }) => {
+test('attention is ordered wrong, then not known, and capped at six with a show-all link', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/');
   const panel = page.getByRole('region', { name: '8 need attention' });
   await expect(panel).toBeVisible();
-  await expect(panel.locator('.ui-attention-sum')).toHaveText(/3 failing\s*2 unknown\s*3 warnings/);
-  const rows = panel.locator('.ui-attention-item');
+  await expect(panel.locator('.attention-sum')).toHaveText(/3 failing\s*2 unknown\s*3 warnings/);
+  const rows = panel.locator('.ui-alert');
   await expect(rows).toHaveCount(6);
-  const severities = await rows.evaluateAll(els => els.map(el => /ui-attention-item-(err|unknown|warn)/.exec(el.className)[1]));
-  expect(severities).toEqual(['err', 'err', 'err', 'unknown', 'unknown', 'warn']);
-  await expect(rows.locator('.ui-attention-title').first()).toContainText('observability');
+  const severities = await rows.evaluateAll(els => els.map(el => el.dataset.attention));
+  expect(severities).toEqual(['err', 'err', 'err', 'warn', 'warn', 'warn']);
+  // Every one of those is drawn as wrong: a restarting or unhealthy container is.
+  await expect(panel.locator('.ui-alert-wrong')).toHaveCount(6);
+  await expect(rows.locator('.ui-alert-text > b').first()).toContainText('observability');
   await expect(item(page, 'observability')).toContainText('Degraded');
   await expect(item(page, 'observability')).toContainText('prometheus: Exited (137) 18 minutes ago');
-  // Unknown is its own severity, with the reported text kept raw.
-  await expect(item(page, 'mystery')).toContainText('Exit code unknown');
-  await expect(item(page, 'edge')).toContainText('Engine did not report a state');
   // An unmanaged container that exited 0 is a finished job, not a problem.
-  await expect(page.locator('.ui-attention')).not.toContainText('adhoc-job');
-  await expect(panel.locator('.ui-attention-more')).toContainText('2 more');
+  await expect(page.locator('.attention-needs')).not.toContainText('adhoc-job');
+  await expect(panel.locator('.ui-note').filter({ hasText: 'more' })).toContainText('2 more');
   await panel.getByRole('link', { name: 'show all' }).click();
   await expect(page).toHaveURL(fixtures.urls.busy + '/attention');
   await expect(page.getByRole('heading', { name: 'Needs attention' })).toBeVisible();
-  await expect(page.locator('.ui-attention-item')).toHaveCount(8);
-  await expect(page.locator('.ui-attention-more')).toHaveCount(0);
+  await expect(page.locator('.attention-needs .ui-alert')).toHaveCount(8);
+  await expect(page.getByRole('link', { name: 'show all' })).toHaveCount(0);
+  // Unknown is its own level, after what is wrong, with the reported text kept raw.
+  const levels = await page.locator('.attention-needs .ui-alert').evaluateAll(els => els.map(el => el.dataset.attention));
+  expect(levels.slice(-2)).toEqual(['unknown', 'unknown']);
+  await expect(item(page, 'mystery')).toContainText('Exit code unknown');
+  await expect(item(page, 'mystery')).toHaveClass(/ui-alert-unknown/);
+  await expect(item(page, 'edge')).toContainText('Engine did not report a state');
   await expect(page.getByRole('navigation', { name: 'Breadcrumb' })).toContainText('Dashboard');
   // The dashboard stays the current section; Esc returns to it.
   await expect(page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Dashboard' })).toHaveAttribute('aria-current', 'page');
@@ -43,14 +48,14 @@ test('attention is ordered failing, then unknown, then warning, and capped at si
 
 test('attention rows open from the keyboard and by click, with one named action each', async ({ page }) => {
   await page.goto(fixtures.urls.busy + '/');
-  const rows = page.locator('.ui-attention-item');
+  const rows = page.locator('.attention-needs .ui-alert');
   await page.keyboard.press('j');
   await expect(rows.first()).toHaveAttribute('aria-selected', 'true');
   await page.keyboard.press('j');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(/\/containers\/[^/]+$/);
   await page.goBack();
-  await rows.filter({ hasText: 'scratch' }).locator('.ui-attention-reason').click();
+  await rows.filter({ hasText: 'scratch' }).locator('.ui-alert-text > i, .ui-alert-text > span:not(.sr-only)').first().click();
   await expect(page).toHaveURL(/\/containers\//);
   await page.goBack();
   await expect(page.getByRole('link', { name: 'Open: observability Degraded' })).toHaveAttribute('href', '/stacks/observability');
@@ -62,8 +67,8 @@ test('the header pill shows the count, with error styling when anything failed',
   const pill = page.locator('#attention-pill');
   await expect(pill).toBeVisible();
   await expect(pill).toContainText('8');
-  await expect(pill).toHaveClass(/ui-attention-pill-err/);
-  await expect(pill).toHaveAttribute('href', '/attention');
+  await expect(pill).toHaveAttribute('data-level', 'wrong');
+  await expect(pill).toHaveAttribute('href', '/');
   await expect(page).toHaveTitle(/^\(8\) Dashboard/);
   // Every page gets it, loaded lazily.
   await page.goto(fixtures.urls.busy + '/images');
@@ -71,10 +76,10 @@ test('the header pill shows the count, with error styling when anything failed',
   await expect(page).toHaveTitle(/^\(8\) Images/);
 });
 
-test('warnings alone keep the warning pill; a calm inventory shows All clear and no pill', async ({ page }) => {
+test('a single problem keeps its count; a calm inventory shows All clear and no pill', async ({ page }) => {
   await page.goto(fixtures.urls.clear + '/');
   await expect(page.getByText('All clear')).toBeVisible();
-  await expect(page.locator('.ui-attention')).toHaveCount(0);
+  await expect(page.locator('.attention-needs')).toHaveCount(0);
   await expect(page.locator('#attention-pill')).toBeHidden();
   await expect(page).toHaveTitle(/^Dashboard/);
   await page.goto(fixtures.urls.clear + '/attention');
@@ -83,14 +88,14 @@ test('warnings alone keep the warning pill; a calm inventory shows All clear and
   await page.goto(fixtures.urls.default ?? fixtureBase + '/');
   const pill = page.locator('#attention-pill');
   await expect(pill).toContainText('1');
-  await expect(pill).not.toHaveClass(/ui-attention-pill-err/);
+  await expect(pill).toHaveAttribute('data-level', 'wrong');
 });
 
 test('an unreadable inventory is an error with the time it was observed, never All clear', async ({ page }) => {
   await page.goto(fixtures.urls.unavailable + '/');
   await expect(page.getByText('All clear')).toHaveCount(0);
   const panel = page.getByRole('region', { name: '2 need attention' });
-  await expect(panel.locator('.ui-attention-item-err')).toHaveCount(2);
+  await expect(panel.locator('.ui-alert[data-attention="err"]')).toHaveCount(2);
   await expect(panel).toContainText('Inventory unavailable');
   const summary = page.getByRole('navigation', { name: 'Inventory summary' });
   await expect(summary).toContainText('containers unavailable');
@@ -108,7 +113,7 @@ test('the pill count refreshes at the live-update cadence and pauses while hidde
   let next = 3;
   await page.route('**/web/attention/count', route => {
     counts++;
-    return route.fulfill({ contentType: 'text/html', body: `<a id="attention-pill" class="ui-attention-pill" href="/attention" data-count="${next}" aria-label="${next} need attention"><span>${next}</span></a>` });
+    return route.fulfill({ contentType: 'text/html', body: `<a id="attention-pill" class="ui-count" href="/" data-count="${next}" data-level="wrong" aria-label="${next} need attention"><b>${next}</b></a>` });
   });
   await page.clock.install();
   await page.goto(fixtureBase + '/containers');
@@ -141,7 +146,7 @@ test('a failed count read keeps the previous pill instead of reporting zero', as
   let fail = false;
   await page.route('**/web/attention/count', route => fail
     ? route.fulfill({ status: 503 })
-    : route.fulfill({ contentType: 'text/html', body: '<a id="attention-pill" class="ui-attention-pill ui-attention-pill-err" href="/attention" data-count="4"><span>4</span></a>' }));
+    : route.fulfill({ contentType: 'text/html', body: '<a id="attention-pill" class="ui-count" href="/" data-count="4" data-level="wrong"><b>4</b></a>' }));
   await page.clock.install();
   await page.goto(fixtureBase + '/');
   await expect(page.locator('#attention-pill')).toContainText('4');
@@ -157,7 +162,7 @@ for (const colorScheme of ['light', 'dark']) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme });
     await page.goto(fixtures.urls.busy + '/');
-    const rows = page.locator('.ui-attention-item');
+    const rows = page.locator('.attention-needs .ui-alert');
     await expect(rows).toHaveCount(6);
     for (const action of await rows.locator('.ui-button').all()) {
       // Below the fold is fine; cut off sideways is not.
@@ -182,7 +187,7 @@ test('attention honours reduced motion and has no animation of its own', async (
   await expect(pill).toBeVisible();
   await expect(pill).toHaveAttribute('data-count', '8');
   await page.waitForLoadState('networkidle');
-  const names = await page.locator('.ui-attention, .ui-attention-item, .ui-attention-pill').evaluateAll(els =>
+  const names = await page.locator('.attention-needs, .attention-needs .ui-alert, #attention-pill').evaluateAll(els =>
     els.flatMap(el => ['', '::before', '::after'].map(pseudo => getComputedStyle(el, pseudo || null).animationName)));
   // One panel, six rows and the pill, each checked on the element and both pseudo-elements.
   expect(names).toHaveLength(8 * 3);
@@ -214,11 +219,13 @@ test('containers: problems come first, each state has one badge with the raw sta
   };
   for (const [name, [badge, status]] of Object.entries(expected)) {
     const row = rowFor(page, name);
-    await expect(row.locator('.ui-badge')).toHaveText(badge);
+    // A fine state is the mark alone; every other one also says it.
+    if (badge === 'Running') await expect(row.locator('.ui-state [role="img"]')).toHaveAttribute('aria-label', badge);
+    else await expect(row.locator('.ui-state .ui-word')).toHaveText(badge);
     await expect(row.locator('[data-col="status"]')).toHaveText(status);
   }
-  await expect(rowFor(page, 'prometheus').locator('.ui-badge')).toHaveClass(/ui-badge-err/);
-  await expect(rowFor(page, 'edge').locator('.ui-badge')).toHaveClass(/ui-badge-unknown/);
+  await expect(rowFor(page, 'prometheus').locator('.ui-state .ui-mark')).toHaveClass(/ui-mark-wrong/);
+  await expect(rowFor(page, 'edge').locator('.ui-state .ui-mark')).toHaveClass(/ui-mark-unknown/);
 });
 
 test('containers: chips count and filter, unknown is its own chip, and the text filter combines with them', async ({ page }) => {
@@ -305,7 +312,7 @@ for (const colorScheme of ['light', 'dark']) {
     await expect(page.locator('#containers-body tr[data-inventory-row]').first()).toBeVisible();
     await expect(page.locator('thead')).toBeHidden();
     const card = rowFor(page, 'prometheus');
-    await expect(card.locator('.ui-badge')).toBeInViewport();
+    await expect(card.locator('.ui-state')).toBeInViewport();
     await expect(card.getByRole('button', { name: 'Start', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(card.getByRole('link', { name: 'Logs for prometheus' })).toBeInViewport({ ratio: 1 });
     await expect(rowFor(page, 'grafana').getByRole('button', { name: 'Emergency stop' })).toBeVisible();

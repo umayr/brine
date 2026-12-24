@@ -131,7 +131,7 @@ test('containers: chips keep a problem container reachable and the filter is the
   await expect(page.getByRole('searchbox', { name: 'Search containers' })).toBeFocused();
 });
 
-test('inventory row and action heights, status badges, and separate stack columns', async ({ page }) => {
+test('inventory row and action heights, state marks, and separate stack columns', async ({ page }) => {
   await page.goto(`${base}/containers`);
   const rows = page.locator('#containers-body [data-inventory-row]');
   await expect(rows).toHaveCount(4);
@@ -139,7 +139,7 @@ test('inventory row and action heights, status badges, and separate stack column
   expect(new Set(heights).size, 'rows share one height').toBe(1);
   const actions = rows.locator('.ui-button');
   expect(await actions.evaluateAll(els => Array.from(new Set(els.map(el => el.getBoundingClientRect().height))))).toEqual([await actions.first().evaluate(el => el.getBoundingClientRect().height)]);
-  await expect(rows.first().locator('.ui-badge')).toHaveCSS('border-top-style', 'solid');
+  await expect(rows.first().locator('.ui-state .ui-mark')).toBeVisible();
   await page.goto(`${base}/stacks`);
   const table = page.getByRole('table', { name: 'Stacks' });
   for (const name of ['Stack', 'State', 'Services', 'Source', 'Target', 'Updated']) await expect(table.getByRole('columnheader', { name })).toBeVisible();
