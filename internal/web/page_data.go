@@ -87,6 +87,9 @@ type stackNewData struct {
 type stackDetailData struct {
 	// Owner is set for the signed-in owner, who alone is given deploy history.
 	Owner bool
+	// NewerRecipe is set for an owner when the catalog's app has a newer recipe
+	// than the stack took.
+	NewerRecipe bool
 	// SourceHistory is whether retained revisions are on, so that Restore has
 	// something to do.
 	SourceHistory bool
@@ -104,6 +107,7 @@ type stackDetailData struct {
 	GitStateDetail  string
 	GitUnpushed     string
 	GitCanCommit    bool
+	ReadOnly        bool // nothing of the stack's files is edited here
 	Stack           *store.Stack
 	Files           []string
 	ActiveFile      string
@@ -207,7 +211,10 @@ type stackEditorData struct {
 	ReadOnlyFile bool
 	// ReadOnlyStack is a stack of a read-only repository: nothing is edited,
 	// added or removed.
-	ReadOnlyStack     bool
+	ReadOnlyStack bool
+	// Pending is a stack whose edits are kept as a change of its repository, and
+	// Changed whether it has one.
+	Pending, Changed  bool
 	FileSize          int
 	DownloadURL       string
 	NestedListWarning bool

@@ -4,7 +4,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 
 ## Built-in limits
 
-- One engine per Brine or agent process; a stack has one target.
+- One engine per Brine or agent process; a stack has one target. Changing it
+  moves no data: [move a stack by hand](moving-a-stack.md).
 - One run goes through its stacks one at a time, and a run interrupted by a
   restart is not resumed.
 - No prune: only [unused images](containers.md#disk-usage) are removed, after a
@@ -17,28 +18,32 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   written with `docker.io/`. The host asks the registry before it hands a login to
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
-- A [later version](deploying.md#later-versions) sends no alert.
+- A container that ended with exit 137 counts as crashed unless Brine stopped the
+  stack: a kill cannot be told from a `docker stop` of a program that ignores it,
+  or from an emergency stop. [Alerts](alerts.md#an-app-broke) and Needs attention
+  both say so.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes. An
   [update rule](deploying.md#updates-by-themselves) would take it.
 - An update rule knows an update as bad only when the deploy fails, so give
   services a health check. A rollback does not undo what the new version did to
   data.
-- Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
-  be edited in Brine, and a repository's settings cannot be changed: to change
-  one, delete its stacks and connect it again.
+- A repository's address, branch, folder and interval
+  [cannot be changed](git.md#a-repository-with-many-stacks): delete its stacks and
+  connect it again. [Changes from Brine](git.md#changes-from-brine) reach only the
+  Pkl files directly in a stack's folder.
 
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,
-  a GPU, a network driver other than bridge, a fixed address on the app's own
+  a GPU that is not NVIDIA's, a network driver other than bridge, a fixed address on the app's own
   network, `container_name`.
 - **Why:** Dill has no such setting, the recipe needs a subnet of its own first,
   or the old container still holds the name, which becomes a network alias here.
 - **Do:** read both lists before **Create stack**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
-- Rootless Podman does not report a container's devices: add them to the recipe
-  yourself.
+- Podman does not say which GPUs a container asked for, and rootless Podman none
+  of its devices: add `gpus` or `devices` to the recipe yourself.
 
 ## A macvlan or ipvlan container is cut off from its own host
 

@@ -188,7 +188,11 @@ func advice(p *Problem, value *yaml.Node) string {
 	case "extends", "include":
 		return "Copy the settings into this file."
 	case "deploy":
-		return "Only resources.limits with memory and cpus is converted, and they must match mem_limit and cpus. Remove the rest."
+		return "Only resources.limits with memory and cpus, which must match mem_limit and cpus, and NVIDIA GPUs in resources.reservations.devices are converted. Remove the rest."
+	case "gpus":
+		return "Write all, or one entry with count or device_ids for NVIDIA GPUs. Give an AMD or Intel GPU with devices, such as /dev/dri."
+	case "runtime":
+		return "Remove it. For an NVIDIA GPU write gpus: all instead."
 	case "ports":
 		return `Write each port as "HOST:CONTAINER", such as "8080:80". A variable may stand for a whole number or address.`
 	case "volumes":

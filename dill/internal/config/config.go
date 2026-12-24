@@ -58,6 +58,7 @@ type Service struct {
 	Init           *bool                          `json:"init"`
 	CapAdd         []string                       `json:"capAdd"`
 	Devices        []Device                       `json:"devices"`
+	GPUs           *GPUs                          `json:"gpus"`
 	Cpuset         Cpuset                         `json:"cpuset"`         // canonical engine string, decoded from a list
 	MemLimit       *int64                         `json:"memLimit"`       // bytes
 	MemReservation *int64                         `json:"memReservation"` // bytes

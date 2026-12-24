@@ -115,6 +115,10 @@ func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		text, link = "an automatic "+action+" did not run ("+item.State+"). Open the stack.", page
 	case item.Kind == "auto_deploy_waiting":
 		text, link = "an automatic deploy is waiting for you ("+item.State+"). Open the stack.", page
+	case item.Kind == "app_broke" && item.State == "fine":
+		text, link = "fine again.", page
+	case item.Kind == "app_broke":
+		text, link = "broken: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "snapshot_failed":
 		text, link = "a snapshot save failed ("+strings.Join(item.Services, ", ")+"). Open the stack's History.", history
 	case item.Kind == "rollback":

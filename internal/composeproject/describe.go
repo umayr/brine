@@ -138,7 +138,7 @@ func Describe(in Input) (Description, error) {
 	}
 	// It reports none, even for a container that has some.
 	if in.Podman && in.Rootless {
-		d.out.Notes = append(d.out.Notes, "Rootless Podman does not say which devices a container has: add any the app uses under devices.")
+		d.out.Notes = append(d.out.Notes, "Rootless Podman does not say which devices a container has: add any the app uses under devices, and NVIDIA GPUs under gpus.")
 	}
 	doc := object{"services": services}
 	if len(d.volumes) > 0 {
@@ -656,7 +656,13 @@ func (d *describer) privileges(s object, host *container.HostConfig) {
 		s["cap_drop"] = drop
 	}
 	var devices []string
+	nvidia := false
 	for _, device := range host.Devices {
+		// What Podman's GPU request became when the container started.
+		if d.in.Podman && strings.HasPrefix(device.PathOnHost, "/dev/nvidia") {
+			nvidia = true
+			continue
+		}
 		if !strings.HasPrefix(device.PathOnHost, "/dev/") {
 			d.block("the device %s is not under /dev/, which Dill cannot give.", device.PathOnHost)
 			continue
@@ -667,11 +673,17 @@ func (d *describer) privileges(s object, host *container.HostConfig) {
 		}
 		devices = append(devices, spec)
 	}
-	if len(devices) > 0 {
+	gpus, named := gpuRequest(host.DeviceRequests)
+	if devices = append(devices, named...); len(devices) > 0 {
 		s["devices"] = devices
 	}
-	if len(host.DeviceRequests) > 0 {
-		d.block("it uses GPUs or other devices by request, which Dill cannot give.")
+	if nvidia {
+		d.note("it uses NVIDIA GPUs, and Podman does not say which it asked for: add gpus to the recipe.")
+	}
+	if gpus != nil {
+		s["gpus"] = []object{gpus}
+	} else if len(host.DeviceRequests) > 0 && named == nil {
+		d.block("it asks for devices other than NVIDIA GPUs, or in more than one request, which Dill cannot.")
 	}
 	if len(host.DeviceCgroupRules) > 0 {
 		d.block("it has device rules, which Dill does not have.")
@@ -703,12 +715,38 @@ func (d *describer) privileges(s object, host *container.HostConfig) {
 	if host.UsernsMode.IsHost() {
 		d.note("it opts out of user namespaces, which is left out.")
 	}
-	if !slices.Contains(runtimes, host.Runtime) {
+	// The nvidia runtime adds nothing to a container that asks for its GPUs.
+	if !slices.Contains(runtimes, host.Runtime) && !(host.Runtime == "nvidia" && (gpus != nil || named != nil)) {
 		d.block("it runs with the %s runtime, which Dill cannot choose.", host.Runtime)
 	}
 	if len(host.GroupAdd) > 0 {
 		s["group_add"] = host.GroupAdd
 	}
+}
+
+// gpuRequest is a container's one request for NVIDIA GPUs as Compose writes it
+// under gpus, or, by their CDI names, under devices.
+func gpuRequest(requests []container.DeviceRequest) (gpus object, named []string) {
+	if len(requests) != 1 {
+		return nil, nil
+	}
+	r := requests[0]
+	if r.Driver == "cdi" && !slices.ContainsFunc(r.DeviceIDs, func(id string) bool { return !strings.HasPrefix(id, "nvidia.com/gpu=") }) {
+		return nil, r.DeviceIDs
+	}
+	if r.Driver != "" && r.Driver != "nvidia" || len(r.Options) > 0 || len(r.Capabilities) != 1 || !slices.Contains(r.Capabilities[0], "gpu") {
+		return nil, nil
+	}
+	out := object{"capabilities": r.Capabilities[0]}
+	switch {
+	case len(r.DeviceIDs) > 0:
+		out["device_ids"] = r.DeviceIDs
+	case r.Count == -1:
+		out["count"] = "all"
+	default:
+		out["count"] = r.Count
+	}
+	return out, nil
 }
 
 func (d *describer) settings(s object, info container.InspectResponse) {

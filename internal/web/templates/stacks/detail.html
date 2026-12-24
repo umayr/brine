@@ -22,7 +22,7 @@
 {{define "content"}}
 <div class="stack-page">
   {{$name := .Stack.Name}}
-  {{$readOnly := and .Stack.Git .Stack.Git.ReadOnly}}
+  {{$readOnly := .ReadOnly}}
   <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><span aria-current="page">{{$name}}</span></nav>
   <div class="stack-head">
     <span class="stack-head-name{{if .News}} stack-head-quiet{{end}}" id="stack-head-name">
@@ -203,6 +203,7 @@
           <div id="host-target-result" role="status"></div>{{end}}</dd></div>
         <div><dt>Engine</dt><dd>{{.EngineAlignment.RuntimeEngine}}</dd></div>
         <div><dt>Entrypoint</dt><dd>{{.Stack.EffectiveEntrypoint}}</dd></div>
+        {{if .NewerRecipe}}<div id="stack-recipe"><dt>Catalog</dt><dd>The catalog has a newer recipe for this app <a class="ui-button ui-button-outline ui-button-xs" href="/stacks/{{$name}}/recipe">Review</a></dd></div>{{end}}
         <div id="stack-deploy-facts"><dt>Last deploy</dt><dd>
           {{with .Deployed}}{{if .Show}}<span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/state" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/state" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/state" (dict "Tone" "err" "Label" .)}}{{end}}{{with .Note}} <span class="stack-help" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
           {{with .LastDeploy}}<span data-last-deploy><span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{with .Who}} by <bdi>{{.}}</bdi>{{end}}</span>{{else}}{{if not $.Deployed.Show}}{{if $.Sent}}not known{{else}}none recorded{{end}}{{end}}{{end}}</dd></div>
@@ -255,7 +256,7 @@
         <div class="stack-panel-lead">
           {{icon "git-branch"}}
           <h2 class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source {{icon "chevron-down"}}</button></h2>
-          {{if .Stack.Git.ReadOnly}}<span class="ui-word">read-only</span>{{end}}
+          {{if $readOnly}}<span class="ui-word">read-only</span>{{end}}
           <span id="git-flags" class="stack-contents">{{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-word">auto-deploy on</span>{{else}}<span class="ui-word">auto-deploy paused</span>{{end}}{{end}}</span>
         </div>
         <div id="git-source-actions"><div class="git-source-actions">

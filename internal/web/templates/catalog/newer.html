@@ -1,0 +1,63 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Newer recipe for {{.Stack}} — Brine{{end}}
+{{define "header"}}{{end}}
+
+{{define "content"}}
+<div class="draft-page">
+{{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" .Stack (printf "/stacks/%s" .Stack) "Newer recipe" ""))}}
+<div class="ui-head"><h1 class="ui-head-title">Newer recipe for {{.Stack}}</h1></div>
+{{with .AppName}}<p class="set-lead">What the catalog changed in {{.}} since this stack took it, put onto the stack's own file. Accept saves it and deploys nothing.</p>{{end}}
+{{with .From}}<p class="ui-note">From {{.}}, not from Brine. Read the recipe before you deploy it.</p>{{end}}
+{{with .Note}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "alert" "Attr" (attr "id" "recipe-note"))}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+{{with .Problems}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "recipe-problems"))}}<b>Refused</b>{{template "ui/alert-more"}}<ul>{{range .}}<li>{{.}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
+{{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>The catalog's recipe holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-close"}}{{end}}
+{{if .Refused}}
+<p class="ui-note" id="recipe-refused">{{.Refused}}</p>
+{{else if .Conflicts}}
+<form class="lib-form" method="post" action="/stacks/{{.Stack}}/recipe">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}">
+  <p class="set-note">Your edits and the app's changes overlap in {{if eq (len .Conflicts) 1}}one place{{else}}{{len .Conflicts}} places{{end}}. Choose for each; you can edit the result by hand next.</p>
+  {{range .Conflicts}}<fieldset class="recipe-conflict">
+    {{if gt (len $.Conflicts) 1}}<legend>Place {{.Number}}</legend>{{else}}<legend class="sr-only">The overlapping lines</legend>{{end}}
+    <label><input type="radio" name="choice_{{.N}}" value="mine" required{{if eq .Chosen "mine"}} checked{{end}}> Keep the stack's</label>
+    <pre class="ui-diff-src" tabindex="0" aria-label="The stack's lines{{if gt (len $.Conflicts) 1}}, place {{.Number}}{{end}}">{{if .Mine}}{{.Mine}}{{else}}(nothing){{end}}</pre>
+    <label><input type="radio" name="choice_{{.N}}" value="theirs"{{if eq .Chosen "theirs"}} checked{{end}}> Take the catalog's</label>
+    <pre class="ui-diff-src" tabindex="0" aria-label="The catalog's lines{{if gt (len $.Conflicts) 1}}, place {{.Number}}{{end}}">{{if .Theirs}}{{.Theirs}}{{else}}(nothing){{end}}</pre>
+  </fieldset>{{end}}
+  <div class="nf-actions"><button type="submit" class="ui-button ui-button-primary">Show the difference</button></div>
+</form>
+{{else}}
+<form class="lib-form" method="post" action="/stacks/{{.Stack}}/recipe/accept">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="seen" value="{{.Seen}}"><input type="hidden" name="shown" value="{{.Shown}}">
+  {{if .Met}}<p class="set-note"><a href="/stacks/{{.Stack}}/recipe">Choose again</a></p>{{end}}
+  <section aria-labelledby="recipe-difference">
+    <h2 id="recipe-difference" class="ui-section-title">Difference</h2>
+    {{template "ui/file-diffs" .Files}}
+    {{if not .Files}}<p class="ui-note">The stack's file stays as it is. Accept only records that it has this recipe.</p>{{end}}
+    {{with .Blocked}}<p class="ui-note">{{.}}</p>{{end}}
+  </section>
+  <details class="recipe-edit">
+    <summary>Edit the file by hand</summary>
+    <textarea class="ui-input ui-mono" name="file" rows="20" spellcheck="false" autocapitalize="off" autocomplete="off" aria-label="The file as it will be saved">
+{{.Result}}</textarea>
+    <button type="submit" class="ui-button ui-button-outline ui-button-xs" formaction="/stacks/{{.Stack}}/recipe" formnovalidate>Show the difference again</button>
+  </details>
+  {{with .Kept}}<p class="set-note">New in the form and already set on this stack, so kept: {{range $i, $l := .}}{{if $i}}, {{end}}{{$l}}{{end}}.</p>{{end}}
+  {{if .Asked}}<section aria-labelledby="recipe-inputs">
+    <h2 id="recipe-inputs" class="ui-section-title">New settings</h2>
+    <div class="ui-form">{{range .Asked}}{{template "ui/catalog-input" (dict "Input" .Input "Value" .Value)}}{{end}}</div>
+  </section>{{end}}
+  <div class="nf-actions">
+    {{if not .Blocked}}<button type="submit" class="ui-button ui-button-primary">Accept</button>{{end}}
+    <a href="/stacks/{{.Stack}}" class="ui-button ui-button-ghost">Cancel</a>
+  </div>
+</form>
+{{end}}
+{{if .Recipe}}<form class="recipe-skip" method="post" action="/stacks/{{.Stack}}/recipe/skip">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="recipe" value="{{.Recipe}}">
+  <button type="submit" class="ui-button ui-button-outline">Skip this one</button>
+  <span class="ui-cell-sub">Not offered again until the recipe changes.</span>
+</form>{{end}}
+</div>
+{{end}}

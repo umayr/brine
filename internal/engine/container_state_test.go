@@ -67,3 +67,24 @@ func TestCrashLoopIsNeverRunning(t *testing.T) {
 		}
 	}
 }
+
+// Podman says stopped from the end of a process until it has cleaned up.
+func TestPodmansStoppedIsExitedOrRestarting(t *testing.T) {
+	two, none := uint64(2), uint64(0)
+	for _, c := range []struct {
+		status string
+		count  *uint64
+		want   string
+	}{
+		{"Exited (1) Less than a second ago", &two, "restarting"},
+		{"Exited (1) 3 hours ago", &two, "exited"},
+		{"Exited (1) 2 seconds ago", &none, "exited"},
+		{"Exited (1) 2 seconds ago", nil, "exited"},
+	} {
+		got := ContainerInfo{State: "stopped", Status: c.status, RestartCount: c.count}
+		SettleState(&got)
+		if got.State != c.want {
+			t.Errorf("%q: %s, want %s", c.status, got.State, c.want)
+		}
+	}
+}

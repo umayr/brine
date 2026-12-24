@@ -15,7 +15,7 @@
     {{else}}{{range $d := .Destinations}}<article class="set-provider" aria-label="{{$d.Name}}">
       <h3><bdi>{{$d.Name}}</bdi></h3>
       {{if $d.Broken}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="set-alert-error">{{$d.Error}}</span>{{template "ui/alert-close"}}
-      {{if $.BrowserSession}}<form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
+      {{if $.BrowserSession}}<form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" data-ask="Remove destination" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
       <div id="alert-result-{{$d.ID}}" role="status" aria-live="polite"></div>{{end}}
       {{else}}
       {{if or (ne $d.Name $d.Label) $d.Address}}<p>{{$d.Label}}{{if $d.Address}} · <bdi>{{$d.Address}}</bdi>{{end}}</p>{{end}}
@@ -23,7 +23,7 @@
       {{if $.BrowserSession}}
       <div class="set-actions-inline">
         <form hx-post="/settings/alerts/{{$d.ID}}/test" hx-target="#alert-result-{{$d.ID}}" hx-disabled-elt="find button"><button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Send a test to {{$d.Name}}">Send a test</button></form>
-        <form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
+        <form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" data-ask="Remove destination" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
       </div>
       <div id="alert-result-{{$d.ID}}" role="status" aria-live="polite"></div>
       <details class="set-alert-edit"><summary>Edit</summary>

@@ -310,7 +310,7 @@ func (s *FSRecipeStore) seed() error {
 			body: `["web"] {
   image = "docker.io/library/nginx:alpine"
   ports {
-    new Port { target = 80; published = 8080 }
+    new Port { target = 80; published = 8081 }
   }
 }`,
 		},

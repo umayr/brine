@@ -120,24 +120,24 @@ func (e *DockerEngine) listContainers(ctx context.Context) ([]ContainerInfo, err
 	return out, nil
 }
 
-// settleStates reads the restart count of each container that has only just
-// started, which the list does not carry, and marks the ones between restarts.
+// settleStates reads the restart count of each container that may be between
+// restarts, which the list does not carry, and settles their states.
 func (e *DockerEngine) settleStates(ctx context.Context, out []ContainerInfo) {
-	var recent []ContainerInfo
+	var unsettled []ContainerInfo
 	for _, c := range out {
-		if c.State == "running" && startedRecently(c.Status) {
-			recent = append(recent, c)
+		if c.State == "running" && startedRecently(c.Status) || c.State == "stopped" {
+			unsettled = append(unsettled, c)
 		}
 	}
-	if len(recent) == 0 {
+	if len(unsettled) == 0 {
 		return
 	}
-	counts := e.ReadRestartCounts(ctx, recent)
+	counts := e.ReadRestartCounts(ctx, unsettled)
 	for i := range out {
 		if n, ok := counts[out[i].ID]; ok {
 			out[i].RestartCount = &n
-			SettleState(&out[i])
 		}
+		SettleState(&out[i])
 	}
 }
 
@@ -281,9 +281,17 @@ func (e *DockerEngine) inspect(ctx context.Context, id string) (*ContainerInfo, 
 		}
 		sort.SliceStable(info.Mounts, func(i, j int) bool { return info.Mounts[i].Destination < info.Mounts[j].Destination })
 	}
-	if started, err := time.Parse(time.RFC3339Nano, resp.State.StartedAt); err == nil &&
-		info.State == "running" && resp.RestartCount > 0 && time.Since(started) < steadyAfter {
+	// As SettleState does for a listed one.
+	since := resp.State.StartedAt
+	if info.State == "stopped" {
+		since = resp.State.FinishedAt
+	}
+	at, err := time.Parse(time.RFC3339Nano, since)
+	switch again := err == nil && resp.RestartCount > 0 && time.Since(at) < steadyAfter; {
+	case again && (info.State == "running" || info.State == "stopped"):
 		info.State, info.Status = "restarting", "restarting"
+	case info.State == "stopped":
+		info.State, info.Status = "exited", "exited"
 	}
 	configured := resp.Config.Healthcheck != nil && len(resp.Config.Healthcheck.Test) > 0 && resp.Config.Healthcheck.Test[0] != "NONE"
 	info.HealthConfigured = &configured

@@ -853,13 +853,23 @@ func refusedSecretFiles(r *agentapi.Refusal) string {
 	return strings.Join(names, ", ")
 }
 
-// removeUnsupported reports whether a refusal is that of an agent from before
-// snapshot removal: its Dill refuses a snapshot block that has a remove command
-// as a recipe with an unknown property, in these words.
-func removeUnsupported(r *agentapi.Refusal) bool {
-	const words = `unknown property "remove"`
-	return hostdeploy.BaseReason(r.GetReason()) == "invalid_config" && (strings.Contains(r.GetDetail(), words) ||
-		slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }))
+// tooNewFor says what of the recipe an older agent refuses, or "": its Dill
+// answers a property from after it as an unknown one, in these words.
+func tooNewFor(r *agentapi.Refusal) string {
+	if hostdeploy.BaseReason(r.GetReason()) != "invalid_config" {
+		return ""
+	}
+	for property, what := range map[string]string{
+		"remove": "a remove command for expired snapshots",
+		"gpus":   "a service with GPUs",
+	} {
+		words := fmt.Sprintf("unknown property %q", property)
+		if strings.Contains(r.GetDetail(), words) ||
+			slices.ContainsFunc(r.GetDiagnostics(), func(d *agentapi.Diagnostic) bool { return strings.Contains(d.GetMessage(), words) }) {
+			return what
+		}
+	}
+	return ""
 }
 
 // RefusalWords is what the stack page says of a refusal, for the API to say
@@ -898,9 +908,9 @@ func (h *Handler) stackMessage(stack *store.Stack, err error) hostNoticeData {
 	if refused.Refusal.GetReason() == hostdeploy.ReasonDataUnknown {
 		n.Unknown = h.unknownData(stack, nil, nil, nil)
 	}
-	if removeUnsupported(refused.Refusal) {
+	if what := tooNewFor(refused.Refusal); what != "" {
 		n.Title = "Update this host's agent"
-		n.Text = "The recipe has a remove command for expired snapshots, which the agent on this host is too old for. Update the agent, or take the command out of the recipe. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
+		n.Text = "The recipe has " + what + ", which the agent on this host is too old for. Update the agent, or take that out of the recipe. Nothing was sent. Reason reported: " + refused.Refusal.GetReason()
 	}
 	raw := refused.Refusal.GetDetail()
 	for _, d := range refused.Refusal.GetDiagnostics() {

@@ -223,6 +223,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		GitStateDetail:   gitStateDetail,
 		GitUnpushed:      gitUnpushed,
 		GitCanCommit:     gitCanCommit,
+		ReadOnly:         h.readOnly(stack),
 		pageData:         pageData{Page: "stacks", ParentHref: "/stacks"},
 		Stack:            stack,
 		Files:            files,
@@ -233,6 +234,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if role.CanOwn() {
 		detail.Variables = h.stackVariables(name, variableError)
 		detail.ManagedSecrets = h.usesManagedSecrets(name)
+		// A stack from Git can only be refused it, so it is not told.
+		detail.NewerRecipe = stack.Git == nil && h.recipeOf(stack).State == recipeNewer
 	}
 	detail.NeededSecrets = neededSecrets(r)
 	h.addHostTarget(r.Context(), detail, stack)
@@ -311,7 +314,17 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if stack.Git != nil && !h.shippedFile(r.Context(), name, activeFile) {
+	change, pending, err := h.pending(stack)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	typed, changed := change.Files[activeFile]
+	if typed.Deleted {
+		http.Error(w, "The pending change of "+name+" deletes "+activeFile, http.StatusNotFound)
+		return
+	}
+	if stack.Git != nil && !changed && !h.shippedFile(r.Context(), name, activeFile) {
 		http.Error(w, activeFile+" is "+store.ErrNotKept.Error(), http.StatusNotFound)
 		return
 	}
@@ -339,6 +352,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Unable to list stack files", http.StatusInternalServerError)
 		return
 	}
+	files = pendingList(files, change)
 	nestedListWarning := false
 	if local, ok := h.store.(store.LocalEditorWorkspace); ok {
 		nested, err := local.LocalEditorFiles(name)
@@ -353,7 +367,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		entrypoint = "compose.pkl"
 	}
 	// A read-only repository is only shown, as on the stack page.
-	readOnly := stack.Git != nil && stack.Git.ReadOnly
+	readOnly := h.readOnly(stack)
 	size := len(content)
 	binary := !store.IsPklFile(path.Base(activeFile)) && store.IsBinary([]byte(content))
 	fileContents := map[string]string{activeFile: content}
@@ -361,7 +375,7 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 	if binary {
 		content, fileContents = "", map[string]string{}
 	}
-	if activeFile != entrypoint {
+	if activeFile != entrypoint || changed { // what is deployed, not what is typed
 		entrypointContent, err := h.store.ReadFile(name, entrypoint)
 		if err != nil {
 			http.Error(w, "Unable to read stack entrypoint", http.StatusInternalServerError)
@@ -380,6 +394,8 @@ func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
 		BinaryFile:         binary,
 		ReadOnlyFile:       gitFile || readOnly,
 		ReadOnlyStack:      readOnly,
+		Pending:            pending,
+		Changed:            len(change.Files) > 0,
 		FileSize:           size,
 		DownloadURL:        "/web/stacks/" + url.PathEscape(name) + "/download?file=" + url.QueryEscape(activeFile),
 		ActiveFileURL:      url.PathEscape(activeFile),
@@ -443,6 +459,17 @@ func isNestedModule(filename string) bool {
 }
 
 func (h *Handler) editorReadFile(name, filename string) (string, error) {
+	if stack, err := h.store.Get(name); err == nil {
+		change, _, err := h.pending(stack)
+		if err != nil {
+			return "", err
+		}
+		if f, ok := change.Files[filename]; f.Deleted {
+			return "", fs.ErrNotExist
+		} else if ok {
+			return f.Text, nil
+		}
+	}
 	if isNestedModule(filename) {
 		if local, ok := h.store.(store.LocalEditorWorkspace); ok {
 			return local.ReadLocalEditorFile(name, filename)
@@ -593,6 +620,12 @@ func (h *Handler) stackUpdate(w http.ResponseWriter, r *http.Request) {
 	if h.refuseStaleSave(w, r, name, opened, pkl) {
 		return
 	}
+	if h.pendingEdit(w, r, name, "/stacks/"+name, func(st *store.Stack, by string) error {
+		w.Header().Set(fileHashHeader, store.ContentHash([]byte(pkl)))
+		return h.repos.WriteFile(r.Context(), st, opened, pkl, by)
+	}) {
+		return
+	}
 	made, ok := h.changing(w, r, name)
 	if !ok {
 		return
@@ -649,16 +682,16 @@ func (h *Handler) stackValidate(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "warning", "Only Pkl files are validated. This file is kept as it is.")
 		return
 	}
-	path := stack.PklPath
+	file := filepath.Base(stack.PklPath)
 	if filename := r.FormValue("active_file"); filename != "" {
-		if _, err := h.store.ReadFile(name, filename); err != nil {
+		if _, err := h.editorReadFile(name, filename); err != nil {
 			h.renderAlert(w, "error", err.Error())
 			return
 		}
-		path = filepath.Join(filepath.Dir(stack.PklPath), filename)
+		file = filename
 	}
-	if err := h.validateCopy(r.Context(), path, &content[0], release); err != nil {
-		h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(path), true)
+	if err := h.validateCopy(r.Context(), stack, file, &content[0], release); err != nil {
+		h.renderValidationFailure(w, "Draft validation failed:\n", err, filepath.Base(file), true)
 		return
 	}
 	h.renderAlert(w, "success", "Draft validated. Changes are not saved by validation.")
@@ -683,17 +716,23 @@ func (h *Handler) stackValidateSaved(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) validateSaved(w http.ResponseWriter, r *http.Request, stack *store.Stack, release func()) {
-	if err := h.validateCopy(r.Context(), stack.PklPath, nil, release); err != nil {
+	if err := h.validateCopy(r.Context(), stack, "", nil, release); err != nil {
 		h.renderValidationFailure(w, "Saved entrypoint validation failed:\n", err, "", false)
 		return
 	}
 	h.renderAlert(w, "success", "Saved entrypoint validated.")
 }
 
-// validateCopy checks a private copy of the file's folder, releasing the
-// stack's lock once it is made.
-func (h *Handler) validateCopy(ctx context.Context, path string, text *string, release func()) error {
-	copied, err := h.agent.Dill().Copy(path)
+// validateCopy checks a private copy of the stack's folder, releasing the
+// stack's lock once it is made: what is saved, or text typed for file.
+func (h *Handler) validateCopy(ctx context.Context, stack *store.Stack, file string, text *string, release func()) error {
+	var copied *dill.Copy
+	var err error
+	if text == nil {
+		copied, err = h.agent.Dill().Copy(stack.PklPath)
+	} else {
+		copied, err = h.draftCopy(stack, file)
+	}
 	release()
 	if err != nil {
 		return err
@@ -729,17 +768,14 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 	}
 	content := r.FormValue("pkl_content")
 
-	// Derive the path for context (PKL import resolution); content comes from the form.
-	formatPath := stack.PklPath
 	if activeFile != "" {
-		if _, err := h.store.ReadFile(name, activeFile); err != nil {
+		if _, err := h.editorReadFile(name, activeFile); err != nil {
 			http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		formatPath = filepath.Join(filepath.Dir(stack.PklPath), activeFile)
 	}
 
-	formatted, err := h.agent.Dill().Fmt(r.Context(), formatPath, content)
+	formatted, err := h.agent.Dill().Fmt(r.Context(), stack.PklPath, content)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusUnprocessableEntity)
 		return
@@ -797,6 +833,14 @@ func (h *Handler) stackFileCreate(w http.ResponseWriter, r *http.Request) {
 	filename := r.FormValue("filename")
 	if filename == "" {
 		h.renderAlert(w, "error", "Filename is required")
+		return
+	}
+	if h.pendingEdit(w, r, name, "/stacks/"+name+"/edit?file="+url.QueryEscape(filename), func(st *store.Stack, by string) error {
+		if _, err := h.editorReadFile(name, filename); err == nil {
+			return fmt.Errorf("%s is already a file of the stack", filename)
+		}
+		return h.repos.WriteFile(r.Context(), st, filename, "", by)
+	}) {
 		return
 	}
 	made, ok := h.changing(w, r, name)
@@ -858,6 +902,11 @@ func (h *Handler) stackFileDelete(w http.ResponseWriter, r *http.Request) {
 	}
 	defer unlock()
 	filename := routeFilename(r)
+	if h.pendingEdit(w, r, name, "/stacks/"+name+"/edit", func(st *store.Stack, by string) error {
+		return h.repos.DeleteFile(r.Context(), st, filename, by)
+	}) {
+		return
+	}
 	made, ok := h.changing(w, r, name)
 	if !ok {
 		return
@@ -1219,6 +1268,12 @@ func (h *Handler) stackFileUpload(w http.ResponseWriter, r *http.Request) {
 	audit.NoteObject(r.Context(), name+"/"+filename)
 	w.Header().Set("HX-Redirect", checkpointNotice(w, checkpoint(name), "/stacks/"+name+"/edit?file="+url.QueryEscape(filename)))
 	w.WriteHeader(http.StatusOK)
+}
+
+// readOnly reports whether the stack's files are only shown: its repository is
+// read-only and takes no change from Brine.
+func (h *Handler) readOnly(st *store.Stack) bool {
+	return st.Git != nil && st.Git.ReadOnly && !h.repos.AllowsChanges(st)
 }
 
 func (h *Handler) isGitStack(name string) bool {

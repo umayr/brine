@@ -24,6 +24,8 @@ type resourceFields struct {
 	privileged               bool
 	capAdd                   []string
 	devices                  []config.Device
+	gpus                     *config.GPUs
+	gpuCapabilities          string // of the driver, for gpuCapabilitiesEnv
 }
 
 type cpuItem struct {
@@ -201,20 +203,36 @@ func parseCapAdd(n *yaml.Node) ([]string, error) {
 	return out, nil
 }
 
-func parseDevices(n *yaml.Node) ([]config.Device, error) {
+// parseDevices reads devices, and the GPUs among them that go by their CDI names.
+func parseDevices(n *yaml.Node) ([]config.Device, *config.GPUs, error) {
 	if n == nil || n.Kind != yaml.SequenceNode || len(n.Content) == 0 {
-		return nil, problem(n, "devices must be a non-empty list of strings")
+		return nil, nil, problem(n, "devices must be a non-empty list of strings")
 	}
 	var out []config.Device
+	var gpus *config.GPUs
 	targets := map[string]bool{}
 	for _, item := range n.Content {
 		v, err := literal(item, "device")
 		if err != nil {
-			return nil, err
+			return nil, nil, err
+		}
+		if id, ok := strings.CutPrefix(v, "nvidia.com/gpu="); ok {
+			if gpus == nil {
+				gpus = &config.GPUs{}
+			}
+			if id == "all" {
+				gpus.Count = config.AllGPUs
+			} else {
+				gpus.IDs = append(gpus.IDs, id)
+			}
+			if err := gpus.Validate(); err != nil {
+				return nil, nil, problem(item, err.Error())
+			}
+			continue
 		}
 		parts := strings.Split(v, ":")
 		if len(parts) > 3 || slices.Contains(parts, "") {
-			return nil, problem(item, "device must be host[:container[:permissions]]")
+			return nil, nil, problem(item, "device must be host[:container[:permissions]]")
 		}
 		d := config.Device{HostPath: parts[0]}
 		if len(parts) > 1 && parts[1] != parts[0] {
@@ -223,23 +241,89 @@ func parseDevices(n *yaml.Node) ([]config.Device, error) {
 		if len(parts) == 3 {
 			perms, ok := canonicalDevicePermissions(parts[2])
 			if !ok {
-				return nil, problem(item, "device permissions must be a combination of r, w and m without repeats")
+				return nil, nil, problem(item, "device permissions must be a combination of r, w and m without repeats")
 			}
 			if perms != "rwm" {
 				d.Permissions = perms
 			}
 		}
 		if config.ValidateDevice(d) != nil {
-			return nil, problem(item, "device host path must be an absolute normalized path under /dev/ and the container path an absolute normalized path (CDI names are not supported)")
+			return nil, nil, problem(item, "device host path must be an absolute normalized path under /dev/ and the container path an absolute normalized path (of CDI names only nvidia.com/gpu= is converted)")
 		}
 		target := d.Normalized().ContainerPath
 		if targets[target] {
-			return nil, problem(item, "duplicate device container path")
+			return nil, nil, problem(item, "duplicate device container path")
 		}
 		targets[target] = true
 		out = append(out, d)
 	}
-	return out, nil
+	return out, gpus, nil
+}
+
+// gpuCapabilitiesEnv is what NVIDIA's toolkit reads the capabilities of its
+// driver from. Docker sets it from those a Compose file names beside gpu.
+const gpuCapabilitiesEnv = "NVIDIA_DRIVER_CAPABILITIES"
+
+var gpuCapabilities = []string{"compat32", "compute", "display", "graphics", "utility", "video"}
+
+// parseGPUs reads gpus or deploy.resources.reservations.devices, and the
+// capabilities of the driver it names.
+func parseGPUs(n *yaml.Node) (*config.GPUs, string, error) {
+	if n.Kind == yaml.ScalarNode {
+		if n.Value != "all" {
+			return nil, "", problem(n, "gpus must be all or a list")
+		}
+		return &config.GPUs{Count: config.AllGPUs}, "", nil
+	}
+	if n.Kind != yaml.SequenceNode || len(n.Content) != 1 {
+		return nil, "", problem(n, "gpus must be all or a list of one request")
+	}
+	m, err := mapping(n.Content[0], "GPU request", "driver", "count", "device_ids", "capabilities")
+	if err != nil {
+		return nil, "", err
+	}
+	if d := m["driver"]; d != nil && d.Value != "nvidia" {
+		return nil, "", problem(d, "only the nvidia driver is converted; an AMD or Intel GPU is a device, such as /dev/dri")
+	}
+	var driver []string
+	if c := m["capabilities"]; c != nil {
+		if c.Kind != yaml.SequenceNode {
+			return nil, "", problem(c, "capabilities must be a list")
+		}
+		for _, item := range c.Content {
+			if slices.Contains(gpuCapabilities, item.Value) {
+				driver = append(driver, item.Value)
+			} else if item.Value != "gpu" && item.Value != "nvidia" {
+				return nil, "", problem(item, "of capabilities only gpu and those of the NVIDIA driver are converted")
+			}
+		}
+	}
+	gpus := &config.GPUs{Count: config.AllGPUs}
+	count, ids := m["count"], m["device_ids"]
+	switch {
+	case count != nil && ids != nil:
+		return nil, "", problem(count, "count and device_ids cannot be combined")
+	case count != nil && count.Value != "all":
+		if gpus.Count, err = strconv.Atoi(count.Value); err != nil {
+			return nil, "", problem(count, "count must be all or a number")
+		}
+	case ids != nil:
+		if ids.Kind != yaml.SequenceNode || len(ids.Content) == 0 {
+			return nil, "", problem(ids, "device_ids must be a non-empty list of strings")
+		}
+		gpus.Count = 0
+		for _, item := range ids.Content {
+			id, err := literal(item, "device ID")
+			if err != nil {
+				return nil, "", err
+			}
+			gpus.IDs = append(gpus.IDs, id)
+		}
+	}
+	if err := gpus.Validate(); err != nil {
+		return nil, "", problem(n, err.Error())
+	}
+	return gpus, strings.Join(driver, ","), nil
 }
 
 func canonicalDevicePermissions(s string) (string, bool) {
@@ -259,9 +343,9 @@ func canonicalDevicePermissions(s string) (string, bool) {
 	return out.String(), true
 }
 
-// deployLimits reads deploy.resources.limits, which Compose applies without
-// Swarm as mem_limit and cpus, into those two fields. Nothing else of deploy is
-// converted, and a limit given both ways must be the same.
+// deployLimits reads what Compose applies of deploy.resources without Swarm: its
+// limits as mem_limit and cpus, and the devices it reserves as gpus. Nothing else
+// of deploy is converted, and a limit given both ways must be the same.
 func deployLimits(m map[string]*yaml.Node) error {
 	deploy := m["deploy"]
 	if deploy == nil {
@@ -274,9 +358,24 @@ func deployLimits(m map[string]*yaml.Node) error {
 	if resources["resources"] == nil {
 		return problem(deploy, "deploy without resources is not converted")
 	}
-	inner, err := mapping(resources["resources"], "deploy.resources", "limits")
+	inner, err := mapping(resources["resources"], "deploy.resources", "limits", "reservations")
 	if err != nil {
 		return err
+	}
+	if n := inner["reservations"]; n != nil {
+		reserved, err := mapping(n, "deploy.resources.reservations", "devices")
+		if err != nil {
+			return err
+		}
+		if m["gpus"] != nil {
+			return problem(n, "gpus are asked for twice")
+		}
+		if m["gpus"] = reserved["devices"]; m["gpus"] == nil {
+			return problem(n, "deploy.resources.reservations without devices is not converted")
+		}
+		if inner["limits"] == nil {
+			return nil
+		}
 	}
 	if inner["limits"] == nil {
 		return problem(deploy, "deploy without resources.limits is not converted")
@@ -389,9 +488,21 @@ func parseResourceFields(m map[string]*yaml.Node) (resourceFields, error) {
 		}
 	}
 	if n := m["devices"]; n != nil {
-		if f.devices, err = parseDevices(n); err != nil {
+		if f.devices, f.gpus, err = parseDevices(n); err != nil {
 			return f, err
 		}
+	}
+	if n := m["gpus"]; n != nil {
+		if f.gpus != nil {
+			return f, problem(n, "gpus are asked for twice")
+		}
+		if f.gpus, f.gpuCapabilities, err = parseGPUs(n); err != nil {
+			return f, err
+		}
+	}
+	// It does nothing more for a container that asks for its GPUs.
+	if n := m["runtime"]; n != nil && (n.Value != "nvidia" || f.gpus == nil) {
+		return f, problem(n, "runtime is not converted")
 	}
 	return f, nil
 }
@@ -407,7 +518,7 @@ func (f resourceFields) apply(s *config.Service) {
 		s.Cpuset = config.Cpuset(f.cpusetText())
 	}
 	s.Init, s.Privileged = f.init, f.privileged
-	s.CapAdd, s.Devices = f.capAdd, f.devices
+	s.CapAdd, s.Devices, s.GPUs = f.capAdd, f.devices, f.gpus
 }
 
 // cpusetText is the canonical engine string for validation.
@@ -453,6 +564,23 @@ func (f resourceFields) render(b *strings.Builder) {
 			b.WriteString(" }\n")
 		}
 		b.WriteString("      }\n")
+	}
+	if g := f.gpus; g != nil {
+		switch {
+		case len(g.IDs) > 0:
+			b.WriteString("      gpus {")
+			for i, id := range g.IDs {
+				if i > 0 {
+					b.WriteByte(';')
+				}
+				b.WriteString(" " + pklString(id))
+			}
+			b.WriteString(" }\n")
+		case g.Count == config.AllGPUs:
+			b.WriteString("      gpus = \"all\"\n")
+		default:
+			fmt.Fprintf(b, "      gpus = %d\n", g.Count)
+		}
 	}
 	if f.cpuset != nil {
 		b.WriteString("      cpuset {")

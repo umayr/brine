@@ -16,7 +16,7 @@
         {{with .Problem}}<p>{{.}}</p>{{end}}{{range .Broken}}<p>{{.ID}}: {{.Why}}</p>{{end}}
         {{if $.BrowserSession}}<div>
           <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/refresh" hx-target="#catalog-change" aria-label="Refresh {{.Address}}">Refresh</button>
-          <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/remove" hx-target="#catalog-change" hx-confirm="Remove this catalog? Stacks made from it stay." aria-label="Remove {{.Address}}">Remove</button>
+          <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/settings/catalogs/{{.ID}}/remove" hx-target="#catalog-change" data-ask="Remove catalog" hx-confirm="Remove this catalog? Stacks made from it stay." aria-label="Remove {{.Address}}">Remove</button>
         </div>{{end}}
       </article>{{else}}<p class="set-empty">No catalogs added.</p>{{end}}
     {{end}}

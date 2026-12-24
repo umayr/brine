@@ -17,7 +17,7 @@ func TestConformanceCapabilityDiscoveryAndSelection(t *testing.T) {
 		svc            *config.Service
 		docker, podman bool
 	}{
-		{"device", "device mappings", &config.Service{Image: "synthetic:never", PullPolicy: "always", Devices: []config.Device{{HostPath: "/dev/null"}}}, true, false},
+		{"device", "device path with a colon", &config.Service{Image: "synthetic:never", PullPolicy: "always", Devices: []config.Device{{HostPath: "/dev/a:b"}}}, true, false},
 		{"namespace", "network mode", &config.Service{Image: "synthetic:never", PullPolicy: "always", NetworkMode: "bridge"}, true, false},
 		{"unpublished", "unpublished port", &config.Service{Image: "synthetic:never", PullPolicy: "always", Ports: []json.RawMessage{json.RawMessage(`{"target":80}`)}}, true, false},
 	}
@@ -27,7 +27,7 @@ func TestConformanceCapabilityDiscoveryAndSelection(t *testing.T) {
 			if err != nil || caps.Engine != engine {
 				t.Fatalf("discovery = %+v, %v", caps, err)
 			}
-			if caps.Devices != (engine == "docker") || caps.UnpublishedPorts != (engine == "docker") {
+			if !caps.Devices || caps.UnpublishedPorts != (engine == "docker") {
 				t.Fatalf("discovery = %+v", caps)
 			}
 			for _, tc := range cases {

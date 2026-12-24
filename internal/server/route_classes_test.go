@@ -219,6 +219,11 @@ var routeClasses = map[string]string{
 	"GET /catalog/{source}/{app}":                     "owner",
 	"POST /web/catalog/{source}/{app}":                "owner",
 	"GET /settings/catalogs":                          "owner",
+	"GET /stacks/{name}/recipe":                       "owner",
+	"POST /stacks/{name}/recipe":                      "owner",
+	"POST /stacks/{name}/recipe/accept":               "owner",
+	"POST /stacks/{name}/recipe/skip":                 "owner",
+	"GET /api/stacks/{name}/recipe":                   "owner",
 	"POST /settings/catalogs":                         "owner",
 	"POST /settings/catalogs/{id}/refresh":            "owner",
 	"POST /settings/catalogs/{id}/remove":             "owner",
@@ -248,6 +253,8 @@ var routeClasses = map[string]string{
 	"POST /web/repositories/{id}/stacks":              "owner",
 	"POST /web/repositories/{id}/switch":              "owner",
 	"POST /web/repositories/{id}/switch/apply":        "owner",
+	"POST /web/repositories/{id}/changes":             "owner",
+	"PUT /api/repositories/{id}/changes":              "owner",
 	"POST /api/stacks/git":                            "owner",
 	"POST /api/stacks/{name}/down":                    "deployer",
 	"POST /api/stacks/{name}/entrypoint":              "owner",
@@ -342,6 +349,17 @@ var routeClasses = map[string]string{
 	"PUT /web/stacks/{name}":                          "owner",
 	"PUT /web/stacks/{name}/files/{filename}":         "owner",
 	"PUT /web/stacks/{name}/git":                      "owner",
+
+	"GET /stacks/{name}/change":                         "owner",
+	"POST /web/stacks/{name}/change/push":               "owner",
+	"POST /web/stacks/{name}/change/keep":               "owner",
+	"POST /web/stacks/{name}/change/discard":            "owner",
+	"GET /api/stacks/{name}/change":                     "owner",
+	"DELETE /api/stacks/{name}/change":                  "owner",
+	"POST /api/stacks/{name}/change/push":               "owner",
+	"POST /api/stacks/{name}/change/keep":               "owner",
+	"PUT /api/stacks/{name}/change/files/{filename}":    "owner",
+	"DELETE /api/stacks/{name}/change/files/{filename}": "owner",
 }
 
 // Requests answered before chi routing. They are not in the router, so the

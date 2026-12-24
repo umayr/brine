@@ -66,12 +66,13 @@ var evaluators = map[string]string{
 	// Brine's own checks, some of which a page starts by itself.
 	"api.stackHandler.validate":  unevaluated,
 	"web.Handler.validateCopy":   unevaluated,
+	"web.Handler.draftCopy":      unevaluated + "; it holds the stack's pending change too, which a person typed",
 	"web.Handler.stackLiveCheck": unevaluated,
 	"web.Handler.stackJobs":      unevaluated,
 
 	// Secret files, which a stack needs before a person can plan it.
 	"web.Handler.typedSecret":             confined,
-	"web.Handler.writeSecret":             confined + "; it is for a stack just made of a catalog's app, which no agent wrote",
+	"web.Handler.writeSecret":             confined + "; it is for a catalog app's new stack, or its newer recipe, which is refused while an agent's source is held",
 	"web.Handler.declaredSecrets":         confined,
 	"web.Handler.confinedSecrets":         confined,
 	"hostdeploy.Service.requirements":     confined,

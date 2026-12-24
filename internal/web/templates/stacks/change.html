@@ -1,0 +1,47 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Change of {{.Stack.Name}} — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack.Name) "Label" .Stack.Name)}}{{end}}
+
+{{define "change-ways"}}{{if not .Error}}<a class="ui-button ui-button-outline" href="/stacks/{{.Stack.Name}}/edit">Edit</a>{{end}}
+      <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack.Name}}/change/discard" hx-target="#change-result" hx-disabled-elt="this" data-ask="Discard change" hx-confirm="Discard this change? It cannot be brought back.">Discard</button>{{end}}
+
+{{define "content"}}
+{{$name := .Stack.Name}}{{$git := .Stack.Git}}{{$sent := .Change.Sent}}
+<div class="draft-page">
+  {{template "ui/crumbs" (dict "Items" (crumbs "Stacks" "/stacks" $name (printf "/stacks/%s" $name) "Change" ""))}}
+  <div class="ui-head"><h1 class="ui-head-title">Pending change</h1></div>
+  {{if .None}}<p class="ui-note">{{$name}} has no pending change.</p>
+  {{else}}
+  {{if .By}}<div class="ui-statusline"><span>Typed by {{.By}} <span class="relative-time"><time data-relative datetime="{{.Change.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.Change.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Change.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span></div>{{end}}
+  {{if $sent}}{{template "ui/alert-open" (dict "Level" (or (and .Change.Taken "waiting") "unknown") "Role" "status" "Attr" (attr "id" "change-unknown"))}}{{if .Change.Taken}}<b>The change is pushed</b>{{template "ui/alert-more"}}<span>The remote took the commit <code class="stack-break">{{$sent}}</code>, but it could not be fetched yet. The stack moves with the next check of the repository.</span>{{else}}<b>Whether the push arrived is not known</b>{{template "ui/alert-more"}}<span>Brine does not push it again before the remote has said whether it has the commit <code class="stack-break">{{$sent}}</code>. It asks each time it checks the repository.</span>{{end}}
+    <div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/repositories/{{$git.Repository}}/sync" hx-target="#change-result" hx-disabled-elt="this">{{icon "refresh-cw"}}<span>Check now</span></button></div>{{template "ui/alert-end"}}
+  {{else if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Change.Lost}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span>The last push did not arrive: the branch does not have its commit.</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Conflict}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "id" "change-conflict"))}}<b>The repository changed the same files</b>{{template "ui/alert-more"}}<span>Nothing can be pushed as it is. The difference below is from the repository's files as they are now: keep yours in their place, edit yours first, or discard them.</span>
+    <div class="ui-actions"><button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/stacks/{{$name}}/change/keep" hx-vals='{"token":"{{.Token}}"}' hx-target="#change-result" hx-disabled-elt="this">Keep mine</button></div>{{template "ui/alert-end"}}{{end}}
+  {{if and .Files (not .Conflict)}}
+  <form class="ui-form" id="change-push" hx-post="/web/stacks/{{$name}}/change/push" hx-target="#change-result" hx-sync="this:drop" hx-disabled-elt="find button[type=submit]" hx-request='{"timeout":1500000}'
+    hx-on::before-request="if (event.target === this) document.getElementById('change-result').textContent = 'Pushing…'"
+    hx-on::send-error="document.getElementById('change-result').textContent = 'What came of it is not known. Reload this page.'"
+    hx-on::response-error="document.getElementById('change-result').textContent = 'What came of it is not known. Reload this page.'">
+    <input type="hidden" name="token" value="{{.Token}}">
+    <label for="change-message">Message</label>
+    <input class="ui-input" id="change-message" name="message" value="{{.Message}}" maxlength="500" required aria-describedby="change-note">
+    <p class="ui-form-hint" id="change-note">One commit of these files alone, pushed to <span class="ui-mono">{{$git.Branch}}</span> of {{$git.Repository}}. {{if .AutoDeploy}}Auto-deploy is on, so it is then deployed as after any push.{{else}}Nothing is deployed.{{end}}</p>
+    <div class="ui-form-actions">
+      <button type="submit" class="ui-button ui-button-primary">Commit and push</button>
+      {{template "change-ways" .}}
+    </div>
+  </form>
+  {{else if not $sent}}<div class="ui-actions">{{template "change-ways" .}}</div>{{end}}
+  <div id="change-result" role="status" aria-live="polite"></div>
+  {{if not (or $sent .Error)}}<section aria-labelledby="change-files">
+    <h2 id="change-files" class="ui-section-title">Files</h2>
+    {{template "ui/file-diffs" .Files}}
+    {{if not .Files}}<p class="ui-note">The repository already holds these files as they are here, so there is nothing to push.</p>{{end}}
+  </section>{{end}}
+  {{end}}
+</div>
+{{end}}

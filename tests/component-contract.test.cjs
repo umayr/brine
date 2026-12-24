@@ -559,3 +559,9 @@ test('a summary gets the same focus ring as every other control', () => {
 test('Restart does not look like Restore: it turns the other way', () => {
   for (const file of ['stacks/detail.html', 'containers/detail.html']) assert.doesNotMatch(read(`internal/web/templates/${file}`), /icon "rotate-ccw"/, file);
 });
+
+test('every question is asked in Brine\'s own dialog', () => {
+  for (const file of fs.readdirSync(path.join(root, 'internal/web/templates'), { recursive: true }).filter(name => name.endsWith('.html'))) {
+    for (const [tag] of read(`internal/web/templates/${file}`).matchAll(/<(?:button|form|a)\b[^>]*hx-confirm=[^>]*/g)) assert.match(tag, /data-ask="/, file);
+  }
+});

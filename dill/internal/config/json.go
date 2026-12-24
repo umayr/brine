@@ -94,6 +94,13 @@ func decodeStrictAt(data []byte, out any, path string) error {
 		if t == rawMessageType || t == reflect.TypeOf(Ulimit{}) {
 			return nil
 		}
+		// So does that of GPUs, which is a word, a number or a list.
+		if t == reflect.TypeOf(GPUs{}) {
+			if err := json.Unmarshal(raw, new(GPUs)); err != nil {
+				return fmt.Errorf("%s: %w", path, err)
+			}
+			return nil
+		}
 		switch t.Kind() {
 		case reflect.Struct:
 			var fields map[string]json.RawMessage

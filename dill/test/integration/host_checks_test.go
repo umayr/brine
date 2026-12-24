@@ -88,11 +88,11 @@ func TestHostApplyChecks(t *testing.T) {
 		t.Fatal("a declined request left containers:", got)
 	}
 
-	// Podman has no device mappings: the refusal says so as a check too.
+	// Podman cannot take a colon in a device path: the refusal says so as a check too.
 	if other.env != "podman" {
 		return
 	}
-	other.recipe(map[string]string{"web": sleeper(`devices { new { hostPath = "/dev/null" } }`)})
+	other.recipe(map[string]string{"web": sleeper(`devices { new { hostPath = "/dev/a:b" } }`)})
 	_, err = other.h.Plan(other.ctx, second)
 	if !errors.As(err, &failure) || failure.Reason != host.ReasonEngineError || len(failure.Checks) != 1 || failure.Checks[0].ID != host.CheckDevices {
 		t.Fatal(err, failureDetail(err))

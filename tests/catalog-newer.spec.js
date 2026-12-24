@@ -1,0 +1,138 @@
+const { test, expect } = require('@playwright/test');
+const { execFileSync } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+
+// A catalog app's newer recipe, offered to a stack made from it. The catalog is
+// a repository of this test's own, on the machine the fixture runs on.
+const base = process.env.BRINE_NEWER_BASE_URL;
+const overflow = page => page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+const variants = [['light', 1440], ['dark', 390], ['dark', 1440], ['light', 390]];
+
+const port = { name: 'port', label: 'Port', type: 'port', variable: 'PORT', default: '8080', required: true };
+const title = { name: 'title', label: 'Title', type: 'text', variable: 'TITLE', default: 'My notes', required: true };
+const recipe = (image, extra = '') => `amends "package://github.com/umayr/dill/releases/download/dill@0.20.0/dill@0.20.0#/Compose.pkl"
+
+config { name = "my-app" }
+
+services {
+  ["app"] {
+    image = "${image}"
+    ports { new { target = 80; published = read("env:BRINE_VAR_PORT").toInt() } }
+    restart = "unless-stopped"
+  }
+}
+${extra}`;
+
+let repo, cookies;
+const git = (...args) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...args], { stdio: 'pipe' });
+function publish(inputs, pkl) {
+  fs.mkdirSync(path.join(repo, 'notes'), { recursive: true });
+  fs.writeFileSync(path.join(repo, 'notes/app.json'), JSON.stringify({ format: 1, name: 'Notes', about: 'A synthetic app.', inputs }));
+  fs.writeFileSync(path.join(repo, 'notes/compose.pkl'), pkl);
+  git('add', '-A');
+  git('commit', '-qm', 'app');
+}
+
+async function signIn(page) {
+  if (cookies) return page.context().addCookies(cookies);
+  await page.goto(`${base}/login?next=%2Fstacks`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL('**/stacks');
+  cookies = await page.context().cookies();
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async ({ browser }) => {
+  test.setTimeout(120_000);
+  repo = fs.mkdtempSync(path.join(os.tmpdir(), 'brine-catalog-'));
+  git('init', '-q', '-b', 'main');
+  publish([port], recipe('notes:1'));
+  const page = await browser.newPage();
+  await signIn(page);
+  await page.goto(`${base}/settings/catalogs`);
+  await page.getByLabel('Git URL').fill(repo);
+  await page.getByRole('button', { name: 'Add catalog' }).click();
+  await expect(page.getByText(repo).first()).toBeVisible();
+  for (const [theme, width] of variants) {
+    const name = `newer-${theme}-${width}`;
+    await page.goto(`${base}/catalog`);
+    await page.getByRole('link', { name: /^Use Notes from / }).click();
+    await page.getByLabel('Stack name').fill(name);
+    await page.getByRole('button', { name: 'Create stack' }).click();
+    await page.waitForURL(`**/stacks/${name}/edit`);
+    // The person's own edit, of the line the app changes too.
+    const csrf = await page.locator('meta[name=csrf-token]').getAttribute('content');
+    const saved = await page.request.put(`${base}/web/stacks/${name}`, {
+      headers: { 'X-CSRF-Token': csrf },
+      form: { pkl_content: recipe('notes:1-mine').replace('my-app', name) },
+    });
+    expect(saved.ok()).toBe(true);
+  }
+  publish([port, title], recipe('notes:2', 'volumes { ["data"] {} }\n'));
+  await page.goto(`${base}/settings/catalogs`);
+  await page.getByRole('button', { name: /^Refresh/ }).click();
+  await page.waitForLoadState('networkidle');
+  await page.close();
+});
+
+test.afterAll(() => fs.rmSync(repo, { recursive: true, force: true }));
+
+for (const [theme, width] of variants) {
+  test(`a newer recipe is reviewed and accepted by keyboard (${theme}, ${width}px)`, async ({ page }, info) => {
+    const name = `newer-${theme}-${width}`;
+    const shot = what => page.screenshot({ path: info.outputPath(`${what}.png`), fullPage: true });
+    await page.setViewportSize({ width, height: 900 });
+    await page.addInitScript(value => localStorage.setItem('theme', value), theme);
+    await signIn(page);
+    await page.goto(`${base}/stacks/${name}`);
+    const details = async () => {
+      // A stack never deployed opens on Compose.
+      await page.getByRole('tab', { name: 'Overview' }).press('Enter');
+      await page.locator('#stack-details > summary').press('Enter');
+    };
+    await details();
+    const line = page.locator('#stack-recipe');
+    await expect(line).toContainText('The catalog has a newer recipe for this app');
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await shot('details');
+    await line.getByRole('link', { name: 'Review' }).press('Enter');
+
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(`Newer recipe for ${name}`);
+    await expect(page.getByText('not from Brine')).toBeVisible();
+    const keep = page.getByRole('radio', { name: "Keep the stack's" });
+    await expect(keep).not.toBeChecked();
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+    await shot('conflict');
+    await keep.focus();
+    await page.keyboard.press('ArrowDown'); // the catalog's
+    await expect(page.getByRole('radio', { name: "Take the catalog's" })).toBeChecked();
+    await page.getByRole('button', { name: 'Show the difference' }).press('Enter');
+
+    await expect(page.locator('.ui-diff-src')).toContainText('+     image = "notes:2"');
+    await expect(page.getByLabel('Title')).toHaveValue('My notes');
+    await expect(page.getByLabel('Port')).toHaveCount(0);
+    expect(await overflow(page)).toBeLessThanOrEqual(0);
+
+    // An edit by hand is shown before it can be accepted.
+    await page.locator('.recipe-edit > summary').press('Enter');
+    const file = page.getByLabel('The file as it will be saved');
+    await file.focus();
+    await file.press('ControlOrMeta+End');
+    await page.keyboard.type('// by hand\n');
+    await page.getByRole('button', { name: 'Accept' }).press('Enter');
+    await expect(page.locator('#recipe-note')).toContainText('This is the difference with your edits');
+    await expect(page.locator('.ui-diff-src')).toContainText('// by hand');
+    await shot('review');
+
+    await page.getByRole('button', { name: 'Accept' }).press('Enter');
+    await page.waitForURL(`**/stacks/${name}`);
+    await details();
+    await expect(page.locator('#stack-details')).toHaveAttribute('open', '');
+    await expect(page.locator('#stack-recipe')).toHaveCount(0);
+  });
+}

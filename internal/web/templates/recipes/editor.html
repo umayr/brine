@@ -42,9 +42,9 @@ document.addEventListener('DOMContentLoaded', () => {
     </div>
     <textarea id="recipe-body" aria-label="Pkl body" aria-describedby="recipe-body-hint" name="body" class="ui-textarea ui-mono nf-textarea"
       placeholder='["web"] {
-  image = "nginx:alpine"
+  image = "docker.io/library/nginx:alpine"
   ports {
-    new Port { target = 80; published = 8080 }
+    new Port { target = 80; published = 8081 }
   }
 }' required>{{if .Recipe}}{{.Recipe.Body}}{{end}}</textarea>
   </div>
