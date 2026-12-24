@@ -96,7 +96,7 @@ type stackDetailData struct {
 	NeededSecrets []string
 	// Updates is nil for a stack never deployed.
 	Updates *updateView
-	// Console is whether the Containers tab offers consoles.
+	// Console is whether running containers offer a console.
 	Console         bool
 	GitRevision     string
 	GitState        string
@@ -108,12 +108,26 @@ type stackDetailData struct {
 	ActiveFile      string
 	FileContents    map[string]string
 	EngineAlignment engineAlignment
-	// State is what Brine observed about this stack's containers when the page was
-	// built; the Containers tab refreshes it. LastAttempt is the newest deploy
-	// record of a stack on this machine that did not end cleanly, or nil.
-	State       StackSummary
+	// Overview is the head and the services as read when the page was built;
+	// the Overview tab reads them again.
+	Overview stackOverview
+	// News is what the stack's records and host have to say.
+	News     []stackAlert
+	Deployed deployedRevision
+	// LastAttempt is the newest request that did not end cleanly, or nil.
 	LastAttempt *lastAttempt
-	Deployed    deployedRevision
+	// LastDeploy is who deployed last, and Sent is set once any request has
+	// been sent.
+	Sent       bool
+	LastDeploy *lastDeploy
+	Address    stackAddress
+	Version    string
+	// Silent says why the stack's host cannot be asked to do anything now.
+	Silent string
+	// ShowTarget is set when there are several hosts, and the head names which.
+	ShowTarget bool
+	// DefaultTab is the tab a page opens on without one in its address.
+	DefaultTab string
 	// LocalName is the name of Brine's own machine.
 	LocalName string
 	// HostName is the target host's name for a stack that deploys to one.

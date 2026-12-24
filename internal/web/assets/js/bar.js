@@ -32,7 +32,7 @@ function reason(button) {
   if (!button.disabled && button.getAttribute('aria-disabled') !== 'true') return '';
   const described = (button.getAttribute('aria-describedby') || '').split(' ')
     .map(id => document.getElementById(id)?.textContent.trim()).filter(Boolean).join(' ');
-  return described || button.title || 'Not available now.';
+  return described || button.dataset.tip || button.title || 'Not available now.';
 }
 
 // Each row of the sheet says what its action does, or why it cannot.
@@ -98,8 +98,8 @@ if (group && sheet) {
 
   PHONE.addEventListener('change', arrange);
   // The state is replaced by inventory reads and by whole-statusline reads.
-  const statusline = document.getElementById('stack-statusline');
-  if (statusline) new MutationObserver(arrange).observe(statusline.parentElement, { childList: true, subtree: true });
+  const head = document.getElementById('stack-head-name');
+  if (head) new MutationObserver(arrange).observe(head.parentElement, { childList: true, subtree: true });
   arrange();
 }
 

@@ -97,7 +97,7 @@ func TestLocalStackPageReviewsDeploysAndKeepsTheOtherActions(t *testing.T) {
 			t.Errorf("page offers %s although the agent does not list it", unlisted)
 		}
 	}
-	for _, want := range []string{`id="host-plan-button"`, `id="host-stop-button"`, `id="host-down-button"`, `id="stack-delete-button"`, "Deploys through Brine's own agent", "/static/host-deploy.js", `id="stack-host-history"`} {
+	for _, want := range []string{`id="host-plan-button"`, `id="host-stop-button"`, `id="host-down-button"`, `id="stack-delete-button"`, "/static/host-deploy.js", `id="stack-host-history"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %s", want)
 		}
@@ -182,15 +182,15 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>last up</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
-		t.Fatalf("the agent's failed deploy is not on the status line: %s", page)
+	if !strings.Contains(page, "<span>Last up: failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) || !strings.Contains(page, "failed") {
+		t.Fatalf("the agent's failed deploy is not in an alert: %s", page)
 	}
 	older := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -time.Minute, "")
 	older.Stack = "web"
 	if err := r.svc.Store.Save(older); err != nil {
 		t.Fatal(err)
 	}
-	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>last up</span>") {
+	if page = r.do("GET", "/stacks/web", r.session, nil).Body.String(); !strings.Contains(page, "<span>Last up: failed</span>") {
 		t.Fatal("an older failed request hid the agent's newer failure")
 	}
 	newer := hostRecord(hostdeploy.LocalHost, "restart", "failed", "workspace", "", -3*time.Minute, "")
@@ -199,8 +199,8 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if !strings.Contains(page, "<span>last restart</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
-		t.Fatalf("the newer failed request is not on the status line: %s", page)
+	if !strings.Contains(page, "<span>Last restart: failed</span>") || !strings.Contains(page, `href="/stacks/web?tab=history">History</a>`) {
+		t.Fatalf("the newer failed request is not in an alert: %s", page)
 	}
 	// Once something later succeeds, no earlier failure is news any more.
 	later := hostRecord(hostdeploy.LocalHost, "down", "succeeded", "workspace", "", -4*time.Minute, "")
@@ -209,8 +209,8 @@ func TestLocalStackStatusLineNamesTheNewerFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	page = r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if strings.Contains(page, "<span>last restart</span>") || strings.Contains(page, "<span>last up</span>") {
-		t.Fatalf("a failure from before a success is still on the status line: %s", page)
+	if strings.Contains(page, "<span>Last restart: failed</span>") || strings.Contains(page, "<span>Last up: failed</span>") {
+		t.Fatalf("a failure from before a success is still in an alert: %s", page)
 	}
 }
 

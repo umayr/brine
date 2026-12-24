@@ -37,8 +37,6 @@ type serviceUsage struct {
 	// Containers is how many the service has, Running how many of them run.
 	Containers, Running int
 	CPU, Memory         string
-	// Mark is the service's worst state, a ui/mark kind, and MarkLabel says it.
-	Mark, MarkLabel string
 	// The meters are nil when there is no share to draw: no reading, or memory
 	// without a limit.
 	CPUMeter, MemoryMeter *meterView
@@ -213,9 +211,6 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 		n := len(out) - 1
 		u := &out[n]
 		u.Containers++
-		if mark := serviceMark(c); u.Mark == "" || levelRank[mark] < levelRank[u.Mark] {
-			u.Mark, u.MarkLabel = mark, u.Service+" "+serviceWords[mark]
-		}
 		if c.State != "running" {
 			continue
 		}
@@ -263,8 +258,6 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 	}
 	return out
 }
-
-var serviceWords = map[string]string{levelWrong: "needs a look", levelUnknown: "state not known", levelOff: "not all running", levelOK: "running"}
 
 func serviceMark(c engine.ContainerInfo) string {
 	switch classifyContainer(c).Class {

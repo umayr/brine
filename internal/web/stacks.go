@@ -22,7 +22,6 @@ import (
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
-	"github.com/umayr/brine/internal/engine"
 	gitpkg "github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
@@ -222,28 +221,13 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			gitUnpushed = unpushed(len(files), commits, err)
 		}
 	}
-	// The newest deploy record of a stack on this machine that did not end
-	// cleanly is shown in its status line.
-	var last *lastAttempt
-	if host, hosted := h.deployHost(stack); hosted && stack.Host == "" && auth.CookieAuthenticated(r) {
-		last = h.lastHostAttempt(stack.Name, host)
-	}
 	var deployed deployedRevision
 	// The deployed revision comes from the deploy records of the host that
 	// deploys the stack; the engine is never asked.
 	if auth.CookieAuthenticated(r) {
 		deployed = h.deployedRevision(r.Context(), stack)
 	}
-	state := h.observeStack(r, name)
-	if stack.Host != "" && h.hostDeployOn() {
-		// What the local engine holds says nothing about the stack's host.
-		state = h.hostStackSummary(r.Context(), stack)
-	} else if stack.Host != "" {
-		state = summarizeStack(name, nil, false)
-	}
 	detail := &stackDetailData{
-		State:            state,
-		LastAttempt:      last,
 		Owner:            auth.IsAccount(r),
 		SourceHistory:    h.sourceHistory != nil,
 		Deployed:         deployed,
@@ -287,6 +271,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if !role.CanOwn() {
 		detail.HostCanTeardown, detail.HostChoices, detail.LocalDataPath, detail.ForgetOffered = false, nil, "", false
 	}
+	h.fillStackPage(r, detail)
 	h.render(w, r, "stacks/detail.html", detail)
 }
 
@@ -312,25 +297,6 @@ func unpushed(files, commits int, err error) string {
 		return ""
 	}
 	return "Not pushed: " + strings.Join(parts, " and ") + ". Changes that are not pushed can block pulls."
-}
-
-// observeStack reads the engine's container list for one stack. An unreadable
-// inventory is reported as unavailable, never as an empty stack.
-func (h *Handler) observeStack(r *http.Request, name string) StackSummary {
-	if h.agent == nil || h.agent.Engine() == nil {
-		return summarizeStack(name, nil, false)
-	}
-	all, err := h.agent.Engine().ListContainers(r.Context())
-	if err != nil {
-		return summarizeStack(name, nil, false)
-	}
-	var mine []engine.ContainerInfo
-	for _, c := range all {
-		if c.Stack == name {
-			mine = append(mine, c)
-		}
-	}
-	return summarizeStack(name, mine, true)
 }
 
 func (h *Handler) stackEditor(w http.ResponseWriter, r *http.Request) {
@@ -792,6 +758,7 @@ func (h *Handler) stackFmt(w http.ResponseWriter, r *http.Request) {
 	fmt.Fprint(w, formatted)
 }
 
+// stackContainers is the Overview's read of a stack's containers.
 func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	unlock, admitted := h.admitStack(w, r, name)
@@ -812,100 +779,14 @@ func (h *Handler) stackContainers(w http.ResponseWriter, r *http.Request) {
 		unavailable("Stack metadata could not be loaded. The stack may have been removed or its workspace may be unavailable.")
 		return
 	}
-	if stack.Host != "" {
-		// A host stack's containers are on its host; this machine's Dill is not asked.
-		if !h.hostDeployOn() {
-			unavailable("Host deploys are off, so this stack's host cannot be read.")
-			return
-		}
-		all, err := h.hostContainers(r.Context(), stack.Host)
-		if err != nil {
-			unavailable("The host's containers could not be read. Nothing is known about them from here.")
-			return
-		}
-		summary := summarizeStack(name, all[name], true)
-		h.renderPartial(w, r, "stack-containers", stackContainersView{may: mayOf(r), Host: stack.Host, Name: name, Console: h.consoleShown(r, stack.Host), Summary: summary, Rows: problemViewsFirst(summary.Containers)})
+	on, failure := h.stackReading(r.Context(), stack)
+	if failure != "" {
+		unavailable(failure)
 		return
 	}
-	if h.localDeploys && h.hostDeploy != nil {
-		// Brine's own agent lists the containers that carry the stack's name, as a
-		// host does. It reads even when it cannot deploy.
-		all, err := h.hostContainers(r.Context(), hostdeploy.LocalHost)
-		if err != nil {
-			unavailable("Brine's agent could not list the stack's containers on " + h.machineName(r.Context()) + ". Nothing is known about them from here.")
-			return
-		}
-		h.renderLocalContainers(w, r, name, all[name])
-		return
-	}
-	// Without Brine's own agent, this machine's engine is read directly.
-	if h.agent == nil || h.agent.Engine() == nil {
-		unavailable("The engine cannot be read on " + h.machineName(r.Context()) + ". Nothing is known about the stack's containers from here.")
-		return
-	}
-	all, err := h.agent.Engine().ListContainers(r.Context())
-	if err != nil {
-		unavailable("The engine could not list the stack's containers on " + h.machineName(r.Context()) + ". Nothing is known about them from here.")
-		return
-	}
-	containers := []engine.ContainerInfo{}
-	for _, c := range all {
-		if c.Stack == name {
-			containers = append(containers, c)
-		}
-	}
-	if len(containers) > groupedContainersThreshold {
-		h.labelServices(r, containers)
-	}
-	engine.AttachRestartCounts(r.Context(), h.agent.Engine(), containers)
-	h.renderLocalContainers(w, r, name, containers)
-}
-
-// renderLocalContainers renders the Containers tab of a stack on this machine.
-func (h *Handler) renderLocalContainers(w http.ResponseWriter, r *http.Request, name string, containers []engine.ContainerInfo) {
-	summary := summarizeStack(name, containers, true)
-	view := stackContainersView{may: mayOf(r), Name: name, Console: h.consoleShown(r, ""), Summary: summary, Rows: problemViewsFirst(summary.Containers)}
-	if len(containers) > groupedContainersThreshold {
-		view.Large = true
-		view.Groups = groupByService(summary.Containers)
-	}
+	view := h.stackOverviewOf(r, stack, on, h.pageRow(r, stack, on))
+	view.head(h.newsOfRecords(r, stack))
 	h.renderPartial(w, r, "stack-containers", view)
-}
-
-// stackContainersView is the Containers tab inventory. Rows lists every container
-// with problems first; Groups (large stacks only) lists them by service.
-type stackContainersView struct {
-	// Host is the host these containers are on, or "" for this machine.
-	Host string
-	// Console is whether running containers offer a console.
-	Console bool
-	Name    string
-	Summary StackSummary
-	Rows    []containerView
-	Groups  []containerGroup
-	Large   bool
-	may
-}
-
-// labelServices copies the engine's dill.service labels onto Dill's container list so
-// large stacks can be grouped by the reported service rather than by name. It is
-// best effort: without a readable engine the service is derived from the name.
-func (h *Handler) labelServices(r *http.Request, containers []engine.ContainerInfo) {
-	if h.agent == nil || h.agent.Engine() == nil {
-		return
-	}
-	all, err := h.agent.Engine().ListContainers(r.Context())
-	if err != nil {
-		return
-	}
-	for i := range containers {
-		for _, c := range all {
-			if c.ID != "" && containers[i].ID != "" && (strings.HasPrefix(c.ID, containers[i].ID) || strings.HasPrefix(containers[i].ID, c.ID)) {
-				containers[i].Labels = c.Labels
-				break
-			}
-		}
-	}
 }
 
 // --- Stack file HTMX partials ---

@@ -1,133 +1,148 @@
-// Stack Containers tab view: filter, state chips and grouping by service for large stacks,
-// plus keeping the status line and tab count in step with the latest inventory read.
-// The inventory is swapped by HTMX (live-updates.js), so the view state lives here and is
-// re-applied after every swap. Nothing here changes server state.
+// The Overview's rows: which groups are open, each service's CPU and memory, and the head, the container news and the
+// Logs picker kept in step with the latest read. The rows are swapped by HTMX (live-updates.js), so what the reader
+// opened lives here and is put back after every swap. Nothing here changes server state.
 (() => {
-  const FLAT_PAGE = 25;
   const inventory = document.getElementById('stack-containers');
-  const controls = document.getElementById('stack-containers-controls');
-  if (!inventory || !controls) return;
+  if (!inventory) return;
+  const usage = document.getElementById('stack-usage');
+  const chosen = new Map(); // group name to whether the reader has it open
 
-  const filterInput = document.getElementById('stack-containers-filter');
-  const chipButtons = [...controls.querySelectorAll('[data-ct-chip]')];
-  const groupButtons = [...controls.querySelectorAll('[data-ct-group]')];
-  let chip = 'all';
-  let group = 'service';
-  const open = new Set();      // service groups the user (or a problem) has opened
-  const decided = new Set();   // groups whose default open state has been decided
-  const showAll = new Set();   // "flat" or a service name
-
-  const isRunning = row => row.dataset.running === '1';
-  const isProblem = row => row.dataset.problem === '1';
-  const matchesChip = row => chip === 'all' || (chip === 'problems' && isProblem(row)) || (chip === 'running' && isRunning(row)) || (chip === 'stopped' && !isRunning(row) && !isProblem(row));
-
-  function syncChrome(root) {
-    const stateTemplate = root.querySelector?.('template[data-inventory-statusline]');
-    const slot = document.getElementById('stack-state');
-    if (stateTemplate && slot) slot.innerHTML = stateTemplate.innerHTML;
-    const data = root.querySelector?.('[data-inventory]');
-    const tabCount = document.getElementById('tab-count-containers');
-    const count = document.getElementById('stack-containers-count');
-    if (tabCount) tabCount.textContent = data ? data.dataset.total : '';
-    if (count) count.textContent = data ? data.dataset.total : '';
-  }
-
-  function applyFlat(view) {
-    const rows = [...view.querySelectorAll('tr[data-ct-row]')];
-    const query = filterInput.value.trim().toLowerCase();
-    let matched = 0, shown = 0;
-    for (const row of rows) {
-      const match = matchesChip(row) && (!query || row.dataset.filterText.toLowerCase().includes(query));
-      if (match) matched++;
-      const visible = match && (showAll.has('flat') || shown < FLAT_PAGE);
-      if (visible) shown++;
-      row.hidden = !visible;
-    }
-    const more = view.querySelector('[data-ct-more="flat"]');
-    if (more) {
-      more.hidden = matched <= shown;
-      const button = more.querySelector('button');
-      if (button) button.textContent = `Show ${matched - shown} more`;
-    }
-    const none = view.querySelector('[data-ct-none]');
-    if (none) none.hidden = matched > 0;
-  }
-
-  function applyGrouped(view) {
-    for (const header of view.querySelectorAll('tr[data-ct-group-row]')) {
-      const name = header.dataset.service;
-      if (!decided.has(name)) { decided.add(name); if (Number(header.dataset.problems) > 0) open.add(name); }
-      const expanded = open.has(name);
-      header.setAttribute('aria-expanded', String(expanded));
-      header.querySelector('[data-ct-toggle]')?.setAttribute('aria-expanded', String(expanded));
-      const members = [...view.querySelectorAll('tr[data-ct-row].ui-row-member')].filter(row => row.dataset.service === name);
-      const limit = showAll.has(name) ? Infinity : Math.max(Number(header.dataset.problems) + 4, 6);
-      members.forEach((row, index) => { row.hidden = !expanded || index >= limit; });
-      const more = [...view.querySelectorAll('tr[data-ct-more]')].find(row => row.dataset.ctMore === name);
-      if (more) {
-        const hiddenCount = members.length - Math.min(members.length, limit);
-        more.hidden = !expanded || hiddenCount <= 0;
-        const button = more.querySelector('button');
-        if (button) button.textContent = `Show ${hiddenCount} more ${name}`;
+  function applyGroups() {
+    for (const header of inventory.querySelectorAll('tr[data-group]')) {
+      const name = header.dataset.group;
+      const open = chosen.get(name) ?? header.dataset.openDefault === 'true';
+      header.setAttribute('aria-expanded', String(open));
+      header.querySelector('[data-svc-toggle]').setAttribute('aria-expanded', String(open));
+      for (const row of header.parentElement.querySelectorAll('tr[data-member-of]')) {
+        if (row.dataset.memberOf === name) row.hidden = !open;
       }
     }
   }
-
-  function apply() {
-    const data = inventory.querySelector('[data-inventory]');
-    const large = Boolean(data && data.dataset.large === 'true');
-    controls.hidden = !large;
-    if (!large) return;
-    for (const [key, field] of [['all', 'total'], ['problems', 'problems']]) controls.querySelector(`[data-ct-count="${key}"]`).textContent = data.dataset[field];
-    const flatRows = [...inventory.querySelectorAll('[data-ct-view="flat"] tr[data-ct-row]')];
-    controls.querySelector('[data-ct-count="running"]').textContent = flatRows.filter(isRunning).length;
-    controls.querySelector('[data-ct-count="stopped"]').textContent = flatRows.filter(row => !isRunning(row) && !isProblem(row)).length;
-    for (const button of chipButtons) button.setAttribute('aria-pressed', String(button.dataset.ctChip === chip));
-    for (const button of groupButtons) button.setAttribute('aria-pressed', String(button.dataset.ctGroup === group));
-    const grouped = group === 'service' && chip === 'all' && !filterInput.value.trim();
-    const serviceView = inventory.querySelector('[data-ct-view="service"]');
-    const flatView = inventory.querySelector('[data-ct-view="flat"]');
-    if (serviceView) serviceView.hidden = !grouped;
-    if (flatView) flatView.hidden = grouped;
-    if (grouped && serviceView) applyGrouped(serviceView);
-    else if (flatView) applyFlat(flatView);
-  }
-
-  filterInput.addEventListener('input', apply);
-  for (const button of chipButtons) button.addEventListener('click', () => { chip = button.dataset.ctChip; apply(); });
-  for (const button of groupButtons) button.addEventListener('click', () => { group = button.dataset.ctGroup; apply(); });
-
-  function toggleGroup(header) {
-    const name = header.dataset.service;
-    if (open.has(name)) open.delete(name); else open.add(name);
-    apply();
+  function toggle(header, open) {
+    chosen.set(header.dataset.group, open ?? header.getAttribute('aria-expanded') !== 'true');
+    applyGroups();
   }
   inventory.addEventListener('click', event => {
-    const more = event.target.closest('[data-ct-show-all]');
-    if (more) { showAll.add(more.dataset.ctShowAll); apply(); return; }
-    const header = event.target.closest('tr[data-ct-group-row]');
-    if (header && !event.target.closest('a')) toggleGroup(header);
+    const header = event.target.closest('tr[data-group]');
+    if (header && !event.target.closest('a')) toggle(header);
   });
-  // Space and the arrow keys expand a selected group row through app.js; follow its state.
+  // Space and the arrow keys expand a selected group row through app.js.
   inventory.addEventListener('brine:row-toggle', event => {
-    const header = event.target.closest('tr[data-ct-group-row]');
-    if (!header) return;
-    const name = header.dataset.service;
-    if (event.detail.expanded) open.add(name); else open.delete(name);
-    apply();
+    const header = event.target.closest('tr[data-group]');
+    if (header) toggle(header, event.detail.expanded);
   });
 
-  // A failed read (here or in live-updates.js) must not leave the last state presented as current.
+  // The last reading is put into the rows, also into rows that have just been swapped in.
+  function applyUsage(stale) {
+    for (const source of usage.querySelectorAll('[data-usage-for]')) {
+      const row = [...inventory.querySelectorAll('tr[data-usage-service]')].find(item => item.dataset.usageService === source.dataset.usageFor);
+      if (!row) continue;
+      for (const figure of ['cpu', 'memory']) {
+        const from = source.querySelector(`[data-figure="${figure}"]`);
+        const cell = row.querySelector(`[data-usage="${figure}"]`);
+        cell.replaceChildren(...(from ? [...from.cloneNode(true).childNodes] : []));
+      }
+    }
+    if (stale) inventory.querySelectorAll('.ui-meter-fig').forEach(meter => meter.classList.add('ui-meter-stale'));
+  }
+  let failed = false;
+  usage.addEventListener('htmx:afterSwap', () => { failed = false; applyUsage(false); });
+  // A read that fails leaves the last figures, shown as old.
+  for (const type of ['htmx:responseError', 'htmx:sendError', 'htmx:timeout']) {
+    usage.addEventListener(type, () => {
+      failed = true;
+      const { box, text } = BrineUI.alert(document, 'unknown', 'status');
+      box.dataset.usageNote = '';
+      text.textContent = usage.querySelector('[data-usage-for]') ? 'CPU and memory could not be read now. The figures shown are old.' : 'CPU and memory are not available.';
+      usage.querySelectorAll('[data-usage-note]').forEach(note => note.remove());
+      usage.prepend(box);
+      applyUsage(true);
+    });
+  }
+
+  function syncPage() {
+    const template = inventory.querySelector('template[data-inventory-head]');
+    if (!template) return;
+    const part = name => template.content.querySelector(`[data-head-${name}]`);
+    // Only what changed is replaced, so that focus stays and nothing is announced twice.
+    const put = (target, from) => {
+      if (!target || target.innerHTML.trim() === from.innerHTML.trim()) return;
+      const focused = target.contains(document.activeElement);
+      target.replaceChildren(...from.cloneNode(true).childNodes);
+      window.htmx?.process(target);
+      window.brineFormatTimes?.(target);
+      if (focused) target.querySelector('a, button')?.focus({ preventScroll: true });
+    };
+    put(document.getElementById('stack-state'), part('mark'));
+    put(document.getElementById('stack-pips'), part('pips'));
+    put(document.getElementById('stack-service-news'), part('news'));
+    const picker = document.getElementById('stack-logs-container');
+    if (picker) {
+      const selected = picker.value;
+      put(picker, part('logs'));
+      if ([...picker.options].some(option => option.value === selected)) picker.value = selected;
+      picker.dispatchEvent(new CustomEvent('brine:log-options'));
+    }
+    const quiet = document.getElementById('stack-head-name');
+    quiet?.classList.toggle('stack-head-quiet', Boolean(document.querySelector('.stack-news .ui-alert')));
+  }
+
+  // A failed read must not leave the last state presented as current.
   function markUnknown() {
-    const slot = document.getElementById('stack-state');
-    if (slot) slot.innerHTML = '<span class="ui-state"><span class="ui-mark ui-mark-unknown" aria-hidden="true"></span><span class="ui-word ui-word-unknown">Unavailable</span></span><span data-observed>state unknown</span><span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-reason">Container inventory unavailable; the last state is unknown.</span>';
-    for (const id of ['tab-count-containers', 'stack-containers-count']) { const el = document.getElementById(id); if (el) el.textContent = ''; }
+    const mark = document.querySelector('#stack-state');
+    if (mark) mark.innerHTML = '<span class="ui-mark ui-mark-unknown" role="img" aria-label="Container inventory unavailable; the last state is unknown." data-tip="Container inventory unavailable; the last state is unknown."></span><span data-observed hidden></span>';
+    document.getElementById('stack-pips')?.replaceChildren();
+    document.getElementById('stack-service-news')?.replaceChildren();
   }
   new MutationObserver(() => {
     if (inventory.querySelector('[role="alert"]') && !inventory.querySelector('[data-inventory]')) markUnknown();
   }).observe(inventory, { childList: true });
 
-  inventory.addEventListener('htmx:afterSwap', () => { syncChrome(inventory); apply(); });
-  syncChrome(inventory);
-  apply();
+  inventory.addEventListener('htmx:afterSwap', () => { syncPage(); applyGroups(); applyUsage(failed); });
+})();
+
+// The Logs tab streams one container, and only while it is on screen.
+(() => {
+  const picker = document.getElementById('stack-logs-container');
+  const panel = document.getElementById('panel-Logs');
+  if (!picker || !panel) return;
+  const follow = document.getElementById('follow-toggle');
+  // Following is a kind of live update: it starts as the browser's preference says.
+  try { if (JSON.parse(localStorage.getItem('brine-live-updates'))?.enabled === false) follow.checked = false; } catch (_) {}
+  let paused = false;
+
+  function show() {
+    const none = !picker.options.length;
+    document.getElementById('stack-logs').hidden = none;
+    document.getElementById('stack-logs-none').hidden = !none;
+    document.getElementById('container-logs').hidden = none;
+    if (panel.hidden || document.hidden) {
+      if (!paused) { window.brineLogs?.stop(); paused = true; }
+      return;
+    }
+    const url = picker.selectedOptions[0]?.dataset.url || '';
+    if (paused) window.brineLogs?.show('');
+    paused = false;
+    window.brineLogs?.show(url);
+  }
+  function fromAddress() {
+    const wanted = new URL(location.href).searchParams.get('service');
+    const option = wanted && [...picker.options].find(item => item.value === wanted || item.dataset.service === wanted);
+    if (option) picker.value = option.value;
+  }
+  picker.addEventListener('change', () => {
+    const url = new URL(location.href);
+    url.searchParams.set('service', picker.value);
+    history.replaceState(history.state, '', url);
+    show();
+  });
+  picker.addEventListener('brine:log-options', () => { if (!panel.hidden) show(); });
+  document.addEventListener('brine:stack-tab-change', event => {
+    if (event.detail.tab === 'Logs') fromAddress();
+    queueMicrotask(show);
+  });
+  document.addEventListener('click', event => { if (event.target.closest('[data-open-logs]')) queueMicrotask(() => { fromAddress(); show(); }); });
+  document.addEventListener('visibilitychange', show);
+  // log-viewer.js is deferred after this script, and the tab may be open already.
+  document.addEventListener('DOMContentLoaded', () => { fromAddress(); show(); }, { once: true });
 })();

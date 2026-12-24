@@ -8,8 +8,9 @@
     let active;
 
     function select(next, focus = false) {
-      // An account that is given no source has no Compose tab.
-      if (!next || next.hidden) next = tab('Compose') || tabs[0];
+      // An account that is given no source has no Compose tab, and only the
+      // Plan tab is ever hidden.
+      if (!next || next.hidden) next = tab(list.dataset.defaultTab) || tab('Overview');
       const name = next.dataset.stackTab;
       for (const item of tabs) {
         const selected = item === next;
@@ -17,13 +18,9 @@
         item.tabIndex = selected ? 0 : -1;
         document.getElementById(item.getAttribute('aria-controls')).hidden = !selected;
       }
-      // On a narrow screen the strip scrolls sideways: keep the chosen tab whole
-      // in view, without moving the page.
-      const strip = list.getBoundingClientRect(), box = next.getBoundingClientRect();
-      if (box.left < strip.left) list.scrollLeft -= strip.left - box.left;
-      else if (box.right > strip.right) list.scrollLeft += box.right - strip.right;
+      showMore(next);
       const url = new URL(location.href);
-      if (name === 'Compose') url.searchParams.delete('tab');
+      if (name === list.dataset.defaultTab) url.searchParams.delete('tab');
       else url.searchParams.set('tab', name.toLowerCase());
       if (legacy[url.hash]) url.hash = '';
       if (url.href !== location.href) history.replaceState(history.state, '', url);
@@ -36,9 +33,36 @@
         content?.dispatchEvent(new CustomEvent('load-history', { bubbles: true }));
       }
     }
+    // On a phone the tabs that do not fit are behind More, which names the one
+    // that is open.
+    const more = document.querySelector('.stack-more-tabs');
+    function showMore(next) {
+      if (!more) return;
+      const behind = next.hasAttribute('data-behind');
+      more.querySelector('[data-more-label]').textContent = behind ? next.firstChild.textContent : 'More';
+      more.toggleAttribute('data-current', behind);
+      for (const item of more.querySelectorAll('[data-more-tab]')) item.setAttribute('aria-current', String(item.dataset.moreTab === next.dataset.stackTab));
+    }
+    more?.addEventListener('click', event => {
+      const item = event.target.closest('[data-more-tab]');
+      if (!item) return;
+      more.open = false;
+      select(tab(item.dataset.moreTab));
+      more.querySelector('summary').focus();
+    });
+    document.addEventListener('click', event => { if (more?.open && !more.contains(event.target)) more.open = false; });
+    more?.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !more.open) return;
+      event.preventDefault();
+      event.stopPropagation();
+      more.open = false;
+      more.querySelector('summary').focus();
+    });
     function fromURL() {
       const url = new URL(location.href);
-      const name = list.dataset.initialTab || legacy[url.hash] || url.searchParams.get('tab')?.toLowerCase();
+      // Containers was the Overview's name.
+      let name = list.dataset.initialTab || legacy[url.hash] || url.searchParams.get('tab')?.toLowerCase();
+      if (name === 'containers') name = 'overview';
       delete list.dataset.initialTab;
       select(tabs.find(item => item.dataset.stackTab.toLowerCase() === name));
     }
@@ -55,6 +79,16 @@
       if (!Object.hasOwn(indices, event.key)) return;
       event.preventDefault();
       select(visible[(indices[event.key] + visible.length) % visible.length], true);
+    });
+    // A row's Logs opens the Logs tab on its container.
+    document.addEventListener('click', event => {
+      const link = event.target.closest('[data-open-logs]');
+      if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
+      event.preventDefault();
+      const url = new URL(location.href);
+      url.searchParams.set('service', link.dataset.openLogs);
+      history.replaceState(history.state, '', url);
+      select(tab('Logs'), true);
     });
     document.addEventListener('click', event => {
       if (!event.target.closest('[data-open-history]')) return;
@@ -131,7 +165,7 @@
   // the parts that change can have moved. A read that fails leaves them as they
   // are.
   function keepCurrent() {
-    const status = ['#stack-statusline', '#tab-count-containers'];
+    const status = ['#stack-head-name', '#stack-news', '#stack-deploy-facts'];
     const source = [...status, '#stack-source', '#git-flags', '#git-state-values', '#git-commit-slot', '#git-sync-state', '#git-auto-deploy-last'];
     const wanted = new Set();
     let reading = false;
@@ -185,8 +219,8 @@
 // An action that cannot do anything, by the state the page shows, is off and says
 // why. A state that is not known leaves every action on.
 (() => {
-  const statusline = document.getElementById('stack-statusline');
-  if (!statusline) return;
+  const head = document.getElementById('stack-head-name');
+  if (!head) return;
   // Start and restart create no container, so none leaves all four nothing to do.
   const idle = { start: 'start', stop: 'stop', restart: 'restart', down: 'remove' };
   function apply() {
@@ -194,11 +228,12 @@
     const { total, up } = observed?.dataset || {};
     for (const [action, verb] of Object.entries(idle)) {
       const button = document.getElementById(`host-${action}-button`);
-      if (!button) continue;
+      // One that is off for its host stays off whatever the containers say.
+      if (!button || button.hasAttribute('data-off')) continue;
       const why = total === '0' ? `Nothing to ${verb}: this stack has no containers.`
         : action === 'start' && total !== undefined && total === up ? 'Every container is already running.' : '';
-      button.dataset.title ??= button.title;
-      button.title = why || button.dataset.title;
+      button.dataset.does ??= button.dataset.tip || '';
+      button.dataset.tip = why || button.dataset.does;
       if (why) {
         button.setAttribute('aria-disabled', 'true');
         button.dataset.idle = why;
@@ -216,7 +251,7 @@
     event.stopImmediatePropagation();
     window.showToast?.(button.dataset.idle);
   }, true);
-  // The state is replaced by inventory reads and by whole-statusline reads.
-  new MutationObserver(apply).observe(statusline.parentElement, { childList: true, subtree: true });
+  // The state is replaced by inventory reads and by whole-page reads.
+  new MutationObserver(apply).observe(head.parentElement, { childList: true, subtree: true });
   apply();
 })();

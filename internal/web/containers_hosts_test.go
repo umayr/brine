@@ -599,7 +599,7 @@ func TestRemoteContainerDetail(t *testing.T) {
 	for _, want := range []string{
 		"No console here. It needs", `aria-label="Breadcrumb"`, `href="/containers?host=` + id + `"`, ">alpha<",
 		`hx-post="/web/hosts/` + id + `/containers/` + web + `/stop?view=state"`, `hx-post="/web/hosts/` + id + `/containers/` + web + `/restart?view=state"`,
-		"/web/hosts/" + id + "/containers/" + web + "/logs?tail=", "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
+		`data-log-url="/web/hosts/` + id + `/containers/` + web + `/logs"`, "/web/hosts/" + id + "/containers/" + web + "/metrics", "host-action-notice",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail: missing %q", want)

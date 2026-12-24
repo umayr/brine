@@ -2132,16 +2132,6 @@ func (h *Handler) hostContainers(ctx context.Context, host string) (map[string][
 	return out, nil
 }
 
-// hostStackSummary is the state of one host stack from its host's engine. A host
-// that cannot be read leaves it unavailable, never empty.
-func (h *Handler) hostStackSummary(ctx context.Context, stack *store.Stack) StackSummary {
-	all, err := h.hostContainers(ctx, stack.Host)
-	if err != nil {
-		return summarizeStack(stack.Name, nil, false)
-	}
-	return summarizeStack(stack.Name, all[stack.Name], true)
-}
-
 // EngineKind is "docker" of the engine ID "docker:…".
 func (d *hostReviewData) EngineKind() string {
 	kind, _, _ := strings.Cut(d.Engine, ":")

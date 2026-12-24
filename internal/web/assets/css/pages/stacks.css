@@ -44,13 +44,91 @@
   .stacks-table td[data-col] { white-space: normal; }
 }
 
-/* detail: head, status line */
-.stack-head { margin-bottom: var(--space-1); }
-.stack-state { display: inline-flex; align-items: center; gap: var(--space-2-5); flex-wrap: wrap; }
-.stack-state .ui-statebar { --sb-w: 6.25rem; }
+/* detail: the head. The mark, the name, its pips, the target and the address on one line. */
+.stack-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-5); margin: 0 0 var(--space-3); }
+.stack-head > .ui-grow { min-width: 0; }
+.stack-head-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); min-width: 0; }
+.stack-head-name .ui-head-title { margin: 0; min-width: 0; overflow-wrap: anywhere; font-size: var(--font-size-xl); font-weight: var(--font-weight-semibold); }
+/* An alert below already says the problem: the alert and the service's own mark carry the colour. */
+.stack-head-quiet :is(.ui-mark, .ui-pips) { --mark-wrong: var(--text-dim); --mark-unknown: var(--text-dim); --mark-waiting: var(--text-dim); --pip-err: var(--text-dim); }
+.stack-target { display: inline-flex; gap: var(--space-1-5); color: inherit; }
+.stack-target span { color: var(--text-dim); }
+.stack-target b { font-weight: var(--font-weight-semibold); }
+.stack-address { display: inline-flex; align-items: center; gap: var(--space-1-5); min-width: 0; color: var(--accent); overflow-wrap: anywhere; }
+.stack-news { display: grid; gap: var(--space-1); max-width: 46rem; }
+.stack-news > * { margin: 0; }
+.stack-news:not(:empty) { margin-bottom: var(--space-3); }
+.stack-actions [aria-disabled="true"] { opacity: 0.45; cursor: default; }
 #stack-delete-result:empty { display: none; }
 #stack-delete-result { margin: 0 0 var(--space-3); color: var(--text-muted); }
-.ui-details .ui-statusline-sep { display: none; }
+
+/* tabs: on a phone the last three are behind More */
+.stack-tabbar { display: flex; align-items: center; gap: var(--space-4); border-bottom: var(--border-width) solid var(--line-subtle); margin-bottom: var(--space-4); }
+.stack-tabbar > .ui-tabs { flex: 1 1 auto; min-width: 0; margin: 0; border: 0; }
+.stack-more-tabs { display: none; position: relative; margin-left: auto; }
+.stack-more-tabs > summary { display: inline-flex; align-items: center; gap: var(--space-1); min-height: 2.75rem; color: var(--text-muted); cursor: pointer; list-style: none; white-space: nowrap; }
+.stack-more-tabs > summary::-webkit-details-marker { display: none; }
+.stack-more-tabs[data-current] > summary { color: var(--text-default); box-shadow: inset 0 -2px 0 var(--accent); }
+.stack-more-tabs > div { position: absolute; right: 0; top: 100%; z-index: var(--z-header); display: grid; min-width: 10rem; padding: var(--space-1); background: var(--surface-raised); border: var(--border-width) solid var(--line-strong); border-radius: var(--radius-control); box-shadow: var(--shadow-menu); }
+.stack-more-tabs button { min-height: 2.75rem; padding: 0 var(--space-3); border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.stack-more-tabs button[aria-current="true"] { font-weight: var(--font-weight-semibold); }
+@media (max-width: 680px) {
+  .stack-tabbar > .ui-tabs { flex: 0 1 auto; flex-wrap: wrap; overflow: visible; }
+  .stack-tabbar [data-behind] { display: none; }
+  .stack-more-tabs { display: block; }
+  .stack-more-tabs:not(:has(button)) { display: none; }
+}
+
+/* overview: one row per service */
+.stack-overview-tools { display: flex; justify-content: flex-end; margin-bottom: calc(-1 * var(--space-4)); }
+.stack-services { width: 100%; border-collapse: collapse; }
+.stack-services th, .stack-services td { padding: var(--space-1) var(--space-3) var(--space-1) 0; text-align: left; vertical-align: middle; }
+.stack-services thead th { color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.stack-services tbody tr { height: 2.25rem; }
+.stack-svc-name { min-width: 11rem; font-weight: var(--font-weight-normal); overflow-wrap: anywhere; }
+.stack-svc-line { display: inline-flex; align-items: center; gap: var(--space-2-5); margin-right: var(--space-3); }
+.stack-svc-line > a, .stack-svc-toggle { font-weight: var(--font-weight-semibold); color: inherit; }
+.stack-svc-toggle { display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 1.5rem; padding: 0; border: 0; background: none; font-family: inherit; font-size: inherit; cursor: pointer; }
+.stack-svc-toggle svg { transition: transform var(--motion-fast); }
+.stack-svc-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.stack-svc-raw { font-family: var(--font-family-code); }
+.stack-svc-member > .stack-svc-name { padding-left: var(--space-6); }
+.stack-svc-fig { width: 9rem; white-space: nowrap; }
+.stack-svc-stale { color: var(--status-unknown); border-bottom: 1px dotted currentColor; }
+.stack-svc-more { font-family: var(--font-family-code); font-size: var(--font-size-sm); color: var(--text-dim); visibility: hidden; }
+.stack-svc-more > span + span::before { content: " · "; }
+.stack-services tr:is(:hover, :focus-within) > .stack-svc-more { visibility: visible; }
+.stack-services .stack-svc-acts { white-space: nowrap; text-align: right; padding-right: 0; }
+.stack-jobs-title { margin: var(--space-4) 0 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
+.stack-stale { margin: 0 0 var(--space-2); }
+@media (max-width: 680px) {
+  /* A service is two lines: mark, name and actions, then its raw status and its figures. */
+  .stack-services, .stack-services tbody, .stack-services th, .stack-services td { display: block; }
+  .stack-services thead { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .stack-services tbody tr { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--space-4); height: auto; padding: var(--space-2) 0; }
+  .stack-services tbody tr[hidden] { display: none; }
+  .stack-services th, .stack-services td { padding: 0; }
+  .stack-svc-name { display: contents !important; }
+  .stack-svc-line { order: 1; flex: 1 1 8rem; min-width: 0; margin: 0; min-height: 2.75rem; }
+  .stack-services .stack-svc-acts { order: 2; }
+  .stack-svc-raw { order: 3; flex: 1 0 100%; padding-left: var(--space-6); }
+  .stack-svc-fig { order: 4; width: auto; }
+  .stack-svc-fig:not(:empty)::before { content: attr(data-l) " "; color: var(--text-dim); font-size: var(--font-size-sm); }
+  .stack-svc-fig[data-usage="cpu"] { padding-left: var(--space-6); }
+  .stack-svc-more { display: none !important; }
+  .stack-svc-member > .stack-svc-name .stack-svc-line { padding-left: var(--space-4); }
+}
+
+/* details */
+.stack-details { margin-top: var(--space-3); }
+.stack-details > summary { display: inline-flex; align-items: center; gap: var(--space-1-5); min-height: 1.75rem; color: var(--text-muted); cursor: pointer; list-style: none; }
+.stack-details > summary::-webkit-details-marker { display: none; }
+.stack-details .stack-host-target { margin-top: var(--space-1); }
+.stack-updates { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.stack-drift-note { display: block; }
+.stack-logs-pick label { display: inline-flex; align-items: center; gap: var(--space-2); max-width: 100%; }
+.stack-logs-pick span { color: var(--text-dim); }
+.stack-logs-pick select { width: auto; min-width: 0; }
 
 /* action output */
 .stack-output { margin: 0 0 var(--space-4); border: var(--border-width) solid var(--line-default); border-radius: var(--radius-panel); overflow: hidden; }
@@ -140,11 +218,6 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .stack-plan-clear { display: flex; align-items: center; gap: var(--space-2); }
 .stack-plan-clear svg { color: var(--status-ok); }
 
-/* containers tab */
-#stack-containers .ui-table-wrap { border-top: var(--border-width) solid var(--line-default); }
-#stack-containers .ui-table tr.ui-row-group { cursor: pointer; }
-#stack-containers .ui-table tr.ui-row-member > td:first-child { padding-left: var(--space-7); }
-#stack-containers .stacks-state { padding-block: var(--space-8); }
 .stack-wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* On phones the stack table keeps its column headers in the accessibility tree. */
@@ -157,16 +230,9 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .stack-loading .ui-spinner { width: 1rem; height: 1rem; margin: 0; }
 @media (prefers-reduced-motion: reduce) { .stack-loading .ui-spinner { animation: none; } }
 
-/* drift in the status line: the swapped wrapper takes no box of its own */
-.stack-drift { display: contents; }
+.stack-drift { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .stack-drift-quiet { color: var(--text-muted); }
-.stack-drift-matches { color: var(--text-default); }
-/* a link in the status line, not a control: the app's button height and weight do not apply */
-.ui-statusline .ui-button.stack-drift-check { --btn-pad-x: 0; min-block-size: 0; padding-block: 0; font: inherit; font-weight: var(--font-weight-normal); }
-/* its note joins the status line's other notes, after every item; on a narrow
-   screen, where the items wrap, it stays under its badge instead */
-.stack-drift .ui-statusline-note { order: 1; }
-@media (max-width: 680px) { .stack-drift .ui-statusline-note { order: 0; } }
+.ui-button.stack-drift-check { --btn-pad-x: 0; min-block-size: 1.5rem; padding-block: 0; font: inherit; }
 
 /* saved data: what a review saves and restores, and the stack's snapshots */
 .stack-snapshot-steps ul, .stack-snapshot-rows { display: grid; gap: var(--space-3); }
