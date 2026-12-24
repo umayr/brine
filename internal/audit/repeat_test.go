@@ -52,7 +52,10 @@ func TestRepeatsAreCountedByTheHour(t *testing.T) {
 		time.Sleep(time.Hour)
 		expect("after two", 0, 99, 2)
 		time.Sleep(3 * time.Hour)
-		if len(s.repeats) != 0 {
+		s.mu.Lock()
+		counted := len(s.repeats)
+		s.mu.Unlock()
+		if counted != 0 {
 			t.Error("a quiet token is still counted")
 		}
 		read("app")

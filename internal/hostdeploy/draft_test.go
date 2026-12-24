@@ -15,7 +15,6 @@ import (
 type draftStream struct {
 	grpc.ClientStream
 	host *draftHost
-	sent []*agentapi.PlanDraftRequest
 }
 
 func (s *draftStream) Send(m *agentapi.PlanDraftRequest) error {
