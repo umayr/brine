@@ -645,6 +645,8 @@ class Stack:
             remove(self.engine, "rm", "-f", "-v", cid)
         for volume in ("data", "bak", "ctl"):
             remove(self.engine, "volume", "rm", f"{self.name}_{volume}")
+        for mark in self.engine.lines("volume", "ls", "-q", "--filter", f"label=dill.move-mark={self.name}"):
+            remove(self.engine, "volume", "rm", mark)
         for network in self.engine.lines("network", "ls", "--format", "{{.Name}}"):
             if network == self.name or network.startswith(self.name + "_"):  # Dill's is named as the stack
                 remove(self.engine, "network", "rm", network)
