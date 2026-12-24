@@ -29,7 +29,9 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000 
   return { page, context, go: () => page.goto(new URL(url, base).href) };
 }
 
-const item = (page, title, kind) => page.locator('.attention-needs .ui-alert', { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
+// The alerts of the Dashboard and of the Needs attention page.
+const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert';
+const item = (page, title, kind) => page.locator(alerts, { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
 
 test('Attention reads the paired hosts once when opened and tells a host from its containers', async ({ browser }) => {
   const { page, context, go } = await open(browser, '/attention');

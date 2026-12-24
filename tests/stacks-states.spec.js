@@ -14,12 +14,18 @@ test('stack inventory loading, empty, network failure and retry', async ({ page 
   const inventory = page.locator('#stack-inventory');
   await expect(inventory.getByRole('status')).toHaveText('Loading stacks…');
   release();
-  await expect(inventory.getByRole('button', { name: 'Deploy' })).toHaveCount(0);
-  await expect(inventory.getByRole('link', { name: 'Review' }).first()).toBeVisible();
+  await expect(inventory.getByRole('button')).toHaveText(['Name', 'State', 'Address', 'Version', 'Deployed']);
+  await expect(inventory.locator('[data-stack] a').first()).toBeVisible();
   await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
-  await expect(inventory.getByRole('alert')).toContainText('Inventory is unavailable');
-  await inventory.getByRole('button', { name: 'Retry' }).click();
-  await expect(inventory.getByRole('link', { name: 'Review' }).first()).toBeVisible();
+  const alert = page.locator('#stack-region-error').getByRole('alert');
+  await expect(alert).toContainText('Inventory is unavailable');
+  // What was read before stays, marked as old.
+  await expect(inventory).toHaveAttribute('data-stale', '');
+  await expect(inventory.locator('[data-stack] a').first()).toBeVisible();
+  await alert.getByRole('button', { name: 'Retry' }).click();
+  await expect(alert).toHaveCount(0);
+  await expect(inventory).not.toHaveAttribute('data-stale', '');
+  await expect(inventory.locator('[data-stack] a').first()).toBeVisible();
 });
 
 test('stack HTTP failure and retry supersede an in-flight poll', async ({ page }) => {
@@ -33,26 +39,29 @@ test('stack HTTP failure and retry supersede an in-flight poll', async ({ page }
   });
   await page.goto(new URL('/stacks', baseURL).href);
   const inventory = page.locator('#stack-inventory');
-  await expect(inventory.getByRole('button', { name: 'Retry' })).toBeVisible();
+  const retry = page.locator('#stack-region-error').getByRole('button', { name: 'Retry' });
+  await expect(retry).toBeVisible();
+  await expect(inventory.locator('.ui-spinner')).toHaveCount(0);
   await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
   await started;
-  await inventory.getByRole('button', { name: 'Retry' }).click();
+  await retry.click();
   releasePoll();
-  await expect(inventory.getByRole('link', { name: 'Review' }).first()).toBeVisible();
-  await expect(inventory).not.toContainText('Inventory is unavailable');
+  await expect(inventory.locator('[data-stack] a').first()).toBeVisible();
+  await expect(page.locator('#stack-region-error')).toBeEmpty();
 });
 
-test('empty inventory and successful deletion refresh count and empty state', async ({ page }) => {
-  let requests = 0;
-  await page.route('**/web/stacks', route => ++requests === 1 ? route.continue() : route.fulfill({status: 200, contentType: 'text/html', body: '<div>0 TOTAL</div><p>No stacks yet</p>'}));
-  await page.route('**/api/stacks/*', route => route.fulfill({status: 204}));
-  await page.goto(new URL('/stacks', baseURL).href);
-  const inventory = page.locator('#stack-inventory');
-  await inventory.getByRole('button', { name: 'Delete' }).first().click();
-  await page.locator('#modal-confirm-btn').click();
-  await expect(inventory).toContainText('0 TOTAL');
-  await expect(inventory).toContainText('No stacks yet');
-  // The row that had the focus is gone; the focus stays in the page.
+test('a stack deleted from its page leaves a message and an empty list', async ({ page }) => {
+  await page.route('**/api/stacks/homepage', route => route.fulfill({ status: 204 }));
+  await page.route('**/web/stacks', route => route.fulfill({ status: 200, contentType: 'text/html', body: '<div data-stack-empty><p>No stacks yet</p></div>' }));
+  await page.goto(new URL('/stacks/homepage', baseURL).href);
+  await page.locator('#stack-delete-button').click();
+  const ask = page.locator('#confirm-modal');
+  await ask.getByRole('textbox').fill('homepage');
+  await ask.getByRole('button', { name: 'Delete' }).click();
+  await expect(page).toHaveURL(new URL('/stacks', baseURL).href);
+  await expect(page.getByText('Deleted homepage')).toBeVisible();
+  await expect(page.locator('#stack-inventory')).toContainText('No stacks yet');
+  await expect(page.locator('[data-stack-toolbar]')).toBeHidden();
   await expect(page.locator('#main-content')).toBeFocused();
 });
 
@@ -69,52 +78,38 @@ test('slow inventory response survives automatic polling ticks', async ({ page }
   await page.waitForTimeout(5600);
   expect(requests).toBe(1);
   release();
-  await expect(page.locator('#stack-inventory').getByRole('link', { name: 'Review' }).first()).toBeVisible();
+  await expect(page.locator('#stack-inventory [data-stack] a').first()).toBeVisible();
 });
 
-test('deletion locks actions and supersedes a stale inventory request', async ({ page }) => {
-  let releaseDelete, releasePoll, startedPoll, requests = 0, deletes = 0;
-  const deletion = new Promise(resolve => { releaseDelete = resolve; });
-  const poll = new Promise(resolve => { releasePoll = resolve; });
-  const started = new Promise(resolve => { startedPoll = resolve; });
+test('inventory refresh preserves focus, and leaves an unchanged answer alone', async ({ page }) => {
+  let changed = false, reads = 0;
   await page.route('**/web/stacks', async route => {
-    const request = ++requests;
-    if (request === 2) { startedPoll(); await poll; return route.continue().catch(() => {}); }
-    if (request >= 3) return route.fulfill({ status: 200, contentType: 'text/html', body: '<p>No stacks yet</p>' });
-    return route.continue();
+    const response = await route.fetch();
+    reads++;
+    await route.fulfill({ response, body: (await response.text()) + (changed ? `<!-- ${reads} -->` : '') });
   });
-  await page.route('**/api/stacks/*', async route => { deletes++; await deletion; await route.fulfill({status: 204}); });
+  await page.addInitScript(() => localStorage.setItem('brine-live-updates', JSON.stringify({ enabled: false, interval: 5 })));
   await page.goto(new URL('/stacks', baseURL).href);
   const inventory = page.locator('#stack-inventory');
-  const deleteButton = inventory.locator('[data-stack-action="delete"]').first();
-  await expect(deleteButton).toBeVisible();
-  const name = await deleteButton.getAttribute('data-stack-name');
-  await deleteButton.click();
-  await page.locator('#modal-confirm-btn').click();
-  await expect(deleteButton).toHaveText('Deleting');
-  await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
-  await started;
-  await page.evaluate(name => deleteStack(name, true), name);
-  expect(deletes).toBe(1);
-  releaseDelete();
-  await expect(inventory).toContainText('No stacks yet');
-  releasePoll();
-  await expect(inventory).not.toContainText('Deleting');
-});
-
-test('inventory refresh preserves focus on the same stack control', async ({ page }) => {
-  await page.goto(new URL('/stacks', baseURL).href);
-  const inventory = page.locator('#stack-inventory');
-  const row = inventory.locator('tbody tr').first();
-  await expect(row.getByRole('link', { name: 'Edit' })).toBeVisible();
+  const open = inventory.locator('#stack-open-homepage');
+  await expect(open).toBeVisible();
   const ids = await inventory.locator('[id]').evaluateAll(elements => elements.map(element => element.id));
   expect(new Set(ids).size).toBe(ids.length);
+  const refresh = () => page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
 
-  for (const control of [row.locator('.ui-cell-name a'), row.getByRole('link', { name: 'Edit' }), row.getByRole('link', { name: 'Review' }), row.getByRole('button', { name: 'Delete' })]) {
+  await open.focus();
+  await open.evaluate(element => element.dataset.beforeRefresh = 'yes');
+  const before = reads;
+  await refresh();
+  await expect.poll(() => reads).toBe(before + 1);
+  await page.waitForTimeout(300);
+  await expect(open).toHaveAttribute('data-before-refresh', 'yes');
+
+  changed = true;
+  for (const control of [open, inventory.locator('#sort-name')]) {
     await control.focus();
-    await expect(control).toBeFocused();
     await control.evaluate(element => element.dataset.beforeRefresh = 'yes');
-    await page.evaluate(() => htmx.trigger('#stack-inventory', 'refresh-stacks'));
+    await refresh();
     await expect(control).not.toHaveAttribute('data-before-refresh', 'yes');
     await expect(control).toBeFocused();
   }
@@ -124,15 +119,14 @@ test('the stack list does not poll under a dialog, so closing it returns focus',
   let requests = 0;
   page.on('request', r => { if (r.url().endsWith('/web/stacks')) requests++; });
   await page.goto(new URL('/stacks', baseURL).href);
-  const del = page.locator('#stack-inventory-delete-homepage');
-  await del.focus();
-  await page.keyboard.press('Enter');
-  await expect(page.locator('#confirm-modal')).toBeVisible();
+  const open = page.locator('#stack-open-homepage');
+  await open.focus();
+  await page.evaluate(() => document.getElementById('keys-dialog').showModal());
   const before = requests;
   await page.waitForTimeout(5500);
   expect(requests).toBe(before);
   await page.keyboard.press('Escape');
-  await expect(del).toBeFocused();
+  await expect(open).toBeFocused();
   await expect.poll(() => requests, { timeout: 8000 }).toBeGreaterThan(before);
 });
 

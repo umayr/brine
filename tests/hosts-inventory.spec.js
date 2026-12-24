@@ -137,8 +137,8 @@ test('the Hosts page counts what the host holds, and shows dashes when it cannot
 
 test('the dashboard and attention show hosts that are not answering', async ({ browser }) => {
   const { page, context } = await open(browser, '/');
-  await expect(page.locator('.dash-summary')).toContainText('hosts not answering', { timeout: 20000 });
-  await expect(page.locator('.dash-summary')).toContainText('on hosts');
+  await expect(page.locator('.ui-headline-behind')).toContainText(/\d+ of \d+ hosts answer\./, { timeout: 20000 });
+  await expect(page.locator('.ui-headline-behind')).not.toContainText('All ');
   await snap(page, 'dashboard-1440-dark');
   await page.goto(new URL('/attention', base).href);
   await expect(page.locator('main')).toContainText('Host disconnected');
@@ -151,7 +151,7 @@ for (const theme of ['dark', 'light']) {
     for (const [url, shot] of [['/images', 'images'], ['/resources', 'resources'], ['/', 'dashboard']]) {
       const { page, context } = await open(browser, url, { theme, width: 390, height: 844 });
       if (url !== '/') await settled(page, 'alpha', 'rows');
-      else await expect(page.locator('.dash-summary')).toContainText('on hosts', { timeout: 20000 });
+      else await expect(page.locator('.ui-headline-behind')).toContainText('hosts answer.', { timeout: 20000 });
       await noOverflow(page);
       await snap(page, `${shot}-390-${theme}`);
       await context.close();

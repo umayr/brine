@@ -8,23 +8,26 @@ for (const colorScheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme });
       await page.goto(base + '/');
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
-      await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-      // Needs attention is the first thing in the page content.
-      const attention = page.getByRole('region', { name: /need.* attention/ });
+      // The headline says it first, then what needs you, then the stacks.
+      const headline = page.getByRole('heading', { level: 1 });
+      await expect(headline).toHaveText('media needs you.');
+      const attention = page.getByRole('list', { name: 'What needs you' });
       await expect(attention).toBeVisible();
-      const main = page.locator('main');
-      expect((await attention.boundingBox()).y).toBeLessThan((await page.getByRole('navigation', { name: 'Inventory summary' }).boundingBox()).y);
+      expect((await headline.boundingBox()).y).toBeLessThan((await attention.boundingBox()).y);
+      expect((await attention.boundingBox()).y).toBeLessThan((await page.locator('[data-stack-list]').boundingBox()).y);
+      // The counts behind the sentence open with the keyboard.
+      const counts = page.getByText('3 of 4 containers run.');
+      await expect(counts).toBeHidden();
+      await page.locator('#headline-summary').focus();
+      await page.keyboard.press('Enter');
+      await expect(counts).toBeVisible();
+      await page.keyboard.press('Enter');
       const link = attention.getByRole('link', { name: 'Open: media Not running' });
       await expect(link).toBeVisible();
       await expect(attention).toContainText('jellyfin: Exited (0) 2 hours ago');
       await link.focus();
       await expect(link).toBeFocused();
       await expect(link).toHaveCSS('outline-style', 'solid');
-      const summary = page.getByRole('navigation', { name: 'Inventory summary' });
-      await expect(summary.getByRole('link', { name: /containers running/ })).toHaveAttribute('href', '/containers');
-      await expect(summary.getByRole('link', { name: /stacks/ })).toHaveAttribute('href', '/stacks');
-      await expect(summary.getByRole('link', { name: /images/ })).toHaveAttribute('href', '/images');
-      await expect(main).toContainText('Container and image counts are from the local engine.');
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await page.screenshot({ path: testInfo.outputPath('dashboard.png'), fullPage: true });
       await page.keyboard.press('Enter');

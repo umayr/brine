@@ -43,7 +43,7 @@ async function open(browser, path, { theme = 'dark', width = 1440, prefs } = {})
   return { page, context };
 }
 
-const row = (page, name) => page.locator('tr[data-host]', { has: page.locator('.hosts-name', { hasText: new RegExp(`^${name}$`) }) });
+const row = (page, name) => page.locator('[data-host-rows] [data-host]', { has: page.locator('.hosts-name', { hasText: new RegExp(`^${name}$`) }) });
 async function hostId(page, name) {
   return row(page, name).getAttribute('data-host');
 }
@@ -52,28 +52,31 @@ const noOverflow = async page => expect(await page.evaluate(() => document.docum
 test('the list shows every state as its own thing', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
   await expect(page.getByRole('link', { name: 'Hosts', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(row(page, 'node-b')).toContainText('Connected');
-  await expect(row(page, 'node-b')).toContainText('Deploy');
+  const mark = name => row(page, name).locator('.ui-host-name [role="img"]');
+  const fig = (name, key) => row(page, name).locator(`[data-fig="${key}"]`);
+  await expect(mark('node-b')).toHaveAttribute('aria-label', /^Connected/);
+  await expect(row(page, 'node-b')).not.toContainText('read-only');
   await expect(row(page, 'node-b')).toContainText('Docker 27.3.1');
-  await expect(row(page, 'nas')).toContainText('Read-only');
-  await expect(row(page, 'nas').locator('[title="This host\'s agent does not report metrics"]').first()).toHaveText('off');
-  await expect(row(page, 'lab-1')).toContainText('Engine unavailable');
-  await expect(row(page, 'lab-1')).toContainText('cannot reach its container engine');
-  await expect(row(page, 'node-c')).toContainText('Disconnected');
+  await expect(row(page, 'nas')).toContainText('read-only');
+  await expect(row(page, 'nas').locator('[data-tip="This host\'s agent does not report metrics"]')).toHaveText('metrics off');
+  await expect(row(page, 'lab-1')).toContainText('engine unavailable');
+  await expect(mark('lab-1')).toHaveAttribute('aria-label', /cannot reach its container engine/);
+  await expect(mark('node-c')).toHaveAttribute('aria-label', /^Disconnected/);
+  await expect(row(page, 'node-c')).toContainText('no answer');
   await expect(row(page, 'node-c')).toContainText('last known');
   await expect(row(page, 'node-c')).toContainText('Podman 5.3.0');
-  await expect(row(page, 'spare')).toContainText('Disconnected');
-  await expect(row(page, 'spare')).toContainText('Not seen since Brine started');
-  await expect(row(page, 'spare')).toContainText('Paired');
+  await expect(mark('spare')).toHaveAttribute('aria-label', /^Disconnected/);
+  await expect(row(page, 'spare')).toContainText('not seen since Brine started');
   await expect(row(page, 'spare')).not.toContainText('Never');
   // Unknown is a dash that says so, never a zero.
-  await expect(row(page, 'spare').locator('td').nth(2).locator('[title]')).toHaveAttribute('title', 'Not connected');
-  await expect(row(page, 'spare').getByText('Unknown', { exact: true })).toHaveAttribute('title', 'not reported');
+  for (const key of ['cpu', 'mem', 'disk']) await expect(fig('spare', key).locator('[data-tip="Not connected"]')).toHaveText('—');
+  await expect(row(page, 'spare').locator('[data-tip="not reported"]').first()).toHaveText('—');
+  await expect(row(page, 'spare')).not.toContainText('0%');
   // Live hosts draw sparklines and an engine-disk value from what they report.
   await expect(row(page, 'node-b').locator('[data-spark="cpu"] svg.ui-spark path.ui-chart-line')).toBeVisible();
   await expect(row(page, 'node-b').locator('[data-spark="mem"] svg.ui-spark')).toBeVisible();
-  await expect(row(page, 'node-b').locator('[data-live="disk"]')).toHaveText(/^\d+%$/);
-  await expect(row(page, 'node-b').locator('[data-live="disk"] span')).toHaveClass(/hosts-readonly/); // above 85%
+  await expect(fig('node-b', 'disk').locator('.ui-meter-value')).toHaveText(/^\d+%$/);
+  await expect(fig('node-b', 'disk').locator('.ui-meter-fig')).toHaveClass(/ui-meter-hot/); // 90% and above
   await context.close();
 });
 
@@ -81,16 +84,18 @@ test('the engine of a live sample can be missing without being zero', async ({ b
   const { page, context } = await open(browser, '/hosts');
   const labRow = row(page, 'lab-1');
   await expect(labRow.locator('[data-live-note]')).toContainText('Engine unavailable in the latest sample', { timeout: 15000 });
-  await expect(labRow.locator('[data-live="disk"]')).toHaveText('—');
-  await expect(labRow.locator('[data-live="disk"] span')).toHaveAttribute('title', 'not reported');
+  await expect(labRow.locator('[data-fig="disk"] .ui-meter-value')).toHaveText('—');
+  await expect(labRow.locator('[data-fig="disk"] .ui-meter')).toHaveAttribute('aria-label', 'Engine data disk not reported');
   await context.close();
 });
 
 test('keyboard: rows, chord and palette', async ({ browser }) => {
   const { page, context } = await open(browser, '/hosts');
-  await page.keyboard.press('j');
-  await expect(page.locator('tr[data-host][aria-selected="true"]')).toHaveCount(1);
-  const first = await page.locator('tr[data-host][aria-selected="true"]').getAttribute('data-href');
+  // The alerts are rows too, and come first.
+  const alerts = await page.locator('.ui-alert[data-row]').count();
+  for (let i = 0; i <= alerts; i++) await page.keyboard.press('j');
+  await expect(page.locator('[data-host][aria-selected="true"]')).toHaveCount(1);
+  const first = await page.locator('[data-host][aria-selected="true"]').getAttribute('data-href');
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new URL(first, base).href);
   await page.waitForLoadState('load');
@@ -103,8 +108,8 @@ test('keyboard: rows, chord and palette', async ({ browser }) => {
   await page.waitForLoadState('load');
   await page.keyboard.press('ControlOrMeta+k');
   await expect(page.locator('#palette')).toBeVisible();
-  await page.locator('#palette-input').fill('add host');
-  await expect(page.locator('#palette').getByRole('option', { name: /Add host/ })).toBeVisible();
+  await page.locator('#palette-input').fill('pair a host');
+  await expect(page.locator('#palette').getByRole('option', { name: /Pair a host/ })).toBeVisible();
   await page.keyboard.press('Enter');
   await expect(page.locator('#host-dialog')).toBeVisible();
   await context.close();
@@ -227,7 +232,7 @@ test('streams follow the Live updates preference, the dialog and visibility', as
   await ten.context.close();
 });
 
-test.describe('add host', () => {
+test.describe('pair a host', () => {
   test('warns about deploy access and an address that points at this computer', async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts');
     await page.locator('[data-host-open]').click();
@@ -351,7 +356,7 @@ async function changePolled(page, pattern, change) {
 const waiting = page => page.locator('#host-dialog [data-result-status]');
 // The polled page as it looks once the host has used a command made just before.
 const joinedNow = html => html.replace(/data-joined="[^"]*"/g, () => `data-joined="${new Date().toISOString()}"`);
-const newRow = (id, name) => `<tr data-row class="ui-row" data-host="${id}" data-joined="${new Date().toISOString()}"><td class="ui-cell-name"><a class="hosts-name" href="/hosts/${id}">${name}</a></td></tr></tbody>`;
+const newRow = (id, name) => `<div class="ui-host" data-row data-host="${id}" data-joined="${new Date().toISOString()}"><a class="hosts-name" href="/hosts/${id}">${name}</a></div></main>`;
 
 test.describe('the dialog reports what it has seen', () => {
   test('add: a host of that name is not "Paired" until it has joined since the command', async ({ browser }) => {
@@ -359,7 +364,7 @@ test.describe('the dialog reports what it has seen', () => {
     const { page, context } = await open(browser, '/hosts');
     await stubJoin(page);
     const appear = await changePolled(page, '**/hosts', html =>
-      html.replace('</tbody>', newRow('b3-new-id', 'nas')));
+      html.replace('</main>', newRow('b3-new-id', 'nas')));
     await page.locator('[data-host-open]').click();
     const dialog = page.locator('#host-dialog');
     await dialog.getByLabel('Name').fill('nas');
@@ -379,7 +384,7 @@ test.describe('the dialog reports what it has seen', () => {
     const { page, context } = await open(browser, '/hosts');
     await stubJoin(page);
     const appear = await changePolled(page, '**/hosts', html =>
-      html.replace('</tbody>', newRow('b3-first-id', 'first')));
+      html.replace('</main>', newRow('b3-first-id', 'first')));
     const create = async name => {
       await page.locator('[data-host-open]').click();
       const dialog = page.locator('#host-dialog');
@@ -409,7 +414,7 @@ test.describe('the dialog reports what it has seen', () => {
       if (route.request().headers().accept !== 'text/html' || !hold) return route.continue();
       held++;
       const response = await route.fetch();
-      const html = (await response.text()).replace('</tbody>', newRow('b3-late-id', 'late'));
+      const html = (await response.text()).replace('</main>', newRow('b3-late-id', 'late'));
       await gate;
       await route.fulfill({ response, body: html });
     });
@@ -518,10 +523,9 @@ test('revoke needs the typed name and says what it does not cancel', async ({ br
 for (const theme of ['dark', 'light']) {
   test(`phone layout keeps actions and values visible in ${theme}`, async ({ browser }) => {
     const { page, context } = await open(browser, '/hosts', { theme, width: 390 });
-    await expect(page.getByRole('button', { name: 'Add host' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Pair a host' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Refresh' })).toBeVisible();
-    await expect(row(page, 'node-b').locator('[data-live="disk"]')).toHaveText(/^\d+%$/);
-    await expect(row(page, 'node-b').locator('[data-spark="cpu"] svg')).toBeVisible();
+    for (const key of ['cpu', 'mem', 'disk']) await expect(row(page, 'node-b').locator(`[data-fig="${key}"] .ui-meter-value`)).toHaveText(/^\d+%$/);
     await noOverflow(page);
     await page.goto(new URL('/hosts/' + await hostId(page, 'node-b'), base).href);
     await expect(page.getByRole('button', { name: 'Revoke' })).toBeVisible();

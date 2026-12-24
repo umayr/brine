@@ -1,5 +1,6 @@
 /* The stacks of a page as a list or a table (ui/stacks), and the switch between them. A fine stack is a dot and its
    name; anything else gets a mark and a few words. */
+.ui-stacks { min-width: 0; }
 .ui-view { flex: none; display: inline-flex; gap: var(--space-0-5); }
 .ui-view button { height: var(--control-height-sm); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control); background: none; color: var(--text-dim); font-size: var(--font-size-sm); cursor: pointer; }
 .ui-view button[aria-pressed="true"] { background: var(--surface-raised); color: var(--text-default); font-weight: var(--font-weight-medium); }

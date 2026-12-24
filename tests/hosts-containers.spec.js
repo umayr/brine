@@ -98,8 +98,11 @@ test('?host= shows and contacts only that host', async ({ browser }) => {
   await settled(page, 'beta', 'rows');
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   expect(asked.every(p => p.endsWith(id))).toBe(true);
-  await expect(page.getByLabel('Host', { exact: true })).toHaveValue(id);
-  await page.getByLabel('Host', { exact: true }).selectOption({ label: 'synthetic (here)' });
+  const hosts = page.getByRole('navigation', { name: 'Host' });
+  await expect(hosts.locator('summary')).toHaveText('beta');
+  await hosts.locator('summary').click();
+  await expect(hosts.locator('a[aria-current="true"]:visible')).toHaveText('beta');
+  await hosts.getByRole('link', { name: /^synthetic/ }).click();
   await expect(page).toHaveURL(/host=local/);
   await expect(page.locator('[data-host-group]')).toHaveCount(1);
   await context.close();
@@ -259,7 +262,7 @@ for (const theme of ['dark', 'light']) {
     await settled(page, 'alpha', 'rows');
     await settled(page, 'slow', 'timeout');
     await noOverflow(page);
-    await expect(page.getByLabel('Host', { exact: true })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Host' })).toBeVisible();
     await expect(group(page, 'alpha').getByRole('button', { name: 'Restart', exact: true }).first()).toBeVisible();
     await snap(page, `list-${theme}-390`);
     await group(page, 'alpha').getByRole('link', { name: 'web', exact: true }).click();
@@ -304,7 +307,7 @@ test('the filter is kept by the links between pages, and an unknown host says so
   for (const [link, url] of [['Stacks', /\/stacks\?host=local$/], ['Hosts', /\/hosts\?host=local$/], ['Dashboard', /\/\?host=local$/], ['Containers', /\/containers\?host=local$/]]) {
     await nav.getByRole('link', { name: link, exact: true }).click();
     await expect(page).toHaveURL(url);
-    await expect(page.getByLabel('Host', { exact: true })).toHaveValue('local');
+    await expect(page.getByRole('navigation', { name: 'Host' }).locator('a[aria-current="true"]').first()).toHaveAttribute('href', /[?&]host=local$/);
   }
   const answer = await page.goto(new URL('/stacks?host=nope', page.url()).href);
   expect(answer.status()).toBe(404);
