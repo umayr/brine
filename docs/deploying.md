@@ -324,6 +324,9 @@ under the rule's name.
   only when the plan changes nothing but that service's image and container.
 - After a failed update that left the old containers running, the recipe goes
   back too. An image that failed is not tried again by itself on that stack.
+- An update that succeeds [deletes expired snapshots](snapshots.md#deleting-expired-snapshots)
+  without review, as the recipe's limit says. Several updates in a row can push out
+  a copy you still want: raise the limit if so.
 - Each update is tried once in a window. One that has not started when the window
   ends waits for the next; one under way is not cut off.
 
@@ -338,7 +341,7 @@ It stops for a person, and says why in **History** and in one
 - the check cannot tell whether one of its images is newer. A digest without a
   tag and pull policy `never` are left out instead;
 - the recipe does not write the image as one string used by that service alone;
-- the plan holds more than the update, or would delete a data snapshot;
+- the plan holds more than the update;
 - the host cannot do it: its agent is too old, or it cannot roll back and the
   stack asks for it.
 
