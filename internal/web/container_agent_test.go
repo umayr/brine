@@ -70,7 +70,7 @@ func TestLocalStackContainersComeFromTheAgent(t *testing.T) {
 		t.Fatalf("containers: %d %s", w.Code, body)
 	}
 	// Logs are one step from the stack, and near the top where they land.
-	if !strings.Contains(body, `href="/containers/`+id+`#container-logs"`) {
+	if !strings.Contains(body, `href="/stacks/web?tab=logs&amp;service=web-app"`) || !strings.Contains(body, `data-url="/web/containers/`+id+`/logs"`) {
 		t.Fatalf("no way to the logs: %s", body)
 	}
 	dir.down = true

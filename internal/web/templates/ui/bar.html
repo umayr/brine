@@ -16,7 +16,7 @@
     {{if .CanOwn}}<a class="ui-sheet-row" href="/recipes" {{if eq .Page "recipes"}}aria-current="page"{{end}}>Recipes</a>{{end}}
     <a class="ui-sheet-row" href="/resources" {{if eq .Page "resources"}}aria-current="page"{{end}}>Networks and volumes</a>
     <hr>
-    <p class="ui-sheet-note" data-sheet-engine>Engine {{.RuntimeEngine}} {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}<br>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p>
+    {{if .ShowsEngine}}<p class="ui-sheet-note" data-sheet-engine>Engine {{.RuntimeEngine}} {{template "ui/state" (dict "Tone" .EngineState.Tone "Label" .EngineState.Label)}}<br>Socket: <span class="ui-mono">{{.Target.Socket}}</span></p>{{end}}
     <button type="button" class="ui-sheet-row" data-theme-toggle>Light or dark</button>
     {{if .AuthEnabled}}
     <form method="post" action="/logout">

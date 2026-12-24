@@ -23,6 +23,7 @@
   <header class="ui-shell">
     {{block "back" .}}{{end}}
     <a href="{{.At "/"}}" class="ui-shell-brand" aria-label="Brine home"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></a>
+    <div class="ui-shell-hosts">{{template "ui/host-switch" .}}</div>
     <div class="ui-shell-navrow">
       <nav class="ui-shell-nav" aria-label="Main navigation">
         <a href="{{.At "/"}}" data-nav-to="/" title="Dashboard (g d)" {{if eq .Page "dashboard"}}aria-current="page"{{end}}>Dashboard</a>
@@ -63,6 +64,7 @@
     <header class="ui-app-context" data-engine="{{.EngineState.Tone}}">
       <div class="ui-app-page-context">{{block "header" .}}{{end}}</div>
       <div class="ui-app-target">
+        {{if .ShowsEngine}}
         <details class="runtime-details">
           <summary class="runtime-summary">
             <span class="runtime-label">ENGINE</span>
@@ -73,8 +75,10 @@
             <div>Socket: <span class="ui-mono">{{.Target.Socket}}</span></div>
           </div>
         </details>
+        {{end}}
         {{block "header-actions" .}}{{end}}
       </div>
+      {{template "ui/host-switch" .}}
     </header>
 
     <main id="main-content" tabindex="-1" class="ui-app-main"{{with .ParentHref}} data-parent-href="{{.}}"{{end}}>

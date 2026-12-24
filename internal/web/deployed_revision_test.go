@@ -203,23 +203,39 @@ func renderDetail(t *testing.T, data *stackDetailData) string {
 
 func TestStatusLineDeployedMarkers(t *testing.T) {
 	stack := &store.Stack{Name: "demo"}
-	html := renderDetail(t, &stackDetailData{Stack: stack, Deployed: deployedRevision{Show: true, State: "deployed", Number: 2, Label: "deployed r2", Ahead: "r4 not deployed", Qualifier: "last deploy failed", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}})
-	for _, want := range []string{`id="stack-deployed"`, "deployed r2", `<time data-relative`, `class="exact-time"`, "2026-01-02 03:04:05 UTC", "last deploy failed", `href="#plan-result"`, "r4 not deployed"} {
+	render := func(data *stackDetailData) string {
+		data.News = (&Handler{}).pageNews(data, data.Stack)
+		return renderDetail(t, data)
+	}
+	// The alert that says the source is ahead, and no other part of the page.
+	ahead := func(html string) string {
+		_, rest, found := strings.Cut(html, `id="stack-ahead"`)
+		if !found {
+			return ""
+		}
+		alert, _, _ := strings.Cut(rest, `id="stack-service-news"`)
+		return alert
+	}
+	html := render(&stackDetailData{Stack: stack, HostDeploy: true, Deployed: deployedRevision{Show: true, State: "deployed", Number: 2, Label: "deployed r2", Ahead: "r4 not deployed", Qualifier: "last deploy failed", At: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)}})
+	if !strings.Contains(ahead(html), `hx-post="/web/stacks/demo/host/plan"`) {
+		t.Error("ahead alert offers no Plan")
+	}
+	for _, want := range []string{`id="stack-deployed"`, "deployed r2", `<time data-relative`, `class="exact-time"`, "2026-01-02 03:04:05 UTC", "last deploy failed", "r4 not deployed"} {
 		if !strings.Contains(html, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	html = renderDetail(t, &stackDetailData{Stack: stack, Deployed: deployedRevision{Show: true, State: "unknown", Label: "deployed revision unknown", Note: "why it is unknown"}})
-	if !strings.Contains(html, "deployed revision unknown") || !strings.Contains(html, `>why it is unknown</span>`) || strings.Contains(html, `href="#plan-result"`) {
+	html = render(&stackDetailData{Stack: stack, HostDeploy: true, Deployed: deployedRevision{Show: true, State: "unknown", Label: "deployed revision unknown", Note: "why it is unknown"}})
+	if !strings.Contains(html, "deployed revision unknown") || !strings.Contains(html, `>why it is unknown</span>`) || strings.Contains(html, `id="stack-ahead"`) {
 		t.Error("unknown state")
 	}
 	if html = renderDetail(t, &stackDetailData{Stack: stack}); strings.Contains(html, "stack-deployed") {
 		t.Error("nothing to say must render nothing")
 	}
 	// With Plan disabled the ahead text is not a dead link.
-	html = renderDetail(t, &stackDetailData{Stack: stack, EngineAlignment: engineAlignment{Blocked: true}, Deployed: deployedRevision{Show: true, State: "deployed", Label: "deployed r1", Ahead: "r2 not deployed"}})
-	if strings.Contains(html, `href="#plan-result"`) || !strings.Contains(html, "r2 not deployed") {
-		t.Error("ahead text must not link to a disabled Plan")
+	html = render(&stackDetailData{Stack: stack, HostDeploy: true, EngineAlignment: engineAlignment{Blocked: true}, Deployed: deployedRevision{Show: true, State: "deployed", Label: "deployed r1", Ahead: "r2 not deployed"}})
+	if strings.Contains(ahead(html), "data-host-plan-button") || !strings.Contains(ahead(html), "r2 not deployed") {
+		t.Error("ahead text must not offer a disabled Plan")
 	}
 }
 
@@ -264,13 +280,13 @@ func TestAttentionReasonCarriesRestartCount(t *testing.T) {
 	} {
 		c := loop
 		c.RestartCount = tc.count
-		p, ok := problemOf(c)
+		p, ok := problemOf(c, false)
 		if !ok || p.Status != tc.want {
 			t.Errorf("count %v: %q (%v), want %q", tc.count, p.Status, ok, tc.want)
 		}
 	}
 	// A running container that restarted in the past is not a new problem.
-	if _, ok := problemOf(engine.ContainerInfo{ID: "b", Name: "web", State: "running", Status: "Up 3 hours", RestartCount: &five}); ok {
+	if _, ok := problemOf(engine.ContainerInfo{ID: "b", Name: "web", State: "running", Status: "Up 3 hours", RestartCount: &five}, false); ok {
 		t.Error("a past restart count alone must not raise attention")
 	}
 }

@@ -26,7 +26,7 @@ func TestStackInventoryStates(t *testing.T) {
 	}{
 		{"empty", inventoryStore{}, []string{"No stacks yet", "New stack"}},
 		{"error", inventoryStore{err: errors.New("store <offline>")}, []string{"Inventory is unavailable", "store &lt;offline&gt;", "Retry", "hx-sync=\"#stack-inventory:replace\""}},
-		{"populated", inventoryStore{stacks: []*store.Stack{{Name: "example"}}}, []string{"example", "1 stack", "Review", "cannot deploy. The stack page says why", "Edit", "Delete", "?</span>", "unavailable"}},
+		{"populated", inventoryStore{stacks: []*store.Stack{{Name: "example"}}}, []string{"example", `data-total="1"`, `href="/stacks/example"`, `data-level="unknown"`, "ui-mark-unknown", ">unknown<"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := &Handler{store: tc.store}
@@ -57,8 +57,8 @@ func TestStackInventoryControlIDsAreUnique(t *testing.T) {
 		seen[match[1]] = true
 	}
 	for _, name := range []string{"foo", "edit-foo", "new", "a_B-9"} {
-		for _, action := range []string{"open", "edit", "deploy", "delete"} {
-			id := "stack-inventory-" + action + "-" + name
+		for _, part := range []string{"row", "open"} {
+			id := "stack-" + part + "-" + name
 			if !seen[id] {
 				t.Errorf("missing ID %q", id)
 			}

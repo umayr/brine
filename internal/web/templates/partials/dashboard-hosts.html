@@ -1,1 +1,0 @@
-{{if .Hosts}}{{if .Answered}}<a href="/hosts">+ <b>{{.Running}}/{{.Containers}}</b> containers running · <b>{{.Images}}</b> {{if eq .Images 1}}image{{else}}images{{end}} on hosts</a>{{end}}{{if .Silent}} <span class="dash-unavailable">{{hostsNotAnswering .Silent}}</span>{{end}}{{else}}<span>No paired hosts.</span>{{end}}

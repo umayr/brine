@@ -330,7 +330,7 @@ func TestUpdateNeedsTheAgentsImageList(t *testing.T) {
 	r, _ := updateRig(t, "paired", newImage())
 	r.host.noImages = true
 	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	if strings.Contains(body, `id="host-update-button"`) || !strings.Contains(body, "Update is not offered") {
+	if b := button(t, body, "host-update-button"); !strings.Contains(b, `aria-disabled="true"`) || !strings.Contains(b, "data-off") || strings.Contains(b, "hx-") || !strings.Contains(b, `data-tip="Update is not offered`) {
 		t.Fatalf("page: %s", body)
 	}
 	out := r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()
