@@ -39,7 +39,6 @@ var ruleReasons = map[string]string{
 	"check_cannot_tell":        "The check cannot tell whether an image is newer.",
 	"image_not_plain":          "The recipe does not write this image as one string of this service alone, so change it by hand.",
 	"plan_has_more":            "The plan would change more than this service's image and container.",
-	"removes_snapshot":         "The update would remove a data snapshot.",
 	"image_not_pulled":         "The host's agent cannot pull this image beforehand, so what would change is not known.",
 	"rollback_unsupported":     "The host cannot roll this deploy back, and the stack asks for it.",
 	"unresolved_request":       "An earlier request on this stack has no confirmed outcome. Inspect it below.",
@@ -203,7 +202,8 @@ func (h *Handler) ruleMayStart(st *store.Stack, host string, probe *hostdeploy.R
 	return nil
 }
 
-// rulePlan refuses a plan that holds more than the update explains.
+// rulePlan refuses a plan that holds more than the update explains. The expired
+// snapshots it deletes are no more than that: the recipe says how many to keep.
 func rulePlan(rec *hostdeploy.Record, service string) error {
 	plan, err := hostdeploy.PlanOf(rec)
 	if err != nil {
@@ -211,9 +211,6 @@ func rulePlan(rec *hostdeploy.Record, service string) error {
 	}
 	if !plansOnly(plan, service) {
 		return ruleStop("plan_has_more")
-	}
-	if slices.ContainsFunc(plan.GetRemovals(), func(r *agentapi.PlannedRemoval) bool { return len(r.GetSnapshots()) > 0 }) {
-		return ruleStop("removes_snapshot")
 	}
 	return nil
 }
