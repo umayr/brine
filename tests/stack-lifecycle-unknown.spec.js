@@ -48,7 +48,7 @@ for (const outcome of ['an unterminated stream', 'network loss']) {
       return route.fulfill({ headers: { 'Content-Type': 'text/plain', 'X-Brine-Host-Apply': 'sent' }, body: 'Synthetic progress without a terminal result\n' });
     });
     await page.route(`**/web/stacks/${stack}/host/status**`, route => route.fulfill({
-      contentType: 'text/html', body: '<section data-host-record><span class="ui-badge">Unknown</span></section>',
+      contentType: 'text/html', body: '<section data-host-record><span data-host-outcome>Unknown</span></section>',
     }));
     await page.goto(new URL(`/stacks/${stack}`, base).href);
     await page.locator('#host-down-button').click();

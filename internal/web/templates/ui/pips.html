@@ -1,0 +1,3 @@
+{{/* ui/pips: {{template "ui/pips" (pips $containers)}} where $containers is []web.pip (State run|stop|err|warn|stale, Name).
+     Shows nothing under two containers: a single container is the mark itself. */ -}}
+{{define "ui/pips"}}{{if .Label}}<span class="ui-pips" role="img" aria-label="{{.Label}}" data-tip="{{.Label}}">{{range .Shown}}<i class="ui-pip ui-pip-{{.State}}"></i>{{end}}{{if .More}}<i class="ui-pip-more">+{{.More}}</i>{{end}}</span>{{end}}{{end}}

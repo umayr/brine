@@ -6,10 +6,10 @@
 {{define "content"}}
 <div class="activity">
   {{template "ui/crumbs" (dict "Items" .Crumbs)}}
-  <div class="ui-banner ui-banner-warn" role="alert" data-activity-unavailable="{{.Source.Key}}">
-    <span class="ui-banner-title">{{.Source.Label}} unavailable</span>
-    <span class="ui-banner-text">{{.Source.Reason}} This record may exist but cannot be read now. It is not reported as missing.</span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-activity-unavailable" .Source.Key))}}
+    <b>{{.Source.Label}} unavailable</b>{{template "ui/alert-more"}}
+    <span>{{.Source.Reason}} This record may exist but cannot be read now. It is not reported as missing.</span>
+  {{template "ui/alert-end"}}
   <p><a href="/activity">Back to activity</a></p>
 </div>
 {{end}}

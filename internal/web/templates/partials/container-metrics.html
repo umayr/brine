@@ -1,8 +1,8 @@
 {{if .Unavailable}}
-<p class="cd-empty" role="alert">Container metrics are unavailable. Use Refresh metrics to try again.</p>
+{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Container metrics are unavailable. Use Refresh metrics to try again.</span>{{template "ui/alert-close"}}
 {{else}}
 <div class="cd-metrics">
-  {{if .Stale}}<p class="ui-banner ui-banner-warn" role="status">Stale sample or unreliable engine clock. These are not current usage readings.</p>{{end}}
+  {{if .Stale}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>Stale sample or unreliable engine clock. These are not current usage readings.</span>{{template "ui/alert-close"}}{{end}}
   {{if .When}}<p class="cd-empty">Engine sample <time data-relative datetime="{{.When}}">{{.WhenExact}}</time><span class="exact-time" hidden>{{.WhenExact}}</span></p>
   {{else if .SampleAvailable}}<p class="cd-empty">Engine sample time unavailable.</p>
   {{else}}<p class="cd-empty">No resource sample available from the engine.</p>{{end}}

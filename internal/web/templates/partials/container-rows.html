@@ -1,7 +1,7 @@
 {{$run := canRun .}}{{$own := canOwn .}}{{range .}}{{$k := containerClass .}}
 <tr class="ui-row" id="container-{{.ID}}" data-row data-href="/containers/{{.ID}}" data-inventory-row data-name="{{.Name}}" data-group="{{$k.Group}}">
   <td class="ui-cell-name"><a id="container-name-{{.ID}}" href="/containers/{{.ID}}">{{.Name}}</a></td>
-  <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" $k.Tone "Label" $k.Label)}}</td>
+  <td class="ui-cell-state">{{template "ui/state" (dict "Tone" $k.Tone "Mark" $k.Mark "Label" $k.Label "Quiet" true)}}</td>
   <td data-col="stack" data-l="Stack">{{if .Stack}}<a href="/stacks/{{.Stack}}">{{.Stack}}</a>{{else}}<span class="ui-cell-sub">—</span>{{end}}</td>
   <td data-col="image" class="ui-cell-muted" data-l="Image">{{template "ui/image-ref" .Image}}</td>
   <td data-col="status" class="ui-cell-muted">{{.Status}}</td>
@@ -37,7 +37,7 @@
       >Start</button>
       {{end}}
       {{end}}
-      <a href="/containers/{{.ID}}#container-logs" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
+      <a href="/containers/{{.ID}}#container-logs" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{.Name}}">Logs</a>
     </span>
   </td>
 </tr>

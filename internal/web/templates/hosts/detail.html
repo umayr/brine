@@ -1,7 +1,7 @@
 {{template "layout.html" .}}
 
 {{define "title"}}{{.Host.Name}} — {{.HostsLabel}} — Brine{{end}}
-{{define "header"}}{{.HostsLabel}}{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
 {{$h := .Host}}
@@ -12,7 +12,7 @@
       <div>
         <h1 class="ui-head-title"><bdi>{{$h.Name}}</bdi></h1>
         <div class="ui-statusline">
-          {{template "ui/badge" (dict "Tone" $h.Tone "Label" $h.Label)}}
+          {{template "ui/state" (dict "Tone" $h.Tone "Mark" (hostMark $h.Tone $h.Label) "Label" $h.Label)}}
           {{if $h.HasLastSeen}}<span>{{if $h.Connected}}last answered{{else}}last seen{{end}} <time data-relative datetime="{{$h.LastSeen.ISO}}">{{$h.LastSeen.Exact}}</time><span class="exact-time" hidden>{{$h.LastSeen.Exact}}</span></span>
           {{else}}<span>Not seen since Brine started</span>{{end}}
           {{if $h.HasPaired}}<span class="ui-statusline-sep">·</span><span>Paired <time data-relative datetime="{{$h.Paired.ISO}}">{{$h.Paired.Exact}}</time><span class="exact-time" hidden>{{$h.Paired.Exact}}</span></span>{{end}}
@@ -26,10 +26,10 @@
       <button type="button" class="ui-button ui-button-outline ui-button-danger ui-button-sm" data-host-revoke-open data-palette-action="Revoke host">Revoke</button>
       {{end}}
     </header>
-    {{if $h.Reason}}<p class="hosts-note-line" role="alert">{{$h.Reason}}</p>{{else}}{{with $h.Note}}<p class="hosts-note-line">{{.}}</p>{{end}}{{end}}
+    {{if $h.Reason}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span class="hosts-note-line">{{$h.Reason}}</span>{{template "ui/alert-close"}}{{else}}{{with $h.Note}}{{template "ui/alert-open" (dict "Level" (noticeLevel $h.Tone $h.Label))}}<span class="hosts-note-line">{{.}}</span>{{template "ui/alert-close"}}{{end}}{{end}}
     {{if and .PairingOff (not $h.Local)}}<p class="hosts-note-line">{{.PairingOff}}</p>{{end}}
     <p class="hosts-note-line hosts-live-note" data-live-note hidden></p>
-    {{if $h.LastKnown}}<p class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</p>{{end}}
+    {{if $h.LastKnown}}{{template "ui/alert-open" (dict "Level" "unknown")}}<span class="hosts-note-line">This host is not connected. Its details below are the last it reported, not its current state.</span>{{template "ui/alert-close"}}{{end}}
     <div class="ui-meta hosts-meta">
       {{if not $h.Local}}<span><span class="ui-meta-l">Address</span><span title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{$h.RemoteAddr.Render}}</span></span>{{end}}
       <span><span class="ui-meta-l">Engine</span>{{if $h.EngineKnown}}{{$h.Engine}}{{else if $h.EngineDown}}<span class="hosts-engine-down" title="{{$h.EngineNote}}">Unavailable</span>{{else}}<span class="hosts-unknown" title="not reported">—</span>{{end}}</span>
@@ -65,7 +65,7 @@
     </div>
   </div>
   {{if not .History.On}}<p class="hosts-foot hosts-history">History is off: start Brine with <code>--metrics-history-enabled</code> to record each host once a minute for the 1 h, 24 h and 7 d charts. Live shows samples received while this page is open.</p>
-  {{else if not .History.Recording}}<p class="hosts-note-line hosts-history" role="alert" id="history-stopped">{{.History.Reason}}</p>
+  {{else if not .History.Recording}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "history-stopped"))}}<span class="hosts-note-line hosts-history">{{.History.Reason}}</span>{{template "ui/alert-close"}}
   {{else}}<p class="hosts-foot hosts-history" data-history-foot>Brine records each host once a minute while it runs and the host is connected. A gap reads "not recorded", never zero.</p>{{end}}
   <p class="hosts-live" data-hosts-live role="status"></p>
 
@@ -99,9 +99,9 @@
     <form method="post" action="/hosts/{{$h.ID}}/revoke" autocomplete="off" data-revoke-form>
       <div class="ui-field ui-dialog-field">
         <label class="ui-label" for="host-revoke-confirm"><span class="ui-label-text">Type <strong><bdi>{{$h.Name}}</bdi></strong> to confirm</span></label>
-        <input id="host-revoke-confirm" name="confirm" type="text" class="ui-input" spellcheck="false" required>
+        <input id="host-revoke-confirm" aria-describedby="host-revoke-error" name="confirm" type="text" class="ui-input" spellcheck="false" required>
       </div>
-      <p class="hosts-error" data-revoke-error role="alert" hidden></p>
+      <div id="host-revoke-error" data-revoke-error role="alert" hidden></div>
       <div class="ui-dialog-actions">
         <button type="button" class="ui-button ui-button-ghost" data-revoke-close>Cancel</button>
         <button type="submit" class="ui-button ui-button-outline ui-button-danger" data-revoke-submit disabled>Revoke</button>

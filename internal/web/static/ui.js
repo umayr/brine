@@ -44,6 +44,31 @@
     return { input, textarea };
   }
 
+  // An alert made by a script, as ui/alert makes one: append words and links to
+  // .text and put .box on the page. Level is wrong, unknown or waiting.
+  function alert(doc, level, role) {
+    const box = doc.createElement('div');
+    box.className = 'ui-alert ui-alert-' + level;
+    if (role) box.setAttribute('role', role);
+    const mark = doc.createElement('span');
+    mark.className = 'ui-mark ui-mark-' + level;
+    mark.setAttribute('role', 'img');
+    mark.setAttribute('aria-label', level === 'wrong' ? 'Wrong' : level === 'waiting' ? 'Waiting' : 'Not known');
+    const text = doc.createElement('p');
+    text.className = 'ui-alert-text';
+    box.append(mark, text);
+    return { box, text };
+  }
+
+  // What a form says is wrong, as an alert inside the element the field is
+  // described by; no message empties it.
+  function tell(element, message) {
+    if (!message) { element.replaceChildren(); return; }
+    const { box, text } = alert(element.ownerDocument, 'wrong', '');
+    text.textContent = message;
+    element.replaceChildren(box);
+  }
+
   function filterLogLines(container, query) {
     const needle = query.toLowerCase();
     for (const line of container.children) {
@@ -60,7 +85,7 @@
     return Number.isFinite(milliseconds) ? milliseconds : fallback;
   }
 
-  const api = { createStreamStatus, createFileFields, filterLogLines, duration };
+  const api = { createStreamStatus, createFileFields, filterLogLines, duration, alert, tell };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.BrineUI = api;
 })(typeof window === 'undefined' ? globalThis : window);

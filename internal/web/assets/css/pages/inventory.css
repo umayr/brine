@@ -1,14 +1,11 @@
 /* Containers and Images lists: filter toolbar, state chips, column menu, "show more" footer. */
 .inv { min-width: 0; }
-.inv .ui-banner { margin-bottom: var(--space-4); }
-.inv > .ui-notice { margin-bottom: var(--space-4); }
 .inv-table tr[hidden] { display: none; }
 .inv-table tr.ui-row:not([data-href]) { cursor: default; }
 .inv-table td { overflow-wrap: anywhere; }
 .inv-table .ui-cell-act { white-space: nowrap; }
 .inv-actions { display: inline-flex; align-items: center; gap: var(--space-1); }
 .inv-danger { --btn-fg: var(--status-err); }
-.inv-error { color: var(--status-err); margin-bottom: var(--space-2); }
 .inv .ui-table-empty { text-align: center; }
 .inv .ui-table-empty p { margin: var(--space-1-5) 0 var(--space-2); color: var(--text-muted); overflow-wrap: anywhere; }
 .inv-foot { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-3); margin-top: var(--space-3); color: var(--text-dim); font-size: var(--font-size-sm); }

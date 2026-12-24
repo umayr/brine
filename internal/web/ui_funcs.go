@@ -60,7 +60,7 @@ func icon(name string, class ...any) (template.HTML, error) {
 }
 
 // dict builds a map from alternating key/value arguments so a template can pass
-// named parameters to a ui/* partial: {{template "ui/badge" (dict "Tone" "ok" "Label" "Running")}}.
+// named parameters to a ui/* partial: {{template "ui/state" (dict "Tone" "ok" "Label" "Running")}}.
 func dict(pairs ...any) (map[string]any, error) {
 	if len(pairs)%2 != 0 {
 		return nil, fmt.Errorf("dict: odd number of arguments (%d)", len(pairs))

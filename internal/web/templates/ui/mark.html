@@ -1,0 +1,6 @@
+{{/* ui/mark: Kind (ok|off|wrong|waiting|unknown), Label (one short sentence: the accessible name and tooltip; leave out
+     when words beside the mark already say it), optional Tip (tooltip when it differs from Label). */ -}}
+{{define "ui/mark"}}<span class="ui-mark ui-mark-{{.Kind}}"{{if .Label}} role="img" aria-label="{{.Label}}" data-tip="{{if .Tip}}{{.Tip}}{{else}}{{.Label}}{{end}}"{{else}} aria-hidden="true"{{end}}></span>{{end}}
+{{/* ui/state: a reported state as mark and short words. Tone (ok|warn|err|info|unknown|neutral|run), Label, optional Mark
+     (a ui/mark kind, when the tone's usual mark does not fit), Quiet (bool: a fine state is the mark alone). */ -}}
+{{define "ui/state"}}{{$k := markKind .Tone}}{{if .Mark}}{{$k = markKind .Mark}}{{end}}<span class="ui-state ui-state-{{.Tone}}">{{if and .Quiet (eq $k "ok")}}{{template "ui/mark" (dict "Kind" $k "Label" .Label)}}{{else}}{{template "ui/mark" (dict "Kind" $k)}}<span class="ui-word ui-word-{{$k}}">{{.Label}}</span>{{end}}</span>{{end}}

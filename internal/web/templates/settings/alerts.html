@@ -2,24 +2,24 @@
 {{define "title"}}Alerts — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "alerts" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Alerts</h2>
   <p class="set-lead">A short message when something needs you. Keys are never shown again.</p>
-  {{if not .On}}<p class="ui-notice ui-notice-info">Alerts are off. Start Brine with <code>--webhooks-enabled</code>.</p>
+  {{if not .On}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Alerts are off. Start Brine with <code>--webhooks-enabled</code>.</span>{{template "ui/alert-close"}}
   {{else}}
-  {{if .Lost}}<p class="ui-notice ui-notice-warning" role="alert">An alert could not be recorded or sent. Check Brine's log.</p>{{end}}
+  {{if .Lost}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>An alert could not be recorded or sent. Check Brine's log.</span>{{template "ui/alert-close"}}{{end}}
   <section class="set-section" aria-labelledby="alerts-saved">
     <h3 id="alerts-saved" class="set-subhead">Destinations</h3>
-    {{if not .Available}}<p class="ui-notice ui-notice-warning" role="alert">The destinations cannot be read.</p>
+    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The destinations cannot be read.</span>{{template "ui/alert-close"}}
     {{else}}{{range $d := .Destinations}}<article class="set-provider" aria-label="{{$d.Name}}">
       <h3><bdi>{{$d.Name}}</bdi></h3>
-      {{if $d.Broken}}<p class="set-alert-error" role="status">{{$d.Error}}</p>
+      {{if $d.Broken}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span class="set-alert-error">{{$d.Error}}</span>{{template "ui/alert-close"}}
       {{if $.BrowserSession}}<form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
       <div id="alert-result-{{$d.ID}}" role="status" aria-live="polite"></div>{{end}}
       {{else}}
       {{if or (ne $d.Name $d.Label) $d.Address}}<p>{{$d.Label}}{{if $d.Address}} · <bdi>{{$d.Address}}</bdi>{{end}}</p>{{end}}
-      {{if $d.Error}}<p class="set-alert-error" role="status">Not delivered: {{$d.Error}} <span class="relative-time"><time data-relative datetime="{{$d.FailedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</span></span></p>{{end}}
+      {{if $d.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span class="set-alert-error">Not delivered: {{$d.Error}} <span class="relative-time"><time data-relative datetime="{{$d.FailedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{template "ui/alert-close"}}{{end}}
       {{if $.BrowserSession}}
       <div class="set-actions-inline">
         <form hx-post="/settings/alerts/{{$d.ID}}/test" hx-target="#alert-result-{{$d.ID}}" hx-disabled-elt="find button"><button type="submit" class="ui-button ui-button-outline ui-button-sm" aria-label="Send a test to {{$d.Name}}">Send a test</button></form>
@@ -42,7 +42,7 @@
       {{end}}
     </article>{{else}}<p class="set-empty">No destinations.</p>{{end}}{{end}}
   </section>
-  {{if not .BrowserSession}}<p class="ui-notice ui-notice-info">Sign in with a browser session to change destinations.</p>
+  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change destinations.</p>
   {{else if .Available}}
   <section class="set-section" aria-labelledby="alerts-add">
     <h3 id="alerts-add" class="set-subhead">Add a destination</h3>

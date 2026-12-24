@@ -213,9 +213,11 @@ test('streamed Git push reports interrupted streams as unknown, and the stack in
     const script = detail.slice(detail.indexOf('async function pushStack('), detail.indexOf('</script>', detail.indexOf('async function pushStack(')));
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren() {}}]));
     const context = {document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []}, htmx: {trigger() {}}, fetch, BrineUI: ui, brineHeaders: x => x, showToast() {}, TextDecoder, Date};
+    elements['action-status'].firstElementChild = {}; elements['action-status'].lastElementChild = {};
     vm.createContext(context); vm.runInContext(script, context);
     await context.pushStack('test', '{}');
-    assert.equal(elements['action-status'].textContent, expected, `detail ${scenario}`);
+    assert.equal(elements['action-status'].lastElementChild.textContent, expected, `detail ${scenario}`);
+    assert.equal(elements['action-status'].firstElementChild.className, 'ui-mark ui-mark-' + (expected === 'complete' ? 'ok' : expected === 'failed' ? 'wrong' : 'unknown'), `detail ${scenario}`);
     if (expected === 'unknown') assert.match(elements['action-log'].textContent, /Inspect the local repository and remote branch before retrying/);
   }
   // The stack list deploys nothing itself: every stack is reviewed on its page.
@@ -344,6 +346,7 @@ test('git actions refresh revision state and streamed push failure remains faile
   for (const [marker, expected] of [['[brine:error] push failed', 'failed'], ['[brine:done] git push complete', 'complete']]) {
     const elements = Object.fromEntries(['action-output', 'action-log', 'action-title', 'action-status', 'host-plan-button', 'plan-result'].map(id => [id, {textContent: '', dataset: {}, classList: {remove() {}}, replaceChildren(){}, scrollTop: 0, scrollHeight: 0}]));
     const events = []; let readCount = 0;
+    elements['action-status'].firstElementChild = {}; elements['action-status'].lastElementChild = {};
     const context = {
       document: {body: {dataset: {}}, getElementById: id => elements[id] || null, querySelectorAll: () => []},
       htmx: {trigger: (_, name) => events.push(name)},
@@ -353,7 +356,8 @@ test('git actions refresh revision state and streamed push failure remains faile
     };
     vm.createContext(context); vm.runInContext(script, context);
     await context.pushStack('test', '{}');
-    assert.equal(elements['action-status'].textContent, expected);
+    assert.equal(elements['action-status'].lastElementChild.textContent, expected);
+    assert.equal(elements['action-status'].lastElementChild.className, 'ui-word ui-word-' + (expected === 'complete' ? 'ok' : 'wrong'));
     assert.ok(events.includes('git-refresh'));
   }
 });
@@ -387,7 +391,7 @@ test('container log EventSource reports and closes terminal states', () => {
       },
       'follow-toggle': { checked: true },
       'tail-select': { value: '100' },
-      'log-status': {},
+      'log-status': { firstElementChild: {}, lastElementChild: {} },
       'log-filter': { value: '' },
       'log-retention': {},
       'log-empty': {},
@@ -408,26 +412,28 @@ test('container log EventSource reports and closes terminal states', () => {
     });
     return { status: elements['log-status'], stream: sources[0], elements };
   }
-  for (const [event, text, css] of [
-    ['done', 'ended — reload to follow', 'ui-status-neutral'],
-    ['stream-error', 'stream failed — reload to retry', 'ui-status-error'],
+  const said = status => status.lastElementChild.textContent;
+  const marked = status => status.firstElementChild.className;
+  for (const [event, text, kind] of [
+    ['done', 'ended — reload to follow', 'off'],
+    ['stream-error', 'stream failed — reload to retry', 'wrong'],
   ]) {
     const { status, stream } = harness();
-    assert.equal(status.textContent, 'connecting');
+    assert.equal(said(status), 'connecting');
     assert.match(stream.url, /tail=100&follow=1$/);
     stream.onopen();
-    assert.equal(status.textContent, 'live');
-    assert.match(status.className, /ui-status-running/);
+    assert.equal(said(status), 'live');
+    assert.equal(marked(status), 'ui-mark ui-mark-ok');
     stream.listeners[event]({ data: '' });
-    assert.equal(status.textContent, text);
-    assert.ok(status.className.includes(css));
+    assert.equal(said(status), text);
+    assert.equal(marked(status), 'ui-mark ui-mark-' + kind);
     assert.equal(stream.closed, true);
   }
   const { status, stream } = harness();
   stream.onopen();
   stream.onerror();
-  assert.equal(status.textContent, 'disconnected — reload to try again');
-  assert.match(status.className, /ui-status-warning/);
+  assert.equal(said(status), 'disconnected — reload to try again');
+  assert.equal(marked(status), 'ui-mark ui-mark-unknown');
   assert.equal(stream.closed, true);
   const incoming = harness();
   incoming.elements['log-filter'].value = 'error';

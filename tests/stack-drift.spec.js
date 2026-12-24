@@ -38,7 +38,7 @@ test.describe('drift on the stack status line', () => {
   test('changed outside Brine names what Dill would change, beside a source change', async ({ page }) => {
     await page.goto(base + '/stacks/homepage');
     await expect(drift(page)).toHaveAttribute('data-drift', 'changed');
-    await expect(drift(page).locator('.ui-badge')).toHaveText('changed outside Brine');
+    await expect(drift(page).locator('.ui-state')).toHaveText('changed outside Brine');
     await expect(page.locator('#stack-drift-source')).toHaveText('source changed since the last deploy (files)');
     await expect(page.locator('#stack-drift-note')).toContainText("Dill's plan of the last deploy would change: container fixture-web: recreate (image)");
     await expect(page.locator('#stack-drift-note')).not.toContainText('example/web');
@@ -47,7 +47,7 @@ test.describe('drift on the stack status line', () => {
   test('a refused check is unknown and says what to fix', async ({ page }) => {
     await page.goto(base + '/stacks/search');
     await expect(drift(page)).toHaveAttribute('data-drift', 'unknown');
-    await expect(drift(page).locator('.ui-badge')).toHaveText('drift unknown');
+    await expect(drift(page).locator('.ui-state')).toHaveText('drift unknown');
     await expect(page.locator('#stack-drift-note')).toContainText('Give each secret a source');
     await expect(page.locator('#stack-drift-note')).toContainText('api-token (missing)');
   });

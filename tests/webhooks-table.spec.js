@@ -29,8 +29,8 @@ for (const width of [1440, 390]) {
     await expect(alpha).toContainText('https://alpha.example.test/hook');
     await expect(alpha).toContainText('2 events');
     await expect(alpha).toContainText('Never delivered');
-    await expect(alpha.locator('.ui-badge')).toHaveText('enabled');
-    await expect(page.getByRole('row', { name: /^Beta receiver/ }).locator('.ui-badge')).toHaveText('paused');
+    await expect(alpha.locator('.ui-state')).toHaveText('enabled');
+    await expect(page.getByRole('row', { name: /^Beta receiver/ }).locator('.ui-state')).toHaveText('paused');
     // No delivery is invented: with none recorded the table says so and the recent list is empty.
     await expect(page.getByRole('heading', { name: 'No deliveries yet' })).toBeVisible();
     await expect(alpha.getByRole('button', { name: 'Rotate secret' })).toBeVisible();

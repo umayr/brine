@@ -8,15 +8,15 @@ const sampler = `
 <div id="ui-sampler">
   <button class="ui-button" id="s-button">Default</button>
   <button class="ui-button ui-button-primary" id="s-primary">Primary</button>
-  <span class="ui-badge ui-badge-ok" id="s-badge-ok">Running</span>
-  <span class="ui-badge ui-badge-err" id="s-badge-err">Failed</span>
-  <span class="ui-badge ui-badge-unknown" id="s-badge-unknown">Unknown</span>
-  <span class="ui-status ui-status-warn" id="s-status-warn">Warn</span>
+  <span class="ui-mark ui-mark-ok" id="s-mark-ok"></span>
+  <span class="ui-mark ui-mark-unknown" id="s-mark-unknown"></span>
+  <span class="ui-word ui-word-wrong" id="s-word-wrong">Failed</span>
+  <span class="ui-status ui-status-warning" id="s-status-warn">Warn</span>
   <span class="ui-statebar" id="s-statebar"><span class="ui-seg-ok" style="flex:3"></span><span class="ui-seg-err" style="flex:1"></span></span>
   <kbd class="ui-kbd" id="s-kbd">G</kbd>
   <table class="ui-table" id="s-table"><tbody><tr class="ui-row" aria-selected="true"><td id="s-cell">homepage</td></tr></tbody></table>
   <div class="ui-tabs" role="tablist"><button role="tab" aria-selected="true" id="s-tab">Compose</button></div>
-  <div class="ui-banner" id="s-banner"><span class="ui-banner-title">Problem</span></div>
+  <div class="ui-alert ui-alert-wrong" id="s-alert"><p class="ui-alert-text">Problem</p></div>
 </div>`;
 
 async function open(page, theme, route = '/settings') {
@@ -65,16 +65,16 @@ for (const theme of ['dark', 'light']) {
       expect(await computed(page, '#s-button', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));
       expect(await computed(page, '#s-primary', 'backgroundColor')).toBe(await resolve(page, 'background', 'var(--accent)'));
       expect(await computed(page, '#s-primary', 'color')).toBe(await resolve(page, 'color', 'var(--text-on-accent)'));
-      expect(await computed(page, '#s-badge-ok', 'color')).toBe(await resolve(page, 'color', 'var(--status-ok)'));
-      expect(await computed(page, '#s-badge-ok', 'backgroundColor')).toBe(await resolve(page, 'background', 'var(--status-ok-fill)'));
-      expect(await computed(page, '#s-badge-err', 'borderTopColor')).toBe(await resolve(page, 'color', 'var(--status-err-line)'));
-      expect(await computed(page, '#s-badge-unknown', 'borderTopStyle')).toBe('dashed');
+      const mark = id => page.locator(id).evaluate(el => getComputedStyle(el, '::before').backgroundColor);
+      expect(await mark('#s-mark-ok')).toBe(await resolve(page, 'background', 'var(--status-ok)'));
+      expect(await mark('#s-mark-unknown')).toBe(await resolve(page, 'background', 'var(--status-unknown)'));
+      expect(await computed(page, '#s-word-wrong', 'color')).toBe(await resolve(page, 'color', 'var(--status-err)'));
       expect(await computed(page, '#s-status-warn', 'color')).toBe(await resolve(page, 'color', 'var(--status-warn)'));
       expect(await computed(page, '#s-statebar > .ui-seg-ok', 'backgroundColor')).toBe(await resolve(page, 'background', 'var(--status-ok)'));
       expect(await computed(page, '#s-kbd', 'borderBottomWidth')).toBe('2px');
       expect(await computed(page, '#s-cell', 'boxShadow')).toContain(await resolve(page, 'color', 'var(--accent)'));
       expect(await computed(page, '#s-tab', 'color')).toBe(await resolve(page, 'color', 'var(--text-default)'));
-      expect(await computed(page, '#s-banner', 'borderTopColor')).not.toBe('rgba(0, 0, 0, 0)');
+      expect(await computed(page, '#s-alert', 'backgroundColor')).toBe(await resolve(page, 'background', 'var(--alert-wrong-tint)'));
 
       // The `hidden` attribute still beats a component's display (base layer, !important).
       expect(await page.evaluate(() => {

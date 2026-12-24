@@ -695,7 +695,7 @@
     const refusalOf = (doc, edit, created, name) => {
       const joined = node => Date.parse(node?.dataset.joined || '') >= created;
       const scope = edit ? doc : $$('tr[data-host]', doc).find(row => joined(row) && $('.hosts-name', row)?.textContent.trim() === name);
-      if (!scope || $('.ui-badge', scope)?.textContent.trim() !== 'Refused') return '';
+      if (!scope || $('.ui-state', scope)?.textContent.trim() !== 'Refused') return '';
       return $(edit ? '.hosts-note-line' : '.hosts-note', scope)?.textContent.trim() || 'Brine refused it';
     };
     function watch(created, name, access) {
@@ -744,12 +744,12 @@
         if (mine !== generation) return; // the dialog was closed meanwhile
       } catch (_) {
         if (mine !== generation) return;
-        errorLine.textContent = "Couldn't create the command. Try again.";
+        BrineUI.tell(errorLine, "Couldn't create the command. Try again.");
         errorLine.hidden = false; submit.disabled = false;
         return;
       }
       if (!response.ok || !body.command) {
-        errorLine.textContent = body.error || "Couldn't create the command. Try again.";
+        BrineUI.tell(errorLine, body.error || "Couldn't create the command. Try again.");
         errorLine.hidden = false; submit.disabled = false;
         return;
       }
@@ -803,9 +803,9 @@
         });
         const body = await response.json().catch(() => ({}));
         if (response.ok && body.ok) { location.assign(body.redirect || '/'); return; }
-        error.textContent = body.error || "Couldn't revoke the host. Check the list before trying again.";
+        BrineUI.tell(error, body.error || "Couldn't revoke the host. Check the list before trying again.");
       } catch (_) {
-        error.textContent = "Couldn't revoke the host. Check the list before trying again.";
+        BrineUI.tell(error, "Couldn't revoke the host. Check the list before trying again.");
       }
       error.hidden = false; go.disabled = confirm.value !== name;
     });

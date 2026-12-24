@@ -66,7 +66,7 @@ esac
 			w := httptest.NewRecorder()
 			(&Handler{store: st, git: &git.Runner{Binary: binary}, deployTimeout: 5 * time.Second}).stackGitPull(w, req)
 			body := w.Body.String()
-			if w.Code != http.StatusOK || !strings.Contains(body, "ui-notice-warning") || !strings.Contains(body, "Git pull completed, but the current revision is unavailable.") ||
+			if w.Code != http.StatusOK || !strings.Contains(body, "ui-alert-unknown") || !strings.Contains(body, "Git pull completed, but the current revision is unavailable.") ||
 				strings.Contains(body, "private revision diagnostic") || strings.Contains(body, "Pulled — now at") || strings.Contains(body, "Already up to date") || strings.Contains(body, "retry") {
 				t.Fatalf("HTTP %d body %q", w.Code, body)
 			}

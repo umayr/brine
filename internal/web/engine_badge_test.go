@@ -20,7 +20,7 @@ func TestEngineBadgeState(t *testing.T) {
 	}
 	w := r.do("GET", "/stacks/web", r.session, nil)
 	if body := w.Body.String(); !strings.Contains(body, `<span class="ui-app-engine">docker</span>`) ||
-		!strings.Contains(body, `<span class="ui-badge ui-badge-ok">Working</span>`) || strings.Contains(body, "configured only") {
+		!strings.Contains(body, `<span class="ui-state ui-state-ok"><span class="ui-mark ui-mark-ok" aria-hidden="true"></span><span class="ui-word ui-word-ok">Working</span></span>`) || strings.Contains(body, "configured only") {
 		t.Fatalf("header: %d %s", w.Code, body)
 	}
 	dir.down = true

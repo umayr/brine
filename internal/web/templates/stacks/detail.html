@@ -19,7 +19,7 @@
 {{end}}
 
 {{define "content"}}
-{{if .CheckpointNotice}}<p class="ui-notice ui-notice-warning" role="status">{{.CheckpointNotice}}</p>{{end}}
+{{if .CheckpointNotice}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span>{{.CheckpointNotice}}</span>{{template "ui/alert-close"}}{{end}}
 <div class="stack-page">
   {{$name := .Stack.Name}}
   {{$readOnly := and .Stack.Git .Stack.Git.ReadOnly}}
@@ -29,16 +29,16 @@
   </div>
   <div class="ui-statusline" id="stack-statusline" role="group" aria-label="Stack status">
     <span class="stack-state" id="stack-state">{{template "ui/stack-state" .State}}</span>
-    {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/badge" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/badge" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/badge" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if or $.EngineAlignment.Blocked (not $.CanRun)}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
+    {{with .Deployed}}{{if .Show}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed ui-deployed-{{.State}}" id="stack-deployed" data-deployed="{{.State}}">{{if eq .State "unknown"}}{{template "ui/state" (dict "Tone" "unknown" "Label" .Label)}}{{else if eq .State "progress"}}{{template "ui/state" (dict "Tone" "run" "Label" .Label)}}{{else}}{{.Label}}{{end}}{{if and .Number (not .At.IsZero)}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>{{with .Qualifier}} {{template "ui/state" (dict "Tone" "err" "Label" .)}}{{end}}{{if .Ahead}}<span class="ui-statusline-sep" aria-hidden="true">·</span>{{if or $.EngineAlignment.Blocked (not $.CanRun)}}<span id="stack-ahead" class="ui-deployed-ahead">{{.Ahead}}</span>{{else}}<a href="#plan-result" id="stack-ahead" class="ui-deployed-ahead" data-open-plan>{{.Ahead}}</a>{{end}}{{end}}{{end}}{{end}}
     {{if .Drift}}{{template "ui/stack-drift" (dict "Stack" $name "Pending" true "Source" "")}}{{end}}
-    {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/badge" (dict "Tone" .Tone "Label" .Label "Plain" true)}} <a href="/stacks/{{$name}}?tab=history">History</a>{{end}}
-    {{with .Waiting}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span id="stack-waiting" class="ui-badge ui-badge-warn">{{if .Expired}}Approval expired{{else}}Waiting for approval{{end}}</span>{{if and $.HostDeploy $.CanRun}} <a href="?review=waiting" class="ui-deployed-ahead" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>Review</a>{{end}}{{end}}
+    {{with .LastAttempt}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span>last {{.Action}}</span> {{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} <a href="/stacks/{{$name}}?tab=history">History</a>{{end}}
+    {{with .Waiting}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span id="stack-waiting">{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" (or (and .Expired "Approval expired") "Waiting for approval"))}}</span>{{if and $.HostDeploy $.CanRun}} <a href="?review=waiting" class="ui-deployed-ahead" hx-get="/web/stacks/{{$name}}/host/review" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="#plan-result:replace" data-host-waiting>Review</a>{{end}}{{end}}
     {{with .Stack.Approval}}{{if not .Required}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span id="stack-approval-off">Second person turned off by {{.By}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}{{end}}
-    {{if .HostNote}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-status ui-status-warning ui-status-sm" id="stack-host-note" role="status">{{.HostNote}}</span>{{end}}
     <span class="ui-statusline-sep" aria-hidden="true">·</span><a href="/activity?stack={{$name | urlquery}}" id="stack-activity-link">All activity for this stack</a>
     {{with .Deployed}}{{if .Show}}{{with .Note}}<span class="ui-statusline-note" id="stack-deployed-note">{{.}}</span>{{end}}{{end}}{{end}}
   </div>
 
+  {{if .HostNote}}{{template "ui/alert-open" (dict "Level" (noticeLevel "warn" .HostNote) "Role" "status" "Attr" (attr "id" "stack-host-note"))}}<span>{{.HostNote}}</span>{{template "ui/alert-close"}}{{end}}
   {{with .Updates}}{{template "stack-updates" .}}{{end}}
   {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
 
@@ -122,16 +122,16 @@
   </div>
   {{end}}
   {{if not .CanRun}}{{else if .LocalDeploysOff}}<p class="ui-action-note" id="local-deploys-off-reason" role="status">{{icon "triangle-alert"}}<span>{{.LocalDeploysOff}}. Plan, update, start, stop, restart, down{{if .CanOwn}}, teardown and delete{{end}} are unavailable; the stack's files, Containers and History still work.</span></p>{{else if .LocalDeploy}}<p class="ui-action-note" id="host-actions-note">{{icon "info"}}<span>Deploys through Brine's own agent. {{.HostNoUpdate}}Plan, update, start, stop, restart{{if .CanOwn}}, down and teardown{{else}} and down{{end}} are reviewed before anything is sent{{if .HostActionsUnknown}}; the agent could not be asked what it offers, so only Plan is shown{{end}}.{{if .CanOwn}} Delete takes the stack down through the agent first.{{end}}</span></p>{{end}}
-  {{with .Earlier}}<div class="ui-banner ui-banner-warn stack-broker-removal" id="stack-earlier-version" role="status"><span class="ui-banner-title">Running {{template "ui/earlier-version" (dict "What" .What "At" .WhatAt)}}</span><span class="ui-banner-text">{{if eq .Differs "differs"}}The {{.Source}} source differs from what runs; a deploy of it brings the newer version back.{{else if eq .Differs "same"}}The {{.Source}} files are the same as those that run, but a deploy of them runs what their image tags name now.{{else}}Brine cannot tell whether the {{.Source}} source differs.{{end}}</span></div>{{end}}
+  {{with .Earlier}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "stack-earlier-version"))}}<b>Running {{template "ui/earlier-version" (dict "What" .What "At" .WhatAt)}}</b>{{template "ui/alert-more"}}<span>{{if eq .Differs "differs"}}The {{.Source}} source differs from what runs; a deploy of it brings the newer version back.{{else if eq .Differs "same"}}The {{.Source}} files are the same as those that run, but a deploy of them runs what their image tags name now.{{else}}Brine cannot tell whether the {{.Source}} source differs.{{end}}</span>{{template "ui/alert-end"}}{{end}}
   {{range .DataUnknown}}{{template "host-data-unknown" .}}{{end}}
-  {{if .SetAside}}<div class="ui-banner ui-banner-warn stack-broker-removal" id="update-interrupted" role="group" aria-label="Interrupted update">
-    <span class="ui-banner-title">An update was interrupted</span>
-    <span class="ui-banner-text">Containers it replaced are still set aside: <span class="stack-mono stack-break">{{range $i, $c := .SetAside}}{{if $i}}, {{end}}{{$c}}{{end}}</span>. {{if .RecoverBlocked}}First acknowledge the interrupted request in <a href="/stacks/{{$name}}?tab=history">History</a>.{{else if not .HostCanRecover}}This host's agent does not support recovery. Update the agent, or run <span class="stack-mono">dill recover</span> on the host.{{else if not .CanRun}}{{else}}Choose which containers to keep. Nothing changes until you review and apply. Data is not restored.{{end}}</span>
+  {{if .SetAside}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "group" "Attr" (attr "id" "update-interrupted" "aria-label" "Interrupted update"))}}
+    <b>An update was interrupted</b>{{template "ui/alert-more"}}
+    <span>Containers it replaced are still set aside: <span class="stack-mono stack-break">{{range $i, $c := .SetAside}}{{if $i}}, {{end}}{{$c}}{{end}}</span>. {{if .RecoverBlocked}}First acknowledge the interrupted request in <a href="/stacks/{{$name}}?tab=history">History</a>.{{else if not .HostCanRecover}}This host's agent does not support recovery. Update the agent, or run <span class="stack-mono">dill recover</span> on the host.{{else if not .CanRun}}{{else}}Choose which containers to keep. Nothing changes until you review and apply. Data is not restored.{{end}}</span>
     {{if and .HostCanRecover (not .RecoverBlocked)}}<div class="ui-actions">
       <button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"recover","recover":"previous"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "history"}}<span>Recover previous containers</span></button>
       <button type="button" class="ui-button ui-button-outline" data-stack-action data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-vals='{"action":"recover","recover":"current"}' hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="this">{{icon "check"}}<span>Recover current containers</span></button>
     </div>{{end}}
-  </div>{{end}}
+  {{template "ui/alert-end"}}{{end}}
   {{if and .HostDeploy .CanRun}}<form id="host-replan-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hidden><input type="hidden" name="action"><input type="hidden" name="rollback"><input type="hidden" name="recover"><input type="hidden" name="request"><input type="hidden" name="goback"><input type="hidden" name="skip"><input type="hidden" name="restore"><input type="hidden" name="accept"><input type="hidden" name="remove"><input type="hidden" name="volumes"><input type="hidden" name="prune"></form>{{end}}
   {{if .HostCanRunJob}}<form id="host-job-form" class="ui-panel stack-job-form" data-host-plan-button hx-post="/web/stacks/{{$name}}/host/plan" hx-target="#plan-result" hx-swap="innerHTML" hx-sync="this:drop" hx-request='{"timeout":1500000}' hx-disabled-elt="find button" hidden>
     <input type="hidden" name="action" value="job"><input type="hidden" name="retry_job" value="">
@@ -141,10 +141,10 @@
   {{if .EngineAlignment.Blocked}}<span id="engine-disabled-reason" class="sr-only">Unavailable: update config.engine to match {{if .EngineAlignment.Host}}the host's engine{{else}}the runtime engine{{end}} first.</span>{{end}}
   <p id="stack-delete-result" role="status"></p>
   {{if .EngineAlignment.HasWarning}}
-  <div class="ui-banner ui-banner-warn">
-    <span class="ui-banner-title">Engine mismatch</span>
-    <span class="ui-banner-text">{{.EngineAlignment.Warning}} {{if .EngineAlignment.Host}}Plan is disabled until the file matches the host's engine.{{else}}Deploy, start, restart and plan are disabled until the file matches the runtime engine.{{end}}</span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "wrong")}}
+    <b>Engine mismatch</b>{{template "ui/alert-more"}}
+    <span>{{.EngineAlignment.Warning}} {{if .EngineAlignment.Host}}Plan is disabled until the file matches the host's engine.{{else}}Deploy, start, restart and plan are disabled until the file matches the runtime engine.{{end}}</span>
+  {{template "ui/alert-end"}}
   {{end}}
 
   <div class="ui-meta" role="group" aria-label="Stack overview">
@@ -193,7 +193,7 @@
   <div id="action-output" class="stack-output" hidden>
     <div class="stack-output-head">
       <span id="action-title" class="stack-output-title">output</span>
-      <div id="action-status" role="status" aria-live="polite" class="ui-status ui-status-neutral ui-status-sm" hidden>idle</div>
+      <div id="action-status" role="status" aria-live="polite" class="ui-state" hidden><span class="ui-mark ui-mark-off" aria-hidden="true"></span><span class="ui-word ui-word-off">idle</span></div>
       <button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-label="Close action output" onclick="document.getElementById('action-output').hidden = true">{{icon "x"}}</button>
     </div>
     <pre id="action-log" class="ui-log"></pre>
@@ -215,7 +215,7 @@
       {{range .Files}}<button type="button" class="pk-tab" data-file="{{.}}" aria-pressed="false" onclick="pkSwitchTab(this)">{{.}}</button>{{end}}
       {{if .GitRevision}}<span>{{.GitRevision}}</span><span aria-hidden="true">·</span>{{end}}
       <span>saved <span class="relative-time"><time data-relative datetime="{{.Stack.UpdatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
-      <span id="compose-diagnostic-badge" hidden>{{template "ui/badge" (dict "Tone" "err" "Label" "validation error")}}</span>
+      <span id="compose-diagnostic-badge" hidden>{{template "ui/state" (dict "Tone" "err" "Label" "validation error")}}</span>
       <span class="ui-grow"></span>
       {{if .CanRun}}<button type="button" class="ui-button ui-button-outline ui-button-xs" id="compose-validate" hx-post="/web/stacks/{{$name}}/validate/saved" hx-target="#compose-diagnostic" hx-swap="innerHTML" hx-sync="this:replace" hx-disabled-elt="this" title="Validate the saved entrypoint with Dill. Nothing is changed or deployed.">Validate</button>{{end}}
       {{if and .CanOwn (not $readOnly)}}<a href="/stacks/{{$name}}/edit" class="ui-button ui-button-outline ui-button-xs" data-palette-action="Edit compose.pkl" data-key="e" title="Edit (e)">{{icon "pencil"}}<span>Edit</span></a>{{end}}
@@ -232,8 +232,8 @@
         <div class="stack-panel-lead">
           {{icon "git-branch"}}
           <h2 class="stack-panel-title"><button type="button" class="stack-panel-toggle" data-panel-toggle aria-expanded="true" aria-controls="git-source-panel" data-panel-actions="git-source-actions">Git source {{icon "chevron-down"}}</button></h2>
-          {{if .Stack.Git.ReadOnly}}<span class="ui-status ui-status-warning ui-status-sm">read-only</span>{{end}}
-          <span id="git-flags" class="stack-contents">{{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-status ui-status-info ui-status-sm">auto-deploy on</span>{{else}}<span class="ui-status ui-status-info ui-status-sm">auto-deploy paused</span>{{end}}{{end}}</span>
+          {{if .Stack.Git.ReadOnly}}<span class="ui-word">read-only</span>{{end}}
+          <span id="git-flags" class="stack-contents">{{if .Stack.Git.AutoDeploy}}{{if .GitAutoDeploys}}<span class="ui-word">auto-deploy on</span>{{else}}<span class="ui-word">auto-deploy paused</span>{{end}}{{end}}</span>
         </div>
         <div id="git-source-actions"><div class="git-source-actions">
           <button class="ui-button ui-button-ghost ui-button-xs"
@@ -261,16 +261,16 @@
           <div><div class="ui-field-caption">Branch</div><div class="stack-mono">{{.Stack.Git.Branch}}</div></div>
           {{if .Stack.Git.Folder}}<div><div class="ui-field-caption">Folder</div><div class="stack-mono">{{.Stack.Git.Folder}}</div></div>{{end}}
           {{if .Stack.Git.AutoDeploy}}<div><div class="ui-field-caption">{{if .GitAutoDeploys}}Poll interval{{else}}Saved interval (polling paused){{end}}</div><div class="stack-mono">{{if .Stack.Git.PollInterval}}{{.Stack.Git.PollInterval}}{{else}}5m{{end}}</div></div>{{end}}
-          {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><div class="ui-field-caption">Last auto-deploy</div><div class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</div></div>{{end}}
+          {{if .GitAutoDeploys}}<div id="git-auto-deploy-last"><div class="ui-field-caption">Last auto-deploy</div><div class="git-auto-last">{{with .GitAutoStatus}}{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} <span class="stack-mono">{{if .Commit}}{{.Commit}}{{else}}revision unknown{{end}}</span>{{if .Reason}} <span class="stack-mono" data-git-auto-reason>{{.Reason}}</span>{{end}} <span class="relative-time"><time data-relative datetime="{{.At.Format "2006-01-02T15:04:05Z07:00"}}">{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{else}}<span>None since Brine started</span>{{end}}</div></div>{{end}}
           <div id="git-state-values" class="stack-contents">
             <div><div class="ui-field-caption">Current revision</div><div class="stack-mono">{{if .GitRevision}}{{.GitRevision}}{{else}}Unavailable{{end}}</div></div>
             <div><div class="ui-field-caption">Working tree</div><div class="stack-mono" data-git-state>{{.GitState}}</div>{{if .GitStateDetail}}<details class="git-state-detail stack-help"><summary>Details</summary><pre class="ui-raw">{{.GitStateDetail}}</pre></details>{{end}}</div>
-            {{if .GitUnpushed}}<div class="ui-notice ui-notice-warning ui-notice-sm" style="grid-column: 1 / -1" role="status" data-git-unpushed>{{.GitUnpushed}}</div>{{end}}
+            {{if .GitUnpushed}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-git-unpushed" ""))}}<span>{{.GitUnpushed}}</span>{{template "ui/alert-close"}}{{end}}
           {{if .Stack.Git.LastCommit}}<div><div class="ui-field-caption">Last synced commit</div><div class="stack-mono">{{.Stack.Git.LastCommit}}</div></div>{{end}}
           {{if .Stack.Git.LastSyncAt}}<div><div class="ui-field-caption">Last synced</div><div class="stack-mono"><span class="relative-time"><time data-relative datetime="{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Stack.Git.LastSyncAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></div></div>{{end}}
           </div>
         </div>
-        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad"><div class="ui-notice ui-notice-error ui-notice-sm">{{.Stack.Git.Redacted.SyncError}}</div></div>{{end}}</div>
+        <div id="git-sync-state" class="stack-contents">{{if gitDiverged .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/git-remote-offer" (dict "Stack" $name "Message" (printf "Last pull: %s." .Stack.Git.SyncError))}}</div>{{else if .Stack.Git.SyncError}}<div class="stack-pad">{{template "ui/alert-open" (dict "Level" "wrong")}}<span>{{.Stack.Git.Redacted.SyncError}}</span>{{template "ui/alert-close"}}</div>{{end}}</div>
         <div id="git-result" class="stack-pad" role="status" aria-live="polite" tabindex="-1"></div>
 
         {{if .CanOwn}}
@@ -326,7 +326,7 @@
   {{end}}
 
   <section id="panel-Containers" role="tabpanel" aria-labelledby="tab-Containers" tabindex="0" class="stack-section"{{if .CanRun}} hidden{{end}}>
-    <div id="stack-container-action-result" class="ui-notice ui-notice-warning" role="alert" hidden></div>
+    {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "stack-container-action-result" "hidden" ""))}}<span data-notice-text></span>{{template "ui/alert-close"}}
     <div class="stack-section-head">
       <h2 id="stack-containers-heading" class="ui-section-title">Containers</h2>
       <span class="ui-section-count" id="stack-containers-count"></span>
@@ -368,10 +368,10 @@
     </div>
     <div id="stack-variables-content">
     {{if .Variables.Unavailable}}
-    <div class="variables-empty" role="alert">Variables could not be loaded. No empty configuration has been confirmed.</div>
+    <div class="variables-empty">{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Variables could not be loaded. No empty configuration has been confirmed.</span>{{template "ui/alert-close"}}</div>
     {{else}}
-      {{if .Variables.Disabled}}<div class="ui-notice ui-notice-warning stack-inset" role="status"><span>Variables are unavailable for Alpha and strict secret operations; the saved values below are not supplied to those operations.</span></div>{{end}}
-      {{if .Variables.Error}}<div class="ui-notice ui-notice-error stack-inset" role="alert"><span>{{.Variables.Error}}</span></div>{{end}}
+      {{if .Variables.Disabled}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>Variables are unavailable for Alpha and strict secret operations; the saved values below are not supplied to those operations.</span>{{template "ui/alert-close"}}{{end}}
+      {{if .Variables.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Variables.Error}}</span>{{template "ui/alert-close"}}{{end}}
       {{range .Variables.Rows}}
         {{if .Local}}
         <form method="post" action="/stacks/{{$.Stack.Name}}/variables" class="variables-row">
@@ -384,7 +384,7 @@
         <div class="variables-row">
           <div class="variables-name"><span class="ui-field-caption">Inherited from shared</span><code>BRINE_VAR_{{.Name}}</code></div>
           <label class="ui-field" title="Inherited value is disabled. Edit the shared variable or add a stack override."><span class="ui-field-caption">Value</span><input class="ui-input ui-input-sm ui-mono" aria-label="Inherited value for {{.Name}}" value="{{.Value}}" title="Inherited value is disabled. Edit the shared variable or add a stack override." disabled></label>
-          <div class="variables-actions"><span class="ui-status ui-status-neutral">Shared</span></div>
+          <div class="variables-actions"><span class="ui-cell-muted">Shared</span></div>
         </div>
         {{end}}
       {{else}}<div class="variables-empty"><p>No variables for this stack yet.</p><p class="stack-help">Add a stack value below or create a shared variable.</p></div>{{end}}
@@ -451,9 +451,12 @@
       const field = form.elements.namedItem('value');
       if (field) field.value = '';
       let result = form.querySelector('[data-typed-result]');
-      if (!result) { result = document.createElement('p'); result.className = 'ui-action-note'; result.setAttribute('role', 'alert'); form.append(result); }
+      if (!result) { result = document.createElement('div'); result.setAttribute('data-typed-result', ''); result.setAttribute('role', 'alert'); form.append(result); }
       const xhr = event.detail.xhr;
-      result.textContent = type === 'htmx:responseError' && xhr.status < 500 ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
+      const said = type === 'htmx:responseError' && xhr.status < 500;
+      const { box, text } = BrineUI.alert(document, said ? 'wrong' : 'unknown', '');
+      text.textContent = said ? xhr.responseText : 'Not known whether it was saved. Reload before relying on it.';
+      result.replaceChildren(box);
       result.hidden = false;
     });
   }
@@ -651,16 +654,14 @@ async function pushStack(name, body) {
     const guidance = 'Inspect the local repository and remote branch before retrying';
     log.textContent += `\n${message}. ${guidance}.\n`;
     title.textContent = message;
-    status.textContent = 'unknown';
-    status.className = 'ui-status ui-status-unknown ui-status-sm';
+    setActionStatus(status, 'unknown', 'unknown');
     showToast(`${message}. ${guidance}.`, 'error');
   }
 
   function showCompletedAction() {
     const elapsed = ((Date.now() - started) / 1000).toFixed(1);
     title.textContent = `Git push complete in ${elapsed}s`;
-    status.textContent = 'complete';
-    status.className = 'ui-status ui-status-success ui-status-sm';
+    setActionStatus(status, 'complete', 'ok');
     showToast('Git push complete', 'success');
   }
 
@@ -673,8 +674,7 @@ async function pushStack(name, body) {
   output.hidden = false;
   log.textContent = '';
   title.textContent = `Pushing ${name}...`;
-  status.textContent = 'running';
-  status.className = 'ui-status ui-status-progress ui-status-sm';
+  setActionStatus(status, 'running', 'waiting');
   status.hidden = false;
 
   try {
@@ -708,8 +708,7 @@ async function pushStack(name, body) {
       showUnknownAction();
     } else if (stream.status.error) {
       title.textContent = `Git push failed after ${elapsed}s`;
-      status.textContent = 'failed';
-      status.className = 'ui-status ui-status-error ui-status-sm';
+      setActionStatus(status, 'failed', 'wrong');
       showToast('Git push failed', 'error');
     } else {
       showCompletedAction();
@@ -722,8 +721,7 @@ async function pushStack(name, body) {
     } else {
       log.textContent += '\n[brine:error] ' + err.message + '\n';
       title.textContent = 'Git push failed';
-      status.textContent = 'failed';
-      status.className = 'ui-status ui-status-error ui-status-sm';
+      setActionStatus(status, 'failed', 'wrong');
       showToast('Git push failed', 'error');
     }
   } finally {
@@ -754,6 +752,12 @@ function holdStackActions() {
       if (described === null) btn.removeAttribute('aria-describedby'); else btn.setAttribute('aria-describedby', described);
     });
   };
+}
+
+function setActionStatus(status, text, kind) {
+  status.firstElementChild.className = 'ui-mark ui-mark-' + kind;
+  status.lastElementChild.className = 'ui-word ui-word-' + kind;
+  status.lastElementChild.textContent = text;
 }
 </script>
 <span id="stack-busy-reason" class="sr-only">Another stack action is running. Wait for it to finish.</span>
@@ -799,7 +803,7 @@ document.body.addEventListener('htmx:afterRequest', event => {
   } else {
     const plain = xhr && xhr.status >= 400 && (xhr.getResponseHeader('Content-Type') || '').startsWith('text/plain');
     const text = plain ? xhr.responseText.trim().slice(0, 300) : '';
-    notice.textContent = text || 'The container action could not be confirmed. Inventory may be stale; inspect the stack before retrying.';
+    notice.querySelector('[data-notice-text]').textContent = text || 'The container action could not be confirmed. Inventory may be stale; inspect the stack before retrying.';
     notice.hidden = false;
   }
   htmx.trigger('#stack-containers', 'stack-inventory');

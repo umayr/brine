@@ -8,9 +8,14 @@ DaisyUI or runtime icon library. Token tiers, themes and adding components are i
   but it is embedded, so shipping it needs a new binary. Rebuild web assets
   (`npm run build:web`) after changing `internal/web/assets/`.
 - Use `ui-` components (`ui-panel`, `ui-button` with `-primary`, `-secondary`,
-  `-ghost`, `-outline`, `-danger`; `ui-status-*`; `ui-notice`; `ui-input`,
+  `-ghost`, `-outline`, `-danger`; `ui-input`,
   `ui-field`, `ui-table`, `ui-dialog`, `ui-toasts`). There are no utility
   classes.
+- Say a state with `ui/state` (a mark, and words unless fine) and news with
+  `ui/alert`; `ui/pips`, `ui/meter`, `ui/here` and a `data-tip` tooltip are the
+  other shared parts. Each template under `templates/ui/` says how to call it.
+- Words use `--font-family`; code, images, ports, versions, logs, raw status,
+  diffs and the editor use `--font-family-code`.
 - Style with `--surface-*`, `--text-*`, `--line-*` and `--accent`. Status colors
   are independent of the accent. Do not lower foreground text opacity; check
   light and dark contrast. Media queries need literal values.

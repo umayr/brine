@@ -51,7 +51,7 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 			shared := check("unknown", "old_data")
 			shared.Id = "data.in-use"
 			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{shared}}
-			if out = r.plan(nil); !strings.Contains(out, `ui-status-warning ui-status-sm">warning<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") {
+			if out = r.plan(nil); !strings.Contains(out, `ui-word-wrong">warning<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, "data-host-apply-button disabled") {
 				t.Fatalf("shared data: %s", out)
 			}
 
@@ -59,7 +59,7 @@ func TestPreflightChecksInTheReview(t *testing.T) {
 			folder := check("unknown", "82")
 			folder.Id = "bind.source"
 			r.host.checks = &agentapi.PlanChecks{Items: []*agentapi.PlanCheck{folder}}
-			if out = r.plan(nil); !strings.Contains(out, `ui-status-neutral ui-status-sm">not checked<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, `name="confirm"`) {
+			if out = r.plan(nil); !strings.Contains(out, `ui-word-unknown">not checked<`) || !strings.Contains(out, "data-host-apply-button") || strings.Contains(out, `name="confirm"`) {
 				t.Fatalf("data folder: %s", out)
 			}
 		})

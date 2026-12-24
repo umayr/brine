@@ -77,7 +77,7 @@ test('completed Git pull can report an unavailable revision without replay', asy
   await page.route('**/web/stacks/media/git/pull', route => {
     expect(route.request().method()).toBe('POST');
     posts++;
-    return route.fulfill({ contentType: 'text/html', body: '<div class="ui-notice ui-notice-warning">Git pull completed, but the current revision is unavailable. Inspect the working tree and revision before deploying.</div>' });
+    return route.fulfill({ contentType: 'text/html', body: '<div class="ui-alert ui-alert-unknown">Git pull completed, but the current revision is unavailable. Inspect the working tree and revision before deploying.</div>' });
   });
   await page.goto(new URL('/stacks/media', base).href);
   const pull = page.getByRole('button', { name: 'Pull latest' });

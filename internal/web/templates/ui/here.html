@@ -1,0 +1,3 @@
+{{/* ui/here: the tag after the name of the machine Brine runs on, only where hosts are listed or chosen:
+     {{.Name}}{{template "ui/here"}} */ -}}
+{{define "ui/here"}}<span class="ui-here" aria-hidden="true">here</span><span class="sr-only">here, the machine Brine runs on</span>{{end}}

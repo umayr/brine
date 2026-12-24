@@ -6,14 +6,10 @@
 <div class="stack-page">
   <nav class="ui-crumbs" aria-label="Breadcrumb"><a href="/stacks">Stacks</a><span aria-hidden="true">/</span><span aria-current="page">{{.Name}}</span></nav>
   <div class="ui-head stack-head"><h1 class="ui-head-title">{{.Name}}</h1></div>
-  <div class="ui-statusline" role="group" aria-label="Stack status">{{template "ui/badge" (dict "Tone" "unknown" "Label" "unreadable")}}</div>
-  <div class="ui-notice ui-notice-warning" role="status">
-    <div>
-      <strong>This stack's data cannot be read.</strong>
+  <div class="ui-statusline" role="group" aria-label="Stack status">{{template "ui/state" (dict "Tone" "unknown" "Label" "unreadable")}}</div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>This stack's data cannot be read.</b>{{template "ui/alert-more"}}
       <p>Its settings or files in Brine's data folder are missing or damaged, so its source, target and state are unknown. Auto-deploy, triggers and schedules skip it. Its containers may still run.</p>
-      <p>{{if .Removable}}Delete removes its folder in Brine, with the files in it. Anything it deployed keeps running, and a request it sent may still be unfinished.{{else}}It cannot be deleted while its folder cannot be reached. Check Brine's data folder and reload.{{end}}</p>
-    </div>
-  </div>
+      <p>{{if .Removable}}Delete removes its folder in Brine, with the files in it. Anything it deployed keeps running, and a request it sent may still be unfinished.{{else}}It cannot be deleted while its folder cannot be reached. Check Brine's data folder and reload.{{end}}</p>{{template "ui/alert-end"}}
   {{if and .Removable .CanOwn}}<div class="ui-actions" role="group" aria-label="Stack actions"><button type="button" id="unreadable-delete" class="ui-button ui-button-outline ui-button-danger">{{icon "trash-2"}}<span>Delete</span></button></div>
   <div id="stack-delete-result" role="status"></div>
   <script>

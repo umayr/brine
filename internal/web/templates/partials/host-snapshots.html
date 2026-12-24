@@ -1,12 +1,12 @@
 <div class="stack-host-history stack-snapshot-list" data-snapshot-list>
   <h3 class="stack-strong">Saved data on {{.HostName}}</h3>
-  {{if .Unavailable}}<p class="ui-notice ui-notice-warning" role="status" data-snapshots-unavailable>Saved data is unavailable. {{.Unavailable}}</p>
+  {{if .Unavailable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "data-snapshots-unavailable" ""))}}<span>Saved data is unavailable. {{.Unavailable}}</span>{{template "ui/alert-close"}}
   {{else if not .Rows}}<p class="stack-help" data-snapshots-empty>The host has recorded nothing saved for this stack.</p>
   {{else}}<p class="stack-help">A restore replaces a service's data with a snapshot. The host saves the current data first, and you review everything before anything is sent.</p>
   <ul class="stack-snapshot-rows">{{range .Rows}}
     <li class="ui-panel stack-snapshot-row" data-snapshot="{{.ID}}" data-service="{{.Service}}">
       <div class="ui-meta">
-        <span><span class="ui-meta-l">Service</span>{{.Service}}{{if .Safety}} {{template "ui/badge" (dict "Tone" "neutral" "Label" "Safety copy" "Plain" true)}}{{end}}</span>
+        <span><span class="ui-meta-l">Service</span>{{.Service}}{{if .Safety}} <span class="ui-cell-sub">Safety copy</span>{{end}}</span>
         <span><span class="ui-meta-l">Saved</span>{{if .Created.IsZero}}not reported{{else}}<span class="relative-time"><time data-relative datetime="{{.Created.Format "2006-01-02T15:04:05Z07:00"}}">{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Created.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span>{{end}}</span>
         <span><span class="ui-meta-l">Image</span><span class="stack-mono" title="{{.ImageID}}">{{if .ImageID}}{{shortImage .ImageID}}{{else}}not reported{{end}}</span></span>
         <span><span class="ui-meta-l">State</span><span data-snapshot-state>{{.State}}</span></span>

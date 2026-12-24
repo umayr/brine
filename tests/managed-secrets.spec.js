@@ -87,7 +87,7 @@ test('a value is typed, hidden, saved as typed and removed, by keyboard alone', 
   await page.keyboard.press('Enter');
   const body = new URLSearchParams((await sent).postData());
   expect(body.get('value').replace(/\r\n/g, '\n')).toBe('  first line\nsecond ');
-  const notice = panel.getByText('Saved api-token on this host.');
+  const notice = panel.locator('.ui-alert, .ui-okline').filter({ hasText: 'Saved api-token on this host.' });
   await expect(notice).toContainText('It ends in a space.');
   await expect(notice).toBeFocused();
   await expect(panel.getByText('Typed value', { exact: true })).toBeVisible();

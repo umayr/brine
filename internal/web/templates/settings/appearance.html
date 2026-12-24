@@ -3,12 +3,12 @@
 {{define "title"}}Appearance — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{if .CanOwn}}{{template "ui/settings-nav" (dict "At" "appearance" "SSO" .SSO)}}{{else}}{{template "ui/settings-nav-reader" (dict "At" "appearance" "Person" .Person)}}{{end}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Appearance</h2>
   <p class="set-lead">Changes apply immediately and stay in this browser. No server settings are changed.</p>
-  <noscript><div class="ui-notice ui-notice-info">Appearance controls require JavaScript. No server settings are changed by this page.</div></noscript>
-  <div id="preference-storage-warning" class="ui-notice ui-notice-warning" role="status" hidden>Browser storage is unavailable. Changes work in this tab but will not survive reloading.</div>
+  <noscript><p class="ui-note">Appearance controls require JavaScript. No server settings are changed by this page.</p></noscript>
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "preference-storage-warning" "hidden" ""))}}<span>Browser storage is unavailable. Changes work in this tab but will not survive reloading.</span>{{template "ui/alert-close"}}
 
   <div class="ui-field-row">
     <div><div id="theme-label" class="ui-field-row-label">Theme</div><div class="ui-field-row-desc">System follows your OS setting.</div></div>
@@ -71,20 +71,20 @@
       {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary">{{icon "plus"}}<span>New stack</span></a>{{end}}
       <a href="/stacks" class="set-link">View stacks <span aria-hidden="true">↗</span></a>
       <span class="appearance-statuses">
-        {{template "ui/badge" (dict "Tone" "ok" "Label" "Ready")}}
-        {{template "ui/badge" (dict "Tone" "run" "Label" "Running")}}
-        {{template "ui/badge" (dict "Tone" "warn" "Label" "Review due")}}
-        {{template "ui/badge" (dict "Tone" "err" "Label" "Failed")}}
-        {{template "ui/badge" (dict "Tone" "unknown" "Label" "Unknown")}}
+        {{template "ui/state" (dict "Tone" "ok" "Label" "Ready")}}
+        {{template "ui/state" (dict "Tone" "run" "Label" "Running")}}
+        {{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "Review due")}}
+        {{template "ui/state" (dict "Tone" "err" "Label" "Failed")}}
+        {{template "ui/state" (dict "Tone" "unknown" "Label" "Unknown")}}
       </span>
     </div>
     <table class="ui-table appearance-table">
       <caption class="sr-only">Table density preview — example data</caption>
       <thead><tr><th scope="col">Example resource</th><th scope="col">State</th></tr></thead>
       <tbody>
-        <tr><td>example-web</td><td>{{template "ui/badge" (dict "Tone" "ok" "Label" "Ready")}}</td></tr>
-        <tr><td>example-worker</td><td>{{template "ui/badge" (dict "Tone" "run" "Label" "Running")}}</td></tr>
-        <tr><td>example-cache</td><td>{{template "ui/badge" (dict "Tone" "unknown" "Label" "Unknown")}}</td></tr>
+        <tr><td>example-web</td><td>{{template "ui/state" (dict "Tone" "ok" "Label" "Ready")}}</td></tr>
+        <tr><td>example-worker</td><td>{{template "ui/state" (dict "Tone" "run" "Label" "Running")}}</td></tr>
+        <tr><td>example-cache</td><td>{{template "ui/state" (dict "Tone" "unknown" "Label" "Unknown")}}</td></tr>
       </tbody>
     </table>
   </section>

@@ -1,6 +1,6 @@
 <div class="stack-host-history">
   <h3 class="stack-strong">Requests{{with .HostName}} to {{.}}{{end}}</h3>
-  {{with .Unreadable}}<p class="ui-notice ui-notice-error" role="alert">{{.}}</p>{{end}}
-  {{with .Blocking}}<p class="ui-notice ui-notice-warning" role="status">This request has no final answer. The stack cannot be planned or deployed until it does.</p>{{template "ui/host-record" .}}{{end}}
+  {{with .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
+  {{with .Blocking}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>This request has no final answer. The stack cannot be planned or deployed until it does.</span>{{template "ui/alert-close"}}{{template "ui/host-record" .}}{{end}}
   {{range .Rows}}{{template "ui/host-record" .}}{{else}}{{if not (or .Blocking .Unreadable)}}<p class="stack-help">No request has been sent to this host from Brine yet.</p>{{end}}{{end}}
 </div>

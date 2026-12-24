@@ -2,12 +2,12 @@
 {{define "title"}}Clear Metrics History — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Clear Metrics History</h2>
   <section class="set-section" aria-labelledby="metrics-history-clear-result" id="metrics-history-clear">
     {{with .Outcome}}
-      <div class="ui-notice ui-notice-{{.Tone}}" role="status" id="metrics-history-clear-outcome"><div><strong>{{.Title}}</strong><p class="ui-notice-text">{{.Text}}</p></div></div>
+      {{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Title) "Role" "status" "Attr" (attr "id" "metrics-history-clear-outcome"))}}<b>{{.Title}}</b>{{template "ui/alert-more"}}<p>{{.Text}}</p>{{template "ui/alert-end"}}
       <p><a href="/settings/metrics-history">Back to Metrics History</a></p>
     {{else}}
       <h3 id="metrics-history-clear-result" class="set-subhead">Review</h3>
