@@ -53,6 +53,7 @@
 @import "./pages/stacks.css" layer(pages);
 @import "./pages/stack-variables.css" layer(pages);
 @import "./pages/settings.css" layer(pages);
+@import "./pages/registries.css" layer(pages);
 @import "./pages/webhooks.css" layer(pages);
 @import "./pages/compose-editor.css" layer(pages);
 @import "./pages/editor-assist.css" layer(pages);

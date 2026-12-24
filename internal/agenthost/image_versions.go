@@ -22,6 +22,10 @@ const (
 // about the repository that the running image was pulled from.
 func (s *Service) CheckImageVersions(ctx context.Context, request *agentapi.CheckImageVersionsRequest) (*agentapi.CheckImageVersionsResponse, error) {
 	ref := request.GetReference()
+	login, err := loginFor(ref, request.GetLogin())
+	if err != nil {
+		return nil, err
+	}
 	reader, ids, err := s.imagesOf(ctx, request.GetStack(), request.GetService(), ref)
 	if err != nil {
 		return nil, err
@@ -64,9 +68,14 @@ func (s *Service) CheckImageVersions(ctx context.Context, request *agentapi.Chec
 			out.Source = local.Source
 		}
 	}
-	tags, err := registrycheck.Tags(ctx, tagged)
+	refused := func(err error) (*agentapi.CheckImageVersionsResponse, error) {
+		reason, notSent := updateReason(err)
+		out.NotSent = notSent
+		return cannot(reason)
+	}
+	tags, err := registrycheck.Tags(ctx, tagged, login)
 	if err != nil {
-		return cannot(updateReason(err))
+		return refused(err)
 	}
 	newer, err := imagetags.Since(tag.Tag(), tags)
 	if err != nil {
@@ -74,13 +83,13 @@ func (s *Service) CheckImageVersions(ctx context.Context, request *agentapi.Chec
 	}
 	out.State = agentapi.UpdateState_UPDATE_STATE_CURRENT
 	for _, n := range newer {
-		digest, err := registrycheck.Head(ctx, named.Name()+":"+n.Tag)
+		digest, err := registrycheck.Head(ctx, named.Name()+":"+n.Tag, login)
 		// Listed and then gone is no offer to make.
 		if errors.Is(err, registrycheck.ErrNotFound) {
 			continue
 		}
 		if err != nil {
-			return cannot(updateReason(err))
+			return refused(err)
 		}
 		out.State = agentapi.UpdateState_UPDATE_STATE_AVAILABLE
 		out.Newer = append(out.Newer, &agentapi.NewerTag{Step: n.Step, Tag: n.Tag, Digest: digest})

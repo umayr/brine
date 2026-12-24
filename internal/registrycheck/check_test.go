@@ -105,19 +105,19 @@ func TestSinglePlatform(t *testing.T) {
 	f.push(t, ref, old)
 	local := Local{RepoDigests: []string{f.host + "/app@" + digest(t, old)}, OS: "linux", Architecture: "amd64"}
 	f.reset()
-	d, err := Head(context.Background(), ref)
+	d, err := Head(context.Background(), ref, nil)
 	if err != nil || d != digest(t, old) {
 		t.Fatal(d, err)
 	}
-	if ok, err := Current(context.Background(), ref, d, local); !ok || err != nil {
+	if ok, err := Current(context.Background(), ref, d, local, nil); !ok || err != nil {
 		t.Fatal(ok, err)
 	}
 	if f.reads["GET"] != 0 || f.reads["HEAD"] != 1 {
 		t.Fatalf("an unchanged tag costs one HEAD and no pull: %v", f.reads)
 	}
 	f.push(t, ref, next)
-	d, _ = Head(context.Background(), ref)
-	if ok, err := Current(context.Background(), ref, d, local); ok || err != nil {
+	d, _ = Head(context.Background(), ref, nil)
+	if ok, err := Current(context.Background(), ref, d, local, nil); ok || err != nil {
 		t.Fatal(ok, err)
 	}
 }
@@ -132,11 +132,11 @@ func TestMultiPlatform(t *testing.T) {
 	local := Local{RepoDigests: []string{f.host + "/app@" + digest(t, first)}, OS: "linux", Architecture: "amd64"}
 	check := func(local Local, want bool) {
 		t.Helper()
-		d, err := Head(context.Background(), ref)
+		d, err := Head(context.Background(), ref, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got, err := Current(context.Background(), ref, d, local); got != want || err != nil {
+		if got, err := Current(context.Background(), ref, d, local, nil); got != want || err != nil {
 			t.Fatal(got, err)
 		}
 	}
@@ -152,8 +152,8 @@ func TestMultiPlatform(t *testing.T) {
 	check(local, false)
 	check(platform, false)
 	local.Architecture = "s390x"
-	d, _ := Head(context.Background(), ref)
-	if _, err := Current(context.Background(), ref, d, local); !errors.Is(err, ErrNoPlatform) {
+	d, _ := Head(context.Background(), ref, nil)
+	if _, err := Current(context.Background(), ref, d, local, nil); !errors.Is(err, ErrNoPlatform) {
 		t.Fatal(err)
 	}
 }
@@ -161,22 +161,22 @@ func TestMultiPlatform(t *testing.T) {
 func TestCannotTell(t *testing.T) {
 	f := newRegistry(t)
 	ctx := context.Background()
-	if _, err := Head(ctx, f.host+"/app@sha256:"+strings.Repeat("a", 64)); !errors.Is(err, ErrPinned) {
+	if _, err := Head(ctx, f.host+"/app@sha256:"+strings.Repeat("a", 64), nil); !errors.Is(err, ErrPinned) {
 		t.Fatal(err)
 	}
-	if _, err := Current(ctx, f.host+"/app:1", "sha256:x", Local{}); !errors.Is(err, ErrLocal) {
+	if _, err := Current(ctx, f.host+"/app:1", "sha256:x", Local{}, nil); !errors.Is(err, ErrLocal) {
 		t.Fatal(err)
 	}
-	if _, err := Current(ctx, f.host+"/app:1", "sha256:x", Local{RepoDigests: []string{"other@sha256:" + strings.Repeat("a", 64)}}); !errors.Is(err, ErrLocal) {
+	if _, err := Current(ctx, f.host+"/app:1", "sha256:x", Local{RepoDigests: []string{"other@sha256:" + strings.Repeat("a", 64)}}, nil); !errors.Is(err, ErrLocal) {
 		t.Fatal(err)
 	}
 	for status, want := range map[int]error{401: ErrLogin, 403: ErrLogin, 404: ErrNotFound, 429: ErrRateLimit, 500: ErrNoAnswer} {
 		f.status = status
-		if _, err := Head(ctx, f.host+"/app:1"); err != want {
+		if _, err := Head(ctx, f.host+"/app:1", nil); err != want {
 			t.Fatal(status, err)
 		}
 	}
-	if _, err := Head(ctx, "127.0.0.1:1/app:1"); !errors.Is(err, ErrNoAnswer) {
+	if _, err := Head(ctx, "127.0.0.1:1/app:1", nil); !errors.Is(err, ErrNoAnswer) {
 		t.Fatal(err)
 	}
 }
@@ -210,7 +210,7 @@ func TestTagsAreReadByPageUpToABound(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			t.Setenv("DOCKER_CONFIG", t.TempDir())
-			tags, err := Tags(context.Background(), strings.TrimPrefix(server.URL, "http://")+"/app:1")
+			tags, err := Tags(context.Background(), strings.TrimPrefix(server.URL, "http://")+"/app:1", nil)
 			if pages > tagPages {
 				if !errors.Is(err, ErrTooMany) || tags != nil || asked > tagPages+1 {
 					t.Fatal(len(tags), asked, err)
@@ -226,7 +226,7 @@ func TestTagsKeepNoRegistryText(t *testing.T) {
 	f := newRegistry(t)
 	for status, want := range map[int]error{401: ErrLogin, 404: ErrNotFound, 429: ErrRateLimit, 500: ErrNoAnswer} {
 		f.status = status
-		if _, err := Tags(context.Background(), f.host+"/app:1"); err != want {
+		if _, err := Tags(context.Background(), f.host+"/app:1", nil); err != want {
 			t.Fatal(status, err)
 		}
 	}

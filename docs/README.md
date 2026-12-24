@@ -4,7 +4,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 
 ## Use
 
-- [Deploying stacks](deploying.md): plan, apply, update, jobs, take-over, drift.
+- [Deploying stacks](deploying.md): plan, apply, update, private registries, jobs, take-over, drift.
 - [Stopping and removing](removing.md): stop, down, teardown, delete, deleting data.
 - [Going back](going-back.md): rollback, recover, earlier versions, restores.
 - [The stack editor](editor.md): suggestions, help and checks as you type.

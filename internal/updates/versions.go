@@ -3,7 +3,9 @@ package updates
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/distribution/reference"
@@ -83,18 +85,31 @@ func (c *Checker) attach(host string, image Image) *Version {
 	return &v
 }
 
+// forgetVersions drops what is saved of a registry's images; c.mu is held.
+func (c *Checker) forgetVersions(named string) {
+	maps.DeleteFunc(c.st.Versions, func(key string, _ Version) bool {
+		_, image, _ := strings.Cut(key, " ")
+		return registry(image) == named
+	})
+}
+
 // versions looks for later versions of one service's tag when the saved answer
-// is old. It reports false when the host's agent cannot.
-func (c *Checker) versions(ctx context.Context, s Stack, host string, image Image, asked bool, turned int) bool {
+// is old. It reports false when the host's agent cannot. refused are the check's
+// registries that refused the saved login, which is not tried again.
+func (c *Checker) versions(ctx context.Context, s Stack, host string, image Image, asked bool, turned int, refused map[string]bool) bool {
 	key, tag, ok := Tagged(image.Reference)
 	if !ok || image.Never || imagetags.Parse(tag) != nil {
 		return true
 	}
 	key = s.Host + " " + key
 	failures := host + " " + registry(image.Reference)
+	if refused[failures] {
+		return true
+	}
 	now := c.now()
 	c.mu.Lock()
 	old, have := c.st.Versions[key]
+	logins := c.logins
 	held := now.Before(c.failed[failures].until) || now.Before(c.failed["tags "+failures].until)
 	c.mu.Unlock()
 	if !asked && (held || have && now.Before(old.Due)) {
@@ -122,17 +137,18 @@ func (c *Checker) versions(ctx context.Context, s Stack, host string, image Imag
 			v.Newer = append(v.Newer, Newer{Step: n.GetStep(), Tag: n.GetTag(), Digest: n.GetDigest()})
 		}
 	default:
-		v.State, v.Reason = CannotTell, reasons[answer.GetReason()]
-		if v.Reason == "" {
-			v.Reason = "the host gave no clear answer"
-		}
+		v.State, v.Reason = CannotTell, reasonText(answer.GetReason(), answer.GetNotSent())
 	}
-	c.noteRegistry("tags "+failures, answer.GetReason())
+	// The login changed while this was asked.
+	if !c.noteRegistry("tags "+failures, answer.GetReason(), logins) {
+		return true
+	}
+	refused[failures] = answer.GetReason() == loginRefused
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if until := c.failed["tags "+failures].until; now.Before(until) {
 		// What was found before stays; only the next try moves.
-		if have && old.State != CannotTell {
+		if have && old.State != CannotTell && answer.GetReason() != loginRefused {
 			v = old
 		}
 		v.Due = until

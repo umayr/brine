@@ -61,6 +61,7 @@ var requiredAccess = map[string]Access{
 	HostService_RemoveImage_FullMethodName:          Access_ACCESS_DEPLOY,
 	HostService_CheckImageAccess_FullMethodName:     Access_ACCESS_DEPLOY,
 	HostService_CheckImageUpdate_FullMethodName:     Access_ACCESS_DEPLOY,
+	HostService_CheckRegistryLogin_FullMethodName:   Access_ACCESS_DEPLOY,
 	HostService_CheckImageVersions_FullMethodName:   Access_ACCESS_DEPLOY,
 	HostService_Console_FullMethodName:              Access_ACCESS_DEPLOY,
 }

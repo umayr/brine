@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -18,6 +19,8 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+
+	"github.com/umayr/brine/dill/host"
 )
 
 // Local is what the engine says of an image that runs.
@@ -39,6 +42,9 @@ var (
 	ErrNoAnswer   = errors.New("the registry did not answer")
 	ErrNoPlatform = errors.New("the registry has none for this platform")
 	ErrTooMany    = errors.New("the repository has too many tags")
+	// With a login of the caller's.
+	ErrNoAccess = errors.New("the login has no access to it")
+	ErrNotAsked = errors.New("the registry asks for no login")
 )
 
 // A listing is bounded, since some repositories have tens of thousands of
@@ -50,18 +56,20 @@ const (
 
 // Tags are all the tags of the reference's repository, or ErrTooMany: a part of
 // the list, which is in no useful order, says nothing about what is newest.
-func Tags(ctx context.Context, ref string) ([]string, error) {
+// login is as for Head.
+func Tags(ctx context.Context, ref string, login *Login) ([]string, error) {
 	_, tag, err := parse(ref)
 	if err != nil {
 		return nil, err
 	}
-	puller, err := remote.NewPuller(append(options(ctx), remote.WithPageSize(tagPageSize))...)
+	options, explain := asking(ctx, tag.Context().RegistryStr(), login)
+	puller, err := remote.NewPuller(append(options, remote.WithPageSize(tagPageSize))...)
 	if err != nil {
 		return nil, ErrNoAnswer
 	}
 	lister, err := puller.Lister(ctx, tag.Context())
 	if err != nil {
-		return nil, classify(err)
+		return nil, explain(err)
 	}
 	var out []string
 	for pages := 0; lister.HasNext(); pages++ {
@@ -70,7 +78,7 @@ func Tags(ctx context.Context, ref string) ([]string, error) {
 		}
 		page, err := lister.Next(ctx)
 		if err != nil {
-			return nil, classify(err)
+			return nil, explain(err)
 		}
 		out = append(out, page.Tags...)
 	}
@@ -96,15 +104,17 @@ func Pin(ref string) (tagged, held string, ok bool) {
 	return tagged, named.Name() + "@" + digested.Digest().String(), true
 }
 
-// Head is the digest the registry has under the reference's tag now.
-func Head(ctx context.Context, ref string) (string, error) {
+// Head is the digest the registry has under the reference's tag now. login is
+// for the reference's registry; nil uses the logins found where the caller runs.
+func Head(ctx context.Context, ref string, login *Login) (string, error) {
 	_, tag, err := parse(ref)
 	if err != nil {
 		return "", err
 	}
-	d, err := remote.Head(tag, options(ctx)...)
+	options, explain := asking(ctx, tag.Context().RegistryStr(), login)
+	d, err := remote.Head(tag, options...)
 	if err != nil {
-		return "", classify(err)
+		return "", explain(err)
 	}
 	return d.Digest.String(), nil
 }
@@ -132,7 +142,7 @@ func Held(ref string, local Local) []string {
 // multi-platform index that is new is read, to compare the manifest of the
 // image's own platform: an index also changes when only another platform was
 // rebuilt. Those reads count as pulls on Docker Hub.
-func Current(ctx context.Context, ref, digest string, local Local) (bool, error) {
+func Current(ctx context.Context, ref, digest string, local Local, login *Login) (bool, error) {
 	held := Held(ref, local)
 	if len(held) == 0 {
 		return false, ErrLocal
@@ -144,7 +154,7 @@ func Current(ctx context.Context, ref, digest string, local Local) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	now, index, err := platformDigest(ctx, tag.Context().Digest(digest), local)
+	now, index, err := platformDigest(ctx, tag.Context().Digest(digest), local, login)
 	if err != nil || !index {
 		return false, err
 	}
@@ -153,7 +163,7 @@ func Current(ctx context.Context, ref, digest string, local Local) (bool, error)
 	}
 	for _, h := range held[:min(len(held), 2)] {
 		// An old index the registry no longer has says nothing; the tag moved.
-		if was, index, err := platformDigest(ctx, tag.Context().Digest(h), local); err == nil && index && was == now {
+		if was, index, err := platformDigest(ctx, tag.Context().Digest(h), local, login); err == nil && index && was == now {
 			return true, nil
 		}
 	}
@@ -162,10 +172,11 @@ func Current(ctx context.Context, ref, digest string, local Local) (bool, error)
 
 // platformDigest reads the manifest at ref. For an index it is the digest of
 // local's platform in it.
-func platformDigest(ctx context.Context, ref name.Digest, local Local) (string, bool, error) {
-	d, err := remote.Get(ref, options(ctx)...)
+func platformDigest(ctx context.Context, ref name.Digest, local Local, login *Login) (string, bool, error) {
+	options, explain := asking(ctx, ref.Context().RegistryStr(), login)
+	d, err := remote.Get(ref, options...)
 	if err != nil {
-		return "", false, classify(err)
+		return "", false, explain(err)
 	}
 	if !d.MediaType.IsIndex() {
 		return d.Digest.String(), false, nil
@@ -221,11 +232,15 @@ func parse(ref string) (reference.Named, name.Reference, error) {
 	return named, tag, nil
 }
 
-// options sign in with the logins found where the caller runs: Docker's
-// config.json or containers' auth.json.
-func options(ctx context.Context) []remote.Option {
-	return []remote.Option{remote.WithContext(ctx), remote.WithAuthFromKeychain(authn.DefaultKeychain),
-		remote.WithRetryBackoff(remote.Backoff{Steps: 1}), remote.WithRetryStatusCodes()}
+// asking is how a registry is asked, and what an error of it means. Without a
+// login it uses Docker's config.json or containers' auth.json.
+func asking(ctx context.Context, registry string, login *Login) ([]remote.Option, func(error) error) {
+	options := []remote.Option{remote.WithContext(ctx), remote.WithRetryBackoff(remote.Backoff{Steps: 1}), remote.WithRetryStatusCodes()}
+	if login == nil {
+		return append(options, remote.WithAuthFromKeychain(authn.DefaultKeychain)), classify
+	}
+	g := host.NewLoginGuard(registry)
+	return append(options, remote.WithAuth(login.basic()), remote.WithTransport(g)), func(err error) error { return explain(g, err) }
 }
 
 // classify drops the registry's own text, which may hold anything.
@@ -240,6 +255,11 @@ func classify(err error) error {
 		case http.StatusTooManyRequests:
 			return ErrRateLimit
 		}
+	}
+	// The registry library does not ask such a token service, and says so only in
+	// words.
+	if strings.Contains(err.Error(), "is a private or link-local address") {
+		return host.ErrLoginPrivate
 	}
 	return ErrNoAnswer
 }

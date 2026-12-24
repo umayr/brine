@@ -111,3 +111,24 @@ func TestVersionsThatCannotBeKnownAreSaidSo(t *testing.T) {
 		t.Fatalf("%+v", v)
 	}
 }
+
+// A saved login the registry refused is not tried on the tags as well, and a
+// changed login forgets what was listed with the old one.
+func TestListingsAndSavedLogins(t *testing.T) {
+	x := versioned(t, 1, "ghcr.io/acme/app:1.4.2")
+	x.fake.state, x.fake.reason = cannot, loginRefused
+	x.checkAll()
+	if x.fake.listed != 0 {
+		t.Fatal("listed with a refused login")
+	}
+	x = versioned(t, 1, "ghcr.io/acme/app:1.4.2")
+	x.checkAll()
+	x.LoginChanged("docker.io")
+	if len(x.st.Versions) != 1 {
+		t.Fatal("another registry's login forgot the listing")
+	}
+	x.LoginChanged("ghcr.io")
+	if len(x.st.Versions) != 0 {
+		t.Fatal("the listing of the old login is kept")
+	}
+}

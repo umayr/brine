@@ -254,7 +254,7 @@ func (e *Engine) PullImageWithRegistryCredentials(ctx context.Context, ref strin
 	if !engine.ValidRegistryPull(ref, c) {
 		return nil, fmt.Errorf("%w: the credentials are not for this image's registry", cerrdefs.ErrInvalidArgument)
 	}
-	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref, Credentials: &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password}})
+	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref, Credentials: credentials(c)})
 }
 
 // PullImagePlatform pulls one platform of ref. An agent without
@@ -266,9 +266,13 @@ func (e *Engine) PullImagePlatform(ctx context.Context, ref, platform string, c 
 		if !engine.ValidRegistryPull(ref, *c) {
 			return nil, fmt.Errorf("%w: the credentials are not for this image's registry", cerrdefs.ErrInvalidArgument)
 		}
-		request.Credentials = &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password}
+		request.Credentials = credentials(*c)
 	}
 	return e.pull(ctx, request)
+}
+
+func credentials(c engine.RegistryPullCredentials) *agentapi.RegistryCredentials {
+	return &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password, Saved: c.Saved, Checked: c.Checked}
 }
 
 func (e *Engine) pull(ctx context.Context, request *agentapi.PullImageRequest) (io.ReadCloser, error) {

@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/registrycheck"
@@ -22,15 +23,32 @@ var updateReasons = []struct {
 	{registrycheck.ErrRateLimit, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED},
 	{registrycheck.ErrNoPlatform, agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM},
 	{registrycheck.ErrTooMany, agentapi.UpdateReason_UPDATE_REASON_TOO_MANY_TAGS},
+	{host.ErrLoginRefused, agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED},
+	{registrycheck.ErrNoAccess, agentapi.UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS},
+	{host.ErrLoginPrivate, agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS},
 }
 
-func updateReason(err error) agentapi.UpdateReason {
+// updateReason is why a registry could not be asked, and for a login that was
+// not sent the words host.LoginBlock reads. Nothing else of the error is told.
+func updateReason(err error) (agentapi.UpdateReason, string) {
 	for _, r := range updateReasons {
 		if errors.Is(err, r.err) {
-			return r.reason
+			return r.reason, ""
 		}
 	}
-	return agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER
+	if host.LoginBlock(err.Error()) != nil {
+		return agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT, err.Error()
+	}
+	return agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER, ""
+}
+
+// loginFor is the request's login, refused unless it is complete and for the
+// image's own registry.
+func loginFor(ref string, c *agentapi.RegistryCredentials) (*registrycheck.Login, error) {
+	if c != nil && (!complete(c) || host.LoginRegistry(host.Docker, ref) != c.GetRegistry()) {
+		return nil, agentapi.NewError(agentapi.ReasonInvalidArgument, "the login is not for this image's registry")
+	}
+	return checkLogin(c), nil
 }
 
 // imagesOf are the images that run for a stack's service.
@@ -62,6 +80,10 @@ func (s *Service) imagesOf(ctx context.Context, stack, service, ref string) (eng
 // under its tag. It asks the registry from this host; see registrycheck.
 func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
 	ref := request.GetReference()
+	login, err := loginFor(ref, request.GetLogin())
+	if err != nil {
+		return nil, err
+	}
 	reader, ids, err := s.imagesOf(ctx, request.GetStack(), request.GetService(), ref)
 	if err != nil {
 		return nil, err
@@ -74,7 +96,8 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		return out, nil
 	}
 	cannot := func(err error) (*agentapi.CheckImageUpdateResponse, error) {
-		out.State, out.Reason = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL, updateReason(err)
+		out.State = agentapi.UpdateState_UPDATE_STATE_CANNOT_TELL
+		out.Reason, out.NotSent = updateReason(err)
 		return out, nil
 	}
 	// With a digest written in the recipe, the tag is compared with that.
@@ -101,7 +124,7 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		}
 		images = append(images, local)
 	}
-	out.Digest, err = registrycheck.Head(ctx, ref)
+	out.Digest, err = registrycheck.Head(ctx, ref, login)
 	if err != nil {
 		return cannot(err)
 	}
@@ -111,7 +134,7 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 	}
 	out.State = agentapi.UpdateState_UPDATE_STATE_CURRENT
 	for _, local := range images {
-		current, err := registrycheck.Current(ctx, ref, out.Digest, local)
+		current, err := registrycheck.Current(ctx, ref, out.Digest, local, login)
 		if err != nil {
 			return cannot(err)
 		}

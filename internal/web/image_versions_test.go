@@ -16,6 +16,7 @@ import (
 )
 
 func (d *deployHost) CheckImageVersions(_ context.Context, r *agentapi.CheckImageVersionsRequest, _ ...grpc.CallOption) (*agentapi.CheckImageVersionsResponse, error) {
+	d.asked = append(d.asked, r)
 	if d.newer == nil || r.GetService() != "web" {
 		return &agentapi.CheckImageVersionsResponse{State: agentapi.UpdateState_UPDATE_STATE_CURRENT}, nil
 	}

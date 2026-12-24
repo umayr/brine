@@ -30,7 +30,7 @@
         </form>{{end}}</span>{{end}}
       {{with .Source}}<a href="{{.}}" target="_blank" rel="noopener noreferrer">Release notes</a>{{end}}
     </div>
-    {{else if eq .State "cannot_tell"}}{{$said = true}}<p>{{$s.Service}}: newer versions cannot tell, {{.Reason}}</p>
+    {{else if eq .State "cannot_tell"}}{{$said = true}}<p>{{$s.Service}}: cannot tell whether there is a newer version: {{.Reason}}</p>
     {{else}}{{$current = true}}{{end}}
   {{end}}{{end}}
   {{if and $current (not $said)}}<p>No newer version tags.</p>{{end}}
