@@ -14,6 +14,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/api"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
@@ -57,6 +58,7 @@ type Server struct {
 	gitDeployer       *gitAutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
+	agents            *agents.Server // what agents may do; see propose.go
 	backup            *backup.Runner
 	backupContext     context.Context
 	history           metricshistory.History // nil when metrics history is off or was not opened
@@ -126,6 +128,8 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		h.EnableMetrics(s.hostDeploys().Store)
 	}
 	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.Version) })
+
+	s.mountAgents(r)
 
 	if cfg.BackupDir != "" {
 		r.Get("/api/backup", s.backupRoutes)

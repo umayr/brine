@@ -1,5 +1,8 @@
 package audit
 
+// AgentCall is the action of everything a token for agents does.
+const AgentCall = "agent.call"
+
 // Rule names the action recorded for one state-changing route and which route
 // parameters identify the object it acts on.
 type Rule struct {
@@ -22,6 +25,21 @@ var Routes = map[string]Rule{
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
+
+	// Agents. The object is the tool, which the handler notes: what a call holds
+	// is never recorded.
+	"POST /mcp":                         {AgentCall, nil},
+	"GET /api/agent/stacks":             {AgentCall, nil},
+	"GET /api/agent/stacks/{name}":      {AgentCall, nil},
+	"GET /api/agent/stacks/{name}/logs": {AgentCall, nil},
+	"POST /api/agent/check":             {AgentCall, nil},
+	"GET /api/agent/drafts":             {AgentCall, nil},
+	"POST /api/agent/drafts":            {AgentCall, nil},
+	"GET /api/agent/drafts/{id}":        {AgentCall, nil},
+	"PUT /api/agent/drafts/{id}":        {AgentCall, nil},
+	"DELETE /api/agent/drafts/{id}":     {AgentCall, nil},
+	"POST /api/agent/drafts/{id}/plan":  {AgentCall, nil},
+	"DELETE /mcp":                       {AgentCall, nil},
 
 	// People who signed in through the provider.
 	"POST /settings/people/role":           {"person.role", nil},

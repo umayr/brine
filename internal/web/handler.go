@@ -10,6 +10,7 @@ import (
 	"github.com/umayr/brine/internal/metricshistory"
 
 	"github.com/umayr/brine/internal/agent"
+	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/git"
@@ -32,6 +33,7 @@ type Handler struct {
 	engine            string
 	deployTimeout     time.Duration
 	hosts             *hostsAccess
+	agents            *agents.Server
 	localConsole      *localConsole
 	sourceHistory     *sourceHistoryAccess
 	driftCache        driftCache

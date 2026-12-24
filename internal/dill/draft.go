@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -45,7 +46,7 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 	}
 	defer in.Close()
 	for name, text := range files {
-		if err := in.WriteFile(name, []byte(text), 0o600); err != nil {
+		if err := errors.Join(in.MkdirAll(path.Dir(name), 0o700), in.WriteFile(name, []byte(text), 0o600)); err != nil {
 			return host.Validation{}, errDraftCopy
 		}
 	}

@@ -82,7 +82,7 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 	}
 
 	recipe := host.Recipe{Root: project, Entrypoint: begin.GetEntrypoint(), Variables: begin.GetVariables()}
-	shown := strings.NewReplacer()
+	shown := strings.NewReplacer(project, begin.GetStack())
 	if d.BindPath != nil {
 		path, err := d.BindPath(begin.GetStack())
 		if err != nil {
@@ -92,7 +92,7 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 		// A stack that was never deployed has no folder, and gets none for a
 		// draft: an empty one stands in for it, under its name in the answer.
 		if _, err := os.Lstat(path); errors.Is(err, fs.ErrNotExist) {
-			recipe.BindRoot, shown = empty, strings.NewReplacer(empty, path)
+			recipe.BindRoot, shown = empty, strings.NewReplacer(project, begin.GetStack(), empty, path)
 		}
 	}
 	// Whether a privileged service may be deployed is asked when it is. The plan

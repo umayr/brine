@@ -152,7 +152,7 @@ type Store struct {
 	mu sync.Mutex
 	// The owner's journal, and one for each role below.
 	journal
-	deployer, viewer journal
+	deployer, viewer, agent journal
 
 	dropped, throttled int
 	writeFailed        bool
@@ -201,6 +201,7 @@ func Open(dir string, max int64) *Store {
 		journal:  journal{path: filepath.Join(dir, FileName)},
 		deployer: journal{path: filepath.Join(dir, "audit-deployer.jsonl")},
 		viewer:   journal{path: filepath.Join(dir, "audit-viewer.jsonl")},
+		agent:    journal{path: filepath.Join(dir, "audit-agent.jsonl")},
 	}
 	s.Status() // validate once at startup so the first request does not
 	return s
