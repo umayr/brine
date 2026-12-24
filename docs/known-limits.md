@@ -33,8 +33,7 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   connect it again. [Changes from Brine](git.md#changes-from-brine) reach only the
   Pkl files directly in a stack's folder.
 
-- The [restic and rclone blocks](offsite-backups.md) need a rootful engine, and
-  Plan lists their saves and jobs by name, not by command.
+- The [restic and rclone blocks](offsite-backups.md) need a rootful engine.
 
 ## Bringing a running app in misses some settings
 

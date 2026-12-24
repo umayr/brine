@@ -1033,6 +1033,26 @@ message DeployPlan {
   repeated PlannedRemoval removals = 10;
   // unchecked_secrets is host.Plan.UncheckedSecrets, only of a PlanDraft.
   repeated string unchecked_secrets = 11;
+  // commands are of an up and a job run. Unset means the host does not report
+  // them.
+  PlanCommands commands = 12;
+}
+
+message PlanCommands {
+  repeated PlannedCommand items = 1;
+  uint32 left_out = 2;
+}
+
+// PlannedCommand is host.PlanCommand.
+message PlannedCommand {
+  // job or service is whose it is.
+  string job = 1;
+  string service = 2;
+  string name = 3;
+  string before = 4;
+  string after = 5;
+  // cut means before or after is only its start.
+  bool cut = 6;
 }
 
 // PlannedRemoval is host.SnapshotRemoval.

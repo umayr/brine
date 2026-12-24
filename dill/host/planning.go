@@ -319,6 +319,9 @@ func (h *Host) review(ev *evaluated, files config.SecretFiles, engineID string, 
 	result.DataUnknown = dataUnknown(found.left)
 	result.Removals = planRemovals(cfg, request, result.Snapshots, found, time.Now())
 	result.Checks = append(ev.checks(result.Changes, computed.Hooks, found), snapshotChecks(cfg, request, result.Snapshots, computed, found)...)
+	// Unreadable records leave every command shown.
+	recorded, _ := h.readSnapshots(engineID, stack)
+	result.Commands, result.CommandsLeftOut = h.planCommands(cfg, recorded.Commands, func(string) bool { return true }, true)
 	for _, hook := range computed.Hooks {
 		result.Hooks = append(result.Hooks, Hook{Phase: hook.Phase, Job: hook.Job, Services: hook.Services, Manual: hook.Manual})
 	}

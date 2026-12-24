@@ -99,6 +99,9 @@ func runPlanNamed(ctx context.Context, opts commandOptions, args []string, name 
 		if err := plan.Render(result, os.Stdout, orphans...); err != nil {
 			return fmt.Errorf("rendering plan: %w", err)
 		}
+		if err := plan.RenderCommands(plan.Commands(cfg), os.Stdout); err != nil {
+			return fmt.Errorf("rendering plan: %w", err)
+		}
 	}
 
 	for _, ch := range result.Changes {

@@ -2,7 +2,7 @@
 
 Ready-made Pkl blocks, `restic.pkl` and `rclone.pkl`, that send
 [snapshots](snapshots.md) and [scheduled backups](stack-backups.md) to another
-machine. They come with `dill@0.38.0`. The commands are ordinary shell in your
+machine. They come with `dill@0.39.0`. The commands are ordinary shell in your
 recipe's package: Brine runs them and knows nothing else about your data.
 
 **Needs a rootful engine.** Credentials are [secret files](secrets.md), which
@@ -12,9 +12,9 @@ rootless Podman does not get. A host or agent too old for a recipe refuses it.
 ## A restic recipe
 
 ```pkl
-amends "package://pkg.ushd.ca/dill@0.38.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.38.0#/dill.pkl"
-import "package://pkg.ushd.ca/dill@0.38.0#/restic.pkl"
+amends "package://pkg.ushd.ca/dill@0.39.0#/dill.pkl"
+import "package://pkg.ushd.ca/dill@0.39.0#/dill.pkl"
+import "package://pkg.ushd.ca/dill@0.39.0#/restic.pkl"
 
 local offsite = (restic) {
   name = "app" // the stack's name
@@ -99,6 +99,9 @@ The blocks read them, so leave `address`, `keep`, `readDays` and
 `secretEnvironment` out of the recipe. Nothing is deployed: press **Plan**.
 Changing a destination changes no stack until you choose it there again.
 Settings shows which stacks use it.
+
+Two stacks of the same name, from two Brines, must not share a destination: each
+would count and remove the other's backups.
 
 ## A database
 

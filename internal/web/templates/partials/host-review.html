@@ -114,7 +114,27 @@
       </div>
     </div>
     {{end}}
+    {{range .Commands}}
+    <div class="ui-diff-svc" data-host-commands>
+      <div class="ui-diff-head">
+        <span class="ui-status ui-status-info">commands</span>
+        <span class="ui-diff-name">{{.Title}}</span>
+      </div>
+      <div class="ui-diff-body">
+        <details class="ui-diff-commands"><summary class="stack-help">{{range $i, $c := .Items}}{{if $i}}, {{end}}{{$c.Name}}{{end}}</summary>
+        {{range .Items}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span>
+          <div class="ui-diff-lines">
+            {{if .Cut}}<div class="ui-diff-note">Cut: only the start of the command is shown.</div>{{end}}
+            {{if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{.Before}}</span></div>{{end}}
+            {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
+          </div></div>{{end}}
+        </details>
+      </div>
+    </div>
+    {{end}}
   </div>
+  {{if .CommandsLeftOut}}<p class="ui-action-note" data-host-commands-left-out>{{icon "info"}}<span>{{.CommandsLeftOut}} more commands are not shown.</span></p>{{end}}
+  {{if .CommandsUnreported}}<p class="ui-action-note" data-host-commands-unreported>{{icon "info"}}<span>This host's agent does not report the commands of jobs and snapshot blocks.</span></p>{{end}}
   {{if .Hooks}}<h3 class="stack-strong">Hooks</h3><ul class="stack-help">{{range .Hooks}}<li>{{.Phase}} · {{.Job}}{{if .Manual}} · manual{{end}}</li>{{end}}</ul>{{end}}
   {{if or .Deploys .Checked}}<div class="stack-flow" data-host-checks>
     {{if not .Checked}}<p class="ui-action-note" data-host-not-checked>{{icon "info"}}<span>Preflight: not checked. This host's agent does not report checks.</span></p>
