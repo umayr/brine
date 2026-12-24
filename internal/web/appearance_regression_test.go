@@ -127,8 +127,8 @@ func TestDashboardAvailability(t *testing.T) {
 		},
 		{
 			name: "container failure is independent", containerErr: unavailable,
-			want:      []string{"Containers could not be read.", `aria-label="Open: Containers Inventory unavailable"`},
-			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "Images could not be read"},
+			want:      []string{"Containers could not be read.", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
+			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "Images could not be read", "ui-mark-ok"},
 		},
 		{
 			name: "image failure is independent", imageErr: unavailable,

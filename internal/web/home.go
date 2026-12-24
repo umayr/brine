@@ -543,6 +543,13 @@ func (h *Handler) dashboardRead(r *http.Request, scope hostScope) dashboardView 
 	rows, _ := h.stackRows(r, stacks, read)
 	groups := h.groupsInView(r, scope)
 	v := dashboardView{may: role, Unread: in.StacksUnavailable, History: h.metricsHistory != nil, Hosts: h.hostRowViews(r, scope, h.liveAllowed(r), snap.Stacks, in.StacksUnavailable)}
+	// Brine's own host does not look fine when its containers were not read.
+	for i := range v.Hosts {
+		if v.Hosts[i].Local && in.ContainersUnavailable && v.Hosts[i].Kind == levelOK {
+			v.Hosts[i].Kind, v.Hosts[i].Sentence = levelUnknown, "Containers not read"
+			v.Hosts[i].Word, v.Hosts[i].WordKind = "containers not read", levelUnknown
+		}
+	}
 	v.Stacks = buildStacks(rows, in.Unreadable, groups, viewOf(r, "dashboard"), role)
 	queue := h.scopedQueue(snap, scope)
 	var needs []subject
