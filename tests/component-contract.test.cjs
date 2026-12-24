@@ -555,3 +555,7 @@ test('a summary gets the same focus ring as every other control', () => {
   const rule = stripComments(read('internal/web/assets/css/base.css')).match(/:where\(([^)]*)\):focus-visible/);
   for (const control of ['button', 'a', 'input', 'select', 'textarea', 'summary']) assert.ok(rule[1].split(/,\s*/).includes(control), control);
 });
+
+test('Restart does not look like Restore: it turns the other way', () => {
+  for (const file of ['stacks/detail.html', 'containers/detail.html']) assert.doesNotMatch(read(`internal/web/templates/${file}`), /icon "rotate-ccw"/, file);
+});
