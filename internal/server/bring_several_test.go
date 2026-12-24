@@ -3,6 +3,7 @@ package server
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"path/filepath"
 	"regexp"
@@ -13,8 +14,10 @@ import (
 	"github.com/docker/docker/api/types/container"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/composeproject"
+	"github.com/umayr/brine/internal/hosttest"
 )
 
 const several, severalMake = "/web/compose/several", "/web/compose/several/stacks"
@@ -167,6 +170,45 @@ func TestPartOfAnAppIsMadeWithoutTheRest(t *testing.T) {
 	contains(t, f.send(f.submit(owner, "/web/compose/running/stacks", split)).Body.String(), "Choose both or neither.")
 	if _, err := f.s.store.Get("tied"); err == nil {
 		t.Error("a choice that cannot be split was made")
+	}
+	f.private(t)
+}
+
+// The same reading serves a paired host; its stacks are for that host.
+func TestAppsOfAPairedHostAreBroughtIn(t *testing.T) {
+	f := newBringFixture(t, agentapi.Access_ACCESS_DEPLOY)
+	owner := f.session(t, "sso:owner", auth.RoleOwner)
+	paired := openPaired(t, filepath.Join(f.s.cfg.DataDir, "hosts"))
+	f.s.AcceptAgents(paired)
+	f.s.EnableHosts(paired, paired)
+	ts := httptest.NewServer(f.s.router)
+	t.Cleanup(ts.Close)
+	there := hosttest.NewEngine("nas")
+	there.Projects = map[string]composeproject.Input{"shop": projectInput("shop", "web", "db"), "blog": projectInput("blog", "site")}
+	pairAs(t, paired, ts.URL, t.TempDir(), agentapi.Access_ACCESS_DEPLOY, &agenthost.Service{Version: "test", Engine: there, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER})
+	host := waitDescribed(t, paired).ID
+
+	part := bringForm("data")
+	part["host"], part["choose"], part["service"] = []string{host}, []string{"yes"}, []string{"db"}
+	review := f.send(f.submit(owner, "/web/compose/running", part)).Body.String()
+	contains(t, review, "outside this stack by web")
+	part.Set("version", versionIn(t, review))
+	f.send(f.submit(owner, "/web/compose/running/stacks", part))
+
+	all := severalForm("blog", "shop")
+	all["host"] = []string{host}
+	review = f.send(f.submit(owner, several, all)).Body.String()
+	for _, found := range regexp.MustCompile(`name="version" value="([0-9a-f]*)"`).FindAllStringSubmatch(review, -1) {
+		all.Add("version", found[1])
+	}
+	contains(t, f.send(f.submit(owner, severalMake, all)).Body.String(), `href="/stacks/blog/edit?brought=blog"`, `href="/stacks/shop/edit?brought=shop"`)
+	for _, name := range []string{"data", "blog", "shop"} {
+		if st, err := f.s.store.Get(name); err != nil || st.Host != host {
+			t.Errorf("%s: %+v %v", name, st, err)
+		}
+	}
+	if f.engine.Calls() != 0 {
+		t.Error("this machine was read instead")
 	}
 	f.private(t)
 }

@@ -42,6 +42,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   or the old container still holds the name, which becomes a network alias here.
 - **Do:** read both lists before **Create stack**; change the recipe or keep the
   app where it is. A project of more than 100 containers is refused.
+- podman-compose does not record `depends_on`, so the recipe has none and the notes
+  say so: add it yourself.
+- Several apps at once, or part of one, need a host agent of this version or
+  newer. An older one still brings in a whole app.
 - Podman does not say which GPUs a container asked for, and rootless Podman none
   of its devices: add `gpus` or `devices` to the recipe yourself.
 

@@ -18,7 +18,7 @@
   <input id="bring-name" type="text" name="name" class="ui-input" value="{{.Name}}" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
   <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">{{icon "refresh-cw"}}<span>Read again</span></button></div>
 </form>
-<div id="bring-result" class="nf-compose-result" aria-live="polite"><p class="ui-form-hint">Reading the containers…</p></div>
+<div id="bring-result" class="nf-compose-result" aria-live="polite" hx-on:change="if (event.target.name === 'service') htmx.trigger('#bring', 'submit')"><p class="ui-form-hint">Reading the containers…</p></div>
 
 <script type="module">
 import { createBrinePklEditor } from '/static/vendor/editor.js';

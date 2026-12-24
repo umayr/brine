@@ -2,7 +2,7 @@
 {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}
 {{end}}
 {{if .Services}}
-<fieldset class="bring-services" hx-on:change="htmx.trigger('#bring', 'submit')">
+<fieldset class="bring-services">
   <legend>Services for this stack</legend>
   <input type="hidden" name="choose" value="yes" form="bring">
   {{range .Services}}<label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" id="bring-service-{{.Name}}" name="service" value="{{.Name}}" form="bring"{{if .Chosen}} checked{{end}}><span>{{.Name}}{{if not .Running}} <small>stopped</small>{{end}}</span></label>{{end}}

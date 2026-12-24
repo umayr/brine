@@ -34,10 +34,10 @@ test('Settings hold what a stack brought in starts with', async ({ page }) => {
   await section.getByLabel('Patch').press('Space');
   await section.getByLabel('Time zone').fill('Nowhere/None');
   await section.getByRole('button', { name: 'Save' }).press('Enter');
-  await expect(section.getByRole('alert')).toContainText('IANA time zone');
+  await expect(section.locator('#brought-in-status')).toContainText('Nothing was saved.');
   await section.getByLabel('Time zone').fill('Europe/London');
   await section.getByRole('button', { name: 'Save' }).press('Enter');
-  await expect(section).toContainText('Saved.');
+  await expect(section.locator('#brought-in-status')).toContainText('Saved.');
   await page.reload();
   await expect(section.getByLabel('Time zone')).toHaveValue('Europe/London');
   await expect(section.getByLabel('Patch')).toBeChecked();

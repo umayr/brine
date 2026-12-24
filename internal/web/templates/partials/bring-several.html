@@ -1,6 +1,6 @@
 {{if .Error}}
 {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}
-<div class="ui-actions"><a href="/containers" class="ui-button ui-button-outline">Back to containers</a></div>
+<div class="nf-actions"><a href="/containers" class="ui-button ui-button-outline">Back to containers</a></div>
 {{else}}
 <form id="bring-apps" class="bring-apps" hx-post="/web/compose/several/stacks" hx-target="#bring-several" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="find [data-create-submit], find [data-read-again]"
   hx-on::before-request="document.getElementById('bring-several-result').textContent = event.detail.elt === this ? 'Making the stacks…' : 'Reading the containers…'"

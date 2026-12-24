@@ -36,7 +36,7 @@
 /* One box for each env file, across both columns of the form. */
 .nf-compose-envs, #compose-env-boxes, .nf-compose-env, .nf-compose-env > label { display: grid; gap: var(--space-2); min-width: 0; }
 .nf-compose-envs { grid-column: 2; }
-.nf-compose-envs .ui-form-hint { grid-column: 1; margin: 0; }
+.nf-compose-envs .ui-form-hint, .nf-compose-result > .ui-form-hint { grid-column: 1; margin: 0; }
 .nf-compose-envs[hidden] { display: none; }
 #compose-env-boxes { gap: var(--space-4); }
 @media (max-width: 680px) { .nf-compose-envs { grid-column: 1; } }

@@ -23,6 +23,7 @@ import (
 	"github.com/umayr/brine/internal/config"
 	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/store"
 )
 
 const appSentinel = "SENTINEL-environment-value"
@@ -83,7 +84,11 @@ func newBringFixture(t *testing.T, access agentapi.Access) *bringFixture {
 	t.Cleanup(local.Close)
 	cfg := config.Default()
 	cfg.DataDir = f.s.cfg.DataDir
-	f.s = New(cfg, agent.NewLocalAgent(shopList{}, f.s.agent.Dill()), f.s.store, nil, nil, f.authn)
+	recipes, err := store.NewFSRecipeStore(cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.s = New(cfg, agent.NewLocalAgent(shopList{}, f.s.agent.Dill()), f.s.store, recipes, nil, f.authn)
 	f.s.EnableLocalAgent(local.Client())
 	previous, previousSlog := log.Writer(), slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&f.logs, nil)))
