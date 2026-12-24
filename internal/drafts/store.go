@@ -194,6 +194,46 @@ type Store struct {
 	// mu is held over every read and write, and while a draft is accepted. A
 	// caller that also needs the stack's lock takes that first.
 	mu sync.Mutex
+	// waiting is what Waiting answers, until something here changes a draft.
+	waiting *waiting
+}
+
+type waiting struct {
+	drafts  []Ref
+	damaged []string
+}
+
+// Ref is a draft without what it holds.
+type Ref struct {
+	ID, Stack, Author string
+	New               bool
+	Saved, Expires    time.Time
+}
+
+// Waiting is List without the files, the newest first. Pages ask for it every
+// few seconds, so it is read from the disk only after a change.
+func (s *Store) Waiting() (live []Ref, damaged []string, err error) {
+	if s == nil {
+		return nil, nil, nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.waiting == nil {
+		all, damaged, err := s.all()
+		if err != nil {
+			return nil, nil, err
+		}
+		s.waiting = &waiting{damaged: damaged}
+		for _, d := range all {
+			s.waiting.drafts = append(s.waiting.drafts, Ref{d.ID, d.Stack, d.Author, d.New, d.Saved, d.Expires})
+		}
+	}
+	for _, d := range s.waiting.drafts {
+		if s.now().Before(d.Expires) {
+			live = append(live, d)
+		}
+	}
+	return live, slices.Clone(s.waiting.damaged), nil
 }
 
 // Open returns the drafts kept in dataDir. The folder is made with the first.
@@ -263,6 +303,7 @@ func (s *Store) read(id string) (Draft, error) {
 }
 
 func (s *Store) write(d Draft) error {
+	s.waiting = nil
 	data, err := json.Marshal(struct {
 		Version int `json:"version"`
 		Draft
@@ -450,6 +491,7 @@ func (s *Store) Accept(id, digest string, do func(Draft) error) error {
 	if err := do(d); err != nil {
 		return err
 	}
+	s.waiting = nil
 	// The source is saved. A draft that stays was made from an earlier one, so it
 	// cannot be accepted again.
 	_ = os.Remove(s.path(id))
@@ -468,6 +510,7 @@ func (s *Store) Discard(id string) error {
 }
 
 func (s *Store) remove(id string) error {
+	s.waiting = nil
 	if exists, err := s.folder(); err != nil {
 		return err
 	} else if !exists {

@@ -65,6 +65,7 @@ var (
 	ErrBusyAgent     = &Problem{429, "this token already has a check or plan running; wait for its answer"}
 	errLines         = &Problem{400, "ask for 1 to 500 lines"}
 	errBody          = &Problem{413, "what was sent is too large or was cut off"}
+	errSource        = &Problem{503, "this stack's files cannot all be read; planning the stack in Brine says why"}
 	errUnavailable   = &Problem{503, "Brine cannot read this right now"}
 	errNoTarget      = &Problem{503, "this stack's host cannot be reached for this right now"}
 )
@@ -73,7 +74,9 @@ var (
 type Service struct {
 	Stacks store.StackStore
 	Drafts *drafts.Store
-	Dill   *dill.Runner
+	Dill   *dill.Runner // nil without one; it holds the stacks' locks
+	// CheckDraft evaluates files as dill.Runner does, or is nil.
+	CheckDraft func(ctx context.Context, stack, entrypoint string, files, variables map[string]string) (host.Validation, error)
 	// Deploy reaches the hosts, Brine's own agent included, or is nil.
 	Deploy func() *hostdeploy.Service
 	// Host is where a stack deploys, and whether that can be asked.
@@ -232,12 +235,12 @@ func (s *Service) source(st *store.Stack) (map[string]string, error) {
 	}
 	names, err := list(st.Name)
 	if err != nil {
-		return nil, errUnavailable
+		return nil, errSource
 	}
 	out := map[string]string{}
 	for _, name := range names {
 		if out[name], err = read(st.Name, name); err != nil {
-			return nil, errUnavailable
+			return nil, errSource
 		}
 	}
 	return out, nil
@@ -683,9 +686,12 @@ func (s *Service) check(ctx context.Context, p proposal) (checked, error) {
 	if err != nil {
 		return checked{}, err
 	}
+	if s.CheckDraft == nil {
+		return checked{}, errUnavailable
+	}
 	ctx, cancel := context.WithTimeout(ctx, checkTime)
 	defer cancel()
-	found, err := s.Dill.CheckDraft(ctx, p.Stack, p.entrypoint, p.files(), given)
+	found, err := s.CheckDraft(ctx, p.Stack, p.entrypoint, p.files(), given)
 	switch {
 	case errors.Is(err, dill.ErrDraftBusy):
 		return checked{}, &Problem{429, "another draft is being checked; try again"}

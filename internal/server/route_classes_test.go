@@ -53,6 +53,12 @@ var routeClasses = map[string]string{
 	"GET /api/health":              "public",
 	"POST /logout":                 "viewer",
 	"GET /metrics":                 "metrics",
+	"GET /settings/agents":         "owner",
+	"POST /settings/agents":        "owner",
+	"GET /drafts/{id}":             "owner",
+	"POST /drafts/{id}/review":     "owner",
+	"POST /drafts/{id}/accept":     "owner",
+	"POST /drafts/{id}/discard":    "owner",
 
 	"POST /mcp":                         "propose",
 	"GET /mcp":                          "propose",

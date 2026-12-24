@@ -33,6 +33,7 @@ process.env.BRINE_LOCAL_DEPLOY_BASE_URL ||= testURL(94);
 process.env.BRINE_UPDATE_BASE_URL ||= testURL(95);
 process.env.BRINE_ROLLBACK_BASE_URL ||= testURL(96);
 process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
+process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
 const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path), reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 });
@@ -48,6 +49,7 @@ module.exports = defineConfig({
     fixture('--auth --synthetic-local-deploys', 95),
     fixture('--synthetic-rollback', 96),
     fixture('--synthetic-recipes', 97, ''),
+    fixture('--synthetic-agents', 99),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),

@@ -1,0 +1,45 @@
+{{template "layout.html" .}}
+
+{{define "title"}}{{if .Review}}Draft for {{.Stack}}{{else}}Draft{{end}} — Brine{{end}}
+{{define "back"}}{{if and .Review (not .New)}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack) "Label" .Stack)}}{{else}}{{template "ui/back" (dict "Href" "/attention" "Label" "Attention")}}{{end}}{{end}}
+
+{{define "content"}}
+<div class="draft-page">
+  {{if .Damaged}}
+  <div class="ui-head"><h1 class="ui-head-title">Draft</h1></div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>This draft cannot be read. It changed nothing, and can only be discarded.</span>{{template "ui/alert-close"}}
+  {{else}}
+  <nav class="ui-crumbs" aria-label="Breadcrumb">{{if .New}}<a href="/attention">Attention</a>{{else}}<a href="/stacks">Stacks</a><span aria-hidden="true">/</span><a href="/stacks/{{.Stack}}">{{.Stack}}</a>{{end}}<span aria-hidden="true">/</span><span aria-current="page">Draft</span></nav>
+  <div class="ui-head"><h1 class="ui-head-title">{{if .New}}Draft of a new stack: {{.Stack}}{{else}}Draft for {{.Stack}}{{end}}</h1></div>
+  <div class="ui-statusline"><span>Saved by {{.Author}} <span class="relative-time"><time data-relative datetime="{{.Saved.Format "2006-01-02T15:04:05Z07:00"}}">{{.Saved.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.Saved.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span><span class="ui-statusline-sep" aria-hidden="true">·</span><span>ends {{.Expires.UTC.Format "2 Jan 2006"}}</span></div>
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Blocked}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status" "Attr" (attr "id" "draft-blocked"))}}<b>Cannot be accepted</b>{{template "ui/alert-more"}}<span>{{.Blocked}}</span>{{template "ui/alert-end"}}{{end}}
+  {{with .Note}}<figure class="draft-note"><figcaption>The agent's note</figcaption><blockquote>{{.}}</blockquote></figure>{{end}}
+  {{end}}
+
+  <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Draft actions">
+    {{if and .Review (not .Blocked)}}<form method="post" action="/drafts/{{.ID}}/accept"><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"><button type="submit" class="ui-button ui-button-primary" aria-describedby="draft-accept-note">Accept</button></form>{{end}}
+    <form method="post" action="/drafts/{{.ID}}/discard"><input type="hidden" name="_csrf" value="{{.CSRF}}"><button type="submit" class="ui-button ui-button-outline" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button></form>
+  </div>
+  {{if .Review}}
+  {{if not .Blocked}}<p class="set-note" id="draft-accept-note">Accepting saves these files as the stack's, as if you typed them. It deploys nothing: plan the stack afterwards.</p>
+  <section aria-labelledby="draft-check">
+    <h2 id="draft-check" class="ui-section-title">Check and plan</h2>
+    <div id="draft-findings" hx-post="/drafts/{{.ID}}/review" hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"
+      hx-on::send-error="this.textContent = 'Brine did not answer, so nothing is known about this draft. Reload to ask again.'"
+      hx-on::timeout="this.textContent = 'The check took too long, so nothing is known about this draft. Reload to ask again.'"
+      hx-on::response-error="this.textContent = 'The check failed, so nothing is known about this draft. Reload to ask again.'"><p class="ui-note" role="status">Checking the draft and planning it on its host. Nothing is changed…</p></div>
+    <noscript><p class="ui-note">The check and the plan need JavaScript.</p></noscript>
+  </section>{{end}}
+  <section aria-labelledby="draft-files">
+    <h2 id="draft-files" class="ui-section-title">Files</h2>
+    {{range .Files}}<div class="draft-file"><h3><code>{{.Path}}</code> <span class="ui-cell-sub">{{if eq .Change "Add"}}new file{{else}}changed{{end}}</span></h3>
+    {{if .Hidden}}{{template "ui/alert-open" (dict "Level" "wrong")}}<span>This file holds characters that do not show, or that change the order text is shown in. What you read here may not be what runs.</span>{{template "ui/alert-close"}}{{end}}
+    {{if .Unavailable}}<p class="set-note">{{.Unavailable}} This is the whole new file.</p><pre class="ui-diff-src" tabindex="0" aria-label="New text of {{.Path}}">{{.Text}}</pre>
+    {{else}}<pre class="ui-diff-src" tabindex="0" aria-label="Difference in {{.Path}}">{{range .Lines}}<span class="ui-diff-src-{{.Kind}}">{{.Prefix}} {{.Text}}{{if .Unterminated}} <span class="stack-help">[no trailing newline]</span>{{end}}</span>{{end}}</pre>{{end}}</div>
+    {{else}}<p class="ui-note">The stack's files are the same as the draft's.</p>{{end}}
+  </section>
+  {{if .Others}}<section aria-labelledby="draft-others"><h2 id="draft-others" class="ui-section-title">Other drafts for this stack</h2><ul class="draft-others">{{range .Others}}<li><a href="/drafts/{{.ID}}">Saved by {{.Author}}, {{.Saved.UTC.Format "2 Jan 15:04 UTC"}}</a></li>{{end}}</ul></section>{{end}}
+  {{end}}
+</div>
+{{end}}

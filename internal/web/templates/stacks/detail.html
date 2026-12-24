@@ -40,6 +40,7 @@
   </div>
 
   {{if .HostNote}}{{template "ui/alert-open" (dict "Level" (noticeLevel "warn" .HostNote) "Role" "status" "Attr" (attr "id" "stack-host-note"))}}<span>{{.HostNote}}</span>{{template "ui/alert-close"}}{{end}}
+  {{with .Drafts}}{{template "ui/stack-drafts" .}}{{end}}
   {{with .Updates}}{{template "stack-updates" .}}{{end}}
   {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
 

@@ -53,7 +53,11 @@ func main() {
 	syntheticRollback := flag.Bool("synthetic-rollback", false, "this machine's stacks deploy through a synthetic agent that can roll back and recover; requires --auth; an apply answers a fixed result and runs nothing")
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe or a Compose file, in the fixture's own temporary data only")
 	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
+	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
 	flag.Parse()
+	if *syntheticAgents {
+		*withAuth = true
+	}
 	if *syntheticRollback {
 		*withAuth = true
 	}
@@ -195,9 +199,11 @@ func main() {
 			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/stacks")
 			// A check reaches the synthetic agent; the setting is the fixture's own.
 			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/settings/general/image-updates")
+			// Drafts and tokens are the fixture's own.
+			agentsOnly := *syntheticAgents && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/drafts/") || strings.HasPrefix(r.URL.Path, "/settings/agents") || strings.HasPrefix(r.URL.Path, "/settings/tokens"))
 			// A save from content that was never there is refused, and writes nothing.
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly {
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -257,6 +263,14 @@ func main() {
 			log.Fatal(err)
 		}
 		webHandler.EnableAudit(auditLog)
+	}
+	if *syntheticAgents {
+		if err := authn.EnablePeople(dir); err != nil {
+			log.Fatal(err)
+		}
+		if err := enableFixtureAgents(webHandler, fixtureStacks, dir); err != nil {
+			log.Fatal(err)
+		}
 	}
 	if *sourceHistory {
 		webHandler.EnableSyntheticSourceHistory(fixtureSource{}, fixtureSource{})

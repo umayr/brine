@@ -1,0 +1,122 @@
+const { test, expect } = require('@playwright/test');
+const root = process.env.BRINE_AGENTS_BASE_URL;
+const password = 'fixture-only-not-a-secret';
+
+// The drafts are the fixture's own and are used up, so the tests keep their order.
+test.describe.configure({ mode: 'serial' });
+
+async function signIn(page, next) {
+  await page.goto(`${root}/login?next=${encodeURIComponent(next)}`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(`**${next}`);
+}
+
+async function fitsEverywhere(page, name) {
+  for (const theme of ['light', 'dark']) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 1000 });
+      await page.evaluate(value => { localStorage.setItem('theme', value); document.documentElement.dataset.theme = value; }, theme);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth), `${name} ${theme} ${width}`).toBeLessThanOrEqual(width);
+      await page.screenshot({ path: test.info().outputPath(`${name}-${theme}-${width}.png`), fullPage: true });
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+}
+
+test('The MCP server and its tools are switched on with the password, by keyboard', async ({ page }) => {
+  await signIn(page, '/settings/agents');
+  await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+  const server = page.getByRole('checkbox', { name: 'MCP server' });
+  await expect(server).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Read logs' })).not.toBeChecked();
+  await expect(page.getByText('claude mcp add')).toContainText(`${root}/mcp`);
+  await expect(page.getByText('claude mcp add')).toContainText('YOUR_TOKEN');
+
+  await server.focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('checkbox').nth(1)).toBeFocused();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByRole('alert')).toContainText('Nothing was changed');
+  await expect(server).not.toBeChecked();
+
+  await server.check();
+  await page.getByLabel(/password/i).fill(password);
+  await page.keyboard.press('Enter');
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(server).toBeChecked();
+  await fitsEverywhere(page, 'settings');
+
+  await server.uncheck();
+  await page.getByRole('button', { name: 'Save' }).click();
+  await expect(page.getByText('Saved.')).toBeVisible();
+  await expect(server).not.toBeChecked();
+});
+
+test('A token for an agent is made for chosen stacks', async ({ page }) => {
+  await signIn(page, '/settings/tokens');
+  const stacks = page.getByRole('group', { name: 'Stacks' });
+  await expect(stacks).toBeHidden();
+  await page.getByLabel('Name', { exact: true }).fill('coding-agent');
+  await page.getByLabel('Role').selectOption({ label: 'Agent' });
+  await expect(stacks).toBeVisible();
+  await stacks.getByLabel('homepage').check();
+  await expect(page.getByLabel(/logs/)).not.toBeChecked();
+  await fitsEverywhere(page, 'token');
+  await page.getByLabel(/password/i).fill(password);
+  await page.getByRole('button', { name: 'Create' }).click();
+  await expect(page.getByRole('main').getByRole('status')).toContainText('coding-agent');
+  await expect(page.getByRole('row', { name: /coding-agent/ })).toContainText('homepage');
+});
+
+test('The stack and Attention lead to a draft, which shows what it asks for and is accepted', async ({ page }) => {
+  await signIn(page, '/attention');
+  await expect(page.getByRole('main').getByText('Drafts to review').first()).toBeVisible();
+  await page.goto(`${root}/stacks/homepage`);
+  const alert = page.locator('#stack-drafts');
+  await expect(alert).toContainText('2 drafts to review');
+  await alert.getByRole('link', { name: /Review/ }).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Draft for homepage');
+  const asks = page.locator('#draft-asks');
+  await expect(asks).toContainText('Newly asks for');
+  await expect(page.locator('#draft-plan')).toContainText('homepage-web');
+  await asks.getByText('Newly asks for').click();
+  await expect(asks).toContainText('/var/run/docker.sock');
+  await expect(page.getByText('Secrets not on the host yet')).toBeVisible();
+  await expect(page.getByLabel('Difference in compose.pkl')).toContainText('homepage-with-a-long-name:2.0.0');
+  await fitsEverywhere(page, 'draft');
+
+  await page.getByRole('button', { name: 'Accept' }).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL('**/stacks/homepage');
+  await expect(page.getByRole('main')).toContainText('homepage-with-a-long-name');
+  // The other draft was made from the files before.
+  await expect(alert).toContainText('Draft to review');
+  await alert.getByRole('link', { name: 'Review' }).click();
+  await expect(page.locator('#draft-blocked')).toContainText('Cannot be accepted');
+  await expect(page.getByRole('button', { name: 'Accept' })).toHaveCount(0);
+});
+
+test('What could not be checked or planned is said', async ({ page }) => {
+  await signIn(page, '/stacks/status');
+  await page.locator('#stack-drafts').getByRole('link', { name: 'Review' }).click();
+  await expect(page.locator('#draft-findings')).toContainText('The recipe is not valid');
+  await fitsEverywhere(page, 'invalid');
+  await page.getByRole('button', { name: 'Discard' }).click();
+  const ask = page.getByRole('dialog');
+  await expect(ask).toContainText('cannot be brought back');
+  await ask.getByRole('button', { name: 'Confirm' }).click();
+  await page.waitForURL('**/stacks/status');
+  await expect(page.locator('#stack-drafts')).toHaveCount(0);
+
+  await page.goto(`${root}/attention`);
+  await page.getByRole('main').locator('a[href^="/drafts/"]').first().waitFor();
+  const wiki = await page.getByRole('main').getByRole('row', { name: /wiki/ }).or(page.getByRole('listitem').filter({ hasText: 'wiki' })).first().locator('a[href^="/drafts/"]').first().getAttribute('href');
+  await page.goto(root + wiki);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Draft of a new stack: wiki');
+  await expect(page.locator('#draft-not-planned')).toContainText('Not planned');
+  await expect(page.locator('#draft-plan')).toHaveCount(0);
+});

@@ -132,7 +132,7 @@ func newProposeRig(t *testing.T) *proposeRig {
 	runner.InProcess = &host.ValidateOptions{PklPath: pkl, PklCacheDir: t.TempDir()}
 	cfg := config.Default()
 	cfg.DataDir = rig.dir
-	f.s = New(cfg, agent.NewLocalAgent(nil, runner), rig.stacks, nil, nil, f.authn)
+	f.s = New(cfg, agent.NewLocalAgent(labelEngine{}, runner), rig.stacks, nil, nil, f.authn)
 	container := func(id, name, stack string) *agentapi.Container {
 		return &agentapi.Container{Id: id, Name: name, Stack: stack, Image: "image", State: "running", Labels: map[string]string{"dill.service": "web"}}
 	}

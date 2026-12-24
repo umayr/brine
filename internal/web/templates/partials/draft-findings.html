@@ -1,0 +1,22 @@
+{{if .Error}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Not checked</b> <span>{{.Error}}</span>{{template "ui/alert-close"}}
+{{else if not .Valid}}{{if .NeedsNetwork}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Not checked</b>{{template "ui/alert-more"}}<span>The recipe needs something from the network, which a draft never gets: a package Brine has not downloaded, or a file from a website. Look closely at what it imports.</span>{{template "ui/alert-end"}}
+{{else}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<b>The recipe is not valid</b>{{template "ui/alert-more"}}{{if .Diagnostics}}<ul>{{range .Diagnostics}}<li><code>{{.File}}:{{.Line}}</code> {{.Message}}</li>{{end}}</ul>{{else}}<span class="stack-break">{{.Detail}}</span>{{end}}{{template "ui/alert-end"}}{{end}}
+{{else}}{{if .Asks}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "draft-asks"))}}<b>{{if .Compared}}Newly asks for{{else}}Asks for{{end}}</b>{{template "ui/alert-more"}}{{if not .Compared}}<span>The stack's own files could not be checked without the network, so this is all the draft asks for, not only what is new.</span>{{end}}<ul>{{range .Asks}}<li>{{.What}}{{with .Value}}: <code class="stack-break">{{.}}</code>{{end}}{{with .Of}} <span class="ui-cell-sub">{{.}}</span>{{end}}</li>{{end}}</ul>{{template "ui/alert-end"}}
+{{else}}{{template "ui/okline" "The recipe is valid and asks for nothing new of the host."}}{{end}}{{end}}
+{{if .Findings}}{{if .NotGiven}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<b>Variables not given</b>{{template "ui/alert-more"}}<span>The stack's saved files do not read {{range $i, $n := .NotGiven}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}, so the draft was checked without. Once accepted, it gets {{if eq (len .NotGiven) 1}}its value{{else}}their values{{end}}.</span>{{template "ui/alert-end"}}{{end}}
+{{if .NotSet}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Variables with no value</b> <span>{{range $i, $n := .NotSet}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{template "ui/alert-close"}}{{end}}
+{{if .PlanProblem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status" "Attr" (attr "id" "draft-not-planned"))}}<b>Not planned</b>{{template "ui/alert-more"}}<span>{{.PlanProblem}}</span>{{with .PlanDetail}} <span class="stack-break">{{.}}</span>{{end}}{{template "ui/alert-end"}}{{end}}
+{{with .Plan}}{{with .UncheckedSecrets}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<b>Secrets not on the host yet</b> <span>{{range $i, $n := .}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}</span>{{template "ui/alert-close"}}{{end}}
+<div class="ui-diff" id="draft-plan">
+  {{range $.Changes}}<div class="ui-diff-svc">
+    <div class="ui-diff-head"><span class="ui-status ui-status-{{if or (eq .Verb "create") (eq .Verb "keep")}}success{{else if eq .Verb "recreate"}}warning{{else if eq .Verb "remove"}}error{{else}}info{{end}}">{{.Verb}}</span> <span class="ui-diff-name">{{.Kind}} {{.Name}}</span>{{if .Service}}<span class="ui-cell-sub">{{.Service}}</span>{{end}}{{if .External}}<span class="ui-cell-sub">external</span>{{end}}{{if .Detail}}<span class="ui-cell-sub">{{.Detail}}</span>{{end}}</div>
+    {{if .Fields}}<div class="ui-diff-body">{{range .Fields}}<div class="ui-diff-field"><span class="ui-diff-label">{{.Name}}</span><div class="ui-diff-lines">
+      {{if .Redacted}}<div class="ui-diff-note">Value hidden by the host; it changes.</div>{{end}}
+      {{if .Before}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">−</span><span class="ui-diff-v ui-diff-del"><span class="sr-only">removed: </span>{{.Before}}</span></div>{{end}}
+      {{if .After}}<div class="ui-diff-line"><span class="ui-diff-sign" aria-hidden="true">+</span><span class="ui-diff-v ui-diff-add"><span class="sr-only">added: </span>{{.After}}</span></div>{{end}}
+    </div></div>{{end}}</div>{{end}}
+  </div>{{else}}<div class="ui-diff-res">The host reports nothing to change.</div>{{end}}
+</div>
+{{with .GetHooks}}<h3 class="stack-strong">Jobs that would run</h3><ul class="stack-help">{{range .}}<li>{{.GetPhase}} · {{.GetJob}}</li>{{end}}</ul>{{end}}
+{{with checksShown $.Checks}}<div class="ui-diff">{{template "ui/host-checks" .}}</div>{{end}}
+<p class="set-note">This is what deploying it now would do. Nothing was changed on the host, and this plan cannot be applied.</p>{{end}}{{end}}

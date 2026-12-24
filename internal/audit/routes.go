@@ -40,6 +40,10 @@ var Routes = map[string]Rule{
 	"DELETE /api/agent/drafts/{id}":     {AgentCall, nil},
 	"POST /api/agent/drafts/{id}/plan":  {AgentCall, nil},
 	"DELETE /mcp":                       {AgentCall, nil},
+	"POST /settings/agents":             {"agents.settings", nil},
+	"POST /drafts/{id}/review":          {"draft.review", []string{"id"}},
+	"POST /drafts/{id}/accept":          {"draft.accept", []string{"id"}},
+	"POST /drafts/{id}/discard":         {"draft.discard", []string{"id"}},
 
 	// People who signed in through the provider.
 	"POST /settings/people/role":           {"person.role", nil},

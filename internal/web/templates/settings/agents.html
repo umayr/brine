@@ -1,0 +1,44 @@
+{{template "layout.html" .}}
+
+{{define "title"}}Agents — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<h1 class="sr-only">Settings</h1>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "agents" "SSO" .SSO)}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Agents</h2>
+  <p class="set-lead">Let a coding agent read the stacks you choose and leave drafts of changes. You review each draft and deploy it yourself: nothing here lets an agent deploy, stop or remove anything.</p>
+  {{if not .BrowserSession}}
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to change this.{{else}}Authentication is disabled, so there are no tokens and no agent can connect.{{end}}</p>
+  {{else}}
+  {{if .Damaged}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Damaged}} Saving replaces it.</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Done}}{{template "ui/okline" .Done}}{{end}}
+  <form class="agent-form" method="post" action="/settings/agents" aria-label="MCP server">
+    <input type="hidden" name="_csrf" value="{{.CSRF}}">
+    <label class="agent-tool agent-main"><input type="checkbox" class="ui-switch ui-switch-accent" name="on"{{if .On}} checked{{end}} aria-describedby="agent-on-note"><span><b>MCP server</b><span class="set-note" id="agent-on-note">Answers agents at the address below, with the tools that are on.</span></span></label>
+    <fieldset class="agent-tools"><legend>Tools</legend>
+      {{range .Tools}}<label class="agent-tool"><input type="checkbox" class="ui-switch ui-switch-accent" name="tool" value="{{.Name}}"{{if .On}} checked{{end}} aria-describedby="agent-{{.Name}}"><span><b>{{.Title}}</b><span class="set-note" id="agent-{{.Name}}">{{.Allows}}</span></span></label>
+      {{end}}
+    </fieldset>
+    <div class="agent-save">
+      {{if .Password}}<label for="agent-password">{{if .Person}}Owner password{{else}}Current password{{end}}</label>
+      <input class="ui-input" id="agent-password" name="password" type="password" autocomplete="current-password" aria-describedby="agent-password-note">
+      <span class="set-note" id="agent-password-note">Needed to switch something on.</span>{{end}}
+      <div><button class="ui-button ui-button-primary" type="submit">Save</button></div>
+    </div>
+  </form>
+  <section class="set-section" aria-labelledby="agent-connect">
+    <h3 id="agent-connect" class="set-subhead">Connect an agent</h3>
+    <ol class="agent-steps">
+      <li>Make a token for it under <a href="/settings/tokens#new-token">API tokens</a>, with the role <b>Agent</b> and the stacks it may work on.</li>
+      <li>Give the client this address, with the token as a bearer token.
+        <div class="agent-copy"><code data-agent-origin="{{if .Guessed}}{{.Origin}}{{end}}">{{.Origin}}/mcp</code><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="{{.Origin}}/mcp"><span>Copy</span><span class="sr-only"> the address</span></button></div></li>
+      <li>For Claude Code, put the token where <code>YOUR_TOKEN</code> is and run this.
+        <div class="agent-copy"><code data-agent-origin="{{if .Guessed}}{{.Origin}}{{end}}">claude mcp add --transport http brine {{.Origin}}/mcp --header "Authorization: Bearer YOUR_TOKEN"</code><button type="button" class="ui-button ui-button-outline ui-button-sm" data-copy="claude mcp add --transport http brine {{.Origin}}/mcp --header &quot;Authorization: Bearer YOUR_TOKEN&quot;"><span>Copy</span><span class="sr-only"> the command</span></button></div></li>
+    </ol>
+    <p class="set-note">A client that can only sign in through a browser cannot connect. The same actions are in the API under <code>/api/agent</code>. There the token alone decides, whether this server is on or off.</p>
+  </section>
+  {{end}}
+</div></div>
+<script src="/static/agents.js" defer></script>
+{{end}}
