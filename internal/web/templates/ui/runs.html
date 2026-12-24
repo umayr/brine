@@ -1,0 +1,59 @@
+{{/* What the runs page and its live panel both draw. */ -}}
+{{define "run-latest"}}
+{{if .CanRun}}{{if not .Active}}
+<form method="post" action="/web/runs/{{.ID}}/plan">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <button type="submit" class="ui-button {{if .CanStart}}ui-button-outline{{else}}ui-button-primary{{end}} ui-button-sm">{{if .CanStart}}Plan again{{else}}Plan run{{end}}</button>
+  <span class="set-note">Nothing is changed. An update pulls its images first.</span>
+</form>
+{{end}}{{end}}
+{{with .Current}}
+<section class="runs-current" aria-label="Latest run">
+  <p role="status">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}} {{template "stack-time" .At}} <span class="runs-what">{{if .Scheduled}}scheduled{{else}}by {{.Person.Name}}{{end}}</span></p>
+  {{with .Why}}<p class="set-note">{{.}}</p>{{end}}
+  {{template "run-steps" .Rows}}
+  {{if eq .State "blocked"}}<p class="set-note">Fix the refused stacks or take them out of the run, then plan again.</p>{{end}}
+  {{if $.CanStart}}
+  <form method="post" action="/web/runs/{{$.ID}}/start">
+    <input type="hidden" name="_csrf" value="{{$.CSRF}}">
+    <input type="hidden" name="execution" value="{{.ID}}">
+    <button type="submit" class="ui-button ui-button-primary ui-button-sm">Run these steps</button>
+    <span class="set-note">It stops at the first step that does not succeed. Nothing is rolled back in the stacks done before.</span>
+  </form>
+  {{end}}
+</section>
+{{end}}
+{{end}}
+
+{{define "run-steps"}}
+<ol class="runs-steps">
+  {{range .}}
+  <li class="runs-step">
+    <a class="runs-name" href="/stacks/{{.Stack}}{{if .RequestID}}?tab=history{{end}}">{{.Stack}}</a>
+    <span class="runs-what">{{with .Host}}on {{.}}{{end}}</span>
+    <span>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>
+    {{if or .Why .Changes}}<span class="runs-detail">{{with .Why}}<span>{{.}}</span>{{end}}{{range .Changes}}<span class="ui-mono">{{.}}</span>{{end}}</span>{{end}}
+  </li>
+  {{end}}
+</ol>
+{{end}}
+
+{{define "run-form"}}
+<form class="runs-form" method="post" action="{{.Action}}">
+  <input type="hidden" name="_csrf" value="{{.CSRF}}">
+  <input type="hidden" name="version" value="{{.Version}}">
+  <label class="ui-field"><span class="ui-field-caption">Name</span><input class="ui-input" name="name" value="{{.Name}}" maxlength="60" required></label>
+  <label class="ui-field"><span class="ui-field-caption">Action</span>
+    <select class="ui-select" name="action">
+      <option value="update"{{if eq .RunAction "update"}} selected{{end}}>Update</option>
+      <option value="restart"{{if eq .RunAction "restart"}} selected{{end}}>Restart</option>
+      <option value="backup"{{if eq .RunAction "backup"}} selected{{end}}>Back up</option>
+    </select>
+  </label>
+  <label class="ui-field runs-wide"><span class="ui-field-caption">Stacks, one per line, in order</span><textarea class="ui-textarea ui-mono" name="stacks" rows="5" spellcheck="false" required>{{.Stacks}}</textarea></label>
+  {{with .Known}}<p class="set-note runs-wide">Stacks here: {{range $i, $n := .}}{{if $i}}, {{end}}<span class="ui-mono">{{$n}}</span>{{end}}</p>{{end}}
+  <label class="ui-field"><span class="ui-field-caption">Daily at (empty: by hand only)</span><input class="ui-input" type="time" name="at" value="{{.At}}"></label>
+  <label class="ui-field"><span class="ui-field-caption">Time zone</span><input class="ui-input" name="zone" value="{{.Zone}}" spellcheck="false"></label>
+  <div class="runs-wide"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save run</button></div>
+</form>
+{{end}}

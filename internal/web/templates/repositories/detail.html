@@ -1,0 +1,56 @@
+{{template "layout.html" .}}
+{{define "title"}}{{.Repository.ID}} — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "back"}}{{template "ui/back" (dict "Href" "/repositories" "Label" "Repositories")}}{{end}}
+{{define "content"}}
+{{$repo := .Repository}}{{$hosts := .Hosts}}
+<div class="inv repo">
+  {{template "ui/crumbs" (dict "Items" .Crumbs)}}
+  <header class="ui-head">
+    {{if $repo.SyncError}}{{template "ui/mark" (dict "Kind" "unknown" "Label" "Not read")}}{{else}}{{template "ui/mark" (dict "Kind" "ok" "Label" "Read from its remote")}}{{end}}
+    <h1 class="ui-head-title">{{$repo.ID}}</h1>
+    <span class="ui-head-spacer"></span>
+    <div class="repo-actions" role="group" aria-label="Repository actions">
+      <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/sync" hx-target="#repo-result" hx-disabled-elt="this">{{icon "refresh-cw"}}<span>Check now</span></button>
+      {{if $repo.Rewritten}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/sync" hx-vals='{"use_remote":"yes"}' hx-target="#repo-result" hx-confirm="Take the branch as the remote has it now? Auto-deploy is turned off for its stacks.">Use the remote's version</button>{{end}}
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/remove" hx-target="#repo-result" hx-confirm="Remove this repository?">Remove</button>
+    </div>
+  </header>
+  <div class="ui-meta">
+    <span><span class="ui-meta-l">Address</span><span class="ui-mono">{{$repo.URL}}</span></span>
+    <span><span class="ui-meta-l">Branch</span><span class="ui-mono">{{$repo.Branch}}</span></span>
+    {{with $repo.Folder}}<span><span class="ui-meta-l">Folder</span><span class="ui-mono">{{.}}</span></span>{{end}}
+    <span><span class="ui-meta-l">Checked every</span>{{.Every}}</span>
+    {{with $repo.LastSyncAt}}<span><span class="ui-meta-l">Last read</span><span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{end}}
+  </div>
+  {{if $repo.SyncError}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>Not read, so this list may be out of date: {{$repo.SyncError}}</span>{{template "ui/alert-close"}}{{end}}
+  {{with $repo.Partial}}<p class="ui-note">Not everything is listed: {{.}}.</p>{{end}}
+  <div id="repo-result" role="status" aria-live="polite"></div>
+  <form hx-post="/web/repositories/{{$repo.ID}}/stacks" hx-target="#repo-add-result" hx-disabled-elt="find button">
+    {{if .Rows}}<table class="ui-table ui-table-cards" aria-label="Folders">
+      <thead><tr><th>Folder</th><th>State</th><th>Name</th><th>Host</th></tr></thead>
+      <tbody>{{range $i, $row := .Rows}}<tr class="ui-row">
+        <td data-l="" class="ui-cell-name ui-mono">{{if eq .State "not added"}}<label class="repo-pick"><input type="checkbox" class="ui-checkbox ui-checkbox-sm" name="add" value="{{$i}}"><span>{{or .Path "(top)"}}</span></label><input type="hidden" name="folder_{{$i}}" value="{{.Path}}">{{else}}{{or .Path "(top)"}}{{end}}</td>
+        <td data-l="" class="ui-cell-state">{{if eq .State "added"}}{{template "ui/state" (dict "Tone" "ok" "Label" "added")}}{{else if eq .State "gone"}}{{template "ui/state" (dict "Tone" "warn" "Label" "gone")}}{{else if eq .State "unknown"}}{{template "ui/state" (dict "Tone" "unknown" "Label" "unknown")}}{{else}}{{template "ui/state" (dict "Tone" "neutral" "Label" "not added")}}{{end}}</td>
+        {{if eq .State "not added"}}<td data-l="Name" class="repo-field"><input class="ui-input ui-mono" name="name_{{$i}}" value="{{.Name}}" aria-label="Name for {{or .Path "the top folder"}}" autocapitalize="off" spellcheck="false"></td>
+        <td data-l="Host" class="repo-field"><select class="ui-select" name="host_{{$i}}" aria-label="Host for {{or .Path "the top folder"}}">{{range $hosts}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></td>
+        {{else}}<td data-l="Stack" class="repo-field repo-stacks">{{range .Stacks}}<a href="/stacks/{{.}}">{{.}}</a> {{end}}</td><td data-l=""></td>{{end}}
+      </tr>{{end}}</tbody>
+    </table>
+    <div class="repo-actions"><button type="submit" class="ui-button ui-button-primary">Add ticked</button><span class="ui-note">Nothing is deployed.</span></div>
+    {{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No stacks found" "Text" "No folder here holds a compose.pkl or main.pkl that amends the Dill schema.")}}{{end}}
+    <div id="repo-add-result" role="status" aria-live="polite"></div>
+  </form>
+  {{if and .Workspace $repo.Found}}<section class="repo-section" aria-labelledby="repo-switch">
+    <h2 id="repo-switch" class="ui-section-title">Switch a workspace stack to a folder</h2>
+    <form class="ui-form" hx-post="/web/repositories/{{$repo.ID}}/switch" hx-target="#repo-switch-review">
+      <label for="repo-switch-stack">Stack</label>
+      <select class="ui-select" id="repo-switch-stack" name="stack">{{range .Workspace}}<option>{{.}}</option>{{end}}</select>
+      <label for="repo-switch-folder">Folder</label>
+      <select class="ui-select ui-mono" id="repo-switch-folder" name="folder">{{range $repo.Found}}<option value="{{.Path}}">{{or .Path "(top)"}}</option>{{end}}</select>
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Show difference</button></div>
+    </form>
+    <div id="repo-switch-review" aria-live="polite"></div>
+  </section>{{end}}
+</div>
+{{end}}

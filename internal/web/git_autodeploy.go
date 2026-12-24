@@ -164,13 +164,20 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	// commit the record names is the one sent: a person's pull or push waits.
 	lockCtx, cancelLock := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelLock()
-	lock, err := h.lockStack(lockCtx, name)
+	lock, err := h.LockStack(lockCtx, name)
 	if err != nil {
 		return out, fmt.Errorf("%w: %v", ErrGitStackBusy, err)
 	}
 	var once sync.Once
 	unlock := func() { once.Do(lock) }
 	defer unlock()
+	// A repository's copy pulls from the local checkout, which would look up to
+	// date while the repository cannot be fetched.
+	if id := stack.Git.Repository; id != "" && h.repos != nil {
+		if repo, err := h.repos.Get(id); err != nil || repo.SyncError != "" {
+			return out, fmt.Errorf("%w: its repository is not synchronised", ErrGitPull)
+		}
+	}
 	pullCtx, cancelPull := context.WithCancel(ctx)
 	if h.deployTimeout > 0 {
 		pullCtx, cancelPull = context.WithTimeout(ctx, h.deployTimeout)
@@ -297,9 +304,9 @@ func pullTimedOut(res *agentapi.DeployResult) bool {
 	return false
 }
 
-// lockStack takes the stack's local lock, as the pages' pull does, where this
+// LockStack takes the stack's local lock, as the pages' pull does, where this
 // process has one.
-func (h *Handler) lockStack(ctx context.Context, name string) (func(), error) {
+func (h *Handler) LockStack(ctx context.Context, name string) (func(), error) {
 	if h.agent == nil || h.agent.Dill() == nil {
 		return func() {}, ctx.Err()
 	}

@@ -5,7 +5,8 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 ## Built-in limits
 
 - One engine per Brine or agent process; a stack has one target.
-- One owner; no other accounts or roles.
+- One run goes through its stacks one at a time, and a run interrupted by a
+  restart is not resumed.
 - No prune. No container stats where the engine reports none (Podman without
   cgroups).
 - [Saved registry logins](deploying.md#private-registries) are for deploys,
@@ -16,6 +17,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
   the engine, but the engine then asks again by itself, so a registry that answers
   the two differently could still lead the login elsewhere.
 - Notifications are outgoing webhooks only.
+- Stacks [added from a repository](git.md#a-repository-with-many-stacks) cannot
+  be edited in Brine, and a repository's settings cannot be changed: to change
+  one, delete its stacks and connect it again.
 
 ## Bringing a running app in misses some settings
 

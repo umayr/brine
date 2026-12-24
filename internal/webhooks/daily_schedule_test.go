@@ -23,7 +23,7 @@ func TestDailyScheduleWallTime(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		slot, skipped, e := (DailySchedule{tc.at, tc.zone}).latest(now)
+		slot, skipped, e := (DailySchedule{tc.at, tc.zone}).Latest(now)
 		if e != nil || slot.UTC().Format(time.RFC3339) != tc.slot || skipped != tc.skipped {
 			t.Errorf("%+v => %s %t %v", tc, slot.UTC(), skipped, e)
 		}

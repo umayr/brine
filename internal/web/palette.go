@@ -51,8 +51,10 @@ func (h *Handler) palettePages() []palettePage {
 	}
 	pages = append(pages,
 		palettePage{"New stack", "/stacks/new", "Go to", nil},
+		palettePage{"Repositories", "/repositories", "Go to", nil},
 		palettePage{"Recipes", "/recipes", "Go to", nil},
 		palettePage{"Networks & volumes", "/resources", "Go to", nil},
+		palettePage{"Runs", "/runs", "Go to", nil},
 		palettePage{"Settings", "/settings", "Settings", []string{"g", ","}},
 		palettePage{"Appearance", "/settings", "Settings", nil},
 		palettePage{"Live Updates", "/settings/live-updates", "Settings", nil},
@@ -168,5 +170,5 @@ func ownerPage(href string) bool {
 	if href == "/settings/live-updates" || href == "/settings/tokens" {
 		return false
 	}
-	return href == "/stacks/new" || href == "/recipes" || href == "/variables" || strings.HasPrefix(href, "/settings/")
+	return href == "/stacks/new" || href == "/repositories" || href == "/recipes" || href == "/variables" || strings.HasPrefix(href, "/settings/")
 }

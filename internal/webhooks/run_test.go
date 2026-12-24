@@ -68,7 +68,7 @@ func TestSchedulesOfOneMinuteRunSideBySide(t *testing.T) {
 }
 
 func TestScheduleWaitsForItsStackAtMostAnHour(t *testing.T) {
-	for wait, want := range map[time.Duration]string{lateLimit: "completed", lateLimit + time.Second: "cancelled"} {
+	for wait, want := range map[time.Duration]string{LateLimit: "completed", LateLimit + time.Second: "cancelled"} {
 		ctx := context.Background()
 		s := testService(t, 10)
 		now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)
@@ -155,7 +155,7 @@ func (instantDispatcher) Execute(context.Context, Trigger, IncomingRequest) Trig
 }
 
 func TestScheduleTimeThatPassedUnseen(t *testing.T) {
-	for late, want := range map[time.Duration]string{10 * time.Minute: "accepted", lateLimit + time.Minute: "cancelled"} {
+	for late, want := range map[time.Duration]string{10 * time.Minute: "accepted", LateLimit + time.Minute: "cancelled"} {
 		ctx := context.Background()
 		s := testService(t, 10)
 		now := time.Date(2030, 1, 1, 2, 0, 0, 0, time.UTC)

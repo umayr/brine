@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -49,6 +50,17 @@ type stackHandler struct {
 	agents        dill.HostAgents
 	onDeleted     func(context.Context, *store.Stack) error
 	removeSecrets func(context.Context, *store.Stack) error
+	// fetch brings a connected repository up to date; nil without any.
+	fetch func(context.Context, string) error
+}
+
+// fetchRepository fetches the repository a stack was added from, so that a
+// person's pull is not left with what the last poll saw.
+func (h *stackHandler) fetchRepository(ctx context.Context, stack *store.Stack) error {
+	if stack.Git == nil || stack.Git.Repository == "" || h.fetch == nil {
+		return nil
+	}
+	return h.fetch(ctx, stack.Git.Repository)
 }
 
 func (h *stackHandler) beginSourceSave(r *http.Request) (func(http.ResponseWriter, string), func()) {
@@ -1008,21 +1020,10 @@ func (h *stackHandler) setEntrypoint(w http.ResponseWriter, r *http.Request) {
 
 // createFromGit clones a remote repo and registers the stack.
 func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Name       string          `json:"name"`
-		Git        store.GitSource `json:"git"`
-		Entrypoint string          `json:"entrypoint"` // filename within folder, default compose.pkl
-	}
-	if err := decodeJSON(w, r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid JSON")
+	req, err := h.gitCreateRequest(w, r)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
 		return
-	}
-	if req.Name == "" || req.Git.URL == "" {
-		writeError(w, http.StatusBadRequest, "name and git.url are required")
-		return
-	}
-	if req.Git.Branch == "" {
-		req.Git.Branch = "main"
 	}
 
 	ctx, cancel := gitpkg.CreateContext(r.Context(), h.deployTimeout)
@@ -1045,6 +1046,63 @@ func (h *stackHandler) createFromGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, stackReadMetadata(stack))
+}
+
+type gitCreate struct {
+	Name       string
+	Entrypoint string // filename within folder, default compose.pkl
+	Git        store.GitSource
+}
+
+// gitCreateRequest reads what a Git stack is made from. Its error names the
+// wrong or missing field.
+func (h *stackHandler) gitCreateRequest(w http.ResponseWriter, r *http.Request) (gitCreate, error) {
+	var req gitCreate
+	var body struct {
+		Name       string          `json:"name"`
+		Git        json.RawMessage `json:"git"`
+		Entrypoint string          `json:"entrypoint"`
+	}
+	if err := httpx.DecodeStrict(http.MaxBytesReader(w, r.Body, maxJSONBody), &body, ""); err != nil {
+		return req, err
+	}
+	var src struct {
+		URL          string `json:"url"`
+		Branch       string `json:"branch"`
+		Folder       string `json:"folder"`
+		ReadOnly     bool   `json:"read_only"`
+		AutoDeploy   bool   `json:"auto_deploy"`
+		PollInterval string `json:"poll_interval"`
+	}
+	if len(body.Git) > 0 {
+		if err := httpx.DecodeStrict(bytes.NewReader(body.Git), &src, "git."); err != nil {
+			return req, err
+		}
+	}
+	if body.Name == "" {
+		return req, errors.New("name: is required")
+	}
+	if src.URL == "" {
+		return req, errors.New("git.url: is required")
+	}
+	if err := store.ValidateStackName(body.Name); err != nil {
+		return req, fmt.Errorf("name: %w", err)
+	}
+	if _, err := h.store.Get(body.Name); err == nil {
+		return req, errors.New("name: a stack of that name already exists")
+	}
+	if src.Folder != "" && !filepath.IsLocal(src.Folder) {
+		return req, errors.New("git.folder: must be a relative path inside the repository")
+	}
+	if e := body.Entrypoint; e != "" && (!strings.HasSuffix(e, ".pkl") || strings.ContainsAny(e, `/\`)) {
+		return req, errors.New("entrypoint: must be the name of a .pkl file in the folder")
+	}
+	if src.Branch == "" {
+		src.Branch = "main"
+	}
+	req.Name, req.Entrypoint = body.Name, body.Entrypoint
+	req.Git = store.GitSource{URL: src.URL, Branch: src.Branch, Folder: src.Folder, ReadOnly: src.ReadOnly, AutoDeploy: src.AutoDeploy, PollInterval: src.PollInterval}
+	return req, nil
 }
 
 // gitInfo returns the git source configuration and sync status.
@@ -1082,6 +1140,10 @@ func (h *stackHandler) gitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	if stack.Git == nil {
 		writeError(w, http.StatusBadRequest, "stack is not git-backed")
+		return
+	}
+	if err := h.fetchRepository(r.Context(), stack); err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
 		return
 	}
 	repoDir, err := h.store.RepoDir(name)
@@ -1289,7 +1351,11 @@ func (h *stackHandler) gitUpdateSource(w http.ResponseWriter, r *http.Request) {
 		defer made()
 	}
 	if err := h.store.UpdateGitSource(name, &src); err != nil {
-		writeError(w, http.StatusInternalServerError, err.Error())
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrRepositorySource) {
+			status = http.StatusConflict
+		}
+		writeError(w, status, err.Error())
 		return
 	}
 	writeJSON(w, http.StatusOK, src.Redacted())
