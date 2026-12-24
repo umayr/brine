@@ -85,6 +85,11 @@ var routeRoles = map[string]Role{
 	"GET /web/stacks/{name}/usage":                  RoleViewer,
 	"GET /web/stacks/{name}/drift":                  RoleViewer,
 	"GET /web/stacks/{name}/backups":                RoleViewer,
+	"GET /runs":                                     RoleViewer,
+	"GET /runs/{id}":                                RoleViewer,
+	"GET /web/runs/{id}":                            RoleViewer,
+	"GET /api/runs":                                 RoleViewer,
+	"GET /api/runs/{id}":                            RoleViewer,
 
 	// Logs.
 	"GET /activity":                              logsRole,
@@ -128,6 +133,10 @@ var routeRoles = map[string]Role{
 	"POST /api/stacks/{name}/update":                 RoleDeployer,
 	"POST /api/stacks/{name}/update/pull":            RoleDeployer,
 	"POST /api/stacks/{name}/backup":                 RoleDeployer,
+	"POST /api/runs/{id}/plan":                       RoleDeployer,
+	"POST /api/runs/{id}/start":                      RoleDeployer,
+	"POST /web/runs/{id}/plan":                       RoleDeployer,
+	"POST /web/runs/{id}/start":                      RoleDeployer,
 	"POST /api/stacks/{name}/git/pull":               RoleDeployer,
 	"POST /web/containers/{id}/start":                RoleDeployer,
 	"POST /web/containers/{id}/stop":                 RoleDeployer,
@@ -217,6 +226,38 @@ func ContextRole(ctx context.Context) (Role, bool) {
 func RoleOf(r *http.Request) Role {
 	role, _ := ContextRole(r.Context())
 	return role
+}
+
+// Standing returns a check of whether the account that sent r may still do
+// what needs role, for work that goes on after the request. It is false once
+// their session ended (sign-out, a changed role, a disabled person) or their
+// token was revoked or has expired.
+func (a *Authenticator) Standing(r *http.Request, role Role) func() bool {
+	info, _ := r.Context().Value(ctxKey{}).(requestInfo)
+	switch info.method {
+	case "none":
+		return func() bool { return true }
+	case "cookie":
+		sess := a.sessionFromRequest(r)
+		return func() bool {
+			if sess == nil {
+				return false
+			}
+			a.mu.Lock()
+			defer a.mu.Unlock()
+			return sess.life.Err() == nil && a.now().Before(sess.expires) && sess.role >= role
+		}
+	case "bearer":
+		token := bearerToken(r)
+		return func() bool {
+			if _, owner, _ := a.tokenIdentity(token); owner {
+				return true
+			}
+			_, _, now, _, _, ok := a.personalToken(token)
+			return ok && now >= role
+		}
+	}
+	return func() bool { return false }
 }
 
 // OwnerAct is asked where a request a deployer may send asks for something only

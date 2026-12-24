@@ -1,0 +1,34 @@
+amends "package://pkg.ushd.ca/dill@0.35.0#/dill.pkl"
+
+config {
+  name = "my-app"
+  engine = read?("env:BRINE_VAR_ENGINE") ?? "docker"
+  services {
+    ["n8n"] {
+      image = "docker.n8n.io/n8nio/n8n:3.7.5"
+      restart = "unless-stopped"
+      environment {
+        ["N8N_SECURE_COOKIE"] = read?("env:BRINE_VAR_SECURE_COOKIE") ?? "true"
+        when (read?("env:BRINE_VAR_WEBHOOK_URL") != null) { ["WEBHOOK_URL"] = read("env:BRINE_VAR_WEBHOOK_URL") }
+        ["TZ"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
+        ["GENERIC_TIMEZONE"] = read?("env:BRINE_VAR_TZ") ?? "UTC"
+      }
+      ports {
+        new Port { target = 5678; published = (read?("env:BRINE_VAR_PORT") ?? "5678").toInt() }
+      }
+      mounts {
+        new VolumeMount { volume = "data"; target = "/home/node/.n8n" }
+      }
+      healthcheck {
+        test = new ExecTest { argv = List("wget", "-q", "-O", "/dev/null", "http://127.0.0.1:5678/healthz") }
+        interval = 15.s
+        timeout = 10.s
+        retries = 5
+        startPeriod = 60.s
+      }
+    }
+  }
+  volumes {
+    ["data"] {}
+  }
+}

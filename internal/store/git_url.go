@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"net/url"
 	"regexp"
 	"strings"
@@ -45,3 +46,6 @@ func (g *GitSource) Redacted() *GitSource {
 	c.URL, c.SyncError = RedactURLs(c.URL), RedactURLs(c.SyncError)
 	return &c
 }
+
+// ErrRepositorySource refuses to change what a connected repository decides.
+var ErrRepositorySource = errors.New("this stack's address, branch and folder come from its repository, and it is read-only")

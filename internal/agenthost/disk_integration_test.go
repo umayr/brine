@@ -50,7 +50,11 @@ func TestRealRemoval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Service{Engine: real, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Access: func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }}
+	kind := agentapi.EngineKind_ENGINE_KIND_DOCKER
+	if strings.HasSuffix(cli, "podman") {
+		kind = agentapi.EngineKind_ENGINE_KIND_PODMAN
+	}
+	s := &Service{Engine: real, Kind: kind, Access: func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }}
 	s.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()})
 
 	const unused, used, mounted = "localhost/brine-test-unused:1", "localhost/brine-test-used:1", "localhost/brine-test-mounted:1"
