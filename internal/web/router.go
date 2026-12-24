@@ -61,6 +61,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
 		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
 		r.Post("/settings/backup/run", h.backupRun)
+		r.Post("/settings/backup/destinations", h.destinationSave)
+		r.Post("/settings/backup/destinations/delete", h.destinationDelete)
 		// A check asks a registry for each service, one after the other.
 		r.Post("/web/stacks/{name}/updates", h.stackUpdates)
 		r.Post("/api/stacks/{name}/updates", h.StackUpdates)

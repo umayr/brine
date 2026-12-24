@@ -1,0 +1,125 @@
+/// Snapshot and backup blocks that keep data with rclone, one folder for each.
+/// The guide is Brine's docs/offsite-backups.md.
+module rclone
+
+extends "offsite.pkl"
+
+/// `remote:path`, with a remote that the rclone settings file defines.
+address: String =
+  if ((read?("env:BRINE_VAR_BACKUP_KIND") ?? "rclone") != "rclone")
+    throw("The backup destination chosen for this stack is not an rclone one.")
+  else
+    read("env:BRINE_VAR_BACKUP_ADDRESS")
+
+/// The secret that holds the rclone settings file (`rclone.conf`).
+config: String = "backup-rclone"
+
+image = "docker.io/rclone/rclone:1.71.2"
+
+// The message never repeats the address, which may hold what it refuses: a
+// remote made up on the spot, or one with settings, can carry a password.
+local checked: String =
+  if (
+    !address.matches(Regex(#"[A-Za-z0-9_][A-Za-z0-9_.+ -]*:[^@'\n]*"#))
+    || address.contains("://")
+  )
+    throw("The address must be remote:path, with a remote of the settings file and no password.")
+  else
+    address
+
+ownSecret = config
+ownEnvironment = Map(
+  "DESTINATION", checked,
+  "RCLONE_CONFIG", "/run/secrets/\(config)",
+)
+program = "rclone"
+programPath = "/usr/local/bin/rclone"
+
+openScript = #"""
+  d=${DESTINATION%/}
+  found=$(rclone lsf --files-only "$d") && printf '%s\n' "$found" | grep -qxF .brine-backups || {
+    echo "The destination cannot be read or was never made. If it is new, run the stack's init job once." >&2
+    exit 1
+  }
+  work=$(mktemp -d)
+  # Packs the folder, copies it to $1 and compares the copy.
+  send() {
+    tar -cf "$work/data.tar" -C "$folder" .
+    (cd "$work" && sha256sum data.tar >data.tar.sha256)
+    rclone copy "$work" "$1"
+    rclone check --one-way $2 "$work" "$1"
+  }
+  """#
+
+saveScript = """
+  folder='\(folder)'
+  \(before)
+  send "$d/${DILL_SNAPSHOT_STACK:?}/${DILL_SNAPSHOT_ID:?}" --download
+  """
+
+restoreScript = """
+  rclone copy "$d/${DILL_SNAPSHOT_STACK:?}/${DILL_SNAPSHOT_ID:?}" "$work"
+  # Nothing is deleted unless the whole archive is the one that was saved.
+  (cd "$work" && sha256sum -c data.tar.sha256)
+  mkdir -p '\(folder)'
+  find '\(folder)' -mindepth 1 -delete
+  tar -xf "$work/data.tar" -C '\(folder)'
+  \(after)
+  """
+
+removeScript = #"""
+  stack="$d/${DILL_SNAPSHOT_STACK:?}"
+  # A listing that fails says nothing about what is left.
+  there() {
+    all=$(rclone lsf --dirs-only "$d") || exit 1
+    printf '%s\n' "$all" | grep -qxF "$DILL_SNAPSHOT_STACK/" || return 1
+    all=$(rclone lsf --dirs-only "$stack") || exit 1
+    printf '%s\n' "$all" | grep -qxF "${DILL_SNAPSHOT_ID:?}/"
+  }
+  if there; then
+    # What is left says whether it is gone, not how the purge ended.
+    rclone purge "$stack/$DILL_SNAPSHOT_ID" || :
+    ! there
+  fi
+  """#
+
+backupScript = """
+  folder='\(folder)'
+  stack="$d/\(name)"
+  bid=${BACKUP_ID:-$(date -u +%Y%m%dT%H%M%SZ)-manual}
+  \(before)
+  now=$(date +%s)
+  # The first copy of a stack has no folder to list yet.
+  rclone mkdir "$stack"
+  files=$(rclone lsf --files-only "$stack")
+  last=0
+  if printf '%s\\n' "$files" | grep -qxF last-read-back; then last=$(rclone cat "$stack/last-read-back"); fi
+  download=
+  [ $((now - last)) -lt \(readDays * 86400 - 43200) ] || download=--download
+  send "$stack/backup-$bid" "$download"
+  if [ -n "$download" ]; then
+    echo "$now" | rclone rcat "$stack/last-read-back"
+    echo "All of the backup was read back."
+  fi
+  # A backup is complete once its checksum is there. Keep the newest, and remove
+  # older ones and what failed runs left.
+  all=$(rclone lsf -R --files-only --include 'backup-*/data.tar.sha256' "$stack")
+  kept=$(printf '%s\\n' "$all" | cut -d/ -f1 | sort -r | head -n \(keep))
+  dirs=$(rclone lsf --dirs-only "$stack")
+  printf '%s\\n' "$dirs" | while IFS= read -r dir; do
+    dir=${dir%/}
+    case $dir in backup-*) ;; *) continue ;; esac
+    printf '%s\\n' "$kept" | grep -qxF "$dir" || rclone purge "$stack/$dir"
+  done
+  """
+
+initScript = #"""
+  d=${DESTINATION%/}
+  rclone mkdir "$d"
+  found=$(rclone lsf --files-only "$d")
+  if printf '%s\n' "$found" | grep -qxF .brine-backups; then
+    echo "The destination is there already."
+  else
+    echo "Backups of Brine stacks." | rclone rcat "$d/.brine-backups"
+  fi
+  """#

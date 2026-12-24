@@ -340,6 +340,8 @@ type hostReviewData struct {
 	Changes                            []hostChange
 	// SavedLogins names the registries pulled from with a saved login.
 	SavedLogins []string
+	// Destination is where the stack's variables send its copies.
+	Destination *stackDestination
 	// Kept are resources the host leaves in place on purpose: those it plans
 	// as keep, and the networks of a down.
 	Kept []hostChange
@@ -1297,7 +1299,7 @@ func (h *Handler) hostPlan(w http.ResponseWriter, r *http.Request) {
 		h.hostNotice(w, r, hostNoticeData{Tone: "err", Title: "The plan cannot be shown", Text: "It was stored but could not be read back."})
 		return
 	}
-	d.Notes = notes
+	d.Notes, d.Destination = notes, h.reviewDestination(stack.Name)
 	d.Redeploys = h.redeploys(r.Context(), stack, rec)
 	d.NoEarlierDeploy = rec.Base == "" && rec.ActionName() == hostdeploy.ActionUp && len(rec.Restores())+len(rec.Accepts()) > 0
 	if rec.GoBack != "" || rec.Base != "" {

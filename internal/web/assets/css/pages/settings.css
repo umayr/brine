@@ -63,3 +63,12 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-checks label { display: flex; align-items: center; gap: var(--space-2); }
 .set-alert-edit > summary { cursor: pointer; justify-self: start; }
 .set-alert-edit[open] > summary { margin-bottom: var(--space-3); }
+
+/* Backup destinations. */
+.dest-list { margin-top: var(--space-8); }
+.dest-secrets { margin: 0; padding: 0; border: 0; min-width: 0; }
+.dest-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: var(--space-2) var(--space-3); margin-block: var(--space-3); }
+.dest-row > .ui-field { min-width: 0; }
+.dest-more > summary { cursor: pointer; font-size: var(--font-size-sm); }
+.dest-change { margin-block: var(--space-2); }
+.dest-change > form { margin-top: var(--space-4); }

@@ -1,0 +1,103 @@
+/// Snapshot and backup blocks that keep data in a restic repository.
+/// The guide is Brine's docs/offsite-backups.md.
+module restic
+
+extends "offsite.pkl"
+
+/// A restic repository address, such as `rest:http://nas:8000/app`,
+/// `s3:https://host/bucket`, `sftp:user@host:/path` or a folder that [mounts]
+/// holds.
+address: String =
+  if ((read?("env:BRINE_VAR_BACKUP_KIND") ?? "restic") != "restic")
+    throw("The backup destination chosen for this stack is not a restic one.")
+  else
+    read("env:BRINE_VAR_BACKUP_ADDRESS")
+
+/// The secret that holds the repository's password.
+password: String = "backup-password"
+
+image = "docker.io/restic/restic:0.18.1"
+
+// The message never repeats the address, which may hold what it refuses.
+local checked: String =
+  if (
+    address.contains("?")
+    || (address.contains("@") && !address.matches(Regex(#"sftp:(//)?[^:/@]+@[^@]+"#)))
+  )
+    throw("The repository address must hold no password, token or query. Give credentials as secrets.")
+  else
+    address
+
+ownSecret = password
+ownEnvironment = Map(
+  "RESTIC_REPOSITORY", checked,
+  "RESTIC_PASSWORD_FILE", "/run/secrets/\(password)",
+)
+program = "restic"
+programPath = "/usr/bin/restic"
+
+openScript = #"""
+  r() { restic --no-cache --retry-lock 10m "$@"; }
+  ids() { json=$(r snapshots --json --tag "$1") || return; printf %s "$json" | grep -o '"id":"[0-9a-f]\{64\}"' | cut -d'"' -f4; }
+  one() {
+    id=$(ids "$1")
+    [ -n "$id" ] && [ "$(echo "$id" | wc -l)" = 1 ] || { echo "The repository does not hold exactly one snapshot tagged $1." >&2; exit 1; }
+  }
+  rc=0; r cat config >/dev/null || rc=$?
+  [ $rc != 10 ] || echo "There is no repository at this address. Run the stack's init job once." >&2
+  [ $rc = 0 ] || exit $rc
+  """#
+
+saveScript = """
+  \(before)
+  r backup --host "$DILL_SNAPSHOT_STACK" --tag "dill-${DILL_SNAPSHOT_ID:?}" '\(folder)'
+  # All of it is read back before the save counts.
+  one "dill-$DILL_SNAPSHOT_ID"
+  r dump "$id" / >/dev/null
+  """
+
+restoreScript = """
+  one "dill-${DILL_SNAPSHOT_ID:?}"
+  # Nothing is deleted unless all of the snapshot can be read.
+  r dump "$id" / >/dev/null
+  mkdir -p '\(folder)'
+  find '\(folder)' -mindepth 1 -delete
+  r restore "$id:\(folder)" --target '\(folder)'
+  \(after)
+  """
+
+removeScript = #"""
+  old=$(ids "dill-${DILL_SNAPSHOT_ID:?}")
+  if [ -n "$old" ]; then
+    r unlock
+    r forget $old
+  fi
+  left=$(ids "dill-$DILL_SNAPSHOT_ID")
+  [ -z "$left" ]
+  """#
+
+backupScript = """
+  bid=${BACKUP_ID:-$(date -u +%Y%m%dT%H%M%SZ)-manual}
+  \(before)
+  r backup --host '\(name)' --tag brine-backup --tag "backup-$bid" '\(folder)'
+  one "backup-$bid"
+  r ls "$id" >/dev/null
+  r unlock
+  last=$(r snapshots --json --host '\(name)' --tag brine-backup | grep -o '"read-at-[0-9]*"' | grep -o '[0-9]*' | sort -n | tail -n 1)
+  now=$(date +%s)
+  if [ $((now - ${last:-0})) -ge \(readDays * 86400 - 43200) ]; then
+    r dump "$id" / >/dev/null
+    r tag --add "read-at-$now" "$id"
+    echo "All of the backup was read back."
+  fi
+  r forget --host '\(name)' --tag brine-backup --group-by '' --keep-last \(keep) --prune
+  """
+
+initScript = #"""
+  rc=0; restic --no-cache cat config >/dev/null 2>&1 || rc=$?
+  case $rc in
+    0) echo "A repository is there already." ;;
+    10) restic --no-cache init ;;
+    *) restic --no-cache cat config ;;
+  esac
+  """#
