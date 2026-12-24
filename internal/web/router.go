@@ -51,6 +51,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 	// Git network operations get the lifecycle timeout.
 	r.Group(func(r chi.Router) {
 		r.Use(httpx.Timeout(timeouts.Lifecycle))
+		h.mountCatalogFetches(r)
 		r.Post("/web/stacks/{name}/git/pull", h.stackGitPull)
 		r.Post("/web/stacks/{name}/git/remote", h.stackGitRemoteReview)
 		r.Post("/web/stacks/{name}/git/remote/apply", h.stackGitRemoteApply)
@@ -138,6 +139,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/recipe-stacks/{id}", h.recipeStackForm)
 		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
 		h.mountCatalog(r)
+		h.mountCatalogPages(r)
 		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
 
 		// HTMX partial routes

@@ -104,6 +104,13 @@ invalid body is `400` and changes nothing.
 `chore: update stack via brine`), the body at most 64 KiB. Not for read-only
 stacks.
 
+## Catalog
+
+| Route | Does |
+|---|---|
+| `GET /api/catalog` | The [apps](catalog.md) with their inputs, and what could not be read |
+| `POST /api/catalog/stacks` | `{"source","app","name","host"?,"values"?}` makes a stack: `201` with `name` and `secrets_needed`, or `400` with `problems`. `values` is input name to text; a secret is refused. Nothing is deployed. Owner only |
+
 ## Containers and images
 
 These act on Brine's own host; add `?host=<id>` (from **Hosts**) for a paired host.
