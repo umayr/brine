@@ -16,56 +16,68 @@ for (const theme of ['dark', 'light']) {
       await expect(table.locator('tbody tr.ui-row')).toHaveCount(5);
       const chip = name => page.getByRole('button', { name: new RegExp(`^${name}`) });
       await expect(chip('All')).toContainText('5');
-      await chip('Needs attention').click();
+      await chip('Needs you').click();
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(2);
       await expect(table.locator('tbody tr.ui-row:visible').first()).toContainText('ingest');
       await chip('Stopped').click();
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
       await expect(table).toContainText('media');
       await chip('All').click();
-      await page.getByPlaceholder('Filter stacks').fill('obs');
+      await page.getByPlaceholder('Filter 5 stacks').fill('obs');
       await expect(table.locator('tbody tr.ui-row:visible')).toHaveCount(1);
-      await page.getByPlaceholder('Filter stacks').fill('nothing-matches');
+      await page.getByPlaceholder('Filter 5 stacks').fill('nothing-matches');
       await expect(page.getByText('No stacks match the filter.')).toBeVisible();
     });
 
-    test('expanding a big stack shows summary, problems first and a link to all containers', async ({ page }) => {
+    test('a big stack says what is wrong in its row, which leads to its containers', async ({ page }) => {
       await page.goto(`${big}/stacks`);
       const row = page.locator('#stack-row-ingest');
-      await row.getByRole('button', { name: /Show containers of ingest/ }).click();
-      await expect(row).toHaveAttribute('aria-expanded', 'true');
-      const expansion = page.locator('#stack-exp-ingest');
-      await expect(expansion).toBeVisible();
-      await expect(expansion).toContainText('exited (1)');
-      await expect(expansion).toContainText('worker ×30');
-      await expect(expansion.getByRole('link', { name: /Open all 46 containers/ })).toHaveAttribute('href', '/stacks/ingest?tab=containers');
-      await row.getByRole('button', { name: /Show containers of ingest/ }).click();
-      await expect(expansion).toBeHidden();
+      await expect(row.locator('[data-stack-words]')).toContainText('crashed');
+      await expect(row.getByRole('img', { name: /46 containers/ })).toBeVisible();
+      await row.getByRole('link', { name: 'ingest' }).click();
+      await expect(page).toHaveURL(/\/stacks\/ingest$/);
     });
 
-    test('columns menu persists in the browser', async ({ page }) => {
+    test('the view and the sort are chosen with the keyboard; the view is kept by the browser', async ({ page }) => {
       await page.goto(`${big}/stacks`);
-      const table = page.getByRole('table', { name: 'Stacks' });
-      await expect(table.getByRole('columnheader', { name: 'Engine' })).toBeHidden();
-      await page.locator('[data-stack-columns] summary').click();
-      await page.getByLabel('Engine').check();
-      await expect(table.getByRole('columnheader', { name: 'Engine' })).toBeVisible();
+      const names = () => page.locator('[data-stack]').evaluateAll(rows => rows.map(row => row.dataset.stack));
+      const byName = page.getByRole('button', { name: 'Name', exact: true });
+      await byName.focus();
+      await page.keyboard.press('Enter');
+      await expect(byName.locator('..')).toHaveAttribute('aria-sort', 'ascending');
+      expect(await names()).toEqual([...await names()].sort());
+      await page.keyboard.press('Enter');
+      await expect(byName.locator('..')).toHaveAttribute('aria-sort', 'descending');
+      expect(await names()).toEqual([...await names()].sort().reverse());
+      await page.getByRole('button', { name: 'List', exact: true }).focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-stack-list][data-view="list"]')).toBeVisible();
       await page.reload();
-      await expect(table.getByRole('columnheader', { name: 'Engine' })).toBeVisible();
+      await expect(page.locator('[data-stack-list][data-view="list"]')).toBeVisible();
+      await expect(page.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
+      await expect(page.getByRole('table')).toHaveCount(0);
+      // The Dashboard keeps its own choice.
+      await page.goto(`${big}/`);
+      await expect(page.locator('[data-stack-list]')).toHaveAttribute('data-view', 'list');
+      await page.getByRole('button', { name: 'Table', exact: true }).click();
+      await expect(page.locator('[data-stack-list][data-view="table"]')).toBeVisible();
+      await page.goto(`${big}/stacks`);
+      await expect(page.locator('[data-stack-list]')).toHaveAttribute('data-view', 'list');
     });
 
     test('an unreadable inventory is unavailable, never zero or running', async ({ page }) => {
       await page.goto(`${down}/stacks`);
       const row = page.locator('#stack-row-homepage');
-      await expect(row).toContainText('Unavailable');
-      await expect(row.locator('td[data-col="services"]')).toContainText('?');
-      await expect(row.locator('td[data-col="services"]')).not.toContainText('0');
-      await expect(row.getByText('Running', { exact: true })).toHaveCount(0);
+      await expect(row).toHaveAttribute('data-level', 'unknown');
+      await expect(row.locator('.ui-tv-state .ui-mark')).toHaveClass(/ui-mark-unknown/);
+      await expect(row.locator('.ui-tv-address')).toHaveText('unknown');
+      await expect(row.locator('.ui-tv-version')).toHaveText('unknown');
+      await expect(row.getByRole('img', { name: 'Running' })).toHaveCount(0);
     });
 
     test('rows open on Enter through the keyboard layer', async ({ page }) => {
       await page.goto(`${base}/stacks`);
-      await page.locator('#stack-row-media .ui-cell-name a').focus();
+      await page.locator('#stack-open-media').focus();
       await page.keyboard.press('Enter');
       await expect(page).toHaveURL(/\/stacks\/media$/);
     });
@@ -117,11 +129,12 @@ for (const theme of ['dark', 'light']) {
   });
 }
 
-test('phone stack list shows two-line cards with actions in reach', async ({ page }) => {
+test('phone stack list shows two-line rows with the stack in reach', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 850 });
   await page.goto(`${big}/stacks`);
   const row = page.locator('#stack-row-ingest');
-  await expect(row.getByRole('link', { name: 'Review' })).toBeInViewport();
+  await expect(row.getByRole('link', { name: 'ingest' })).toBeInViewport({ ratio: 1 });
+  await expect(row.locator('[data-stack-words]')).toBeInViewport({ ratio: 1 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 

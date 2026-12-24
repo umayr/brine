@@ -112,33 +112,33 @@ func TestDashboardAvailability(t *testing.T) {
 	}{
 		{
 			name:      "empty is not unavailable",
-			want:      []string{"All clear", "<b>0</b> stacks", "<b>0/0</b> containers running", "<b>0</b> images", "No stacks yet"},
-			notWanted: []string{"Inventory unavailable", "need attention"},
+			want:      []string{"No stacks yet.", "0 of 0 containers run.", "data-stack-empty"},
+			notWanted: []string{"Inventory unavailable", "needs you", "could not be read", "engine unavailable"},
 		},
 		{
-			name: "managed stopped container is shown as an observed state", populated: true,
-			want:      []string{"1 needs attention", "example-stack", "Not running", "stopped-container: Exited (0) 2 hours ago", `href="/stacks/example-stack"`, "<b>0/1</b> containers running"},
-			notWanted: []string{"Inventory unavailable", "All clear", "No stacks yet"},
+			name: "a stopped stack is shown as stopped, not as an alert", populated: true,
+			want:      []string{`data-level="off"`, ">stopped<", `href="/stacks/example-stack"`, "0 of 1 container runs."},
+			notWanted: []string{"Inventory unavailable", "needs you", "data-attention=\"err", "data-attention=\"warn", "No stacks yet"},
 		},
 		{
 			name: "stack failure is independent", stackErr: unavailable,
-			want:      []string{"Inventory unavailable", `aria-label="Open: Stacks Inventory unavailable"`, "<b>—</b> stacks", "<b>0/0</b> containers running"},
-			notWanted: []string{"All clear", "No stacks yet", "<b>—</b> containers", "<b>—</b> images"},
+			want:      []string{"Stacks could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, "0 of 0 containers run."},
+			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "containers could not be read", "Images could not be read"},
 		},
 		{
 			name: "container failure is independent", containerErr: unavailable,
-			want:      []string{`aria-label="Open: Containers Inventory unavailable"`, "<b>0</b> stacks", "<b>—</b> containers", "<b>0</b> images"},
-			notWanted: []string{"All clear", "<b>—</b> stacks", "<b>—</b> images"},
+			want:      []string{"Containers could not be read.", `aria-label="Open: Containers Inventory unavailable"`, "engine unavailable"},
+			notWanted: []string{" fine.", "containers run.", "Stacks could not be read", "Images could not be read", "ui-mark-ok"},
 		},
 		{
 			name: "image failure is independent", imageErr: unavailable,
-			want:      []string{`aria-label="Open: Images Inventory unavailable"`, "<b>0</b> stacks", "<b>0/0</b> containers running", "<b>—</b> images"},
-			notWanted: []string{"All clear", "<b>—</b> stacks", "<b>—</b> containers"},
+			want:      []string{"Not everything is known.", "Images could not be read.", `aria-label="Open: Images Inventory unavailable"`, "0 of 0 containers run."},
+			notWanted: []string{" fine.", "Stacks could not be read", "ontainers could not be read"},
 		},
 		{
 			name: "all unavailable", stackErr: unavailable, containerErr: unavailable, imageErr: unavailable,
-			want:      []string{"3 need attention", "<b>3</b> failing", "<b>—</b> stacks", "<b>—</b> containers", "<b>—</b> images"},
-			notWanted: []string{"All clear", "No stacks yet", "0/0"},
+			want:      []string{"Stacks could not be read.", "containers could not be read.", "Images could not be read.", `aria-label="Open: Stacks Inventory unavailable"`, `aria-label="Open: Containers Inventory unavailable"`, `aria-label="Open: Images Inventory unavailable"`},
+			notWanted: []string{" fine.", "No stacks yet", "data-stack-empty", "0 of 0"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -150,7 +150,7 @@ func TestDashboardAvailability(t *testing.T) {
 			}
 			h := &Handler{store: st, agent: agent.NewLocalAgent(eng, nil)}
 			response := httptest.NewRecorder()
-			h.dashboard(response, httptest.NewRequest(http.MethodGet, "/", nil))
+			h.dashboardBody(response, httptest.NewRequest(http.MethodGet, "/web/dashboard", nil))
 			body := response.Body.String()
 			if response.Code != http.StatusOK || strings.Contains(body, "template error") {
 				t.Fatalf("dashboard: %d, body %s", response.Code, body)
@@ -160,7 +160,7 @@ func TestDashboardAvailability(t *testing.T) {
 					t.Errorf("missing %q", want)
 				}
 			}
-			for _, unwanted := range append(tc.notWanted, unavailable.Error(), "engine unavailable", "available locally") {
+			for _, unwanted := range append(tc.notWanted, unavailable.Error(), "available locally") {
 				if strings.Contains(body, unwanted) {
 					t.Errorf("unexpected %q", unwanted)
 				}

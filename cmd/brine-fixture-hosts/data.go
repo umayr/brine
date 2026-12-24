@@ -122,6 +122,8 @@ func enableFixtureHosts(handler *web.Handler, history bool) (func(), error) {
 			Description: describe("Fedora 42", 4, 8*gib, engPodman, "5.3.0", "eng-c", true)}, true},
 	}
 	for _, h := range hostsToPair {
+		// Each lists its containers, none here: a host that cannot is shown as not read.
+		h.svc.Engine = hosttest.NewEngine("eng-" + h.name)
 		agent, err := lab.Pair(h.name, h.access, h.svc)
 		if err != nil {
 			return fail(fmt.Errorf("pair %s: %w", h.name, err))

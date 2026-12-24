@@ -39,6 +39,10 @@
 @import "./components/skeleton.css" layer(components);
 @import "./components/host-group.css" layer(components);
 @import "./components/settings.css" layer(components);
+@import "./components/headline.css" layer(components);
+@import "./components/host-rows.css" layer(components);
+@import "./components/stacks.css" layer(components);
+@import "./components/host-switch.css" layer(components);
 @import "./components/shell.css" layer(components);
 @import "./components/actions.css" layer(components);
 @import "./components/diff.css" layer(components);

@@ -74,22 +74,6 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	}
 }
 
-func TestRecentLifecycleListsDeployRecordsNewestFirst(t *testing.T) {
-	deploys := []stackDeploy{
-		deployAt("paired", "alpha", "up", "succeeded", time.Hour),
-		deployAt("local", "this machine", "down", "running", time.Minute),
-		deployAt("lost", "this machine", "up", "", 2*time.Hour),
-	}
-	var got []string
-	for _, r := range recentLifecycle(deploys, attentionNow, 10*time.Minute, 3) {
-		got = append(got, r.Stack+":"+r.Action+":"+r.Tone+":"+r.Href)
-	}
-	want := []string{"local:Down:run:/stacks/local?tab=history", "paired:Up:ok:/stacks/paired?tab=history", "lost:Up:unknown:/stacks/lost?tab=history"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("got %v, want %v", got, want)
-	}
-}
-
 // Each stack's records are those of the host that deploys it now; reviewed
 // requests were never sent; one unreadable stack makes them all unavailable.
 func TestReadDeploysFollowsEachStacksHost(t *testing.T) {

@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/httpx"
+	"github.com/umayr/brine/internal/store"
 )
 
 // The navigation label and base path of the hosts pages are defined here and
@@ -85,7 +86,6 @@ func (h *Handler) mountHosts(r chi.Router, timeouts httpx.Timeouts) {
 		r.Get(hostsPath+"/{id}/containers/{cid}", h.hostContainerDetail)
 		r.Get("/web/host-groups/{host}", h.containerGroup)
 		r.Get("/web/hosts/{host}/summary", h.hostSummaryPage)
-		r.Get("/web/dashboard/hosts", h.dashboardHosts)
 		r.Get("/web/attention/hosts", h.attentionHosts)
 		r.Get("/web/hosts/{host}/containers/{id}/metrics", h.hostContainerMetrics)
 		r.Get("/web/hosts/{host}/history", h.hostMetricsHistory)
@@ -365,15 +365,19 @@ func buildHostView(host hosts.Host) hostView {
 type hostsListData struct {
 	pageData
 	// Hosts lists Brine's own machine first, then the paired hosts.
-	Hosts []hostView
+	Hosts []hostRow
 	// PairingOff says why no host can be paired, or is empty.
 	PairingOff   string
 	LoopbackOnly bool
 	// Paired counts the paired hosts.
-	Paired int
-	// Compact leaves out Access and Engine, for reuse on the dashboard.
-	Compact bool
-	Label   string
+	Paired   int
+	Headline string
+	// Reading is set when a host has not answered yet: the page asks again.
+	Reading bool
+	// Alerts are the news about hosts.
+	Alerts []dashAlert
+	// History is whether metrics history is on, for the sparklines.
+	History bool
 }
 
 // localRow is Brine's own machine in the list: as its agent describes it, and
@@ -387,11 +391,21 @@ func (h *Handler) localRow(ctx context.Context) hostView {
 			Tone: "unknown", Label: "Unknown", Note: h.localDeploysOffReason(),
 			Metrics: "none", MetricsNote: "Brine's own agent is not running"}
 		if h.agent != nil && h.agent.Engine() != nil {
-			ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
-			defer cancel()
-			if _, err := h.agent.Engine().ListContainers(ctx); err != nil {
-				v.Tone, v.Label = "err", "Unavailable"
+			var err error
+			live := liveOf(ctx)
+			if live != nil {
+				err = live.containersErr
 			} else {
+				ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				defer cancel()
+				_, err = h.agent.Engine().ListContainers(ctx)
+			}
+			switch {
+			case live != nil && live.reading:
+				v.Tone, v.Label = "unknown", hostStillReading
+			case err != nil:
+				v.Tone, v.Label = "err", "Unavailable"
+			default:
 				v.Tone, v.Label = "ok", "Reachable"
 			}
 		}
@@ -438,12 +452,44 @@ func (h *Handler) hostsList(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if _, ok := h.localHost(r.Context()); !ok {
+		wait, stop := liveContext(r)
+		defer stop()
+		r = withLive(r, h.readLive(wait, nil, false))
+	}
 	data := &hostsListData{pageData: pageData{Page: "hosts"}, PairingOff: h.pairingOffReason(), LoopbackOnly: h.loopbackOnly}
 	if h.hosts != nil {
 		data.Paired = len(h.hosts.dir.List())
 	}
-	data.Hosts = h.hostRows(r, scope, signIn)
+	var stacks []*store.Stack
+	var err error
+	if h.store != nil {
+		stacks, err = h.store.List()
+	}
+	data.Hosts = h.hostRowViews(r, scope, signIn, stacks, err != nil || h.store == nil)
+	data.Headline, data.History = hostsHeadline(data.Hosts), h.metricsHistory != nil
+	data.Reading = slices.ContainsFunc(data.Hosts, func(row hostRow) bool { return row.Kind == levelReading })
+	data.Alerts = h.hostAlerts(r, scope)
 	h.render(w, r, "hosts/index.html", data)
+}
+
+// hostAlerts is the queue's news about hosts, from what Brine already knows:
+// nothing here asks a host anything.
+func (h *Handler) hostAlerts(r *http.Request, scope hostScope) []dashAlert {
+	if !h.fleetOn(r) {
+		return nil
+	}
+	in := attentionInput{Now: time.Now().UTC(), Hosts: h.hosts.dir.List(), HostContainers: map[string]hostContainers{}, StacksUnavailable: true}
+	names := h.hostNames(r.Context())
+	for i := range in.Hosts {
+		in.Hosts[i].Name = names[in.Hosts[i].ID]
+		in.HostContainers[in.Hosts[i].ID] = h.hosts.engines.lastContainers(in.Hosts[i])
+	}
+	var out []dashAlert
+	for _, item := range attentionOn(hostAttention(in), scope, nil) {
+		out = append(out, alertOf(item))
+	}
+	return out
 }
 
 // hostRows are the rows of a list of hosts: Brine's own machine first, then the
