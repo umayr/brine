@@ -1,9 +1,9 @@
 <div data-stack-usage-result>
 {{if .Note}}<p class="ui-action-note" data-usage-note>{{.Note}} CPU and memory are not available.</p>
-{{else if .Services}}<table class="ui-mini-table" aria-label="CPU and memory of {{.Name}}">
+{{else if .Services}}<table class="ui-table ui-table-sm" aria-label="CPU and memory of {{.Name}}">
   <thead><tr><th scope="col">Service</th><th scope="col">CPU</th><th scope="col">Memory</th></tr></thead>
   <tbody>{{range .Services}}<tr data-usage-service="{{.Service}}"><th scope="row">{{.Service}}</th>
     {{if not .Running}}<td colspan="2" class="ui-cell-muted">not running</td>
     {{else}}<td data-usage="cpu">{{with .CPU}}{{.}}{{else}}<span class="ui-cell-muted">not available</span>{{end}}</td><td data-usage="memory">{{with .Memory}}{{.}}{{else}}<span class="ui-cell-muted">not available</span>{{end}}</td>{{end}}</tr>{{end}}</tbody>
-</table>{{else}}<p class="ui-action-note">No containers to read.</p>{{end}}
+</table>{{end}}
 </div>
