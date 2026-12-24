@@ -82,7 +82,7 @@
 /* overview: one row per service */
 /* Refresh sits at the end of the headings' row. */
 #panel-Overview { position: relative; }
-.stack-overview-tools { position: absolute; z-index: 1; inset-block-start: 0; inset-inline-end: max(0px, 100% - 62rem); }
+.stack-overview-tools { position: absolute; z-index: 1; inset-block-start: calc(-1 * var(--space-1)); inset-inline-end: max(0px, 100% - 62rem); }
 .stack-services { width: 100%; max-width: 62rem; border-collapse: collapse; }
 .stack-services th, .stack-services td { padding: var(--space-1) var(--space-3) var(--space-1) 0; text-align: left; vertical-align: middle; }
 .stack-services thead th { color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
@@ -105,7 +105,7 @@
 .stack-svc-acts .ui-button { color: var(--text-muted); font-weight: var(--font-weight-normal); }
 .stack-jobs-title { margin: var(--space-4) 0 0; color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .stack-stale { margin: 0 0 var(--space-2); padding-inline-end: 7rem; }
-#stack-containers .stack-empty { padding-inline: 0; text-align: start; }
+#stack-containers .stack-empty { padding: 0 0 var(--space-4); text-align: start; }
 @media (max-width: 680px) {
   /* A service is two lines: mark, name and actions, then its raw status and its figures. */
   .stack-services, .stack-services tbody, .stack-services th, .stack-services td { display: block; }
@@ -121,7 +121,7 @@
   /* A figure that is not read takes no line. */
   .stack-services td.stack-svc-fig:empty { display: none; }
   /* The headings are not shown: Refresh ends the tabs' row, before More. */
-  .stack-overview-tools { inset-block-start: calc(-1 * var(--space-4) - 2.75rem); inset-inline-end: 5rem; }
+  .stack-overview-tools { inset-block-start: calc(-1 * var(--space-4) - 2.5rem); inset-inline-end: 5rem; }
   .stack-overview-tools .ui-button { min-width: 2.75rem; min-height: 2.75rem; }
   .stack-overview-tools .ui-button span { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   .stack-svc-fig .ui-meter-fig { flex-direction: row; }
