@@ -17,12 +17,15 @@ import (
 // ever write them.
 func (h *Handler) EnableRegistryLogins(s *registrylogin.Store) { h.registryLogins = s }
 
-type registryHost struct{ ID, Name string }
+type registryHost struct {
+	ID, Name string
+	Here     bool
+}
 
 type savedRegistry struct {
 	registrylogin.Summary
-	Names []string       // of the hosts that may use it, unless all may
-	Test  []registryHost // those to test it from
+	Only []registryHost // the hosts that may use it, unless all may
+	Test []registryHost // those to test it from
 }
 
 type registrySettingsData struct {
@@ -39,7 +42,7 @@ type registrySettingsData struct {
 func (h *Handler) registryHosts(ctx context.Context) []registryHost {
 	var out []registryHost
 	for id, name := range h.hostNames(ctx) {
-		out = append(out, registryHost{id, name})
+		out = append(out, registryHost{id, name, id == hostdeploy.LocalHost && h.machineIsHere()})
 	}
 	slices.SortFunc(out, func(a, b registryHost) int {
 		if (a.ID == hostdeploy.LocalHost) != (b.ID == hostdeploy.LocalHost) {
@@ -67,7 +70,7 @@ func (h *Handler) settingsRegistries(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			for _, id := range login.Hosts {
-				row.Names = append(row.Names, h.hostName(id))
+				row.Only = append(row.Only, registryHost{id, h.hostName(id), id == hostdeploy.LocalHost && h.machineIsHere()})
 			}
 			d.Logins = append(d.Logins, row)
 		}

@@ -12,7 +12,7 @@
     {{else}}
       {{range $i, $l := .Logins}}<article class="set-provider">
         <h3>{{$l.Registry}}</h3>
-        <p>{{if $l.AllHosts}}All hosts{{else}}{{range $n, $name := $l.Names}}{{if $n}}, {{end}}{{$name}}{{end}}{{end}}</p>
+        <p>{{if $l.AllHosts}}All hosts{{else}}{{range $n, $host := $l.Only}}{{if $n}}, {{end}}{{$host.Name}}{{if $host.Here}}{{template "ui/here"}}{{end}}{{end}}{{end}}</p>
         {{if $.BrowserSession}}<div class="set-actions-inline">
           {{if $l.Test}}<form class="set-actions-inline" hx-post="/settings/registries/test" hx-target="#reg-result-{{$i}}" hx-disabled-elt="find button">
             <input type="hidden" name="registry" value="{{$l.Registry}}">
@@ -46,7 +46,7 @@
       <p class="ui-form-hint">A token that can only read is enough. Saving replaces the login already saved for this address.</p>
       <fieldset class="set-checks ui-form-wide reg-hosts"><legend>Hosts that may use it</legend>
         <label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="all_hosts" checked> All, also those added later</label>
-        {{range .Hosts}}<label class="reg-host"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="host" value="{{.ID}}"> {{.Name}}</label>{{end}}
+        {{range .Hosts}}<label class="reg-host"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="host" value="{{.ID}}"> {{.Name}}{{if .Here}}{{template "ui/here"}}{{end}}</label>{{end}}
       </fieldset>
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save login</button></div>
       <div id="reg-add-result" class="ui-form-wide" role="status" aria-live="polite"></div>
