@@ -256,7 +256,7 @@ that runs: on the stack list and stack page, in
 **Update**. Nothing is pulled or deployed by the check.
 
 - Deployed stacks are checked every six hours or so, again after a deploy, and
-  with **Check now**. **Settings → General** turns the background checks off. A
+  with **Check now**. **Settings → Updates** turns the background checks off. A
   registry that does not answer is left alone for longer each time.
 - The stack's host asks the registry itself, from the agent, with the
   [saved login](#private-registries), or else those in the agent's Docker
@@ -314,6 +314,37 @@ Updates → By itself**, in a browser session: which steps (**same tag**,
 A major version is never made by itself. It needs `--webhooks-enabled`, and
 [background checks](#newer-images) on.
 
+### Waiting before a new version
+
+A rule can wait some days before it takes a new version, so that one withdrawn
+the next day is not taken. **Settings → Updates** holds the default (0, no wait,
+until you set it; 3 is a good start), up to 30. A rule's own **Wait, in days**
+overrides it; empty means as in Settings.
+
+- A version's age counts from when its image says it was **published** (made),
+  else from when Brine **first saw** it, and the page says which. That date is
+  the builder's: an image built long ago and only now put under a tag counts from
+  the build. A date before 2013, or later than Brine first saw the image, is
+  ignored.
+- A tag that moves starts the wait again. While a newer version waits, the rule
+  takes the newest one that has waited, among those Brine has seen offered for
+  that step.
+  Tags are listed once a day, so this can be a day late.
+- The rule's line on the stack page lists what waits and until when, with
+  **Update now**, which is the usual update or **Change version**, with its
+  review. `GET .../update-rule` lists the same.
+- Of the same tags, a waiting rule pulls only the images that have waited, not
+  those of jobs. Just before, it asks the registry that each tag still has that
+  image, and leaves the update if not or if there is no answer.
+- A host with an older agent says no dates, so ages count from first seen there,
+  and no earlier version is taken while a newer one waits.
+
+Only for stacks whose rule waits, each new digest costs a manifest request (two
+for a multi-platform image) and one for the image's configuration, once; Docker
+Hub counts manifest requests as pulls. A day's listing also asks for up to three
+earlier tags (`HEAD`), and an update that is about to be made one `HEAD` per
+image. Without a wait nothing changes.
+
 Inside those hours Brine makes the updates its check has already found, one stack
 at a time on each host. Each is the stack's ordinary update: it saves data first
 when the recipe says how, follows the stack's
@@ -348,7 +379,7 @@ It stops for a person, and says why in **History** and in one
 - the host cannot do it: its agent is too old, or it cannot roll back and the
   stack asks for it.
 
-A rule asks no registry anything. In its hours it reads Brine's own records once
+A rule that does not wait asks no registry anything. In its hours it reads Brine's own records once
 a minute, for 20 stacks too; an update costs what pressing **Update** does.
 
 ## Jobs
