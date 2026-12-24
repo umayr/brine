@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/store"
 )
 
 // PullRunner is the Git functionality needed by a manual pull.
@@ -21,13 +22,21 @@ type PullStatusStore interface {
 	RecordChange(name, by string) error
 }
 
+// sourceContext has a clone and a pull do what the stack's Git settings say. A
+// connected repository's stack copies what the repository fetched.
+func sourceContext(ctx context.Context, src *store.GitSource) context.Context {
+	if src.Submodules && src.Repository == "" {
+		return WithSubmodules(ctx, src.Folder)
+	}
+	return ctx
+}
+
 // PullAndRecord runs a manual pull and records its outcome on a best-effort
 // basis. The pull may already have changed the working tree, so a later status
 // or short-ref failure must not be reported as a failed pull or invite a retry.
-// branch is the one set in the stack's Git settings.
-func PullAndRecord(ctx context.Context, runner PullRunner, status PullStatusStore, name, repoDir, branch string) (changed bool, commit string, err error) {
-	if err = runner.CheckBranch(ctx, repoDir, branch); err == nil {
-		changed, err = runner.Pull(ctx, repoDir)
+func PullAndRecord(ctx context.Context, runner PullRunner, status PullStatusStore, name, repoDir string, src *store.GitSource) (changed bool, commit string, err error) {
+	if err = runner.CheckBranch(ctx, repoDir, src.Branch); err == nil {
+		changed, err = runner.Pull(sourceContext(ctx, src), repoDir)
 	}
 	if err != nil {
 		_ = status.UpdateGitStatus(name, "", err.Error(), time.Now())

@@ -419,6 +419,6 @@ func (s *Service) pull(ctx context.Context, name, repo string) bool {
 	if err != nil || st.Git == nil || s.settle(ctx, st) != nil {
 		return false
 	}
-	changed, _, err := gitpkg.PullAndRecord(ctx, s.git, s.stacks, name, repo, st.Git.Branch)
+	changed, _, err := gitpkg.PullAndRecord(ctx, s.git, s.stacks, name, repo, st.Git)
 	return err == nil && changed
 }

@@ -1038,7 +1038,7 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 		h.renderAlert(w, "error", "The repository could not be fetched: "+store.RedactURLs(err.Error()))
 		return
 	}
-	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
+	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git)
 	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
 		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
 		return

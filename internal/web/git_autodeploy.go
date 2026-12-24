@@ -182,7 +182,7 @@ func (h *Handler) AutoDeployGit(ctx context.Context, name string) (GitAutoDeploy
 	if h.deployTimeout > 0 {
 		pullCtx, cancelPull = context.WithTimeout(ctx, h.deployTimeout)
 	}
-	_, out.Commit, err = gitpkg.PullAndRecord(pullCtx, h.git, h.store, name, repo, stack.Git.Branch)
+	_, out.Commit, err = gitpkg.PullAndRecord(pullCtx, h.git, h.store, name, repo, stack.Git)
 	cancelPull()
 	if err != nil {
 		return out, fmt.Errorf("%w: %w", ErrGitPull, err)

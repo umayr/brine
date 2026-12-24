@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"path/filepath"
 	"strings"
 )
 
@@ -37,7 +38,12 @@ func (r *Runner) CopyFolder(ctx context.Context, source, dest, remote, branch, f
 			return err
 		}
 	}
-	return nil
+	modules, err := r.copiedModules(ctx, source, dest, "HEAD", folder)
+	if err != nil {
+		return err
+	}
+	_, err = r.withModules(ctx, dest, modulesDir(source), modules, func() error { return nil })
+	return err
 }
 
 // CopiedRecipe is the recipe a copy made by CopyFolder follows, or empty for any
@@ -59,7 +65,12 @@ func (r *Runner) FolderChanged(ctx context.Context, source, repoDir string) bool
 		return true
 	}
 	theirs, err := r.tree(ctx, source, "HEAD", folder)
-	return err != nil || mine != theirs
+	if err != nil || mine != theirs {
+		return true
+	}
+	have, err := r.Submodules(repoDir, "")
+	want, e := r.Submodules(source, folder)
+	return err != nil || e != nil || !sameModules(have, want)
 }
 
 // tree names the content of folder at revision.
@@ -91,8 +102,23 @@ func (r *Runner) pullCopy(ctx context.Context, repoDir, recipe, before string) (
 	if listed == "" {
 		return false, ErrFolderGone
 	}
+	source, err := r.output(ctx, repoDir, "--git-dir=.git", "config", "--local", "--get", "remote.origin.url")
+	if err != nil {
+		return false, err
+	}
+	if source = strings.TrimSpace(source); !filepath.IsAbs(source) {
+		source = filepath.Join(repoDir, source)
+	}
+	modules, err := r.copiedModules(ctx, source, repoDir, target, path.Dir(recipe))
+	if err != nil {
+		return false, err
+	}
+	have, err := r.Submodules(repoDir, "")
+	if err != nil {
+		return false, err
+	}
 	was, err := r.tree(ctx, repoDir, before, path.Dir(recipe))
-	if err == nil {
+	if err == nil && sameModules(have, modules) {
 		if is, err := r.tree(ctx, repoDir, target, path.Dir(recipe)); err == nil && is == was {
 			return false, nil
 		}
@@ -104,8 +130,10 @@ func (r *Runner) pullCopy(ctx context.Context, repoDir, recipe, before string) (
 	if err := r.refuseOverwrites(ctx, repoDir, split(added)); err != nil {
 		return false, fmt.Errorf("pull %w", err)
 	}
-	// --keep refuses rather than discard an edit made in the copy.
-	if err := r.run(ctx, repoDir, "reset", "--quiet", "--keep", target); err != nil {
+	if _, err := r.withModules(ctx, repoDir, modulesDir(source), modules, func() error {
+		// --keep refuses rather than discard an edit made in the copy.
+		return r.run(ctx, repoDir, "reset", "--quiet", "--keep", target)
+	}); err != nil {
 		return false, err
 	}
 	return true, nil

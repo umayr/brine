@@ -305,7 +305,7 @@ func (d *webhookDispatcher) gitSync(ctx context.Context, st *store.Stack, op *we
 		finish("operation.rejected", "unavailable", "none", result.Reason)
 		return webhooks.TriggerResult{Status: "rejected", Outcome: "unavailable", Reason: result.Reason, OperationID: request.ID}
 	}
-	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git.Branch)
+	_, _, _ = gitpkg.PullAndRecord(pullCtx, d.s.git, d.s.store, st.Name, repo, st.Git)
 	if observed.finished {
 		return observed.result
 	}

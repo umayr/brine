@@ -27,6 +27,8 @@ type GitSource struct {
 	// Repository names the connected repository the stack was added from. Its
 	// checkout is then a local copy of Folder, which only Brine writes.
 	Repository string `json:"repository,omitempty"`
+	// Submodules has a pull fetch the submodules in Folder too.
+	Submodules bool `json:"submodules,omitempty"`
 }
 
 // Stack represents a dill stack managed by brine.
