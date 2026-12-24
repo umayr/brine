@@ -35,6 +35,7 @@ auto-deploy is off. Then:
   branch.
 - A folder or recipe that goes away is listed as **gone**. Its stack keeps
   running, with the last files, and shows why.
+- Poll interval and [submodules](#submodules) start as **Settings → Git** has them.
 - If the branch's history is rewritten, nothing is taken until you press **Use
   the remote's version**, which turns auto-deploy off for its stacks.
 - A repository is removed only when no stack uses it.
@@ -45,6 +46,32 @@ workspace's files stay, unused, in `<data-dir>/stacks/<name>/`. There is no
 switching back, and Source history does not show them.
 
 Stacks made with their own address are not affected.
+
+### Another address, branch or folder
+
+**Address**, on the repository's page, changes the address, the branch, the folder
+to look in and whether submodules are fetched. **Review** fetches the new place
+beside the old one and shows, for each stack, whether its folder is there and what
+differs, and which stacks would be new. Nothing has changed until **Change**, which
+refuses if anything did since the review.
+
+- A stack is looked for in the same folder below the new **Folder to look in**, and
+  else in the folder it has.
+- Stacks keep their name, variables, secrets, history, host and settings, and
+  **nothing is deployed**. Every stack of the repository is then held, also one with
+  the same files: auto-deploy, schedules, triggers, backups, jobs and the API are
+  refused (`repository_moved`) until a person's **Apply** on the stack's page has
+  succeeded. After that they go on as set.
+- A stack whose recipe is not at the new place is kept as **gone**. What runs goes
+  on, but it has no files, so it cannot be planned until the recipe is there.
+- The change is refused as a whole, naming the stack and the reason, while one has a
+  pending change, a request without a final answer or something else under way, or
+  if its folder on Brine's machine holds a file that is not in the repository, such
+  as a container's data.
+- If Brine stops during the change, it is the old place, or Brine completes the new
+  one when it starts. Until then the stacks cannot be planned.
+
+The **poll interval** has a button of its own and needs no review.
 
 ### Changes from Brine
 
@@ -86,6 +113,26 @@ an SSH private key **without a passphrase** plus the server's host key (from
 
 A [catalog of apps](catalog.md#other-catalogs) can be a repository too.
 
+## Submodules
+
+Off, unless **Fetch submodules** is ticked for the repository, or for a Git stack
+with its own address. **Settings → Git** has the default for new ones. The page
+lists each submodule beside the commit, with its own commit, and its files are part
+of the stack like any other.
+
+- A submodule may come from the repository's own host, and from the **Submodule
+  hosts** in Settings → Git. Only `https` and `ssh` addresses without a password are
+  taken; a redirect is refused, so give the address that the forge ends at.
+- The credential saved for that host is used, never another's. Over `ssh` one has
+  to be saved.
+- If one cannot be fetched, the stacks whose folder holds it stay at their commit,
+  and the page says which one and why. It is tried less often after each failure,
+  down to once an hour; **Check now** and **Pull latest** try at once.
+- One fetch takes at most 50 submodules, 3 deep, 20,000 files, 256 MiB and 3 minutes.
+- Their hooks and filters never run, and Brine's user's Git configuration does not
+  apply to them. They are read-only.
+- A stack's own folder cannot be inside a submodule.
+
 ## Pull and push
 
 - **Pull latest** keeps uncommitted edits, unless an incoming commit changes an
@@ -102,8 +149,8 @@ A [catalog of apps](catalog.md#other-catalogs) can be a repository too.
   would go, then replaces it. Replaced commits stay under
   `refs/brine/replaced/`; untracked and ignored files are untouched, and one in
   the way refuses it. It deploys nothing and **turns auto-deploy off**.
-- Submodules and Git LFS are not fetched, and a stack folder holding them is not
-  deployed.
+- Git LFS is not fetched, nor are submodules unless [that is on](#submodules). A
+  stack folder that holds what was not fetched is not deployed.
 - A pull stopped half way can leave Git lock files. The next pull removes them if
   no Git process of Brine remains, otherwise names the blocking file.
 

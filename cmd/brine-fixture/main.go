@@ -231,6 +231,7 @@ func main() {
 	}
 	webHandler := web.New(ag, fixtureStacks, rs, gr, "docker", *dev, authn, deployTimeout)
 	webHandler.EnableGitCredentials(gitcred.Open(dir))
+	gr.Settings = git.OpenSettings(dir)
 	if *syntheticRecipes {
 		webHandler.EnableCatalog(catalog.NewSources(dir, gr))
 	}

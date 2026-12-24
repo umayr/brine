@@ -20,9 +20,9 @@ func (s *FSStore) MoveGitSource(name string, to GitSource) error {
 		to.ReadOnly, to.AutoDeploy = stack.Git.ReadOnly, stack.Git.AutoDeploy
 		stack.Git = &to
 		stack.PklPath = filepath.Join(s.filesDir(name, &to), stack.EffectiveEntrypoint())
-		held := stack.Agent != nil && stack.Agent.Held
+		agents := stack.Agent != nil && stack.Agent.Held && !stack.Agent.Moved
 		stack.agentWrote("")
-		stack.Agent.Moved = stack.Agent.Moved || !held
+		stack.Agent.Moved = !agents
 		return nil
 	})
 }

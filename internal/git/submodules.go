@@ -309,7 +309,8 @@ func moduleAddress(written, base string) (string, error) {
 	if gitcred.CheckURL(address) != nil {
 		return "", errors.New("its address in .gitmodules holds a user, password or token")
 	}
-	if !httpsAddress.MatchString(address) && !sshAddress.MatchString(address) && !scpLike.MatchString(address) || escaped.MatchString(address) {
+	plain := httpsAddress.MatchString(address) || sshAddress.MatchString(address) || !strings.Contains(address, "://") && scpLike.MatchString(address)
+	if !plain || escaped.MatchString(address) {
 		return "", errors.New("its address is not a plain https or ssh address")
 	}
 	return address, nil
@@ -422,7 +423,7 @@ func (f *moduleFetch) one(ctx context.Context, l moduleLink, base string, depth 
 		return "", nil, err
 	}
 	kind, host := gitcred.Remote(address)
-	if host != f.own && !slices.Contains(f.hosts, host) {
+	if host == "" || host != f.own && !slices.Contains(f.hosts, host) {
 		return "", nil, fmt.Errorf("submodules may not come from %s; an owner can allow it in Settings → Git", host)
 	}
 	store := moduleStore(f.dir, l.commit)

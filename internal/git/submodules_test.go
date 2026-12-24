@@ -301,6 +301,9 @@ func TestHostileSubmodules(t *testing.T) {
 			if !errors.As(err, &module) || strings.Contains(err.Error(), "synthetic") {
 				t.Fatal("not refused, or not in words that may be shown:", err)
 			}
+			if name != "redirect to another host" && strings.Contains(err.Error(), "git fetch") {
+				t.Fatal("only Git itself refused it:", err)
+			}
 			if !missing(filepath.Join(dir, "lib", "a")) {
 				t.Fatal("its files are there")
 			}
@@ -309,6 +312,16 @@ func TestHostileSubmodules(t *testing.T) {
 	}
 	if n := len(other.asked); n != 0 {
 		t.Fatalf("a host that is not allowed got %d requests", n)
+	}
+
+	// A repository in a folder has no host, which allows no address without one.
+	for _, url := range []string{"file://" + local, local, "http://" + s.host() + "/lib.git", s.url + "/lib.git"} {
+		s.push("app", map[string]string{"compose.pkl": "1"}, gitlink{"lib", lib, url})
+		var module *SubmoduleError
+		err := r.Clone(WithSubmodules(context.Background(), ""), filepath.Join(s.root, "app.git"), "main", filepath.Join(t.TempDir(), "app"))
+		if !errors.As(err, &module) || strings.Contains(err.Error(), "git fetch") {
+			t.Error(url, err)
+		}
 	}
 
 	for name, at := range map[string]string{

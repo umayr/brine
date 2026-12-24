@@ -28,10 +28,10 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - An update rule knows an update as bad only when the deploy fails, so give
   services a health check. A rollback does not undo what the new version did to
   data.
-- A repository's address, branch, folder and interval
-  [cannot be changed](git.md#a-repository-with-many-stacks): delete its stacks and
-  connect it again. [Changes from Brine](git.md#changes-from-brine) reach only the
-  Pkl files directly in a stack's folder.
+- [Changes from Brine](git.md#changes-from-brine) reach only the Pkl files directly
+  in a stack's folder.
+- Git LFS files are not fetched, and a stack's folder cannot be inside a
+  [submodule](git.md#submodules).
 
 ## Bringing a running app in misses some settings
 

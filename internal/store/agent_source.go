@@ -44,7 +44,7 @@ func (s *Stack) agentWrote(before string) {
 	if s.Agent == nil {
 		s.Agent = &AgentSource{}
 	}
-	s.Agent.At = time.Now().UTC()
+	s.Agent.At, s.Agent.Moved = time.Now().UTC(), false
 	if !s.Agent.Held {
 		s.Agent.Held, s.Agent.Before = true, before
 	}

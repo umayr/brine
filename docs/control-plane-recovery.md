@@ -76,6 +76,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | `files/data/audit` or `files/audit` | Audit log, one file for each [journal](audit-log.md#storage) |
 | `files/data/webhooks` | Webhook database, lock and key, with [alert](alerts.md) keys |
 | `files/data/git-credentials.json` | Git credentials |
+| `files/data/git-settings.json` | Defaults for new repositories, and the hosts of submodules |
 | `files/data/registry-logins.json` | Registry logins |
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
 | `files/source-history` | Encrypted source archive |

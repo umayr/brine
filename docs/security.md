@@ -116,7 +116,8 @@ agent; they are sent marked as data.
     variables. After a restart a host gets the files of the last deploy.
   - If Brine cannot read whether a stack is held, it is (`agent_source_unknown`). Once
     an agent has written source of a stack, a **Restore** from its History is held the
-    same way.
+    same way, and so is a stack whose repository was given [another
+    address](git.md#another-address-branch-or-folder) (`repository_moved`).
 - **Saved [registry logins](deploying.md#private-registries) stay out of it.** A draft's
   check and plan send none to a host, and an agent is not told of any. The draft's page tells
   you which new images would be pulled with one.
