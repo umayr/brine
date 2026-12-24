@@ -137,7 +137,7 @@ func TestDailyQueueAdmission(t *testing.T) {
 	if e := s.queueSchedules(ctx, now); e != nil {
 		t.Fatal(e)
 	}
-	now = now.Add(lateLimit + time.Minute)
+	now = now.Add(LateLimit + time.Minute)
 	if ran, e := s.executeOne(ctx, d); e != nil || !ran || d.calls != 1 {
 		t.Fatal("late execution", ran, e)
 	}

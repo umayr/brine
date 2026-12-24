@@ -92,6 +92,10 @@ func (d *webhookDispatcher) executePush(ctx context.Context, t webhooks.Trigger,
 	if err != nil || d.s.gitDeployer == nil {
 		return result
 	}
+	if err := d.fetchRepository(ctx, st); err != nil {
+		result.Reason = "git_pull_failed"
+		return result
+	}
 	out, err := d.s.gitDeployer.runNow(ctx, st.Name)
 	if sent, ok := sentResult(st.Name, out.Deploy); ok {
 		return sent

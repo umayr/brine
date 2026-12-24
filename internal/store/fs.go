@@ -868,6 +868,10 @@ func (s *FSStore) UpdateGitSource(name string, src *GitSource) error {
 	if stack.Git == nil {
 		return fmt.Errorf("stack %q is not git-backed", name)
 	}
+	// A stack added from a repository follows that repository's settings.
+	if was := stack.Git; was.Repository != "" && (src.Repository != was.Repository || src.URL != was.URL || src.Branch != was.Branch || src.Folder != was.Folder || src.ReadOnly != was.ReadOnly) {
+		return ErrRepositorySource
+	}
 	fd, err := s.workspaceFD(name, src)
 	if err != nil {
 		return fmt.Errorf("unsafe workspace")
@@ -923,5 +927,33 @@ func (s *FSStore) SetApproval(name string, required bool, by string) error {
 	now := time.Now().UTC()
 	stack.Approval = &Approval{Required: required, By: by, At: now}
 	stack.UpdatedAt = now
+	return s.writeMeta(stack)
+}
+
+// SwitchToGit makes a workspace stack take its source from src, whose checkout
+// is already at RepoDir(name). Nothing of the workspace's files is touched: they
+// stay in the stack's folder, unused.
+func (s *FSStore) SwitchToGit(name string, src *GitSource, entrypoint string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := ValidateStackName(name); err != nil {
+		return err
+	}
+	if err := validateFolder(src.Folder); err != nil {
+		return err
+	}
+	if err := validateFilename(entrypoint); err != nil {
+		return err
+	}
+	stack, err := s.readMeta(name)
+	if err != nil {
+		return err
+	}
+	if stack.Git != nil {
+		return fmt.Errorf("stack %q already takes its source from Git", name)
+	}
+	stack.Git, stack.Entrypoint, stack.SourceFiles = src, entrypoint, nil
+	stack.PklPath = filepath.Join(s.filesDir(name, src), entrypoint)
+	stack.UpdatedAt = time.Now()
 	return s.writeMeta(stack)
 }

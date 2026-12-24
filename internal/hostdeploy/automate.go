@@ -138,16 +138,16 @@ func (s *Service) AskUnknown(ctx context.Context, in PlanInput) error {
 	return err
 }
 
-// ApplyReviewedUpdate applies an update that was planned without a review page,
-// by its request ID, and waits for the answer. Only an update is applied this
-// way, and one that needs a take-over confirmation is not.
-func (s *Service) ApplyReviewedUpdate(ctx context.Context, in PlanInput, requestID string) (AutomateResult, error) {
+// ApplyReviewed applies a request of in's action that was planned without a
+// review page, by its request ID, and waits for the answer. One that needs a
+// take-over confirmation is not applied.
+func (s *Service) ApplyReviewed(ctx context.Context, in PlanInput, requestID string) (AutomateResult, error) {
 	var out AutomateResult
 	rec, err := s.Store.Load(in.Stack, requestID)
 	if err != nil {
 		return out, err
 	}
-	if rec.ActionName() != ActionUpdate || rec.State != StateReviewed {
+	if rec.ActionName() != in.Action || rec.State != StateReviewed {
 		return out, ErrNotReviewed
 	}
 	if TakeOverVolumes(ctx) != nil && rec.TakeOver {

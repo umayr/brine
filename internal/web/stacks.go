@@ -201,7 +201,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			if role.CanOwn() {
 				gitStateDetail = err.Error()
 			}
-		} else if role.CanOwn() {
+		} else if role.CanOwn() && stack.Git.Repository == "" {
 			files, commits, err := h.git.Outgoing(r.Context(), repoDir, stack.Git.Branch, stack.EditorFiles())
 			gitCanCommit = err == nil && len(files)+commits > 0 && !stack.Git.ReadOnly
 			gitUnpushed = unpushed(len(files), commits, err)
@@ -981,6 +981,10 @@ func (h *Handler) stackGitPull(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
+	if err := h.fetchRepository(r.Context(), stack); err != nil {
+		h.renderAlert(w, "error", "The repository could not be fetched: "+store.RedactURLs(err.Error()))
+		return
+	}
 	changed, commit, err := gitpkg.PullAndRecord(gitpkg.KeepEdits(ctx), h.git, h.store, name, repoDir, stack.Git.Branch)
 	if errors.Is(err, gitpkg.ErrDiverged) || errors.Is(err, gitpkg.ErrBranchChanged) || errors.Is(err, gitpkg.ErrEditsOverlap) {
 		h.renderPartial(w, r, "git-remote-offer", map[string]any{"Stack": name, "Message": "Git pull: " + err.Error() + "."})
@@ -1026,6 +1030,11 @@ func (h *Handler) stackGitUpdateSource(w http.ResponseWriter, r *http.Request) {
 	src.ReadOnly = r.FormValue("git_read_only") == "on"
 	src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
 	src.PollInterval = r.FormValue("git_poll_interval")
+	// Its repository decides the rest, so the form sends only auto-deploy.
+	if src.Repository != "" {
+		src = *stack.Git
+		src.AutoDeploy = r.FormValue("git_auto_deploy") == "on"
+	}
 
 	if src.Branch != stack.Git.Branch || src.Folder != stack.Git.Folder {
 		made, ok := h.changing(w, r, name)

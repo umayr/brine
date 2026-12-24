@@ -1,0 +1,5 @@
+{"format": 1, "name": "Vaultwarden", "about": "A password server for the Bitwarden apps. Creating an account needs HTTPS.", "website": "https://github.com/dani-garcia/vaultwarden", "inputs": [
+    {"name": "port", "label": "Port", "type": "port", "variable": "PORT", "default": "8082", "required": true},
+    {"name": "domain", "label": "Address it is reached at, such as https://vault.example.com", "type": "address", "variable": "DOMAIN", "required": false},
+    {"name": "signups", "label": "Let anyone who reaches it sign up", "type": "yesno", "variable": "SIGNUPS_ALLOWED", "default": "true", "required": true}
+]}

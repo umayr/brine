@@ -79,17 +79,9 @@ func (s *Service) newestRun(ctx context.Context, where, triggerID string) (*Inco
 // for later.
 func (s *Service) BackUpNow(ctx context.Context, triggerID string) (IncomingRequest, error) {
 	var none IncomingRequest
-	if !s.incomingAdmissionAvailable() {
-		return none, errStorage
-	}
-	tx, e := s.db.BeginTx(ctx, nil)
-	if e != nil {
-		return none, errStorage
-	}
-	defer tx.Rollback()
 	var config []byte
 	var t Trigger
-	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", triggerID).Scan(&config)
+	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", triggerID).Scan(&config)
 	if errors.Is(e, sql.ErrNoRows) {
 		return none, ErrNotFound
 	}
@@ -99,28 +91,6 @@ func (s *Service) BackUpNow(ctx context.Context, triggerID string) (IncomingRequ
 	if t.Action != ActionBackup || !t.Enabled {
 		return none, ErrConflict
 	}
-	var total, queued, busy int
-	if tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued) != nil {
-		return none, errStorage
-	}
-	if total >= 100000 || queued >= 1000 {
-		return none, ErrCapacity
-	}
-	if tx.QueryRowContext(ctx, busyRequests, t.StackID, t.TargetID).Scan(&busy) != nil {
-		return none, errStorage
-	}
-	if busy > 0 {
-		return none, ErrBusy
-	}
-	now := s.now()
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: "accepted", Reason: "backup_requested", Binding: t, CreatedAt: now, UpdatedAt: now}
-	r.IdempotencyKey = backupNowPrefix + r.ID
-	r.BackupID = backupID(now, r.ID)
-	if _, e = tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, t.ID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), config, marshal(r), r.Status, encodeTime(now), encodeTime(now)); e != nil {
-		return none, errStorage
-	}
-	if tx.Commit() != nil {
-		return none, errStorage
-	}
-	return r, nil
+	// A schedule that changes meanwhile cancels this at its claim.
+	return s.queueNow(ctx, t, "backup_requested", busyRequests)
 }
