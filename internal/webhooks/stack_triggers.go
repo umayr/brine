@@ -3,7 +3,7 @@ package webhooks
 import "context"
 
 // DeleteStackTriggers deletes every schedule and trigger of a stack, and
-// cancels what they had queued.
+// cancels what they had queued, and forgets the updates its rule held back.
 func (s *Service) DeleteStackTriggers(ctx context.Context, stackID string) error {
 	triggers, err := s.Triggers(ctx)
 	if err != nil {
@@ -15,6 +15,9 @@ func (s *Service) DeleteStackTriggers(ctx context.Context, stackID string) error
 				return err
 			}
 		}
+	}
+	if _, err := s.db.ExecContext(ctx, "DELETE FROM update_holds WHERE stack_id=?", stackID); err != nil {
+		return errStorage
 	}
 	return nil
 }

@@ -7,7 +7,7 @@ import (
 )
 
 func (s *Service) recordRejectedRequest(ctx context.Context, r IncomingRequest, t Trigger) error {
-	op, e := s.BeginOperation(ctx, Event{ID: r.ID, Stack: Resource{ID: t.StackID, Kind: "stack"}, Source: Resource{Kind: "unknown"}, Target: Resource{ID: t.TargetID, Kind: "unknown"}, Action: t.Action})
+	op, e := s.BeginOperation(ctx, Event{ID: r.ID, Stack: Resource{ID: t.StackID, Kind: "stack"}, Source: Resource{Kind: "unknown"}, Target: Resource{ID: t.TargetID, Kind: "unknown"}, Action: t.EventAction()})
 	if errors.Is(e, ErrConflict) {
 		return nil
 	}

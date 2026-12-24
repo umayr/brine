@@ -1,0 +1,230 @@
+package webhooks
+
+// A rule that updates a stack's images by itself is a schedule with a window of
+// hours instead of one time. The minute that queues the other schedules asks
+// the dispatcher what the last update check found, and queues one change of it
+// as an ordinary request.
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+)
+
+const (
+	// ActionAutoUpdate updates a stack's images by its rule. It is only ever
+	// scheduled, and its events are those of an update.
+	ActionAutoUpdate = "auto-update"
+
+	// StepSame is a newer image of the same tag. Major is no choice of a rule.
+	StepSame  = "same"
+	StepPatch = "patch"
+	StepMinor = "minor"
+	// StepUnclear is no step: the check cannot tell of these images, which a
+	// run refuses, so that a person is told.
+	StepUnclear = "unclear"
+)
+
+var (
+	UpdateSteps = []string{StepSame, StepPatch, StepMinor}
+	UpdateDays  = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+	// changeRefusals are the refusals of one change. Any other is the stack's,
+	// and would meet its other changes too.
+	changeRefusals = []string{"check_cannot_tell", "image_not_plain", "plan_has_more", "removes_snapshot"}
+)
+
+// UpdateChange is one update a rule may make: of every service with a newer
+// image of its tag, or of one service to a later tag.
+type UpdateChange struct {
+	Step    string `json:"step"`
+	Service string `json:"service,omitempty"`
+	// From and To are the image as the recipe writes it, for a later tag.
+	From string `json:"from,omitempty"`
+	To   string `json:"to,omitempty"`
+	// Images are the services and what each would run. One that failed is not
+	// tried again.
+	Images []string `json:"images"`
+}
+
+// Key names the change.
+func (c UpdateChange) Key() string {
+	return requestDigest([]byte(c.Step + "\x00" + strings.Join(c.Images, "\x00")))
+}
+
+// UpdateChooser is a dispatcher that knows what a rule may change now, best
+// first. It asks no registry.
+type UpdateChooser interface {
+	DueUpdates(context.Context, Trigger) []UpdateChange
+}
+
+const holdSchema = `CREATE TABLE IF NOT EXISTS update_holds(stack_id TEXT NOT NULL,image TEXT NOT NULL,created INTEGER NOT NULL,PRIMARY KEY(stack_id,image));`
+
+// EventAction is the action the trigger's operations are recorded as.
+func (t Trigger) EventAction() string {
+	if t.Action == ActionAutoUpdate {
+		return ActionUpdate
+	}
+	return t.Action
+}
+
+// setRule puts the rule's choices in order, or refuses them.
+func (t *Trigger) setRule() bool {
+	if t.Action != ActionAutoUpdate {
+		return len(t.Steps) == 0 && len(t.Days) == 0 && t.Until == ""
+	}
+	var ok, valid bool
+	t.Steps, ok = inOrder(UpdateSteps, t.Steps)
+	t.Days, valid = inOrder(UpdateDays, t.Days)
+	return ok && valid && t.Schedule != nil && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
+}
+
+func inOrder(all, given []string) ([]string, bool) {
+	out := slices.DeleteFunc(slices.Clone(all), func(v string) bool { return !slices.Contains(given, v) })
+	return out, len(out) > 0 && !slices.ContainsFunc(given, func(v string) bool { return !slices.Contains(all, v) })
+}
+
+// window is when the rule's newest window began and whether it is still open.
+// One that ends no later than it begins ends the next day, and its day is the
+// one it began on.
+func (t Trigger) window(now time.Time) (start time.Time, open bool) {
+	start, _, e := t.Schedule.Latest(now)
+	until, parsed := time.Parse("15:04", t.Until)
+	if e != nil || parsed != nil {
+		return start, false
+	}
+	day := start.Day()
+	if t.Until <= t.Schedule.At {
+		day++
+	}
+	end := time.Date(start.Year(), start.Month(), day, until.Hour(), until.Minute(), 0, 0, start.Location())
+	return start, now.Before(end) && slices.Contains(t.Days, strings.ToLower(start.Weekday().String()[:3]))
+}
+
+// late says why a request queued at created can no longer start.
+func (t Trigger) late(created, now time.Time) (reason string, late bool) {
+	if t.Action == ActionAutoUpdate {
+		_, open := t.window(now)
+		return "window_ended", !open
+	}
+	return "queued_too_long", now.Sub(created) > LateLimit
+}
+
+// queueUpdate queues the next change of a rule whose window is open, when it can
+// start now: nothing holds the stack, and no other rule's update is under way on
+// its target. Each change is tried once in a window, and none after a refusal
+// that would meet them all.
+func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now time.Time) error {
+	start, open := t.window(now)
+	if !open || s.updates == nil {
+		return nil
+	}
+	var total, held int
+	if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests`).Scan(&total) != nil ||
+		tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
+ AND (json_extract(CAST(binding AS TEXT),'$.stack_id')=? OR status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=?)`, t.TargetID, t.StackID, ActionAutoUpdate).Scan(&held) != nil {
+		return errStorage
+	}
+	if total >= 100000 || held > 0 {
+		return nil
+	}
+	if checker, ok := s.updates.(BusyChecker); ok && checker.Busy(ctx, t) {
+		return nil
+	}
+	prefix := fmt.Sprintf("window:%d:%s:", t.Version, start.Format("2006-01-02"))
+	skip, e := column(ctx, tx, `SELECT image FROM update_holds WHERE stack_id=?`, t.StackID)
+	if e != nil {
+		return e
+	}
+	tried, e := column(ctx, tx, `SELECT idempotency_key FROM incoming_requests WHERE trigger_id=? AND substr(idempotency_key,1,?)=?`, t.ID, len(prefix), prefix)
+	if e != nil {
+		return e
+	}
+	refused, e := column(ctx, tx, `SELECT json_extract(CAST(record AS TEXT),'$.reason') FROM incoming_requests WHERE status='rejected' AND trigger_id=? AND substr(idempotency_key,1,?)=?`, t.ID, len(prefix), prefix)
+	if e != nil {
+		return e
+	}
+	if slices.ContainsFunc(refused, func(reason string) bool { return !slices.Contains(changeRefusals, reason) }) {
+		return nil
+	}
+	for _, c := range s.updates.DueUpdates(ctx, t) {
+		key := prefix + c.Key()
+		if slices.Contains(tried, key) || slices.ContainsFunc(c.Images, func(image string) bool { return slices.Contains(skip, image) }) {
+			continue
+		}
+		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "accepted", Reason: "schedule_due", Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}
+		return insertRequest(ctx, tx, r)
+	}
+	return nil
+}
+
+func column(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
+	rows, e := tx.QueryContext(ctx, query, args...)
+	if e != nil {
+		return nil, errStorage
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var v string
+		if rows.Scan(&v) != nil {
+			return nil, errStorage
+		}
+		out = append(out, v)
+	}
+	if rows.Err() != nil {
+		return nil, errStorage
+	}
+	return out, nil
+}
+
+// holdFailed keeps a rule from trying again what a request of its own failed to
+// update to.
+func holdFailed(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) error {
+	if r.Change == nil || r.Status != "completed" || r.Outcome != "failure" {
+		return nil
+	}
+	for _, image := range r.Change.Images {
+		if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO update_holds(stack_id,image,created) VALUES(?,?,?)`, t.StackID, image, encodeTime(r.UpdatedAt)); e != nil {
+			return errStorage
+		}
+	}
+	return nil
+}
+
+// UpdateRule is the rule of a stack, or nil.
+func (s *Service) UpdateRule(ctx context.Context, stackID string) (*Trigger, error) {
+	return s.stackTrigger(ctx, stackID, ActionAutoUpdate)
+}
+
+// UpdateRefusals are the updates of a stack's rules that were refused before
+// anything was sent, newest first. Of the same refusal again and again, only
+// the newest is listed.
+func (s *Service) UpdateRefusals(ctx context.Context, stackID string) ([]IncomingRequest, error) {
+	rows, e := s.db.QueryContext(ctx, `SELECT record FROM incoming_requests WHERE status='rejected' AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? ORDER BY created DESC,rowid DESC LIMIT 200`, ActionAutoUpdate, stackID)
+	if e != nil {
+		return nil, errStorage
+	}
+	defer rows.Close()
+	var out []IncomingRequest
+	seen := map[string]bool{}
+	for rows.Next() {
+		var b []byte
+		var r IncomingRequest
+		if rows.Scan(&b) != nil || json.Unmarshal(b, &r) != nil || r.Change == nil {
+			return nil, errStorage
+		}
+		// One the host declined has a deploy record of its own.
+		if key := r.Reason + r.Change.Key(); r.Deploy == nil && !seen[key] {
+			seen[key] = true
+			out = append(out, r)
+		}
+	}
+	if rows.Err() != nil {
+		return nil, errStorage
+	}
+	return out, nil
+}

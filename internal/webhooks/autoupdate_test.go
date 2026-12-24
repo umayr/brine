@@ -1,0 +1,276 @@
+package webhooks
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"testing"
+	"time"
+)
+
+// ruleDispatcher offers changes and answers each run with result.
+type ruleDispatcher struct {
+	testDispatcher
+	changes []UpdateChange
+	busy    bool
+}
+
+func (d *ruleDispatcher) DueUpdates(context.Context, Trigger) []UpdateChange { return d.changes }
+func (d *ruleDispatcher) Busy(context.Context, Trigger) bool                 { return d.busy }
+
+func rule(stack string) Trigger {
+	return Trigger{Name: "Updates of " + stack, StackID: stack, TargetID: "local", Action: ActionAutoUpdate, Enabled: true,
+		Steps: []string{StepMinor, StepSame}, Days: UpdateDays, Until: "05:00", Schedule: &DailySchedule{At: "02:00", Zone: "UTC"}}
+}
+
+func change(image string) UpdateChange {
+	return UpdateChange{Step: StepMinor, Service: "db", From: "db:1.0", To: image, Images: []string{"db " + image}}
+}
+
+func ruleService(t *testing.T, d *ruleDispatcher) (*Service, *time.Time) {
+	t.Helper()
+	s := testService(t, 10)
+	now := time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC) // a Tuesday
+	s.now, s.updates = func() time.Time { return now }, d
+	return s, &now
+}
+
+func saveRule(t *testing.T, s *Service, r Trigger) Trigger {
+	t.Helper()
+	saved, secret, err := s.SaveTrigger(context.Background(), r)
+	if err != nil || secret != "" {
+		t.Fatal(secret, err)
+	}
+	return saved
+}
+
+// queued are the requests of a rule, newest first.
+func queued(t *testing.T, s *Service, id string) []IncomingRequest {
+	t.Helper()
+	if err := s.queueSchedules(context.Background(), s.now()); err != nil {
+		t.Fatal(err)
+	}
+	all, err := s.Requests(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return all
+}
+
+func finish(t *testing.T, s *Service, result TriggerResult) IncomingRequest {
+	t.Helper()
+	r, tr, err := s.claimIncoming(context.Background(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.finishIncoming(r, tr, result); err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+func TestRuleIsValidated(t *testing.T) {
+	ctx := context.Background()
+	s, _ := ruleService(t, &ruleDispatcher{})
+	for name, spoil := range map[string]func(*Trigger){
+		"major":       func(r *Trigger) { r.Steps = []string{StepPatch, "major"} },
+		"unclear":     func(r *Trigger) { r.Steps = []string{StepUnclear} },
+		"no steps":    func(r *Trigger) { r.Steps = nil },
+		"no days":     func(r *Trigger) { r.Days = nil },
+		"unknown day": func(r *Trigger) { r.Days = []string{"monday"} },
+		"no end":      func(r *Trigger) { r.Until = "" },
+		"bad end":     func(r *Trigger) { r.Until = "25:00" },
+		"bad zone":    func(r *Trigger) { r.Schedule = &DailySchedule{At: "02:00", Zone: "Nowhere/Here"} },
+		"no schedule": func(r *Trigger) { r.Schedule = nil },
+		"a job":       func(r *Trigger) { r.Job = "backup" },
+		"other action": func(r *Trigger) {
+			r.Action = ActionUpdate
+		},
+	} {
+		r := rule("p")
+		spoil(&r)
+		if _, _, err := s.SaveTrigger(ctx, r); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	saved := saveRule(t, s, rule("p"))
+	if !slices.Equal(saved.Steps, []string{StepSame, StepMinor}) || !saved.NoEndDate {
+		t.Fatalf("%+v", saved)
+	}
+	if _, _, err := s.SaveTrigger(ctx, rule("p")); !errors.Is(err, ErrConflict) {
+		t.Fatal("a second rule for the stack", err)
+	}
+	if got, err := s.UpdateRule(ctx, "p"); err != nil || got == nil || got.ID != saved.ID {
+		t.Fatal(got, err)
+	}
+}
+
+func TestRuleWindow(t *testing.T) {
+	night := rule("p")
+	night.Schedule, night.Until, night.Days = &DailySchedule{At: "22:00", Zone: "Europe/Paris"}, "04:00", []string{"fri"}
+	allDay := rule("p")
+	allDay.Schedule, allDay.Until, allDay.Days = &DailySchedule{At: "00:00", Zone: "UTC"}, "00:00", []string{"sun"}
+	for _, tc := range []struct {
+		name string
+		rule Trigger
+		at   string
+		open bool
+	}{
+		{"before", night, "2030-01-04T20:59:00Z", false},
+		{"begins", night, "2030-01-04T21:00:00Z", true},
+		{"the next morning counts for the day it began", night, "2030-01-05T02:59:00Z", true},
+		{"ends", night, "2030-01-05T03:00:00Z", false},
+		{"another day", night, "2030-01-05T22:00:00Z", false},
+		{"a whole day begins", allDay, "2030-01-06T00:00:00Z", true},
+		{"a whole day", allDay, "2030-01-06T23:59:00Z", true},
+		{"a whole day ends", allDay, "2030-01-07T00:00:00Z", false},
+	} {
+		at, err := time.Parse(time.RFC3339, tc.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, open := tc.rule.window(at); open != tc.open {
+			t.Errorf("%s: open %t", tc.name, open)
+		}
+	}
+}
+
+func TestRuleQueuesOnlyInItsWindow(t *testing.T) {
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
+	s, now := ruleService(t, d)
+	saved := saveRule(t, s, rule("p"))
+	if got := queued(t, s, saved.ID); len(got) != 0 {
+		t.Fatal("queued before its window", got)
+	}
+	*now = now.Add(90 * time.Minute)
+	d.busy = true
+	if got := queued(t, s, saved.ID); len(got) != 0 {
+		t.Fatal("queued while others work on the stack", got)
+	}
+	d.busy = false
+	got := queued(t, s, saved.ID)
+	if len(got) != 1 || got[0].Status != "accepted" || got[0].Change == nil || got[0].Change.To != "db:1.1" {
+		t.Fatalf("%+v", got)
+	}
+	// Not started when the window ends: it waits for the next one, and nothing
+	// is said to have been skipped.
+	*now = now.Add(3 * time.Hour)
+	r, _, err := s.claimIncoming(context.Background(), nil)
+	if err != nil || r.Status != "cancelled" || r.Reason != "window_ended" {
+		t.Fatal(r, err)
+	}
+	var skipped int
+	if s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&skipped) != nil || skipped != 0 {
+		t.Fatal("events", skipped)
+	}
+	if got := queued(t, s, saved.ID); len(got) != 1 {
+		t.Fatal("queued after its window", got)
+	}
+	*now = now.Add(21 * time.Hour)
+	if got := queued(t, s, saved.ID); len(got) != 2 {
+		t.Fatal("not queued in the next window", got)
+	}
+}
+
+func TestRuleUpdatesOneStackOfAHostAtATime(t *testing.T) {
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
+	s, now := ruleService(t, d)
+	first, second := saveRule(t, s, rule("p")), saveRule(t, s, rule("q"))
+	elsewhere := rule("r")
+	elsewhere.TargetID = "host_b"
+	other := saveRule(t, s, elsewhere)
+	*now = now.Add(2 * time.Hour)
+	if n := len(queued(t, s, first.ID)) + len(queued(t, s, second.ID)); n != 1 {
+		t.Fatal("queued on one host:", n)
+	}
+	if len(queued(t, s, other.ID)) != 1 {
+		t.Fatal("another host waits too")
+	}
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "success"})
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "success"})
+	if n := len(queued(t, s, first.ID)) + len(queued(t, s, second.ID)); n != 2 {
+		t.Fatal("the second stack did not follow:", n)
+	}
+}
+
+func TestRuleTriesAChangeOnceInAWindow(t *testing.T) {
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1"), change("db:1.0.1")}}
+	s, now := ruleService(t, d)
+	saved := saveRule(t, s, rule("p"))
+	*now = now.Add(2 * time.Hour)
+	queued(t, s, saved.ID)
+	finish(t, s, TriggerResult{Status: "rejected", Reason: "image_not_plain"})
+	*now = now.Add(time.Minute)
+	if got := queued(t, s, saved.ID); len(got) != 2 {
+		t.Fatal("the other change was not tried", got)
+	}
+	// What refuses the stack would refuse every change of it.
+	finish(t, s, TriggerResult{Status: "rejected", Reason: "undeployed_changes"})
+	d.changes = append(d.changes, change("db:1.2"))
+	*now = now.Add(time.Minute)
+	if got := queued(t, s, saved.ID); len(got) != 2 {
+		t.Fatal("tried again after the stack was refused", got)
+	}
+	refusals, err := s.UpdateRefusals(context.Background(), "p")
+	if err != nil || len(refusals) != 2 || refusals[0].Reason != "undeployed_changes" {
+		t.Fatal(refusals, err)
+	}
+	*now = now.Add(24 * time.Hour)
+	queued(t, s, saved.ID)
+	finish(t, s, TriggerResult{Status: "rejected", Reason: "image_not_plain"})
+	if refusals, err = s.UpdateRefusals(context.Background(), "p"); err != nil || len(refusals) != 2 || refusals[0].Reason != "image_not_plain" {
+		t.Fatal("one refusal is listed twice", refusals, err)
+	}
+}
+
+func TestRuleDoesNotRepeatAFailedVersion(t *testing.T) {
+	ctx := context.Background()
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
+	s, now := ruleService(t, d)
+	saved := saveRule(t, s, rule("p"))
+	*now = now.Add(2 * time.Hour)
+	queued(t, s, saved.ID)
+	finish(t, s, TriggerResult{Status: "completed", Outcome: "failure", Reason: "rolled_back"})
+	for range 40 { // longer than its requests are kept
+		*now = now.Add(24 * time.Hour)
+		if err := s.prune(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := queued(t, s, saved.ID); len(got) != 0 {
+		t.Fatal("the version that failed was tried again", got)
+	}
+	d.changes = []UpdateChange{change("db:1.1"), change("db:1.2")}
+	got := queued(t, s, saved.ID)
+	if len(got) != 1 || got[0].Change.To != "db:1.2" {
+		t.Fatal("a later version waits", got)
+	}
+	// Nothing more by itself until a person looked at an unknown outcome.
+	finish(t, s, TriggerResult{Status: "unknown"})
+	d.changes = []UpdateChange{change("db:1.3")}
+	*now = now.Add(24 * time.Hour)
+	if got := queued(t, s, saved.ID); len(got) != 1 {
+		t.Fatal("queued after an unknown outcome", got)
+	}
+	if err := s.DeleteStackTriggers(ctx, "p"); err != nil {
+		t.Fatal(err)
+	}
+	var held int
+	if s.db.QueryRow("SELECT COUNT(*) FROM update_holds").Scan(&held) != nil || held != 0 {
+		t.Fatal("a deleted stack's versions are kept", held)
+	}
+}
+
+func TestChangedRuleCancelsWhatItQueued(t *testing.T) {
+	d := &ruleDispatcher{changes: []UpdateChange{change("db:1.1")}}
+	s, now := ruleService(t, d)
+	saved := saveRule(t, s, rule("p"))
+	*now = now.Add(2 * time.Hour)
+	queued(t, s, saved.ID)
+	if err := s.DeleteTrigger(context.Background(), saved.ID, saved.Version); err != nil {
+		t.Fatal(err)
+	}
+	if got := queued(t, s, saved.ID); len(got) != 1 || got[0].Status != "cancelled" {
+		t.Fatal(got)
+	}
+}

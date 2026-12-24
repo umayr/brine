@@ -36,6 +36,7 @@ type Service struct {
 	cancel            context.CancelFunc
 	done              chan struct{}
 	incomingRunning   bool
+	updates           UpdateChooser // set when the triggers run
 	incomingCancel    context.CancelFunc
 	incomingDone      chan struct{}
 	runs              sync.WaitGroup // requests running beside the queue
@@ -167,7 +168,7 @@ func Open(cfg Config) (*Service, error) {
 	cfg.EncryptionKey = nil // Do not retain an additional cleartext copy.
 	s := &Service{db: db, lock: lock, crypt: crypt, client: client, cfg: cfg, now: func() time.Time { return time.Now().UTC() }, incomingAdmission: make(chan struct{}, 1), incomingWaiters: make(chan struct{}, 64), pushReads: make(chan struct{}, maxPushReads), retryPause: time.Second}
 	s.sink = httpSink{s}
-	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema); e != nil {
+	if _, e = db.Exec(schema + triggerSchema + operationSchema + metadataSchema + observationSchema + damagedSchema + alertSchema + holdSchema); e != nil {
 		s.Close()
 		return nil, errStorage
 	}
