@@ -1,0 +1,18 @@
+/* The plan diff's verb chips, and the spinner. */
+.ui-status {
+  --status-tone: var(--status-neutral); --status-back: var(--status-neutral-fill); --status-edge: var(--status-neutral-line); --status-symbol: var(--symbol-neutral);
+  display: inline-flex; align-items: center; gap: var(--space-1-5); max-width: 100%; flex-shrink: 0; padding: var(--space-0-5) var(--space-1-5);
+  border: var(--border-width) solid var(--status-edge); border-radius: var(--radius-control); background: var(--status-back); color: var(--status-tone);
+  font-size: var(--font-size-xs); vertical-align: middle; overflow-wrap: anywhere;
+}
+.ui-status::before { content: ""; flex: none; width: var(--status-icon-size); height: var(--status-icon-size); background: currentColor; -webkit-mask: var(--status-symbol) center / contain no-repeat; mask: var(--status-symbol) center / contain no-repeat; }
+.ui-status-neutral { --status-tone: var(--status-neutral); --status-back: var(--status-neutral-fill); --status-edge: var(--status-neutral-line); --status-symbol: var(--symbol-neutral); }
+.ui-status-success { --status-tone: var(--status-ok); --status-back: var(--status-ok-fill); --status-edge: var(--status-ok-line); --status-symbol: var(--symbol-ok); }
+.ui-status-warning { --status-tone: var(--status-warn); --status-back: var(--status-warn-fill); --status-edge: var(--status-warn-line); --status-symbol: var(--symbol-warn); }
+.ui-status-error { --status-tone: var(--status-err); --status-back: var(--status-err-fill); --status-edge: var(--status-err-line); --status-symbol: var(--symbol-err); }
+.ui-status-info { --status-tone: var(--status-info); --status-back: var(--status-info-fill); --status-edge: var(--status-info-line); --status-symbol: var(--symbol-info); }
+@keyframes ui-spin { to { transform: rotate(360deg); } }
+.ui-spinner { display: inline-block; width: var(--space-4); height: var(--space-4); border: var(--border-emphasis) solid currentColor; border-right-color: transparent; border-radius: 50%; animation: ui-spin var(--spinner-duration) linear infinite; vertical-align: middle; flex: none; }
+.ui-spinner-xs { width: var(--space-3); height: var(--space-3); }
+.ui-spinner-sm { width: var(--space-4); height: var(--space-4); }
+@media (prefers-reduced-motion: reduce) { .ui-spinner { animation: none; } }

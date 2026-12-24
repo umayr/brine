@@ -1,0 +1,13 @@
+{{/* ui/alert: one piece of news. Level (wrong|unknown|waiting), Subject, optional Href (of the subject), On ("on attic"),
+     Text (what is wrong, one short line), At (time.Time) with AtLabel, Tip (the longer reason; the words on the page must
+     already say the problem), Actions (at most two web.alertAction: the one that fixes first), Role, Attr (from attr). */ -}}
+{{define "ui/alert"}}{{template "ui/alert-open" .}}{{if .Subject}}<b>{{if .Href}}<a href="{{.Href}}">{{.Subject}}</a>{{else}}{{.Subject}}{{end}}</b> {{end}}{{if .On}}<i>{{.On}}</i> {{end}}{{if .Text}}<span>{{.Text}}</span>{{end}}{{with .At}}{{if not .IsZero}} <small>{{with $.AtLabel}}{{.}} {{end}}<span class="relative-time"><time data-relative datetime="{{.Format "2006-01-02T15:04:05Z07:00"}}">{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></small>{{end}}{{end}}{{if .Tip}}<span class="sr-only">. {{.Tip}}</span>{{end}}</p>{{if .Actions}}<div class="ui-alert-actions">{{range $i, $a := .Actions}}<a class="ui-button ui-button-xs {{if $i}}ui-button-ghost{{else}}ui-button-outline{{end}}" href="{{$a.Href}}"{{if $a.Aria}} aria-label="{{$a.Aria}}"{{end}}>{{$a.Label}}</a>{{end}}</div>{{end}}</div>{{end}}
+{{/* An alert whose words or buttons are markup. Level, Role, Attr, Tip:
+       open, <b>subject</b> and words, then ui/alert-close;
+       or open, <b>subject</b>, ui/alert-more, anything (reasons, lists, buttons), ui/alert-end. */ -}}
+{{define "ui/alert-open"}}<div class="ui-alert ui-alert-{{.Level}}{{if .Href}} ui-alert-linked{{end}}"{{if .Role}} role="{{.Role}}"{{end}}{{if .Attr}} {{.Attr}}{{end}}>{{template "ui/mark" (dict "Kind" .Level "Label" (levelName .Level) "Tip" .Tip)}}<p class="ui-alert-text"{{if .Tip}} data-tip="{{.Tip}}"{{end}}>{{end}}
+{{define "ui/alert-close"}}</p></div>{{end}}
+{{define "ui/alert-more"}}</p><div class="ui-alert-more">{{end}}
+{{define "ui/alert-end"}}</div></div>{{end}}
+{{/* ui/okline: success is not an alert, only a line with the fine dot. */ -}}
+{{define "ui/okline"}}<p class="ui-okline" role="status">{{template "ui/mark" (dict "Kind" "ok" "Label" "Done")}}<span>{{.}}</span></p>{{end}}

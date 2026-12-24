@@ -1,0 +1,6 @@
+/* The header's count of what needs attention: the highest level's mark and the number. */
+.ui-count { display: inline-flex; align-items: center; gap: var(--space-1-5); height: var(--control-height-sm); padding: 0 var(--space-2); border-radius: var(--radius-control); color: var(--text-default); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
+.ui-count b { font-weight: var(--font-weight-semibold); }
+.ui-count:hover { background: var(--line-subtle); text-decoration: none; }
+.ui-count[hidden] { display: none; }
+@media (max-width: 680px) { .ui-count { height: 2.75rem; padding: 0 var(--space-2-5); } }

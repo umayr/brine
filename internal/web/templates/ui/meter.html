@@ -1,0 +1,3 @@
+{{/* ui/meter: {{template "ui/meter" (meter 41.0 "Engine disk 41%" "41%" false)}}: percent, sentence, the number shown
+     beside the bar ("" for none), and whether it is only the last report. 90% and above is marked. */ -}}
+{{define "ui/meter"}}<span class="ui-meter-fig{{if .Hot}} ui-meter-hot{{end}}{{if .Stale}} ui-meter-stale{{end}}">{{if .Value}}<b class="ui-meter-value" aria-hidden="true">{{.Value}}</b>{{end}}<span class="ui-meter" role="img" aria-label="{{.Label}}" data-tip="{{.Label}}"><svg viewBox="0 0 100 1" preserveAspectRatio="none" aria-hidden="true"><rect width="{{.Width}}" height="1"/></svg></span></span>{{end}}
