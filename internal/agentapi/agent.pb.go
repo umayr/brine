@@ -291,6 +291,9 @@ const (
 	ImageRemoval_IMAGE_REMOVAL_REMOVED     ImageRemoval = 1
 	ImageRemoval_IMAGE_REMOVAL_IN_USE      ImageRemoval = 2
 	ImageRemoval_IMAGE_REMOVAL_KEPT        ImageRemoval = 3
+	// STOPPED is a removal that gave way to a deploy: the image was not removed,
+	// and the rest of the review is not to be sent.
+	ImageRemoval_IMAGE_REMOVAL_STOPPED ImageRemoval = 4
 )
 
 // Enum value maps for ImageRemoval.
@@ -300,12 +303,14 @@ var (
 		1: "IMAGE_REMOVAL_REMOVED",
 		2: "IMAGE_REMOVAL_IN_USE",
 		3: "IMAGE_REMOVAL_KEPT",
+		4: "IMAGE_REMOVAL_STOPPED",
 	}
 	ImageRemoval_value = map[string]int32{
 		"IMAGE_REMOVAL_UNSPECIFIED": 0,
 		"IMAGE_REMOVAL_REMOVED":     1,
 		"IMAGE_REMOVAL_IN_USE":      2,
 		"IMAGE_REMOVAL_KEPT":        3,
+		"IMAGE_REMOVAL_STOPPED":     4,
 	}
 )
 
@@ -3064,7 +3069,8 @@ type RemoveUnusedImageRequest struct {
 	// id is the full image ID.
 	Id string `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
 	// names and reviewed_at are what GetDiskUsage answered: an image renamed or
-	// pulled since is not removed.
+	// pulled since is not removed. reviewed_at is its observed_at, by the host's
+	// clock, and at most 15 minutes old.
 	Names         []string               `protobuf:"bytes,2,rep,name=names,proto3" json:"names,omitempty"`
 	ReviewedAt    *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=reviewed_at,json=reviewedAt,proto3" json:"reviewed_at,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -8859,12 +8865,13 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x1cCONTAINER_CHANGE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16CONTAINER_CHANGE_START\x10\x01\x12\x19\n" +
 	"\x15CONTAINER_CHANGE_STOP\x10\x02\x12\x1c\n" +
-	"\x18CONTAINER_CHANGE_RESTART\x10\x03*z\n" +
+	"\x18CONTAINER_CHANGE_RESTART\x10\x03*\x95\x01\n" +
 	"\fImageRemoval\x12\x1d\n" +
 	"\x19IMAGE_REMOVAL_UNSPECIFIED\x10\x00\x12\x19\n" +
 	"\x15IMAGE_REMOVAL_REMOVED\x10\x01\x12\x18\n" +
 	"\x14IMAGE_REMOVAL_IN_USE\x10\x02\x12\x16\n" +
-	"\x12IMAGE_REMOVAL_KEPT\x10\x03*c\n" +
+	"\x12IMAGE_REMOVAL_KEPT\x10\x03\x12\x19\n" +
+	"\x15IMAGE_REMOVAL_STOPPED\x10\x04*c\n" +
 	"\vImageAccess\x12\x1c\n" +
 	"\x18IMAGE_ACCESS_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11IMAGE_ACCESS_OPEN\x10\x01\x12\x1f\n" +

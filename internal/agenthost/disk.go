@@ -23,6 +23,9 @@ var diskTimeout = 2 * time.Minute
 // pulled or deployed before it is not remembered.
 var agentStarted = time.Now()
 
+// reviewLasts is how long the images of one reading may be removed.
+const reviewLasts = 15 * time.Minute
+
 // diskRead is one read that every caller arriving while it runs shares.
 type diskRead struct {
 	done chan struct{}
@@ -78,9 +81,14 @@ func (s *Service) readDisk(ctx context.Context, reader engine.DiskUsageReader) (
 		Images: amount(usage.Images), StoppedContainers: amount(usage.StoppedContainers),
 		Volumes: amount(usage.Volumes), BuildCache: amount(usage.BuildCache),
 	}
-	kept, release, why := s.holdImages(ctx)
-	if release != nil {
-		release()
+	// Looking takes no lock: each removal reads this again under one.
+	var kept map[string]host.ImageUse
+	d, why := s.imageKeeper()
+	if why == "" {
+		var err error
+		if kept, err = d.KeptImages(ctx); err != nil {
+			why = whyUnknown(err)
+		}
 	}
 	out.KeptUnknown = why
 	images, err := s.unusedImages(ctx)
@@ -127,9 +135,11 @@ func imageNames(image engine.ImageInfo) []string {
 var (
 	errImagesUnread = errors.New("the engine's images or containers could not be read")
 	errImageUnsaid  = errors.New("the engine did not report every container's image")
+	errMountUnsaid  = errors.New("a container mounts an image the engine does not name by ID")
 )
 
-// usedImages are the images of every container, running or not.
+// usedImages are the images every container, running or not, is made from or
+// mounts.
 func (s *Service) usedImages(ctx context.Context) (map[string]bool, error) {
 	containers, err := s.Engine.ListContainers(ctx)
 	if err != nil {
@@ -141,6 +151,13 @@ func (s *Service) usedImages(ctx context.Context) (map[string]bool, error) {
 			return nil, errImageUnsaid
 		}
 		used[hexID(c.ImageID)] = true
+		for _, mounted := range c.ImageMounts {
+			// A name may have moved since the container was made.
+			if !imageIDPattern.MatchString(mounted) {
+				return nil, errMountUnsaid
+			}
+			used[hexID(mounted)] = true
+		}
 	}
 	return used, nil
 }
@@ -157,25 +174,25 @@ func (s *Service) unusedImages(ctx context.Context) ([]engine.ImageInfo, error) 
 	return slices.DeleteFunc(slices.Clone(images), func(i engine.ImageInfo) bool { return used[hexID(i.FullID)] }), nil
 }
 
-// holdImages is Dill's word on what it keeps, or why nobody knows. release is
-// nil when why is set.
-func (s *Service) holdImages(ctx context.Context) (kept map[string]host.ImageUse, release func(), why string) {
+// imageKeeper is Dill, or why nothing can be removed on this host.
+func (s *Service) imageKeeper() (d Deployer, why string) {
 	if s.Access() != agentapi.Access_ACCESS_DEPLOY {
-		return nil, nil, "this host's agent is read-only"
+		return nil, "this host's agent is read-only"
 	}
-	d, err := s.deployer()
+	deploying, err := s.deployer()
 	if err != nil {
-		return nil, nil, "Dill is not ready on this host"
+		return nil, "Dill is not ready on this host"
 	}
-	kept, release, err = d.Deployer.HoldImages(ctx)
+	return deploying.Deployer, ""
+}
+
+// whyUnknown words why Dill did not say what it keeps.
+func whyUnknown(err error) string {
 	var failure *host.Error
-	switch {
-	case errors.As(err, &failure) && failure.Reason == host.ReasonStackBusy:
-		return nil, nil, "a deploy or a removal is running on this host"
-	case err != nil:
-		return nil, nil, "Dill could not say which images it keeps"
+	if errors.As(err, &failure) && failure.Reason == host.ReasonImagesUnknown {
+		return "plan the stack " + failure.Detail + " once: Dill has not noted the images its recipe names"
 	}
-	return kept, release, ""
+	return "Dill could not say which images it keeps"
 }
 
 func (s *Service) RemoveUnusedImage(ctx context.Context, request *agentapi.RemoveUnusedImageRequest) (*agentapi.RemoveUnusedImageResponse, error) {
@@ -196,12 +213,23 @@ func (s *Service) RemoveUnusedImage(ctx context.Context, request *agentapi.Remov
 		return kept("an image is being pulled or removed on this host")
 	}
 	defer s.imageUse.Unlock()
-	held, release, why := s.holdImages(ctx)
+	d, why := s.imageKeeper()
 	if why != "" {
 		return kept(why)
 	}
+	held, release, err := d.HoldImages(ctx)
+	var failure *host.Error
+	switch {
+	case errors.As(err, &failure) && failure.Reason == host.ReasonStackBusy:
+		return &agentapi.RemoveUnusedImageResponse{Outcome: agentapi.ImageRemoval_IMAGE_REMOVAL_STOPPED, Reason: "a deploy started"}, nil
+	case err != nil:
+		return kept(whyUnknown(err))
+	}
 	defer release()
 	reviewed := request.GetReviewedAt().AsTime()
+	if age := time.Since(reviewed); age < 0 || age > reviewLasts {
+		return kept("the review is too old, or from a time the host has not reached")
+	}
 	// LastPull has the pulls Brine makes itself on its own host.
 	if reviewed.Before(agentStarted) || !reviewed.After(time.Unix(0, s.imagesChangedAt.Load())) || !reviewed.After(engine.LastPull()) {
 		return kept("the host pulled or deployed since the review")

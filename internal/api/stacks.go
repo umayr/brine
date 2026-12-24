@@ -46,6 +46,7 @@ type stackHandler struct {
 	// engine is the engine of this machine, which a converted recipe names.
 	engine        string
 	onDeleted     func(context.Context, *store.Stack) error
+	disk          DiskUsage
 	removeSecrets func(context.Context, *store.Stack) error
 }
 

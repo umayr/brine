@@ -82,7 +82,9 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 	a := &applyRun{h: h, req: request, pending: pending, out: newEmitter(request.RequestID, events), stack: r.Stack}
 	defer a.out.close()
 	// No image is removed by hand while this may need it.
-	images, err := h.state.ShareImages(ctx)
+	images, err := h.state.ShareImages(ctx, func() {
+		a.out.emit(EventResourceWaiting, nil, "", "", "Waiting for an image removal to finish")
+	})
 	if err != nil {
 		return a.finish(ctx, journalError(err))
 	}
@@ -98,7 +100,17 @@ func (h *Host) apply(ctx context.Context, request ApplyRequest, events func(Even
 			res, err = a.finish(ctx, &dag.PanicError{})
 		}
 	}()
-	return a.run(ctx)
+	res, err = a.run(ctx)
+	// Only an up of the whole stack, or its teardown, lets go of what earlier
+	// recipes named. Failing to keeps more.
+	switch {
+	case res.Outcome != OutcomeSucceeded || a.ev == nil:
+	case r.Action == Up && len(r.Services) == 0:
+		_ = h.state.NoteImages(context.WithoutCancel(ctx), a.stack, a.ev.cfg.ImageRefs(), true)
+	case r.Action == Teardown:
+		_ = h.state.NoteImages(context.WithoutCancel(ctx), a.stack, nil, true)
+	}
+	return res, err
 }
 
 // recordedError is the error a recorded result is returned with.

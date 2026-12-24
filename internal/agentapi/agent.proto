@@ -463,7 +463,8 @@ message RemoveUnusedImageRequest {
   // id is the full image ID.
   string id = 1;
   // names and reviewed_at are what GetDiskUsage answered: an image renamed or
-  // pulled since is not removed.
+  // pulled since is not removed. reviewed_at is its observed_at, by the host's
+  // clock, and at most 15 minutes old.
   repeated string names = 2;
   google.protobuf.Timestamp reviewed_at = 3;
 }
@@ -473,6 +474,9 @@ enum ImageRemoval {
   IMAGE_REMOVAL_REMOVED = 1;
   IMAGE_REMOVAL_IN_USE = 2;
   IMAGE_REMOVAL_KEPT = 3;
+  // STOPPED is a removal that gave way to a deploy: the image was not removed,
+  // and the rest of the review is not to be sent.
+  IMAGE_REMOVAL_STOPPED = 4;
 }
 
 message RemoveUnusedImageResponse {

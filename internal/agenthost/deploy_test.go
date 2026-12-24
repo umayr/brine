@@ -27,6 +27,8 @@ import (
 type fakeDeployer struct {
 	held         map[string]host.ImageUse
 	holdErr      error
+	keptErr      error
+	holds        int
 	mu           sync.Mutex
 	info         host.Info
 	infoErr      error
@@ -50,7 +52,12 @@ func (f *fakeDeployer) Snapshots(context.Context, string) ([]host.SnapshotRecord
 	return f.saved, f.planErr
 }
 
+func (f *fakeDeployer) KeptImages(context.Context) (map[string]host.ImageUse, error) {
+	return f.held, f.keptErr
+}
+
 func (f *fakeDeployer) HoldImages(context.Context) (map[string]host.ImageUse, func(), error) {
+	f.holds++
 	if f.holdErr != nil {
 		return nil, nil, f.holdErr
 	}

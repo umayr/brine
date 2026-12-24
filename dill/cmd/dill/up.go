@@ -106,16 +106,21 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	isTTY := !opts.Quiet && term.IsTerminal(int(os.Stdout.Fd()))
 	var pullMu sync.Mutex
 	logger.Debug("using stack name", "stack", resolveStackNameWithOptions(cfg, opts))
-	release := func() {}
-	defer func() { release() }()
+	held := hostStack{release: func() {}}
+	defer func() { held.release() }()
 	ordinaryOpen := open
 	open = func(ctx context.Context, cfg *config.DillConfig) (orchestrator.Engine, error) {
 		engine, err := ordinaryOpen(ctx, cfg)
 		if err != nil {
 			return nil, err
 		}
-		if release, err = lockHostStack(ctx, opts, engine, cfg.Engine, resolveStackNameWithOptions(cfg, opts)); err != nil {
-			release = func() {}
+		stack := resolveStackNameWithOptions(cfg, opts)
+		locked, err := lockHostState(ctx, opts, engine, cfg.Engine, stack)
+		if err == nil {
+			held = locked
+			err = held.noteImages(ctx, stack, cfg, false)
+		}
+		if err != nil {
 			engine.Close()
 			return nil, err
 		}
@@ -135,6 +140,11 @@ func runUpConfig(ctx context.Context, opts commandOptions, cfg *config.DillConfi
 	})
 	if errors.Is(err, core.ErrSnapshotRequired) {
 		return fmt.Errorf("%w; dill up cannot save it: deploy through a host agent, or pass --skip-snapshots with the service names", err)
+	}
+	if err == nil && len(names) == 0 {
+		// The whole stack is up: earlier recipes' images are let go. Failing to
+		// keeps more.
+		_ = held.noteImages(ctx, resolveStackNameWithOptions(cfg, opts), cfg, true)
 	}
 	return err
 }

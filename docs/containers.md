@@ -65,18 +65,31 @@ Volumes, containers and build cache are only shown.
 
 An image stays, with its reason, when:
 
-- a container uses it, running or stopped (it is not listed at all);
+- a container uses or mounts it, running or stopped (it is not listed at all);
 - Dill named it: [kept images](going-back.md#kept-images);
 - it is needed to restore data;
-- it is of a deploy Brine can go back to, one without a final answer, or a plan
-  less than a day old;
-- what is kept cannot be read, or a deploy is running: nothing is removed then.
+- a recipe of a stack names it (service, job or snapshot command), in the
+  last deploy that succeeded or in any plan or attempt since;
+- it is of a deploy Brine can go back to, one that failed or has no final
+  answer, or a plan less than a day old.
 
-The host checks each image again right before removing it, by ID and without
-force, and reports **removed**, **still in use**, **kept** or **unknown**. A pull
-or deploy through that host since the list was read keeps them all: press
-**Refresh** and review again. An image with several names may need force, and
-then stays. The view shows the last removal with its names.
+Nothing is removable, and the page says why, when:
+
+- the host cannot say what is kept, or a deploy is running;
+- a stack with containers has not been planned or deployed since its host got
+  this version: **Plan** it once;
+- deploy records name a stack Brine does not have and did not delete. If it was
+  deleted by an earlier release, delete `<data-dir>/host-deploys/<stack>`;
+- a container mounts an image the engine does not name by ID (Podman, mounted
+  by name).
+
+A list serves one removal, for 15 minutes. What is kept is read again before
+each image, and the host checks it by ID and without force: **removed**,
+**still in use**, **kept** or **unknown**. The rest is left when a stack, plan or
+deploy changed, or a deploy started, which waits only for the image being
+removed. A pull or deploy since the list was read keeps them all. An image with
+several names may need force, and then stays. The view shows the last removal
+with its names.
 
 A paired host with an older agent cannot report disk usage. A read-only agent
 reports it and removes nothing.

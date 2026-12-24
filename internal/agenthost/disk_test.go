@@ -89,6 +89,7 @@ func removal(reviewed time.Time) *agentapi.RemoveUnusedImageRequest {
 
 func TestRemoveUnusedImageRefuses(t *testing.T) {
 	const (
+		stops   = agentapi.ImageRemoval_IMAGE_REMOVAL_STOPPED
 		kept    = agentapi.ImageRemoval_IMAGE_REMOVAL_KEPT
 		inUse   = agentapi.ImageRemoval_IMAGE_REMOVAL_IN_USE
 		unknown = agentapi.ImageRemoval_IMAGE_REMOVAL_UNSPECIFIED
@@ -109,6 +110,12 @@ func TestRemoveUnusedImageRefuses(t *testing.T) {
 		"a container without an image": {set: func(_ *Service, e *diskEngine, _ *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
 			e.containers = append(e.containers, engine.ContainerInfo{Name: "x"})
 		}, want: kept, why: "every container's image"},
+		"an image mounted by another tool's container": {set: func(_ *Service, e *diskEngine, _ *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
+			e.containers[0].ImageMounts = []string{diskID}
+		}, want: inUse},
+		"an image mounted by name": {set: func(_ *Service, e *diskEngine, _ *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
+			e.containers[0].ImageMounts = []string{"old:1"}
+		}, want: kept, why: "does not name by ID"},
 		"containers unread": {set: func(_ *Service, e *diskEngine, _ *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
 			e.listErr = errors.New(planted)
 		}, want: kept, why: "could not be read"},
@@ -117,7 +124,13 @@ func TestRemoveUnusedImageRefuses(t *testing.T) {
 		}, want: kept, why: "Dill keeps it"},
 		"a deploy running": {set: func(_ *Service, _ *diskEngine, d *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
 			d.holdErr = &host.Error{Reason: host.ReasonStackBusy}
-		}, want: kept, why: "is running"},
+		}, want: stops, why: "a deploy started"},
+		"a stack Dill has not noted": {set: func(_ *Service, _ *diskEngine, d *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
+			d.holdErr = &host.Error{Reason: host.ReasonImagesUnknown, Detail: "shop"}
+		}, want: kept, why: "plan the stack shop once"},
+		"an old review": {set: func(_ *Service, _ *diskEngine, _ *fakeDeployer, r *agentapi.RemoveUnusedImageRequest) {
+			r.ReviewedAt = timestamppb.New(time.Now().Add(-reviewLasts - time.Second))
+		}, want: kept, why: "too old"},
 		"Dill cannot say": {set: func(_ *Service, _ *diskEngine, d *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
 			d.holdErr = &host.Error{Reason: host.ReasonStateUnavailable, Detail: planted}
 		}, want: kept, why: "could not say"},
@@ -142,6 +155,7 @@ func TestRemoveUnusedImageRefuses(t *testing.T) {
 			stream.Close()
 		}, want: kept, why: "since the review"},
 		"reviewed before the agent started": {set: func(_ *Service, _ *diskEngine, _ *fakeDeployer, r *agentapi.RemoveUnusedImageRequest) {
+			agentStarted = time.Now()
 			r.ReviewedAt = timestamppb.New(agentStarted.Add(-time.Second))
 		}, want: kept, why: "since the review"},
 		"renamed": {set: func(_ *Service, e *diskEngine, _ *fakeDeployer, _ *agentapi.RemoveUnusedImageRequest) {
@@ -224,6 +238,9 @@ func TestDiskUsageListsUnusedAndIsReadOnce(t *testing.T) {
 	if fake.reads != 1 {
 		t.Fatal("reads", fake.reads)
 	}
+	if dill.holds != 0 {
+		t.Fatal("a look took the removal's lock")
+	}
 
 	// Without knowing what is in use or kept, nothing is offered.
 	fake.listErr = errors.New(planted)
@@ -232,4 +249,12 @@ func TestDiskUsageListsUnusedAndIsReadOnce(t *testing.T) {
 		t.Fatal(out, err)
 	}
 	clean(t, out, nil)
+}
+
+func TestRemoveUnusedImageRefusesAReviewFromTheFuture(t *testing.T) {
+	s, fake, _ := diskService(t)
+	out, err := s.RemoveUnusedImage(t.Context(), removal(time.Now().Add(time.Hour)))
+	if err != nil || out.GetOutcome() != agentapi.ImageRemoval_IMAGE_REMOVAL_KEPT || len(fake.removed) != 0 {
+		t.Fatal(out, err, fake.removed)
+	}
 }

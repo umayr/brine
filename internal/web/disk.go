@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"time"
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
@@ -133,14 +132,11 @@ func (h *Handler) diskRemove(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "disk-usage", data)
 		return
 	}
-	reviewed, _ := time.Parse(time.RFC3339Nano, r.PostForm.Get("reviewed_at"))
-	var chosen []hostdeploy.ImageChoice
-	for _, image := range r.PostForm["image"] {
-		chosen = append(chosen, hostdeploy.ImageChoice{ID: image, Names: r.PostForm["name:"+image]})
-	}
-	removal, err := h.hostDeploy.RemoveImages(r.Context(), id, reviewed, chosen)
+	removal, err := h.hostDeploy.RemoveImages(r.Context(), id, r.PostForm.Get("review"), r.PostForm["image"])
 	data.Removal = removal
 	switch {
+	case errors.Is(err, hostdeploy.ErrReviewGone):
+		data.Problem = "Nothing was removed: that list is no longer current. Press Refresh and choose again."
 	case errors.Is(err, hostdeploy.ErrImageSelection):
 		data.Problem = "Choose at least one image, and no more than 500."
 	case errors.Is(err, hostdeploy.ErrReadOnlyHost):

@@ -124,12 +124,21 @@ var ErrBusy = errors.New("stack lock is held")
 
 // TryAcquireAt is AcquireAt without waiting: a held lock is ErrBusy.
 func TryAcquireAt(dir *os.File, key [32]byte) (*Lock, error) {
+	return tryAcquireAt(dir, key, unix.LOCK_EX)
+}
+
+// TryAcquireSharedAt is AcquireSharedAt without waiting.
+func TryAcquireSharedAt(dir *os.File, key [32]byte) (*Lock, error) {
+	return tryAcquireAt(dir, key, unix.LOCK_SH)
+}
+
+func tryAcquireAt(dir *os.File, key [32]byte, mode int) (*Lock, error) {
 	if dir == nil {
 		return nil, errors.New("missing lock directory")
 	}
 	return acquire(context.Background(), func(name string) (int, error) {
 		return unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC|unix.O_NOFOLLOW|unix.O_NONBLOCK, 0600)
-	}, key, unix.LOCK_EX, false)
+	}, key, mode, false)
 }
 
 // Release unlocks without removing the persistent lock file. Do not call

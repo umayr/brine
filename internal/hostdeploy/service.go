@@ -210,6 +210,8 @@ type Service struct {
 	// stack it removed. Records outlive a deleted stack; one made before this
 	// stack was is another stack's and earns this one no trust. Set at startup.
 	Known func(stack string) (time.Time, error)
+	// StackState, when set, differs once any stack changed. Set at startup.
+	StackState func() (string, error)
 	// Journal, when set, hears each request Apply sends. Set at startup.
 	Journal Journal
 	// Approval is the stack's Needs a second person setting.
@@ -226,9 +228,10 @@ type Service struct {
 	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
 
-	mu    sync.Mutex
-	locks map[string]chan struct{}
-	runs  map[string]*Run
+	mu      sync.Mutex
+	reviews map[string]review // of disk usage, by ID
+	locks   map[string]chan struct{}
+	runs    map[string]*Run
 }
 
 // New returns a Service.

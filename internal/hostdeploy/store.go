@@ -420,6 +420,10 @@ func (s *Store) Save(r *Record) error {
 	if err != nil {
 		return err
 	}
+	// A new plan is of a stack that is here again.
+	if r.State == StateReviewed {
+		_ = os.Remove(filepath.Join(dir, deletedMark))
+	}
 	r.Version = 1
 	r.UpdatedAt = s.now().UTC()
 	data, err := json.MarshalIndent(r, "", "  ")

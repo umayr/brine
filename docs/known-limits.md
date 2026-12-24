@@ -27,8 +27,9 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 
 - **You see:** an image removed that was about to be used again.
 - **Why:** engines do not say when an image was last used. A pull of the very
-  same image by another tool, or a `dill` run on an engine without a Brine
-  agent, leaves no trace.
+  same image by another tool, a `dill` run on an engine without a Brine agent,
+  or a stack that was stopped before its host noted recipe images, leaves no
+  trace.
 - **Do:** pull it again; untick images other tools rely on.
 
 ## A clock far ahead expires snapshots

@@ -1,6 +1,7 @@
 package hostdeploy
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"os"
@@ -28,6 +29,10 @@ type diskAgent struct {
 	images   []string
 	removed  []string
 	fail     error
+	// during runs while an image is being removed.
+	during  func()
+	outcome agentapi.ImageRemoval
+	reason  string
 }
 
 func (a *diskAgent) Client(string) (agentapi.HostServiceClient, error) { return a, nil }
@@ -44,20 +49,15 @@ func (a *diskAgent) GetDiskUsage(context.Context, *agentapi.GetDiskUsageRequest,
 	return out, nil
 }
 
-func (a *diskAgent) ListImages(context.Context, *agentapi.ListImagesRequest, ...grpc.CallOption) (*agentapi.ListImagesResponse, error) {
-	out := &agentapi.ListImagesResponse{}
-	for _, c := range a.images {
-		out.Images = append(out.Images, &agentapi.Image{Id: diskImage(c), SizeBytes: 10})
-	}
-	return out, nil
-}
-
 func (a *diskAgent) RemoveUnusedImage(_ context.Context, r *agentapi.RemoveUnusedImageRequest, _ ...grpc.CallOption) (*agentapi.RemoveUnusedImageResponse, error) {
 	if a.fail != nil {
 		return nil, a.fail
 	}
 	a.removed = append(a.removed, r.GetId())
-	return &agentapi.RemoveUnusedImageResponse{Outcome: agentapi.ImageRemoval_IMAGE_REMOVAL_REMOVED}, nil
+	if a.during != nil {
+		a.during()
+	}
+	return &agentapi.RemoveUnusedImageResponse{Outcome: cmp.Or(a.outcome, agentapi.ImageRemoval_IMAGE_REMOVAL_REMOVED), Reason: a.reason}, nil
 }
 
 // diskRecords saves one record per image letter: a success, one without an
@@ -111,49 +111,59 @@ func diskRig(t *testing.T) (*Service, *diskAgent, string) {
 		return time.Time{}, nil
 	}
 	diskRecords(t, s)
+	if err := s.StackDeleted("gone"); err != nil {
+		t.Fatal(err)
+	}
 	return s, agent, dir
 }
 
-func chosen(images []string) []ImageChoice {
-	var out []ImageChoice
-	for _, c := range images {
-		out = append(out, ImageChoice{ID: diskImage(c)})
+func ids(images []UnusedImage) (out []string) {
+	for _, i := range images {
+		out = append(out, i.ID[7:8])
+	}
+	slices.Sort(out)
+	return out
+}
+
+func images(letters ...string) (out []string) {
+	for _, c := range letters {
+		out = append(out, diskImage(c))
 	}
 	return out
 }
 
-func TestDiskKeepsWhatRecordsStillNeed(t *testing.T) {
-	s, agent, _ := diskRig(t)
+func look(t *testing.T, s *Service) *DiskUsage {
+	t.Helper()
 	usage, err := s.DiskUsage(t.Context(), "h")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return usage
+}
+
+func TestDiskKeepsWhatRecordsStillNeed(t *testing.T) {
+	s, agent, _ := diskRig(t)
+	usage := look(t, s)
 	ours, others := usage.Removable()
-	ids := func(images []UnusedImage) (out []string) {
-		for _, i := range images {
-			out = append(out, i.ID[7:8])
-		}
-		slices.Sort(out)
-		return out
-	}
+	// 5's deploy failed after the last success. 6 is of a stack deleted here, and
 	// 7 ran only on another engine: here it is nobody's.
-	if !slices.Equal(ids(ours), []string{"4", "5", "6"}) || !slices.Equal(ids(others), []string{"7"}) || !slices.Equal(ids(usage.Kept()), []string{"1", "2", "3"}) {
+	if !slices.Equal(ids(ours), []string{"4", "6"}) || !slices.Equal(ids(others), []string{"7"}) || !slices.Equal(ids(usage.Kept()), []string{"1", "2", "3", "5"}) {
 		t.Fatal(ids(ours), ids(others), ids(usage.Kept()))
 	}
 
-	// Chosen anyway, a kept one is not sent.
-	removal, err := s.RemoveImages(t.Context(), "h", usage.ReadAt, chosen(agent.images))
+	// One the list did not offer is refused, with everything chosen beside it.
+	if _, err := s.RemoveImages(t.Context(), "h", usage.Review, images("4", "1")); !errors.Is(err, ErrReviewGone) || len(agent.removed) != 0 {
+		t.Fatal(err, agent.removed)
+	}
+	removal, err := s.RemoveImages(t.Context(), "h", look(t, s).Review, images("4", "6"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(agent.removed) != 4 || slices.Contains(agent.removed, diskImage("1")) || slices.Contains(agent.removed, diskImage("2")) || slices.Contains(agent.removed, diskImage("3")) {
-		t.Fatal(agent.removed)
-	}
-	if n, size := removal.Totals(); n != 4 || size != 40 {
-		t.Fatal(n, size)
+	if n, size := removal.Totals(); n != 2 || size != 20 || !slices.Equal(agent.removed, images("4", "6")) {
+		t.Fatal(n, size, agent.removed)
 	}
 	last, err := s.Store.LastRemoval("h")
-	if err != nil || len(last.Images) != 7 || last.Images[0].Outcome != ImageKept || last.Images[0].Reason == "" {
+	if err != nil || len(last.Images) != 2 || last.Images[0].Outcome != ImageRemoved {
 		t.Fatal(last, err)
 	}
 	if _, err := s.Store.Summary(); err != nil {
@@ -161,47 +171,124 @@ func TestDiskKeepsWhatRecordsStillNeed(t *testing.T) {
 	}
 }
 
-func TestDiskRemovalRefuses(t *testing.T) {
+// Records whose stack Brine cannot find say nothing about what may go.
+func TestDiskOffersNothingWithoutARecordsStack(t *testing.T) {
+	s, _, _ := diskRig(t)
+	s.Known = func(string) (time.Time, error) { return time.Time{}, store.ErrStackNotFound }
+	usage := look(t, s)
+	if ours, others := usage.Removable(); ours != nil || others != nil || usage.Review != "" || !strings.Contains(usage.NothingRemovable, "stack app") {
+		t.Fatal("offered without the stacks", usage)
+	}
+}
+
+// What must be kept is read again before each image.
+func TestDiskRemovalStops(t *testing.T) {
 	for name, test := range map[string]struct {
-		set  func(*diskAgent, string)
-		want error
+		set func(*Service, *diskAgent)
+		why string
 	}{
-		"an older agent":    {func(a *diskAgent, _ string) { a.describe.Features = nil }, ErrDiskUnsupported},
-		"a read-only agent": {func(a *diskAgent, _ string) { a.describe.Access = agentapi.Access_ACCESS_READ_ONLY }, ErrReadOnlyHost},
-		"an unreadable record": {func(_ *diskAgent, dir string) {
-			if err := os.WriteFile(filepath.Join(dir, "app", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-				panic(err)
+		"a plan made meanwhile": {func(s *Service, a *diskAgent) {
+			a.during = func() {
+				a.during = nil
+				diskRecords(t, s)
 			}
-		}, ErrUnreadable},
+		}, "look again"},
+		"a stack changed meanwhile": {func(s *Service, a *diskAgent) {
+			state := "before"
+			s.StackState = func() (string, error) { return state, nil }
+			a.during = func() { state = "after" }
+		}, "look again"},
+		"a deploy started": {func(_ *Service, a *diskAgent) {
+			a.outcome, a.reason = agentapi.ImageRemoval_IMAGE_REMOVAL_STOPPED, "a deploy started"
+		}, "a deploy started"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s, agent, dir := diskRig(t)
-			test.set(agent, dir)
-			removal, err := s.RemoveImages(t.Context(), "h", time.Now(), chosen([]string{"4"}))
+			s, agent, _ := diskRig(t)
+			test.set(s, agent)
+			usage := look(t, s)
+			removal, err := s.RemoveImages(t.Context(), "h", usage.Review, images("4", "6", "7"))
+			if err != nil || len(agent.removed) != 1 {
+				t.Fatal(err, agent.removed)
+			}
+			for _, i := range removal.Images[1:] {
+				if i.Outcome != ImageKept || !strings.Contains(i.Reason, test.why) {
+					t.Fatal(i)
+				}
+			}
+		})
+	}
+}
+
+// A review is of one host, serves once and ends.
+func TestDiskReview(t *testing.T) {
+	s, agent, _ := diskRig(t)
+	gone := func(host, review string) {
+		t.Helper()
+		if _, err := s.RemoveImages(t.Context(), host, review, images("4")); !errors.Is(err, ErrReviewGone) {
+			t.Fatal(err)
+		}
+	}
+	review := look(t, s).Review
+	gone("h", "")
+	gone("h", "made-up")
+	gone("other", review)
+	if _, err := s.RemoveImages(t.Context(), "h", review, images("4")); err != nil {
+		t.Fatal(err)
+	}
+	gone("h", review)
+	review = look(t, s).Review
+	now := s.Store.now
+	s.Store.now = func() time.Time { return now().Add(reviewLasts + time.Second) }
+	gone("h", review)
+	if len(agent.removed) != 1 {
+		t.Fatal(agent.removed)
+	}
+}
+
+func TestDiskRemovalRefuses(t *testing.T) {
+	broken := func(dir string) {
+		if err := os.WriteFile(filepath.Join(dir, "app", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, test := range map[string]struct {
+		set  func(*diskAgent)
+		want error
+	}{
+		"an older agent":    {func(a *diskAgent) { a.describe.Features = nil }, ErrDiskUnsupported},
+		"a read-only agent": {func(a *diskAgent) { a.describe.Access = agentapi.Access_ACCESS_READ_ONLY }, ErrReadOnlyHost},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, agent, _ := diskRig(t)
+			review := look(t, s).Review
+			test.set(agent)
+			removal, err := s.RemoveImages(t.Context(), "h", review, images("4"))
 			if !errors.Is(err, test.want) || removal != nil || len(agent.removed) != 0 {
 				t.Fatal(removal, err, agent.removed)
 			}
 		})
 	}
 	s, agent, dir := diskRig(t)
-	for _, bad := range [][]ImageChoice{nil, make([]ImageChoice, maxRemoval+1)} {
-		if _, err := s.RemoveImages(t.Context(), "h", time.Now(), bad); !errors.Is(err, ErrImageSelection) {
+	for _, bad := range [][]string{nil, make([]string, maxRemoval+1)} {
+		if _, err := s.RemoveImages(t.Context(), "h", "r", bad); !errors.Is(err, ErrImageSelection) {
 			t.Fatal(err)
 		}
 	}
 	agent.fail = errors.New("synthetic-host-text")
-	removal, err := s.RemoveImages(t.Context(), "h", time.Now(), chosen([]string{"4"}))
+	removal, err := s.RemoveImages(t.Context(), "h", look(t, s).Review, images("4"))
 	if err != nil || removal.Images[0].Outcome != ImageUnknown || strings.Contains(removal.Images[0].Reason, "synthetic") {
 		t.Fatal(removal, err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, "app", strings.Repeat("f", 32)+".json"), []byte("{"), 0o600); err != nil {
-		t.Fatal(err)
+	agent.fail = nil
+	// A record that stops being readable keeps everything.
+	review := look(t, s).Review
+	broken(dir)
+	removal, err = s.RemoveImages(t.Context(), "h", review, images("4"))
+	if err != nil || removal.Images[0].Outcome != ImageKept || len(agent.removed) != 0 {
+		t.Fatal(removal, err, agent.removed)
 	}
-	usage, err := s.DiskUsage(t.Context(), "h")
-	if err != nil || usage.NothingRemovable == "" {
-		t.Fatal(usage, err)
-	}
-	if ours, others := usage.Removable(); ours != nil || others != nil {
-		t.Fatal("offered without knowing what is kept")
+	usage := look(t, s)
+	if ours, others := usage.Removable(); usage.NothingRemovable == "" || ours != nil || others != nil {
+		t.Fatal("offered without knowing what is kept", usage)
 	}
 }

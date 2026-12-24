@@ -1,0 +1,79 @@
+//go:build integration
+
+package agenthost
+
+// The removal against a real engine. It removes images, so it runs only on a
+// disposable engine and only when asked:
+//
+//	BRINE_TEST_REMOVE_IMAGES=docker go test -tags "$BUILD_TAGS,integration" -run RealRemoval ./internal/agenthost
+
+import (
+	"os"
+	"os/exec"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/engine"
+)
+
+func TestRealRemoval(t *testing.T) {
+	cli := os.Getenv("BRINE_TEST_REMOVE_IMAGES")
+	if cli == "" {
+		t.Skip("set BRINE_TEST_REMOVE_IMAGES to docker or podman, on a disposable engine")
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command(cli, args...)
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(args, err)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	build := func(name string) string {
+		t.Helper()
+		cmd := exec.Command(cli, "build", "-q", "-t", name, "-")
+		// An image of its own, with nothing to pull.
+		cmd.Stdin = strings.NewReader("FROM scratch\nLABEL brine.test=" + name + "\nENV N=" + name + "\n")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatal(err, string(out))
+		}
+		t.Cleanup(func() { _ = exec.Command(cli, "rmi", name).Run() })
+		return run("image", "inspect", "-f", "{{.Id}}", name)
+	}
+	real, err := engine.NewDockerEngineWithHost(os.Getenv("DOCKER_HOST"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Service{Engine: real, Kind: agentapi.EngineKind_ENGINE_KIND_DOCKER, Access: func() agentapi.Access { return agentapi.Access_ACCESS_DEPLOY }}
+	s.EnableDeploy(&Deploying{Deployer: newFakeDeployer(), Snapshots: t.TempDir()})
+
+	const unused, used, mounted = "localhost/brine-test-unused:1", "localhost/brine-test-used:1", "localhost/brine-test-mounted:1"
+	ids := map[string]string{unused: build(unused), used: build(used), mounted: build(mounted)}
+	// Created, never started: the images have no program.
+	containers := []string{
+		run("create", "--name", "brine-test-used", used, "/none"),
+		run("create", "--name", "brine-test-mounts", "--mount", "type=image,src="+ids[mounted]+",dst=/m", used, "/none"),
+	}
+	t.Cleanup(func() { run(append([]string{"rm"}, containers...)...) })
+
+	for name, want := range map[string]agentapi.ImageRemoval{
+		used:    agentapi.ImageRemoval_IMAGE_REMOVAL_IN_USE,
+		mounted: agentapi.ImageRemoval_IMAGE_REMOVAL_IN_USE,
+		unused:  agentapi.ImageRemoval_IMAGE_REMOVAL_REMOVED,
+	} {
+		out, err := s.RemoveUnusedImage(t.Context(), &agentapi.RemoveUnusedImageRequest{Id: ids[name], Names: []string{name}, ReviewedAt: timestamppb.New(time.Now())})
+		if err != nil || out.GetOutcome() != want {
+			t.Error(name, out, err)
+		}
+	}
+	left := strings.Fields(run("image", "ls", "-q", "--no-trunc"))
+	if slices.Contains(left, ids[unused]) || !slices.Contains(left, ids[used]) || !slices.Contains(left, ids[mounted]) {
+		t.Fatal(left)
+	}
+}

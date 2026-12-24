@@ -17,10 +17,10 @@
 </table>
 {{with .NothingRemovable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>No image can be removed now: {{.}}.</span>{{template "ui/alert-close"}}{{end}}
 
-{{if and $.CanOwn (or $.Ours $.Others)}}
+{{if and $.CanOwn .Review (or $.Ours $.Others)}}
 <form class="disk-section" hx-post="/web/disk/remove" hx-target="#disk-usage" hx-swap="innerHTML" hx-disabled-elt="find button" hx-confirm="Remove the chosen images from {{$.HostName}}? This cannot be undone.">
   <input type="hidden" name="host" value="{{$.HostID}}">
-  <input type="hidden" name="reviewed_at" value="{{.ReadAt.Format "2006-01-02T15:04:05.999999999Z07:00"}}">
+  <input type="hidden" name="review" value="{{.Review}}">
   {{if $.Ours}}<fieldset><legend class="ui-section-title">Unused images</legend>{{range $.Ours}}{{template "disk-choice" (dict "Image" . "Checked" true)}}{{end}}</fieldset>{{end}}
   {{if $.Others}}<fieldset><legend class="ui-section-title">Not run by a stack here</legend>{{range $.Others}}{{template "disk-choice" (dict "Image" . "Checked" false)}}{{end}}</fieldset>{{end}}
   <p class="disk-note">Shared layers mean a removal frees up to these sizes.</p>
@@ -46,6 +46,6 @@
   <input type="checkbox" name="image" value="{{.ID}}"{{if $.Checked}} checked{{end}}>
   {{template "disk-name" .}}
   <span class="disk-size">{{formatBytes .Size}}</span>
-</label>{{$id := .ID}}{{range .Names}}<input type="hidden" name="name:{{$id}}" value="{{.}}">{{end}}{{end}}{{end}}
+</label>{{end}}{{end}}
 
 {{define "disk-results"}}<ul class="disk-list">{{range .Images}}<li>{{template "disk-name" .}}<span>{{if eq .Outcome "removed"}}removed{{else if eq .Outcome "in_use"}}still in use{{else if eq .Outcome "kept"}}kept: {{.Reason}}{{else}}unknown{{with .Reason}}: {{.}}{{end}}{{end}}</span><span class="disk-size">{{formatBytes .Size}}</span></li>{{end}}</ul>{{end}}

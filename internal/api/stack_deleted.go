@@ -43,6 +43,10 @@ func (h *stackHandler) removeStack(ctx context.Context, stack *store.Stack) erro
 	if err := h.store.Delete(stack.Name); err != nil {
 		return err
 	}
+	// Its deploy records are of a deleted stack, not of one gone missing.
+	if h.disk != nil && h.disk.StackDeleted(stack.Name) != nil {
+		log.Printf("stack %s was deleted, but its deploy records could not be marked; no image can be removed until %s is deleted from the host-deploys folder", stack.Name, stack.Name)
+	}
 	if h.onDeleted == nil {
 		return nil
 	}

@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
@@ -446,17 +448,24 @@ func toContainerInfo(c container.Summary) ContainerInfo {
 	if c.Created > 0 {
 		created = time.Unix(c.Created, 0)
 	}
+	var mounted []string
+	for _, m := range c.Mounts {
+		if m.Type == mount.TypeImage {
+			mounted = append(mounted, cmp.Or(m.Source, m.Name))
+		}
+	}
 	return ContainerInfo{
-		Created: created,
-		ImageID: c.ImageID,
-		ID:      c.ID,
-		Name:    name,
-		Image:   c.Image,
-		State:   c.State,
-		Status:  c.Status,
-		Ports:   ports,
-		Labels:  c.Labels,
-		Stack:   c.Labels["dill.stack"],
+		Created:     created,
+		ImageID:     c.ImageID,
+		ImageMounts: mounted,
+		ID:          c.ID,
+		Name:        name,
+		Image:       c.Image,
+		State:       c.State,
+		Status:      c.Status,
+		Ports:       ports,
+		Labels:      c.Labels,
+		Stack:       c.Labels["dill.stack"],
 		// This API version's list has no health field; Docker puts it in
 		// Status.
 		HealthStatus: healthOfStatus(c.Status),

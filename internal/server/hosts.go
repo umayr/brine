@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
@@ -76,6 +78,18 @@ func (s *Server) hostDeploys() *hostdeploy.Service {
 				return time.Time{}, err
 			}
 			return st.CreatedAt, nil
+		}
+		s.deploys.StackState = func() (string, error) {
+			stacks, err := s.store.List()
+			if err != nil {
+				return "", err
+			}
+			var out []string
+			for _, st := range stacks {
+				out = append(out, st.Name+" "+st.UpdatedAt.UTC().Format(time.RFC3339Nano))
+			}
+			slices.Sort(out)
+			return strings.Join(out, "\n"), nil
 		}
 		s.deploys.Approval = func(stack string) (*store.Approval, error) {
 			st, err := s.store.Get(stack)

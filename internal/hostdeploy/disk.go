@@ -7,9 +7,13 @@ package hostdeploy
 import (
 	"cmp"
 	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"os"
 	"path/filepath"
@@ -32,13 +36,26 @@ var (
 	ErrReadOnlyHost = errors.New("this host's agent is read-only; nothing was sent")
 	// ErrImageSelection is a removal that names nothing or too much.
 	ErrImageSelection = errors.New("choose between 1 and 500 images")
+	// ErrReviewGone is a removal whose review was used, has ended or is of
+	// another host.
+	ErrReviewGone = errors.New("that list is no longer current; look at the disk usage again")
 )
+
+// strayRecords are deploy records of a stack Brine does not have and did not
+// delete: its stacks may be unread, so what they keep is not known.
+type strayRecords struct{ stack string }
+
+func (e strayRecords) Error() string {
+	return "there are deploy records of stack " + e.stack + ", which Brine does not have"
+}
 
 const (
 	// maxRemoval is how many images one removal takes.
 	maxRemoval = 500
-	// reviewKeeps is how long the images of a plan nobody has applied are kept.
-	reviewKeeps = 24 * time.Hour
+	// planKeeps is how long the images of a plan nobody has applied are kept.
+	planKeeps = 24 * time.Hour
+	// reviewLasts is how long a list of images may be removed from.
+	reviewLasts = 15 * time.Minute
 	// keptRemovals is how many removal records are kept.
 	keptRemovals = 50
 	// diskDeadline is past the agent's own bound on the engine's slow call.
@@ -75,7 +92,10 @@ type Amount struct {
 // DiskUsage is one reading of a host's disk.
 type DiskUsage struct {
 	ReadAt time.Time `json:"read_at"`
-	Images Amount    `json:"images"`
+	// Review is what a removal from this list names; it serves once. Empty when
+	// nothing can be removed.
+	Review string `json:"review,omitempty"`
+	Images Amount `json:"images"`
 	// Unused is nil when the images or containers could not be listed.
 	Unused            *Amount       `json:"unused_images,omitempty"`
 	StoppedContainers Amount        `json:"stopped_containers"`
@@ -125,6 +145,15 @@ func (s *Service) diskClient(ctx context.Context, host string) (agentapi.HostSer
 	return c, d, nil
 }
 
+// review is a list of images as it was shown, and what Brine knew then.
+type review struct {
+	host     string
+	made     time.Time
+	observed *timestamppb.Timestamp // by the host's clock
+	state    string
+	images   map[string]UnusedImage
+}
+
 // DiskUsage reads what takes up a host's disk. It is slow on a big engine, and
 // is called only when a person asks.
 func (s *Service) DiskUsage(ctx context.Context, host string) (*DiskUsage, error) {
@@ -134,6 +163,8 @@ func (s *Service) DiskUsage(ctx context.Context, host string) (*DiskUsage, error
 	if err != nil {
 		return nil, err
 	}
+	// Before the host is asked, so that what changes meanwhile counts as later.
+	use, useErr := s.recordedUse()
 	answer, err := c.GetDiskUsage(ctx, &agentapi.GetDiskUsageRequest{})
 	if err != nil {
 		return nil, err
@@ -147,10 +178,11 @@ func (s *Service) DiskUsage(ctx context.Context, host string) (*DiskUsage, error
 		unused := amountOf(answer.GetUnusedImages())
 		out.Unused = &unused
 	}
-	mine, ran, err := s.recordedUse(answer.GetEngineId())
-	if err != nil {
-		out.NothingRemovable = "Brine could not read its own deploy records"
+	if useErr != nil {
+		out.NothingRemovable = whyNoRecords(useErr)
 	}
+	mine, ran := use.of(answer.GetEngineId())
+	shown := map[string]UnusedImage{}
 	for _, i := range answer.GetDiskImages() {
 		id := imageHex(i.GetId())
 		image := UnusedImage{ID: i.GetId(), Names: i.GetNames(), Size: i.GetSizeBytes(), Kept: keptText(i.GetKept()), Other: !ran[id]}
@@ -161,9 +193,54 @@ func (s *Service) DiskUsage(ctx context.Context, host string) (*DiskUsage, error
 			image.Kept = mine[id]
 		}
 		out.UnusedImages = append(out.UnusedImages, image)
+		if image.Kept == "" {
+			shown[image.ID] = image
+		}
 	}
 	slices.SortStableFunc(out.UnusedImages, func(a, b UnusedImage) int { return cmp.Compare(b.Size, a.Size) })
+	if out.NothingRemovable == "" && len(shown) > 0 {
+		out.Review = s.keepReview(review{host: host, made: s.Store.now(), observed: answer.GetObservedAt(), state: use.state, images: shown})
+	}
 	return out, nil
+}
+
+func (s *Service) keepReview(r review) string {
+	id := rand.Text()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.reviews == nil {
+		s.reviews = map[string]review{}
+	}
+	for old, x := range s.reviews {
+		if r.made.Sub(x.made) > reviewLasts {
+			delete(s.reviews, old)
+		}
+	}
+	s.reviews[id] = r
+	return id
+}
+
+// takeReview gives out a review once, for its own host, while it lasts.
+func (s *Service) takeReview(id, host string) (review, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.reviews[id]
+	if !ok || r.host != host {
+		return review{}, ErrReviewGone
+	}
+	delete(s.reviews, id)
+	if s.Store.now().Sub(r.made) > reviewLasts {
+		return review{}, ErrReviewGone
+	}
+	return r, nil
+}
+
+func whyNoRecords(err error) string {
+	var stray strayRecords
+	if errors.As(err, &stray) {
+		return stray.Error()
+	}
+	return "Brine could not read its own stacks and deploy records"
 }
 
 func amountOf(a *agentapi.Amount) Amount {
@@ -188,77 +265,148 @@ func keptText(kept string) string {
 		return "kept for going back"
 	case "snapshot":
 		return "needed to restore data"
+	case "recipe":
+		return "named by a stack's recipe"
 	}
 	return "named by Dill"
 }
 
 func imageHex(id string) string { return strings.TrimPrefix(id, "sha256:") }
 
-// recordedUse reads, from the records made on one engine, the images Brine still
-// needs with why, and every image a stack here was ever planned or run with.
-// Any record that cannot be read is an error: it may name an image to keep.
-func (s *Service) recordedUse(engine string) (kept map[string]string, ran map[string]bool, err error) {
+// recorded is what Brine's records say, and a digest of them and of the stacks,
+// which differs once a stack, deploy or plan changed.
+type recorded struct {
+	state   string
+	engines map[string]*engineUse
+}
+
+type engineUse struct {
+	kept map[string]string // image ID to why
+	ran  map[string]bool   // every image a stack here was ever planned or run with
+}
+
+func (r recorded) of(engine string) (kept map[string]string, ran map[string]bool) {
+	if u := r.engines[engine]; u != nil {
+		return u.kept, u.ran
+	}
+	return nil, nil
+}
+
+// recordedUse reads every record. Any that cannot be read is an error, as is
+// one of a stack that is missing: either may name an image to keep.
+func (s *Service) recordedUse() (recorded, error) {
+	out := recorded{engines: map[string]*engineUse{}}
+	digest := sha256.New()
+	if s.StackState != nil {
+		state, err := s.StackState()
+		if err != nil {
+			return out, err
+		}
+		fmt.Fprintln(digest, state)
+	}
 	stacks, err := s.Store.Stacks()
 	if err != nil {
-		return nil, nil, err
+		return out, err
 	}
-	kept, ran = map[string]string{}, map[string]bool{}
 	for _, stack := range stacks {
 		records, err := s.Store.List(stack)
 		if err != nil {
-			return nil, nil, err
+			return out, err
 		}
-		// A deleted stack's records say what ran here, and keep nothing.
+		// The records of a stack deleted here say what ran, and keep nothing.
 		var born time.Time
 		gone := false
-		if s.Known != nil {
+		if s.Known != nil && len(records) > 0 {
 			switch born, err = s.Known(stack); {
 			case errors.Is(err, store.ErrStackNotFound):
+				if !s.Store.deleted(stack) {
+					return out, strayRecords{stack}
+				}
 				gone = true
 			case err != nil:
-				return nil, nil, err
+				return out, err
 			}
 		}
+		// Records come newest first: on each engine, what came after the last
+		// deploy that succeeded.
+		succeeded := map[string]bool{}
 		for _, r := range records {
-			if r.EngineID != engine {
-				continue
-			}
+			fmt.Fprintln(digest, stack, r.RequestID, r.UpdatedAt.UnixNano(), r.State, r.Outcome, gone)
 			planned, used, err := recordImages(r)
 			if err != nil {
-				return nil, nil, err
+				return out, err
 			}
-			for _, id := range slices.Concat(planned, used) {
-				ran[id] = true
+			u := out.engines[r.EngineID]
+			if u == nil {
+				u = &engineUse{map[string]string{}, map[string]bool{}}
+				out.engines[r.EngineID] = u
+			}
+			all := slices.Concat(planned, used)
+			for _, id := range all {
+				u.ran[id] = true
 			}
 			if gone || r.CreatedAt.Before(born) {
 				continue
 			}
 			keep := func(ids []string, why string) {
 				for _, id := range ids {
-					kept[id] = why
+					u.kept[imageHex(id)] = why
 				}
 			}
 			switch {
 			case r.Unresolved():
-				keep(slices.Concat(planned, used), "of a deploy that has no final answer")
-			case r.State == StateReviewed && s.Store.now().Sub(r.CreatedAt) < reviewKeeps:
-				keep(planned, "of a deploy waiting to be applied")
+				keep(all, "of a deploy that has no final answer")
+			case r.State == StateReviewed:
+				if s.Store.now().Sub(r.CreatedAt) < planKeeps {
+					keep(planned, "of a deploy waiting to be applied")
+				}
 			case r.Succeeded():
+				succeeded[r.EngineID] = true
 				services, jobs, err := recordedImages(r)
 				if err != nil {
 					continue // it cannot be gone back to
 				}
-				for _, id := range services {
-					kept[imageHex(id)] = "of a deploy Brine can go back to"
-				}
-				for _, id := range jobs {
-					kept[imageHex(id)] = "of a deploy Brine can go back to"
-				}
+				keep(slices.Collect(maps.Values(services)), "of a deploy Brine can go back to")
+				keep(slices.Collect(maps.Values(jobs)), "of a deploy Brine can go back to")
+			case IsDeploy(r.ActionName()) && !succeeded[r.EngineID]:
+				keep(all, "of a deploy that failed")
 			}
 		}
 	}
-	return kept, ran, nil
+	out.state = hex.EncodeToString(digest.Sum(nil))
+	return out, nil
 }
+
+// MarkDeleted notes that the stack's records are of one deleted here.
+func (s *Store) MarkDeleted(stack string) error {
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, deletedMark), os.O_CREATE|os.O_WRONLY, 0o600)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // it has no records
+	}
+	if err != nil {
+		return err
+	}
+	return f.Close()
+}
+
+// deletedMark stands among a stack's records until one is saved again.
+const deletedMark = ".deleted"
+
+func (s *Store) deleted(stack string) bool {
+	dir, err := s.stackDir(stack)
+	if err != nil {
+		return false
+	}
+	_, err = os.Stat(filepath.Join(dir, deletedMark))
+	return err == nil
+}
+
+// StackDeleted notes a stack Brine deleted, so that its records keep nothing.
+func (s *Service) StackDeleted(stack string) error { return s.Store.MarkDeleted(stack) }
 
 // recordImages are the images a record's plan and result name.
 func recordImages(r *Record) (planned, used []string, err error) {
@@ -306,12 +454,6 @@ func (s *Store) Stacks() ([]string, error) {
 	return out, nil
 }
 
-// ImageChoice is one image of a review, by the ID and names it had then.
-type ImageChoice struct {
-	ID    string   `json:"id"`
-	Names []string `json:"names"`
-}
-
 // ImageResult is what became of one chosen image.
 type ImageResult struct {
 	ID      string   `json:"id"`
@@ -340,10 +482,10 @@ func (r *Removal) Totals() (removed int, size int64) {
 	return removed, size
 }
 
-// RemoveImages removes the chosen images of a review read at reviewed, one at a
-// time, and records what became of each. It never forces and never prunes.
-func (s *Service) RemoveImages(ctx context.Context, host string, reviewed time.Time, chosen []ImageChoice) (*Removal, error) {
-	if len(chosen) == 0 || len(chosen) > maxRemoval || reviewed.IsZero() {
+// RemoveImages removes the chosen images of a review, one at a time, and
+// records what became of each. It never forces and never prunes.
+func (s *Service) RemoveImages(ctx context.Context, host, reviewID string, chosen []string) (*Removal, error) {
+	if len(chosen) == 0 || len(chosen) > maxRemoval {
 		return nil, ErrImageSelection
 	}
 	audit.NoteTarget(ctx, host, "", "")
@@ -358,39 +500,44 @@ func (s *Service) RemoveImages(ctx context.Context, host string, reviewed time.T
 	if d.GetAccess() != agentapi.Access_ACCESS_DEPLOY {
 		return nil, ErrReadOnlyHost
 	}
-	if d.GetEngine().GetId() == "" {
-		return nil, notDeployable(d)
-	}
-	list, err := c.ListImages(read, &agentapi.ListImagesRequest{})
-	if err != nil {
-		return nil, err
-	}
-	sizes := map[string]int64{}
-	for _, i := range list.GetImages() {
-		sizes[imageHex(i.GetId())] = i.GetSizeBytes()
-	}
-	mine, _, err := s.recordedUse(d.GetEngine().GetId())
+	seen, err := s.takeReview(reviewID, host)
 	if err != nil {
 		return nil, err
 	}
 	who, _, _ := auth.Who(ctx)
 	removal := &Removal{At: s.Store.now().UTC(), Host: host, Actor: who}
-	for _, x := range chosen {
-		removal.Images = append(removal.Images, ImageResult{ID: x.ID, Names: x.Names, Size: sizes[imageHex(x.ID)], Outcome: ImageUnknown})
+	for _, id := range chosen {
+		image, ok := seen.images[id]
+		if !ok {
+			return nil, ErrReviewGone
+		}
+		removal.Images = append(removal.Images, ImageResult{ID: id, Names: image.Names, Size: image.Size, Outcome: ImageUnknown})
 	}
 	// Recorded before anything is sent, as unknown until the host answers.
 	path, err := s.Store.saveRemoval("", removal)
 	if err != nil {
 		return nil, err
 	}
-	for i, x := range chosen {
+	// rest keeps every image from i on, and says why.
+	rest := func(i int, why string) {
+		for ; i < len(removal.Images); i++ {
+			removal.Images[i].Outcome, removal.Images[i].Reason = ImageKept, why
+		}
+	}
+	for i := range removal.Images {
 		result := &removal.Images[i]
-		if why := mine[imageHex(x.ID)]; why != "" {
-			result.Outcome, result.Reason = ImageKept, why
-			continue
+		// Read again right before each one.
+		switch use, err := s.recordedUse(); {
+		case err != nil:
+			rest(i, "not removed: "+whyNoRecords(err))
+		case use.state != seen.state:
+			rest(i, "not removed: a stack or deploy changed; look again")
+		}
+		if result.Outcome == ImageKept {
+			break
 		}
 		each, done := context.WithTimeout(ctx, diskDeadline)
-		answer, err := c.RemoveUnusedImage(each, &agentapi.RemoveUnusedImageRequest{Id: x.ID, Names: x.Names, ReviewedAt: timestamppb.New(reviewed)})
+		answer, err := c.RemoveUnusedImage(each, &agentapi.RemoveUnusedImageRequest{Id: result.ID, Names: result.Names, ReviewedAt: seen.observed})
 		done()
 		if err != nil {
 			// Not sent again. The reason names no more than that.
@@ -404,6 +551,11 @@ func (s *Service) RemoveImages(ctx context.Context, host string, reviewed time.T
 			result.Outcome = ImageInUse
 		case agentapi.ImageRemoval_IMAGE_REMOVAL_KEPT:
 			result.Outcome, result.Reason = ImageKept, answer.GetReason()
+		case agentapi.ImageRemoval_IMAGE_REMOVAL_STOPPED:
+			rest(i, "not removed: "+answer.GetReason())
+		}
+		if answer.GetOutcome() == agentapi.ImageRemoval_IMAGE_REMOVAL_STOPPED {
+			break
 		}
 	}
 	removed, size := removal.Totals()

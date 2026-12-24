@@ -29,6 +29,7 @@ type Deployer interface {
 	WriteSecret(context.Context, string, host.SecretGrant, []byte) error
 	RemoveSecret(context.Context, string, string) (bool, error)
 	Snapshots(context.Context, string) ([]host.SnapshotRecord, error)
+	KeptImages(context.Context) (map[string]host.ImageUse, error)
 	HoldImages(context.Context) (map[string]host.ImageUse, func(), error)
 }
 

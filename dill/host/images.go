@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -18,28 +19,18 @@ const (
 	ImageSnapshot ImageUse = "snapshot"
 	// ImageNamed has another name that Dill gave it.
 	ImageNamed ImageUse = "named"
+	// ImageRecipe is named by the recipe of a stack.
+	ImageRecipe ImageUse = "recipe"
 )
 
-// HoldImages names the images that Dill keeps, by ID without the algorithm, and
-// keeps every Apply from starting until release is called, so that another image
-// can be removed meanwhile. An Apply that is running is [ReasonStackBusy]. An
-// error says nothing about what is kept, so nothing may be removed then.
+// KeptImages names the images that Dill keeps, by ID without the algorithm. It
+// takes no lock and holds nothing up: what it says may have changed by the time
+// it is read. An error says nothing about what is kept, so nothing may be
+// removed then.
 //
 // It does not know which images containers use: ask the engine, and remove
 // without force.
-func (h *Host) HoldImages(ctx context.Context) (kept map[string]ImageUse, release func(), err error) {
-	release, err = h.state.HoldImages()
-	if err != nil {
-		return nil, nil, journalError(err)
-	}
-	if kept, err = h.keptImageIDs(ctx); err != nil {
-		release()
-		return nil, nil, err
-	}
-	return kept, release, nil
-}
-
-func (h *Host) keptImageIDs(ctx context.Context) (map[string]ImageUse, error) {
+func (h *Host) KeptImages(ctx context.Context) (map[string]ImageUse, error) {
 	engine, err := h.connect(ctx)
 	if err != nil {
 		return nil, planError(ctx, err, nil)
@@ -83,13 +74,62 @@ func (h *Host) keptImageIDs(ctx context.Context) (map[string]ImageUse, error) {
 			return nil, &Error{Reason: ReasonStateUnavailable}
 		}
 		for _, record := range file.Records {
-			if record.State != SnapshotFailed && record.State != SnapshotRemoved {
-				keep(record.ImageID, ImageSnapshot)
+			if record.State == SnapshotFailed || record.State == SnapshotRemoved {
+				continue
 			}
+			if record.ImageID == "" {
+				return nil, &Error{Reason: ReasonStateUnavailable}
+			}
+			keep(record.ImageID, ImageSnapshot)
 		}
 		for _, id := range file.Images {
 			keep(id, ImageSnapshot)
 		}
 	}
-	return kept, nil
+	return kept, h.keepNamed(ctx, engine, keep)
+}
+
+// HoldImages is KeptImages under the lock of the removal of one image: no Apply
+// runs until release is called. It does not wait: [ReasonStackBusy] means that
+// an Apply runs or waits, or another removal holds it.
+func (h *Host) HoldImages(ctx context.Context) (kept map[string]ImageUse, release func(), err error) {
+	release, err = h.state.HoldImages()
+	if err != nil {
+		return nil, nil, journalError(err)
+	}
+	if kept, err = h.KeptImages(ctx); err != nil {
+		release()
+		return nil, nil, err
+	}
+	return kept, release, nil
+}
+
+// keepNamed keeps what every stack's note names, and errors for a stack that
+// has containers and no note: its recipe may name images nobody has listed.
+func (h *Host) keepNamed(ctx context.Context, engine orchestrator.Engine, keep func(string, ImageUse)) error {
+	stacks, err := engine.ListStacks(ctx)
+	if err != nil {
+		return engineError(ctx, ReasonEngineUnavailable, err, nil)
+	}
+	notes, err := h.state.ImageNotes()
+	if err != nil {
+		return journalError(err)
+	}
+	noted := map[string]bool{}
+	for _, note := range notes {
+		noted[note.Stack] = true
+		for _, ref := range slices.Concat(note.Deployed, note.Since) {
+			id, err := engine.LocalImageID(orchestrator.WithPlatform(ctx, ref.Platform), ref.Reference)
+			if err != nil {
+				return engineError(ctx, ReasonEngineUnavailable, err, nil)
+			}
+			keep(id, ImageRecipe)
+		}
+	}
+	for _, s := range stacks {
+		if !noted[s.Name] {
+			return &Error{Reason: ReasonImagesUnknown, Detail: s.Name}
+		}
+	}
+	return nil
 }
