@@ -8,7 +8,10 @@
 .runs-name { font-weight: var(--font-weight-medium); overflow-wrap: anywhere; }
 .runs-what { color: var(--text-dim); font-size: var(--font-size-sm); }
 .runs-detail { grid-column: 1 / -1; display: flex; flex-direction: column; color: var(--text-dim); font-size: var(--font-size-sm); overflow-wrap: anywhere; }
-.runs-current, .runs-past[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+#run-panel, .runs-current, .runs-past[open] { display: flex; flex-direction: column; gap: var(--space-2); }
+#run-panel form { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+/* The times here start a line, so the exact one opens to the right. */
+.runs .exact-time { left: 0; right: auto; }
 .runs-past summary { cursor: pointer; padding: var(--space-1) 0; }
 .runs-edit > summary { display: inline-flex; }
 .runs-form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--space-3); padding: var(--space-3) 0; }
