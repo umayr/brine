@@ -433,7 +433,7 @@ type alertChange struct {
 // it is told.
 const waitingGrace = 10 * time.Minute
 
-var passingReasons = []string{"stack_busy", "host_busy", "host_unavailable", "host_not_ready", "review_replaced", "git_pull_failed", "restart_before_execution"}
+var passingReasons = []string{"stack_busy", "host_busy", "host_unavailable", "host_not_ready", "registry_unavailable", "review_replaced", "git_pull_failed", "restart_before_execution"}
 
 func waitingPrefix(stackID string) string { return "waiting|" + stackID + "|" }
 

@@ -97,7 +97,9 @@ none. `POST .../updates` checks now and answers the same.
 
 `GET .../update-rule` answers the stack's [rule](deploying.md#updates-by-themselves):
 `rule` (`null` when off, else `steps` of `same`, `patch`, `minor`, `days` of `mon`
-to `sun`, `from`, `until`, `zone`), `idle` (why it does nothing now),
+to `sun`, `from`, `until`, `zone`, and `wait_days`, `null` for as in Settings),
+`default_wait_days`, `waiting` ([versions too new](deploying.md#waiting-before-a-new-version):
+`service`, `step`, `image`, `since` (first seen), `until`), `idle` (why it does nothing now),
 `unavailable` (why none can be set) and `refusals` (`reason`, `why`, `step`,
 `service`, `from`, `to`, `at`). `PUT` with the fields of `rule` sets it and
 `DELETE` turns it off; both need an owner's browser session.

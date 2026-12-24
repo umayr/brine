@@ -28,7 +28,9 @@ test('General uses one password confirmation, rotates tokens, and revokes old br
   await signIn(page, 'admin', original);
   await signIn(other, 'admin', original);
   const settings = page.getByRole('navigation', { name: 'Settings sections' });
+  await page.getByRole('button', { name: 'Settings: General' }).click();
   await settings.getByRole('link', { name: 'Appearance' }).click();
+  await page.getByRole('button', { name: 'Settings: Appearance' }).click();
   await settings.getByRole('link', { name: 'General' }).click();
   await expect(page.getByRole('heading', { name: 'General' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);

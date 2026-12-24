@@ -155,7 +155,9 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		r.Get("/api/stacks/{name}/updates", h.StackUpdates)
 		h.mountCatalog(r)
 		h.mountCatalogPages(r)
-		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
+		r.Get("/settings/updates", h.settingsUpdates)
+		r.Post("/settings/updates/checks", h.settingsImageUpdates)
+		r.Post("/settings/updates/wait", h.settingsUpdateWait)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {

@@ -50,7 +50,7 @@ for (const theme of ['dark', 'light']) {
 
 test('checks can be turned off and on by keyboard', async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 900 });
-  await open(page, '/settings/general');
+  await open(page, '/settings/updates');
   const toggle = page.getByRole('checkbox', { name: 'Check for newer images' });
   for (const on of [false, true]) {
     await toggle.focus();
@@ -103,6 +103,56 @@ test('an owner sets when a stack updates by itself, by keyboard', async ({ page 
       await expect(line).toContainText('By itself: off');
     }
   }
+});
+
+test('a rule that waits lists what waits, with Update now', async ({ page }, info) => {
+  await open(page, '/settings/updates');
+  const days = page.getByLabel('Days a new version waits');
+  await days.fill('3');
+  await days.press('Enter');
+  await expect(page.locator('#wait-status')).toHaveText('Saved.');
+  await page.goto(`${base}/stacks/library`);
+  await page.locator('#stack-details > summary').click();
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(page.locator('#stack-versions')).toContainText('minor 16.3');
+  const line = page.locator('#stack-update-rule');
+  await line.locator('summary').click();
+  await expect(line.getByLabel('Wait, in days')).toHaveAttribute('placeholder', 'as in Settings (3)');
+  await line.getByRole('checkbox', { name: 'Minor' }).check();
+  await line.getByRole('button', { name: 'Save' }).click();
+  await expect(line).toContainText('waits 3 days, as in Settings');
+  for (const theme of ['dark', 'light']) {
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.evaluate(value => localStorage.setItem('theme', value), theme);
+      await page.reload();
+      await page.locator('#stack-details > summary').click();
+      const waiting = line.locator('[data-update-waiting]');
+      await expect(waiting.filter({ hasText: '16.3' })).toContainText(/first seen .*, waits until /);
+      await expect(line.getByRole('button', { name: 'Update db to 16.3 now' })).toBeVisible();
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await line.scrollIntoViewIfNeeded();
+      await info.attach(`waiting ${theme} ${width}`, { body: await page.screenshot({ path: `.shots/waiting-${theme}-${width}.png` }), contentType: 'image/png' });
+      await page.goto(`${base}/settings/updates`);
+      await expect(days).toHaveValue('3');
+      expect(await overflow(page)).toBeLessThanOrEqual(0);
+      await page.screenshot({ path: `.shots/settings-updates-${theme}-${width}.png` });
+      await page.goto(`${base}/stacks/library`);
+    }
+  }
+  // The same tag's Update now is the page's Update, with its review.
+  await page.locator('#stack-details > summary').click();
+  await line.getByRole('button', { name: /^Update web now$|^Update db now$/ }).first().press('Enter');
+  await expect(page.locator('#plan-result [data-host-update], #plan-result [data-plan-heading]').first()).toBeVisible();
+  await page.goto(`${base}/settings/updates`);
+  await days.fill('0');
+  await days.press('Enter');
+  await expect(page.locator('#wait-status')).toHaveText('Saved.');
+  await page.goto(`${base}/stacks/library`);
+  await page.locator('#stack-details > summary').click();
+  await line.locator('summary').click();
+  await line.getByRole('button', { name: 'Turn off' }).click();
+  await expect(line).toContainText('By itself: off');
 });
 
 // Changes the recipe, so it comes after what reads it.

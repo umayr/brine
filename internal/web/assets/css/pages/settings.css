@@ -65,3 +65,4 @@ h3 ~ .set-who:last-of-type { margin-bottom: var(--space-3); }
 .set-alert-edit[open] > summary { margin-bottom: var(--space-3); }
 #factors .ui-field-row { margin-top: var(--space-5); }
 #factors .ui-table + .set-note { margin-top: var(--space-3); }
+.ui-settings-body .set-days { width: 6rem; flex: none; }

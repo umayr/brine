@@ -753,6 +753,9 @@ message CheckImageVersionsRequest {
   string reference = 3;
   // login, for the reference's registry, is used for this check only.
   RegistryCredentials login = 4;
+  // also_tags are later tags answered before, to be answered in also while the
+  // registry still lists them.
+  repeated string also_tags = 5;
 }
 
 // NewerTag is a later version of the deployed tag.
@@ -775,6 +778,9 @@ message CheckImageVersionsResponse {
   string source = 4;
   // not_sent is as in CheckImageUpdateResponse.
   string not_sent = 5;
+  // also are those of also_tags that are not in newer and are still listed,
+  // with no step.
+  repeated NewerTag also = 6;
 }
 
 message StreamHostMetricsRequest {

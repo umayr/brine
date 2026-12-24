@@ -6,7 +6,7 @@
 <h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">General</h2>
-  <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API.</p>
+  <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API. Image update checks are under <a href="/settings/updates">Updates</a>.</p>
   {{if not .BrowserSession}}
   <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage credentials.{{else}}Authentication is disabled. Credentials can’t be managed here.{{end}}</p>
   {{else}}
@@ -99,18 +99,6 @@
     {{end}}
   </section>
   {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-close"}}
-  {{with .Updates}}
-  <section class="set-section" aria-labelledby="updates-heading">
-    <h3 id="updates-heading" class="set-subhead">Image updates</h3>
-    <div class="ui-field-row">
-      <div><label for="image-updates" class="ui-field-row-label">Check for newer images</label><div id="image-updates-desc" class="ui-field-row-desc">Asks each stack’s host every few hours, and for later version tags daily. Nothing is pulled.</div></div>
-      <input type="checkbox" class="ui-switch" id="image-updates" name="enabled" aria-describedby="image-updates-desc" {{if .On}}checked{{end}}{{if .Unreadable}} disabled{{end}}
-        hx-post="/settings/general/image-updates" hx-trigger="change" hx-swap="none"
-        hx-on::after-request="document.getElementById('image-updates-status').textContent = event.detail.successful ? 'Saved.' : 'The setting may not be saved. Reload before relying on it.'">
-    </div>
-    <p id="image-updates-status" class="set-note" role="status">{{if .Unreadable}}The saved update checks cannot be read, so nothing is checked.{{end}}</p>
-  </section>
-  {{end}}
   {{end}}
 </div></div>
 {{if .BrowserSession}}
