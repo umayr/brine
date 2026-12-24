@@ -37,7 +37,7 @@ func TestNetworkValidationErrors(t *testing.T) {
 		{"unknown reference", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "nope"}), `unknown network "nope"`},
 		{"duplicate declaration", netConfig([]NetworkDeclaration{managedBack, managedBack}), `duplicate network declaration "back"`},
 		{"duplicate attachment", netConfig([]NetworkDeclaration{managedBack}, NetworkAttachment{Network: "back"}, NetworkAttachment{Network: "back"}), `duplicate attachment to network "back"`},
-		{"non-bridge managed driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, Driver: "macvlan"}}), `unsupported driver "macvlan"`},
+		{"unknown driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkManaged, Driver: "overlay"}}), `unsupported driver "overlay"`},
 		{"external with driver", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Driver: "bridge"}}), `must not set a driver`},
 		{"internal on external", netConfig([]NetworkDeclaration{{Name: "m", Ownership: NetworkExternal, Internal: true}}), `internal is only valid for managed`},
 		{"reserved default declaration", netConfig([]NetworkDeclaration{{Name: "default", Ownership: NetworkManaged}}), `reserved for the implicit stack network`},
@@ -233,7 +233,7 @@ func TestNetworkJSONBoundaries(t *testing.T) {
 		{"unknown property", `{"networks":[` + decl + `,"ipam":{}}],"services":{"s":{"image":"x"}}}`, `unknown property "ipam"`},
 		{"null aliases", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":null}]}}}`, "aliases"},
 		{"null attachment network", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":null,"aliases":[]}]}}}`, "network"},
-		{"unknown attachment property", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":[],"ipv4Address":"10.0.0.2"}]}}}`, `unknown property "ipv4Address"`},
+		{"unknown attachment property", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":[],"priority":1}]}}}`, `unknown property "priority"`},
 		{"valid attachment", `{"networks":[` + decl + `}],"services":{"s":{"image":"x","networks":[{"network":"a","aliases":["x"]}]}}}`, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

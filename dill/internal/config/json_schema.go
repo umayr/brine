@@ -28,7 +28,11 @@ func nullableSchemaField(t reflect.Type, name string) bool {
 	case reflect.TypeOf(Job{}):
 		return name == "user" || name == "environment" || name == "volumes" || name == "mounts" || name == "dependsOn" || name == "afterJobs" || name == "capDrop" || name == "timeout" || name == "entrypoint"
 	case reflect.TypeOf(NetworkDeclaration{}):
-		return name == "engineName" || name == "driver"
+		return name == "engineName" || name == "driver" || name == "parent" || name == "mode" || name == "ipv4" || name == "ipv6"
+	case reflect.TypeOf(NetworkAttachment{}):
+		return name == "ipv4Address" || name == "ipv6Address" || name == "macAddress"
+	case reflect.TypeOf(Subnet{}):
+		return name == "ipRange"
 	case reflect.TypeOf(Port{}):
 		return name == "published" || name == "hostIp"
 	case reflect.TypeOf(Mount{}):

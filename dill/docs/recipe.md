@@ -129,7 +129,7 @@ Mounts (every `target` is an absolute container path other than `/`):
 
 `Port`: `target` (1 to 65535), `published` (0 to 65535; 0 picks a free port; omitted publishes nothing), `protocol` (`tcp` default, `udp`, `sctp`), `hostIp` (needs `published`). Two services cannot publish the same port and protocol on overlapping addresses; an unset, `0.0.0.0` or `::` address overlaps everything.
 
-`NetworkAttachment`: `network` (a declared name or `"default"`), `aliases` (distinct).
+`NetworkAttachment`: `network` (a declared name or `"default"`), `aliases` (distinct), and fixed `ipv4Address`, `ipv6Address`, `macAddress`. An IP address needs a network with a subnet holding it: a managed one that declares it, or an external one.
 
 ### Limits and privileges
 
@@ -179,7 +179,10 @@ See [data](data.md).
 | `name` | required | Not `default` |
 | `ownership` | `"managed"` | `external` must already exist |
 | `engineName` | `name` (external), `<stack>_<name>` (managed) | Not `bridge`, `host`, `none`, `default` |
-| `driver` | bridge | Only `"bridge"`, managed only |
+| `driver` | bridge | `"bridge"`, `"macvlan"` or `"ipvlan"`, managed only |
+| `parent` | none | Host interface; required by `macvlan` and `ipvlan` |
+| `mode` | `bridge` (macvlan), `l2` (ipvlan) | macvlan: `bridge`, `private`, `vepa`, `passthru`; ipvlan: `l2`, `l3`, `l3s` |
+| `ipv4`, `ipv6` | engine picks | `Subnet { subnet; gateway; ipRange }`, `ipRange` optional; `macvlan` and `ipvlan` need `ipv4`; [own addresses](networks.md#give-a-container-its-own-address-at-home) |
 | `internal` | `false` | No outside connectivity; managed only |
 
 ## Job

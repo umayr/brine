@@ -10,7 +10,6 @@ import (
 	"net"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -50,6 +49,10 @@ const (
 	CheckData = "data.in-use"
 	// CheckSnapshot is whether a save can run. It reports only a failure.
 	CheckSnapshot = "snapshot.ready"
+	// CheckParentInterface is whether the parent of a macvlan or ipvlan network
+	// to be created is on the host. It reports only [CheckUnknown]: a Dill that
+	// can see the host's interfaces refuses a missing one instead.
+	CheckParentInterface = "network.parent"
 	// CheckStorage is whether a mount holds the storage marker the recipe expects
 	// there. Only a container can tell, so a Plan reports it as deferred, and
 	// Apply looks after the pulls and before it changes anything.
@@ -65,6 +68,9 @@ const (
 	CheckLogRotation     = orchestrator.LimitLogRotation
 	CheckUnpublishedPort = orchestrator.LimitUnpublishedPort
 	CheckMultiNetwork    = orchestrator.LimitMultiNetwork
+	// CheckNetworkAddressing is macvlan, ipvlan or a MAC address the engine
+	// cannot do.
+	CheckNetworkAddressing = orchestrator.LimitNetworkAddressing
 )
 
 // Check is one thing looked at before a deployment.
@@ -98,8 +104,6 @@ type PlanImage struct {
 // The mounts of the engine's kernel that tell what this process can see.
 const procNet = "/proc/net"
 
-var containerMarkers = []string{"/.dockerenv", "/run/.containerenv", "/run/systemd/container"}
-
 // listener is a socket of this network namespace that holds a port.
 type listener struct {
 	ip       net.IP
@@ -114,41 +118,10 @@ type visibility struct {
 	listeners []listener
 }
 
-// sameHost reports whether this process is shown to be in the engine's network
-// namespace. A container can be given the host's name, so a marker decides.
-func sameHost(goos, hostname, kernel, engineHostname, engineKernel string, contained bool) bool {
-	return goos == "linux" && !contained && hostname != "" && kernel != "" &&
-		hostname == engineHostname && kernel == engineKernel
-}
-
-func inContainer() bool {
-	for _, marker := range containerMarkers {
-		if _, err := os.Lstat(marker); !errors.Is(err, fs.ErrNotExist) {
-			return true
-		}
-	}
-	return false
-}
-
 // look reads the listeners of this namespace, when it is the engine's. Nothing
 // is bound to find out.
 func look(ctx context.Context, engine orchestrator.Engine) visibility {
-	source, ok := engine.(interface {
-		HostIdentity(context.Context) (string, string, error)
-	})
-	if !ok || runtime.GOOS != "linux" {
-		return visibility{}
-	}
-	engineHostname, engineKernel, err := source.HostIdentity(ctx)
-	if err != nil {
-		return visibility{}
-	}
-	hostname, err := os.Hostname()
-	if err != nil {
-		return visibility{}
-	}
-	kernel, err := os.ReadFile("/proc/sys/kernel/osrelease")
-	if err != nil || !sameHost(runtime.GOOS, hostname, strings.TrimSpace(string(kernel)), engineHostname, engineKernel, inContainer()) {
+	if !orchestrator.SharesHostNetwork(ctx, engine) {
 		return visibility{}
 	}
 	listeners, err := readListeners(procNet)
@@ -672,7 +645,29 @@ func (ev *evaluated) jobChecks(steps []core.JobStep) []Check {
 func (ev *evaluated) checks(changes []Change, hooks []plan.HookStep, found observed) []Check {
 	paths := bindPaths{root: ev.root, bindRoot: ev.bindRoot, ship: ev.ship}
 	out := append(bindChecks(ev.cfg, ev.stack, ev.request.SkipSnapshots, changes, hooks, paths, found.users), portChecks(ev.cfg, ev.stack, changes, found)...)
+	out = append(out, parentChecks(ev.cfg, ev.stack, changes, found.sight.seen)...)
 	return ev.presented(append(out, dataChecks(ev.cfg, ev.stack, changes, found.composed)...))
+}
+
+func parentChecks(cfg *config.DillConfig, stack string, changes []Change, seen bool) []Check {
+	if seen {
+		return nil
+	}
+	var out []Check
+	for _, d := range cfg.Networks {
+		if d.Parent == "" {
+			continue
+		}
+		name := cmp.Or(d.EngineName, config.ManagedNetworkName(stack, d.Name))
+		if slices.ContainsFunc(changes, func(c Change) bool {
+			return c.Resource.Kind == Network && c.Resource.Name == name && c.Verb == VerbCreate
+		}) {
+			out = append(out, Check{ID: CheckParentInterface, Status: CheckUnknown, Resource: Resource{Kind: Network, Name: name},
+				Detail: "whether the host has interface " + d.Parent + " cannot be seen from here; if it does not, the engine refuses the network before any container is changed",
+				Remedy: "check the interface name on the host"})
+		}
+	}
+	return out
 }
 
 // presented are checks without the recipe's values, sorted.
