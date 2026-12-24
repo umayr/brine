@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
+	"github.com/umayr/brine/internal/pkl"
 )
 
 // CheckDraft evaluates files nobody has accepted as the project of a stack,
@@ -51,6 +52,7 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 		}
 	}
 	options := *r.InProcess
+	pkl.FetchSchema(ctx, options, files[entrypoint])
 	options.Stack, options.NoNetwork, options.MemoryLimit = stack, true, host.DraftMemoryLimit
 	result, err := host.Validate(ctx, options, host.Recipe{Root: folder, Entrypoint: entrypoint, Variables: variables}, nil)
 	if err != nil {

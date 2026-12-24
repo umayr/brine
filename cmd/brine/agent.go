@@ -21,6 +21,7 @@ import (
 	"github.com/umayr/brine/internal/agenthost"
 	"github.com/umayr/brine/internal/agentlink"
 	"github.com/umayr/brine/internal/engine"
+	schemas "github.com/umayr/brine/internal/pkl"
 )
 
 // keepImages is how many replaced images Dill keeps for each service, to go
@@ -222,7 +223,10 @@ func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(st
 		mu.Lock()
 		opened = h
 		mu.Unlock()
-		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship}, nil
+		fetch := func(ctx context.Context, entrypoint string) {
+			schemas.FetchSchema(ctx, host.ValidateOptions{PklPath: pklPath, PklCacheDir: folders["pkl-cache"]}, entrypoint)
+		}
+		return &agenthost.Deploying{Deployer: h, Snapshots: folders["snapshots"], BindRoot: bindRoot, BindPath: bindPath(dir), ShipBinds: ship, FetchSchema: fetch}, nil
 	}
 	return open, func() {
 		mu.Lock()

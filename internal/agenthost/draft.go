@@ -105,6 +105,14 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 			recipe.BindRoot, shown = empty, strings.NewReplacer(project, begin.GetStack(), empty, path)
 		}
 	}
+	if d.FetchSchema != nil {
+		if in, err := os.OpenRoot(project); err == nil {
+			if text, err := in.ReadFile(filepath.FromSlash(begin.GetEntrypoint())); err == nil {
+				d.FetchSchema(ctx, string(text))
+			}
+			_ = in.Close()
+		}
+	}
 	// Whether a privileged service may be deployed is asked when it is. The plan
 	// itself needs to be told to go past it.
 	plan, err := d.Deployer.Plan(ctx, host.Request{Action: host.Up, Stack: begin.GetStack(), Recipe: &recipe, Draft: true, AllowPrivileged: true})

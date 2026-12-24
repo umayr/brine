@@ -15,6 +15,7 @@ import (
 
 	"github.com/umayr/brine/internal/agents"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/pkl"
 )
 
 // The server is off until an owner turned it on, and whenever its settings are
@@ -114,6 +115,16 @@ func (rig *proposeRig) tools(token string) (names []string) {
 		names = append(names, tool.Name)
 	}
 	return names
+}
+
+// The guide is the same for every Brine, so its answer says what this one uses.
+func TestTheGuideNamesThisBrinesSchema(t *testing.T) {
+	rig := newProposeRig(t)
+	token := rig.agent("bot", auth.Proposal{New: true})
+	rig.mcpOn("guide")
+	if text, failed := rig.tool(token, "guide", nil); failed || !strings.Contains(text, pkl.SchemaURI) || !strings.Contains(text, "Do not deploy") {
+		t.Fatal(text)
+	}
 }
 
 // A tool that is off is not listed and cannot be called.

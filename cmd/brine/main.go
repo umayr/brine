@@ -60,6 +60,7 @@ func effectiveEngineHost(cfg *config.Config) string {
 }
 
 func run() error {
+	pkl.UseVersion(version)
 	if len(os.Args) > 1 && os.Args[1] == "agent" {
 		return runAgent(os.Args[2:])
 	}
@@ -68,7 +69,6 @@ func run() error {
 		// listens, whatever --port and --bind it was given.
 		return server.Healthcheck(context.Background(), 4*time.Second)
 	}
-	pkl.UseVersion(version)
 	cfg := config.Default()
 
 	flag.StringVar(&cfg.Port, "port", cfg.Port, "HTTP listen port")
