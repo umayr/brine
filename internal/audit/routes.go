@@ -152,6 +152,10 @@ var Routes = map[string]Rule{
 	"POST /settings/git":             {"git.credential.save", nil},
 	"POST /settings/git/fingerprint": {"git.credential.check", nil},
 	"POST /settings/git/delete":      {"git.credential.delete", nil},
+	// Registry logins: likewise.
+	"POST /settings/registries":        {"registry.login.save", nil},
+	"POST /settings/registries/delete": {"registry.login.delete", nil},
+	"POST /settings/registries/test":   {"registry.login.test", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},

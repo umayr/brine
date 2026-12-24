@@ -606,9 +606,10 @@ func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	for want, err := range map[string]error{
-		"take_over_needs_review: existing volumes a, b":                   &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
-		"take_over_needs_review: volumes unknown":                         &hostdeploy.TakeOverError{Unknown: true},
-		"pull_login_required: example.com/a:1 (login missing or refused)": &web.PullError{Image: "example.com/a:1", Login: true},
+		"take_over_needs_review: existing volumes a, b":                                                                                  &hostdeploy.TakeOverError{Volumes: []string{"a", "b"}},
+		"take_over_needs_review: volumes unknown":                                                                                        &hostdeploy.TakeOverError{Unknown: true},
+		"pull_login_required: example.com/a:1 (example.com refused it, and no saved login was used)":                                     &web.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com"},
+		"pull_login_required: example.com/a:1 (example.com refused the saved login, or it has no access to this image)":                  &web.PullError{Image: "example.com/a:1", Login: true, Registry: "example.com", Saved: true},
 		"platform_with_registry_login: platform set by db; registry login needed by web; pull the images on the host first, then deploy": &web.PlatformLoginError{Platform: []string{"db"}, Login: []string{"web"}},
 	} {
 		if got := apiRefusalReason(nil, err); got != want {
