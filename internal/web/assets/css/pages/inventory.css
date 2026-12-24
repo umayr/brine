@@ -30,8 +30,8 @@
 .ctr-label { margin: var(--space-5) 0 var(--space-1); color: var(--text-dim); font-size: var(--font-size-sm); font-weight: var(--font-weight-normal); }
 .ctr-list, .ctr-members { list-style: none; margin: 0; padding: 0; }
 .ctr-list[hidden], .ctr-group[hidden], .ctr-members[hidden], .ctr-row[hidden] { display: none; }
-.ctr-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-2); min-height: var(--ctr-row); min-width: 0; border-radius: var(--radius-control); cursor: pointer; }
-.ctr-chev { display: inline-flex; align-items: center; justify-content: center; width: var(--ctr-indent); height: var(--ctr-row); padding: 0; border: 0; background: none; color: var(--text-dim); border-radius: var(--radius-control); cursor: pointer; }
+.ctr-head { display: flex; align-items: center; flex-wrap: wrap; gap: 0 var(--space-2); min-height: var(--ctr-row); min-width: 0; padding-left: calc(var(--ctr-indent) + var(--space-2)); border-radius: var(--radius-control); cursor: pointer; }
+.ctr-chev { margin-left: calc(-1 * (var(--ctr-indent) + var(--space-2))); display: inline-flex; align-items: center; justify-content: center; width: var(--ctr-indent); height: var(--ctr-row); padding: 0; border: 0; background: none; color: var(--text-dim); border-radius: var(--radius-control); cursor: pointer; }
 .ctr-chev[aria-expanded="true"] svg { transform: rotate(90deg); }
 .ctr-name { min-width: 0; font-weight: var(--font-weight-semibold); overflow-wrap: anywhere; }
 .ctr-row { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(11rem, 18rem) minmax(0, 1fr) 3.5rem; align-items: center; column-gap: var(--space-4); min-height: var(--ctr-row); padding-left: var(--ctr-indent); border-radius: var(--radius-control); cursor: pointer; }
@@ -45,7 +45,7 @@
 .ctr-stale { text-decoration: underline dotted; text-underline-offset: 3px; }
 .ctr-act { display: flex; justify-content: flex-end; }
 /* The shell gives every button a touch height; a link in a row is no taller than the row. */
-.ui-app .ctr-act .ui-button { min-block-size: var(--control-height-xs); padding-block: 0; }
+.ui-app .ctr-act .ui-button { min-block-size: var(--control-height-xs); padding-block: 0; color: var(--text-muted); font-weight: var(--font-weight-normal); }
 .ctr-empty { margin: var(--space-4) 0; color: var(--text-muted); text-align: center; overflow-wrap: anywhere; }
 .ctr-empty p { margin: var(--space-1-5) 0 var(--space-2); }
 
