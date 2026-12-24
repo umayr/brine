@@ -6,12 +6,28 @@ const base = testURL(115, '');
 
 test.describe.configure({ mode: 'serial' });
 
+// One sign-in for the file: the server limits them.
+let cookies;
+async function open(page, path) {
+  if (cookies) {
+    await page.context().addCookies(cookies);
+    await page.goto(`${base}${path}`);
+    return;
+  }
+  await page.goto(`${base}/login?next=${encodeURIComponent(path)}`);
+  await page.getByLabel('Username', { exact: true }).fill('admin');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-only-not-a-secret');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.waitForURL(`**${path}`);
+  cookies = await page.context().cookies();
+}
+
 for (const theme of ['light', 'dark']) {
   for (const width of [1440, 390]) {
     test(`the New network dialog fits, ${theme} at ${width}`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.addInitScript(value => localStorage.setItem('theme', value), theme);
-      await page.goto(`${base}/resources`);
+      await open(page, '/resources');
       await page.getByRole('button', { name: 'New network' }).click();
       const dialog = page.getByRole('dialog', { name: 'New network' });
       await dialog.getByText('More', { exact: true }).click();
@@ -26,7 +42,7 @@ for (const theme of ['light', 'dark']) {
 }
 
 test('a Plan that misses a network makes it and plans again', async ({ page }) => {
-  await page.goto(`${base}/stacks/homepage`);
+  await open(page, '/stacks/homepage');
   await page.getByRole('button', { name: /^Plan/ }).first().click();
   const offer = page.getByRole('button', { name: 'Make this network' });
   await expect(offer).toBeVisible();
@@ -40,9 +56,10 @@ test('a Plan that misses a network makes it and plans again', async ({ page }) =
 });
 
 test('by keyboard: a refusal is said, and a network made elsewhere needs its name', async ({ page }) => {
-  await page.goto(`${base}/resources`);
+  await open(page, '/resources');
   await page.getByRole('button', { name: 'New network' }).press('Enter');
   const dialog = page.getByRole('dialog', { name: 'New network' });
+  await expect(dialog.getByLabel('Name')).toBeFocused();
   await page.keyboard.type('byhand');
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('alert')).toContainText('already has a network byhand');

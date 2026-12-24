@@ -7,7 +7,7 @@ test('local read-only inventory distinguishes attachment and independent engine 
   await expect(page.getByRole('heading', { name: 'Networks & volumes' })).toBeVisible();
   const networks = page.getByRole('table', { name: 'Networks' });
   const volumes = page.getByRole('table', { name: 'Volumes' });
-  await expect(networks.getByRole('row').filter({ hasText: 'fixture-net' })).toContainText(/192\.0\.2\.0\/24\s*grafana\s*Not flagged/);
+  await expect(networks.getByRole('row').filter({ hasText: 'fixture-net' })).toContainText(/192\.0\.2\.0\/24\s*grafana\s*may be incomplete\s*None reported\s*Not flagged/);
   await expect(volumes.getByRole('row').filter({ hasText: 'fixture-data' })).toContainText('Not flagged');
   await expect(volumes.getByRole('row').filter({ hasText: 'fixture-unused' })).toContainText('Unused candidate');
   await expect(volumes.getByRole('row').filter({ hasText: 'fixture-unknown' })).toContainText('Unavailable');

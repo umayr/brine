@@ -12,7 +12,7 @@
 {{/* resource-networks: one host's networks and what may be done to them. Data:
      web.networkList. */ -}}
 {{define "resource-networks"}}{{$l := .}}
-<table class="ui-table ui-table-cards inv-table" aria-label="Networks on {{.HostName}}">
+<table class="ui-table ui-table-cards inv-table lib-table" aria-label="Networks on {{.HostName}}">
   <thead><tr><th scope="col">Network</th><th scope="col">Driver / scope</th><th scope="col">Subnets</th><th scope="col">Observed containers</th><th scope="col">Stacks</th><th scope="col">Usage signal</th><th scope="col" class="ui-cell-right"><span class="sr-only">Actions</span></th></tr></thead>
   <tbody>{{range $l.Rows}}
     <tr class="ui-row" data-row data-inventory-row data-network="{{.Name}}">

@@ -7,7 +7,7 @@ test('managed fixture servers receive bounded graceful shutdown', () => {
   delete process.env.BRINE_VISUAL_PASSWORD;
   process.env.BRINE_CREDENTIAL_FIXTURE_DIR = '/synthetic-browser-test-dir';
   const config = require('../playwright.config.js');
-  assert.equal(config.webServer.length, 29);
+  assert.equal(config.webServer.length, 30);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-big-stack')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--scenario unavailable')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-webhooks')).length, 2);
@@ -16,7 +16,7 @@ test('managed fixture servers receive bounded graceful shutdown', () => {
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-deployed')).length, 1);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-activity')).length, 3);
   assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-managed-secrets')).length, 1);
-  assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-local-deploys')).length, 3);
+  assert.equal(config.webServer.filter(server => server.command.includes('--synthetic-local-deploys')).length, 4);
   for (const server of config.webServer) {
     assert.deepEqual(server.gracefulShutdown, { signal: 'SIGTERM', timeout: 5000 });
   }
@@ -38,7 +38,7 @@ const portsOf = ({ servers, env }) => [
 
 test('test ports keep their defaults and all follow BRINE_TEST_PORT_BASE', () => {
   const defaults = loadConfig({});
-  const expected = [82, 83, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 102, 141, 150, 151, 152, 161, 260, 263, 270, 273, 276, 279].map(o => 18000 + o);
+  const expected = [82, 83, 85, 86, 87, 88, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 100, 102, 115, 141, 150, 151, 152, 161, 260, 263, 270, 273, 276, 279].map(o => 18000 + o);
   assert.deepEqual([...new Set(portsOf(defaults))].sort(), expected.sort());
   const urls = defaults.servers.map(s => new URL(s.url).port);
   assert.deepEqual(urls.filter((p, i) => urls.indexOf(p) !== i), [], 'two servers share a port');

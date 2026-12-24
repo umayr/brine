@@ -3,7 +3,8 @@
 (() => {
   const slot = document.getElementById('network-dialog-slot');
   if (!slot) return;
-  slot.addEventListener('htmx:afterSwap', event => {
+  // Settled, so htmx has taken the form over before anyone can send it.
+  slot.addEventListener('htmx:afterSettle', event => {
     if (event.target !== slot) return;
     const dialog = slot.querySelector('dialog');
     dialog.addEventListener('close', () => slot.replaceChildren());
