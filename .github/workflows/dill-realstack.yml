@@ -2,6 +2,7 @@ name: Dill real stacks (full set)
 
 on:
   workflow_dispatch:
+  workflow_call:
 
 jobs:
   docker:
