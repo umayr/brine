@@ -3,6 +3,7 @@
 .repo { display: flex; flex-direction: column; gap: var(--space-4); }
 .repo .ui-head, .repo .ui-meta, .repo .ui-note { margin-block: 0; }
 .repo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.repo .ui-table + .repo-actions { margin-top: var(--space-4); }
 .repo .ui-table tbody tr.ui-row { cursor: default; }
 .repo .ui-table tbody tr.ui-row:hover > td { background: none; }
 .repo-pick { display: inline-flex; align-items: center; gap: var(--space-2); }
