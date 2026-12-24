@@ -235,7 +235,7 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 	if list.Code != http.StatusOK || list.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("list: %d %v", list.Code, list.Header())
 	}
-	for _, row := range regexp.MustCompile(`(?s)<tr class="ui-row".*?</tr>`).FindAllString(list.Body.String(), -1) {
+	for _, row := range regexp.MustCompile(`(?s)<div class="ui-host" [^>]*>.*?\n  </div>`).FindAllString(list.Body.String(), -1) {
 		name := regexp.MustCompile(`<bdi>([^<]+)</bdi>`).FindStringSubmatch(row)[1]
 		rows[name] = row
 	}
@@ -243,11 +243,11 @@ func TestHostsPagesShowEveryState(t *testing.T) {
 		t.Fatalf("rows: %v", rows)
 	}
 	want := map[string][]string{
-		"live":        {`ui-state-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-live="disk"`, "Deploy", "Docker 27.4"},
-		"metrics-off": {`ui-state-ok`, `data-host-metrics="off"`, ">off<", "Read-only", "does not report metrics"},
-		"no-engine":   {`ui-state-err`, "Engine unavailable", "Unavailable", "cannot reach its container engine"},
-		"gone":        {`ui-state-unknown`, "Disconnected", "last known", "Docker 27.4", "Deploy"},
-		"unseen":      {`ui-state-unknown`, "Disconnected", "Not seen since Brine started", "Paired", ">Unknown<"},
+		"live":        {`ui-mark-ok`, "Connected", `data-host-metrics="live"`, `data-joined="20`, `data-spark="cpu"`, `data-fig="disk"`, "Docker 27.4"},
+		"metrics-off": {`ui-mark-ok`, `data-host-metrics="off"`, ">metrics off<", ">read-only<", "does not report metrics"},
+		"no-engine":   {`ui-mark-wrong`, "engine unavailable", ">unavailable<", "cannot reach its container engine"},
+		"gone":        {`ui-mark-unknown`, "Disconnected", "last known", "Docker 27.4", ">no answer"},
+		"unseen":      {`ui-mark-unknown`, "Disconnected", "not seen since Brine started", ">unknown<", ">—</span>"},
 	}
 	for name, parts := range want {
 		for _, part := range parts {

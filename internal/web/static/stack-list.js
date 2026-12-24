@@ -1,126 +1,174 @@
-// Stacks list behaviour: filter, state chips, column choice, row expansion and row click.
-// The inventory is swapped by HTMX every few seconds, so the filter, chip and expanded rows
-// live here and are re-applied after every swap. Nothing here changes server state.
+// The Dashboard and Stacks: #stack-inventory is read by HTMX when the page opens and again while
+// it is visible, following Live Updates. This file keeps what the reader has done across those
+// reads (filter, chip, sort, open parts), switches between list and table, and marks what is
+// shown as old when a read fails. Nothing here changes server state.
+
+// No poll while the tab is hidden or a dialog is being read: it would also take the focus that
+// closing the dialog gives back. Every offered interval is a multiple of the trigger's 5s.
+let stacksReadAt = 0;
+function stackPollAllowed() {
+  if (document.hidden || document.querySelector('dialog[open]')) return false;
+  let prefs = null;
+  try { prefs = JSON.parse(localStorage.getItem('brine-live-updates')); } catch (_) { /* defaults */ }
+  if (prefs?.enabled === false) return false;
+  const interval = [5, 10, 30, 60].includes(prefs?.interval) ? prefs.interval : 5;
+  return Date.now() - stacksReadAt >= interval * 1000 - 1000;
+}
+
 (() => {
-  const COLS_KEY = 'brine-stacks-columns';
-  const DEFAULT_COLS = { services: true, source: true, target: true, updated: true, revision: false, engine: false, created: false, lastop: false };
-  const inventory = document.getElementById('stack-inventory');
+  const root = document.getElementById('stack-inventory');
+  if (!root) return;
   const toolbar = document.querySelector('[data-stack-toolbar]');
-  if (!inventory || !toolbar) return;
-
-  const filterInput = toolbar.querySelector('input[data-filter]');
-  const chips = [...toolbar.querySelectorAll('[data-stack-chip]')];
-  const menu = toolbar.querySelector('[data-stack-columns]');
-  const heading = document.querySelector('[data-stack-count]');
-  const styleEl = document.createElement('style');
-  document.head.append(styleEl);
-
+  const page = toolbar ? 'stacks' : 'dashboard';
+  const errorBox = document.getElementById('stack-region-error');
+  const filter = toolbar?.querySelector('input[data-filter]');
+  const chips = toolbar ? [...toolbar.querySelectorAll('[data-stack-chip]')] : [];
   let chip = 'all';
-  const expanded = new Set();
+  let sort = { key: 'state', dir: 1 };
+  let last = null;
+  let openParts = [];
 
-  function storedColumns() {
-    try {
-      const value = JSON.parse(localStorage.getItem(COLS_KEY));
-      return value && typeof value === 'object' ? { ...DEFAULT_COLS, ...value } : { ...DEFAULT_COLS };
-    } catch (_) { return { ...DEFAULT_COLS }; }
+  const list = () => root.querySelector('[data-stack-list]');
+
+  // ------------------------------------------------------------ sort
+
+  const numeric = { state: true, deployed: true };
+  function sortRows() {
+    const table = root.querySelector('table.ui-tv');
+    if (!table) return;
+    const heads = [...table.querySelectorAll('th button[data-sort]')];
+    if (!heads.some(b => b.dataset.sort === sort.key)) sort = { key: 'state', dir: 1 };
+    for (const button of heads) button.closest('th').setAttribute('aria-sort', button.dataset.sort === sort.key ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none');
+    const column = heads.findIndex(b => b.dataset.sort === sort.key);
+    const body = table.tBodies[0];
+    const rows = [...body.rows];
+    const value = (row, i) => row.cells[i].dataset.v || '';
+    const sorted = [...rows].sort((a, b) => {
+      const x = value(a, column), y = value(b, column);
+      const order = numeric[sort.key] ? Number(x) - Number(y) : x.localeCompare(y);
+      return order * sort.dir || value(a, 0).localeCompare(value(b, 0));
+    });
+    if (sorted.every((row, i) => row === rows[i])) return;
+    const focused = document.activeElement;
+    body.append(...sorted);
+    if (body.contains(focused)) focused.focus({ preventScroll: true });
   }
-  let columns = storedColumns();
 
-  function applyColumns() {
-    const hidden = Object.keys(DEFAULT_COLS).filter(key => !columns[key]);
-    styleEl.textContent = hidden.map(key => `#stack-inventory [data-col="${key}"] { display: none; }`).join('\n');
-    for (const box of menu.querySelectorAll('[data-col-toggle]')) box.checked = Boolean(columns[box.dataset.colToggle]);
-  }
-  menu.addEventListener('change', event => {
-    const box = event.target.closest('[data-col-toggle]');
-    if (!box) return;
-    columns[box.dataset.colToggle] = box.checked;
-    try { localStorage.setItem(COLS_KEY, JSON.stringify(columns)); } catch (_) { /* applied for this tab only */ }
-    applyColumns();
-  });
-  window.addEventListener('storage', event => {
-    if (event.key !== COLS_KEY && event.key !== null) return;
-    columns = storedColumns();
-    applyColumns();
-  });
-  document.addEventListener('click', event => {
-    if (menu.open && !menu.contains(event.target)) menu.open = false;
-  });
-  menu.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && menu.open) { menu.open = false; menu.querySelector('summary').focus(); event.stopPropagation(); }
-  });
-
-  const rows = () => [...inventory.querySelectorAll('tr[data-stack-name]')];
-  const detail = row => document.getElementById(row.dataset.expandTarget);
-
-  function setExpanded(row, open) {
-    const target = detail(row);
-    row.setAttribute('aria-expanded', String(open));
-    const toggle = row.querySelector('[data-expand-toggle]');
-    if (toggle) toggle.setAttribute('aria-expanded', String(open));
-    if (target) target.hidden = !open;
-    if (open) expanded.add(row.dataset.stackName); else expanded.delete(row.dataset.stackName);
-  }
+  // ------------------------------------------------------------ filter and chips
 
   function apply() {
-    const table = inventory.querySelector('[data-stack-table]');
-    const has = Boolean(table);
-    toolbar.hidden = !has;
-    if (heading) heading.textContent = has ? table.dataset.total : '';
-    if (!has) return;
-    for (const key of ['running', 'attention', 'stopped']) toolbar.querySelector(`[data-chip-count="${key}"]`).textContent = table.dataset[key];
-    toolbar.querySelector('[data-chip-count="all"]').textContent = table.dataset.total;
-    for (const button of chips) button.setAttribute('aria-pressed', String(button.dataset.stackChip === chip));
-    const query = filterInput.value.trim().toLowerCase();
+    const stacks = list();
+    sortRows();
+    if (!toolbar) return;
+    toolbar.hidden = !stacks;
+    if (!stacks) return;
+    const total = Number(stacks.dataset.total);
+    filter.placeholder = `Filter ${total} stack${total === 1 ? '' : 's'}`;
+    for (const button of chips) {
+      const key = button.dataset.stackChip;
+      const count = key === 'all' ? total : Number(stacks.dataset[key]);
+      button.querySelector('[data-chip-count]').textContent = String(count);
+      button.hidden = key !== 'all' && key !== chip && !count;
+      button.setAttribute('aria-pressed', String(key === chip));
+    }
+    const query = filter.value.trim().toLowerCase();
     let shown = 0;
-    for (const row of rows()) {
-      const match = (chip === 'all' || row.dataset.chip === chip) && (!query || row.dataset.filterText.toLowerCase().includes(query));
+    for (const row of stacks.querySelectorAll('[data-stack]')) {
+      const match = (chip === 'all' || row.dataset.tags.split(' ').includes(chip)) && (!query || row.dataset.text.toLowerCase().includes(query));
       row.hidden = !match;
-      const open = expanded.has(row.dataset.stackName);
-      setExpanded(row, open);
-      const target = detail(row);
-      if (target) target.hidden = !match || !open;
       if (match) shown++;
     }
-    const none = inventory.querySelector('[data-stack-nomatch]');
-    if (none) none.hidden = shown > 0;
-    const summary = inventory.querySelector('[data-stack-summary]');
-    if (summary) {
-      const total = Number(table.dataset.total);
-      summary.textContent = shown === total ? `${total} stack${total === 1 ? '' : 's'}` : `${shown} of ${total} stacks shown`;
+    const filtering = chip !== 'all' || query !== '';
+    for (const head of stacks.querySelectorAll('[data-group-head]')) {
+      const body = head.nextElementSibling;
+      head.hidden = body.hidden = filtering && !body.querySelector('[data-stack]:not([hidden])');
     }
+    stacks.querySelector('[data-stack-nomatch]').hidden = shown > 0;
   }
 
-  filterInput.addEventListener('input', apply);
-  for (const button of chips) {
-    button.addEventListener('click', () => { chip = button.dataset.stackChip; apply(); });
-  }
-  document.getElementById('stack-refresh')?.addEventListener('click', () => htmx.trigger(inventory, 'refresh-stacks'));
+  filter?.addEventListener('input', apply);
+  for (const button of chips) button.addEventListener('click', () => { chip = button.dataset.stackChip; apply(); });
 
-  // Keyboard expansion goes through app.js (space, arrows); keep our set in step with it.
-  inventory.addEventListener('brine:row-toggle', event => {
-    const row = event.target.closest('tr[data-stack-name]');
-    if (!row) return;
-    const open = event.detail.expanded;
-    row.querySelector('[data-expand-toggle]')?.setAttribute('aria-expanded', String(open));
-    if (open) expanded.add(row.dataset.stackName); else expanded.delete(row.dataset.stackName);
+  // ------------------------------------------------------------ reading
+
+  // The first answer does not wait for a slow host. A page that already shows something asks
+  // for all of it, and one that shows a host as being read asks once more.
+  let quick = true;
+  function reread() {
+    quick = true;
+    last = null;
+    htmx.trigger(root, 'htmx:abort');
+    htmx.trigger(root, 'refresh-stacks');
+  }
+
+  function failed() {
+    last = null;
+    root.setAttribute('data-stale', '');
+    const template = document.getElementById('stacks-request-error');
+    if (errorBox && !errorBox.childElementCount) {
+      errorBox.append(template.content.cloneNode(true));
+    }
+    // Nothing was ever shown: the loading row must not stay.
+    root.querySelector('.stacks-state .ui-spinner')?.closest('.stacks-state').remove();
+    const headline = root.querySelector('.ui-headline-text');
+    if (headline) headline.textContent = 'Could not refresh. What is shown may be old.';
+  }
+
+  const own = event => event.detail.elt === root;
+  root.addEventListener('htmx:configRequest', event => {
+    if (own(event) && !quick) event.detail.headers['X-Brine-Wait'] = 'all';
   });
-
-  inventory.addEventListener('click', event => {
-    const toggle = event.target.closest('[data-expand-toggle]');
-    if (toggle) {
-      const row = toggle.closest('tr[data-stack-name]');
-      setExpanded(row, row.getAttribute('aria-expanded') !== 'true');
+  root.addEventListener('htmx:beforeRequest', event => { if (own(event)) stacksReadAt = Date.now(); });
+  root.addEventListener('htmx:beforeSwap', event => {
+    if (event.detail.target !== root) return;
+    const url = event.detail.xhr.responseURL;
+    if (url && new URL(url).pathname === '/login') {
+      event.detail.shouldSwap = false;
+      failed();
       return;
     }
-    const row = event.target.closest('tr[data-href]');
-    if (!row || event.defaultPrevented) return;
-    // Links, buttons, the relative time (it reveals the exact time) and selected text keep their own behaviour.
-    if (event.target.closest('a, button, time, summary, input, label, .ui-row-actions') || String(getSelection())) return;
+    if (event.detail.xhr.status !== 200) return;
+    errorBox?.replaceChildren();
+    root.removeAttribute('data-stale');
+    // The same answer again is left alone, so nothing under the reader moves.
+    if (event.detail.serverResponse === last) {
+      event.detail.shouldSwap = false;
+      return;
+    }
+    last = event.detail.serverResponse;
+    openParts = [...root.querySelectorAll('details[open][id]')].map(node => node.id);
+  });
+  root.addEventListener('htmx:afterSwap', event => {
+    if (event.detail.target !== root) return;
+    for (const id of openParts) document.getElementById(id)?.setAttribute('open', '');
+    apply();
+    quick = false;
+    if (root.querySelector('[data-still-reading]')) setTimeout(() => htmx.trigger(root, 'refresh-stacks'), 0);
+  });
+  root.addEventListener('htmx:sendError', event => { if (own(event)) failed(); });
+  root.addEventListener('htmx:responseError', event => { if (own(event)) failed(); });
+
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-refresh]')) { reread(); return; }
+    const head = event.target.closest('th button[data-sort]');
+    if (head) {
+      sort = { key: head.dataset.sort, dir: sort.key === head.dataset.sort ? -sort.dir : 1 };
+      sortRows();
+      return;
+    }
+    const choice = event.target.closest('[data-view-choice]');
+    if (choice) {
+      const view = choice.dataset.viewChoice;
+      document.cookie = `brine-view-${page}=${view}; Path=/; Max-Age=31536000; SameSite=Strict`;
+      for (const button of document.querySelectorAll('[data-view-choice]')) button.setAttribute('aria-pressed', String(button.dataset.viewChoice === view));
+      reread();
+      return;
+    }
+    // A row opens its stack. Links, buttons, the relative time and selected text keep their own behaviour.
+    const row = event.target.closest('[data-stack][data-href]');
+    if (!row || event.defaultPrevented || event.target.closest('a, button, time, summary, input, label') || String(getSelection())) return;
     location.assign(row.dataset.href);
   });
 
-  inventory.addEventListener('htmx:afterSwap', apply);
-  applyColumns();
   apply();
 })();

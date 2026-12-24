@@ -86,7 +86,7 @@ test('plain-text failures are listed with no line, and a new run clears marks', 
 });
 
 test('saved entrypoint validation lists locations without editor controls', async ({ page }) => {
-  await page.goto(new URL('/stacks/homepage', base()).href);
+  await page.goto(new URL('/stacks/homepage?tab=compose', base()).href);
   await page.locator('#compose-validate').click();
   const list = page.locator('#compose-diagnostic .ui-diag-list > li');
   await expect(list).toHaveCount(3);
