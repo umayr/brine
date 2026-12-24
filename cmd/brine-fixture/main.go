@@ -197,7 +197,9 @@ func main() {
 			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/settings/general/image-updates")
 			// A save from content that was never there is refused, and writes nothing.
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly {
+			// The synthetic agent's images are removed only in its answer.
+			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}

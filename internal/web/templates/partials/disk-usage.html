@@ -1,6 +1,6 @@
 {{with .Problem}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>{{.}}</span>{{template "ui/alert-close"}}{{end}}
 {{with .Removal}}<section class="disk-section" aria-labelledby="disk-result" tabindex="-1" autofocus>
-  <h2 id="disk-result" class="ui-section-title" role="status">Removal finished</h2>
+  <h2 id="disk-result" class="ui-section-title">Removal finished</h2>
   {{template "disk-results" .}}
   <p class="disk-note">Press Refresh to read the disk again.</p>
 </section>{{end}}
