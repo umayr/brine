@@ -159,6 +159,8 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		DNS             []string          `json:",omitempty"`
 		DNSSearch       []string          `json:",omitempty"`
 		DNSOptions      []string          `json:",omitempty"`
+
+		GPUs *GPUs `json:",omitempty"`
 	}{
 		Name:           name,
 		Image:          svc.Image,
@@ -208,6 +210,8 @@ func serviceHashPayload(stackName, name string, svc *Service) ([]byte, error) {
 		DNS:             svc.NormalizedDNS(),
 		DNSSearch:       svc.DNSSearch,
 		DNSOptions:      svc.DNSOptions,
+
+		GPUs: svc.GPUs,
 	}
 	b, err := json.Marshal(payload)
 	if err != nil {

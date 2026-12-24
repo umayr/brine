@@ -9,7 +9,7 @@ For contributors. The `dill.config-hash` container label is how Dill decides a r
 - service and container name, image as written (not its digest), restart, environment, command, entrypoint, user, process and runtime settings;
 - each mount with its **resolved** source (bind paths against the recipe folder or the host package's `BindRoot`, volume names against the stack), so moving a checkout can change it;
 - ports, network mode, owner, attachments and aliases;
-- resources, capabilities, devices, privileges, health check, dependency conditions and policies, user labels.
+- resources, capabilities, devices, GPUs, privileges, health check, dependency conditions and policies, user labels.
 
 Not covered: `pullPolicy`, hooks (their own `dill.down-hooks-sha256` label), volume driver, options and labels, the recipe's path, and image content (reported as `image_id`).
 

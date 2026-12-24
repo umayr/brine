@@ -745,6 +745,10 @@
           "type": "Listing<Device>?",
           "doc": "Host devices to map into the container. Host paths must be absolute\nnormalized paths under /dev/. Container paths must be distinct."
         },
+        "gpus": {
+          "type": "Gpus?",
+          "doc": "NVIDIA GPUs the container may use: `\"all\"`, a number of them, or named ones,\nsuch as `gpus { \"0\" }`. The host needs the driver and the NVIDIA Container\nToolkit. AMD and Intel GPUs are `devices`, such as /dev/dri."
+        },
         "cpuset": {
           "type": "Listing<UInt|CpuRange>?",
           "doc": "CPUs the container may run on: CPU numbers and inclusive ranges, for\nexample `new Listing { 0; 2; new CpuRange { first = 4; last = 7 } }`\nrenders as \"0,2,4-7\"."
@@ -932,6 +936,7 @@
     "Capability": "\"AUDIT_CONTROL\"|\"AUDIT_READ\"|\"AUDIT_WRITE\"|\"BLOCK_SUSPEND\"|\"BPF\"|\"CHECKPOINT_RESTORE\"|\"CHOWN\"|\"DAC_OVERRIDE\"|\"DAC_READ_SEARCH\"|\"FOWNER\"|\"FSETID\"|\"IPC_LOCK\"|\"IPC_OWNER\"|\"KILL\"|\"LEASE\"|\"LINUX_IMMUTABLE\"|\"MAC_ADMIN\"|\"MAC_OVERRIDE\"|\"MKNOD\"|\"NET_ADMIN\"|\"NET_BIND_SERVICE\"|\"NET_BROADCAST\"|\"NET_RAW\"|\"PERFMON\"|\"SETFCAP\"|\"SETGID\"|\"SETPCAP\"|\"SETUID\"|\"SYS_ADMIN\"|\"SYS_BOOT\"|\"SYS_CHROOT\"|\"SYS_MODULE\"|\"SYS_NICE\"|\"SYS_PACCT\"|\"SYS_PTRACE\"|\"SYS_RAWIO\"|\"SYS_RESOURCE\"|\"SYS_TIME\"|\"SYS_TTY_CONFIG\"|\"SYSLOG\"|\"WAKE_ALARM\"",
     "DroppedCapability": "Capability|\"ALL\"",
     "DevicePermissions": "\"r\"|\"w\"|\"m\"|\"rw\"|\"rm\"|\"wm\"|\"rwm\"",
+    "Gpus": "\"all\"|Int|Listing<String>",
     "Logging": "JsonFileLogging|LocalLogging|JournaldLogging|NoLogging",
     "Signal": "\"SIGHUP\"|\"SIGINT\"|\"SIGQUIT\"|\"SIGILL\"|\"SIGTRAP\"|\"SIGABRT\"|\"SIGBUS\"|\"SIGFPE\"|\"SIGKILL\"|\"SIGUSR1\"|\"SIGSEGV\"|\"SIGUSR2\"|\"SIGPIPE\"|\"SIGALRM\"|\"SIGTERM\"|\"SIGSTKFLT\"|\"SIGCHLD\"|\"SIGCONT\"|\"SIGSTOP\"|\"SIGTSTP\"|\"SIGTTIN\"|\"SIGTTOU\"|\"SIGURG\"|\"SIGXCPU\"|\"SIGXFSZ\"|\"SIGVTALRM\"|\"SIGPROF\"|\"SIGWINCH\"|\"SIGIO\"|\"SIGPWR\"|\"SIGSYS\"|\"SIGRTMIN\"|\"SIGRTMIN+1\"|\"SIGRTMIN+2\"|\"SIGRTMIN+3\"|\"SIGRTMIN+4\"|\"SIGRTMIN+5\"|\"SIGRTMIN+6\"|\"SIGRTMIN+7\"|\"SIGRTMIN+8\"|\"SIGRTMIN+9\"|\"SIGRTMIN+10\"|\"SIGRTMIN+11\"|\"SIGRTMIN+12\"|\"SIGRTMIN+13\"|\"SIGRTMIN+14\"|\"SIGRTMIN+15\"|\"SIGRTMAX-14\"|\"SIGRTMAX-13\"|\"SIGRTMAX-12\"|\"SIGRTMAX-11\"|\"SIGRTMAX-10\"|\"SIGRTMAX-9\"|\"SIGRTMAX-8\"|\"SIGRTMAX-7\"|\"SIGRTMAX-6\"|\"SIGRTMAX-5\"|\"SIGRTMAX-4\"|\"SIGRTMAX-3\"|\"SIGRTMAX-2\"|\"SIGRTMAX-1\"|\"SIGRTMAX\"",
     "UlimitName": "\"core\"|\"cpu\"|\"data\"|\"fsize\"|\"locks\"|\"memlock\"|\"msgqueue\"|\"nice\"|\"nofile\"|\"nproc\"|\"rss\"|\"rtprio\"|\"rttime\"|\"sigpending\"|\"stack\"",

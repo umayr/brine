@@ -117,8 +117,13 @@ func TestOlderAgentIsNeverAskedToRemove(t *testing.T) {
 			if _, err := r.handler.UpdatePull(ctx, "web", "api: k", nil, false, true); !errors.Is(err, hostdeploy.ErrRemovalUnsupported) || len(r.host.pulled) != 0 {
 				t.Fatalf("API update: %v", err)
 			}
-			r.host.refusal = &agentapi.Refusal{Reason: "invalid_config", Detail: `snapshot: unknown property "remove"`}
-			hasAll(t, "refusal", r.plan(nil), "Update this host")
+			for detail, what := range map[string]string{
+				`snapshot: unknown property "remove"`:    "a remove command",
+				`service "web": unknown property "gpus"`: "a service with GPUs",
+			} {
+				r.host.refusal = &agentapi.Refusal{Reason: "invalid_config", Detail: detail}
+				hasAll(t, "refusal", r.plan(nil), "Update this host", "The recipe has "+what)
+			}
 		})
 	}
 }

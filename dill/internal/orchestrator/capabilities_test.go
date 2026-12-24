@@ -16,7 +16,8 @@ func TestCapabilityRejections(t *testing.T) {
 		svc      *config.Service
 		rejected bool
 	}{
-		{"devices", &config.Service{Devices: []config.Device{{HostPath: "/dev/a", ContainerPath: "/dev/b", Permissions: "r"}}}, true},
+		{"devices", &config.Service{Devices: []config.Device{{HostPath: "/dev/a", ContainerPath: "/dev/b", Permissions: "r"}}}, false},
+		{"device with a colon", &config.Service{Devices: []config.Device{{HostPath: "/dev/serial/by-path/usb-0:1", ContainerPath: "/dev/b"}}}, true},
 		{"namespace", &config.Service{NetworkMode: "container:other"}, true},
 		{"host", &config.Service{NetworkMode: "host"}, false},
 		{"none", &config.Service{NetworkMode: "none"}, false},
