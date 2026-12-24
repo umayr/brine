@@ -38,7 +38,7 @@ process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
 process.env.BRINE_NEWER_BASE_URL ||= testURL(102);
 // By name: a passkey belongs to one, never to a number.
-process.env.BRINE_FACTORS_BASE_URL ||= testURL(114).replace('127.0.0.1', 'localhost');
+process.env.BRINE_FACTORS_BASE_URL ||= testURL(130).replace('127.0.0.1', 'localhost');
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
 const server = (command, offset, path = '/login') => ({ command: `${command} --port ${testPort(offset)}`, url: testURL(offset, path), reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 });
@@ -58,7 +58,7 @@ module.exports = defineConfig({
     fixture('--scenario compose --synthetic-local-deploys --synthetic-recipes', 100, ''),
     // Its own: it adds a catalog, and accepting takes a signed-in browser.
     fixture('--auth --synthetic-recipes', 102),
-    fixture('--synthetic-factors', 114),
+    fixture('--synthetic-factors', 130),
     fixture('--scenario unavailable', 88, ''),
     fixture('--auth --audit-state unavailable', 90),
     ...(process.env.BRINE_CREDENTIAL_FIXTURE_DIR ? [{ command: 'bash scripts/credential-browser-fixture.sh', url: `http://127.0.0.1:${process.env.BRINE_CREDENTIAL_FIXTURE_PORT}/login`, reuseExistingServer: false, gracefulShutdown: { signal: 'SIGTERM', timeout: 5000 }, timeout: 120000 }] : []),
