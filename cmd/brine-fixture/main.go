@@ -45,7 +45,7 @@ func main() {
 	syntheticManaged := flag.Bool("synthetic-managed-secrets", false, "enable the managed secrets panel over a fixed Dill reply; requires --auth; never acquires values or deploys")
 	syntheticBackup := flag.String("synthetic-backup", "", "synthetic Backup settings: ok, failing (runs answer busy, then failed) or unreadable; requires --auth; never touches a real destination")
 	bigStack := flag.Bool("synthetic-big-stack", false, "add a synthetic 46-container stack with failing containers and a failed single-container stack")
-	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable or many (default: the standard four containers)")
+	scenario := flag.String("scenario", "", "inventory scenario: clear, one, busy, unavailable, many or compose (default: the standard four containers)")
 	auditState := flag.String("audit-state", "ok", "synthetic audit log state: ok or unavailable (requires --auth)")
 	syntheticDeployed := flag.Bool("synthetic-deployed", false, "serve synthetic deployed-revision markers and container restart counts; requires --auth; never deploys")
 	syntheticActivity := flag.Bool("synthetic-activity", false, "serve synthetic Activity records for every source; requires --auth; never contacts anything")
@@ -193,7 +193,7 @@ func main() {
 			applyOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/homepage/host/apply" || r.URL.Path == "/web/stacks/library/host/apply")
 			// New stacks, from a ready-made recipe or a Compose file, go to the
 			// fixture's own temporary folder.
-			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/stacks")
+			recipeOnly := *syntheticRecipes && r.Method == http.MethodPost && (strings.HasPrefix(r.URL.Path, "/web/recipe-stacks/") || r.URL.Path == "/web/compose" || r.URL.Path == "/web/compose/stacks" || r.URL.Path == "/web/compose/running" || r.URL.Path == "/web/compose/running/stacks" || r.URL.Path == "/web/stacks")
 			// A check reaches the synthetic agent; the setting is the fixture's own.
 			updatesOnly := *syntheticRollback && r.Method == http.MethodPost && (r.URL.Path == "/web/stacks/library/updates" || r.URL.Path == "/web/stacks/library/version" || r.URL.Path == "/settings/general/image-updates")
 			// A save from content that was never there is refused, and writes nothing.
@@ -408,6 +408,8 @@ func scenarioContainers(scenario string) []engine.ContainerInfo {
 		return engine.ContainerInfo{ID: id + strings.Repeat("0", 32-len(id)), Name: name, Image: "example/" + name + ":1", State: state, Status: status}
 	}
 	switch scenario {
+	case "compose":
+		return append(append([]engine.ContainerInfo(nil), containers...), shopContainers()...)
 	case "clear":
 		out := append([]engine.ContainerInfo(nil), containers...)
 		out[2].State, out[2].Status = "running", "Up 2 hours"

@@ -20,6 +20,17 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - A version is judged by its number, not by when it was published. An old tag
   with a higher number is offered as newer: check the plan and release notes.
 
+## Bringing a running app in misses some settings
+
+- **You see:** blockers or notes on New stack: more than one copy of a service,
+  a GPU, a network driver other than bridge, a fixed address, `container_name`.
+- **Why:** Dill has no such setting, or the old container still holds the name,
+  which becomes a network alias here.
+- **Do:** read both lists before **Create stack**; change the recipe or keep the
+  app where it is. A project of more than 100 containers is refused.
+- Rootless Podman does not report a container's devices: add them to the recipe
+  yourself.
+
 ## Pruning deletes what Dill keeps
 
 - **You see:** a restore says "the image of this data is no longer on the

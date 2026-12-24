@@ -14,7 +14,9 @@ syntax = "proto3";
 //     show when something happened and to space points on a chart.
 //   - engine_id says which engine installation answered. If it differs from the
 //     last one Brine saw, earlier records do not describe this engine.
-//   - Environment values never appear in any message.
+//   - Environment values go only two ways: variables to the host for a deploy,
+//     and DescribeProject from a host that allows deploys, for an owner who is
+//     bringing an app into Brine. Brine neither logs nor stores that answer.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
@@ -65,6 +67,11 @@ service HostService {
   rpc Console(stream ConsoleRequest) returns (stream ConsoleResponse);
 
   rpc ListResources(ListResourcesRequest) returns (ListResourcesResponse);
+
+  // DescribeProject reads the containers of one Compose project, running or
+  // not, and describes them as Compose data for Brine's converter. It changes
+  // nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
+  rpc DescribeProject(DescribeProjectRequest) returns (DescribeProjectResponse);
 
   // StreamHostMetrics samples the host only while the call is open.
   rpc StreamHostMetrics(StreamHostMetricsRequest) returns (stream StreamHostMetricsResponse);
@@ -156,8 +163,11 @@ enum Feature {
   // engine has mirrors of Docker Hub, to which it would send the login too.
   // Without it a docker.io login is sent for no pull.
   FEATURE_SAVED_HUB_LOGIN = 11;
+  // FEATURE_DESCRIBE_PROJECT is listed, with deploy access, when the agent
+  // serves DescribeProject.
+  FEATURE_DESCRIBE_PROJECT = 12;
   // FEATURE_IMAGE_VERSIONS is listed, with deploy access, when the agent serves
-  // CheckImageVersions. 12 and 13 are other features'.
+  // CheckImageVersions. 13 is another feature's.
   FEATURE_IMAGE_VERSIONS = 14;
 }
 
@@ -482,6 +492,30 @@ message Volume {
   string stack = 6;
   // compose_project is the com.docker.compose.project label, else empty.
   string compose_project = 7;
+}
+
+message DescribeProjectRequest {
+  // project is the com.docker.compose.project label.
+  string project = 1;
+  // stack is the name of the stack to be made, which decides the names of what
+  // it creates.
+  string stack = 2;
+}
+
+message DescribeProjectResponse {
+  // compose is the project as a Compose file without environment values. Its
+  // other settings can hold secrets too.
+  string compose = 1 [debug_redact = true];
+  // environment holds what differs from the images, by service.
+  map<string, ServiceEnvironment> environment = 2 [debug_redact = true];
+  // notes are what compose cannot say, and blockers what the app may not work
+  // without. Neither holds an environment value.
+  repeated string notes = 3;
+  repeated string blockers = 4;
+}
+
+message ServiceEnvironment {
+  map<string, string> values = 1 [debug_redact = true];
 }
 
 message CheckImageAccessRequest {
