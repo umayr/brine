@@ -190,7 +190,7 @@ func (f typedFixture) get(path string) (int, string, http.Header) {
 }
 
 // Another's catalog is added from Git, its texts are shown as text and said to
-// be theirs, and a stack of it keeps no tie to it.
+// be theirs, and removing it keeps the stack.
 func TestCatalogFromGit(t *testing.T) {
 	bin, err := exec.LookPath("git")
 	if err != nil {
