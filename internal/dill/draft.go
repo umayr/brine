@@ -2,6 +2,8 @@ package dill
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"os"
 	"path"
@@ -12,19 +14,12 @@ import (
 )
 
 // CheckDraft evaluates files nobody has accepted as the project of a stack,
-// without the network, in a private folder that is gone when it returns. It is
-// given the variables passed here and no others. A draft that is invalid is an
-// answer; the error is for a check that could not run. One check of a draft
-// runs at a time.
+// without the network and with little memory, in a private folder that is gone
+// when it returns. It is given the variables passed here and no others. A draft
+// that is invalid is an answer; the error is for a check that could not run.
 func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files, variables map[string]string) (host.Validation, error) {
 	if r == nil || r.InProcess == nil {
 		return host.Validation{}, errNoHostPackage
-	}
-	select {
-	case draftTurn <- struct{}{}:
-		defer func() { <-draftTurn }()
-	case <-ctx.Done():
-		return host.Validation{}, ErrDraftBusy
 	}
 	temp, err := os.MkdirTemp("", "brine-draft-*")
 	if err != nil {
@@ -35,9 +30,14 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 	if err != nil {
 		return host.Validation{}, errDraftCopy
 	}
-	// Under the stack's own name, which Pkl and Dill may show.
-	folder := filepath.Join(root, stack)
-	if err := os.Mkdir(folder, 0o700); err != nil {
+	// Named as a host names the folder it deploys the stack from, since a recipe
+	// can learn where it is.
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return host.Validation{}, errDraftCopy
+	}
+	folder := filepath.Join(root, "snapshots", stack, hex.EncodeToString(id[:]))
+	if err := os.MkdirAll(folder, 0o700); err != nil {
 		return host.Validation{}, errDraftCopy
 	}
 	in, err := os.OpenRoot(folder)
@@ -50,7 +50,9 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 			return host.Validation{}, errDraftCopy
 		}
 	}
-	result, err := r.evaluate(ctx, stack, host.Recipe{Root: folder, Entrypoint: entrypoint, Variables: variables}, nil, true)
+	options := *r.InProcess
+	options.Stack, options.NoNetwork, options.MemoryLimit = stack, true, host.DraftMemoryLimit
+	result, err := host.Validate(ctx, options, host.Recipe{Root: folder, Entrypoint: entrypoint, Variables: variables}, nil)
 	if err != nil {
 		return result, inFolder(err, folder, stack)
 	}
@@ -61,12 +63,5 @@ func (r *Runner) CheckDraft(ctx context.Context, stack, entrypoint string, files
 	}
 	return result, nil
 }
-
-// draftTurn is held by the one check of a draft that runs. The checks of what
-// people type have turns of their own, so an agent never delays them.
-var draftTurn = make(chan struct{}, 1)
-
-// ErrDraftBusy is a check that had no turn in time.
-var ErrDraftBusy = errors.New("another draft is being checked; try again")
 
 var errDraftCopy = errors.New("the draft's files could not be copied for checking")

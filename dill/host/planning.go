@@ -125,7 +125,9 @@ func (h *Host) evaluate(ctx context.Context, request Request) (*evaluated, error
 func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated, error) {
 	recipe := *request.Recipe
 	options := h.pkl
-	options.NoNetwork = request.Draft
+	if request.Draft {
+		options.NoNetwork, options.MemoryLimit = true, DraftMemoryLimit
+	}
 	evaluator, path, err := prepare(options, recipe)
 	if err != nil {
 		return nil, err

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/umayr/brine/dill/host"
 
@@ -17,8 +18,13 @@ import (
 const (
 	// maxDraftBytes is one project with a draft in it: source files.
 	maxDraftBytes = 64 << 20
-	maxDraftPlans = 1
+	// Brine asks for one at a time for people and one for agents.
+	maxDraftPlans = 2
 )
+
+// draftTimeout bounds planning a draft: nobody has read its recipe, so it gets
+// less time than a deploy's. Tests shorten it.
+var draftTimeout = 45 * time.Second
 
 // canPlanDrafts is whether a draft's bind mounts can be resolved without making
 // the stack's folder.
@@ -35,7 +41,7 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 	if err := s.stopping(); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(stream.Context(), deployReadTimeout)
+	ctx, cancel := context.WithTimeout(stream.Context(), draftTimeout)
 	defer cancel()
 	// Dill says whether it takes a draft. One that does not would plan it as any
 	// other request.
@@ -65,17 +71,21 @@ func (s *Service) PlanDraft(stream agentapi.HostService_PlanDraftServer) error {
 		return failed
 	}
 	defer os.RemoveAll(private)
-	project, empty := filepath.Join(private, "project"), filepath.Join(private, "empty")
-	if err := errors.Join(os.Mkdir(project, 0o700), os.Mkdir(empty, 0o700)); err != nil {
-		return failed
-	}
 	archive, err := os.OpenFile(filepath.Join(private, "archive"), os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
 	if err != nil {
 		return failed
 	}
 	defer archive.Close()
-	if _, err := receive(archive, maxDraftBytes, func() (archivePart, error) { return stream.Recv() }); err != nil {
+	digest, err := receive(archive, maxDraftBytes, func() (archivePart, error) { return stream.Recv() })
+	if err != nil {
 		return err
+	}
+	// Named as the snapshot a deploy of it would use, since a recipe can learn
+	// where it is.
+	project := filepath.Join(private, filepath.Base(d.Snapshots), begin.GetStack(), snapshotID(begin.GetStack(), digest, 0))
+	empty := filepath.Join(private, "empty")
+	if err := errors.Join(os.MkdirAll(project, 0o700), os.Mkdir(empty, 0o700)); err != nil {
+		return failed
 	}
 	if _, _, err := unpack(archive, project); err != nil {
 		return err

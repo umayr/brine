@@ -41,7 +41,13 @@ type ValidateOptions struct {
 	// download of a package that is not in PklCacheDir yet. A recipe that needs
 	// one is reported with NeedsNetwork and was not checked.
 	NoNetwork bool
+	// MemoryLimit, when set, is how many bytes evaluating the recipe may use;
+	// one that needs more is invalid. Only Linux keeps to it.
+	MemoryLimit uint64
 }
+
+// DraftMemoryLimit is the MemoryLimit of a [Request.Draft].
+const DraftMemoryLimit = 512 << 20
 
 // Validation is what checking a recipe found.
 type Validation struct {
@@ -237,7 +243,7 @@ func prepare(options ValidateOptions, recipe Recipe) (*config.Confined, string, 
 		return refuse("Entrypoint leads outside Root")
 	}
 	confined := &config.Confined{Pkl: options.PklPath, CacheDir: options.PklCacheDir, Root: root, Variables: recipe.Variables}
-	confined.NoNetwork = options.NoNetwork
+	confined.NoNetwork, confined.MemoryLimit = options.NoNetwork, options.MemoryLimit
 	if recipe.BindRoot != "" {
 		if !cleanAbsolute(recipe.BindRoot) {
 			return refuse("BindRoot must be a clean absolute path")

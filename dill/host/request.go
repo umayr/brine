@@ -175,7 +175,8 @@ type Request struct {
 
 	// Draft plans a recipe that nobody has accepted yet: Up only, and only
 	// Plan takes it. The recipe is evaluated without the network, as
-	// [ValidateOptions.NoNetwork] says, and a secret file that is missing or not
+	// [ValidateOptions.NoNetwork] says, and on Linux with at most
+	// [DraftMemoryLimit] bytes of memory, and a secret file that is missing or not
 	// as granted is listed in [Plan.UncheckedSecrets] instead of refusing the
 	// plan. The plan has no Digest, so nothing can apply it. It takes neither
 	// recorded images nor a restore, a rollback or a removal of snapshots. A
