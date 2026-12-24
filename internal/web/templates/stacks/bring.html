@@ -8,10 +8,10 @@
 <div class="ui-head"><h1 class="ui-head-title">New stack</h1></div>
 <p class="bring-lead">From the running containers of <b class="ui-mono">{{.Project}}</b> on {{.HostName}}. Nothing there is stopped or changed.</p>
 
-<form id="bring" class="ui-form" hx-post="/web/compose/running" hx-target="#bring-result" hx-swap="innerHTML" hx-trigger="load, submit" hx-sync="this:replace"
-  hx-on::send-error="document.getElementById('bring-result').textContent = 'Brine could not be reached. Nothing was stored.'"
-  hx-on::response-error="document.getElementById('bring-result').textContent = 'The project could not be read. Nothing was stored.'"
-  hx-on:input="document.getElementById('bring-result').textContent = ''">
+<form id="bring" class="ui-form" hx-post="/web/compose/running" hx-target="#bring-result" hx-swap="innerHTML" hx-trigger="load, submit" hx-sync="this:replace" hx-disabled-elt="#bring-result [data-create-submit]"
+  hx-on::send-error="const out = document.getElementById('bring-result'); out.hidden = false; out.textContent = 'Brine could not be reached. Nothing was stored.'"
+  hx-on::response-error="const out = document.getElementById('bring-result'); out.hidden = false; out.textContent = 'The project could not be read. Nothing was stored.'"
+  hx-on:input="document.getElementById('bring-result').hidden = true">
   <input type="hidden" name="host" value="{{.Host}}">
   <input type="hidden" name="project" value="{{.Project}}">
   <label for="bring-name">Stack name</label>
@@ -23,6 +23,7 @@
 <script type="module">
 import { createBrinePklEditor } from '/static/vendor/editor.js';
 document.getElementById('bring-result').addEventListener('htmx:afterSwap', (event) => {
+  document.getElementById('bring-result').hidden = false;
   const recipe = event.target.querySelector('[data-bring-recipe]');
   if (recipe) createBrinePklEditor(recipe, { minHeight: 'var(--editor-new-min-height)', schema: '{{dillSchema}}' });
 });

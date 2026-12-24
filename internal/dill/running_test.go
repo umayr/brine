@@ -20,7 +20,7 @@ func (olderAgent) Describe(context.Context, *agentapi.DescribeRequest, ...grpc.C
 
 // An older agent is never asked for what it cannot answer.
 func TestFromHostSaysWhenTheAgentIsTooOld(t *testing.T) {
-	_, err := FromHost(context.Background(), olderAgent{}, "h1", "app", "app")
+	_, err := FromHost(context.Background(), olderAgent{}, "h1", App{Project: "app", Name: "app"})
 	if err == nil || !strings.Contains(err.Error(), "too old") {
 		t.Fatal(err)
 	}

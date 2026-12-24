@@ -32,6 +32,8 @@
     const grouped = body.hasAttribute('data-groups');
     // What the reader opened or closed, by group: a read does not undo it.
     const chosen = new Map();
+    // The apps ticked to be brought in, by host: a read does not untick them.
+    const ticked = new Map();
     let chip = 'all';
     let expanded = false;
 
@@ -120,6 +122,27 @@
       button.setAttribute('aria-expanded', String(next));
       document.getElementById(button.getAttribute('aria-controls')).hidden = !next;
     }
+    function tick() {
+      for (const form of body.querySelectorAll('[data-bring-several]')) {
+        const host = form.elements.host.value;
+        const boxes = Array.from(form.elements).filter(box => box.name === 'project');
+        const on = ticked.get(host) ?? new Set();
+        boxes.forEach(box => { box.checked = on.has(box.value); });
+        const n = boxes.filter(box => box.checked).length;
+        const button = form.querySelector('button');
+        button.disabled = n === 0;
+        button.textContent = n ? `Review ${n}` : 'Review';
+      }
+    }
+    body.addEventListener('change', event => {
+      const form = event.target.form;
+      if (!form?.matches('[data-bring-several]')) return;
+      const host = form.elements.host.value;
+      const on = ticked.get(host) ?? new Set();
+      if (event.target.checked) on.add(event.target.value); else on.delete(event.target.value);
+      ticked.set(host, on);
+      tick();
+    });
     // The keyboard layer opens and closes a selected group itself.
     body.addEventListener('brine:row-toggle', event => {
       const button = event.target.querySelector('[data-ctr-chev]');
@@ -152,7 +175,7 @@
         event.detail.shouldSwap = false;
       }
     });
-    const changed = () => { remember(); render(); };
+    const changed = () => { remember(); tick(); render(); };
     new MutationObserver(changed).observe(body, { childList: true });
     body.addEventListener('htmx:afterSwap', event => { if (event.detail.target === body) changed(); });
 

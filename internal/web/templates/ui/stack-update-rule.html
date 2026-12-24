@@ -8,17 +8,19 @@
     <summary class="ui-button ui-button-ghost ui-button-xs" aria-label="Edit when this stack updates by itself"{{if .Saved}} autofocus{{end}}>Edit</summary>
     <form hx-post="/web/stacks/{{.Stack}}/update-rule" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="find button">
       {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
-      <fieldset><legend>Update</legend>{{range .StepChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>
-      <fieldset><legend>Days</legend>{{range .DayChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>
-      <div class="stack-update-rule-hours">
-        <label class="ui-field"><span class="ui-label-text">From</span><input class="ui-input" type="time" name="from" required value="{{.Form.From}}"></label>
-        <label class="ui-field"><span class="ui-label-text">Until</span><input class="ui-input" type="time" name="until" required value="{{.Form.Until}}"></label>
-        <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" required maxlength="100" value="{{.Form.Zone}}" placeholder="Europe/London"></label>
-      </div>
+      {{template "ui/update-rule-fields" .Form}}
       <p class="stack-help">An update starts in these hours, saves data first when the recipe says how, and one under way is not cut off. Patch and minor also change the recipe. A major version is always yours to make.</p>
       <div class="ui-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button>{{if .Rule}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{.Stack}}/update-rule/off" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="this">Turn off</button>{{end}}</div>
     </form>
   </details>{{end}}
 </div>
 {{end}}
+{{/* ui/update-rule-fields: when a stack updates by itself. Data: web.updateRuleForm. */ -}}
+{{define "ui/update-rule-fields"}}<fieldset><legend>Update</legend>{{range .StepChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>
+<fieldset><legend>Days</legend>{{range .DayChoices}}{{template "stack-update-rule-choice" .}}{{end}}</fieldset>
+<div class="stack-update-rule-hours">
+  <label class="ui-field"><span class="ui-label-text">From</span><input class="ui-input" type="time" name="from" required value="{{.From}}"></label>
+  <label class="ui-field"><span class="ui-label-text">Until</span><input class="ui-input" type="time" name="until" required value="{{.Until}}"></label>
+  <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" required maxlength="100" value="{{.Zone}}" placeholder="Europe/London"></label>
+</div>{{end}}
 {{define "stack-update-rule-choice"}}<label class="stack-check"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="{{.Name}}" value="{{.Value}}"{{if .On}} checked{{end}}><span>{{.Label}}</span></label>{{end}}

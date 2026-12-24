@@ -87,6 +87,15 @@ func (t *Trigger) setRule() bool {
 	return ok && valid && t.Schedule != nil && DailySchedule{At: t.Until, Zone: t.Schedule.Zone}.Valid()
 }
 
+// ValidRule reports whether t holds what an update rule needs.
+func (t Trigger) ValidRule() bool {
+	if t.Action != ActionAutoUpdate || !t.setRule() {
+		return false
+	}
+	_, err := t.Schedule.location()
+	return err == nil
+}
+
 func inOrder(all, given []string) ([]string, bool) {
 	out := slices.DeleteFunc(slices.Clone(all), func(v string) bool { return !slices.Contains(given, v) })
 	return out, len(out) > 0 && !slices.ContainsFunc(given, func(v string) bool { return !slices.Contains(all, v) })

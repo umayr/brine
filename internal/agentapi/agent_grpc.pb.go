@@ -19,8 +19,9 @@
 //   - engine_id says which engine installation answered. If it differs from the
 //     last one Brine saw, earlier records do not describe this engine.
 //   - Environment values go only two ways: variables to the host for a deploy,
-//     and DescribeProject from a host that allows deploys, for an owner who is
-//     bringing an app into Brine. Brine neither logs nor stores that answer.
+//     and DescribeProject and DescribeProjects from a host that allows deploys,
+//     for an owner who is bringing an app into Brine. Brine neither logs nor
+//     stores that answer.
 //   - The agent decides what Brine may do. Brine cannot raise its own access
 //     over this connection. See access.go for what each call needs.
 //   - Raise hosts.MinAgentVersion when a change breaks older agents: an agent
@@ -60,6 +61,7 @@ const (
 	HostService_Console_FullMethodName              = "/brine.agent.v1.HostService/Console"
 	HostService_ListResources_FullMethodName        = "/brine.agent.v1.HostService/ListResources"
 	HostService_DescribeProject_FullMethodName      = "/brine.agent.v1.HostService/DescribeProject"
+	HostService_DescribeProjects_FullMethodName     = "/brine.agent.v1.HostService/DescribeProjects"
 	HostService_StreamHostMetrics_FullMethodName    = "/brine.agent.v1.HostService/StreamHostMetrics"
 	HostService_UploadProject_FullMethodName        = "/brine.agent.v1.HostService/UploadProject"
 	HostService_Plan_FullMethodName                 = "/brine.agent.v1.HostService/Plan"
@@ -127,6 +129,11 @@ type HostServiceClient interface {
 	// not, and describes them as Compose data for Brine's converter. It changes
 	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
 	DescribeProject(ctx context.Context, in *DescribeProjectRequest, opts ...grpc.CallOption) (*DescribeProjectResponse, error)
+	// DescribeProjects does that for up to 20 projects, or for some services of
+	// one, from one list of the host's containers. A project that cannot be
+	// described says why and does not fail the others. It changes nothing. Needs
+	// deploy. Served when FEATURE_DESCRIBE_PROJECTS is listed.
+	DescribeProjects(ctx context.Context, in *DescribeProjectsRequest, opts ...grpc.CallOption) (*DescribeProjectsResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error)
 	// UploadProject stores a project on the host as a snapshot. Needs deploy.
@@ -376,6 +383,16 @@ func (c *hostServiceClient) DescribeProject(ctx context.Context, in *DescribePro
 	return out, nil
 }
 
+func (c *hostServiceClient) DescribeProjects(ctx context.Context, in *DescribeProjectsRequest, opts ...grpc.CallOption) (*DescribeProjectsResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DescribeProjectsResponse)
+	err := c.cc.Invoke(ctx, HostService_DescribeProjects_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *hostServiceClient) StreamHostMetrics(ctx context.Context, in *StreamHostMetricsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[StreamHostMetricsResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	stream, err := c.cc.NewStream(ctx, &HostService_ServiceDesc.Streams[3], HostService_StreamHostMetrics_FullMethodName, cOpts...)
@@ -609,6 +626,11 @@ type HostServiceServer interface {
 	// not, and describes them as Compose data for Brine's converter. It changes
 	// nothing. Needs deploy. Served when FEATURE_DESCRIBE_PROJECT is listed.
 	DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error)
+	// DescribeProjects does that for up to 20 projects, or for some services of
+	// one, from one list of the host's containers. A project that cannot be
+	// described says why and does not fail the others. It changes nothing. Needs
+	// deploy. Served when FEATURE_DESCRIBE_PROJECTS is listed.
+	DescribeProjects(context.Context, *DescribeProjectsRequest) (*DescribeProjectsResponse, error)
 	// StreamHostMetrics samples the host only while the call is open.
 	StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error
 	// UploadProject stores a project on the host as a snapshot. Needs deploy.
@@ -710,6 +732,9 @@ func (UnimplementedHostServiceServer) ListResources(context.Context, *ListResour
 }
 func (UnimplementedHostServiceServer) DescribeProject(context.Context, *DescribeProjectRequest) (*DescribeProjectResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method DescribeProject not implemented")
+}
+func (UnimplementedHostServiceServer) DescribeProjects(context.Context, *DescribeProjectsRequest) (*DescribeProjectsResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method DescribeProjects not implemented")
 }
 func (UnimplementedHostServiceServer) StreamHostMetrics(*StreamHostMetricsRequest, grpc.ServerStreamingServer[StreamHostMetricsResponse]) error {
 	return status.Error(codes.Unimplemented, "method StreamHostMetrics not implemented")
@@ -1079,6 +1104,24 @@ func _HostService_DescribeProject_Handler(srv interface{}, ctx context.Context, 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _HostService_DescribeProjects_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DescribeProjectsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(HostServiceServer).DescribeProjects(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: HostService_DescribeProjects_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(HostServiceServer).DescribeProjects(ctx, req.(*DescribeProjectsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _HostService_StreamHostMetrics_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(StreamHostMetricsRequest)
 	if err := stream.RecvMsg(m); err != nil {
@@ -1397,6 +1440,10 @@ var HostService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "DescribeProject",
 			Handler:    _HostService_DescribeProject_Handler,
+		},
+		{
+			MethodName: "DescribeProjects",
+			Handler:    _HostService_DescribeProjects_Handler,
 		},
 		{
 			MethodName: "Plan",

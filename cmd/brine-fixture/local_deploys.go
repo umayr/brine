@@ -78,7 +78,7 @@ func (a fixtureAgent) Describe(context.Context, *agentapi.DescribeRequest) (*age
 		features = append(features, agentapi.Feature_FEATURE_IMAGE_UPDATES, agentapi.Feature_FEATURE_IMAGE_VERSIONS)
 	}
 	if e, ok := a.Engine.(agentEngine); ok && e.scenario == "compose" {
-		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
+		features = append(features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT, agentapi.Feature_FEATURE_DESCRIBE_PROJECTS)
 	}
 	return &agentapi.DescribeResponse{
 		Features: features,
@@ -334,7 +334,7 @@ func enableFixtureLocalDeploys(h *web.Handler, st *store.FSStore, dir string, gi
 		}
 	}
 	h.EnableHostDeploys(svc)
-	if rollback {
+	if rollback || eng.scenario == "compose" {
 		h.EnableImageUpdates(filepath.Join(dir, "update-checks.json"))
 	}
 	h.EnableLocalDeploys()

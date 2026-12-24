@@ -1,0 +1,11 @@
+{{if .Error}}
+{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}
+<div class="ui-actions"><a href="/containers" class="ui-button ui-button-outline">Back to containers</a></div>
+{{else}}
+<ul class="bring-made" aria-label="What became of each app" tabindex="-1" autofocus>
+  {{range .Made}}<li>{{template "ui/mark" (dict "Kind" (or (and (not .Href) "wrong") (and .Why "waiting") "ok") "Label" (or (and .Href "Made") "Not made"))}}
+    <div><b>{{.Project}}</b> {{if .Href}}is the stack <a href="{{.Href}}">{{.Stack}}</a>.{{else}}was not made.{{end}}{{with .Why}} {{.}}{{end}}</div></li>{{end}}
+</ul>
+<p class="ui-form-hint">Nothing was deployed, and the old containers still run. Open each stack for what to do next.</p>
+<div class="ui-actions"><a href="/stacks" class="ui-button ui-button-primary">Stacks</a>{{with .Again}}<a href="{{.}}" class="ui-button ui-button-outline">Review the rest again</a>{{end}}</div>
+{{end}}

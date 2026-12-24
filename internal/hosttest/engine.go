@@ -50,7 +50,7 @@ type Engine struct {
 	consoleClosed int
 	consoleSizes  []string
 
-	// Projects are the Compose projects ReadComposeProject answers, by name.
+	// Projects are the Compose projects ReadComposeProjects answers, by name.
 	Projects map[string]composeproject.Input
 	// DaemonID is the engine's identity.
 	DaemonID string
@@ -207,14 +207,18 @@ func (e *Engine) ReadContainerDetail(ctx context.Context, ref string) (engine.Co
 	return engine.ContainerDetail{ContainerInfo: *c}, nil
 }
 
-func (e *Engine) ReadComposeProject(_ context.Context, project string) (composeproject.Input, error) {
+func (e *Engine) ReadComposeProjects(_ context.Context, projects []string) ([]composeproject.Input, error) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.calls++
 	if e.Down {
-		return composeproject.Input{}, errDown
+		return nil, errDown
 	}
-	return e.Projects[project], nil
+	var out []composeproject.Input
+	for _, project := range projects {
+		out = append(out, e.Projects[project])
+	}
+	return out, nil
 }
 
 func (e *Engine) change(ctx context.Context, verb, ref string) error {

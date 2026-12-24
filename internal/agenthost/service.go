@@ -47,7 +47,7 @@ type Engine interface {
 	ReadHostDetails(context.Context) (engine.HostDetails, error)
 	ReadContainerDetail(context.Context, string) (engine.ContainerDetail, error)
 	ReadPodmanStorage(context.Context) (graphRoot string, uid uint32, err error)
-	ReadComposeProject(context.Context, string) (composeproject.Input, error)
+	ReadComposeProjects(context.Context, []string) ([]composeproject.Input, error)
 }
 
 // Service answers Brine's calls. Calls it does not implement fail as
@@ -164,7 +164,7 @@ func (s *Service) Describe(ctx context.Context, _ *agentapi.DescribeRequest) (*a
 		if !details.RegistryMirrors {
 			out.Features = append(out.Features, agentapi.Feature_FEATURE_SAVED_HUB_LOGIN)
 		}
-		out.Features = append(out.Features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT)
+		out.Features = append(out.Features, agentapi.Feature_FEATURE_DESCRIBE_PROJECT, agentapi.Feature_FEATURE_DESCRIBE_PROJECTS)
 	}
 	s.describeDeploy(ctx, out)
 	return out, nil

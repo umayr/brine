@@ -20,7 +20,7 @@ for (const [label, width] of [['wide', 1280], ['narrow', 390]]) {
     const editor = result.getByRole('textbox', { name: 'Contents of compose.pkl' });
     await expect(editor).toContainText('name = "shop"');
     await page.getByRole('textbox', { name: 'Stack name' }).fill(name);
-    await expect(result).toBeEmpty();
+    await expect(result).toBeHidden();
     await page.getByRole('button', { name: 'Read again' }).press('Enter');
     await expect(editor).toContainText(`name = "${name}"`);
     await expect(result).toContainText('shop_data');

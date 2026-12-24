@@ -86,6 +86,20 @@
     <p id="image-updates-status" class="set-note" role="status">{{if .Unreadable}}The saved update checks cannot be read, so nothing is checked.{{end}}</p>
   </section>
   {{end}}
+  {{with .Start}}
+  <section class="set-section" aria-labelledby="brought-in-heading">
+    <h3 id="brought-in-heading" class="set-subhead">Apps brought in</h3>
+    <p class="set-lead">What a stack made from a running app starts with. You can change it in the review.</p>
+    {{if .Unreadable}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "status")}}<span>The saved settings cannot be read. Until you save them again, these stacks do not update by themselves.</span>{{template "ui/alert-close"}}{{end}}
+    <form hx-post="/settings/general/brought-in" hx-target="#brought-in-status" hx-swap="innerHTML" hx-disabled-elt="find button"
+      hx-on::send-error="document.getElementById('brought-in-status').textContent = 'The settings may not be saved. Reload before relying on them.'"
+      hx-on::response-error="document.getElementById('brought-in-status').textContent = 'The settings may not be saved. Reload before relying on them.'">
+      {{template "ui/bring-start" .}}
+      <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-outline">Save</button></div>
+    </form>
+    <div id="brought-in-status" class="set-note" role="status"></div>
+  </section>
+  {{end}}
   {{end}}
 </div></div>
 {{if .BrowserSession}}

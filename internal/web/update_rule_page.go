@@ -86,27 +86,45 @@ type ruleChoice struct {
 	On                 bool
 }
 
-func (v updateRuleView) StepChoices() []ruleChoice {
+func (f updateRuleForm) StepChoices() []ruleChoice {
 	var out []ruleChoice
 	for i, label := range []string{"Same tag", "Patch", "Minor"} {
 		step := webhooks.UpdateSteps[i]
-		out = append(out, ruleChoice{"steps", step, label, slices.Contains(v.Form.Steps, step)})
+		out = append(out, ruleChoice{"steps", step, label, slices.Contains(f.Steps, step)})
 	}
 	return out
 }
 
-func (v updateRuleView) DayChoices() []ruleChoice {
+func (f updateRuleForm) DayChoices() []ruleChoice {
 	var out []ruleChoice
 	for _, day := range webhooks.UpdateDays {
-		out = append(out, ruleChoice{"days", day, dayName(day), slices.Contains(v.Form.Days, day)})
+		out = append(out, ruleChoice{"days", day, dayName(day), slices.Contains(f.Days, day)})
 	}
 	return out
 }
+
+// firstRule is what the form of a stack without a rule offers.
+func firstRule() updateRuleForm {
+	return updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}
+}
+
+// ruleForm reads a rule as it is typed.
+func ruleForm(r *http.Request) updateRuleForm {
+	return updateRuleForm{Steps: r.PostForm["steps"], Days: r.PostForm["days"], From: r.PostForm.Get("from"), Until: r.PostForm.Get("until"), Zone: r.PostForm.Get("zone")}
+}
+
+// trigger is the rule as it is kept.
+func (f updateRuleForm) trigger() webhooks.Trigger {
+	return webhooks.Trigger{Action: webhooks.ActionAutoUpdate, Enabled: true, Steps: f.Steps, Days: f.Days, Until: f.Until,
+		Schedule: &webhooks.DailySchedule{At: f.From, Zone: strings.TrimSpace(f.Zone)}}
+}
+
+const ruleInvalid = "Choose at least one step and one day, two times, and an IANA time zone such as Europe/London."
 
 // updateRuleView reads the stack's rule and what came of it.
 func (h *Handler) updateRuleView(ctx context.Context, st *store.Stack) updateRuleView {
 	v := updateRuleView{Stack: st.Name, may: mayOfContext(ctx), Refusals: []ruleRefusal{},
-		Form: updateRuleForm{Steps: []string{webhooks.StepSame}, Days: webhooks.UpdateDays, From: "03:00", Until: "05:00", Zone: "UTC"}}
+		Form: firstRule()}
 	if h.webhooks == nil {
 		v.Off = "Updates by themselves use Brine's schedules, which need webhooks to be enabled in the server configuration."
 		return v
@@ -205,8 +223,8 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 		return http.StatusServiceUnavailable, "The current rule cannot be read."
 	}
 	name := "Updates of " + st.Name
-	t := webhooks.Trigger{Name: name[:min(len(name), 100)], StackID: id, TargetID: targets.BackupTargetID(st), Action: webhooks.ActionAutoUpdate, Enabled: true,
-		Steps: f.Steps, Days: f.Days, Until: f.Until, Schedule: &webhooks.DailySchedule{At: f.From, Zone: strings.TrimSpace(f.Zone)}}
+	t := f.trigger()
+	t.Name, t.StackID, t.TargetID = name[:min(len(name), 100)], id, targets.BackupTargetID(st)
 	if old != nil {
 		t.ID, t.Version = old.ID, old.Version
 	}
@@ -217,7 +235,7 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 	}
 	switch _, _, err := h.webhooks.SaveTrigger(ctx, t); {
 	case errors.Is(err, webhooks.ErrInvalid):
-		return http.StatusBadRequest, "Choose at least one step and one day, two times, and an IANA time zone such as Europe/London."
+		return http.StatusBadRequest, ruleInvalid
 	case errors.Is(err, webhooks.ErrConflict):
 		return http.StatusConflict, "The rule changed meanwhile."
 	case errors.Is(err, webhooks.ErrCapacity):
@@ -268,7 +286,7 @@ func (h *Handler) stackUpdateRule(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Invalid form data. Nothing was changed.", http.StatusBadRequest)
 		return
 	}
-	f := updateRuleForm{Steps: r.PostForm["steps"], Days: r.PostForm["days"], From: r.PostForm.Get("from"), Until: r.PostForm.Get("until"), Zone: r.PostForm.Get("zone")}
+	f := ruleForm(r)
 	h.changeUpdateRule(w, r, func(ctx context.Context, st *store.Stack) (int, string) { return h.saveUpdateRule(ctx, st, f) }, func(_ int, problem string, v updateRuleView) {
 		if problem != "" {
 			v.Form = f // a refused save keeps what was typed

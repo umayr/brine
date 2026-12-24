@@ -34,6 +34,8 @@ type composeRequest struct {
 	// Host, "local" or a paired host's ID, reads the running project there
 	// instead of a file. Project names it, and no other field but name is taken.
 	Host string `json:"host"`
+	// Services brings in only those of the running project.
+	Services []string `json:"services"`
 }
 
 type composeProblem struct {
@@ -75,6 +77,15 @@ type composeResponse struct {
 	EnvFiles  []composeEnvFile  `json:"env_files"`
 	// Blockers are what a running app may not work without and Dill cannot do.
 	Blockers []string `json:"blockers,omitempty"`
+	// Shared is what a running app has in common with containers outside it.
+	Shared []composeShared `json:"shared,omitempty"`
+}
+
+type composeShared struct {
+	Kind      string `json:"kind"`
+	Name      string `json:"name,omitempty"`
+	Text      string `json:"text"`
+	ByCompose bool   `json:"by_compose"`
 }
 
 // compose converts Compose text into a recipe and what needs attention. It
@@ -119,6 +130,9 @@ func (h *stackHandler) compose(w http.ResponseWriter, r *http.Request) {
 	for _, s := range result.Secrets {
 		out.Secrets = append(out.Secrets, composeSecret(s))
 	}
+	for _, p := range converted.Shared {
+		out.Shared = append(out.Shared, composeShared{p.GetKind(), p.GetName(), p.GetText(), p.GetByCompose()})
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -134,16 +148,23 @@ func composeEnvFiles(files []host.ComposeEnvFile) []composeEnvFile {
 func (h *stackHandler) convertCompose(w http.ResponseWriter, r *http.Request, req composeRequest) (dill.Running, bool) {
 	if req.Host != "" {
 		if req.Compose != "" || req.Folder != "" || len(req.EnvFiles) > 0 || req.Running {
-			writeError(w, http.StatusBadRequest, "a running app is read from its host: give only name, host and project")
+			writeError(w, http.StatusBadRequest, "a running app is read from its host: give only name, host, project and services")
 			return dill.Running{}, false
 		}
 		audit.NoteOption(r.Context(), "from-host")
-		running, err := dill.FromHost(r.Context(), h.agents, req.Host, req.Project, req.Name)
+		running, err := dill.FromHost(r.Context(), h.agents, req.Host, dill.App{Project: req.Project, Name: req.Name, Services: req.Services})
+		if err == nil && !running.Apart() {
+			err = errors.New(running.Shared[0].GetText())
+		}
 		if err != nil {
 			writeError(w, http.StatusUnprocessableEntity, err.Error())
 			return running, false
 		}
 		return running, true
+	}
+	if len(req.Services) > 0 {
+		writeError(w, http.StatusBadRequest, "services are chosen only from a running app: give its host")
+		return dill.Running{}, false
 	}
 	result, err := dill.ConvertCompose(dill.ComposeRequest{Compose: req.Compose, Name: req.Name, Running: req.Running,
 		Project: req.Project, Folder: req.Folder, EnvFiles: req.EnvFiles}, h.engine)

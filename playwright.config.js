@@ -36,6 +36,7 @@ process.env.BRINE_ROLLBACK_BASE_URL ||= testURL(96);
 process.env.BRINE_RECIPES_BASE_URL ||= testURL(97);
 process.env.BRINE_AGENTS_BASE_URL ||= testURL(99);
 process.env.BRINE_BRING_BASE_URL ||= testURL(100);
+process.env.BRINE_BRING_SEVERAL_BASE_URL ||= testURL(118);
 process.env.BRINE_NEWER_BASE_URL ||= testURL(102);
 process.env.BRINE_CREDENTIAL_FIXTURE_PORT ||=String(testPort(85));
 
@@ -54,6 +55,8 @@ module.exports = defineConfig({
     fixture('--synthetic-recipes', 97, ''),
     fixture('--synthetic-agents', 99),
     fixture('--scenario compose --synthetic-local-deploys --synthetic-recipes', 100, ''),
+    // Its own: it saves settings, which take a signed-in browser.
+    fixture('--auth --scenario compose --synthetic-local-deploys --synthetic-recipes', 118),
     // Its own: it adds a catalog, and accepting takes a signed-in browser.
     fixture('--auth --synthetic-recipes', 102),
     fixture('--scenario unavailable', 88, ''),

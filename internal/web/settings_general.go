@@ -18,6 +18,8 @@ type generalSettingsData struct {
 	MetricsOn      bool // /metrics is served
 	// Updates is nil when nothing checks for newer images.
 	Updates *imageUpdatesSetting
+	// Start is nil when nothing keeps it.
+	Start *bringStartView
 }
 
 type imageUpdatesSetting struct{ On, Unreadable bool }
@@ -28,7 +30,13 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 	if c := h.imageUpdates.checker; c != nil {
 		setting = &imageUpdatesSetting{On: c.Enabled(), Unreadable: c.Err() != nil}
 	}
+	var start *bringStartView
+	if h.bringStartFile != "" {
+		v := h.bringStartView()
+		start = &v
+	}
 	h.render(w, r, "settings/general.html", &generalSettingsData{
+		Start:          start,
 		Updates:        setting,
 		pageData:       pageData{Page: "settings"},
 		BrowserSession: auth.CookieAuthenticated(r),

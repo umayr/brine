@@ -154,6 +154,7 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 		h.mountCatalog(r)
 		h.mountCatalogPages(r)
 		r.Post("/settings/general/image-updates", h.settingsImageUpdates)
+		r.Post("/settings/general/brought-in", h.settingsBringStart)
 
 		// HTMX partial routes
 		r.Route("/web", func(r chi.Router) {
@@ -174,6 +175,8 @@ func Mount(r chi.Router, h *Handler, timeouts httpx.Timeouts) {
 			r.Post("/compose/stacks", h.composeCreate)
 			r.Post("/compose/running", h.bringPreview)
 			r.Post("/compose/running/stacks", h.bringCreate)
+			r.Post("/compose/several", h.bringSeveralPreview)
+			r.Post("/compose/several/stacks", h.bringSeveralMake)
 			r.Put("/stacks/{name}", h.stackUpdate)
 			r.Post("/stacks/{name}/validate", h.stackValidate)
 			r.Post("/stacks/{name}/validate/saved", h.stackValidateSaved)
