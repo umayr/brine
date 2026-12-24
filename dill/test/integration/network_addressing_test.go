@@ -33,7 +33,8 @@ func TestNetworkAddressingRealEngine(t *testing.T) {
 			})
 			cleanupStack(t, bin, file, stack)
 			subnet := fmt.Sprintf("10.213.%d", n)
-			six := fmt.Sprintf("fd00:d111:%d::", n)
+			// Never a zero group, which engines would report compressed.
+			six := fmt.Sprintf("fd00:d111:%d::", n+1)
 
 			write := func(parentName, gateway, address, image string) {
 				t.Helper()
@@ -114,7 +115,7 @@ config {
 			}
 			write(parent, gateway, address, image)
 			must("up")
-			if got := addresses(); !strings.HasPrefix(got, address+" "+six+"10 ") || driver != "ipvlan" && !strings.HasSuffix(strings.ToLower(got), "02:00:00:d1:11:01") {
+			if got := addresses(); !strings.HasPrefix(got+" ", address+" "+six+"10 ") ||driver != "ipvlan" && !strings.HasSuffix(strings.ToLower(got), "02:00:00:d1:11:01") {
 				t.Fatalf("addresses: %q", got)
 			}
 			id := inspect("{{.Id}}")
