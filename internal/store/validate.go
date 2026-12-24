@@ -198,3 +198,14 @@ func mkdirPrivate(path string) error {
 	}
 	return os.Chmod(path, 0o700)
 }
+
+// ValidateProposedFile is the rule for a file someone proposes for a workspace
+// stack: the names the editor takes, without PklProject, which decides what is
+// downloaded, and the image lock beside it.
+func ValidateProposedFile(filename string) error {
+	switch path.Base(filename) {
+	case "PklProject", "PklProject.deps.json", "dill.lock":
+		return errors.New("only a person changes it")
+	}
+	return validateFilenameFor(nil, filename)
+}
