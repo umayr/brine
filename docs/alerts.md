@@ -20,7 +20,7 @@ and a private address (ntfy at home) needs `--webhooks-allow-private-cidr`.
 
 ## What is told
 
-On by default: a deploy failed or its outcome is unknown (a partly failed deploy
+On by default: [an app broke](#an-app-broke), a deploy failed or its outcome is unknown (a partly failed deploy
 counts as failed), an update was rolled back, a paired host is gone for five
 minutes and is back, a backup failed (a stack's or Brine's own), a snapshot
 save failed, a scheduled run was skipped, an automatic deploy (Git, trigger or
@@ -28,7 +28,10 @@ save failed, a scheduled run was skipped, an automatic deploy (Git, trigger or
 before anything was sent, with the reason's word as the page shows it. A trigger
 refused because [an agent wrote the
 source](security.md#agents) is told whatever its action, a stop with the words that the
-app keeps running. Optional: successful deploys.
+app keeps running. Optional: successful deploys, and for a
+[newer image](deploying.md#newer-images) or a
+[later version](deploying.md#later-versions), once for each. A destination you
+already had keeps its choices: tick the new kinds to get them.
 
 A message has names and fixed words, never output, variables or secrets, and
 links to the page at the address you used when you saved the destination.
@@ -45,6 +48,25 @@ links to the page at the address you used when you saved the destination.
 
 A destination whose saved data cannot be read is skipped and shown here and in
 Needs attention: delete it and add it again.
+
+## An app broke
+
+A container of one of your stacks is unhealthy, restarting again and again, or
+ended with an error, and has been for two minutes: one message names the stack's
+broken services. **Needs attention** judges a container by the same rule. Another
+service breaking is told too.
+
+One more message says the stack is fine again, once those services run and
+nothing of the stack has been wrong for five minutes. So an app that keeps
+breaking is told once. One that you stop or remove instead is not called fine.
+
+Not told: containers that you or Brine stopped, jobs, a one-off service that
+ended well, and anything while a request on the stack is open. A host that cannot
+be read says neither broken nor fine, and the two minutes start again, as they do
+when Brine starts.
+
+It reads the samples Brine already takes: every 5 seconds on its own machine,
+about once a minute on paired hosts. It asks an engine nothing more.
 
 ## Keys
 
