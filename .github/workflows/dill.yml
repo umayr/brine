@@ -44,7 +44,7 @@ jobs:
             echo dill=true >> "$GITHUB_OUTPUT"; exit 0
           fi
           files=$(git diff --name-only --no-renames HEAD^1 HEAD)
-          if grep -E '^(dill/|go\.(mod|sum)$|Makefile$|internal/(agent|agentapi|agenthost|agentlink|hostdeploy|hostengine)/|cmd/brine/(local_)?agent|scripts/full-checks\.sh$|\.github/workflows/dill\.yml$)' <<< "$files"; then
+          if grep -E '^(dill/|go\.(mod|sum)$|Makefile$|internal/(agent|agentapi|agenthost|agentlink|hostdeploy|hostengine)/|cmd/brine/(local_)?agent|scripts/(full-checks|ci-registry-mirror)\.sh$|\.github/workflows/dill\.yml$)' <<< "$files"; then
             echo dill=true >> "$GITHUB_OUTPUT"
           else
             echo dill=false >> "$GITHUB_OUTPUT"
@@ -92,6 +92,8 @@ jobs:
           "$RUNNER_TEMP/pkl" --version
       - name: Verify Docker
         run: docker version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Qualify local privileged approval on rootful Docker
         run: scripts/full-checks.sh step privileged-docker
       - name: Qualify image lock across tag movement on a disposable engine
@@ -131,6 +133,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman
           podman version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh podman
       - name: Qualify local privileged approval on rootful Podman
         run: scripts/full-checks.sh step privileged-podman
       - name: Start Podman API socket
@@ -177,6 +181,8 @@ jobs:
           python3 dill/scripts/install-pkl.py "$RUNNER_TEMP/pkl"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/pkl" --version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Run real stacks
         run: scripts/full-checks.sh step realstack-docker
 
@@ -200,6 +206,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y podman
           podman version
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh podman
       - name: Start Podman API socket
         run: |
           podman system service --time=0 unix:///tmp/dill-podman.sock &

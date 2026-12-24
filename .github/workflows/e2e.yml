@@ -28,6 +28,8 @@ jobs:
           cache: true
       - name: Test the harness itself
         run: scripts/full-checks.sh step e2e-harness
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Name the engine
         run: docker context create brine-e2e --docker host=unix:///var/run/docker.sock
       - name: Run the suite
@@ -66,6 +68,8 @@ jobs:
           cache: true
       - name: Test the harness itself
         run: scripts/full-checks.sh step e2e-harness
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh podman
       # Both sockets, whichever Brine runs on: the other is the paired host.
       - name: Start the Podman sockets
         env:

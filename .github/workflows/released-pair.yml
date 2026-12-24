@@ -51,6 +51,8 @@ jobs:
         run: |
           npm ci
           npm run build:web
+      - name: Ask the Docker Hub mirror first
+        run: scripts/ci-registry-mirror.sh docker
       - name: Brine's own agent plans, deploys and removes on the native Docker engine
         run: |
           test "${RUNNER_ENVIRONMENT:-}" = github-hosted
