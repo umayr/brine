@@ -48,7 +48,7 @@ func TestConvertReport(t *testing.T) {
 		t.Errorf("variables %v, want %v", got.Variables, want)
 	}
 	// A variable reference and a file path are not secrets in the recipe.
-	want := []Secret{{"web", "DATABASE_URL", 6}, {"web", "SESSION_SECRET", 7}}
+	want := []Secret{{Service: "web", Key: "DATABASE_URL", Line: 6}, {Service: "web", Key: "SESSION_SECRET", Line: 7}}
 	if !slices.Equal(got.Secrets, want) {
 		t.Errorf("secrets %v, want %v", got.Secrets, want)
 	}
