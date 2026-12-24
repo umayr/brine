@@ -151,6 +151,10 @@ credential gets `403`. The MCP server at `/mcp` does the same.
 | `GET/PUT/DELETE /api/agent/drafts/{id}` | Read, replace or discard. Only the token that saved it changes it |
 | `POST /api/agent/drafts/{id}/plan` | What deploying it would change. It cannot be applied |
 
+- Without the token's right to variables' values, a check runs with stand-ins and
+  its `note` says so, and a draft that reads variables is not planned: `planned` is
+  false and `refused` says why. A plan leaves a field's old value out, except for
+  images and ports.
 - `files` is name to text. They are written over the stack's files; the others
   stay. `409` means the source changed: read the stack again.
 - A draft has at most 32 files, 512 KiB and a 1000-byte note. 20 wait for each

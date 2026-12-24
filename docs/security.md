@@ -53,10 +53,16 @@ password, the API token and the metrics key still work.
 A token with the role **Agent** lets a coding agent read chosen stacks and leave
 **drafts** of changes. It is not a step between the other roles: it reaches only
 its own routes, and none of them deploys, starts, stops, removes or runs
-anything, or answers a secret's or variable's value. Only the owner makes one,
-for stacks they choose, with two more rights that are off at first: reading those
-stacks' logs, and proposing new stacks. A stack made anew under the same name is
-not covered.
+anything, or reads a secret. Only the owner makes one, for stacks they choose,
+with three more rights that are off at first: reading those stacks' logs, reading
+the values of their variables, and proposing new stacks. A stack made anew under
+the same name is not covered.
+
+**With the right to variables' values, an agent can learn every value its recipes
+may read**: it writes the program that reads them. Without it, checks run with
+stand-ins (as many digits for a number, `true` for a boolean, `<NAME>` for anything
+else), a draft that reads variables is planned only for you, and a plan leaves out
+what fields are now, except images and ports.
 
 It reads those stacks' files whole, so **anything secret typed into a recipe is
 read with it**. Logs can hold private data, and text in them can try to steer the
@@ -66,13 +72,20 @@ agent; they are sent marked as data.
   auto-deploy, triggers and backups never see it. It ends after 14 days, or with
   its stack.
 - **Checking and planning one** uses a private copy and no network, reads no file
-  outside that copy, writes no secret file and changes nothing. It is given only
-  the variables the stack's saved files already read by name; others are named,
-  not given. A host whose agent is too old plans no draft.
+  outside that copy, writes no secret file and changes nothing. It takes at most 45
+  seconds and, on Linux, 512 MB of memory. It is given only the variables the
+  stack's saved files already read by name; others are named, not given. A host
+  whose agent is too old plans no draft.
 - **Accepting one** takes an owner in a browser session, on a page that shows
-  every changed line and what is newly asked of the host. It saves the files as
-  the stack's source and deploys nothing. It is refused when the draft or the
-  source changed since.
+  every changed line, with the real values, what the draft newly asks of the host,
+  places that do not say what they read, and the schedules and triggers that would
+  run it without anyone reading a plan. A change that cannot be shown whole cannot
+  be accepted. Accepting saves the files as the stack's source and deploys nothing.
+  It is refused when the draft or the source changed since. Where a stack [needs a
+  second person](deploying.md#needs-a-second-person), whoever made the token and
+  whoever accepted both count as authors.
+- **The check and the plan say what the draft gives now.** A recipe can give
+  something else later, so read the plan before you deploy.
 
 **Settings → Agents** switches the MCP server at `/mcp` and each of its tools; it
 is off at first. Switching anything on takes a browser session and the password:

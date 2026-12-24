@@ -23,6 +23,9 @@ Filter by actor, action, object, host, stack or revision.
 - A person's token is `token:<name> (sso:<handle>)`.
 - An agent's call, by API or MCP, is `agent.call`, reads included, with the
   token, the tool and the stack. What it sent and was answered is not recorded.
+  Reads, checks and plans that are alike leave one entry an hour: the first at
+  once, then one whose `count` is how many followed. Saving and discarding a
+  draft, refusals and failures have an entry each.
 - A sign-out that ended no session is not recorded.
 - `result` is the **HTTP** outcome, not the operation's: `accepted` (2xx/3xx),
   `refused` (401, 403, 429), `invalid` (other 4xx), `error` (5xx). An accepted

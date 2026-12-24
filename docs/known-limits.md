@@ -78,8 +78,15 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - **Do:** update the host's agent. For a package, accept the draft only after
   reading it, then plan the stack: that may download.
 
-An agent can also learn a little more than it is told. A draft can turn a
-variable it may read into another form, which Brine does not recognize and hide.
-A new stack's name that is taken is refused, which tells that it exists. Pkl has a
-time limit for a draft but no memory limit. An agent's client must be able to
+A recipe can learn where it is evaluated and act by it, so a draft's check and plan
+say what it gives now, not what it gives later. The plan before a deploy counts.
+
+An agent can also learn a little more than it is told. Without the right to
+variables' values, a check still tells how many digits a number has and whether a
+variable is set, and a plan that finds no difference confirms a guess at what
+runs. A new stack's name that is taken is refused, which tells that it exists.
+
+A draft may use 512 MB of memory on Linux; elsewhere only its 45 seconds bound it.
+Brine's log counts an agent's reads by the hour, so a crash can lose the count of
+the last one. An agent's client must be able to
 send a token; one that only signs in through a browser cannot connect.
