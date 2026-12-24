@@ -51,14 +51,18 @@ func HeldBy(agents AgentSources, stack string) error {
 	return nil
 }
 
-// HeldReason is the reason code of either refusal and its words, or "" for
-// another error.
+// HeldReason is the reason code of either refusal, or of one over a move, and its
+// words, or "" for another error.
 func HeldReason(err error) (code, words string) {
 	switch {
 	case errors.Is(err, ErrAgentSource):
 		return "agent_source_not_planned", ErrAgentSource.Error()
 	case errors.Is(err, ErrAgentSourceUnknown):
 		return "agent_source_unknown", ErrAgentSourceUnknown.Error()
+	case errors.Is(err, ErrStackMoving):
+		return "stack_moving", ErrStackMoving.Error()
+	case errors.Is(err, ErrMoveUnread):
+		return "move_unreadable", ErrMoveUnread.Error()
 	}
 	return "", ""
 }

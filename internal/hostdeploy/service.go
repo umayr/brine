@@ -230,6 +230,9 @@ type Service struct {
 	// Confined, when set, evaluates the stack's source in Brine for the secret
 	// files it asks for, with neither its variables nor the network.
 	Confined func(ctx context.Context, stack string) ([]secretfiles.Requirement, error)
+	// Moving, when set, refuses a stack that is being moved to another host, with
+	// ErrStackMoving or ErrMoveUnread.
+	Moving func(stack string) error
 	// Login is the saved login a host may use for a registry, or nil.
 	Login func(host, registry string) (*agentapi.RegistryCredentials, error)
 	// OnWaiting is told of a plan that was left waiting for approval.
@@ -272,8 +275,17 @@ func (s *Service) lock(stack string) func() {
 
 // Hold takes the stack's lock, under which every request is planned and saved
 // as sending, so that while it is held none starts. The caller releases it.
+// It is refused for a stack that is being moved.
 func (s *Service) Hold(ctx context.Context, stack string) (func(), error) {
-	return s.lockCtx(ctx, stack)
+	unlock, err := s.lockCtx(ctx, stack)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.NotMoving(ctx, stack); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }
 
 func (s *Service) known(stack string) (born time.Time, err error) {
@@ -635,6 +647,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	readAt := time.Now().UTC()
 	born, err := s.known(in.Stack)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.NotMoving(ctx, in.Stack); err != nil {
 		return nil, err
 	}
 	blocking, err := s.Store.UnresolvedSince(in.Stack, born)
@@ -1536,6 +1551,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.NotMoving(ctx, in.Stack); err != nil {
+		return nil, err
+	}
 	rec, err := s.Store.Load(in.Stack, in.RequestID)
 	if err != nil {
 		return nil, err
@@ -1924,7 +1942,10 @@ func (s *Service) Follow(stack, id string) *Run {
 // SetTarget runs change, which moves a stack to or from a host, while no
 // request can start on the stack, and only if none is unresolved.
 func (s *Service) SetTarget(stack string, change func() error) error {
-	unlock := s.lock(stack)
+	unlock, err := s.Hold(context.Background(), stack)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	born, err := s.known(stack)
 	if err != nil {
@@ -1945,7 +1966,10 @@ func (s *Service) SetTarget(stack string, change func() error) error {
 // such, with its outcome as it was, and no longer blocks the stack. Any other
 // unresolved request still does.
 func (s *Service) LeaveHost(stack, removed string, change func() error) error {
-	unlock := s.lock(stack)
+	unlock, err := s.Hold(context.Background(), stack)
+	if err != nil {
+		return err
+	}
 	defer unlock()
 	born, err := s.known(stack)
 	if err != nil {
