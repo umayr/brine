@@ -469,3 +469,122 @@ func TestOffsiteRclone(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	f.succeed(f.use(f.other(), f.address))
 }
+
+// The guide's database: a dump taken while PostgreSQL runs, kept in a folder
+// repository, and loaded into the stopped service's volume by a restore.
+func TestOffsitePostgres(t *testing.T) {
+	const pg, pgOther = "docker.io/library/postgres:17", "docker.io/library/postgres:17.5"
+	f := newOffsiteFixture(t, "restic")
+	runEngine(t, f.env, "pull", pg)
+	runEngine(t, f.env, "pull", pgOther)
+	t.Cleanup(func() {
+		_, _ = runEngineRaw(t, f.env, "volume", "rm", "-f", f.stack+"_db", f.stack+"_dump")
+	})
+	// /tmp, so that an engine in a container sees the same folder.
+	repo, err := os.MkdirTemp("/tmp", "offsite-repo-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(repo) })
+	f.secret("backup-password", offsitePassword)
+	f.secret("db", "synthetic-db-password")
+	use := func(image string) host.Request {
+		t.Helper()
+		text := fmt.Sprintf(`amends "dill.pkl"
+import "dill.pkl"
+import "restic.pkl"
+
+local db = %q
+
+local offsite = (restic) {
+  name = "app"
+  address = "/repo"
+  folder = "/dump"
+  snapshotImage = db
+  before = "PGPASSWORD=$(cat /run/secrets/db) pg_dump -h db -U app -Fc -f /dump/app.dump app"
+  after = """
+    gosu postgres pg_ctl -D "$PGDATA" -w -o "-c listen_addresses= -k /tmp" start
+    gosu postgres pg_restore --exit-on-error --clean --if-exists --create -h /tmp -U app -d postgres /dump/app.dump
+    gosu postgres pg_ctl -D "$PGDATA" -w stop
+    """
+  mounts {
+    new dill.BindMount { source = %q; target = "/repo" }
+    new dill.VolumeMount { volume = "dump"; target = "/dump" }
+  }
+}
+
+config {
+  name = %q
+  engine = %q
+  secrets = (offsite.secrets) { new { name = "db" } }
+  jobs {
+    ["tool"] = offsite.toolsJob
+    ["init"] = offsite.initJob
+    ["backup"] = (offsite.backupJob) {
+      image = db
+      dependsOn { "db" }
+      secrets { new { name = "db"; target = "/run/secrets/db" } }
+      mounts { offsite.toolsMount }
+    }
+  }
+  services {
+    ["db"] {
+      image = %q
+      environment { ["POSTGRES_USER"] = "app"; ["POSTGRES_PASSWORD_FILE"] = "/run/secrets/db" }
+      secrets { new { name = "db"; target = "/run/secrets/db" } }
+      mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
+      healthcheck { test = new ShellTest { script = "pg_isready -h 127.0.0.1 -U app" }; interval = 1.s; retries = 60 }
+      hooks { beforeUp { new { job = "tool" } } }
+      snapshot = (offsite.snapshot) {
+        saveWhile = "running"
+        mounts { new VolumeMount { volume = "db"; target = "/var/lib/postgresql/data" } }
+        secrets { new { name = "db"; target = "/run/secrets/db" } }
+      }
+    }
+  }
+  volumes { ["db"] {} ["dump"] {} ["backup-tools"] {} }
+}
+`, pg, repo, f.stack, f.env, image)
+		if err := os.WriteFile(filepath.Join(f.root, "main.pkl"), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		r := f.request()
+		r.Recipe.Variables = map[string]string{}
+		r.Timeout = 3 * time.Minute
+		return r
+	}
+	sql := func(query string) string {
+		t.Helper()
+		return runEngine(t, f.env, "exec", f.name(), "psql", "-h", "127.0.0.1", "-U", "app", "-d", "app", "-tAc", query)
+	}
+	job := func(name, id string) {
+		t.Helper()
+		r := use(pg)
+		r.Action, r.JobName, r.Timeout = host.Job, name, 0
+		r.Recipe.Variables["BRINE_BACKUP_ID"] = id
+		if res, err := f.apply(r, f.plan(r)); err != nil || res.Outcome != host.OutcomeSucceeded {
+			for _, job := range strings.Fields(runEngine(t, f.env, "ps", "-a", "--format", "{{.Names}}", "--filter", "name=dill-job-")) {
+				t.Log(runEngine(t, f.env, "logs", job))
+			}
+			t.Fatal(name, err, failureDetail(err))
+		}
+	}
+	f.succeed(use(pg))
+	job("init", "")
+	sql("create table notes(text text); insert into notes values ('kept')")
+	f.succeed(use(pgOther))
+	record := f.latest()
+	sql("delete from notes; create table later(n int)")
+	r := use(pg)
+	r.Restore = map[string]string{"db": record.ID}
+	r.Images = map[string]string{"db": record.ImageID}
+	r.JobImages = map[string]string{"tool": runEngine(t, f.env, "image", "inspect", "--format", "{{.Id}}", resticImage)}
+	f.succeed(r)
+	if got := sql("select text from notes"); got != "kept" {
+		t.Fatal("restored", got)
+	}
+	if got := sql("select to_regclass('later') is null"); got != "t" {
+		t.Fatal("a table made after the snapshot is still there")
+	}
+	job("backup", "20260101T000000Z-a")
+}

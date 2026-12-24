@@ -245,3 +245,5 @@ See [data](data.md).
 | `saveWhile` | `"stopped"` | or `"running"` |
 | `timeout` | none | Per command. A restore and its safety save default to 6 h |
 | `user`, `environment`, `secrets`, `mounts`, `pullPolicy` | as a service | |
+
+Ready-made blocks that save with restic or rclone: [off-machine backups](../../docs/offsite-backups.md).
