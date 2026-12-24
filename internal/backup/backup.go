@@ -175,7 +175,7 @@ func temporary(name string) bool {
 	if strings.HasPrefix(name, "data/") && store.IsSaveTemp(path.Base(name)) {
 		return true
 	}
-	for _, pattern := range []string{"data/brine.lock", incomingCopies, "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
+	for _, pattern := range []string{"data/brine.lock", incomingCopies, "data/stacks/.git-attempt-*", "data/stacks/*/.meta-*", "data/.recipes-attempt-*", "data/.credentials-*", "data/.global-changes-*", "data/.git-credentials-*", "data/.catalogs-*", "data/catalogs/.new-*", "data/.webhooks-new", "data/config-variables/.variables-*", "data/managed-secrets/.bindings-*"} {
 		if ok, _ := path.Match(pattern, name); ok {
 			return true
 		}

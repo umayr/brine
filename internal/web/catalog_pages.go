@@ -99,7 +99,7 @@ func (h *Handler) catalogCreate(w http.ResponseWriter, r *http.Request) {
 	}
 	// A browser sends CRLF for each newline.
 	value := func(name string) string { return strings.ReplaceAll(r.PostForm.Get("input_"+name), "\r\n", "\n") }
-	made, problems, ok := h.makeFromApp(w, r, app, r.PostForm.Get("stack"), r.PostForm.Get("host"), value, true)
+	made, problems, ok := h.makeFromApp(w, r, app, r.PostForm.Get("stack"), r.PostForm.Get("host"), value, auth.CookieAuthenticated(r))
 	if !ok {
 		return
 	}

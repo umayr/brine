@@ -221,15 +221,12 @@ func (h *Handler) makeFromApp(w http.ResponseWriter, r *http.Request, app catalo
 func (h *Handler) writeSecrets(r *http.Request, name string, secrets []catalog.Secret) []string {
 	unwritten := []string{}
 	var session context.Context
-	release := func() {}
-	for _, s := range secrets {
-		if s.Value != nil && session == nil && auth.CookieAuthenticated(r) {
-			if leased, done, ok := h.auth.SubmissionLease(r); ok {
-				session, release = leased, done
-			}
+	if len(secrets) > 0 && auth.CookieAuthenticated(r) {
+		if leased, release, ok := h.auth.SubmissionLease(r); ok {
+			defer release()
+			session = leased
 		}
 	}
-	defer func() { release() }()
 	// Once admitted a write is seen to its answer, whatever the browser does.
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), typedSecretTimeout)
 	defer cancel()
