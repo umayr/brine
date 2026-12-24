@@ -303,8 +303,12 @@ lane() {
 }
 
 begun=$SECONDS
-for l in d f r; do lane "$l" & done
-wait
+lanes=()
+for l in d f r; do
+  lane "$l" &
+  lanes+=($!)
+done
+wait "${lanes[@]}" # not the services, which run until cleanup
 
 # A part that does not remove what it made is a finding: say it, then remove it.
 left=
