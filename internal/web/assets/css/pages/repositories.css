@@ -1,10 +1,15 @@
-/* Connected repositories: quiet rows from the shared table. */
-.repo { display: flex; flex-direction: column; gap: 1rem; }
-.repo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-block: 0.5rem; }
-.repo-pick { display: inline-flex; align-items: center; gap: 0.5rem; }
-.repo-stacks a { margin-inline-end: 0.5rem; }
+/* Connected repositories: quiet rows from the shared table. The rows hold a link or a field, so they are not a
+   target of their own. */
+.repo { display: flex; flex-direction: column; gap: var(--space-4); }
+.repo .ui-head, .repo .ui-meta, .repo .ui-note { margin-block: 0; }
+.repo-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.repo .ui-table tbody tr.ui-row { cursor: default; }
+.repo .ui-table tbody tr.ui-row:hover > td { background: none; }
+.repo-pick { display: inline-flex; align-items: center; gap: var(--space-2); }
+.repo-stacks a { margin-inline-end: var(--space-2); }
+.repo-section { max-width: 42.5rem; margin-top: var(--space-4); }
 @media (max-width: 680px) {
-  .repo .ui-table-cards tr.ui-row > td.repo-field { display: flex; flex: 1 1 100%; align-items: center; gap: 0.5rem; }
+  .repo .ui-table-cards tr.ui-row > td.repo-field { display: flex; flex: 1 1 100%; align-items: center; gap: var(--space-2); }
   .repo .ui-table-cards td.repo-field > :is(input, select) { flex: 1; min-width: 0; }
   .repo .ui-table-cards td.repo-field::before { flex: 0 0 3rem; }
 }

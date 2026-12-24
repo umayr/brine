@@ -378,6 +378,7 @@ type repositoryDetailData struct {
 	// Workspace names the stacks that can be switched.
 	Workspace []string
 	Every     string
+	Crumbs    []Crumb
 }
 
 func (h *Handler) repositoryList(w http.ResponseWriter, r *http.Request) {
@@ -410,7 +411,8 @@ func (h *Handler) repositoryDetail(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The repository cannot be read", http.StatusInternalServerError)
 		return
 	}
-	d := &repositoryDetailData{pageData: pageData{Page: "stacks", ParentHref: "/repositories"}, Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min"}
+	d := &repositoryDetailData{pageData: pageData{Page: "stacks", ParentHref: "/repositories"}, Repository: repo.Redacted(), Rows: rows, Hosts: h.repositoryHosts(), Every: strconv.Itoa(int(repo.Interval()/time.Minute)) + " min",
+		Crumbs: []Crumb{{Label: "Repositories", Href: "/repositories"}, {Label: repo.ID}}}
 	for _, st := range stacks {
 		if st.Git == nil {
 			d.Workspace = append(d.Workspace, st.Name)

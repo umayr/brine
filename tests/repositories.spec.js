@@ -69,7 +69,9 @@ test('connect a repository and add its stacks by keyboard', async ({ page }) => 
   await page.getByRole('button', { name: 'Check now' }).press('Enter');
   await expect(table.getByText('gone', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: 'web', exact: true }).click();
+  await page.getByRole('tab', { name: 'Compose' }).click();
   await expect(page.locator('#git-sync-state')).toContainText('no longer has this stack');
+  await page.screenshot({ path: test.info().outputPath('stack-gone.png'), fullPage: true });
 });
 
 for (const theme of ['light', 'dark']) {
@@ -101,5 +103,6 @@ test('a workspace stack is switched after its difference is shown', async ({ pag
   await page.screenshot({ path: info.outputPath('phone-switch.png'), fullPage: true });
   await page.getByRole('button', { name: 'Switch to the repository' }).press('Enter');
   await expect(page).toHaveURL(base + '/stacks/notes');
-  await expect(page.getByRole('link', { name: 'homelab' })).toBeVisible();
+  await page.getByText('Details', { exact: true }).click();
+  await expect(page.locator('#stack-details').getByRole('link', { name: /homelab/ })).toBeVisible();
 });

@@ -3,19 +3,18 @@
 {{define "header"}}{{end}}
 {{define "content"}}
 <div class="inv repo">
-  <h1 class="ui-section-title">Repositories</h1>
-  <p class="set-lead">Connect a repository once and add the stacks in it.</p>
+  <h1 class="sr-only">Repositories</h1>
   {{if .Repositories}}<table class="ui-table ui-table-cards" aria-label="Repositories">
-    <thead><tr><th>Repository</th><th>Address</th><th>Branch</th><th>State</th></tr></thead>
+    <thead><tr><th scope="col">Repository</th><th scope="col">Address</th><th scope="col">Branch</th><th scope="col"><span class="sr-only">State</span></th></tr></thead>
     <tbody>{{range .Repositories}}<tr class="ui-row">
-      <td data-l="" class="ui-cell-name"><a href="/repositories/{{.ID}}">{{.ID}}</a></td>
-      <td data-l="Address" class="ui-mono">{{.URL}}</td>
-      <td data-l="Branch" class="ui-mono">{{.Branch}}</td>
-      <td data-l="" class="ui-cell-state">{{if .SyncError}}{{template "ui/state" (dict "Tone" "unknown" "Label" "not synchronised")}}{{else}}{{template "ui/state" (dict "Tone" "ok" "Label" "synchronised")}}{{end}}</td>
+      <td data-l="" class="ui-cell-name">{{if .SyncError}}{{template "ui/mark" (dict "Kind" "unknown")}}{{else}}{{template "ui/mark" (dict "Kind" "ok" "Label" "Read from its remote")}}{{end}} <a href="/repositories/{{.ID}}">{{.ID}}</a></td>
+      <td data-l="" class="ui-cell-muted ui-mono">{{.URL}}</td>
+      <td data-l="Branch" class="ui-cell-muted ui-mono">{{.Branch}}</td>
+      <td data-l="" class="ui-cell-state">{{if .SyncError}}<span class="ui-word ui-word-unknown">not read</span>{{end}}</td>
     </tr>{{end}}</tbody>
-  </table>{{else}}<p class="set-empty">No repository connected.</p>{{end}}
-  <section class="set-section" aria-labelledby="repo-connect">
-    <h2 id="repo-connect" class="set-subhead">Connect a repository</h2>
+  </table>{{else}}{{template "ui/empty" (dict "Icon" "layers" "Title" "No repository connected" "Text" "Connect one to add every stack in it.")}}{{end}}
+  <section class="repo-section" aria-labelledby="repo-connect">
+    <h2 id="repo-connect" class="ui-section-title">Connect a repository</h2>
     <form class="ui-form" hx-post="/web/repositories" hx-target="#repo-result" hx-disabled-elt="find button">
       <label for="repo-url">Address</label>
       <input class="ui-input ui-mono" id="repo-url" name="url" required autocapitalize="off" spellcheck="false" placeholder="https://github.com/you/homelab.git">
