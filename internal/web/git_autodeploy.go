@@ -289,7 +289,8 @@ func pullTimedOut(res *agentapi.DeployResult) bool {
 			return false
 		}
 	}
-	for _, late := range []string{"i/o timeout", "tls handshake timeout", "client.timeout exceeded", "context deadline exceeded"} {
+	for _, late := range []string{"i/o timeout", "tls handshake timeout", "client.timeout exceeded", "context deadline exceeded",
+		"timeout awaiting response headers"} {
 		if strings.Contains(words, late) {
 			return true
 		}
