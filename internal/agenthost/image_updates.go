@@ -22,8 +22,9 @@ var updateReasons = []struct {
 	{registrycheck.ErrNotFound, agentapi.UpdateReason_UPDATE_REASON_NOT_FOUND},
 	{registrycheck.ErrRateLimit, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED},
 	{registrycheck.ErrNoPlatform, agentapi.UpdateReason_UPDATE_REASON_NO_PLATFORM},
-	{registrycheck.ErrRefused, agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED},
+	{host.ErrLoginRefused, agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED},
 	{registrycheck.ErrNoAccess, agentapi.UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS},
+	{host.ErrLoginPrivate, agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS},
 }
 
 // CheckImageUpdate compares what runs for a service with what the registry has
@@ -65,7 +66,11 @@ func (s *Service) CheckImageUpdate(ctx context.Context, request *agentapi.CheckI
 		for _, r := range updateReasons {
 			if errors.Is(err, r.err) {
 				out.Reason = r.reason
+				return out, nil
 			}
+		}
+		if host.LoginBlock(err.Error()) != nil {
+			out.Reason, out.NotSent = agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT, err.Error()
 		}
 		return out, nil
 	}

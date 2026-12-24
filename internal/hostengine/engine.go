@@ -272,7 +272,7 @@ func (e *Engine) PullImagePlatform(ctx context.Context, ref, platform string, c 
 }
 
 func credentials(c engine.RegistryPullCredentials) *agentapi.RegistryCredentials {
-	return &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password, Saved: c.Saved}
+	return &agentapi.RegistryCredentials{Registry: c.Registry, Username: c.Username, Password: c.Password, Saved: c.Saved, Checked: c.Checked}
 }
 
 func (e *Engine) pull(ctx context.Context, request *agentapi.PullImageRequest) (io.ReadCloser, error) {

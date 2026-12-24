@@ -2,6 +2,7 @@ package web
 
 import (
 	"errors"
+	"html"
 	"net/url"
 	"strings"
 	"testing"
@@ -95,6 +96,19 @@ func TestAnUpdatePullsWithTheSavedLogin(t *testing.T) {
 	if r.host.pulled[1].GetCredentials() != nil {
 		t.Error("another registry was given the login")
 	}
+	// Why the host kept the login to itself is said in Brine's words only.
+	for sent, want := range map[string]string{
+		"its token service uses http": "The login for registry.example.com was not sent: its token service uses http.",
+		"text of the host's own":      "The login for registry.example.com was not sent: the host found it unsafe.",
+	} {
+		r.host.pullLines = func(string) ([]string, error) {
+			return []string{`{"error":"` + agentapi.PullNotSentText + sent + `"}`}, errors.New("internal")
+		}
+		if out := html.UnescapeString(r.post("/web/stacks/web/host/update-pull", url.Values{}).Body.String()); !strings.Contains(out, want) || strings.Contains(out, "own") {
+			t.Errorf("no %q: %s", want, out)
+		}
+	}
+	r.host.pulled = r.host.pulled[:2]
 	// One given for this pull goes before the saved one, and a refusal says
 	// which was used.
 	r.host.pullLines = func(ref string) ([]string, error) {

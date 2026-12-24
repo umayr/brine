@@ -45,7 +45,8 @@
       <input class="ui-input" id="reg-password" type="password" name="password" required maxlength="4096" autocomplete="new-password">
       <p class="ui-form-hint">A token that can only read is enough. Saving replaces the login already saved for this address.</p>
       <fieldset class="set-checks ui-form-wide reg-hosts"><legend>Hosts that may use it</legend>
-        <label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="all_hosts" checked> All, also those added later</label>
+        <label data-reg-all><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="all_hosts" checked> All, also those added later</label>
+        <p class="set-note" data-reg-own role="status" hidden>This address is another registry on each host, so choose the hosts.</p>
         {{range .Hosts}}<label class="reg-host"><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="host" value="{{.ID}}"> {{.Name}}{{if .Here}}{{template "ui/here"}}{{end}}</label>{{end}}
       </fieldset>
       <div class="ui-form-actions"><button type="submit" class="ui-button ui-button-primary">Save login</button></div>
@@ -54,4 +55,5 @@
   </section>
   {{end}}
 </div></div>
+<script src="/static/settings-registries.js" defer></script>
 {{end}}

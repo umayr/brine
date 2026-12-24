@@ -177,6 +177,8 @@ type Checker struct {
 	turned int
 	// failed holds the registries that are not answering, by host and registry.
 	failed map[string]failure
+	// logins counts the changes of saved logins.
+	logins int
 }
 
 // Open reads the results saved at path.
@@ -365,7 +367,7 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 		next := Service{Service: image.Service, Image: image.Reference}
 		key := d.Host + " " + registry(image.Reference)
 		c.mu.Lock()
-		failed := c.failed[key]
+		failed, logins := c.failed[key], c.logins
 		c.mu.Unlock()
 		tagged, _, pinned := registrycheck.Pin(image.Reference)
 		switch {
@@ -408,8 +410,7 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 				r.Note, r.Services, r.Due = "The host could not be asked.", nil, now.Add(retrySoon)
 				return c.keep(s, r, turned)
 			}
-			c.noteRegistry(key, answer.GetReason())
-			refused[key] = answer.GetReason() == loginRefused
+			refused[key] = c.noteRegistry(key, answer.GetReason(), logins) && answer.GetReason() == loginRefused
 			next.Digest, next.ImageID = answer.GetDigest(), answer.GetImageId()
 			switch answer.GetState() {
 			case agentapi.UpdateState_UPDATE_STATE_UNCHANGED:
@@ -428,6 +429,9 @@ func (c *Checker) check(ctx context.Context, s Stack, asked bool) error {
 				next.State = NotRunning
 			default:
 				next.State, next.Reason = CannotTell, reasons[answer.GetReason()]
+				if why := host.LoginBlock(answer.GetNotSent()); why != nil {
+					next.Reason += ": " + why.Error()
+				}
 				if next.Reason == "" {
 					next.Reason = "the host gave no clear answer"
 				}
@@ -456,6 +460,8 @@ var reasons = map[agentapi.UpdateReason]string{
 	agentapi.UpdateReason_UPDATE_REASON_ENGINE:          "the engine could not say where the image came from",
 	agentapi.UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS: "the saved login has no access to this repository, or there is none",
 	loginRefused: "the registry refused the saved login",
+	agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT: "the saved login was not sent",
+	agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS: "the registry's token service is at a private address, which is not asked",
 }
 
 const loginRefused = agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED
@@ -463,9 +469,15 @@ const loginRefused = agentapi.UpdateReason_UPDATE_REASON_LOGIN_REFUSED
 // registry is who a check of ref asks, as saved logins name it.
 func registry(ref string) string { return host.LoginRegistry(host.Docker, ref) }
 
-func (c *Checker) noteRegistry(key string, reason agentapi.UpdateReason) {
+// noteRegistry keeps what the registry answered to a question that began when
+// logins was c.logins. An answer to one from before a login changed says nothing
+// of the login there is now, and is not kept.
+func (c *Checker) noteRegistry(key string, reason agentapi.UpdateReason, logins int) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if logins != c.logins {
+		return false
+	}
 	f := c.failed[key]
 	switch reason {
 	case loginRefused:
@@ -474,18 +486,20 @@ func (c *Checker) noteRegistry(key string, reason agentapi.UpdateReason) {
 	case agentapi.UpdateReason_UPDATE_REASON_NO_ANSWER, agentapi.UpdateReason_UPDATE_REASON_RATE_LIMITED:
 		// Several services of one pass are one failure.
 		if c.now().Before(f.until) {
-			return
+			return true
 		}
 		c.failed[key] = failure{count: f.count + 1, until: c.now().Add(min(backoff<<min(f.count, 10), maxBackoff)), reason: reason}
 	default:
 		delete(c.failed, key)
 	}
+	return true
 }
 
 // LoginChanged has the registry asked again when its stacks are next due.
 func (c *Checker) LoginChanged(registry string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.logins++
 	maps.DeleteFunc(c.failed, func(key string, _ failure) bool { return strings.HasSuffix(key, " "+registry) })
 }
 

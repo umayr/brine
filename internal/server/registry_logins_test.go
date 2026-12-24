@@ -107,20 +107,24 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	t.Cleanup(func() { log.SetOutput(os.Stderr) })
 
 	var elsewhere atomic.Int32
-	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	other := func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "" {
 			elsewhere.Add(1)
 		}
 		w.Header().Set("WWW-Authenticate", `Basic realm="elsewhere"`)
 		w.WriteHeader(http.StatusUnauthorized)
-	}))
-	t.Cleanup(other.Close)
+	}
 	var registryMode atomic.Value
 	registryMode.Store("works")
 	digest := "sha256:" + strings.Repeat("a", 64)
-	images := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	images := func(w http.ResponseWriter, r *http.Request) {
 		if registryMode.Load() == "redirect" {
-			http.Redirect(w, r, other.URL+r.URL.Path, http.StatusTemporaryRedirect)
+			http.Redirect(w, r, "https://cdn.registry.example.com"+r.URL.Path, http.StatusTemporaryRedirect)
+			return
+		}
+		if registryMode.Load() == "unsafe" {
+			w.Header().Set("WWW-Authenticate", `Bearer realm="http://auth.example.net/token"`)
+			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
 		user, password, _ := r.BasicAuth()
@@ -132,9 +136,9 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 		w.Header().Set("Content-Type", "application/vnd.oci.image.manifest.v1+json")
 		w.Header().Set("Docker-Content-Digest", digest)
 		w.Header().Set("Content-Length", "2")
-	}))
-	t.Cleanup(images.Close)
-	registry := strings.TrimPrefix(images.URL, "http://")
+	}
+	const registry = "registry.example.com:5000"
+	hosttest.Network(t, map[string]http.HandlerFunc{"https://" + registry: images, "https://cdn.registry.example.com": other, "http://auth.example.net": other})
 	image := registry + "/app:1"
 
 	s, _, _, _ := dispatcherServer(t)
@@ -213,8 +217,14 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 	registryMode.Store("redirect")
 	expect("the redirected test", do("POST", "/settings/registries/test", test), "Could not ask")
 	check()
+	registryMode.Store("unsafe")
+	const unsafe = "was not sent: its token service uses http"
+	expect("the unsafe test", do("POST", "/settings/registries/test", test), unsafe)
+	expect("the unsafe update", update(), "The login for "+registry+" "+unsafe)
+	do("POST", "/settings/registries", url.Values{"registry": {registry}, "username": {loginUser}, "password": {loginPassword}, "all_hosts": {"on"}})
+	expect("the unsafe check", check(), unsafe)
 	if elsewhere.Load() != 0 {
-		t.Error("the login followed a redirect to another host")
+		t.Error("the login went to another host")
 	}
 
 	dill.mode.Store("crash")
@@ -234,7 +244,7 @@ func TestASavedRegistryLoginIsNowhereElse(t *testing.T) {
 			t.Error("an apply had other logins")
 		}
 	}
-	if pulls := eng.CredentialPulls(); len(pulls) != 2 || pulls[0].Password != loginPassword {
+	if pulls := eng.CredentialPulls(); len(pulls) != 1 || pulls[0].Password != loginPassword {
 		t.Errorf("%d pulls with a login", len(pulls))
 	}
 

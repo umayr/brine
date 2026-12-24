@@ -21,6 +21,7 @@ type fake struct {
 	err     error
 	asked   []*agentapi.CheckImageUpdateRequest
 	during  func()
+	notSent string
 }
 
 func (f *fake) Stacks() ([]Stack, error)       { return f.stacks, nil }
@@ -33,7 +34,7 @@ func (f *fake) Ask(_ context.Context, _ string, r *agentapi.CheckImageUpdateRequ
 	if f.err != nil {
 		return nil, f.err
 	}
-	return &agentapi.CheckImageUpdateResponse{State: f.state, Reason: f.reason, Digest: f.digest, ImageId: "sha256:run"}, nil
+	return &agentapi.CheckImageUpdateResponse{State: f.state, Reason: f.reason, Digest: f.digest, ImageId: "sha256:run", NotSent: f.notSent}, nil
 }
 
 const (
@@ -212,6 +213,61 @@ func TestARefusedLoginIsNotTriedAgain(t *testing.T) {
 	x.LoginChanged("ghcr.io")
 	x.after(maxBackoff - time.Hour)
 	asked(3)
+}
+
+// The old login's refusal can arrive after the new one was saved. It must not
+// keep the new one from being tried.
+func TestAnAnswerToTheOldLoginDoesNotHoldUpTheNew(t *testing.T) {
+	x := newFixture(t, 1)
+	x.fake.deploys["s0"] = Deploy{ID: "d1", Host: "local", Images: []Image{{Service: "a", Reference: "ghcr.io/acme/app:1"}, {Service: "b", Reference: "ghcr.io/acme/app:1"}}}
+	x.fake.state, x.fake.reason = cannot, loginRefused
+	x.fake.during = func() {
+		x.LoginChanged("ghcr.io")
+		x.fake.during = nil
+		x.fake.state, x.fake.reason = current, 0
+	}
+	first := *x.fake // the answer to the first question is still the refusal
+	x.source = answers{x.fake, first}
+	x.after(0)
+	x.after(firstSpread)
+	if len(x.fake.asked) != 2 {
+		t.Fatalf("asked %d times: the second service was not tried with the new login", len(x.fake.asked))
+	}
+	if len(x.failed) != 0 {
+		t.Error("the old refusal set the back-off")
+	}
+}
+
+// answers gives the first question the answer from before what happened during it.
+type answers struct {
+	*fake
+	first fake
+}
+
+func (a answers) Ask(ctx context.Context, host string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
+	out, err := a.fake.Ask(ctx, host, r)
+	if len(a.asked) == 1 {
+		out = &agentapi.CheckImageUpdateResponse{State: a.first.state, Reason: a.first.reason}
+	}
+	return out, err
+}
+
+func TestWhyALoginWasNotSentIsSaid(t *testing.T) {
+	for reason, want := range map[agentapi.UpdateReason]string{
+		agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT: "the saved login was not sent: its token service uses http",
+		agentapi.UpdateReason_UPDATE_REASON_PRIVATE_TOKENS: "the registry's token service is at a private address, which is not asked",
+	} {
+		x := newFixture(t, 1)
+		x.fake.state, x.fake.reason, x.fake.notSent = cannot, reason, "its token service uses http"
+		if reason != agentapi.UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT {
+			x.fake.notSent = "text of the host's own"
+		}
+		x.after(0)
+		x.after(firstSpread)
+		if s := x.service(t); s.State != CannotTell || s.Reason != want {
+			t.Errorf("%+v", s)
+		}
+	}
 }
 
 func TestUnreadableLoginsAreSaid(t *testing.T) {

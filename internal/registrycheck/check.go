@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/distribution/reference"
 	"github.com/google/go-containerregistry/pkg/authn"
@@ -18,6 +19,8 @@ import (
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+
+	"github.com/umayr/brine/dill/host"
 )
 
 // Local is what the engine says of an image that runs.
@@ -37,9 +40,7 @@ var (
 	ErrNoAnswer   = errors.New("the registry did not answer")
 	ErrNoPlatform = errors.New("the registry has none for this platform")
 	// With a login of the caller's.
-	ErrRefused  = errors.New("the registry refused the login")
 	ErrNoAccess = errors.New("the login has no access to it")
-	ErrUnsafe   = errors.New("the registry wants the login without HTTPS or sent elsewhere")
 	ErrNotAsked = errors.New("the registry asks for no login")
 )
 
@@ -197,8 +198,8 @@ func asking(ctx context.Context, registry string, login *Login) ([]remote.Option
 	if login == nil {
 		return append(options, remote.WithAuthFromKeychain(authn.DefaultKeychain)), classify
 	}
-	g := newGuard(registry)
-	return append(options, remote.WithAuth(login.basic()), remote.WithTransport(g)), g.explain
+	g := host.NewLoginGuard(registry)
+	return append(options, remote.WithAuth(login.basic()), remote.WithTransport(g)), func(err error) error { return explain(g, err) }
 }
 
 // classify drops the registry's own text, which may hold anything.
@@ -213,6 +214,11 @@ func classify(err error) error {
 		case http.StatusTooManyRequests:
 			return ErrRateLimit
 		}
+	}
+	// The registry library does not ask such a token service, and says so only in
+	// words.
+	if strings.Contains(err.Error(), "is a private or link-local address") {
+		return host.ErrLoginPrivate
 	}
 	return ErrNoAnswer
 }

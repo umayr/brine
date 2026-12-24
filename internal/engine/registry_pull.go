@@ -24,9 +24,11 @@ type RegistryPullCredentials struct {
 	Username string
 	Password string
 	// Saved says it is a login saved in Brine. Its registry is what
-	// host.LoginRegistry gives for the image, so any address, and docker.io for
+	// host.LoginReference gives for the image, so any address, and docker.io for
 	// Docker Hub, which a typed one may not name.
 	Saved bool
+	// Checked says the host asked the registry with a saved one already.
+	Checked bool
 }
 
 // RegistryCredentialPuller is an optional engine capability, not part of Engine.

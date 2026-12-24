@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/distribution/reference"
 	"github.com/umayr/brine/dill/internal/orchestrator"
@@ -30,26 +31,35 @@ func (l Login) GoString() string { return l.String() }
 // all of them.
 var dockerHub = []string{"docker.io", "index.docker.io", "registry-1.docker.io"}
 
-// LoginRegistry is the registry whose login a pull of image takes, with its
-// port when the image names one, and docker.io for any name of Docker Hub.
+// LoginReference is the rule for which login a pull of image takes: registry is
+// the one it is for, with its port when the image names one, and docker.io for
+// any name of Docker Hub. full is the image's name with that registry, which is
+// what the engine must be given with a login.
 //
-// It is empty for what is not an image reference and, on Podman, for a name
-// without a registry: the host's own settings then say which registries are
-// asked, and a login must not reach another than its own.
-func LoginRegistry(engine EngineKind, image string) string {
+// Both are empty for what is not an image reference and, on Podman, for a name
+// without a registry, "docker.io" by itself included: the host's own settings
+// then say which registries are asked, and a login must not reach another than
+// its own.
+func LoginReference(engine EngineKind, image string) (registry, full string) {
 	named, err := reference.ParseNormalizedNamed(image)
 	if err != nil {
-		return ""
+		return "", ""
 	}
-	domain := reference.Domain(named)
-	if slices.Contains(dockerHub, domain) {
-		first, _, _ := strings.Cut(image, "/")
-		if engine == Podman && !slices.Contains(dockerHub, first) {
-			return ""
+	registry = reference.Domain(named)
+	if slices.Contains(dockerHub, registry) {
+		first, _, path := strings.Cut(image, "/")
+		if engine == Podman && (!path || !slices.Contains(dockerHub, first)) {
+			return "", ""
 		}
-		return dockerHub[0]
+		registry = dockerHub[0]
 	}
-	return domain
+	return registry, named.String()
+}
+
+// LoginRegistry is the registry of [LoginReference].
+func LoginRegistry(engine EngineKind, image string) string {
+	registry, _ := LoginReference(engine, image)
+	return registry
 }
 
 func checkLogins(logins []Login) error {
@@ -62,22 +72,32 @@ func checkLogins(logins []Login) error {
 }
 
 // signedPull pulls image with the request's login for its registry, if any.
-func (a *applyRun) signedPull(ctx context.Context, image string, pull func(context.Context) error) error {
-	registry := LoginRegistry(a.h.kind, image)
+func (a *applyRun) signedPull(ctx context.Context, image string, pull func(ctx context.Context, image string) error) error {
+	registry, full := LoginReference(a.h.kind, image)
 	i := slices.IndexFunc(a.req.Logins, func(l Login) bool { return l.Registry == registry })
 	if i < 0 {
-		err := pull(ctx)
-		if err != nil && pullCause(err.Error()) == causeRefused {
+		err := pull(ctx, image)
+		if err != nil && pullCause(err.Error()) == ErrLoginRefused.Error() {
 			return fmt.Errorf("%s refused it, and no saved login was used: %w", cmp.Or(registry, "the registry"), err)
 		}
 		return err
 	}
 	l := a.req.Logins[i]
-	err := pull(orchestrator.WithLogin(ctx, registry, l.Username, l.Password))
-	if err == nil {
-		return nil
+	// Once for each registry of the request, whatever image comes first.
+	check, _ := a.loginChecks.LoadOrStore(registry, sync.OnceValue(func() error { return CheckLogin(ctx, full, l) }))
+	err := check.(func() error)()
+	cause := ErrLoginRefused.Error()
+	switch err {
+	case nil:
+		if err = pull(orchestrator.WithLogin(ctx, registry, l.Username, l.Password), full); err == nil {
+			return nil
+		}
+		cause = pullCause(err.Error())
+	case ErrLoginRefused:
+	default:
+		return &signedPullError{text: fmt.Sprintf("pull %s: The login for %s was not sent: %s", image, registry, err), err: ctx.Err()}
 	}
-	return &signedPullError{text: fmt.Sprintf("pull %s with the saved login for %s: %s", image, registry, pullCause(err.Error())), err: err}
+	return &signedPullError{text: fmt.Sprintf("pull %s with the saved login for %s: %s", image, registry, cause), err: errors.Join(err, ctx.Err())}
 }
 
 // signedPullError stands for the engine's error of a pull with a login. That
@@ -93,10 +113,18 @@ func (e *signedPullError) Is(target error) bool {
 	return (target == context.Canceled || target == context.DeadlineExceeded) && errors.Is(e.err, target)
 }
 
-const (
-	causeRefused = "the registry refused it"
-	causeUnknown = "it failed, and what the engine said is left out because a login was used"
-)
+const causeUnknown = "it failed, and what the engine said is left out because a login was used"
+
+// LoginAnswers are the words, in lower case, that engines and registries use
+// only for a missing or refused login. An engine often reports one as its own
+// internal error, so the status alone does not say it.
+var LoginAnswers = []string{
+	"no basic auth credentials",
+	"401 unauthorized",
+	"unauthorized: authentication required",
+	"unauthorized: incorrect username or password",
+	"invalid username/password",
+}
 
 // pullCauses are the words engines use for the usual ways a pull fails, in
 // lower case.
@@ -104,7 +132,8 @@ var pullCauses = []struct {
 	cause string
 	words []string
 }{
-	{causeRefused, []string{"unauthorized", "authentication required", "no basic auth credentials", "invalid username/password", "forbidden", "denied:", "resource is denied", "access denied"}},
+	// Any refusal, also one that a login might not change.
+	{ErrLoginRefused.Error(), append([]string{"unauthorized", "authentication required", "forbidden", "denied:", "resource is denied", "access denied"}, LoginAnswers...)},
 	{"the registry's rate limit is reached", []string{"toomanyrequests", "too many requests", "rate limit"}},
 	{"the registry does not have it", []string{"manifest unknown", "name unknown", "not found"}},
 	{"the host does not trust the registry's certificate", []string{"x509", "certificate"}},

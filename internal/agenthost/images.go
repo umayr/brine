@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/engine"
 )
@@ -48,8 +49,12 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 	var credentials *engine.RegistryPullCredentials
 	if c := request.GetCredentials(); c != nil {
 		credentials = &engine.RegistryPullCredentials{Registry: c.GetRegistry(), Username: c.GetUsername(), Password: c.GetPassword(), Saved: c.GetSaved()}
-		if !engine.ValidRegistryPull(ref, *credentials) || (credentials.Saved && s.loginRegistry(ref) != credentials.Registry) {
+		registry, full := s.loginReference(ref)
+		if !engine.ValidRegistryPull(ref, *credentials) || (credentials.Saved && registry != credentials.Registry) {
 			return agentapi.NewError(agentapi.ReasonInvalidArgument, "the credentials are not for this image's registry")
+		}
+		if credentials.Saved {
+			ref = full
 		}
 	}
 	platform := request.GetPlatform()
@@ -74,6 +79,19 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 	if _, err := s.identify(ctx); err != nil {
 		return err
 	}
+	if credentials != nil && credentials.Saved && !request.GetCredentials().GetChecked() {
+		err := host.CheckLogin(ctx, ref, host.Login{Registry: credentials.Registry, Username: credentials.Username, Password: credentials.Password})
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err != nil {
+			record := EnginePullLoginRecord
+			if err != host.ErrLoginRefused {
+				record = pullErrorRecord(agentapi.PullNotSentText + err.Error())
+			}
+			return refusePull(stream, record)
+		}
+	}
 	var progress io.ReadCloser
 	var err error
 	switch {
@@ -89,15 +107,10 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		if login || engine.PullRefused(err) {
 			// The engine answered and said no, for a refused login for one. Say
 			// so with a fixed record and no text of its own.
-			if e := stream.SendHeader(nil); e != nil {
-				return e
-			}
-			record := EnginePullErrorRecord
 			if login {
-				record = EnginePullLoginRecord
+				return refusePull(stream, EnginePullLoginRecord)
 			}
-			_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(record)})
-			return agentapi.NewError(agentapi.ReasonInternal, "the engine refused the pull")
+			return refusePull(stream, EnginePullErrorRecord)
 		}
 		return pullError(err)
 	}
@@ -140,6 +153,18 @@ func (s *Service) PullImage(request *agentapi.PullImageRequest, stream grpc.Serv
 		}
 	}
 }
+
+// refusePull ends a pull that did not start.
+func refusePull(stream grpc.ServerStreamingServer[agentapi.PullImageResponse], record string) error {
+	if err := stream.SendHeader(nil); err != nil {
+		return err
+	}
+	_ = stream.Send(&agentapi.PullImageResponse{Progress: []byte(record)})
+	return agentapi.NewError(agentapi.ReasonInternal, "the engine refused the pull")
+}
+
+// pullErrorRecord is an engine's error record. text has nothing to escape.
+func pullErrorRecord(text string) string { return "{\"error\":\"" + text + "\"}\n" }
 
 // EnginePullErrorRecord is what the agent sends, in place of the engine's own
 // text, when the engine reports a failed pull in its progress. It is the engine's

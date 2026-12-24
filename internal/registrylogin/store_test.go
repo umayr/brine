@@ -3,12 +3,13 @@ package registrylogin
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func TestNewChecksWhatIsTyped(t *testing.T) {
 	for typed, want := range map[string]string{
-		"ghcr.io": "ghcr.io", " GHCR.io ": "ghcr.io", "registry.example.com:5000": "registry.example.com:5000", "192.0.2.1:5000": "192.0.2.1:5000", "localhost:5000": "localhost:5000",
+		"ghcr.io": "ghcr.io", " GHCR.io ": "ghcr.io", "registry.example.com:5000": "registry.example.com:5000", "192.0.2.1:5000": "192.0.2.1:5000", "192.168.1.5:5000": "192.168.1.5:5000",
 		"docker.io": "docker.io", "index.docker.io": "docker.io", "registry-1.docker.io": "docker.io",
 		"": "", "acme": "", "ghcr.io/acme": "", "https://ghcr.io": "", "user@ghcr.io": "", ".docker.io": "", "evil-docker.io": "evil-docker.io", "x.docker.io": "x.docker.io",
 	} {
@@ -20,6 +21,15 @@ func TestNewChecksWhatIsTyped(t *testing.T) {
 	for _, bad := range [][2]string{{"", "p"}, {"u", ""}, {"u", "p\nq"}, {"u\r", "p"}} {
 		if _, err := New("ghcr.io", bad[0], bad[1], true, nil); err == nil {
 			t.Errorf("%q was taken", bad)
+		}
+	}
+	// Each host has another registry at such an address.
+	for _, own := range []string{"localhost:5000", "registry:5000", "localhost", "127.0.0.1:5000", "127.0.0.2:5000", "127.1:5000", "0.0.0.0:5000", "registry.localhost:5000", "[::1]:5000"} {
+		if _, err := New(own, "u", "p", true, nil); err == nil || !strings.Contains(err.Error(), "another registry on each host") {
+			t.Errorf("%s for all hosts: %v", own, err)
+		}
+		if l, err := New(own, "u", "p", false, []string{"one"}); err != nil || l.Registry != own {
+			t.Errorf("%s for one host: %v", own, err)
 		}
 	}
 	if _, err := New("ghcr.io", "u", "p", false, nil); err == nil {

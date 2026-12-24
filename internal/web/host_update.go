@@ -15,6 +15,8 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/distribution/reference"
 
+	dill "github.com/umayr/brine/dill/host"
+
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/engine"
@@ -38,6 +40,8 @@ type PullError struct {
 	// login was used, if any.
 	Registry     string
 	Saved, Given bool
+	// NotSent is why the host did not send the saved login, so nothing was pulled.
+	NotSent error
 }
 
 // Refusal says which registry refused, and whether a saved login was used.
@@ -53,6 +57,9 @@ func (e *PullError) Refusal() string {
 }
 
 func (e *PullError) Error() string {
+	if e.NotSent != nil {
+		return "the login for " + cmp.Or(e.Registry, "the registry of "+e.Image) + " was not sent: " + e.NotSent.Error()
+	}
 	if e.Login {
 		return "the pull of " + e.Image + " was refused: " + e.Refusal()
 	}
@@ -212,11 +219,14 @@ func (h *Handler) updateImages(ctx context.Context, in hostdeploy.PlanInput, pul
 			return in, err
 		}
 		host := hostengine.New(h.hostDeploy.Dir, in.Host)
+		checked := map[string]bool{} // registries the host asked before their first pull
 		for i, pull := range pulls.Images {
 			position := fmt.Sprintf("%d of %d: %s", i+1, len(pulls.Images), pullName(pull))
 			login := used[pull.Ref]
 			if login != nil && login.Saved {
 				progress("Pulling " + position + " with the saved login for " + login.Registry)
+				login.Checked = checked[login.Registry]
+				checked[login.Registry] = true
 			} else {
 				progress("Pulling " + position)
 			}
@@ -289,6 +299,8 @@ func pullImage(ctx context.Context, host *hostengine.Engine, pull hostdeploy.Pul
 	steps := &layerProgress{emit: progress}
 	failed, complete := readImagePullProgress(io.TeeReader(stream, steps))
 	switch {
+	case failed && steps.notSent != nil:
+		return &PullError{Image: ref, NotSent: steps.notSent}
 	case failed && steps.login:
 		return &PullError{Image: ref, Login: true, Saved: login != nil && login.Saved, Given: login != nil && !login.Saved}
 	case failed:
@@ -307,12 +319,17 @@ func pullName(p hostdeploy.Pull) string {
 	return p.Ref
 }
 
+// errNotSaid stands for a reason only a newer agent knows.
+var errNotSaid = errors.New("the host found it unsafe")
+
 // layerProgress passes on the engine's steps for each layer. Only fixed status
 // words and a short hex ID are repeated, never other text of the registry's.
 type layerProgress struct {
 	emit  func(string)
 	line  []byte
 	login bool // the agent reported that the registry needs a login
+	// notSent is why the agent did not send the login.
+	notSent error
 }
 
 func (p *layerProgress) Write(b []byte) (int, error) {
@@ -326,6 +343,9 @@ func (p *layerProgress) Write(b []byte) (int, error) {
 		var record struct{ Status, ID, Error string }
 		err := json.Unmarshal(p.line, &record)
 		p.login = p.login || (err == nil && record.Error == agentapi.PullLoginText)
+		if why, ok := strings.CutPrefix(record.Error, agentapi.PullNotSentText); err == nil && ok {
+			p.notSent = cmp.Or(dill.LoginBlock(why), errNotSaid)
+		}
 		if err == nil && slices.Contains([]string{"Pulling fs layer", "Download complete", "Pull complete", "Already exists"}, record.Status) && len(record.ID) <= 64 && strings.Trim(record.ID, "0123456789abcdef") == "" {
 			p.emit("  " + record.Status + " " + record.ID)
 		}
@@ -473,7 +493,7 @@ func (h *Handler) updateFailure(stack *store.Stack, err error) hostNoticeData {
 			", set to pull policy never. Nothing was pulled or recreated."}
 	case errors.As(err, &pull):
 		text := "The pull of " + pull.Image + " failed. Check the image reference and, for a private registry, the credentials."
-		if pull.Login {
+		if pull.Login || pull.NotSent != nil {
 			text = sentence(pull.Error()) + "."
 		} else if pull.Unknown {
 			text = "The pull of " + pull.Image + " could not be confirmed. Check the images on the host before trying again."

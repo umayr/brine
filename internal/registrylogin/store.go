@@ -5,6 +5,7 @@ package registrylogin
 
 import (
 	"errors"
+	"net"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -60,12 +61,31 @@ func New(registry, username, password string, allHosts bool, hosts []string) (Lo
 	if username == "" || password == "" || len(username) > 256 || len(password) > 4096 || strings.ContainsAny(username+password, "\x00\r\n") {
 		return Login{}, errors.New("enter a user name and a password or token, each on one line")
 	}
+	if allHosts && ownOfHost(name) {
+		return Login{}, errors.New("such an address is another registry on each host: choose the hosts that may use it")
+	}
 	if allHosts {
 		hosts = nil
 	} else if len(hosts) == 0 {
 		return Login{}, errors.New("choose the hosts that may use it")
 	}
 	return Login{Summary{name, allHosts, hosts}, username, password}, nil
+}
+
+// ownOfHost reports whether each host would reach a registry of its own at the
+// address, such as localhost:5000 or registry:5000. Whoever can listen there on
+// one host is sent the login.
+func ownOfHost(registry string) bool {
+	name := registry
+	if h, _, err := net.SplitHostPort(registry); err == nil {
+		name = h
+	}
+	name = strings.Trim(name, "[].")
+	if ip := net.ParseIP(name); ip != nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
+	}
+	// Digits alone are an address in a short form, such as 127.1.
+	return !strings.Contains(name, ".") || strings.HasSuffix(name, ".localhost") || strings.Trim(name, "0123456789.") == ""
 }
 
 // Store reads and writes the file in a data directory.

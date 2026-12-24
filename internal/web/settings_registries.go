@@ -1,11 +1,14 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"net/http"
 	"slices"
 	"strings"
 	"time"
+
+	dill "github.com/umayr/brine/dill/host"
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
@@ -189,8 +192,9 @@ func (h *Handler) tryRegistryLogin(ctx context.Context, registry, host string) (
 		return "error", "Refused: " + registry + " did not accept the login from " + name + "."
 	case agentapi.LoginState_LOGIN_STATE_NOT_ASKED:
 		return "warning", "Could not ask: " + registry + " wants no login for its address, so this says nothing about yours."
-	case agentapi.LoginState_LOGIN_STATE_UNSAFE:
-		return "warning", "Could not ask: " + registry + " has no HTTPS, or sends logins on to another host. The login was not sent."
+	case agentapi.LoginState_LOGIN_STATE_NOT_SENT:
+		why := cmp.Or(dill.LoginBlock(answer.GetNotSent()), errNotSaid)
+		return "warning", "Could not ask: the login for " + registry + " was not sent: " + why.Error() + "."
 	}
 	return "warning", "Could not ask: " + registry + " gave " + name + " no clear answer."
 }

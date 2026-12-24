@@ -14,9 +14,8 @@ import (
 
 var loginStates = map[error]agentapi.LoginState{
 	nil:                       agentapi.LoginState_LOGIN_STATE_WORKS,
-	registrycheck.ErrRefused:  agentapi.LoginState_LOGIN_STATE_REFUSED,
+	host.ErrLoginRefused:      agentapi.LoginState_LOGIN_STATE_REFUSED,
 	registrycheck.ErrNotAsked: agentapi.LoginState_LOGIN_STATE_NOT_ASKED,
-	registrycheck.ErrUnsafe:   agentapi.LoginState_LOGIN_STATE_UNSAFE,
 }
 
 // CheckRegistryLogin tries a login from this host.
@@ -28,20 +27,23 @@ func (s *Service) CheckRegistryLogin(ctx context.Context, request *agentapi.Chec
 	}
 	ctx, cancel := context.WithTimeout(ctx, readTimeout)
 	defer cancel()
-	state, ok := loginStates[registrycheck.TryLogin(ctx, login.GetRegistry(), *checkLogin(login))]
-	if !ok {
-		state = agentapi.LoginState_LOGIN_STATE_NO_ANSWER
+	err := registrycheck.TryLogin(ctx, login.GetRegistry(), *checkLogin(login))
+	if state, ok := loginStates[err]; ok {
+		return &agentapi.CheckRegistryLoginResponse{State: state}, nil
 	}
-	return &agentapi.CheckRegistryLoginResponse{State: state}, nil
+	if host.LoginBlock(err.Error()) != nil {
+		return &agentapi.CheckRegistryLoginResponse{State: agentapi.LoginState_LOGIN_STATE_NOT_SENT, NotSent: err.Error()}, nil
+	}
+	return &agentapi.CheckRegistryLoginResponse{State: agentapi.LoginState_LOGIN_STATE_NO_ANSWER}, nil
 }
 
-// loginRegistry is the registry whose saved login a pull of ref takes here.
-func (s *Service) loginRegistry(ref string) string {
+// loginReference is host.LoginReference for this host's engine.
+func (s *Service) loginReference(ref string) (registry, full string) {
 	kind := host.Docker
 	if s.Kind == agentapi.EngineKind_ENGINE_KIND_PODMAN {
 		kind = host.Podman
 	}
-	return host.LoginRegistry(kind, ref)
+	return host.LoginReference(kind, ref)
 }
 
 func complete(c *agentapi.RegistryCredentials) bool {

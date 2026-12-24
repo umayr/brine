@@ -376,8 +376,11 @@ message RegistryCredentials {
   string username = 2;
   string password = 3 [debug_redact = true];
   // saved says it is a login saved in Brine, whose registry is named as
-  // host.LoginRegistry does: any address, and docker.io for Docker Hub.
+  // host.LoginReference does: any address, and docker.io for Docker Hub. The
+  // agent asks the registry with host.CheckLogin before it gives the engine one.
   bool saved = 4;
+  // checked says the host did that for an earlier pull of the same update.
+  bool checked = 5;
 }
 
 message PullImageResponse {
@@ -513,13 +516,14 @@ enum LoginState {
   LOGIN_STATE_NO_ANSWER = 3;
   // The registry asked for no login, so nothing was tried.
   LOGIN_STATE_NOT_ASKED = 4;
-  // The registry asked for the login without HTTPS, or to be sent elsewhere
-  // than it names itself. It was not sent.
-  LOGIN_STATE_UNSAFE = 5;
+  // host.LoginGuard blocked the login.
+  LOGIN_STATE_NOT_SENT = 5;
 }
 
 message CheckRegistryLoginResponse {
   LoginState state = 1;
+  // not_sent is set with LOGIN_STATE_NOT_SENT: why, as host.LoginBlock reads it.
+  string not_sent = 2;
 }
 
 enum UpdateState {
@@ -549,6 +553,10 @@ enum UpdateReason {
   UPDATE_REASON_LOGIN_REFUSED = 9;
   // took it but gives it no access to the repository, or has none of that name.
   UPDATE_REASON_LOGIN_NO_ACCESS = 10;
+  // host.LoginGuard blocked the login.
+  UPDATE_REASON_LOGIN_NOT_SENT = 11;
+  // The registry's token service is at a private address, which is not asked.
+  UPDATE_REASON_PRIVATE_TOKENS = 12;
 }
 
 message CheckImageUpdateResponse {
@@ -559,6 +567,9 @@ message CheckImageUpdateResponse {
   string digest = 3;
   // image_id names the images that run, joined by commas.
   string image_id = 4;
+  // not_sent is set with UPDATE_REASON_LOGIN_NOT_SENT: why, as host.LoginBlock
+  // reads it.
+  string not_sent = 5;
 }
 
 message StreamHostMetricsRequest {

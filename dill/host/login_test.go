@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,11 @@ config { engine = "docker"
 
 func TestLoginRegistry(t *testing.T) {
 	for _, c := range []struct{ image, docker, podman string }{
+		// Podman reads these as short names, and asks its search registries.
+		{"docker.io", "docker.io", ""},
+		{"docker.io:1", "docker.io", ""},
+		{"index.docker.io", "docker.io", ""},
+		{"registry-1.docker.io", "docker.io", ""},
 		{"nginx", "docker.io", ""},
 		{"acme/web:1", "docker.io", ""},
 		{"docker.io/library/nginx", "docker.io", "docker.io"},
@@ -47,6 +53,14 @@ func TestLoginRegistry(t *testing.T) {
 		}
 		if got := host.LoginRegistry(host.Podman, c.image); got != c.podman {
 			t.Errorf("Podman, %s: %q", c.image, got)
+		}
+	}
+	// What the engine is given with a login names the registry.
+	for image, want := range map[string]string{
+		"nginx": "docker.io/library/nginx", "docker.io": "docker.io/library/docker.io", "docker.io/acme/web:1": "docker.io/acme/web:1", "ghcr.io/acme/web": "ghcr.io/acme/web",
+	} {
+		if _, got := host.LoginReference(host.Docker, image); got != want {
+			t.Errorf("%s in full: %q", image, got)
 		}
 	}
 }
@@ -72,6 +86,7 @@ func TestLoginsStayOutOfEverythingKept(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			r := newUpRig(t, privateImages, nil)
+			newWeb(t, map[string]http.HandlerFunc{"https://ghcr.io": private("", manifest), "https://index.docker.io": private("", manifest)})
 			sent := map[string]string{}
 			r.engine.pulls = func(image, auth string) string {
 				sent[image] = auth

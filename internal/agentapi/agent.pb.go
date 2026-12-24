@@ -351,9 +351,8 @@ const (
 	LoginState_LOGIN_STATE_NO_ANSWER   LoginState = 3
 	// The registry asked for no login, so nothing was tried.
 	LoginState_LOGIN_STATE_NOT_ASKED LoginState = 4
-	// The registry asked for the login without HTTPS, or to be sent elsewhere
-	// than it names itself. It was not sent.
-	LoginState_LOGIN_STATE_UNSAFE LoginState = 5
+	// host.LoginGuard blocked the login.
+	LoginState_LOGIN_STATE_NOT_SENT LoginState = 5
 )
 
 // Enum value maps for LoginState.
@@ -364,7 +363,7 @@ var (
 		2: "LOGIN_STATE_REFUSED",
 		3: "LOGIN_STATE_NO_ANSWER",
 		4: "LOGIN_STATE_NOT_ASKED",
-		5: "LOGIN_STATE_UNSAFE",
+		5: "LOGIN_STATE_NOT_SENT",
 	}
 	LoginState_value = map[string]int32{
 		"LOGIN_STATE_UNSPECIFIED": 0,
@@ -372,7 +371,7 @@ var (
 		"LOGIN_STATE_REFUSED":     2,
 		"LOGIN_STATE_NO_ANSWER":   3,
 		"LOGIN_STATE_NOT_ASKED":   4,
-		"LOGIN_STATE_UNSAFE":      5,
+		"LOGIN_STATE_NOT_SENT":    5,
 	}
 )
 
@@ -483,6 +482,10 @@ const (
 	UpdateReason_UPDATE_REASON_LOGIN_REFUSED UpdateReason = 9
 	// took it but gives it no access to the repository, or has none of that name.
 	UpdateReason_UPDATE_REASON_LOGIN_NO_ACCESS UpdateReason = 10
+	// host.LoginGuard blocked the login.
+	UpdateReason_UPDATE_REASON_LOGIN_NOT_SENT UpdateReason = 11
+	// The registry's token service is at a private address, which is not asked.
+	UpdateReason_UPDATE_REASON_PRIVATE_TOKENS UpdateReason = 12
 )
 
 // Enum value maps for UpdateReason.
@@ -499,6 +502,8 @@ var (
 		8:  "UPDATE_REASON_ENGINE",
 		9:  "UPDATE_REASON_LOGIN_REFUSED",
 		10: "UPDATE_REASON_LOGIN_NO_ACCESS",
+		11: "UPDATE_REASON_LOGIN_NOT_SENT",
+		12: "UPDATE_REASON_PRIVATE_TOKENS",
 	}
 	UpdateReason_value = map[string]int32{
 		"UPDATE_REASON_UNSPECIFIED":     0,
@@ -512,6 +517,8 @@ var (
 		"UPDATE_REASON_ENGINE":          8,
 		"UPDATE_REASON_LOGIN_REFUSED":   9,
 		"UPDATE_REASON_LOGIN_NO_ACCESS": 10,
+		"UPDATE_REASON_LOGIN_NOT_SENT":  11,
+		"UPDATE_REASON_PRIVATE_TOKENS":  12,
 	}
 )
 
@@ -2295,8 +2302,11 @@ type RegistryCredentials struct {
 	Username string                 `protobuf:"bytes,2,opt,name=username,proto3" json:"username,omitempty"`
 	Password string                 `protobuf:"bytes,3,opt,name=password,proto3" json:"password,omitempty"`
 	// saved says it is a login saved in Brine, whose registry is named as
-	// host.LoginRegistry does: any address, and docker.io for Docker Hub.
-	Saved         bool `protobuf:"varint,4,opt,name=saved,proto3" json:"saved,omitempty"`
+	// host.LoginReference does: any address, and docker.io for Docker Hub. The
+	// agent asks the registry with host.CheckLogin before it gives the engine one.
+	Saved bool `protobuf:"varint,4,opt,name=saved,proto3" json:"saved,omitempty"`
+	// checked says the host did that for an earlier pull of the same update.
+	Checked       bool `protobuf:"varint,5,opt,name=checked,proto3" json:"checked,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -2355,6 +2365,13 @@ func (x *RegistryCredentials) GetPassword() string {
 func (x *RegistryCredentials) GetSaved() bool {
 	if x != nil {
 		return x.Saved
+	}
+	return false
+}
+
+func (x *RegistryCredentials) GetChecked() bool {
+	if x != nil {
+		return x.Checked
 	}
 	return false
 }
@@ -3434,8 +3451,10 @@ func (x *CheckRegistryLoginRequest) GetLogin() *RegistryCredentials {
 }
 
 type CheckRegistryLoginResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	State         LoginState             `protobuf:"varint,1,opt,name=state,proto3,enum=brine.agent.v1.LoginState" json:"state,omitempty"`
+	state protoimpl.MessageState `protogen:"open.v1"`
+	State LoginState             `protobuf:"varint,1,opt,name=state,proto3,enum=brine.agent.v1.LoginState" json:"state,omitempty"`
+	// not_sent is set with LOGIN_STATE_NOT_SENT: why, as host.LoginBlock reads it.
+	NotSent       string `protobuf:"bytes,2,opt,name=not_sent,json=notSent,proto3" json:"not_sent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3477,6 +3496,13 @@ func (x *CheckRegistryLoginResponse) GetState() LoginState {
 	return LoginState_LOGIN_STATE_UNSPECIFIED
 }
 
+func (x *CheckRegistryLoginResponse) GetNotSent() string {
+	if x != nil {
+		return x.NotSent
+	}
+	return ""
+}
+
 type CheckImageUpdateResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	State UpdateState            `protobuf:"varint,1,opt,name=state,proto3,enum=brine.agent.v1.UpdateState" json:"state,omitempty"`
@@ -3485,7 +3511,10 @@ type CheckImageUpdateResponse struct {
 	// digest is what the registry has under the tag, empty when not read.
 	Digest string `protobuf:"bytes,3,opt,name=digest,proto3" json:"digest,omitempty"`
 	// image_id names the images that run, joined by commas.
-	ImageId       string `protobuf:"bytes,4,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
+	ImageId string `protobuf:"bytes,4,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
+	// not_sent is set with UPDATE_REASON_LOGIN_NOT_SENT: why, as host.LoginBlock
+	// reads it.
+	NotSent       string `protobuf:"bytes,5,opt,name=not_sent,json=notSent,proto3" json:"not_sent,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3544,6 +3573,13 @@ func (x *CheckImageUpdateResponse) GetDigest() string {
 func (x *CheckImageUpdateResponse) GetImageId() string {
 	if x != nil {
 		return x.ImageId
+	}
+	return ""
+}
+
+func (x *CheckImageUpdateResponse) GetNotSent() string {
+	if x != nil {
+		return x.NotSent
 	}
 	return ""
 }
@@ -8133,12 +8169,13 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x10PullImageRequest\x12\x1c\n" +
 	"\treference\x18\x01 \x01(\tR\treference\x12E\n" +
 	"\vcredentials\x18\x02 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\vcredentials\x12\x1a\n" +
-	"\bplatform\x18\x03 \x01(\tR\bplatform\"\x84\x01\n" +
+	"\bplatform\x18\x03 \x01(\tR\bplatform\"\x9e\x01\n" +
 	"\x13RegistryCredentials\x12\x1a\n" +
 	"\bregistry\x18\x01 \x01(\tR\bregistry\x12\x1a\n" +
 	"\busername\x18\x02 \x01(\tR\busername\x12\x1f\n" +
 	"\bpassword\x18\x03 \x01(\tB\x03\x80\x01\x01R\bpassword\x12\x14\n" +
-	"\x05saved\x18\x04 \x01(\bR\x05saved\"/\n" +
+	"\x05saved\x18\x04 \x01(\bR\x05saved\x12\x18\n" +
+	"\achecked\x18\x05 \x01(\bR\achecked\"/\n" +
 	"\x11PullImageResponse\x12\x1a\n" +
 	"\bprogress\x18\x01 \x01(\fR\bprogress\"\x99\x01\n" +
 	"\x0eConsoleRequest\x121\n" +
@@ -8207,14 +8244,16 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x0eknown_image_id\x18\x05 \x01(\tR\fknownImageId\x129\n" +
 	"\x05login\x18\x06 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\"V\n" +
 	"\x19CheckRegistryLoginRequest\x129\n" +
-	"\x05login\x18\x01 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\"N\n" +
+	"\x05login\x18\x01 \x01(\v2#.brine.agent.v1.RegistryCredentialsR\x05login\"i\n" +
 	"\x1aCheckRegistryLoginResponse\x120\n" +
-	"\x05state\x18\x01 \x01(\x0e2\x1a.brine.agent.v1.LoginStateR\x05state\"\xb6\x01\n" +
+	"\x05state\x18\x01 \x01(\x0e2\x1a.brine.agent.v1.LoginStateR\x05state\x12\x19\n" +
+	"\bnot_sent\x18\x02 \x01(\tR\anotSent\"\xd1\x01\n" +
 	"\x18CheckImageUpdateResponse\x121\n" +
 	"\x05state\x18\x01 \x01(\x0e2\x1b.brine.agent.v1.UpdateStateR\x05state\x124\n" +
 	"\x06reason\x18\x02 \x01(\x0e2\x1c.brine.agent.v1.UpdateReasonR\x06reason\x12\x16\n" +
 	"\x06digest\x18\x03 \x01(\tR\x06digest\x12\x19\n" +
-	"\bimage_id\x18\x04 \x01(\tR\aimageId\"E\n" +
+	"\bimage_id\x18\x04 \x01(\tR\aimageId\x12\x19\n" +
+	"\bnot_sent\x18\x05 \x01(\tR\anotSent\"E\n" +
 	"\x18StreamHostMetricsRequest\x12)\n" +
 	"\x10interval_seconds\x18\x01 \x01(\rR\x0fintervalSeconds\"\xdb\x03\n" +
 	"\x19StreamHostMetricsResponse\x129\n" +
@@ -8592,15 +8631,15 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\vImageAccess\x12\x1c\n" +
 	"\x18IMAGE_ACCESS_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11IMAGE_ACCESS_OPEN\x10\x01\x12\x1f\n" +
-	"\x1bIMAGE_ACCESS_LOGIN_REQUIRED\x10\x02*\xa7\x01\n" +
+	"\x1bIMAGE_ACCESS_LOGIN_REQUIRED\x10\x02*\xa9\x01\n" +
 	"\n" +
 	"LoginState\x12\x1b\n" +
 	"\x17LOGIN_STATE_UNSPECIFIED\x10\x00\x12\x15\n" +
 	"\x11LOGIN_STATE_WORKS\x10\x01\x12\x17\n" +
 	"\x13LOGIN_STATE_REFUSED\x10\x02\x12\x19\n" +
 	"\x15LOGIN_STATE_NO_ANSWER\x10\x03\x12\x19\n" +
-	"\x15LOGIN_STATE_NOT_ASKED\x10\x04\x12\x16\n" +
-	"\x12LOGIN_STATE_UNSAFE\x10\x05*\xd8\x01\n" +
+	"\x15LOGIN_STATE_NOT_ASKED\x10\x04\x12\x18\n" +
+	"\x14LOGIN_STATE_NOT_SENT\x10\x05*\xd8\x01\n" +
 	"\vUpdateState\x12\x1c\n" +
 	"\x18UPDATE_STATE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16UPDATE_STATE_UNCHANGED\x10\x01\x12\x18\n" +
@@ -8608,7 +8647,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x16UPDATE_STATE_AVAILABLE\x10\x03\x12\x1c\n" +
 	"\x18UPDATE_STATE_NOT_RUNNING\x10\x04\x12\x1c\n" +
 	"\x18UPDATE_STATE_CANNOT_TELL\x10\x05\x12\x1d\n" +
-	"\x19UPDATE_STATE_PIN_OUTDATED\x10\x06*\xdf\x02\n" +
+	"\x19UPDATE_STATE_PIN_OUTDATED\x10\x06*\xa3\x03\n" +
 	"\fUpdateReason\x12\x1d\n" +
 	"\x19UPDATE_REASON_UNSPECIFIED\x10\x00\x12\x18\n" +
 	"\x14UPDATE_REASON_PINNED\x10\x01\x12\x1d\n" +
@@ -8621,7 +8660,9 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x14UPDATE_REASON_ENGINE\x10\b\x12\x1f\n" +
 	"\x1bUPDATE_REASON_LOGIN_REFUSED\x10\t\x12!\n" +
 	"\x1dUPDATE_REASON_LOGIN_NO_ACCESS\x10\n" +
-	"*\x8f\x02\n" +
+	"\x12 \n" +
+	"\x1cUPDATE_REASON_LOGIN_NOT_SENT\x10\v\x12 \n" +
+	"\x1cUPDATE_REASON_PRIVATE_TOKENS\x10\f*\x8f\x02\n" +
 	"\fDeployAction\x12\x1d\n" +
 	"\x19DEPLOY_ACTION_UNSPECIFIED\x10\x00\x12\x14\n" +
 	"\x10DEPLOY_ACTION_UP\x10\x01\x12\x16\n" +

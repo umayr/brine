@@ -132,7 +132,7 @@ func (a *applyRun) pull(ctx context.Context, inner orchestrator.Engine, image st
 	res := &Resource{Kind: Image, Name: image}
 	a.out.emit(EventResourceStarted, res, VerbPull, "", "")
 	began := time.Now()
-	err := a.signedPull(ctx, image, func(ctx context.Context) error { return inner.PullImage(ctx, image, w) })
+	err := a.signedPull(ctx, image, func(ctx context.Context, image string) error { return inner.PullImage(ctx, image, w) })
 	a.with(func() {
 		// As the deployment's time limit does not count a pull, neither does
 		// the time in which its reads are repeated.
