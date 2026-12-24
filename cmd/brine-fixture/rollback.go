@@ -126,6 +126,7 @@ func seedEarlierDeploys(records *hostdeploy.Store) error {
 	for i, revision := range []string{"a1b2c3d", "e4f5a6b"} {
 		resources := []*agentapi.ResourceResult{
 			{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-web", Service: "web"}, Verb: "recreate", State: "done", ImageId: "sha256:" + hexRun(revision[:1], 64)},
+			{Resource: &agentapi.DeployResource{Kind: "container", Name: "library-db", Service: "db"}, Verb: "none", State: "done", ImageId: "sha256:" + hexRun("a", 64)},
 		}
 		if i == 1 {
 			resources = append(resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: fixtureStuck, Service: "web"}, Verb: "remove", State: "unknown", Detail: "the command did not finish in time"})
