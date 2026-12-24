@@ -297,7 +297,8 @@ day for each image on a host, or with **Check now**.
   the plan. Nothing is deployed until you apply it. A pinned digest is replaced
   by the new tag's. It writes only when the image is one string, assigned once in
   the stack's Pkl files; otherwise, and for a stack from Git, it shows what to
-  change and where.
+  change and where. A repository that allows [changes from
+  Brine](git.md#changes-from-brine) gets it as a pending change instead.
 - An agent that is older or read-only cannot list tags, and the page says so.
 - Tags are listed with the [saved login](#private-registries) of the image's
   registry, as the update check reads it. An agent too old to take one lists

@@ -184,8 +184,7 @@ func (h *Handler) changeAct(to string, edit changeEdit) http.HandlerFunc {
 		case err == nil:
 			w.Header().Set("HX-Redirect", "/stacks/"+url.PathEscape(chi.URLParam(r, "name"))+to)
 		case errors.Is(err, gitpkg.ErrPushUnknown), errors.Is(err, errChangeTaken):
-			_, why := changeError(err)
-			h.renderAlert(w, "warning", why)
+			w.Header().Set("HX-Refresh", "true") // the page says it, and offers a check
 		case errors.As(err, &refused):
 			_, why := changeError(err)
 			h.renderAlert(w, "error", why+". Nothing was changed.")
@@ -230,7 +229,11 @@ func (h *Handler) changePage(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	d.By, d.None = strings.Join(d.Change.By, ", "), errors.Is(err, repos.ErrNoChange)
+	var by []string
+	for _, who := range d.Change.By {
+		by = append(by, personName(who))
+	}
+	d.By, d.None = strings.Join(by, ", "), errors.Is(err, repos.ErrNoChange)
 	if err != nil {
 		_, d.Error = changeError(err)
 	}
@@ -391,6 +394,8 @@ func (h *Handler) changeAlert(st *store.Stack) *stackAlert {
 	switch {
 	case err != nil:
 		a.Level, a.Text = levelUnknown, sentence(err.Error())
+	case c.Taken:
+		a.Text = "Its change is pushed, but could not be fetched yet"
 	case c.Sent != "":
 		a.Level, a.Text = levelUnknown, "Whether its pushed change arrived is not known"
 	case c.Lost:
@@ -422,9 +427,9 @@ func pendingList(files []string, c repos.Change) []string {
 			files = slices.Delete(files, at, at+1)
 		case !f.Deleted && at < 0:
 			files = append(files, name)
+			slices.Sort(files)
 		}
 	}
-	slices.Sort(files)
 	return files
 }
 

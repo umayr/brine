@@ -75,13 +75,30 @@ func TestRepositoryStackAutoDeploy(t *testing.T) {
 	commit("g/compose.pkl", recipe+"// two\n")
 	pass(2)
 
+	// Text typed in Brine deploys once its push has arrived, and not before.
+	if out, err := exec.Command("git", "-C", origin, "config", "receive.denyCurrentBranch", "ignore").CombinedOutput(); err != nil {
+		t.Fatal(err, out)
+	}
+	if err := errors.Join(service.SetAllowChanges(repo.ID, true), service.WriteFile(ctx, st, "compose.pkl", recipe+"// three\n", "alice")); err != nil {
+		t.Fatal(err)
+	}
+	pass(2)
+	review, err := service.Review(ctx, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.Push(ctx, st, review.Token, ""); err != nil {
+		t.Fatal(err)
+	}
+	pass(3)
+
 	if err := os.Rename(origin, origin+".away"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Sync(ctx, repo.ID); err == nil {
 		t.Fatal("a repository that is not there was synchronised")
 	}
-	if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, ErrGitPull) || r.host.applies != 2 {
+	if _, err := r.handler.AutoDeployGit(ctx, "g"); !errors.Is(err, ErrGitPull) || r.host.applies != 3 {
 		t.Fatal(err, r.host.applies)
 	}
 }
