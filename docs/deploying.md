@@ -9,8 +9,8 @@ needs deploy access, and `config.engine` must match its engine (not checked for 
 host that has not reported its engine since Brine started). Brine never falls
 back to running `dill` or to its own host.
 
-On the stack page only the owner, signed in with a browser, can plan, apply,
-cancel, acknowledge or move a stack. API tokens use [the API](api.md#actions).
+On the stack page an owner or a deployer, signed in with a browser, can plan,
+apply and cancel; only an owner can acknowledge an unknown outcome or move a stack. API tokens use [the API](api.md#actions).
 
 ## Start from a Compose file
 

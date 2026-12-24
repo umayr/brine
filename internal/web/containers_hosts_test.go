@@ -156,13 +156,16 @@ func TestGroupPartialStates(t *testing.T) {
 	}
 
 	rows := group()
-	for _, want := range []string{`data-host-state="rows"`, ">2</span>", "web", "db", "read <time", "Emergency stop", `href="/hosts/` + id + `/containers/`} {
+	for _, want := range []string{`data-host-state="rows"`, ">2</span>", "web", "db", "read <time", `href="/hosts/` + id + `/containers/`} {
 		if !strings.Contains(rows, want) {
 			t.Errorf("rows: missing %q in %s", want, rows)
 		}
 	}
-	if strings.Contains(rows, "Read-only") || strings.Contains(rows, "load, inventory-refresh") {
+	if strings.Contains(rows, "Read-only") || strings.Contains(rows, "load, inventory-refresh") || strings.Contains(rows, "hx-post") {
 		t.Errorf("rows: %s", rows)
+	}
+	if page := rig.detail(id, hosttest.ContainerID("db")); !strings.Contains(page, "Emergency stop") {
+		t.Errorf("a managed container's page: %s", page)
 	}
 
 	// A later read fails: the last rows stay, dimmed, and say since when.
@@ -228,8 +231,11 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 		t.Errorf("no engine id: %s", w.Body)
 	}
 	ro, _ := rig.pair("ro", agentapi.Access_ACCESS_READ_ONLY, hosttest.NewEngine("e3", running("web")))
-	if g := rig.get("/web/host-groups/" + ro).Body.String(); !strings.Contains(g, "Read-only") || !strings.Contains(g, "aria-disabled=\"true\"") || !strings.Contains(g, "To allow changes, open Hosts") {
+	if g := rig.get("/web/host-groups/" + ro).Body.String(); !strings.Contains(g, "Read-only") {
 		t.Errorf("read-only: %s", g)
+	}
+	if page := rig.detail(ro, hosttest.ContainerID("web")); !strings.Contains(page, "aria-disabled=\"true\"") || !strings.Contains(page, "To allow changes, open Hosts") {
+		t.Errorf("read-only page: %s", page)
 	}
 
 	// The engine itself reports it is down.
@@ -253,7 +259,7 @@ func TestGroupStatesWithoutAnEngineOrASighting(t *testing.T) {
 	if w := rig.get("/web/host-groups/not-a-host"); w.Code != http.StatusNotFound {
 		t.Errorf("unknown host: %d", w.Code)
 	}
-	if g := rig.get("/web/host-groups/local").Body.String(); !strings.Contains(g, "local-web") || strings.Contains(g, "data-host-action") || !strings.Contains(g, "data-container-action") {
+	if g := rig.get("/web/host-groups/local").Body.String(); !strings.Contains(g, "local-web") || strings.Contains(g, "hx-post") || !strings.Contains(g, `href="/containers/`+hosttest.ContainerID("local-web")+`"`) {
 		t.Errorf("this host's group: %s", g)
 	}
 }
@@ -300,6 +306,11 @@ func TestGroupDeniesWhoIsNotTheOwner(t *testing.T) {
 
 // ---------------------------------------------------------------- changes
 
+// detail is a paired host's container page, where its actions are.
+func (r *groupsRig) detail(id, container string) string {
+	return r.get("/hosts/" + id + "/containers/" + container).Body.String()
+}
+
 func action(id, container, verb string) string {
 	return "/web/hosts/" + id + "/containers/" + container + "/" + verb
 }
@@ -339,8 +350,8 @@ func TestRemoteChangeStopsAndStarts(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	web := hosttest.ContainerID("web")
 
-	w := rig.post(action(id, web, "stop"), nil)
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Exited") || !strings.Contains(w.Body.String(), `id="hc-`+id+`-`+web+`"`) {
+	w := rig.post(action(id, web, "stop")+"?view=state", nil)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Exited") || !strings.Contains(w.Body.String(), `id="container-status"`) {
 		t.Fatalf("stop: %d %s", w.Code, w.Body)
 	}
 	if !strings.Contains(w.Header().Get("HX-Trigger"), `"text":""`) {
@@ -384,8 +395,8 @@ func TestRemoteChangeRefusedEarlyWhenReadOnlyOrUnknown(t *testing.T) {
 	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "Access unknown") || len(eng.Changes()) != 0 {
 		t.Errorf("unknown access: %d %s %v", w.Code, w.Body, eng.Changes())
 	}
-	if g := rig.get("/web/host-groups/" + id).Body.String(); !strings.Contains(g, "Access unknown") || !strings.Contains(g, `aria-disabled="true"`) {
-		t.Errorf("unknown access group: %s", g)
+	if g := rig.detail(id, web); !strings.Contains(g, "Access unknown") || !strings.Contains(g, `aria-disabled="true"`) {
+		t.Errorf("unknown access page: %s", g)
 	}
 }
 
@@ -455,9 +466,10 @@ func TestManagedContainersOnAHost(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	db, old := hosttest.ContainerID("db"), hosttest.ContainerID("old")
 
-	group := rig.get("/web/host-groups/" + id).Body.String()
-	if strings.Count(group, ">"+textManaged+"<") != 2 || !strings.Contains(group, "Emergency stop") || strings.Contains(group, `hx-post="/web/hosts/`+id+`/containers/`+db+`/restart"`) || strings.Contains(group, `hx-post="/web/hosts/`+id+`/containers/`+old+`/start"`) {
-		t.Errorf("managed rows: %s", group)
+	restart, start := rig.detail(id, db), rig.detail(id, old)
+	if !strings.Contains(restart, ">"+textManaged+"<") || !strings.Contains(restart, "Emergency stop") || strings.Contains(restart, `hx-post="/web/hosts/`+id+`/containers/`+db+`/restart?`) ||
+		!strings.Contains(start, ">"+textManaged+"<") || strings.Contains(start, `hx-post="/web/hosts/`+id+`/containers/`+old+`/start?`) {
+		t.Errorf("managed pages: %s %s", restart, start)
 	}
 
 	for _, tc := range []struct {
@@ -498,16 +510,13 @@ func TestTheAgentsOwnContainerIsNotStoppedFromHere(t *testing.T) {
 		t.Errorf("changes: %v", eng.Changes())
 	}
 	// Neither is offered for it, and both are for another container.
-	body := rig.get("/web/host-groups/" + id).Body.String()
 	base := "/web/hosts/" + id + "/containers/"
+	other := hosttest.ContainerID("web")
+	detail, web := rig.detail(id, self), rig.detail(id, other)
 	for _, verb := range []string{"/stop", "/restart"} {
-		if strings.Contains(body, base+self+verb) || !strings.Contains(body, base+hosttest.ContainerID("web")+verb) {
+		if strings.Contains(detail, base+self+verb) || !strings.Contains(web, base+other+verb) {
 			t.Errorf("%s offered wrongly", verb)
 		}
-	}
-	detail := rig.get("/hosts/" + id + "/containers/" + self).Body.String()
-	if strings.Contains(detail, base+self+"/stop") || strings.Contains(detail, base+self+"/restart") {
-		t.Error("its page offers Stop or Restart")
 	}
 }
 
@@ -517,7 +526,7 @@ func TestAChangeThatRunsLongerThanTheReadDeadlineStillSucceeds(t *testing.T) {
 	eng := hosttest.NewEngine("e", running("web"))
 	eng.ChangeDelay = 400 * time.Millisecond
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
-	w := rig.post(action(id, hosttest.ContainerID("web"), "stop"), nil)
+	w := rig.post(action(id, hosttest.ContainerID("web"), "stop")+"?view=state", nil)
 	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "Exited") {
 		t.Fatalf("a slow change: %d %s", w.Code, w.Body)
 	}
@@ -530,13 +539,13 @@ func TestAChangeWhoseDeadlinePassesIsUnknownAndReadAgain(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
 	defer cancel()
-	req := httptest.NewRequestWithContext(ctx, "POST", action(id, hosttest.ContainerID("web"), "stop"), nil)
+	req := httptest.NewRequestWithContext(ctx, "POST", action(id, hosttest.ContainerID("web"), "stop")+"?view=state", nil)
 	for k, v := range rig.session {
 		req.Header.Set(k, v)
 	}
 	w := httptest.NewRecorder()
 	rig.router.ServeHTTP(w, req)
-	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("HX-Trigger"), "The result is unknown; the container was read again.") || !strings.Contains(w.Body.String(), `id="hc-`) {
+	if w.Code != http.StatusOK || !strings.Contains(w.Header().Get("HX-Trigger"), "The result is unknown; the container was read again.") || !strings.Contains(w.Body.String(), `id="container-status"`) {
 		t.Fatalf("deadline: %d %s %s", w.Code, w.Header().Get("HX-Trigger"), w.Body)
 	}
 	// Nothing asked again, and the agent finished what it was asked.

@@ -1007,14 +1007,14 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 </head>
 <body class="login-page">
   <main class="login-card">
-    <div class="login-brand"><span class="login-dot" aria-hidden="true">B</span><span>Brine / Control plane</span></div>
+    <div class="login-brand"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></div>
     <h1>Welcome back.</h1>
     {{if .Notice}}<p class="login-intro" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p class="login-intro" role="status">You were signed out. Sign in to go back; anything you had typed there was not saved.</p>{{else}}<p class="login-intro">Sign in to manage your self-hosted services.</p>{{end}}
-    {{if .SSO}}{{if .Error}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
+    {{if .SSO}}{{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
     <a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
     <p class="login-or">Or with the owner password</p>
     {{end}}<form method="post" action="/login">
-    {{if and .Error (not .SSO)}}<p class="login-error" role="alert">{{.Error}}</p>{{end}}
+    {{if and .Error (not .SSO)}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
     <input type="hidden" name="next" value="{{.Next}}">
     <label for="user">Username</label>
     <input id="user" name="user" autocomplete="username"{{if not .SSO}} autofocus{{end}} required>

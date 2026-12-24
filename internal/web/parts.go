@@ -43,8 +43,8 @@ func levelName(level string) string {
 	return "Not known"
 }
 
-// pip is one container: State is run, stop, err (crashed), warn (unhealthy) or
-// stale (last reported), and Name is used in the sentence.
+// pip is one container: State is run, stop, err (crashed), warn (unhealthy),
+// stale (last reported) or unknown, and Name is used in the sentence.
 type pip struct{ State, Name string }
 
 type pipsView struct {
@@ -59,14 +59,13 @@ func pips(list []pip) pipsView {
 	if len(list) < 2 {
 		return pipsView{}
 	}
-	list = slices.Clone(list)
-	for i, p := range list {
+	v := pipsView{Shown: slices.Clone(list[:min(len(list), pipLimit)]), More: max(len(list)-pipLimit, 0)}
+	for i, p := range v.Shown {
 		if p.State != "run" && p.State != "stop" && p.State != "err" && p.State != "warn" {
-			list[i].State = "stale" // a state nobody knows never looks like running
+			v.Shown[i].State = "stale" // a state nobody knows never looks like running
 		}
 	}
-	v := pipsView{Shown: list[:min(len(list), pipLimit)], More: max(len(list)-pipLimit, 0)}
-	var running, stopped, stale int
+	var running, stopped, stale, unknown int
 	var wrong []string
 	for _, p := range list {
 		switch p.State {
@@ -78,6 +77,8 @@ func pips(list []pip) pipsView {
 			wrong = append(wrong, p.Name+" crashed")
 		case "warn":
 			wrong = append(wrong, p.Name+" unhealthy")
+		case "unknown":
+			unknown++
 		default:
 			stale++
 		}
@@ -100,6 +101,9 @@ func pips(list []pip) pipsView {
 		}
 		if stale > 0 {
 			parts = append(parts, fmt.Sprintf("%d last reported", stale))
+		}
+		if unknown > 0 {
+			parts = append(parts, fmt.Sprintf("%d not known", unknown))
 		}
 		v.Label = fmt.Sprintf("%d containers: %s", n, strings.Join(append(parts, wrong...), ", "))
 	}

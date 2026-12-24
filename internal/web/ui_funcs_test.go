@@ -3,7 +3,6 @@ package web
 import (
 	"bytes"
 	"github.com/umayr/brine/internal/engine"
-	"github.com/umayr/brine/internal/hosts"
 	"html/template"
 	"io/fs"
 	"regexp"
@@ -94,7 +93,7 @@ func TestUIComponentsRender(t *testing.T) {
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupRefused, Count: "—", Message: "This host's agent is too old; upgrade the agent."}, []string{`data-host-state="refused"`, "Refused", "<b>media</b> <span>was refused: This host&#39;s agent is too old; upgrade the agent.", `aria-label="unknown"`}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupTimeout, Count: "—", Timeout: 5}, []string{"<b>media</b> <span>didn't answer in 5 s.", "Retry"}},
 		{"ui/host-group", hostGroup{ID: "h1", Name: "media", State: groupLoading, Count: "—", Poll: true}, []string{"load, inventory-refresh", `aria-busy="true"`, "ui-skeleton"}},
-		{"ui/host-group-row", remoteRow(hosts.Host{ID: "h1", Name: "media"}, engine.ContainerInfo{ID: "abc", Name: "web", State: "running"}, "media is read-only", false), []string{`id="hc-h1-abc"`, `aria-disabled="true"`, "media is read-only", "/hosts/h1/containers/abc"}},
+		{"ui/container-tree", containerTree("h1", "media", []engine.ContainerInfo{{ID: "abc", Name: "web", State: "running"}}, nil, false), []string{`id="hc-h1-abc"`, "Other tools on media", `aria-expanded="false"`, `href="/hosts/h1/containers/abc"`}},
 		{"ui/crumbs", map[string]any{"Items": []Crumb{{"Stacks", "/stacks"}, {"homepage", ""}}}, []string{`<a href="/stacks">Stacks</a>`, `aria-current="page">homepage`, `aria-label="Breadcrumb"`}},
 	}
 	for _, c := range cases {

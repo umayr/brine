@@ -137,7 +137,7 @@ test('j/k move the row selection and Enter opens the row', async ({ page }) => {
 
 test('selection survives a list refresh', async ({ page }) => {
   await open(page, '/containers');
-  const rows = page.locator('[data-row]');
+  const rows = page.locator('[data-row]:visible');
   await expect(rows.first()).toBeVisible();
   await page.keyboard.press('j');
   await page.keyboard.press('j');

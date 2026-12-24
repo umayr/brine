@@ -1,0 +1,22 @@
+{{/* ui/container-tree: one host's containers by stack. Data: web.ctrTree. A group with a problem is open; the page's
+     script keeps what the reader opened or closed across reads (data-ctr-key). */ -}}
+{{define "ui/container-tree"}}{{if .Mine}}<ul class="ctr-list" aria-label="Stacks on {{.HostName}}">{{range .Mine}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{if .Others}}<h3 class="ctr-label">Other tools on {{.HostName}}</h3>
+<ul class="ctr-list" aria-label="Other tools on {{.HostName}}">{{range .Others}}{{template "ui/container-group" .}}{{end}}</ul>{{end}}{{end}}
+
+{{define "ui/container-group"}}<li class="ctr-group">
+  <div class="ctr-head" id="{{.ID}}-head" data-row data-ctr-head data-expand-target="{{.ID}}"{{if .Href}} data-href="{{.Href}}"{{end}}>
+    <button type="button" class="ctr-chev" data-ctr-chev data-ctr-key="{{.Key}}" aria-expanded="{{.Open}}" aria-controls="{{.ID}}" aria-label="Show the containers of {{.Name}}">{{icon "chevron-right"}}</button>
+    {{template "ui/mark" (dict "Kind" .Level "Label" .Mark)}}
+    {{if .Href}}<a class="ctr-name" href="{{.Href}}">{{.Name}}</a>{{else}}<b class="ctr-name">{{.Name}}</b>{{end}}
+    {{template "ui/pips" .Pips}}
+    {{range .Words}}<span class="ui-word ui-word-{{.Level}}">{{.Text}}</span>{{end}}
+  </div>
+  <ul class="ctr-members" id="{{.ID}}"{{if not .Open}} hidden{{end}}>{{range .Members}}
+    <li class="ctr-row" id="{{.RowID}}" data-row data-inventory-row data-href="{{.Href}}" data-name="{{.Name}}" data-group="{{.Filter}}" data-tags="{{.Filter}} {{if .Other}}other{{else}}brine{{end}}" data-search="{{.Search}}">
+      <span class="ctr-row-name">{{template "ui/mark" (dict "Kind" .Level "Label" .Label)}}<a href="{{.Href}}">{{.Name}}</a></span>
+      <span class="ctr-status{{if .Stale}} ctr-stale{{else if ne .Level "ok"}} ui-word-{{.Level}}{{end}}">{{.Status}}</span>
+      <span class="ctr-what">{{template "ui/image-ref" .Image}}{{range .Ports}} · {{.}}{{end}}</span>
+      <span class="ctr-act">{{if ne .Level "ok"}}<a class="ui-button ui-button-ghost ui-button-xs" href="{{.Href}}#container-logs" aria-label="Logs for {{.Name}}">Logs</a>{{end}}</span>
+    </li>{{end}}
+  </ul>
+</li>{{end}}

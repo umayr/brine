@@ -39,6 +39,21 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000,
 const off = { enabled: false, interval: 5 };
 const group = (page, name) => page.locator('[data-host-group]', { has: page.getByRole('heading', { name, exact: true }) });
 const settled = async (page, name, st) => expect(group(page, name)).toHaveAttribute('data-host-state', st, { timeout: 15000 });
+const rows = (page, name) => group(page, name).locator('[data-inventory-row]');
+const rowOf = (page, host, name) => rows(page, host).filter({ has: page.getByRole('link', { name, exact: true }) });
+// Groups with nothing wrong start closed.
+async function openGroups(page, host) {
+  await expect(rows(page, host).first()).toBeAttached();
+  const closed = group(page, host).locator('[data-ctr-chev][aria-expanded="false"]');
+  while (await closed.count()) await closed.first().click();
+}
+// Actions are on the container's page; this goes there from the list.
+async function detail(page, host, name) {
+  await openGroups(page, host);
+  await rowOf(page, host, name).getByRole('link', { name, exact: true }).click();
+  await expect(page.getByRole('heading', { name, level: 1 })).toBeVisible();
+}
+const actions = page => page.getByRole('group', { name: 'Container actions' });
 const noOverflow = async page => expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 const fixture = (context, name, query) => context.request.post(new URL(`/__fixture/${name}?${query}`, base).href);
 async function csrf(page) { return page.locator('meta[name="csrf-token"]').getAttribute('content'); }
@@ -52,8 +67,12 @@ test('the list is one group for each host, this host first, with no Host column'
   await settled(page, 'synthetic', 'rows');
   await settled(page, 'alpha', 'rows');
   await expect(group(page, 'alpha').locator('.ui-host-group-count')).toHaveText('8');
-  await expect(group(page, 'alpha').locator('tr[data-inventory-row]').nth(0)).toContainText('api');
-  await expect(group(page, 'alpha').locator('tr[data-inventory-row]').nth(1)).toContainText('crashloop');
+  // What is wrong is open without being asked, and comes first.
+  const first = group(page, 'alpha').locator('.ctr-group').first();
+  await expect(first.locator('[data-ctr-chev]')).toHaveAttribute('aria-expanded', 'true');
+  await expect(first.locator('[data-inventory-row]').first()).toBeVisible();
+  await expect(rowOf(page, 'alpha', 'api')).toBeVisible();
+  await expect(rowOf(page, 'alpha', 'crashloop')).toBeVisible();
   await expect(group(page, 'alpha').locator('time[data-relative]')).toBeVisible();
   await expect(group(page, 'beta')).toContainText('Read-only');
   await settled(page, 'gone', 'disconnected');
@@ -75,14 +94,14 @@ test('the filter hides groups with no match but not groups nobody could read', a
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'alpha', 'rows');
   await settled(page, 'slow', 'timeout');
-  await page.getByPlaceholder('Filter by name, image or stack').fill('nginx');
+  await page.getByRole('searchbox', { name: 'Search containers' }).fill('nginx');
   await expect(group(page, 'alpha')).toBeVisible();
   await expect(group(page, 'beta')).toBeHidden();
   await expect(group(page, 'synthetic')).toBeHidden();
   for (const name of ['gone', 'never', 'noengine', 'slow']) await expect(group(page, name)).toBeVisible();
-  await page.getByPlaceholder('Filter by name, image or stack').fill('');
+  await page.getByRole('searchbox', { name: 'Search containers' }).fill('');
   await page.getByRole('button', { name: /^Problems/ }).click();
-  await expect(group(page, 'alpha').locator('tr[data-inventory-row]:not([hidden])')).toHaveCount(2);
+  await expect(group(page, 'alpha').locator('[data-inventory-row]:visible')).toHaveCount(2);
   await expect(group(page, 'beta')).toBeHidden();
   await expect(group(page, 'gone')).toBeVisible();
   await context.close();
@@ -142,7 +161,7 @@ test('a read that fails after rows were shown leaves them, dimmed, and says sinc
   await settled(page, 'alpha', 'stale');
   await expect(group(page, 'alpha')).toContainText('Not updated since');
   await expect(group(page, 'alpha').locator('.ui-host-group-dim')).toBeVisible();
-  await expect(group(page, 'alpha').locator('tr[data-inventory-row]')).toHaveCount(8);
+  await expect(rows(page, 'alpha')).toHaveCount(8);
   await snap(page, 'list-stale-dark-1440');
   await fixture(context, 'down', 'host=alpha&on=0');
   await page.locator('[data-live]').click();
@@ -153,7 +172,7 @@ test('a read that fails after rows were shown leaves them, dimmed, and says sinc
 test('the remote detail page has logs, metrics and no console', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'alpha', 'rows');
-  await group(page, 'alpha').getByRole('link', { name: 'web', exact: true }).click();
+  await detail(page, 'alpha', 'web');
   await expect(page).toHaveURL(/\/hosts\/[0-9a-f]+\/containers\/[0-9a-f]{64}$/);
   const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
   await expect(crumbs).toContainText('Containers');
@@ -172,18 +191,17 @@ test('the remote detail page has logs, metrics and no console', async ({ browser
 test('stop and start an unmanaged container on a host', async ({ browser }) => {
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'alpha', 'rows');
-  const row = () => group(page, 'alpha').locator('tr[data-inventory-row]', { has: page.getByRole('link', { name: 'web', exact: true }) });
-  await row().getByRole('button', { name: 'Stop', exact: true }).click();
-  await expect(row()).toContainText('Completed');
-  await expect(row().getByRole('button', { name: 'Start', exact: true })).toBeVisible();
-  await row().getByRole('button', { name: 'Start', exact: true }).click();
-  await expect(row().getByRole('img', { name: 'Running' })).toBeVisible();
-  // The same from the detail page.
-  await row().getByRole('link', { name: 'web', exact: true }).click();
-  await page.getByRole('button', { name: 'Stop', exact: true }).click();
+  await detail(page, 'alpha', 'web');
+  const button = name => actions(page).getByRole('button', { name, exact: true });
+  await button('Stop').click();
   await expect(page.locator('#container-state')).toContainText('Completed');
-  await page.getByRole('button', { name: 'Start', exact: true }).click();
+  await button('Start').click();
   await expect(page.locator('#container-state')).toContainText('Running');
+  // The list says the same when read again.
+  await page.goto(new URL('/containers', base).href);
+  await settled(page, 'alpha', 'rows');
+  await openGroups(page, 'alpha');
+  await expect(rowOf(page, 'alpha', 'web').getByRole('img', { name: 'Running' })).toBeVisible();
   await context.close();
 });
 
@@ -191,8 +209,13 @@ test('a read-only host shows disabled buttons with the reason, and a forced requ
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'beta', 'rows');
   const reason = "beta's agent is read-only. To allow changes, open Hosts → beta → Edit and run the new command with deploy access.";
-  const row = group(page, 'beta').locator('tr[data-inventory-row]', { has: page.getByRole('link', { name: 'db', exact: true }) });
-  const stop = row.getByRole('button', { name: 'Stop', exact: true });
+  // The list offers no action at all.
+  await expect(group(page, 'beta').locator('[hx-post]')).toHaveCount(0);
+  await openGroups(page, 'beta');
+  await expect(rowOf(page, 'beta', 'db').getByRole('img', { name: 'Running' })).toBeVisible();
+  await snap(page, 'list-readonly-dark-1440');
+  await detail(page, 'beta', 'db');
+  const stop = actions(page).getByRole('button', { name: 'Stop', exact: true });
   await expect(stop).toHaveAttribute('aria-disabled', 'true');
   await expect(stop).toBeVisible();
   const described = await stop.getAttribute('aria-describedby');
@@ -202,14 +225,10 @@ test('a read-only host shows disabled buttons with the reason, and a forced requ
   await stop.click({ force: true });
   await page.waitForTimeout(300);
   expect(requests).toEqual([]);
-  await expect(row.getByRole('img', { name: 'Running' })).toBeVisible();
-  await snap(page, 'list-readonly-dark-1440');
-
-  // The detail page says the same, and the server refuses a request made anyway.
-  await row.getByRole('link', { name: 'db', exact: true }).click();
   await expect(page.getByText(reason).first()).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-disabled', 'true');
+  await expect(actions(page).getByRole('button', { name: 'Restart' })).toHaveAttribute('aria-disabled', 'true');
   await snap(page, 'detail-readonly-dark-1440');
+  // The server refuses a request made anyway.
   const token = await csrf(page);
   const forced = await context.request.post(new URL(page.url().replace('/hosts/', '/web/hosts/') + '/stop', base).href, { headers: { 'X-CSRF-Token': token } });
   expect(forced.status()).toBe(403);
@@ -223,24 +242,31 @@ test('a Dill-managed container offers the emergency stop and nothing else', asyn
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, 'alpha', 'rows');
   const managedText = 'Managed by Dill. Brine starts and restarts it through the agent only for a stack it deploys to this host.';
-  const row = name => group(page, 'alpha').locator('tr[data-inventory-row]', { has: page.getByRole('link', { name, exact: true }) });
-  await expect(row('grafana').getByRole('button', { name: 'Restart', exact: true })).toHaveAttribute('aria-disabled', 'true');
-  await expect(row('grafana').getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
-  await expect(row('loki').getByRole('button', { name: 'Start', exact: true })).toHaveAttribute('aria-disabled', 'true');
-  await expect(row('loki')).toContainText(managedText);
+  const button = name => actions(page).getByRole('button', { name, exact: true });
+  const back = async name => {
+    await page.goto(new URL('/containers', base).href);
+    await settled(page, 'alpha', 'rows');
+    await detail(page, 'alpha', name);
+  };
+  await detail(page, 'alpha', 'grafana');
+  await expect(button('Restart')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button('Stop')).toHaveCount(0);
+  await back('loki');
+  await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('main')).toContainText(managedText);
   // The agent refuses to stop itself, so the button is off and says why.
-  const own = row('brine-agent').getByRole('button', { name: 'Stop', exact: true });
-  await expect(own).toHaveAttribute('aria-disabled', 'true');
-  await expect(own).toHaveAttribute('title', "This is the host's Brine agent; it can't stop or restart itself.");
+  await back('brine-agent');
+  await expect(button('Stop')).toHaveAttribute('aria-disabled', 'true');
+  await expect(button('Stop')).toHaveAttribute('title', "This is the host's Brine agent; it can't stop or restart itself.");
   // A forged request still reaches the agent, which refuses it.
-  const href = await row('brine-agent').getByRole('link', { name: 'brine-agent', exact: true }).getAttribute('href');
-  const forced = await context.request.post(new URL(href.replace('/hosts/', '/web/hosts/') + '/stop', page.url()).href, { headers: { 'X-CSRF-Token': await csrf(page) } });
+  const forced = await context.request.post(new URL(page.url().replace('/hosts/', '/web/hosts/') + '/stop', base).href, { headers: { 'X-CSRF-Token': await csrf(page) } });
   expect(await forced.text()).toContain("it can't stop or restart itself");
-  await expect(row('brine-agent').getByRole('img', { name: 'Running' })).toBeVisible();
-  await snap(page, 'list-managed-dark-1440');
-  await row('tempo').getByRole('button', { name: 'Emergency stop', exact: true }).click();
-  await expect(row('tempo')).toContainText(/Stopped|Completed/);
-  await expect(row('tempo').getByRole('button', { name: 'Start', exact: true })).toHaveAttribute('aria-disabled', 'true');
+  await expect(page.locator('#container-state')).toContainText('Running');
+  await snap(page, 'detail-managed-dark-1440');
+  await back('tempo');
+  await button('Emergency stop').click();
+  await expect(page.locator('#container-state')).toContainText(/Stopped|Completed/);
+  await expect(button('Start')).toHaveAttribute('aria-disabled', 'true');
   await context.close();
 });
 
@@ -265,7 +291,8 @@ for (const theme of ['dark', 'light']) {
     await expect(page.getByRole('navigation', { name: 'Host' })).toBeVisible();
     await expect(group(page, 'alpha').getByRole('button', { name: 'Restart', exact: true }).first()).toBeVisible();
     await snap(page, `list-${theme}-390`);
-    await group(page, 'alpha').getByRole('link', { name: 'web', exact: true }).click();
+    await detail(page, 'alpha', 'web');
+    await expect(actions(page).getByRole('button', { name: 'Restart', exact: true })).toBeInViewport({ ratio: 1 });
     await expect(page.locator('#log-container')).toContainText('synthetic log line', { timeout: 10000 });
     await noOverflow(page);
     await snap(page, `detail-${theme}-390`);
@@ -278,7 +305,7 @@ test('light theme at 1440', async ({ browser }) => {
   await settled(page, 'alpha', 'rows');
   await settled(page, 'slow', 'timeout');
   await snap(page, 'list-light-1440');
-  await group(page, 'alpha').getByRole('link', { name: 'web', exact: true }).click();
+  await detail(page, 'alpha', 'web');
   await expect(page.locator('#log-container')).toContainText('synthetic log line', { timeout: 10000 });
   await snap(page, 'detail-light-1440');
   await context.close();
@@ -288,8 +315,7 @@ test('a notice names a host with a non-ASCII name without garbling it', async ({
   const name = 'nås-ü 🚀';
   const { page, context } = await open(browser, '/containers', { prefs: off });
   await settled(page, name, 'rows');
-  await group(page, name).getByRole('link', { name: 'box', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'box', level: 1 })).toBeVisible();
+  await detail(page, name, 'box');
   // The buttons are off on a read-only host, so ask the server the way a button would.
   await page.evaluate(() => {
     const url = location.pathname.replace('/hosts/', '/web/hosts/') + '/stop';

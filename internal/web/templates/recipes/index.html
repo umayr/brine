@@ -5,7 +5,7 @@
 
 {{define "content"}}
 <div class="ui-head">
-  <h1 class="ui-head-title">Recipes</h1>
+  <h1 class="sr-only">Recipes</h1>
   <span class="ui-head-spacer"></span>
   <a href="/recipes/new" class="ui-button ui-button-primary" data-palette-action="New building block">{{icon "plus"}}<span>New building block</span></a>
 </div>
@@ -28,10 +28,10 @@
     {{range $cat, $recipes := .ByCategory}}
     {{range $recipes}}
     <tr class="ui-row" id="recipe-{{.Slug}}" data-row data-href="/recipes/{{.Slug}}/edit">
-      <td class="ui-cell-name ui-mono">{{.Name}}</td>
+      <td class="ui-cell-name">{{.Name}}</td>
       <td data-l=""><span class="ui-cell-muted">{{.Category}}</span></td>
       <td class="ui-cell-muted" data-l="">{{.Description}}</td>
-      <td class="ui-cell-muted ui-mono" data-l="Updated"><span class="relative-time"><time data-relative datetime="{{.UpdatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
+      <td class="ui-cell-muted" data-l="Updated"><span class="relative-time"><time data-relative datetime="{{.UpdatedAt.UTC.Format "2006-01-02T15:04:05Z"}}">{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.UpdatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></td>
       <td class="ui-cell-right ui-cell-act">
         <a href="/recipes/{{.Slug}}/edit" aria-label="Edit {{.Name}}" class="ui-button ui-button-ghost ui-button-xs">{{icon "pencil"}}<span>Edit</span></a>
         <button type="button" class="ui-button ui-button-ghost ui-button-xs lib-danger" aria-label="Delete {{.Name}}"

@@ -1,3 +1,4 @@
 {{template "ui/container-state" .}}
 <div id="container-status" hx-swap-oob="innerHTML">{{.Status}}</div>
 <span id="container-run-state" data-state="{{.State}}" hidden hx-swap-oob="outerHTML"></span>
+{{$k := containerClass .}}<span id="container-mark" hx-swap-oob="innerHTML">{{template "ui/mark" (dict "Kind" $k.Mark "Label" $k.Label)}}</span>

@@ -27,8 +27,6 @@ type templateSet struct {
 }
 
 var funcMap = template.FuncMap{
-	"canRun":           canRun,
-	"canOwn":           canOwn,
 	"dict":             dict,
 	"crumbs":           crumbs,
 	"icon":             icon,

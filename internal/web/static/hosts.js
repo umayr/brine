@@ -485,8 +485,29 @@
 
   let liveInterval = 5;
 
+  // The host's own page says when its engine disk is 90% full or more. A reading
+  // that is no longer current says so and never looks current.
+  function diskAlert(now) {
+    const alert = $('[data-disk-alert]');
+    const st = hosts.get(page.dataset.host);
+    if (!alert) return;
+    const reading = st?.anchor && !st.engineMissing ? METRICS.disk.read(st.anchor.s) : null;
+    alert.hidden = !reading || reading.v < 90;
+    if (alert.hidden) return;
+    const old = Boolean(st.dead) || stale(st, liveInterval, now);
+    const level = old ? 'unknown' : 'wrong';
+    alert.className = 'ui-alert ui-alert-' + level;
+    $('.ui-mark', alert).className = 'ui-mark ui-mark-' + level;
+    $('.ui-mark', alert).setAttribute('aria-label', old ? 'Not known' : 'Wrong');
+    $('.ui-mark', alert).dataset.tip = old ? 'Not known' : 'Wrong';
+    const text = `engine disk ${percentText(reading.v)} full${old ? `, last reported ${clock(st.lastRecv)}` : ''}`;
+    const words = $('[data-disk-text]', alert);
+    if (words.textContent !== text) words.textContent = text;
+  }
+
   function render() {
     const now = Date.now();
+    if (detail) diskAlert(now);
     if (detail && range !== 'live') renderHistory();
     else if (detail) renderDetail(now);
     else renderList(now);
