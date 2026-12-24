@@ -7,7 +7,7 @@ import (
 	_ "time/tzdata" // Packaged Brine must not depend on the host's zoneinfo installation.
 )
 
-// DailySchedule runs in a named IANA zone. A time may start up to lateLimit
+// DailySchedule runs in a named IANA zone. A time may start up to LateLimit
 // late; a minute the clocks skip is never made up. Both occurrences of a
 // repeated DST minute share one durable local-date key.
 type DailySchedule struct {

@@ -72,7 +72,7 @@ func (s *Service) admitIncoming(ctx context.Context, r *IncomingRequest, t Trigg
 		return false, e
 	}
 	r.UpdatedAt = s.now()
-	if allowed && r.UpdatedAt.Sub(r.CreatedAt) > lateLimit {
+	if allowed && r.UpdatedAt.Sub(r.CreatedAt) > LateLimit {
 		allowed = false
 		r.Status = "cancelled"
 		r.Reason = "queued_too_long"
