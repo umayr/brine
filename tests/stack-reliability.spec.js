@@ -45,7 +45,8 @@ test('the settings for all stacks are set by keyboard', async ({ page }, info) =
   await expect(start).toBeChecked();
   await expect(restart).not.toBeChecked();
   await looks(page, 'settings', info, async () => {
-    await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: 'Reliability' })).toHaveAttribute('aria-current', 'page');
+    // On a phone the menu is closed behind its button.
+    await expect(page.locator('#settings-nav a[href="/settings/reliability"]')).toHaveAttribute('aria-current', 'page');
   });
   await restart.focus();
   await page.keyboard.press('Space');
