@@ -26,6 +26,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [REST API](api.md): routes and request bodies.
 - [Guide for coding agents](agents.md): how an agent writes a stack and hands it over.
 - [Webhooks and schedules](webhooks.md): triggers, events, signatures.
+- [Apps that come back by themselves](reliability.md): late storage, unhealthy apps.
 - [Alerts](alerts.md): ntfy, Pushover, Discord, Slack.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.

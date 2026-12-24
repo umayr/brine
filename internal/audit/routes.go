@@ -65,6 +65,7 @@ var Routes = map[string]Rule{
 	"POST /api/stacks/{name}/updates":         {"stack.updates.check", []string{"name"}},
 	"POST /web/stacks/{name}/update-rule":     {"stack.update-rule.set", []string{"name"}},
 	"POST /web/stacks/{name}/update-rule/off": {"stack.update-rule.off", []string{"name"}},
+	"POST /web/stacks/{name}/reliability":     {"stack.reliability.set", []string{"name"}},
 	"PUT /api/stacks/{name}/update-rule":      {"stack.update-rule.set", []string{"name"}},
 	"DELETE /api/stacks/{name}/update-rule":   {"stack.update-rule.off", []string{"name"}},
 
@@ -224,6 +225,7 @@ var Routes = map[string]Rule{
 	"POST /settings/registries":        {"registry.login.save", nil},
 	"POST /settings/registries/delete": {"registry.login.delete", nil},
 	"POST /settings/registries/test":   {"registry.login.test", nil},
+	"POST /settings/reliability":       {"reliability.set", nil},
 
 	// Alerts: the form, which holds keys, is never recorded.
 	"POST /settings/alerts":             {"alert.destination.create", nil},

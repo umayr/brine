@@ -36,6 +36,21 @@ Entries marked **may** depend on your engine and are unconfirmed on a real one.
 - Git LFS files are not fetched, and a stack's folder cannot be inside a
   [submodule](git.md#submodules).
 
+## An app stays down after a reboot
+
+- **You see:** an app with a [storage marker](stack-files.md#storage-markers) that
+  is down although its storage is there.
+- **Why:** the engine does not try again after storage was late.
+  [Brine starts the app](reliability.md), but not while Brine, or the agent on
+  a paired host, does not work.
+- **Do:** get Brine or the agent to work again, or start the app with `dill start`
+  or the engine's own start.
+
+On an older Podman, such as 5.4, an app with `restart = "unless-stopped"` stays down
+after every reboot. Plan warns; use `"always"`
+([the table](../dill/docs/recipe.md)). The catalog's apps keep `unless-stopped`:
+with `"always"`, Docker would start after a reboot what you stopped.
+
 ## Bringing a running app in misses some settings
 
 - **You see:** blockers or notes on New stack: more than one copy of a service,

@@ -252,6 +252,8 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	}
 	if auth.IsAccount(r) {
 		detail.UpdateRule = h.updateRuleView(r.Context(), stack)
+		reliability := h.stackReliabilityOf(r.Context(), stack)
+		detail.Reliability = &reliability
 	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.Waiting = h.waitingOf(name)

@@ -61,6 +61,10 @@ One more message says the stack is fine again, once those services run and
 nothing of the stack has been wrong for five minutes. So an app that keeps
 breaking is told once. One that you stop or remove instead is not called fine.
 
+The same choice tells of an app that
+[waits for its storage](reliability.md) too long, whose storage is gone while it
+runs, or that is still unhealthy after Brine restarted it.
+
 Not told: containers that you or Brine stopped, jobs, a one-off service that
 ended well, and anything while a request on the stack is open. A host that cannot
 be read says neither broken nor fine, and the two minutes start again, as they do

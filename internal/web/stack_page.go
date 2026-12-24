@@ -129,6 +129,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
+	containers = h.markWaiting(stack, containers)
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)
@@ -265,6 +266,8 @@ func serviceNews(v stackOverview) []stackAlert {
 			text = "crashed"
 		case "unknown":
 			text = "state not known"
+		case "waiting for storage":
+			text = "waits for its storage"
 		}
 		a := stackAlert{Level: row.Mark, Subject: s.Name, Href: row.Href, Text: text, Tip: row.Raw,
 			Links: []alertAction{{Label: "Logs", Href: row.LogsHref, Aria: "Logs of " + s.Name}}}
@@ -494,6 +497,9 @@ func (h *Handler) fillStackPage(r *http.Request, d *stackDetailData) {
 	row := h.pageRow(r, stack, on)
 	d.Overview = h.stackOverviewOf(r, stack, on, row)
 	d.Address, d.Version = row.Address, row.Version
+	if d.Reliability != nil && on.known && mayOf(r).CanRun() {
+		d.Reliability.CanHold = h.holdable(r.Context(), stack, serviceContainers(stack.Name, on.by[stack.Name]))
+	}
 	if auth.CookieAuthenticated(r) {
 		d.Sent = h.sent(stack)
 		d.LastAttempt = h.stackAttempt(stack)

@@ -51,6 +51,9 @@ func (s *Service) Automate(ctx context.Context, in PlanInput, before func() erro
 	if in.RemoveServices {
 		return out, ErrRemoveServicesRequest
 	}
+	if in.Recreate {
+		return out, ErrRecreateRequest
+	}
 	a, _ := normalAction(in.Action)
 	labels := in.deletes(a)
 	if a != ActionRecover && !labels {

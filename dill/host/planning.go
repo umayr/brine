@@ -499,6 +499,8 @@ type observed struct {
 	// composed is what running Compose containers have mounted.
 	composed []orchestrator.ComposeMount
 	users    runUsers
+	// staysDown says that the engine does not start unless-stopped at boot.
+	staysDown bool
 }
 
 // usersOf is who the services and jobs run as, for the folders Dill makes. It
@@ -566,6 +568,9 @@ func observe(ctx context.Context, engine orchestrator.Engine, ev *evaluated, p *
 	if out.composed, err = ports.ListComposeMounts(ctx); err != nil {
 		return out, err
 	}
+	// Only a note depends on it, so an engine that does not say stops no plan.
+	boots, err := orchestrator.StartsUnlessStopped(ctx, engine)
+	out.staysDown = err == nil && !boots
 	out.sight = look(ctx, engine)
 	out.users = usersOf(ctx, engine, ev)
 	return out, nil

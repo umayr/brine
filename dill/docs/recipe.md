@@ -90,6 +90,17 @@ Argument lists (`entrypoint`, `command`, a health check's `argv`, a snapshot's
 | `required` | `true` | `false`: ignore a service missing from the recipe; a failed condition releases the consumer and `up` reports partial failure |
 | `onReplace` | `"none"` | `"restart"` or `"recreate"` this service when `up` replaces the dependency |
 
+After a reboot the engine starts containers by their `restart`:
+
+| `restart` | Docker | Podman |
+|---|---|---|
+| `"no"` | stays down | stays down |
+| `"on-failure"` | starts if it ended with an error | stays down |
+| `"unless-stopped"` | starts, unless you stopped it | the same on a new Podman; **an older one, such as 5.4, leaves it down** |
+| `"always"` | starts, even if you stopped it | the same |
+
+Podman needs its `podman-restart` service enabled, and rootless Podman lingering too (`loginctl enable-linger`). Brine's Plan warns when the Podman leaves `"unless-stopped"` down; use `"always"` there. See also [storage that is late](data.md#storage-markers).
+
 A declared check wins over the image's, and `NoTest` never counts as healthy. Dill checks an image-only `HEALTHCHECK` before it changes containers, not in `plan` or `validate`. On Podman only Docker-format images can carry one. A finished `completed` dependency is not rerun unless it failed or changed. Cycles are errors.
 
 Services with no dependency between them start in parallel, at most 4 at a time, and each Dill process pulls at most 2 images at once. Stops and removals run one at a time, dependents first.

@@ -315,6 +315,9 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 	}
 
 	addSecretBinds(s, secrets)
+	if probe == "" {
+		p.addHolds(s, svc.Holds, stackName)
+	}
 	s.Entrypoint = svc.Entrypoint
 	if svc.ReadOnlyRootFilesystem {
 		s.ReadOnlyFilesystem = &svc.ReadOnlyRootFilesystem
@@ -461,7 +464,7 @@ func (p *PodmanEngine) startService(ctx context.Context, name string, svc *confi
 		s.DNSServers, s.DNSSearch, s.DNSOptions = nil, nil, nil
 		_, err := containers.CreateWithSpec(p.operationContext(ctx), s, nil)
 		if err == nil {
-			err = checkMarkers(ctx, name, stackName, volumes, p.openProbe(probe))
+			err = checkMarkers(ctx, name, stackName, volumes, p.openProbe(probe, stackName))
 		}
 		if err := finishProbe(ctx, name, svc, volumes, probe, err, p.removeProbe); err != nil {
 			return "", err
@@ -760,6 +763,11 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		return nil, err
 	}
 
+	startError := ""
+	if data.State != nil && !data.State.Running {
+		startError = data.State.Error
+	}
+
 	// Env: split "KEY=VAL" pairs into a map.
 	env := make(map[string]string)
 	if data.Config != nil {
@@ -814,6 +822,9 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	var volumes, anonymous []config.VolumeMount
 	unread := false
 	for _, m := range data.Mounts {
+		if holdTarget(m.Destination) {
+			continue
+		}
 		source := m.Source
 		if m.Type == "volume" && m.Name != "" {
 			source = m.Name
@@ -1004,6 +1015,8 @@ func (p *PodmanEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Env:              env,
 		Ports:            ports,
 		Volumes:          volumes,
+		Holds:            podmanHolds(data.Mounts),
+		StartError:       startError,
 		AnonymousVolumes: anonymous,
 		VolumesUnread:    unread,
 		RestartPolicy:    restartPolicy,

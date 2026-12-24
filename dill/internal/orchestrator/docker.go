@@ -327,6 +327,9 @@ func (d *DockerEngine) startService(ctx context.Context, name string, svc *confi
 	}
 
 	mounts = append(mounts, secretBinds(secrets)...)
+	if probe == "" {
+		mounts = append(mounts, d.holdMounts(svc.Holds, stackName)...)
+	}
 
 	// Build env slice.
 	env := make([]string, 0, len(svc.Environment))
@@ -640,6 +643,10 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	}
 
 	created, _ := time.Parse(time.RFC3339Nano, info.Created) // information only
+	startError := ""
+	if info.State != nil && !info.State.Running {
+		startError = info.State.Error
+	}
 
 	// Env: split "KEY=VAL" pairs into a map.
 	env := make(map[string]string, len(info.Config.Env))
@@ -674,6 +681,9 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 	var volumes, anonymous []config.VolumeMount
 	unread := false
 	for _, m := range info.Mounts {
+		if holdTarget(m.Destination) {
+			continue
+		}
 		source := m.Source
 		if m.Type == "volume" && m.Name != "" {
 			source = m.Name
@@ -820,6 +830,8 @@ func (d *DockerEngine) InspectConfig(ctx context.Context, name string) (*LiveCon
 		Env:              env,
 		Ports:            ports,
 		Volumes:          volumes,
+		Holds:            dockerHolds(info.HostConfig.Mounts),
+		StartError:       startError,
 		AddedPropagation: added,
 		AnonymousVolumes: anonymous,
 		VolumesUnread:    unread,

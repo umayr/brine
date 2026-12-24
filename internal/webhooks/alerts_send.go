@@ -117,6 +117,10 @@ func (s *Service) line(ctx context.Context, item alertItem) (alertLine, bool) {
 		text, link = "an automatic deploy is waiting for you ("+item.State+"). Open the stack.", page
 	case item.Kind == "app_broke" && item.State == "fine":
 		text, link = "fine again.", page
+	case item.Type == StorageLate:
+		text, link = lateWords[item.State], page
+	case item.Type == RestartsSpent:
+		text, link = "still unhealthy after its restarts: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "app_broke":
 		text, link = "broken: "+strings.Join(item.Services, ", ")+". Open the stack.", page
 	case item.Kind == "snapshot_failed":

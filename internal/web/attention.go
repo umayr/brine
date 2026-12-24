@@ -863,6 +863,15 @@ func (h *Handler) readAttention(r *http.Request, reading ...string) attentionSna
 		}
 	}
 
+	for _, s := range in.Stacks {
+		if s.Host == "" {
+			in.Containers = h.markWaiting(s, in.Containers)
+		} else if on, ok := in.HostContainers[s.Host]; ok {
+			on.Rows = h.markWaiting(s, on.Rows)
+			in.HostContainers[s.Host] = on
+		}
+	}
+
 	if h.auth != nil && auth.CookieAuthenticated(r) {
 		if _, release, ok := h.auth.SessionContext(r); ok {
 			defer release()

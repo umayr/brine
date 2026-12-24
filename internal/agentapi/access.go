@@ -84,6 +84,7 @@ var requiredAccess = map[string]Access{
 	HostService_VerifyMoveData_FullMethodName:       Access_ACCESS_DEPLOY,
 	HostService_FinishMove_FullMethodName:           Access_ACCESS_DEPLOY,
 	HostService_CancelMove_FullMethodName:           Access_ACCESS_DEPLOY,
+	HostService_CheckStorage_FullMethodName:         Access_ACCESS_DEPLOY,
 }
 
 // Allowed reports whether an agent granted the given access may serve the call

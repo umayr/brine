@@ -1,4 +1,4 @@
-<section class="stack-plan stack-host-review" aria-label="Host plan" data-host-review data-stack="{{.Stack}}" data-request="{{.RequestID}}">
+<section class="stack-plan stack-host-review" aria-label="Host plan" data-host-review data-stack="{{.Stack}}" data-request="{{.RequestID}}"{{if .Recreates}} data-recreate{{end}}>
   <div class="stack-plan-head">
     <h2 class="ui-section-title" tabindex="-1" data-plan-heading>{{$sep := ""}}{{if .GoBack}}Go back{{$sep = " · "}}{{end}}{{if .Data.Restoring}}{{$sep}}Restore data{{$sep = " · "}}{{end}}{{if .Data.AsItIs}}{{$sep}}Use the data as it is{{$sep = " · "}}{{end}}{{if .Data.Fresh}}{{$sep}}Start fresh{{$sep = " · "}}{{end}}{{if or .Removal .Update}}{{$sep}}{{.Action}}{{if .Job}} {{.Job}}{{end}}{{if .Recover}} {{.Recover}} containers{{end}}{{$sep = " · "}}{{end}}{{if not $sep}}Plan{{end}}</h2>
     <span class="ui-cell-sub">{{len .Changes}} change{{if ne (len .Changes) 1}}s{{end}}{{if .Kept}} · {{len .Kept}} kept{{end}}{{if .Quiet}} · {{.Quiet}} unchanged{{end}}</span>
@@ -12,6 +12,7 @@
       {{if .Source}}<span><span class="ui-meta-l">Upload</span><span class="stack-mono" title="sha256 of the project archive">{{if .Digest}}{{printf "%.12s" .Digest}}{{else}}unavailable{{end}}</span></span>{{end}}
     </details>
   </div>
+  {{if .Recreates}}<p class="ui-action-note" data-host-recreates>{{icon "info"}}<span>Recreates every container, so that after a reboot none starts before its storage is there. Data in volumes and folders stays.</span></p>{{end}}
   {{if .Update}}<p class="ui-action-note" data-host-update-note>{{icon "info"}}<span>{{if .Pulled}}Pulled images stay on the host even if you cancel.{{else}}Brine cannot pull for the platform set by {{range $i, $n := .PlatformServices}}{{if $i}}, {{end}}{{$n}}{{end}}, so images are pulled when you apply, for every service: the plan cannot show newer images, and a service shown as unchanged may still be recreated.{{end}}</span></p>{{end}}
   {{if and .Pulled .NeverPulled}}<p class="ui-action-note" data-host-never-pulled>{{icon "info"}}<span>Not pulled, pull policy never: {{range $i, $n := .NeverPulled}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}
   {{if .SavedLogins}}<p class="ui-action-note" data-host-saved-logins>{{icon "info"}}<span>Pulls with the saved login for {{range $i, $n := .SavedLogins}}{{if $i}}, {{end}}{{$n}}{{end}}.</span></p>{{end}}

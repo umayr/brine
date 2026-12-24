@@ -79,6 +79,8 @@ type Server struct {
 	endRunLife context.CancelFunc
 	// moves are the stacks being moved to another host with their data.
 	moves *moves.Service
+	// keeper starts and restarts apps by itself; nil without webhooks.
+	keeper *keeper
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -241,6 +243,10 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
+	// What it starts is noted in the webhook store too.
+	if s.keeper != nil {
+		defer func() { stopWorkers(); s.keeper.wait() }()
+	}
 	// Scheduled runs queue through the webhook store, so stop before it closes.
 	if s.runs != nil {
 		s.startRuns(workerCtx)

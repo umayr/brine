@@ -6,7 +6,9 @@ import (
 	"time"
 
 	"github.com/umayr/brine/dill/internal/config"
+	"github.com/umayr/brine/dill/internal/core"
 	"github.com/umayr/brine/dill/internal/dag"
+	"github.com/umayr/brine/dill/internal/orchestrator"
 )
 
 // runStart is Apply of a start or restart. It takes the locks up takes,
@@ -81,6 +83,9 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 	if applyHook != nil {
 		applyHook("gated")
 	}
+	if err := a.checkStartStorage(ctx); err != nil {
+		return a.finish(ctx, err)
+	}
 	if err := a.clearLeftovers(ctx, engine, found.left, clearing{accepting: accepting(r)}); err != nil {
 		return a.finish(ctx, err)
 	}
@@ -98,6 +103,26 @@ func (a *applyRun) runStart(ctx context.Context) (Result, error) {
 		applyHook("started")
 	}
 	return a.finish(ctx, a.runStartSteps(ctx, ev.timeout()))
+}
+
+// checkStartStorage declines a start or restart of what misses its storage.
+// A restart would otherwise leave down what still runs.
+func (a *applyRun) checkStartStorage(ctx context.Context) error {
+	starting := map[string]string{}
+	for _, change := range a.starting.plan.Changes {
+		if change.Verb != VerbNone {
+			starting[change.Resource.Service] = a.starting.ids[change.Resource.Name]
+		}
+	}
+	err := a.bounded(ctx, func(ctx context.Context) error {
+		return core.CheckStartStorage(ctx, a.engine, a.stack, a.ev.cfg, starting)
+	})
+	var storage *orchestrator.StorageError
+	if errors.As(err, &storage) {
+		refusal := a.ev.storageFailure(storage)
+		a.failed, err = refusal.Checks, refusal
+	}
+	return err
 }
 
 // buildStart lists what the request does. a.mu is held.

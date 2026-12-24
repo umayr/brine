@@ -62,7 +62,7 @@ var silentTypes = []string{
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
 	"container.state_changed", "container.health_changed", "stack.health_changed", "webhook.test",
 	"schedule.skipped", "brine.backup_succeeded", "brine.backup_failed",
-	"stack.broken", "stack.recovered", MoveWaiting,
+	"stack.broken", "stack.recovered", MoveWaiting, StorageLate, StorageBack, RestartsSpent,
 }
 
 // approvalWaiting is the event of a plan left for a second person.
@@ -526,6 +526,16 @@ func alertChanges(e Event) []alertChange {
 	case "stack.recovered":
 		item.State = "fine"
 		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), back: true})
+	case StorageLate:
+		item.Services, item.State = e.Services, e.Reason
+		return one(alertChange{kinds: []string{"app_broke"}, subject: storageSubject(e.Stack.ID, e.Target.ID), state: e.Reason})
+	case StorageBack:
+		item.State = "fine"
+		return one(alertChange{kinds: []string{"app_broke"}, subject: storageSubject(e.Stack.ID, e.Target.ID), back: true})
+	case RestartsSpent:
+		// Over when the app is, which is told as it is of any broken one.
+		item.Services, item.State = e.Services, "spent"
+		return one(alertChange{kinds: []string{"app_broke"}, subject: appSubject(e.Stack.ID, e.Target.ID), state: "spent"})
 	case "schedule.skipped":
 		return one(alertChange{kinds: []string{"schedule_skipped"}, subject: "schedule|" + where + "|" + e.Action, state: "skipped"})
 	case "brine.backup_failed":
