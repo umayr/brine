@@ -243,6 +243,9 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			detail.Updates.MayCheck, detail.Updates.MayChange = mayOf(r).CanRun(), mayOf(r).CanOwn()
 		}
 	}
+	if auth.IsAccount(r) {
+		detail.UpdateRule = h.updateRuleView(r.Context(), stack)
+	}
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.Waiting = h.waitingOf(name)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.auth.Person(r) == "" || !h.auth.FreshSignIn(r))

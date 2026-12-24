@@ -254,7 +254,7 @@ func (h *Handler) backupAccess(w http.ResponseWriter, r *http.Request, write boo
 		return nil, false
 	}
 	if !auth.IsAccount(r) || (write && !auth.CookieAuthenticated(r)) {
-		http.Error(w, "Only the owner, signed in with a browser session, can manage backups", http.StatusForbidden)
+		http.Error(w, "Only the owner, signed in with a browser session, can change this", http.StatusForbidden)
 		return nil, false
 	}
 	stack, err := h.store.Get(chi.URLParam(r, "name"))
@@ -316,6 +316,18 @@ func (h *Handler) stackBackups(w http.ResponseWriter, r *http.Request) {
 // backupChange admits a change and holds the session until it is done, as
 // saving a schedule does.
 func (h *Handler) backupChange(w http.ResponseWriter, r *http.Request) (*store.Stack, *http.Request, func(), bool) {
+	stack, r, release, ok := h.ownerChange(w, r)
+	if ok && h.webhooks == nil {
+		release()
+		h.renderBackups(w, r, stack, http.StatusServiceUnavailable, "", backupsOff)
+		return nil, r, nil, false
+	}
+	return stack, r, release, ok
+}
+
+// ownerChange admits a change of a stack by a browser session, which it holds
+// until release.
+func (h *Handler) ownerChange(w http.ResponseWriter, r *http.Request) (*store.Stack, *http.Request, func(), bool) {
 	stack, ok := h.backupAccess(w, r, true)
 	if !ok {
 		return nil, r, nil, false
@@ -329,13 +341,7 @@ func (h *Handler) backupChange(w http.ResponseWriter, r *http.Request) (*store.S
 		http.Error(w, "Browser session changed; sign in again", http.StatusForbidden)
 		return nil, r, nil, false
 	}
-	r = r.WithContext(ctx)
-	if h.webhooks == nil {
-		release()
-		h.renderBackups(w, r, stack, http.StatusServiceUnavailable, "", backupsOff)
-		return nil, r, nil, false
-	}
-	return stack, r, release, true
+	return stack, r.WithContext(ctx), release, true
 }
 
 func (h *Handler) saveStackBackup(w http.ResponseWriter, r *http.Request) {

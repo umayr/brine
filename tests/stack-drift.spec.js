@@ -30,7 +30,7 @@ test.describe('drift on the stack page', () => {
     await expect(drift(page)).toHaveAttribute('data-drift', 'matches');
     await expect(drift(page)).toContainText('matches the last deploy');
     await expect(page.locator('#stack-drift-source')).toHaveCount(0);
-    await page.locator('#stack-details summary').click();
+    await page.locator('#stack-details > summary').click();
     await page.getByRole('button', { name: 'Check again' }).click();
     await expect.poll(() => asked.filter(u => u.includes('fresh=1')).length).toBe(1);
     await expect(drift(page)).toHaveAttribute('data-drift', 'matches');
@@ -57,7 +57,7 @@ test.describe('drift on the stack page', () => {
     for (const [stack, why] of [['rollout', 'a deploy is running'], ['mailer', 'the last deploy has no final answer']]) {
       await page.goto(base + '/stacks/' + stack);
       await expect(drift(page)).toHaveAttribute('data-drift', 'unchecked');
-      await page.locator('#stack-details summary').click();
+      await page.locator('#stack-details > summary').click();
       await expect(drift(page).locator('.stack-drift-quiet')).toHaveText('not compared · ' + why);
       await expect(page.locator('#stack-drift-check')).toBeVisible();
     }
@@ -92,7 +92,7 @@ test.describe('drift on the stack page', () => {
       await page.emulateMedia({ colorScheme: theme });
       await page.goto(base + '/stacks/homepage');
       await expect(drift(page)).toHaveAttribute('data-drift', 'changed');
-      await page.locator('#stack-details summary').click();
+      await page.locator('#stack-details > summary').click();
       expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
       // The note sits under the badge, before the activity link, not after it.
       const [note, link] = await Promise.all([page.locator('#stack-drift-note').boundingBox(), page.locator('#stack-activity-link').boundingBox()]);
