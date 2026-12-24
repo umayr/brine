@@ -140,6 +140,7 @@ run=$(mktemp -d "${TMPDIR:-/tmp}/full-checks.XXXXXX")
 logs=$run/logs
 mkdir "$logs" "$run/rootful" "$run/rootless" "$run/bin"
 : >"$run/results"
+: >"$run/left"
 rootful=$run/rootful/podman.sock
 rootless=$run/rootless/podman.sock
 
@@ -177,25 +178,21 @@ inventory() {
 }
 
 # A part that does not remove what it made is a finding, and an interrupted one
-# cannot: say what is left, then remove it by name.
-left='' baseline='' lanes=()
-sweep() {
-  local e new kind name
-  [[ -n $baseline ]] || return 0
-  baseline=
-  for e in d f r; do
-    new=$(comm -13 "$run/before-$e" <(inventory "$e" | sort))
-    [[ -n $new ]] || continue
-    while read -r kind name; do
-      left+="$e: $kind $name"$'\n'
-      case $kind in
-      container) engine_cli "$e" rm -f -v "$name" ;;
-      volume) engine_cli "$e" volume rm "$name" ;;
-      network) engine_cli "$e" network rm "$name" ;;
-      image) engine_cli "$e" rmi "$name" ;;
-      esac >/dev/null 2>&1 || left+="  (could not remove it)"$'\n'
-    done <<<"$(sort -k1,1 <<<"$new")" # containers, images, networks, volumes
-  done
+# cannot: note what is left, then remove it by name. The caller holds the engine.
+sweep() { # engine, part
+  local e=$1 new kind name
+  [[ -f $run/before-$e ]] || return 0
+  new=$(comm -13 "$run/before-$e" <(inventory "$e" | sort))
+  [[ -n $new ]] || return 0
+  while read -r kind name; do
+    echo "$2: $e $kind $name" >>"$run/left"
+    case $kind in
+    container) engine_cli "$e" rm -f -v "$name" ;;
+    volume) engine_cli "$e" volume rm "$name" ;;
+    network) engine_cli "$e" network rm "$name" ;;
+    image) engine_cli "$e" rmi "$name" ;;
+    esac >/dev/null 2>&1 || echo "$2: $e could not remove it" >>"$run/left"
+  done <<<"$(sort -k1,1 <<<"$new")" # containers, images, networks, volumes
 }
 stop_tree() {
   local child
@@ -203,14 +200,17 @@ stop_tree() {
   kill -TERM "$1" 2>/dev/null || :
 }
 
-started_services=
+started_services='' lanes=()
 cleanup() {
   status=$?
   trap - EXIT
   trap '' INT TERM HUP
-  local lane
+  local lane e
   for lane in ${lanes[@]+"${lanes[@]}"}; do stop_tree "$lane"; done
-  sweep || echo "full-checks: could not look for leftovers" >&2
+  if ((${#lanes[@]})); then # interrupted: its parts did not sweep
+    for e in d f r; do sweep "$e" interrupted || echo "full-checks: could not look for leftovers ($e)" >&2; done
+    cat "$run/left"
+  fi
   if [[ -n $started_services ]]; then
     # By the socket's path, which only these two processes have.
     sudo pkill -f -- "system service --time=0 unix://$rootful" || :
@@ -223,7 +223,9 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 130' INT TERM HUP
 
-sudo env CONTAINERS_REGISTRIES_CONF="$CONTAINERS_REGISTRIES_CONF" \
+# Beside Docker, which drops what is forwarded, netavark's nftables rules leave
+# rootful containers without a network: it has to write iptables rules.
+sudo env CONTAINERS_REGISTRIES_CONF="$CONTAINERS_REGISTRIES_CONF" NETAVARK_FW=iptables \
   podman system service --time=0 "unix://$rootful" >"$logs/service-rootful.log" 2>&1 &
 podman system service --time=0 "unix://$rootless" >"$logs/service-rootless.log" 2>&1 &
 started_services=1
@@ -238,9 +240,10 @@ docker context create brine-full-checks --docker host=unix:///var/run/docker.soc
 # Everything a run adds is removed, so it starts only where nothing runs.
 for e in d f r; do
   [[ -z $(engine_cli "$e" ps -aq) ]] || refuse "an engine ($e) has containers; use one with nothing to keep"
+  [[ -z $(engine_cli "$e" volume ls -q --filter label=dill.state-marker) ]] ||
+    refuse "a Dill state folder claims an engine ($e); remove its dill-state volume if no host agent uses it"
   inventory "$e" | sort >"$run/before-$e"
 done
-baseline=1
 
 # The rootful tests call "podman" themselves.
 printf '#!/bin/sh\nexec %s --remote --url unix://%s "$@"\n' "$(command -v podman)" "$rootful" >"$run/bin/podman"
@@ -334,6 +337,9 @@ lane() {
     set -e
     state=passed
     ((status == 0)) || state=failed
+    for e in d f r; do
+      if [[ $engines == *$e* ]]; then sweep "$e" "$name"; fi
+    done
     for fd in "${fds[@]}"; do exec {fd}>&-; done
     echo "$name|$state|$((SECONDS - started))|$(reason "$state" "$log" "$logs/$name/summary.md")" >>"$run/results"
     echo "${state^^} $name ($((SECONDS - started))s)"
@@ -348,8 +354,6 @@ done
 wait "${lanes[@]}" # not the services, which run until cleanup
 lanes=()
 
-sweep
-
 echo
 printf '| Part | Result | Seconds | Why or what was left out |\n|---|---|---|---|\n'
 failed=0 skipped=0
@@ -361,8 +365,9 @@ for name in $wanted; do
   *'|skipped|'*) skipped=$((skipped + 1)) ;;
   esac
 done
-if [[ -n $left ]]; then
-  printf '\nLeft behind by the parts and removed (d Docker, f rootful, r rootless):\n%s' "$left"
+if [[ -s $run/left ]]; then
+  printf '\nLeft behind by parts and removed (d Docker, f rootful, r rootless):\n'
+  cat "$run/left"
 fi
 printf '\n%s failed, %s skipped in %ss. Logs: %s\n' "$failed" "$skipped" "$((SECONDS - begun))" "$logs"
 printf 'Not run here: the checks that need no engine (make build test vet), macOS and arm64.\n'
