@@ -109,6 +109,9 @@ type Record struct {
 	// ByToken says a token of PlannedBy made the plan, so nobody may have read
 	// what it deploys.
 	ByToken bool `json:"planned_by_token,omitempty"`
+	// AgentSource says the plan is of source an agent wrote and nobody had
+	// applied a plan of, or that this was not known.
+	AgentSource bool `json:"agent_source,omitempty"`
 	// BackupJob is the stack's backup job when this deploy was planned.
 	BackupJob string `json:"backup_job,omitempty"`
 	// BindingsRevision is the revision of the stack\'s secret bindings at the

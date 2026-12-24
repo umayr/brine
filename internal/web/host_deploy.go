@@ -51,6 +51,9 @@ func (h *Handler) EnableHostDeploys(svc *hostdeploy.Service) {
 		svc.Changers = func(stack string) ([]string, error) { return h.store.Changers(stack) }
 		svc.ChangesDeployed = func(stack string, through time.Time) error { return h.store.ChangesDeployed(stack, through) }
 	}
+	if svc != nil && svc.Agents == nil && h.store != nil {
+		svc.Agents = h.store
+	}
 	if svc != nil && svc.Current == nil {
 		svc.Current = func(ctx context.Context, name string) (hostdeploy.Source, string, error) {
 			st, err := h.store.Get(name)
@@ -383,6 +386,9 @@ type hostReviewData struct {
 	// Unsettled is a deploy that would change nothing after one that did not
 	// succeed. It is still offered: it waits for what that one left.
 	Unsettled bool
+	// AgentSource is a deploy that changes nothing, of source an agent wrote:
+	// applying it is how a person lets the stack deploy on its own again.
+	AgentSource bool
 
 	// Deploys is a deploy or update, ActionName its action word. Rollback is
 	// whether it puts the previous containers back if it fails, and
@@ -588,7 +594,8 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	// when the images were pulled first.
 	d.Data = h.dataReview(ctx, rec, plan)
 	d.Unsettled = d.Deploys && len(d.Changes) == 0 && h.unsettled(rec.Stack)
-	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled
+	d.AgentSource = rec.AgentSource && d.Deploys && len(d.Changes) == 0 && rec.GoBack == "" && rec.Base == ""
+	d.Nothing = len(d.Changes) == 0 && len(d.Hooks) == 0 && !d.TakeOver && d.Failed == 0 && (!d.Update || d.Pulled) && len(d.Data.Accepting) == 0 && !d.Data.Removing && !d.Unsettled && !d.AgentSource
 	return d, nil
 }
 
@@ -915,6 +922,10 @@ func (h *Handler) hostMessage(err error) hostNoticeData {
 		n.Text = approvalWhy(err) + " Nothing was sent."
 	case errors.Is(err, hostdeploy.ErrApprovalOff):
 		n.Text = approvalWhy(err) + " Nothing was sent."
+	case errors.Is(err, hostdeploy.ErrAgentSource):
+		n.Text = sentence(hostdeploy.ErrAgentSource.Error()) + ". Nothing was sent."
+	case errors.Is(err, hostdeploy.ErrAgentSourceUnknown):
+		n.Text = sentence(hostdeploy.ErrAgentSourceUnknown.Error()) + ". Nothing was sent."
 	case errors.As(err, &blocked):
 		n.Title = "An earlier request is not resolved"
 		n.Text = "Request " + blocked.Record.RequestID + " on this stack has no final answer yet. Resolve it before planning or deploying again."
@@ -1312,7 +1323,7 @@ func (h *Handler) hostApply(w http.ResponseWriter, r *http.Request) {
 	in := hostdeploy.ApplyInput{
 		Stack: stack.Name, RequestID: r.PostFormValue("request"), Host: host,
 		Actor: auth.Identity(r), Variables: vars, TakeOver: r.PostFormValue("take_over") == "on",
-		Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"],
+		Confirm: r.PostFormValue("confirm"), RestoreUnrecorded: r.PostForm["unrecorded"], Seen: true,
 	}
 	// Auto-deploy is turned off before a go back or a restore is sent, so that
 	// it cannot deploy the new version over it.

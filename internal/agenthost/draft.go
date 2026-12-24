@@ -18,8 +18,8 @@ import (
 const (
 	// maxDraftBytes is one project with a draft in it: source files.
 	maxDraftBytes = 64 << 20
-	// Brine asks for one at a time for people and one for agents.
-	maxDraftPlans = 2
+	// One draft is evaluated at a time: its memory is not bounded well.
+	maxDraftPlans = 1
 )
 
 // draftTimeout bounds planning a draft: nobody has read its recipe, so it gets

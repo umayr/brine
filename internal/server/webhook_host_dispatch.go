@@ -397,6 +397,10 @@ func hostRefusalReason(w *web.Handler, err error) string {
 		return "waiting_for_approval"
 	case errors.Is(err, hostdeploy.ErrApprovalOff):
 		return "approval_turned_off"
+	case errors.Is(err, hostdeploy.ErrAgentSource):
+		return "agent_source_not_planned"
+	case errors.Is(err, hostdeploy.ErrAgentSourceUnknown):
+		return "agent_source_unknown"
 	case errors.Is(err, hostdeploy.ErrBackupWaits):
 		return "backup_source_not_approved"
 	case errors.Is(err, hostdeploy.ErrReviewReplaced):

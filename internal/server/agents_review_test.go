@@ -159,7 +159,7 @@ func TestFindingsAreOfTheDraftOnThePage(t *testing.T) {
 	}
 	// A check that fails is said, and leaves the choice to the person.
 	rig.s.agents.Dill.InProcess.PklPath = filepath.Join(t.TempDir(), "gone")
-	if got := rig.findings(id, rig.digest(id)); !strings.Contains(got, "data-reviewed") || !strings.Contains(got, "Not checked") {
+	if got := rig.findings(id, rig.digest(id)); !strings.Contains(got, "data-reviewed") || !strings.Contains(got, "Not checked") || strings.Contains(got, `data-unchecked=""`) {
 		t.Error(got)
 	}
 	if rig.host.syntheticHost.sent() != 0 {
@@ -167,36 +167,60 @@ func TestFindingsAreOfTheDraftOnThePage(t *testing.T) {
 	}
 }
 
-// What keeps a reviewer from knowing what a recipe does later is named.
-func TestTheReviewNamesWhatIsUnclear(t *testing.T) {
+// The warnings are on the page before anything is checked, so nothing a recipe
+// does to its check takes them away. Each names its file and line.
+func TestTheWarningsNeedNoCheck(t *testing.T) {
 	rig := newProposeRig(t)
+	rig.s.agents.Dill.InProcess.PklPath = filepath.Join(t.TempDir(), "gone")
 	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app")})
 	if err := rig.stacks.WriteFile("app", "old.pkl", "import \"pkl:reflect\"\nx = read(\"old\" + \".txt\")\n"); err != nil {
 		t.Fatal(err)
 	}
-	const computed = "Reads something by a name it works out"
-	for text, want := range map[string]string{
-		"import \"pkl:reflect\"\n":   "Can learn where it runs",
-		"x = read(\"a\" + \"b\")\n":  computed,
-		"x = read?(\"a\\(1)\")\n":    computed,
-		"x = read*(name + \"*\")\n":  computed,
-		"x = read(\"schema.pkl\")\n": "",
+	const (
+		reads   = "Reads something, or has the word"
+		imports = "Imports by an address it does not write out"
+		place   = "Can learn the folder it runs in"
+		script  = "Begins with a line that Pkl skips"
+		hidden  = "Holds characters that do not show"
+	)
+	for name, c := range map[string]struct {
+		file, text, want string
+		line             int
+	}{
+		"reflects":  {"extra.pkl", "\nimport \"pkl:reflect\"\n", place, 2},
+		"worked":    {"extra.pkl", "a = 1\n\nx = read(\"a\" + \"b\")\n", reads, 3},
+		"dressed":   {"extra.pkl", "x = read?;(\"env:BRINE_VAR_\" + \"UNREAD\")\n", reads, 1},
+		"uri":       {"extra.pkl", "x = read(\"schema.pkl\").uri\n", place, 1},
+		"resource":  {"extra.pkl", "x = \"\\(read(\"schema.pkl\"))\"\n", reads, 1},
+		"comment":   {"extra.pkl", "// read this\n", reads, 1},
+		"text":      {"x.txt", "x = read(it)\n", reads, 1},
+		"imports":   {"extra.pkl", "x = import(\"schema.pkl\")\n", imports, 1},
+		"script":    {"extra.pkl", "#!/usr/bin/env pkl \"\"\"\nx = 1\n", script, 1},
+		"invisible": {"extra.pkl", "x = \"a\u200bb\"\n", hidden, 0},
 	} {
-		id := rig.saveDraft(token, draftOf("app", map[string]string{"extra.pkl": text}))
-		got := rig.findings(id, rig.digest(id))
-		if want == "" {
-			if strings.Contains(got, computed) || strings.Contains(got, "Can learn") {
-				t.Errorf("%s: %s", text, got)
-			}
-		} else if !strings.Contains(got, want) || !strings.Contains(got, "extra.pkl") || strings.Contains(got, "old.pkl") || !strings.Contains(got, "Newly asks for") {
-			t.Errorf("%s: %s", text, got)
+		id := rig.saveDraft(token, draftOf("app", map[string]string{c.file: c.text}))
+		page := html.UnescapeString(rig.page("GET", "/drafts/"+id, nil).Body.String())
+		place := c.file
+		if c.line > 0 {
+			place = fmt.Sprintf("%s:%d", c.file, c.line)
 		}
-		if !strings.Contains(got, "the plan before a deploy is what counts") || strings.Contains(got, "what deploying it now would do") {
-			t.Error("the page promises more than it knows")
+		warnings, _, _ := strings.Cut(page, `id="draft-findings"`)
+		if !strings.Contains(warnings, `id="draft-marks"`) || !strings.Contains(warnings, c.want) || !strings.Contains(warnings, ">"+place+"<") || strings.Contains(warnings, "old.pkl") {
+			t.Errorf("%s: %s", name, warnings[strings.Index(warnings, "Draft actions"):])
+		}
+		if got := rig.findings(id, rig.digest(id)); !strings.Contains(got, "Not checked") {
+			t.Error("the check did not fail", got)
 		}
 		if w := rig.page("POST", "/drafts/"+id+"/discard", url.Values{}); w.Code != 303 {
 			t.Fatal(w.Code)
 		}
+	}
+	// One of its own files is said, and no warning; so is a variable it is not
+	// given.
+	id := rig.saveDraft(token, draftOf("app", map[string]string{"extra.pkl": "x = read(\"schema.pkl\").text\ny = read?(\"env:BRINE_VAR_UNREAD\")\n"}))
+	page := rig.page("GET", "/drafts/"+id, nil).Body.String()
+	if strings.Contains(page, "draft-marks") || !strings.Contains(page, `id="draft-own-files"`) || !strings.Contains(page, `id="draft-not-given"`) || !strings.Contains(page, "<code>UNREAD</code>") {
+		t.Error(page)
 	}
 }
 
@@ -207,11 +231,8 @@ func TestAcceptLeadsToPlan(t *testing.T) {
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)}))
 	w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id))
 	next := w.Header().Get("Location")
-	if body := rig.page("GET", next, nil).Body.String(); !strings.Contains(body, `id="stack-draft-accepted"`) || !strings.Contains(body, "Next, press Plan") {
+	if body := rig.page("GET", next, nil).Body.String(); next != "/stacks/app?accepted=1" || !strings.Contains(body, `id="stack-agent-source"`) || !strings.Contains(body, "until a person has applied its plan") {
 		t.Fatal(next, "does not lead to Plan")
-	}
-	if body := rig.page("GET", "/stacks/app", nil).Body.String(); strings.Contains(body, "stack-draft-accepted") {
-		t.Fatal("it is always said")
 	}
 }
 
@@ -407,26 +428,31 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 		t.Fatal(made.Code, made.Body)
 	}
 	token := found[1]
-	if err := rig.stacks.SetApproval("app", true, "carol"); err != nil {
-		t.Fatal(err)
-	}
 	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:2"`)}))
 	if w := rig.page("POST", "/drafts/"+id+"/accept", rig.accepting(id)); w.Code != 303 {
 		t.Fatal(w.Code, w.Body)
+	}
+	// A person applies its plan, so that triggers may plan it again. Nobody
+	// approved that.
+	rig.host.existing, rig.host.outcome = nil, "succeeded"
+	rig.apply(rig.plan())
+	applied := rig.host.appliesNow()
+	if err := rig.stacks.SetApproval("app", true, "carol"); err != nil {
+		t.Fatal(err)
 	}
 	if by, err := rig.stacks.Changers("app"); err != nil || !slices.Equal(by, []string{auth.LocalOwner, "sso:ada"}) {
 		t.Fatal("authors:", by, err)
 	}
 	d.Execute(t.Context(), trigger, webhooks.IncomingRequest{ID: "one", TriggerID: trigger.ID, IdempotencyKey: "one"})
-	records, err := rig.s.hostDeploys().Store.List("app")
-	if err != nil || len(records) != 1 || rig.host.appliesNow() != 0 {
-		t.Fatal("the trigger's plan does not wait", records, err)
+	waiting, err := rig.s.hostDeploys().Waiting("app")
+	if err != nil || waiting == nil || rig.host.appliesNow() != applied {
+		t.Fatal("the trigger's plan does not wait", waiting, err)
 	}
 	apply := func(p principal) string {
-		return rig.send(rig.submit(p, "/web/stacks/app/host/apply", url.Values{"request": {records[0].RequestID}})).Body.String()
+		return rig.send(rig.submit(p, "/web/stacks/app/host/apply", url.Values{"request": {waiting.RequestID}})).Body.String()
 	}
 	for who, p := range map[string]principal{"the token's maker": ada, "who accepted": rig.owner} {
-		if got := apply(p); !strings.Contains(got, "another person has to approve it") || rig.host.appliesNow() != 0 {
+		if got := apply(p); !strings.Contains(got, "another person has to approve it") || rig.host.appliesNow() != applied {
 			t.Errorf("%s approves it: %s", who, got)
 		}
 	}
@@ -437,57 +463,46 @@ func TestAnAgentIsNoSecondPerson(t *testing.T) {
 	}
 }
 
-// The page names every schedule and trigger that would run the draft unread.
-func TestTheReviewNamesWhatRunsItUnread(t *testing.T) {
+// ---------------------------------------------------------------- load
+
+// All tokens together have 20 plans of a stack in an hour, unless they may read
+// the values that a plan can confirm.
+func TestPlansThatCanConfirmAGuessAreFew(t *testing.T) {
 	rig := newProposeRig(t)
-	d := rig.withTriggers()
-	daily := &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}
-	for _, x := range []webhooks.Trigger{
-		{Name: "nightly", Action: "deploy", Enabled: true, Schedule: daily},
-		{Name: "ci", Action: webhooks.ActionUpdate, Enabled: true},
-		{Name: "dump", Action: webhooks.ActionBackup, Enabled: true, Schedule: daily, Job: "save", MaxAgeHours: 26},
-		{Name: "switched-off", Action: "deploy"},
-		{Name: "only-plans", Action: "plan", Enabled: true},
-	} {
-		rig.trigger(d, x)
-	}
-	token := rig.agent("bot", auth.Proposal{Stacks: rig.bound("app", "other")})
-	id := rig.saveDraft(token, draftOf("app", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}))
-	other := rig.saveDraft(token, draftOf("other", map[string]string{"compose.pkl": proposeRecipe(`"x"`)}))
-	body := rig.page("GET", "/drafts/"+id, nil).Body.String()
-	for _, want := range []string{"“nightly” deploys them daily at 03:00 (UTC)", "“ci” deploys them whenever it is called", "“dump” runs their job save daily", `aria-describedby="draft-accept-note draft-unattended"`} {
-		if !strings.Contains(body, want) {
-			t.Errorf("the page lacks %q", want)
+	// Each token makes only so many calls at once, and plans one draft of a stack.
+	planner := func(token, stack string) func() (int, string) {
+		id := rig.saveDraft(token, draftOf(stack, map[string]string{"compose.pkl": proposeRecipe(`"example.test/web:4711"`)}))
+		return func() (int, string) {
+			w := rig.do(token, "POST", "/api/agent/drafts/"+id+"/plan", nil)
+			return w.Code, w.Body.String()
 		}
 	}
-	for _, no := range []string{"switched-off", "only-plans"} {
-		if strings.Contains(body, no) {
-			t.Errorf("the page names %q", no)
+	for i, n := range []int{8, 8, 4} {
+		plan := planner(rig.agent(fmt.Sprint("bot-", i), auth.Proposal{Stacks: rig.bound("app")}), "app")
+		for range n {
+			if code, body := plan(); code != 200 || !strings.Contains(body, `"planned":true`) {
+				t.Fatal(i, code, body)
+			}
 		}
 	}
-	if strings.Contains(rig.page("GET", "/drafts/"+other, nil).Body.String(), "draft-unattended") {
-		t.Error("another stack's triggers are named")
+	last := rig.agent("last", auth.Proposal{Stacks: rig.bound("app", "other")})
+	asked := len(rig.host.sent)
+	if code, body := planner(last, "app")(); code != http.StatusTooManyRequests || !strings.Contains(body, "20 times in the last hour") || len(rig.host.sent) != asked {
+		t.Fatal("a 21st plan:", code, body)
 	}
-	// A plan waits for a person then.
-	if err := rig.stacks.SetApproval("app", true, "x"); err != nil {
-		t.Fatal(err)
+	if code, body := planner(last, "other")(); code != 200 {
+		t.Error("another stack:", code, body)
 	}
-	if strings.Contains(rig.page("GET", "/drafts/"+id, nil).Body.String(), "draft-unattended") {
-		t.Error("a stack that needs a second person is said to deploy by itself")
+	if code, body := planner(rig.agent("may", auth.Proposal{Stacks: rig.bound("app"), Values: true}), "app")(); code != 200 {
+		t.Error("a token that may read values:", code, body)
 	}
-	if err := rig.stacks.SetApproval("app", false, "x"); err != nil {
-		t.Fatal(err)
-	}
-	_ = rig.s.webhooks.Close()
-	if body := rig.page("GET", "/drafts/"+id, nil).Body.String(); !strings.Contains(body, "schedules and triggers cannot be read") {
-		t.Error("unreadable triggers are taken for none")
+	if form := rig.page("GET", "/settings/tokens", nil).Body.String(); !strings.Contains(form, "A plan can still confirm a guess of a value, at most 20 an hour for each stack") {
+		t.Error("the token's form does not say so")
 	}
 }
 
-// ---------------------------------------------------------------- load
-
-// An agent's check that takes long keeps no person waiting, and the other way.
-func TestAgentsAndPeopleDoNotWaitForEachOther(t *testing.T) {
+// Two drafts are never evaluated at the same time, whoever asks.
+func TestOneDraftIsEvaluatedAtATime(t *testing.T) {
 	rig := newProposeRig(t)
 	real := rig.s.agents.Dill.InProcess.PklPath
 	dir := t.TempDir()
@@ -524,14 +539,14 @@ func TestAgentsAndPeopleDoNotWaitForEachOther(t *testing.T) {
 			t.Fatal("the check did not start")
 		}
 	}
-	// A person is answered now.
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	w := rig.send(rig.submit(rig.owner, "/drafts/"+id+"/review", url.Values{"digest": {digest}}).WithContext(ctx))
-	if !strings.Contains(w.Body.String(), "draft-now") {
-		t.Errorf("the person waited: %s", w.Body)
+	review := func(ctx context.Context) string {
+		return rig.send(rig.submit(rig.owner, "/drafts/"+id+"/review", url.Values{"digest": {digest}}).WithContext(ctx)).Body.String()
 	}
-	// Another agent has to wait.
+	soon, end := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer end()
+	if got := review(soon); !strings.Contains(got, "Another draft is being checked") {
+		t.Errorf("a person's check runs beside an agent's: %s", got)
+	}
 	quickBody, _ := json.Marshal(quick)
 	short, stop := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer stop()
@@ -544,6 +559,9 @@ func TestAgentsAndPeopleDoNotWaitForEachOther(t *testing.T) {
 	<-done
 	if long.Code != 200 {
 		t.Error(long.Code, long.Body)
+	}
+	if got := review(t.Context()); !strings.Contains(got, "draft-now") {
+		t.Error("nobody is let in after it:", got)
 	}
 }
 

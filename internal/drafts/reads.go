@@ -3,251 +3,122 @@ package drafts
 import (
 	"cmp"
 	"maps"
+	"path"
+	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/umayr/brine/internal/store"
 )
 
-// Reads names the environment variables that Pkl files read by a plain name:
-// read("env:NAME") and read?("env:NAME"). A name that is put together while the
-// recipe is evaluated, or a pattern, is not among them, so nobody is given a
-// variable for one.
+// A recipe can read something else once it is deployed than it did for its
+// reviewer. Nothing here tells code from comments and strings, or Pkl from other
+// files, since whoever writes the recipe could then hide one as the other: every
+// place that has the words is named, unless it is one of the few forms that say
+// all of what they do.
+
+var (
+	// variableRead is the one form in which a draft is given a variable.
+	variableRead = regexp.MustCompile(`\bread\??\("env:(BRINE_VAR_[A-Z0-9_]+)"\)`)
+	// fileRead takes a file's content. Without one of these words it is a
+	// resource, which has the address of the file in it.
+	fileRead = regexp.MustCompile(`^read\??\("([^"\\%\n\r]+)"\)\??\.(?:text|bytes|base64)\b`)
+	// plainImport is an address that is written out, or a word in a sentence.
+	plainImport = regexp.MustCompile(`^(?:import|amends|extends)[ \t\r\n]+(?:"[^"\\%\n\r]*"|[A-Za-z])`)
+
+	readWord   = regexp.MustCompile(`\bread\b`)
+	importWord = regexp.MustCompile(`\b(?:import|amends|extends)\b`)
+	placeWord  = regexp.MustCompile(`[uU]ri\b|pkl:reflect|pkl:Project`)
+)
+
+// Reads names the variables that files read, each by read("env:BRINE_VAR_NAME")
+// or read?("env:BRINE_VAR_NAME") and nothing else.
 func Reads(files map[string]string) []string {
 	found := map[string]bool{}
-	for name, text := range files {
-		if isPkl(name) {
-			s := scanner{text: text, found: found}
-			s.code(0, false)
+	for _, text := range files {
+		for _, m := range variableRead.FindAllStringSubmatch(text, -1) {
+			found[m[1]] = true
 		}
 	}
 	return slices.Sorted(maps.Keys(found))
 }
 
-func isPkl(name string) bool { return store.IsPklFile(name[strings.LastIndex(name, "/")+1:]) }
-
-// The kinds of an Unclear.
+// The kinds of a Mark.
 const (
-	// WorkedOut reads or imports something whose address is not written out.
-	WorkedOut = "worked-out"
-	// Reflects imports pkl:reflect, with which a recipe can learn where it is
-	// evaluated.
-	Reflects = "reflects"
+	// MarkReads has the word read in any other form.
+	MarkReads = "reads"
+	// MarkImports has an import whose address is not written out.
+	MarkImports = "imports"
+	// MarkPlace can learn the folder it is evaluated in, and so tell a draft's
+	// check from a deploy.
+	MarkPlace = "place"
+	// MarkScript is a file whose first line Pkl skips.
+	MarkScript = "script"
+	// MarkFile reads one of the stack's own files, by its name. It is no warning.
+	MarkFile = "file"
 )
 
-// Unclear is a place in a recipe from which reading it does not say what it
-// does once deployed.
-type Unclear struct {
+// Mark is a line that a reviewer has to look at.
+type Mark struct {
 	Kind, File string
-	Text       string // from there to the end of the line
+	Line       int
+	Text       string // the line, or the file it reads
 }
 
-// maxUnclearText cuts Unclear.Text.
-const maxUnclearText = 120
+// maxMarkText cuts Mark.Text.
+const maxMarkText = 160
 
-// Unclears are those places in Pkl files, by file. They tell a reviewer where to
-// look; they are no list of everything a recipe could do.
-func Unclears(files map[string]string) []Unclear {
-	var out []Unclear
-	imports := false
-	scan := func(pkl bool) {
-		for name, text := range files {
-			if isPkl(name) == pkl {
-				s := scanner{text: text, found: map[string]bool{}, unclear: func(kind string, at int) {
-					line, _, _ := strings.Cut(text[at:], "\n")
-					line = strings.TrimSpace(line)
-					if len(line) > maxUnclearText {
-						line = strings.ToValidUTF8(line[:maxUnclearText], "") + "…"
-					}
-					out = append(out, Unclear{kind, name, line})
-				}}
-				s.code(0, false)
-				imports = imports || s.imports
+// Marks are those lines of the named files, by file and line, each kind once a
+// line. all are the files as they will be together.
+func Marks(all map[string]string, names []string) []Mark {
+	found := map[Mark]bool{}
+	for _, name := range names {
+		text := all[name]
+		add := func(kind string, at int, shown string) {
+			if shown == "" {
+				shown = lineAt(text, at)
 			}
+			found[Mark{kind, name, 1 + strings.Count(text[:at], "\n"), shown}] = true
 		}
-	}
-	scan(true)
-	if imports {
-		scan(false)
-	}
-	slices.SortStableFunc(out, func(a, b Unclear) int {
-		return cmp.Or(strings.Compare(a.File, b.File), strings.Compare(a.Kind, b.Kind), strings.Compare(a.Text, b.Text))
-	})
-	return out
-}
-
-// scanner walks Pkl just far enough to tell code from comments and strings.
-type scanner struct {
-	text  string
-	found map[string]bool
-	// unclear is told each place that is, or is nil.
-	unclear func(kind string, at int)
-	// imports is set when a file is imported that is not named as Pkl.
-	imports bool
-}
-
-func (s *scanner) note(kind string, at int) {
-	if s.unclear != nil {
-		s.unclear(kind, at)
-	}
-}
-
-func word(c byte) bool {
-	return c == '_' || c == '$' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= 0x80
-}
-
-// code reads from i to the end, or to the parenthesis that closes an
-// interpolation, and returns what follows it.
-func (s *scanner) code(i int, interpolated bool) int {
-	const (
-		none     = iota
-		read     // read, read? or read*
-		open     // read(
-		name     // read("NAME"
-		imported // import, amends or extends
-	)
-	// began is where the word that made at was, and address the string after it.
-	at, began, address, pattern, depth := none, 0, "", false, 0
-	// other is anything that does not go on with what at says.
-	other := func() {
-		if at == open || at == name {
-			s.note(WorkedOut, began)
+		if strings.HasPrefix(strings.TrimPrefix(text, "\ufeff"), "#!") {
+			add(MarkScript, 0, "")
 		}
-		at = none
-	}
-	for i < len(s.text) {
-		rest := s.text[i:]
-		switch c := s.text[i]; {
-		case strings.HasPrefix(rest, "//"):
-			end := strings.IndexByte(rest, '\n')
-			if end < 0 {
-				return len(s.text)
+		for _, m := range readWord.FindAllStringIndex(text, -1) {
+			rest := text[m[0]:]
+			if v := variableRead.FindStringIndex(rest); v != nil && v[0] == 0 {
+				continue
 			}
-			i += end
-		case strings.HasPrefix(rest, "/*"):
-			end := strings.Index(rest[2:], "*/")
-			if end < 0 {
-				return len(s.text)
-			}
-			i += end + 4
-		case c == '"' || c == '#' && strings.HasPrefix(strings.TrimLeft(rest, "#"), `"`):
-			literal, plain, next := s.str(i)
-			i = next
-			// Pkl decodes an address, so one with a percent sign is not plain.
-			plain = plain && !strings.Contains(literal, "%")
-			switch {
-			case at == open && plain:
-				at, address = name, literal
-			case at == imported:
-				s.imported(literal, plain, began)
-				at = none
-			default:
-				other()
-			}
-		case c == '`':
-			other()
-			end := strings.IndexByte(rest[1:], '`')
-			if end < 0 {
-				return len(s.text)
-			}
-			i += end + 2
-		case word(c):
-			other()
-			start := i
-			for i < len(s.text) && word(s.text[i]) {
-				i++
-			}
-			began, pattern = start, false
-			switch s.text[start:i] {
-			case "read":
-				at = read
-			case "import", "amends", "extends":
-				at = imported
-			}
-		case c == '?' && at == read:
-			i++
-		case c == '*' && (at == read || at == imported):
-			pattern = true
-			i++
-		case c == '(':
-			depth++
-			i++
-			switch at {
-			case read:
-				at = open
-			case imported:
-			default:
-				other()
-			}
-		case c == ')':
-			if variable, isEnv := strings.CutPrefix(address, "env:"); at == name && isEnv {
-				if pattern {
-					s.note(WorkedOut, began)
-				} else if variable != "" {
-					s.found[variable] = true
+			if f := fileRead.FindStringSubmatch(rest); f != nil {
+				own := path.Join(path.Dir(name), f[1])
+				if _, ok := all[own]; ok {
+					add(MarkFile, m[0], own)
+					continue
 				}
 			}
-			at = none
-			i++
-			if depth == 0 && interpolated {
-				return i
+			add(MarkReads, m[0], "")
+		}
+		for _, m := range importWord.FindAllStringIndex(text, -1) {
+			if !plainImport.MatchString(text[m[0]:]) {
+				add(MarkImports, m[0], "")
 			}
-			depth--
-		case c == ' ' || c == '\t' || c == '\n' || c == '\r':
-			i++
-		default:
-			other()
-			i++
+		}
+		for _, m := range placeWord.FindAllStringIndex(text, -1) {
+			add(MarkPlace, m[0], "")
 		}
 	}
-	return i
+	return slices.SortedFunc(maps.Keys(found), func(a, b Mark) int {
+		return cmp.Or(strings.Compare(a.File, b.File), a.Line-b.Line, strings.Compare(a.Kind, b.Kind), strings.Compare(a.Text, b.Text))
+	})
 }
 
-func (s *scanner) imported(address string, plain bool, began int) {
-	switch {
-	case !plain:
-		s.note(WorkedOut, began)
-	case strings.HasPrefix(address, "pkl:reflect"):
-		s.note(Reflects, began)
-	case !strings.Contains(address, ":") && !isPkl(address):
-		s.imports = true
+// lineAt is the line of text around at, cut so that at is in it.
+func lineAt(text string, at int) string {
+	start := strings.LastIndexByte(text[:at], '\n') + 1
+	line, _, _ := strings.Cut(text[start:], "\n")
+	cut := ""
+	if at-start > maxMarkText/2 {
+		line, cut = line[at-start-maxMarkText/4:], "…"
 	}
-}
-
-// str reads the string that starts at i. plain says it holds no escape and no
-// interpolation, so that literal is its value.
-func (s *scanner) str(i int) (literal string, plain bool, next int) {
-	hashes := 0
-	for s.text[i] == '#' {
-		hashes++
-		i++
+	if len(line) > maxMarkText {
+		line = line[:maxMarkText] + "…"
 	}
-	pounds := strings.Repeat("#", hashes)
-	quote := `"`
-	if strings.HasPrefix(s.text[i:], `"""`) {
-		quote = `"""`
-	}
-	i += len(quote)
-	start, plain := i, true
-	for i < len(s.text) {
-		rest := s.text[i:]
-		switch {
-		case strings.HasPrefix(rest, quote+pounds):
-			return s.text[start:i], plain && quote == `"`, i + len(quote) + hashes
-		case strings.HasPrefix(rest, `\`+pounds):
-			plain = false
-			i += 1 + hashes
-			if i < len(s.text) && s.text[i] == '(' {
-				i = s.code(i+1, true)
-			} else {
-				i++
-			}
-		case quote == `"` && rest[0] == '\n':
-			// Not a string that Pkl accepts.
-			return "", false, i
-		default:
-			i++
-		}
-	}
-	return "", false, len(s.text)
+	return cut + strings.TrimSpace(strings.ToValidUTF8(line, ""))
 }

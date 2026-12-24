@@ -6,89 +6,110 @@ import (
 	"testing"
 )
 
+// A draft is given a variable for the one written form, and for nothing that
+// comes close to it.
 func TestReads(t *testing.T) {
 	for text, want := range map[string]string{
-		`a = read("env:ONE")`:                              "ONE",
-		`a = read?("env:ONE") ?? "x"`:                      "ONE",
-		"a = read (\n  \"env:ONE\"\n)":                     "ONE",
-		`a = "x\(read("env:ONE"))y\(b(read?("env:TWO")))"`: "ONE TWO",
-		`a = #"\#(read("env:ONE")) \(read("env:NO"))"#`:    "ONE",
-		`a = read(#"env:ONE"#)`:                            "ONE",
-		"a = \"\"\"\n  \" \\(read(\"env:ONE\"))\n  \"\"\"": "ONE",
-		`// read("env:NO")` + "\n" + `a = read("env:ONE")`: "ONE",
-		`/* read("env:NO") */ a = read("env:ONE")`:         "ONE",
-		`a = "read(\"env:NO\")"`:                           "",
-		`a = read("env:" + b)`:                             "",
-		`a = read("env:\(b)")`:                             "",
-		`a = read("env:\u{4f}NE")`:                         "",
-		`a = read*("env:**")`:                              "",
-		`a = bread("env:NO")`:                              "",
-		"a = `read`(\"env:NO\")":                           "",
-		`a = read("file:env:NO")`:                          "",
-		`a = read("env:`:                                   "",
-		`a = "\(`:                                          "",
-		`a = read("env:ONE"`:                               "",
-		`a = 1) b = read("env:ONE")`:                       "ONE",
+		`a = read("env:BRINE_VAR_ONE")`:                                         "BRINE_VAR_ONE",
+		`a = read?("env:BRINE_VAR_ONE") ?? "x"`:                                 "BRINE_VAR_ONE",
+		`a = "x\(read("env:BRINE_VAR_B"))y\(b(read?("env:BRINE_VAR_A")))"`:      "BRINE_VAR_A BRINE_VAR_B",
+		`a = read ("env:BRINE_VAR_ONE")`:                                        "",
+		`a = read("env:HOME")`:                                                  "",
+		`a = read("env:BRINE_VAR_ONE" + b)`:                                     "",
+		`a = read("env:BRINE_VAR_\(b)")`:                                        "",
+		`a = read*("env:BRINE_VAR_ONE")`:                                        "",
+		`a = bread("env:BRINE_VAR_ONE")`:                                        "",
+		`a = read?;("env:BRINE_VAR_" + "ONE")`:                                  "",
+		"a = 1 // x\rb = read(\"env:BRINE_VAR_ONE\")\fc = read(\"env:BRINE_VAR": "BRINE_VAR_ONE",
 	} {
 		if got := strings.Join(Reads(map[string]string{"compose.pkl": text}), " "); got != want {
-			t.Errorf("%s: %q, not %q", text, got, want)
+			t.Errorf("%q: %q, not %q", text, got, want)
 		}
 	}
-	got := Reads(map[string]string{"a.pkl": `x = read("env:B")`, "b.pkl": `x = read("env:A")`, "notes.txt": `read("env:NO")`})
-	if !slices.Equal(got, []string{"A", "B"}) {
-		t.Fatal(got)
-	}
 }
 
-func FuzzReads(f *testing.F) {
-	f.Add(`a = "\(read("env:A"))" /* ` + "`")
-	f.Fuzz(func(t *testing.T, text string) { Reads(map[string]string{"a.pkl": text}) })
-}
-
-// Unclears finds what keeps a reviewer from knowing what is read, however it is
-// written, and nothing else.
-func TestUnclears(t *testing.T) {
+// Everything that has the words is marked, whatever it is dressed as, but for the
+// forms that say all of what they do.
+func TestMarks(t *testing.T) {
+	files := map[string]string{"schema.pkl": "x = 1\n", "conf/app.conf": "listen 80\n"}
 	for text, want := range map[string]string{
-		`a = read("env:ONE")`:                               "",
-		`a = read?("conf/x.txt")?.text`:                     "",
-		`a = read*("conf/*.txt")`:                           "",
-		`a = read(b)`:                                       WorkedOut,
-		`a = read("env:" + b)`:                              WorkedOut,
-		`a = read?("x\(b)")`:                                WorkedOut,
-		`a = read*("x\(b)")`:                                WorkedOut,
-		`a = read /* x */ (("env:ONE"))`:                    WorkedOut,
-		`a = read("env:\u{4f}NE")`:                          WorkedOut,
-		`a = read("env:%4fNE")`:                             WorkedOut,
-		`a = read("""` + "\n  env:ONE\n  " + `""")`:         WorkedOut,
-		"a = read(`b`)":                                     WorkedOut,
-		`a = read*("env:**")`:                               WorkedOut,
-		`a = "\(read(b))"`:                                  WorkedOut,
-		`a = "read(b)" // read(b)`:                          "",
-		"a = `read`(b)":                                     "",
-		`import "pkl:reflect"`:                              Reflects,
-		`import "pkl:reflect#x" as r`:                       Reflects,
-		`import "pkl:math"`:                                 "",
-		`a = import("pkl:reflect")`:                         Reflects,
-		`module a extends "pkl:reflect"`:                    Reflects,
-		`import "pkl:\u{72}eflect" as r`:                    WorkedOut,
-		`import "pkl:%72eflect" as r`:                       WorkedOut,
-		`amends "package://example.test/a@1.0.0#/dill.pkl"`: "",
-		`class A extends B { c = "pkl:reflect" }`:           "",
+		// What the first two scanners missed.
+		`a = read?;("env:BRINE_VAR_" + "UNREAD")`:             MarkReads,
+		"#!/x \"\"\"\na = read(b)\n// \"\"\"":                 MarkScript + " " + MarkReads,
+		"\ufeff#!/x":                                          MarkScript,
+		"a = read\f(b)":                                       MarkReads,
+		"// x\ra = read(b)":                                   MarkReads,
+		`a = read("schema.pkl").uri`:                          MarkReads + " " + MarkPlace,
+		`a = read("schema.pkl").text; b = c.uri`:              MarkFile + " " + MarkPlace,
+		"a = c.\n  uri":                                       MarkPlace,
+		`a = "\(read("schema.pkl"))"`:                         MarkReads,
+		`a = read("schema.pkl")`:                              MarkReads,
+		`a = read("schema.pkl").toMap()`:                      MarkReads,
+		`import "pkl:%72eflect" as r`:                         MarkImports,
+		`import "pkl:\u{72}eflect" as r`:                      MarkImports,
+		`module a extends "pkl:%72eflect"`:                    MarkImports,
+		`amends "pkl:Project"`:                                MarkPlace,
+		`a = p.projectFileUri`:                                MarkPlace,
+		`a = import("pkl:reflect")`:                           MarkImports + " " + MarkPlace,
+		`import "pkl:reflect#x" as r`:                         MarkPlace,
+		`a = import("schema.pkl")`:                            MarkImports,
+		`import* "*.pkl" as all`:                              MarkImports,
+		`import /* x */ "schema.pkl"`:                         MarkImports,
+		`a = read*("conf/*")`:                                 MarkReads,
+		`a = read("env:HOME")`:                                MarkReads,
+		`a = read("env:BRINE_VAR_ONE" )`:                      MarkReads,
+		"a = read(\n\"env:BRINE_VAR_ONE\")":                   MarkReads,
+		`a = read("env:BRINE_VAR_ONE") + read(b)`:             MarkReads,
+		`a = read("file:///etc/passwd").text`:                 MarkReads,
+		`a = read("gone.txt").text`:                           MarkReads,
+		`a = read("%73chema.pkl").text`:                       MarkReads,
+		"a = `read`(b)":                                       MarkReads,
+		`// read the manual`:                                  MarkReads,
+		`a = "read me"`:                                       MarkReads,
+		`a = read("schema.pkl").text`:                         MarkFile,
+		`a = read?("./conf/app.conf")?.text`:                  MarkFile,
+		`a = read("env:BRINE_VAR_ONE") ?? "x"`:                "",
+		`a = read?("env:BRINE_VAR_ONE")`:                      "",
+		`import "schema.pkl" as s`:                            "",
+		`import "pkl:math"`:                                   "",
+		`amends "package://example.test/a@1.0.0#/dill.pkl"`:   "",
+		`class A extends B { bread = 1; reader = 2; ready=3}`: "",
+		`// these import the others`:                          "",
 	} {
-		var got []string
-		for _, u := range Unclears(map[string]string{"compose.pkl": text}) {
-			got = append(got, u.Kind)
-		}
-		if strings.Join(got, " ") != want {
-			t.Errorf("%s: %q, not %q", text, got, want)
+		for _, name := range []string{"compose.pkl", "x.txt"} {
+			files[name] = text
+			var got []string
+			for _, m := range Marks(files, []string{name}) {
+				got = append(got, m.Kind)
+			}
+			delete(files, name)
+			slices.Sort(got)
+			wanted := strings.Fields(want)
+			slices.Sort(wanted)
+			if !slices.Equal(got, wanted) {
+				t.Errorf("%s: %q: %q, not %q", name, text, got, wanted)
+			}
 		}
 	}
-	got := Unclears(map[string]string{"b.pkl": "x = 1\ny = read(z) + 1\n", "notes.txt": "read(it)"})
-	if len(got) != 1 || got[0] != (Unclear{WorkedOut, "b.pkl", "read(z) + 1"}) {
+	got := Marks(map[string]string{"b.pkl": "x = 1\n  y = read(z) + read(w)\n", "conf/a.pkl": "a = read(\"../b.pkl\").text", "c.pkl": "read(it)"}, []string{"conf/a.pkl", "b.pkl"})
+	if !slices.Equal(got, []Mark{{MarkReads, "b.pkl", 2, "y = read(z) + read(w)"}, {MarkFile, "conf/a.pkl", 1, "b.pkl"}}) {
 		t.Fatal(got)
 	}
-	// Pkl under another name.
-	if got := Unclears(map[string]string{"b.pkl": `import "notes.txt" as n`, "notes.txt": "x = read(it)"}); len(got) != 1 || got[0].File != "notes.txt" {
-		t.Fatal(got)
+	// A long line is cut around the word, not before it.
+	long := Marks(map[string]string{"a.pkl": strings.Repeat("é", 500) + " read(it) " + strings.Repeat("é", 500)}, []string{"a.pkl"})
+	if len(long) != 1 || !strings.Contains(long[0].Text, "read(it)") || len(long[0].Text) > maxMarkText+10 {
+		t.Fatal(long)
 	}
+}
+
+func FuzzMarks(f *testing.F) {
+	f.Add("a = \"\\(read(\"env:A\"))\" /* `\n#!")
+	f.Fuzz(func(t *testing.T, text string) {
+		files := map[string]string{"a.pkl": text}
+		Reads(files)
+		// Without the four forms, no word goes unmarked.
+		if strings.Contains(text, "read(b)") && !slices.ContainsFunc(Marks(files, []string{"a.pkl"}), func(m Mark) bool { return m.Kind == MarkReads }) && readWord.MatchString(text) {
+			t.Errorf("%q", text)
+		}
+	})
 }

@@ -103,6 +103,13 @@ type UpdateReview struct {
 // image is fetched.
 func (h *Handler) updateDiscover(ctx context.Context, name, actor string, notes *[]string) (in hostdeploy.PlanInput, pulls hostdeploy.UpdatePulls, takeOver, err error) {
 	var none hostdeploy.UpdatePulls
+	// Without the page nobody has seen what an agent wrote, so nothing it names
+	// is pulled.
+	if notes == nil {
+		if err := h.hostDeploy.AgentSourceHeld(name); err != nil {
+			return in, none, nil, err
+		}
+	}
 	in, err = h.automateInput(ctx, name, actor, hostdeploy.ActionUpdate, "", nil)
 	if err != nil {
 		return in, none, nil, err

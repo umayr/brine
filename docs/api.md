@@ -37,6 +37,9 @@ unknown body key is `400`.
 Where the stack [needs a second person](deploying.md#needs-a-second-person), a
 call that deploys or removes anything is refused with `waiting_for_approval` and
 its plan is left for a person to approve. A token never approves.
+Where an [agent](security.md#agents) wrote the source, every one but `/stop` is refused
+with `agent_source_not_planned` until a person has applied a plan of it on the
+stack's page, and with `agent_source_unknown` when that cannot be read.
 On a paired host `up`, `down` and `teardown` are refused for a stack Brine did not
 deploy.
 
@@ -160,4 +163,5 @@ credential gets `403`. The MCP server at `/mcp` does the same.
 - A draft has at most 32 files, 512 KiB and a 1000-byte note. 20 wait for each
   token, 10 for each stack, 100 in all.
 - A token makes 60 calls at once, then one a second; a check or plan counts as
-  five, one at a time. Past that it gets `429`.
+  five, one at a time. Tokens without the right to values have 20 plans an hour of
+  each stack together. Past that it gets `429`.

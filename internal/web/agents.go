@@ -3,7 +3,6 @@ package web
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,7 +18,6 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // EnableAgents is startup-only: it gives what agents may do the stacks' hosts
@@ -223,11 +221,41 @@ type draftPageData struct {
 	Files []draftFile
 	// Blocked is why it cannot be accepted; Error is what just failed.
 	Blocked, Error string
-	// Unattended are the schedules and triggers that would run the accepted files
-	// without a plan being read. UnattendedUnknown is set when nobody can tell.
-	Unattended        []string
-	UnattendedUnknown bool
-	Others            []drafts.Ref
+	// Warnings are the lines to look at first, and OwnFiles the lines that read
+	// one of the stack's own files. They need no check.
+	Warnings, OwnFiles []draftWarning
+	Others             []drafts.Ref
+}
+
+// draftWarning is one place in a draft. Line is 0 for the whole file.
+type draftWarning struct {
+	What, File string
+	Line       int
+	Text       string
+}
+
+var warningWords = map[string]string{
+	drafts.MarkReads:   "Reads something, or has the word",
+	drafts.MarkImports: "Imports by an address it does not write out",
+	drafts.MarkPlace:   "Can learn the folder it runs in, and act by it",
+	drafts.MarkScript:  "Begins with a line that Pkl skips",
+	drafts.MarkFile:    "Reads",
+}
+
+func (d *draftPageData) warn(files []draftFile, marks []drafts.Mark) {
+	for _, f := range files {
+		if f.Hidden {
+			d.Warnings = append(d.Warnings, draftWarning{What: "Holds characters that do not show, or that change the order text is shown in", File: f.Path})
+		}
+	}
+	for _, m := range marks {
+		w := draftWarning{warningWords[m.Kind], m.File, m.Line, m.Text}
+		if m.Kind == drafts.MarkFile {
+			d.OwnFiles = append(d.OwnFiles, w)
+		} else {
+			d.Warnings = append(d.Warnings, w)
+		}
+	}
 }
 
 func (h *Handler) draftPage(w http.ResponseWriter, r *http.Request) {
@@ -260,9 +288,7 @@ func (h *Handler) showDraft(w http.ResponseWriter, r *http.Request, status int, 
 		if data.Blocked = draftUnshown(data.Files); review.Blocked != nil {
 			data.Blocked = draftBlocked(review.Blocked)
 		}
-		if data.Blocked == "" && !review.New {
-			data.Unattended, data.UnattendedUnknown = h.draftUnattended(r.Context(), review.Stack)
-		}
+		data.warn(data.Files, review.Marks)
 		data.Others, _, _ = h.agents.Drafts.Waiting()
 		data.Others = slices.DeleteFunc(data.Others, func(d drafts.Ref) bool { return d.ID == id || d.Stack != review.Stack })
 	}
@@ -288,50 +314,11 @@ func draftBlocked(err error) string {
 	return "The stack cannot be read right now: " + err.Error() + "."
 }
 
-// draftUnattended says, for each enabled schedule and trigger, how it would run a
-// draft's files once they are the stack's, without anyone having read a plan.
-// unknown is set when they cannot be read.
-func (h *Handler) draftUnattended(ctx context.Context, name string) (out []string, unknown bool) {
-	stack, err := h.store.Get(name)
-	if err != nil || h.webhooks == nil {
-		return nil, err != nil
-	}
-	// A deploy and a changed backup job wait for a person then.
-	if stack.Approval != nil && stack.Approval.Required {
-		return nil, false
-	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	triggers, err := h.webhooks.Triggers(ctx)
-	if err != nil {
-		return nil, true
-	}
-	id := webhooks.StackID(stack.Name, stack.CreatedAt)
-	for _, t := range triggers {
-		if t.StackID != id || !t.Enabled || t.Expired(time.Now()) {
-			continue
-		}
-		what := ""
-		switch t.Action {
-		case "deploy", webhooks.ActionUpdate:
-			what = "deploys them"
-		case webhooks.ActionBackup:
-			what = "runs their job " + t.Job
-		default:
-			continue // the others run nothing of the files
-		}
-		when := "whenever it is called"
-		if t.Schedule != nil {
-			when = "daily at " + t.Schedule.At + " (" + t.Schedule.Zone + ")"
-		}
-		out = append(out, fmt.Sprintf("“%s” %s %s.", t.Name, what, when))
-	}
-	slices.Sort(out)
-	return out, false
-}
-
 type draftFindingsData struct {
 	ID, Error string
+	// Unchecked is why the draft would be accepted without a check, in a few
+	// words, and empty after a check that found the recipe valid.
+	Unchecked string
 	// Digest is that of the draft these are the findings of. The page offers
 	// Accept with it; it is empty when the draft is another one by now.
 	Digest string
@@ -357,7 +344,8 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 	found, err := h.agents.Findings(r.Context(), data.ID, data.Digest)
 	if err != nil {
 		audit.Failed(w)
-		data.Error = sentence(draftError(err)) + "."
+		data.Unchecked = draftError(err)
+		data.Error = sentence(data.Unchecked) + "."
 		if errors.Is(err, drafts.ErrChanged) || errors.Is(err, drafts.ErrNotFound) {
 			data.Digest = ""
 		}
@@ -365,8 +353,12 @@ func (h *Handler) draftFindings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	data.Findings = found
-	for _, u := range found.Unclear {
-		data.Asks = append(data.Asks, draftAsk{unclearWords[u.Kind], u.Text, u.File})
+	switch {
+	case found.Valid:
+	case found.NeedsNetwork:
+		data.Unchecked = "the recipe needs something from the network"
+	default:
+		data.Unchecked = "the recipe is not valid"
 	}
 	for _, n := range found.Asks {
 		data.Asks = append(data.Asks, askOf(n))
@@ -414,11 +406,6 @@ var askWords = map[host.NeedKind]string{
 	host.NeedExternal:     "Uses something that is not only this stack's",
 	host.NeedSysctl:       "Sets a kernel parameter",
 	host.NeedGroup:        "Joins a group",
-}
-
-var unclearWords = map[string]string{
-	drafts.WorkedOut: "Reads something by a name it works out",
-	drafts.Reflects:  "Can learn where it runs, and act by it",
 }
 
 func askOf(n host.Need) draftAsk {

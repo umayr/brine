@@ -84,9 +84,12 @@ say what it gives now, not what it gives later. The plan before a deploy counts.
 An agent can also learn a little more than it is told. Without the right to
 variables' values, a check still tells how many digits a number has and whether a
 variable is set, and a plan that finds no difference confirms a guess at what
-runs. A new stack's name that is taken is refused, which tells that it exists.
+runs, 20 an hour for each stack. A new stack's name that is taken is refused, which
+tells that it exists. Restarting Brine starts the hour again.
 
-A draft may use 512 MB of memory on Linux; elsewhere only its 45 seconds bound it.
+A draft can take 2.5 GB of memory for a second or two on Linux ([measured](security.md#agents));
+elsewhere only its 45 seconds bound it. One is evaluated at a time, so your check
+can wait up to a minute for an agent's; it goes before every other that waits.
 Brine's log counts an agent's reads by the hour, so a crash can lose the count of
 the last one. An agent's client must be able to
 send a token; one that only signs in through a browser cannot connect.

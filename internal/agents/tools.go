@@ -143,7 +143,7 @@ var tools = []Tool{
 	{
 		Name: ToolPlanDraft, Title: "Plan a draft",
 		Allows:      "See what deploying a draft would change on the stack's host.",
-		description: "What deploying a saved draft would change on its host, and the address where a person reviews it. Nothing is changed and no secret is written; secrets that are not on the host are named as not checked. A draft that reads variables is planned only if the token may read their values. A plan cannot be applied from here: give the address to a person.",
+		description: "What deploying a saved draft would change on its host, and the address where a person reviews it. Nothing is changed and no secret is written; secrets that are not on the host are named as not checked. Unless the token may read variables' values, a draft that reads any, or has the word read or import in another form than the plain one, is not planned, and a stack is planned at most 20 times an hour. A plan cannot be applied from here: give the address to a person, who accepts the draft and then applies its plan.",
 		schema:      `{"type":"object","properties":{"draft":{"type":"string","description":"The draft's ID, from save_draft or read_stack."}},"required":["draft"],"additionalProperties":false}`,
 		call: func(s *Service, ctx context.Context, p auth.Proposer, args json.RawMessage, brine string) (any, error) {
 			var in struct {

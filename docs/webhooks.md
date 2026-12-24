@@ -43,7 +43,9 @@ and restart need a target that lists them.
 - Deploys follow the stack's
   [automatic rollback](going-back.md#automatic-deploys) setting.
 
-Nothing is retried after a refusal. Refusals appear in Activity and the log.
+Nothing is retried after a refusal. Refusals appear in Activity and the log. Source
+that [an agent wrote](agents.md) is refused (`agent_source_not_planned`) until a
+person has applied its plan on the stack's page.
 
 ## Schedules
 

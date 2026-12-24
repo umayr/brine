@@ -20,14 +20,19 @@
   {{if and .Review (not .Blocked)}}<form id="draft-accept" method="post" action="/drafts/{{.ID}}/accept" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"><input type="hidden" name="digest" value="{{.Digest}}"></form>{{end}}
   <form id="draft-discard" method="post" action="/drafts/{{.ID}}/discard" hidden><input type="hidden" name="_csrf" value="{{.CSRF}}"></form>
   <div class="ui-actions ui-bar ui-bar-actions" role="group" aria-label="Draft actions">
-    {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" disabled autocomplete="off" aria-describedby="draft-accept-note{{if or .Unattended .UnattendedUnknown}} draft-unattended{{end}}">Accept</button>{{end}}
+    {{if and .Review (not .Blocked)}}<button data-bar type="submit" form="draft-accept" class="ui-button ui-button-primary" disabled autocomplete="off" aria-describedby="draft-accept-check draft-accept-note">Accept</button>{{end}}
     <button data-bar type="submit" form="draft-discard" class="ui-button ui-button-outline" data-confirm-title="Discard draft" data-confirm="Discard this draft? It cannot be brought back.">Discard</button>
+    {{if and .Review (not .Blocked)}}<span class="ui-cell-sub" id="draft-accept-check" role="status">Accept waits for the check below.</span>{{end}}
   </div>
   {{if .Review}}
-  {{if not .Blocked}}{{if .Unattended}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "note" "Attr" (attr "id" "draft-unattended"))}}<b>These run the accepted files without anyone reading a plan</b> <span>{{range $i, $t := .Unattended}}{{if $i}} {{end}}{{$t}}{{end}}</span>{{template "ui/alert-close"}}
-  {{else if .UnattendedUnknown}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "note" "Attr" (attr "id" "draft-unattended"))}}<span>The stack's schedules and triggers cannot be read, so one may deploy the accepted files without anyone reading a plan.</span>{{template "ui/alert-close"}}{{end}}
-  <p class="set-note" id="draft-accept-note">Accept waits for the check below. It saves these files as the stack's, as if you typed them, and deploys nothing: you plan the stack next.</p>
-  <section aria-labelledby="draft-check">
+  {{if not .Blocked}}<p class="set-note" id="draft-accept-note">Accept saves these files as the stack's, as if you typed them, and deploys nothing. Until a person has applied a plan of them, no schedule, trigger or token deploys them either.</p>{{end}}
+  {{if or .Warnings .NotGiven .OwnFiles}}<section id="draft-warnings" aria-labelledby="draft-first">
+    <h2 id="draft-first" class="ui-section-title">Look at this first</h2>
+    {{with .Warnings}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "note" "Attr" (attr "id" "draft-marks"))}}<b>Lines that can do something else later than they do now</b>{{template "ui/alert-more"}}<ul>{{range .}}<li>{{.What}}: <code class="stack-break">{{.File}}{{if .Line}}:{{.Line}}{{end}}</code>{{with .Text}} <code class="stack-break">{{.}}</code>{{end}}</li>{{end}}</ul>{{template "ui/alert-end"}}{{end}}
+    {{with .NotGiven}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "note" "Attr" (attr "id" "draft-not-given"))}}<b>Variables not given</b>{{template "ui/alert-more"}}<span>The stack's saved files do not read {{range $i, $n := .}}{{if $i}}, {{end}}<code>{{$n}}</code>{{end}}, so the draft is checked without. Once accepted, it gets {{if eq (len .) 1}}its value{{else}}their values{{end}}.</span>{{template "ui/alert-end"}}{{end}}
+    {{with .OwnFiles}}<div class="set-note" id="draft-own-files">It reads the stack's own files:<ul>{{range .}}<li><code class="stack-break">{{.File}}:{{.Line}}</code> reads <code class="stack-break">{{.Text}}</code></li>{{end}}</ul></div>{{end}}
+  </section>{{end}}
+  {{if not .Blocked}}<section aria-labelledby="draft-check">
     <h2 id="draft-check" class="ui-section-title">Check and plan</h2>
     <div id="draft-findings" data-digest="{{.Digest}}" hx-post="/drafts/{{.ID}}/review" hx-vals='{"digest":"{{.Digest}}"}' hx-trigger="load" hx-request='{"timeout":240000}' aria-live="polite"><p class="ui-note" role="status">Checking the draft and planning it on its host. Nothing is changed…</p></div>
     <noscript><p class="ui-note">The check, the plan and Accept need JavaScript.</p></noscript>

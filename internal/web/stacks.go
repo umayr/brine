@@ -214,7 +214,6 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 		SourceHistory:    h.sourceHistory != nil,
 		Deployed:         deployed,
 		CheckpointNotice: checkpointWarning(store.SourceCheckpointStatus(r.URL.Query().Get("checkpoint"))),
-		DraftAccepted:    r.URL.Query().Get(draftAccepted) == "1",
 		GitRevision:      revision,
 		GitState:         gitState,
 		GitStateDetail:   gitStateDetail,

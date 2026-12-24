@@ -3,7 +3,9 @@ package agents
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/umayr/brine/dill/host"
@@ -80,7 +82,7 @@ func (s *Service) Check(ctx context.Context, p auth.Proposer, in Input) (*CheckA
 	if err != nil {
 		return nil, err
 	}
-	leave, err := s.agents.enter(ctx)
+	leave, err := s.turn.enter(ctx, false)
 	if err != nil {
 		return nil, err
 	}
@@ -168,12 +170,12 @@ func (s *Service) Plan(ctx context.Context, p auth.Proposer, id, brine string) (
 	if err != nil {
 		return nil, err
 	}
-	leave, err := s.agents.enter(ctx)
+	leave, err := s.turn.enter(ctx, false)
 	if err != nil {
 		return nil, err
 	}
-	defer leave()
 	c, err := s.check(ctx, got, p.Values)
+	leave() // a person may go between
 	if err != nil {
 		return nil, err
 	}
@@ -184,11 +186,21 @@ func (s *Service) Plan(ctx context.Context, p auth.Proposer, id, brine string) (
 	}
 	given := c.given
 	if !p.Values {
-		if readsMore(got.files()) {
-			out.Refused = "the recipe reads variables, or something by a name it works out, and this token may not read variables' values; a person sees the plan on the review page"
+		if where := readsMore(got.files()); where != "" {
+			out.Refused = "the recipe reads variables, or may (" + where + "), and this token may not read variables' values; a person sees the plan on the review page"
 			return out, nil
 		}
 		given = map[string]string{}
+	}
+	if leave, err = s.turn.enter(ctx, false); err != nil {
+		return nil, err
+	}
+	defer leave()
+	if !p.Values {
+		// A plan compares the draft with what runs, so it can confirm a guess.
+		if err := s.limits.guess(got.Stack); err != nil {
+			return nil, err
+		}
 	}
 	plan, err := s.plan(ctx, got, given)
 	if err != nil {
@@ -199,10 +211,18 @@ func (s *Service) Plan(ctx context.Context, p auth.Proposer, id, brine string) (
 	return out, nil
 }
 
-// readsMore reports whether a plan of files made without any variable could
-// differ from the one a deploy makes.
-func readsMore(files map[string]string) bool {
-	return len(drafts.Reads(files)) > 0 || slices.ContainsFunc(drafts.Unclears(files), func(u drafts.Unclear) bool { return u.Kind == drafts.WorkedOut })
+// readsMore says where files may read a variable, or "". A plan of them made
+// without any could differ from the one a deploy makes.
+func readsMore(files map[string]string) string {
+	if names := drafts.Reads(files); len(names) > 0 {
+		return strings.Join(shortNames(names), ", ")
+	}
+	for _, m := range drafts.Marks(files, slices.Collect(maps.Keys(files))) {
+		if m.Kind == drafts.MarkReads || m.Kind == drafts.MarkImports {
+			return "the word read or import in " + m.File + ", line " + strconv.Itoa(m.Line)
+		}
+	}
+	return ""
 }
 
 // refusal says why a host planned nothing, in words an agent may read.

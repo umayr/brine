@@ -32,7 +32,13 @@ func (s *FSStore) CreateFiles(name, entrypoint string, files map[string]string) 
 }
 
 // CreateFilesPrepared implements [PreparedCreator].
-func (s *FSStore) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*Stack) error) (result *Stack, resultErr error) {
+func (s *FSStore) CreateFilesPrepared(name, entrypoint string, files map[string]string, prepare func(*Stack) error) (*Stack, error) {
+	return s.createFiles(name, entrypoint, files, false, prepare)
+}
+
+// createFiles creates the stack. agent marks every file as one an agent wrote:
+// see AgentSource.
+func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, agent bool, prepare func(*Stack) error) (result *Stack, resultErr error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := ValidateStackName(name); err != nil {
@@ -66,6 +72,13 @@ func (s *FSStore) CreateFilesPrepared(name, entrypoint string, files map[string]
 	}
 	now := time.Now()
 	stack := &Stack{Name: name, CreatedAt: now, UpdatedAt: now, PklPath: filepath.Join(dir, entrypoint), Entrypoint: entrypoint, AutoRollback: true}
+	if agent {
+		before := map[string]string{}
+		for filename := range files {
+			before[filename] = SourceMark("", false)
+		}
+		stack.agentWrote(before)
+	}
 	commit, err := s.prepareMetadata(stack, "write", name)
 	if err != nil {
 		return nil, err

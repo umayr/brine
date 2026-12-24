@@ -174,8 +174,8 @@ func TestPlanDraftRefusals(t *testing.T) {
 	}
 }
 
-// One draft that takes too long ends, and does not keep a second one out.
-func TestPlanDraftIsShortAndTwoRunAtOnce(t *testing.T) {
+// A draft that takes too long ends, and meanwhile no other is evaluated.
+func TestPlanDraftIsShortAndOneRunsAtATime(t *testing.T) {
 	if draftTimeout > 45*time.Second {
 		t.Error("a draft may take", draftTimeout)
 	}
@@ -202,7 +202,7 @@ func TestPlanDraftIsShortAndTwoRunAtOnce(t *testing.T) {
 			busy++
 		}
 	}
-	if busy != 1 {
+	if busy != 2 {
 		t.Errorf("%d of three were refused: %v", busy, reasons)
 	}
 	if took := time.Since(started); took > 10*time.Second {

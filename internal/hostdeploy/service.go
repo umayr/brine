@@ -222,6 +222,9 @@ type Service struct {
 	BackupJob func(ctx context.Context, stack string) (string, error)
 	// Current is the stack's source and entrypoint as they are now.
 	Current func(ctx context.Context, stack string) (Source, string, error)
+	// Agents, when set, says whether an agent wrote the stack's source and nobody
+	// has applied a plan of it.
+	Agents AgentSources
 	// OnWaiting is told of a plan that was left waiting for approval.
 	OnWaiting func(*Record)
 	// Variables are read again at Apply, never stored.
@@ -787,6 +790,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 			return nil, fmt.Errorf("%w: %w", errApprovalUnread, err)
 		}
 	}
+	// Read after the files were, like who changed them. What is not known counts
+	// as an agent's.
+	agentSource := s.AgentSourceHeld(in.Stack) != nil
 	reqJSON, err := protojson.Marshal(req)
 	if err != nil {
 		return nil, err
@@ -805,7 +811,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	}
 	rec := &Record{
 		RequestID: id, Stack: in.Stack, Host: in.Host, EngineID: engine,
-		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ByToken: person && byToken, BackupJob: backupJob, ChangedBy: changedBy, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
+		CreatedAt: time.Now().UTC(), Actor: in.Actor, PlannedBy: planner, ByToken: person && byToken, BackupJob: backupJob, ChangedBy: changedBy, AgentSource: agentSource, ReadAt: readAt, BindingsRevision: bindings, Action: action, Fallback: fallback,
 		Source: in.Source.Kind, Revision: in.Source.Revision,
 		Request: reqJSON, VariablesDigest: digest, VariableDigests: digests, Plan: planJSON,
 		StackOnHost: found.containers, TakeOver: found.needsTakeOver(), TakeOverResources: found.resources, TakeOverContainers: found.others && found.needsTakeOver(), TakeOverVolumes: found.volumes, OtherVolumes: found.other, VolumesUnknown: found.volumesUnknown,
@@ -1458,6 +1464,9 @@ type ApplyInput struct {
 	BeforeSend func() error
 	// PerRunVariable is PlanInput's.
 	PerRunVariable string
+	// Seen says the plan was on the page this comes from. Only a person's own
+	// press of its button sets it.
+	Seen bool
 }
 
 // Apply sends a reviewed request. It saves the record as sending, durably,
@@ -1486,6 +1495,9 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 		return nil, ErrNotReviewed
 	}
 	// Before anything is written to the host.
+	if err := s.agentSource(ctx, rec, in.Seen); err != nil {
+		return nil, err
+	}
 	approver, err := s.mayApply(ctx, rec, in.PerRunVariable)
 	if err != nil {
 		return nil, err
@@ -1572,6 +1584,7 @@ func (s *Service) Apply(ctx context.Context, in ApplyInput) (*Run, error) {
 	if err := s.Store.Save(rec); err != nil {
 		return nil, err
 	}
+	s.agentSourceSeen(ctx, rec, in.Seen)
 	var done func(*Record)
 	if s.Journal != nil {
 		done = s.Journal.Begin(ctx, rec)

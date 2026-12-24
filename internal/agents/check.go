@@ -8,7 +8,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 
 	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
@@ -17,25 +16,6 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 )
-
-// lane lets one check, with the plan after it, run at a time. The owner's pages
-// have one and the agents another, so that no agent keeps a person waiting.
-type lane struct {
-	once sync.Once
-	turn chan struct{}
-}
-
-func (l *lane) enter(ctx context.Context) (leave func(), err error) {
-	l.once.Do(func() { l.turn = make(chan struct{}, 1) })
-	ctx, cancel := context.WithTimeout(ctx, checkTime)
-	defer cancel()
-	select {
-	case l.turn <- struct{}{}:
-		return func() { <-l.turn }, nil
-	case <-ctx.Done():
-		return nil, errBusy
-	}
-}
 
 // checked is what evaluating a draft found.
 type checked struct {

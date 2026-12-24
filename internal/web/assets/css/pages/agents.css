@@ -24,12 +24,14 @@
 .draft-page section > * { min-width: 0; }
 #draft-findings { display: grid; gap: var(--space-3); }
 .draft-page > *, .draft-page .ui-alert, .draft-page .ui-okline, .draft-page h2 { margin-block: 0; }
-#draft-findings ul, .draft-others { margin: 0; padding: 0; }
+#draft-findings ul, #draft-warnings ul, .draft-others { margin: 0; padding: 0; }
 .draft-note { margin: 0; }
 .draft-note figcaption { color: var(--text-muted); font-size: var(--font-size-sm); }
 .draft-note blockquote { margin: var(--space-1) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .draft-file h3 { margin: 0 0 var(--space-1); font-size: var(--font-size-base); overflow-wrap: anywhere; }
+#draft-accept-check { margin-inline-start: var(--space-2); }
 @media (max-width: 680px) {
+  #draft-accept-check { flex-basis: 100%; margin-inline-start: 0; }
   .agent-copy { flex-direction: column; }
   .agent-copy > code { align-self: stretch; }
 }

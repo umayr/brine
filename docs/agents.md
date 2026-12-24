@@ -193,8 +193,12 @@ a stack that does not exist yet add `"new":true`. Then give the person the
 
 - **Stand-ins:** unless the token may read variables' values, a check uses made-up
   ones and says so, and a draft that reads variables is planned only for the person.
-- **Say what you read.** `read("env:NAME")` with the name written out. A name the
-  recipe works out, and `pkl:reflect`, are shown to the person as a warning.
+- **Say what you read.** Write `read("env:BRINE_VAR_NAME")` or
+  `read?("env:BRINE_VAR_NAME")`, exactly so. The word `read` in any other form, even in
+  a comment, `import(`, `import*`, `uri` and `pkl:reflect` are shown to the person as a
+  warning, and without the right to values the first three also stop your plan.
+- **A plan is not a deploy.** After the person accepts, nothing deploys the stack
+  until they have applied its plan on the stack's page.
 - **Checks have no network.** A package Brine has not downloaded cannot be used: keep
   the stack's own `amends` line.
 - `409`: the files changed, so read the stack again. `429`: wait, then try again.

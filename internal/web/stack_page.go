@@ -3,6 +3,7 @@ package web
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -348,6 +349,18 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 			out = append(out, alert)
 		}
 	}
+	var held error
+	if h.hostDeploy != nil {
+		held = h.hostDeploy.AgentSourceHeld(stack.Name)
+	}
+	if held != nil {
+		a := stackAlert{Level: levelWaiting, ID: "stack-agent-source", Text: "An agent wrote its source. Nothing deploys it on its own until a person has applied its plan.",
+			Tip: "Triggers, schedules, auto-deploy, jobs and tokens are refused until then.", Buttons: planButtons("plan", "Plan")}
+		if !errors.Is(held, hostdeploy.ErrAgentSource) {
+			a.Level, a.Text = levelUnknown, "Whether an agent wrote its source cannot be read, so nothing deploys it on its own."
+		}
+		out = append(out, a)
+	}
 	if d.Waiting != nil {
 		a := stackAlert{Level: levelWaiting, ID: "stack-waiting", Text: "Waiting for approval"}
 		if d.Waiting.Expired {
@@ -361,7 +374,7 @@ func (h *Handler) pageNews(d *stackDetailData, stack *store.Stack) []stackAlert 
 	switch {
 	case d.Deployed.State == "unknown" && d.Deployed.Show:
 		out = append(out, stackAlert{Level: levelUnknown, Text: capitalize(d.Deployed.Label), Tip: d.Deployed.Note})
-	case d.Deployed.Show && d.Deployed.Ahead != "":
+	case d.Deployed.Show && d.Deployed.Ahead != "" && held == nil: // else Plan is offered above
 		out = append(out, stackAlert{Level: levelWaiting, ID: "stack-ahead", Text: d.Deployed.Ahead, Buttons: planButtons("plan", "Plan")})
 	}
 	if s := d.GitAutoStatus; s != nil && d.GitAutoDeploys && (s.State == "failed" || s.State == "unknown") {

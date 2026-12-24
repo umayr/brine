@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/store"
 )
@@ -756,4 +757,37 @@ func TestSourceReviewPastAnUnfinishedSave(t *testing.T) {
 		t.Fatal(v.Files)
 	}
 	sourceTestAbsent(t, left)
+}
+
+// History does not say which revisions an agent wrote, so once one did, a restore
+// is held as a draft is. Without an agent it is not.
+func TestRestoreAfterAnAgentIsHeld(t *testing.T) {
+	restore := func(s *store.FSStore, id int, text string) {
+		t.Helper()
+		v := sourceTestReview(t, s)
+		sourceTestOK(t, s.CommitSource(t.Context(), sourceTestName, v.Baseline, func(v store.SourceView) (store.SourceUpdate, error) {
+			return store.SourceUpdate{NewRevisions: []string{fmt.Sprintf("%064x", id)}, Entrypoint: v.Entrypoint, Files: map[string][]byte{v.Entrypoint: []byte(text)}}, nil
+		}))
+	}
+	held := func(s *store.FSStore, want bool) {
+		t.Helper()
+		if got, err := s.AgentUnseen(sourceTestName); err != nil || got != want {
+			t.Fatalf("held %v, %v", got, err)
+		}
+	}
+	s, _, _ := sourceTestWorkspace(t)
+	restore(s, 1, "x = 1\n")
+	held(s, false)
+	entry := sourceTestReview(t, s).Entrypoint
+	sourceTestOK(t, s.MarkAgentSource(sourceTestName, map[string]string{entry: store.SourceMark("x = 1\n", true)}))
+	sourceTestOK(t, s.WriteFile(sourceTestName, entry, "x = 2 // agent\n"))
+	held(s, true)
+	restore(s, 2, "x = 1\n")
+	held(s, false)
+	restore(s, 3, "x = 2 // agent\n")
+	held(s, true)
+	sourceTestOK(t, s.AgentSourceSeen(sourceTestName, time.Now().Add(time.Second)))
+	held(s, false)
+	restore(s, 4, "x = 3 // agent, never planned\n")
+	held(s, true)
 }

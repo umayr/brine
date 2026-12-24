@@ -16,12 +16,10 @@ import (
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
-	"github.com/umayr/brine/internal/webhooks"
 )
 
 // enableFixtureAgents mounts what agents may do over fixed checks, with drafts
-// waiting: two for "homepage", which a schedule deploys, one for "status", and
-// two of new stacks.
+// waiting: two for "homepage", one for "status", and two of new stacks.
 func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) error {
 	checker := dill.New()
 	var err error
@@ -41,18 +39,6 @@ func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) er
 		}
 		bot.Stacks = append(bot.Stacks, auth.BoundStack{Name: name, Made: st.CreatedAt})
 	}
-	home, err := stacks.Get("homepage")
-	if err != nil {
-		return err
-	}
-	hooks, err := enableFixtureWebhooks(h, stacks, dir)
-	if err != nil {
-		return err
-	}
-	if _, _, err := hooks.SaveTrigger(context.Background(), webhooks.Trigger{Name: "nightly", StackID: webhooks.StackID(home.Name, home.CreatedAt), TargetID: "hook_local",
-		Action: "deploy", Enabled: true, Schedule: &webhooks.DailySchedule{At: "03:00", Zone: "UTC"}}); err != nil {
-		return err
-	}
 	recipe := func(name, services string) string {
 		return strings.Replace(fixturePkl(name), "\n}\n", "\n"+services+"}\n", 1)
 	}
@@ -63,8 +49,8 @@ func enableFixtureAgents(h *web.Handler, stacks store.StackStore, dir string) er
 				"compose.pkl": recipe("homepage", "  local page = \"links\"\n  local links = read(\"\\(page).yaml\").text\n  services {\n    [\"web\"] {\n      image = \"registry.example.com/synthetic/homepage-with-a-long-name:2.0.0\"\n      ports { \"8080:80\" }\n      volumes { \"/var/run/docker.sock:/var/run/docker.sock:ro\" }\n    }\n  }\n"),
 				"links.yaml":  "- Synthetic:\n    href: https://example.test\n",
 			}},
-		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "  // not valid\n")}},
-		{Stack: "notes", New: true, Files: map[string]string{"compose.pkl": recipe("notes", "  services { [\"web\"] { image = \"example/notes:1\" } }\n")}},
+		{Stack: "status", Files: map[string]string{"compose.pkl": recipe("status", "  // not valid\n  local token = read(\"env:BRINE_VAR_\" + \"TOKEN\")\n")}},
+		{Stack: "journal", New: true, Files: map[string]string{"compose.pkl": recipe("journal", "  services { [\"web\"] { image = \"example/journal:1\" } }\n")}},
 		{Stack: "wiki", New: true, Files: map[string]string{"compose.pkl": recipe("wiki", "  services { [\"web\"] { image = \"example/wiki:1\" } }\n")}},
 	} {
 		if _, err := service.SaveDraft(context.Background(), bot, "", in, ""); err != nil {
@@ -89,6 +75,11 @@ func (a fixtureAgent) PlanDraft(stream grpc.ClientStreamingServer[agentapi.PlanD
 	}
 	if stack == "wiki" {
 		return stream.SendAndClose(&agentapi.PlanDraftResponse{Answer: &agentapi.PlanDraftResponse_Refusal{Refusal: &agentapi.Refusal{Reason: string(host.ReasonEvaluationFailed), Detail: "a package that is not on the host"}}})
+	}
+	if stack == "journal" {
+		return stream.SendAndClose(&agentapi.PlanDraftResponse{Answer: &agentapi.PlanDraftResponse_Plan{Plan: &agentapi.DeployPlan{Stack: stack, Changes: []*agentapi.PlannedChange{
+			{Resource: &agentapi.DeployResource{Kind: "container", Name: stack + "-web", Service: "web"}, Verb: "create", Fields: []*agentapi.PlannedField{{Name: "image", After: "example/journal:1"}}},
+		}}}})
 	}
 	plan := &agentapi.DeployPlan{Stack: stack, UncheckedSecrets: []string{"homepage-token"}, Changes: []*agentapi.PlannedChange{
 		{Resource: &agentapi.DeployResource{Kind: "container", Name: stack + "-web", Service: "web"}, Verb: "recreate", Fields: []*agentapi.PlannedField{

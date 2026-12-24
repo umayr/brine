@@ -41,8 +41,10 @@ type ValidateOptions struct {
 	// download of a package that is not in PklCacheDir yet. A recipe that needs
 	// one is reported with NeedsNetwork and was not checked.
 	NoNetwork bool
-	// MemoryLimit, when set, is how many bytes evaluating the recipe may use;
-	// one that needs more is invalid. Only Linux keeps to it.
+	// MemoryLimit, when set, is how many bytes of data evaluating the recipe may
+	// use; one that needs more is invalid. Only Linux keeps to it, and it does not
+	// stop one large allocation, which can take over 2 GB for a moment before
+	// Pkl ends. Evaluate one recipe at a time that nobody has read.
 	MemoryLimit uint64
 }
 

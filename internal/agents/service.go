@@ -59,6 +59,7 @@ var (
 	ErrNotOwn        = &Problem{403, "another token saved this draft, so this one can only read it"}
 	ErrTooMany       = &Problem{429, "this token made too many calls; wait a moment"}
 	ErrBusyAgent     = &Problem{429, "this token already has a check or plan running; wait for its answer"}
+	ErrGuessing      = &Problem{429, "this stack was planned 20 times in the last hour by tokens that may not read variables' values; wait, or have a person look at the draft's page"}
 	errBusy          = &Problem{429, "another draft is being checked; try again"}
 	errLines         = &Problem{400, "ask for 1 to 500 lines"}
 	errBody          = &Problem{413, "what was sent is too large or was cut off"}
@@ -79,8 +80,8 @@ type Service struct {
 	// Variables are a stack's variables with their values, as a deploy gets them.
 	Variables func(stack string) (map[string]string, error)
 
-	limits         limits
-	agents, people lane
+	limits limits
+	turn   turn
 }
 
 // ---------------------------------------------------------------- reading
