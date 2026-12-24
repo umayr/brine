@@ -55,6 +55,7 @@ type Authenticator struct {
 	metricsHash []byte // nil: no metrics key
 	management  *credentialManagement
 	people      *people    // nil: no personal tokens
+	factors     *factors   // nil: no second factors
 	oidc        *provider  // nil: no sign-in through a provider
 	routes      chi.Routes // see SetRoutes
 
@@ -70,6 +71,10 @@ type Authenticator struct {
 	attemptMu sync.Mutex // independent of session operations
 	attemptTable
 	starts      attemptTable
+	factorTries attemptTable
+	// pending are the sign-ins between the password and the second factor, by
+	// the hash of their cookie. mu guards it.
+	pending     map[[sha256.Size]byte]*pendingSignIn
 	derivations chan struct{} // bounds concurrent password checks across all clients
 }
 
@@ -89,6 +94,10 @@ type session struct {
 	// when it does not say); empty for the local owner.
 	person string
 	authed time.Time
+	// adding is a second factor begun here, and challenge what a passkey was
+	// last asked to sign here. Authenticator.mu guards both.
+	adding    *addingFactor
+	challenge challenge
 }
 
 type ctxKey struct{}
@@ -137,6 +146,7 @@ func newAuthenticator(cfg Config) *Authenticator {
 		delay:        250 * time.Millisecond,
 		now:          time.Now,
 		sessions:     make(map[string]*session),
+		pending:      make(map[[sha256.Size]byte]*pendingSignIn),
 		attemptTable: attemptTable{attempts: make(map[string]*attempt)},
 		derivations:  make(chan struct{}, maxConcurrentDerivations),
 	}
@@ -182,6 +192,12 @@ func (a *Authenticator) Middleware(next http.Handler) http.Handler {
 			route, _ := a.route(r)
 			if !a.permits(r, sess.role) && !(sess.person != "" && personRoutes[route]) {
 				refuseRole(w, r, "cookie", sess.user, sess.role)
+				return
+			}
+			if a.mustAddFactor(sess) && !addsFactor(r) {
+				noteIdentity(r.Context(), "cookie", sess.user)
+				noteRole(r.Context(), sess.role)
+				sendToAddFactor(w, r)
 				return
 			}
 			// Kept nowhere, so that Back after sign-out asks again instead
@@ -426,6 +442,12 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
+	// Said before the password is looked at, so that it tells nothing about it.
+	if a.factorsBroken() {
+		noteReason(r.Context(), "factors.json cannot be used")
+		a.renderLogin(w, r, "The second factors cannot be read, so the password is not accepted. Brine's log says what to do.", http.StatusServiceUnavailable)
+		return
+	}
 	// Reject overload instead of accumulating unbounded waiting requests. Acquire
 	// before admission so a busy server does not consume a client's budget.
 	select {
@@ -460,25 +482,35 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 
 	// Only a verified sign-in is attributed; a failed one never records the submitted name.
 	noteIdentity(r.Context(), "login", login.user)
-	sessID, err := a.createSession(login)
-	if err == errLoginChanged {
+	next := safeNext(r.PostFormValue("next"))
+	id, pending, err := a.signInLocal(login, next)
+	switch {
+	case err == errLoginChanged:
 		a.renderLogin(w, r, "Sign-in changed. Please try again.", http.StatusUnauthorized)
 		return
-	}
-	if err != nil {
+	case err != nil:
 		http.Error(w, "could not create session", http.StatusInternalServerError)
 		return
+	case pending:
+		noteReason(r.Context(), "password only; second factor asked for")
+		http.SetCookie(w, a.pendingCookie(id, int(pendingLife/time.Second)))
+		http.Redirect(w, r, factorSignInPath, http.StatusSeeOther)
+		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, a.sessionCookie(id))
+	http.Redirect(w, r, next, http.StatusSeeOther)
+}
+
+func (a *Authenticator) sessionCookie(id string) *http.Cookie {
+	return &http.Cookie{
 		Name:     SessionCookie,
-		Value:    sessID,
+		Value:    id,
 		Path:     "/",
 		HttpOnly: true,
 		Secure:   a.secureCookies(),
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   int(a.ttl.Seconds()),
-	})
-	http.Redirect(w, r, safeNext(r.PostFormValue("next")), http.StatusSeeOther)
+	}
 }
 
 // SubmissionLease revalidates the cookie session and serializes a submission
@@ -644,6 +676,9 @@ func (a *Authenticator) renderLogin(w http.ResponseWriter, r *http.Request, errM
 			data.Error, data.Notice = ssoMessage(r.URL.Query().Get("sso"))
 		}
 	}
+	if r.URL.Query().Has("again") {
+		data.Notice = "That sign-in has ended. Sign in again."
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
@@ -694,10 +729,6 @@ func (a *Authenticator) StartSession(user string, role Role) (string, error) {
 	return a.newSession(login, role)
 }
 
-func (a *Authenticator) createSession(login loginCredential) (string, error) {
-	return a.newSession(login, RoleOwner)
-}
-
 func (a *Authenticator) newSession(login loginCredential, role Role) (string, error) {
 	id, sess, err := a.mintSession(login.user, role)
 	if err != nil {
@@ -705,13 +736,19 @@ func (a *Authenticator) newSession(login loginCredential, role Role) (string, er
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	return id, a.admitLocked(id, sess, login)
+}
+
+// admitLocked lets a session in, unless the login it was verified against has
+// changed since. Callers must hold a.mu.
+func (a *Authenticator) admitLocked(id string, sess *session, login loginCredential) error {
 	if a.login.revision != login.revision {
 		sess.end()
-		return "", errLoginChanged
+		return errLoginChanged
 	}
 	a.pruneLocked()
 	a.sessions[id] = sess
-	return id, nil
+	return nil
 }
 
 // mintSession makes a session that is not admitted yet.
@@ -784,7 +821,7 @@ func (a *Authenticator) checkCSRF(r *http.Request, sess *session) bool {
 
 func isPublicPath(path string) bool {
 	switch path {
-	case "/login", "/api/health", "/favicon.ico", "/robots.txt":
+	case "/login", factorSignInPath, "/api/health", "/favicon.ico", "/robots.txt":
 		return true
 	}
 	return strings.HasPrefix(path, "/static/")
@@ -886,7 +923,8 @@ func (s *IdentitySink) Refused() bool {
 	return s.refused
 }
 
-// noteReason says why a sign-in was refused, in words that are safe to keep.
+// noteReason says why a sign-in was refused, or what was asked of the second
+// factors, in words that are safe to keep.
 func noteReason(ctx context.Context, reason string) {
 	if sink, ok := ctx.Value(sinkKey{}).(*IdentitySink); ok {
 		sink.mu.Lock()
@@ -895,7 +933,7 @@ func noteReason(ctx context.Context, reason string) {
 	}
 }
 
-// Reason is why a sign-in was refused, or "".
+// Reason is what noteReason was last given, or "".
 func (s *IdentitySink) Reason() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1004,12 +1042,14 @@ func writeJSONError(w http.ResponseWriter, status int, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
-var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
+// signInPage is the card that signing in happens on.
+func signInPage(title, body string) string {
+	return `<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Sign in · Brine</title>
+<title>` + title + ` · Brine</title>
 <script src="/static/theme.js"></script>
 <link href="/static/theme.css" rel="stylesheet">
 <link href="/static/vendor/brine.css" rel="stylesheet">
@@ -1017,7 +1057,13 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
 <body class="login-page">
   <main class="login-card">
     <div class="login-brand"><span class="ui-shell-mark" aria-hidden="true">b.</span><span>brine</span></div>
-    <h1>Welcome back.</h1>
+` + body + `  </main>
+</body>
+</html>
+`
+}
+
+var loginTemplate = template.Must(template.New("login").Parse(signInPage("Sign in", `    <h1>Welcome back.</h1>
     {{if .Notice}}<p class="login-intro" role="status">{{.Notice}}</p>{{else if .SignedOut}}<p class="login-intro" role="status">You were signed out. Sign in to go back; anything you had typed there was not saved.</p>{{else}}<p class="login-intro">Sign in to manage your self-hosted services.</p>{{end}}
     {{if .SSO}}{{if .Error}}<div class="ui-alert ui-alert-wrong" role="alert"><span class="ui-mark ui-mark-wrong" role="img" aria-label="Wrong"></span><p class="ui-alert-text">{{.Error}}</p></div>{{end}}
     <a class="login-sso" href="{{.SSO}}">Sign in with SSO</a>
@@ -1032,7 +1078,4 @@ var loginTemplate = template.Must(template.New("login").Parse(`<!DOCTYPE html>
     <button type="submit">Sign in</button>
     </form>
     <p class="login-hint">First run? Brine printed the password when it first started. Lost it? Stop Brine and run <span class="mono">brine --reset-owner-password</span> <span class="mono">--data-dir &lt;dir&gt;</span> on its machine.</p>
-  </main>
-</body>
-</html>
-`))
+`)))

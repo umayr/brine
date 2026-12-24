@@ -42,7 +42,7 @@ overdue scheduled runs, unreadable history), **Settings → Backup**, the log, o
    not rolled back, only Brine's records and its agent's Dill journal. A stack
    deployed after the snapshot is reviewed as unrecorded. Unresolved requests stay
    unresolved: inspect the host, never resend.
-6. Regenerate the API token and revoke the metrics key: a restore brings back old
+6. Regenerate the API token, make new recovery codes and revoke the metrics key: a restore brings back old
    credentials and undoes later revocations.
 
 **Restore onto one machine only.** The identity key travels with the snapshot, so
@@ -66,7 +66,7 @@ mounts or external keys can be recovered.
 
 ## What a snapshot holds
 
-**It is secret material**: credential hashes, pairing keys, stack source, saved
+**It is secret material**: credential hashes, the secret of one-time codes, pairing keys, stack source, saved
 Git tokens and SSH keys, registry logins, and the webhook database **with its key**. Folders are
 0700, files 0600.
 
@@ -79,6 +79,7 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | `files/data/git-settings.json` | Defaults for new repositories, and the hosts of submodules |
 | `files/data/registry-logins.json` | Registry logins |
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
+| `files/data/factors.json` | [Second factors](sign-in.md#a-second-factor), with the secret of one-time codes. A restore brings back removed factors and used recovery codes |
 | `files/source-history` | Encrypted source archive |
 | `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |
 

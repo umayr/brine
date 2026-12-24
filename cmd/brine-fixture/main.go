@@ -56,8 +56,9 @@ func main() {
 	syntheticRecipes := flag.Bool("synthetic-recipes", false, "a stack can be created from a ready-made recipe, a catalog app or a Compose file, in the fixture's own temporary data only")
 	sourceHistory := flag.Bool("synthetic-source-history", false, "offer Restore as with source history on; no revision is listed")
 	syntheticAgents := flag.Bool("synthetic-agents", false, "drafts of agents wait for a review, with fixed checks and plans; requires --auth; accepting one writes the fixture's own temporary stacks")
+	syntheticFactors := flag.Bool("synthetic-factors", false, "the login can be given second factors, kept in the fixture's own temporary data; requires --auth")
 	flag.Parse()
-	if *syntheticAgents {
+	if *syntheticAgents || *syntheticFactors {
 		*withAuth = true
 	}
 	if *syntheticRollback {
@@ -177,6 +178,11 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
+	if *syntheticFactors {
+		if err := authn.EnableFactors(dir); err != nil || !authn.Factors().Kept {
+			log.Fatal("the temporary folder cannot keep second factors: set TMPDIR to a private one")
+		}
+	}
 	r := chi.NewRouter()
 	// Allow local login, but never lifecycle mutations.
 	r.Use(func(next http.Handler) http.Handler {
@@ -211,7 +217,8 @@ func main() {
 			staleOnly := r.Method == http.MethodPut && r.URL.Path == "/web/stacks/observability" && r.PostFormValue("base") == strings.Repeat("0", 64)
 			// The synthetic agent's images are removed only in its answer.
 			diskOnly := *localDeploys && r.Method == http.MethodPost && r.URL.Path == "/web/disk/remove"
-			if r.Method != http.MethodGet && r.Method != http.MethodHead && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
+			factorsOnly := *syntheticFactors && (r.URL.Path == "/login/factor" || r.URL.Path == "/settings/second-factor")
+			if r.Method != http.MethodGet && r.Method != http.MethodHead && !factorsOnly && !diskOnly && !recipeOnly && !applyOnly && !validateOnly && !planOnly && !loginOnly && !bindingsOnly && !hooksOnly && !backupOnly && !gitOnly && !staleOnly && !updatesOnly && !agentsOnly {
 				http.Error(w, "fixture is read-only", http.StatusMethodNotAllowed)
 				return
 			}
@@ -222,6 +229,10 @@ func main() {
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
+	r.Get("/login/factor", authn.HandleSignInFactor)
+	r.Post("/login/factor", authn.HandleSignInFactor)
+	r.Get("/settings/second-factor", authn.HandleFactors)
+	r.Post("/settings/second-factor", authn.HandleFactors)
 	timeouts := httpx.Timeouts{Default: 30 * time.Second, Lifecycle: 30 * time.Second}
 	deployTimeout := 30 * time.Second
 	if *syntheticDeployed {

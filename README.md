@@ -103,7 +103,7 @@ repository and share one version.
 - Write [secrets](docs/secrets.md) from Vault or Infisical to the target.
 - Scrape [Prometheus metrics](docs/metrics.md), read the [audit log](docs/audit-log.md).
 
-One owner has a password. Others sign in [through a provider](docs/sign-in.md) as
+One owner has a password. Others sign in [through a provider](docs/sign-in.md#sign-in-through-a-provider) as
 viewer, deployer or owner, and a stack can
 [need a second person](docs/deploying.md#needs-a-second-person) to approve a deploy.
 
@@ -236,7 +236,8 @@ docker start brine
 
 It prints a new password once, keeps the user name and API token, and revokes
 the [metrics key](docs/metrics.md). It takes no other flags. A password set by
-flag or environment is changed there instead.
+flag or environment is changed there instead. A
+[second factor](docs/sign-in.md#a-second-factor) stays.
 
 ## First stack
 
@@ -299,7 +300,7 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--trusted-proxy` | none | Reverse proxy (address or CIDR) whose `X-Forwarded-For` is [believed](docs/security.md#sign-in); repeatable |
 | `--no-auth` | off | No sign-in or CSRF. Loopback only, development only |
 | `--session-ttl` | `12h` | Login lifetime |
-| `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md) |
+| `--public-url`, `--oidc-…` | off | [Sign-in through a provider](docs/sign-in.md#sign-in-through-a-provider) |
 | `--request-timeout` | `30s` | Ordinary requests |
 | `--deploy-timeout` | `30m` | Deploy, teardown and Git commands |
 | `--webhooks-enabled` | off | [Webhooks](docs/webhooks.md), schedules and [alerts](docs/alerts.md) |
@@ -321,6 +322,7 @@ Brine keeps everything in `--data-dir`, which must be private: see
 | `--metrics-history-dir` | data folder | Existing folder for the database |
 | `--metrics-history-max-pages` | no limit | Stop recording at this many 4 KiB pages |
 | `--reset-owner-password` | | New password, then exit (with `--data-dir` only) |
+| `--reset-second-factor` | | Remove the [second factors](docs/sign-in.md#a-second-factor), then exit (with `--data-dir`, and `--audit-dir` if used) |
 | `--dev` | off | Serve templates and static files from the repository |
 | `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
 
@@ -349,6 +351,6 @@ engine on <http://127.0.0.1:18082>.
 
 - [Documentation index](docs/README.md)
 - [REST API](docs/api.md)
-- [Sign-in through a provider](docs/sign-in.md)
+- [Signing in](docs/sign-in.md): a second factor, or a provider
 - [Known limits](docs/known-limits.md)
 - [Roadmap](ROADMAP.md)

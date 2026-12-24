@@ -29,7 +29,7 @@ Install and first stack: [README](../README.md). Dill: [its README](../dill/READ
 - [Alerts](alerts.md): ntfy, Pushover, Discord, Slack.
 - [Backing up Brine](control-plane-recovery.md): snapshots and restore.
 - [Security](security.md): who reaches what, credentials, data folder.
-- [Sign-in through a provider](sign-in.md): OpenID Connect and People.
+- [Signing in](sign-in.md): a second factor, or a provider (OpenID Connect) and People.
 - [Audit log](audit-log.md): what is recorded.
 - [Metrics](metrics.md): Prometheus page, alerts and host charts.
 - [Known limits](known-limits.md): symptoms and fixes.

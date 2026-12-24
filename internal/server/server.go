@@ -108,6 +108,10 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	r.Get("/login", authn.HandleLogin)
 	r.Post("/login", authn.HandleLogin)
 	r.Post("/logout", authn.HandleLogout)
+	r.Get("/login/factor", authn.HandleSignInFactor)
+	r.Post("/login/factor", authn.HandleSignInFactor)
+	r.Get("/settings/second-factor", authn.HandleFactors)
+	r.Post("/settings/second-factor", authn.HandleFactors)
 	if authn.OIDCEnabled() {
 		r.Get("/login/oidc", authn.HandleSSOStart)
 		r.Get(audit.SignInPath, authn.HandleSSOCallback)

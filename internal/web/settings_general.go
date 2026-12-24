@@ -16,6 +16,7 @@ type generalSettingsData struct {
 	Managed        auth.ManagedFields
 	MetricsKey     bool // one is active
 	MetricsOn      bool // /metrics is served
+	Factors        auth.FactorState
 	// Updates is nil when nothing checks for newer images.
 	Updates *imageUpdatesSetting
 }
@@ -35,6 +36,7 @@ func (h *Handler) settingsGeneral(w http.ResponseWriter, r *http.Request) {
 		Managed:        h.auth.CredentialFields(),
 		MetricsKey:     h.auth.HasMetricsKey(),
 		MetricsOn:      h.metrics.records != nil,
+		Factors:        h.auth.Factors(),
 	})
 }
 

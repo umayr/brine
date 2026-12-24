@@ -21,7 +21,9 @@ type Rule struct {
 var Routes = map[string]Rule{
 	// Authentication and sessions.
 	"POST /login":                  {"auth.login", nil},
+	"POST /login/factor":           {"auth.factor", nil},
 	"POST /logout":                 {"auth.logout", nil},
+	"POST /settings/second-factor": {"second-factor.update", nil},
 	"POST /settings/general":       {"credentials.update", nil},
 	"POST /settings/tokens":        {"token.create", nil},
 	"POST /settings/tokens/revoke": {"token.revoke", nil},
