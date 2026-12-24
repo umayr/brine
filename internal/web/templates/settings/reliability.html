@@ -1,0 +1,41 @@
+{{template "layout.html" .}}
+{{define "title"}}Reliability — Brine{{end}}
+{{define "header"}}{{end}}
+{{define "content"}}
+<h1 class="sr-only">Settings</h1>
+<div class="ui-settings">{{template "ui/settings-nav" (dict "At" "reliability" "SSO" .SSO)}}<div class="ui-settings-body">
+  <h2 class="ui-section-title">Reliability</h2>
+  <p class="set-lead">What Brine does by itself for an app in trouble. A stack can differ, under its Details.</p>
+  {{if not .On}}{{template "ui/alert-open" (dict "Level" "waiting")}}<span>Brine starts and restarts nothing by itself. Start it with <code>--webhooks-enabled</code>.</span>{{template "ui/alert-close"}}
+  {{else if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The settings cannot be read, so Brine starts and restarts nothing by itself.</span>{{template "ui/alert-close"}}
+  {{end}}
+  {{if and .On (not .BrowserSession)}}<p class="ui-note">Sign in with a browser session to change these settings.</p>{{end}}
+  {{if .On}}<form hx-post="/settings/reliability" hx-target="#reliability-result" hx-disabled-elt="find button[type=submit]"><fieldset class="reliability-fields"{{if not .BrowserSession}} disabled{{end}}>
+    <legend class="sr-only">Reliability</legend>
+    <div class="ui-field-row">
+      <div><label for="rel-start" class="ui-field-row-label">Start apps when storage is back</label><div class="ui-field-row-desc" id="rel-start-hint">After a reboot, an app whose storage was late.</div></div>
+      <input type="checkbox" class="ui-switch" id="rel-start" name="start_held" aria-describedby="rel-start-hint"{{if .StartHeld}} checked{{end}}>
+    </div>
+    <div class="ui-field-row">
+      <div><label for="rel-alert" class="ui-field-row-label">Alert when still waiting after</label><div class="ui-field-row-desc" id="rel-alert-hint">Minutes.</div></div>
+      <input class="ui-input reliability-number" id="rel-alert" name="alert_minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.AlertMinutes}}" aria-describedby="rel-alert-hint">
+    </div>
+    <div class="ui-field-row">
+      <div><label for="rel-restart" class="ui-field-row-label">Restart unhealthy apps</label><div class="ui-field-row-desc" id="rel-restart-hint">A service whose health check keeps failing. An app without a health check is never restarted.</div></div>
+      <input type="checkbox" class="ui-switch" id="rel-restart" name="restart" aria-describedby="rel-restart-hint"{{if .Restart}} checked{{end}}>
+    </div>
+    <div class="ui-field-row">
+      <div><label for="rel-minutes" class="ui-field-row-label">Unhealthy for</label><div class="ui-field-row-desc" id="rel-minutes-hint">Minutes before the first restart.</div></div>
+      <input class="ui-input reliability-number" id="rel-minutes" name="minutes" type="number" min="1" max="{{.MaxMinutes}}" required value="{{.Minutes}}" aria-describedby="rel-minutes-hint">
+    </div>
+    <div class="ui-field-row">
+      <div><label for="rel-tries" class="ui-field-row-label">Tries</label><div class="ui-field-row-desc" id="rel-tries-hint">15 minutes after the first, then an hour apart. Then you get an alert.</div></div>
+      <input class="ui-input reliability-number" id="rel-tries" name="tries" type="number" min="1" max="{{.MaxTries}}" required value="{{.Tries}}" aria-describedby="rel-tries-hint">
+    </div>
+    <div class="set-actions"><button type="submit" class="ui-button ui-button-primary">Save</button></div>
+    <div id="reliability-result" role="status" aria-live="polite"></div>
+  </fieldset></form>{{end}}
+  <p class="set-note">Never while a request is open or its outcome is unknown, after you stopped the app, or during a move. Each start and restart is in the stack's History.</p>
+  {{if .Without}}<p class="set-note" data-reliability-without>Not supported on {{range $i, $n := .Without}}{{if $i}}, {{end}}{{$n}}{{end}}: the agent there is older, or may not deploy.</p>{{end}}
+</div></div>
+{{end}}

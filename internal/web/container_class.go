@@ -48,6 +48,9 @@ func classifyContainer(c engine.ContainerInfo) containerClassification {
 	if engine.SetAside(c) {
 		return containerClassification{Class: "aside", Group: "stopped", Tone: "warn", Label: "Set aside by update"}
 	}
+	if c.WaitsForStorage {
+		return containerClassification{Class: "waiting", Group: "problems", Tone: "warn", Label: "Waiting for storage"}
+	}
 	switch c.State {
 	case "running":
 		if c.HealthStatus != nil && *c.HealthStatus == "unhealthy" {

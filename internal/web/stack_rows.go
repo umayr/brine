@@ -169,7 +169,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = serviceContainers(stack.Name, containers)
+	containers = h.markWaiting(stack, serviceContainers(stack.Name, containers))
 	stopped := h.stoppedByBrine(stack)
 	row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
 	var running []saying
@@ -320,6 +320,8 @@ func containerSays(c engine.ContainerInfo, stopped bool) (state, level, words st
 		return "warn", levelWrong, "restarting"
 	case "failed":
 		return "err", levelWrong, "crashed"
+	case "waiting":
+		return "warn", levelWrong, "waiting for storage"
 	case "aside":
 		return "stop", levelWrong, "set aside"
 	case "stopped", "completed", "paused":
@@ -330,7 +332,7 @@ func containerSays(c engine.ContainerInfo, stopped bool) (state, level, words st
 
 // saidOfOne is what is wrong with one container, after its name.
 var saidOfOne = map[string]string{
-	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "not known": "state not known",
+	"unhealthy": "is unhealthy", "restarting": "is restarting", "crashed": "crashed", "waiting for storage": "waits for its storage", "not known": "state not known",
 }
 
 func saidRank(s saying) int {

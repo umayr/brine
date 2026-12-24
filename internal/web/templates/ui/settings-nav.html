@@ -1,4 +1,4 @@
-{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, people, tokens, agents, secrets, git, catalogs, registries, source-history, metrics-history, alerts, webhooks, backup, audit or variables. */ -}}
+{{/* ui/settings-nav: the dot is the current section: appearance, live-updates, general, people, tokens, agents, secrets, git, catalogs, registries, source-history, metrics-history, alerts, reliability, webhooks, backup, audit or variables. */ -}}
 {{define "ui/settings-nav"}}<nav class="ui-settings-nav" aria-label="Settings sections">
   <a href="/settings"{{if eq .At "appearance"}} aria-current="page"{{end}}>Appearance</a>
   <a href="/settings/live-updates"{{if eq .At "live-updates"}} aria-current="page"{{end}}>Live Updates</a>
@@ -13,6 +13,7 @@
   <a href="/settings/source-history"{{if eq .At "source-history"}} aria-current="page"{{end}}>Source History</a>
   <a href="/settings/metrics-history"{{if eq .At "metrics-history"}} aria-current="page"{{end}}>Metrics History</a>
   <a href="/settings/alerts"{{if eq .At "alerts"}} aria-current="page"{{end}}>Alerts</a>
+  <a href="/settings/reliability"{{if eq .At "reliability"}} aria-current="page"{{end}}>Reliability</a>
   <a href="/settings/webhooks"{{if eq .At "webhooks"}} aria-current="page"{{end}}>Webhooks</a>
   <a href="/settings/audit"{{if eq .At "audit"}} aria-current="page"{{end}}>Audit log</a>
   <a href="/settings/backup"{{if eq .At "backup"}} aria-current="page"{{end}}>Backup</a>

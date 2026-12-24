@@ -102,6 +102,7 @@ type stackDetailData struct {
 	// Updates is nil for a stack never deployed.
 	Updates         *updateView
 	UpdateRule      updateRuleView
+	Reliability     *stackReliability
 	GitRevision     string
 	GitState        string
 	GitStateDetail  string
