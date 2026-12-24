@@ -24,7 +24,7 @@ async function open(browser, theme, width) {
   return { page, context };
 }
 
-for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
+for (const [theme, width] of [['light', 1440], ['dark', 390]]) {
   test(`a run is saved, planned and run by keyboard (${theme}, ${width}px)`, async ({ browser }) => {
     const { page, context } = await open(browser, theme, width);
     const name = `evening ${width}`;
