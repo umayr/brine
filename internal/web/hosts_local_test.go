@@ -41,7 +41,7 @@ func localEngineHandler(eng containerListEngine) *Handler {
 // Without Brine's own agent the row is what one container listing observed.
 func TestThisMachineRow(t *testing.T) {
 	row, body := thisMachineRow(t, localEngineHandler(containerListEngine{}))
-	for _, want := range []string{`data-href="/containers"`, "This machine", "Docker", "unix:///synthetic/docker.sock", "ui-badge-ok", "Reachable", `href="/containers"`, "stacks on this machine cannot deploy"} {
+	for _, want := range []string{`data-href="/containers"`, "This machine", "Docker", "unix:///synthetic/docker.sock", "ui-state-ok", "Reachable", `href="/containers"`, "stacks on this machine cannot deploy"} {
 		if !strings.Contains(row, want) {
 			t.Errorf("row lacks %q: %s", want, row)
 		}
@@ -55,11 +55,11 @@ func TestThisMachineRow(t *testing.T) {
 
 func TestThisMachineIsNeverAssumedReachable(t *testing.T) {
 	row, _ := thisMachineRow(t, localEngineHandler(containerListEngine{err: errors.New("private engine detail")}))
-	if !strings.Contains(row, "ui-badge-err") || !strings.Contains(row, "Unavailable") || strings.Contains(row, "Reachable") || strings.Contains(row, "private engine detail") {
+	if !strings.Contains(row, "ui-state-err") || !strings.Contains(row, "Unavailable") || strings.Contains(row, "Reachable") || strings.Contains(row, "private engine detail") {
 		t.Fatalf("unavailable engine: %s", row)
 	}
 	row, _ = thisMachineRow(t, &Handler{})
-	if !strings.Contains(row, "ui-badge-unknown") || !strings.Contains(row, "Unknown") || strings.Contains(row, "Reachable") {
+	if !strings.Contains(row, "ui-state-unknown") || !strings.Contains(row, "Unknown") || strings.Contains(row, "Reachable") {
 		t.Fatalf("no engine: %s", row)
 	}
 }

@@ -9,21 +9,18 @@
   <header class="ui-head"><h1 id="activity-heading" class="ui-head-title" tabindex="-1">Activity<span class="ui-head-count" aria-hidden="true">{{.Total}}</span></h1></header>
   <p class="stack-help activity-lede">Recorded operations from every stack and target, newest first. These are Brine’s own records, not live state: nothing here is checked against a target, and an unknown outcome stays unknown. “Reported OK” means a source reported success; Brine did not verify it. Webhook requests keep only the newest 200. Older operations are not listed.</p>
   {{range .Problems}}
-  <div class="ui-banner ui-banner-warn" role="alert" data-activity-unavailable="{{.Key}}">
-    <span class="ui-banner-title">{{.Label}} unavailable</span>
-    <span class="ui-banner-text">{{.Reason}} Records from this source are missing from the list below, which is not the same as no activity.</span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "data-activity-unavailable" .Key))}}
+    <b>{{.Label}} unavailable</b>{{template "ui/alert-more"}}
+    <span>{{.Reason}} Records from this source are missing from the list below, which is not the same as no activity.</span>
+  {{template "ui/alert-end"}}
   {{end}}
   {{range .Notes}}
-  <div class="ui-banner ui-banner-info" role="status" data-activity-{{.State}}="{{.Key}}">
-    <span class="ui-banner-title">{{.Label}} off</span>
-    <span class="ui-banner-text">{{.Reason}} Nothing is recorded for this source, so it does not appear below. This is not the same as no activity.</span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr (printf "data-activity-%s" .State) .Key))}}<b>{{.Label}} off</b>{{template "ui/alert-more"}}<span>{{.Reason}} Nothing is recorded for this source, so it does not appear below. This is not the same as no activity.</span>{{template "ui/alert-end"}}
   {{end}}
   {{range .Remarks}}
-  <div class="ui-banner ui-banner-info" role="status" data-activity-note="{{.Key}}">
-    <span class="ui-banner-title">{{.Label}}</span><span class="ui-banner-text">{{.Reason}}</span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-activity-note" .Key))}}
+    <b>{{.Label}}</b>{{template "ui/alert-more"}}<span>{{.Reason}}</span>
+  {{template "ui/alert-end"}}
   {{end}}
   <form class="ui-toolbar activity-toolbar" method="get" action="/activity" role="search" aria-label="Filter activity">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Filter activity</span><input type="search" name="q" value="{{.Filter.Q}}" data-filter data-activity-search placeholder="Filter by stack, target or action" title="Typing narrows this page. Press Enter to search every page." autocomplete="off" spellcheck="false">{{template "ui/kbd" "/"}}</label>
@@ -49,7 +46,7 @@
       <td class="ui-cell-muted" data-l="Target">{{.Target}}</td>
       <td class="ui-cell-muted" data-l="Source">{{.Source}}</td>
       <td class="ui-cell-muted" data-l="By">{{if .Actor}}<bdi>{{.Actor}}</bdi>{{else}}<span class="ui-cell-sub" title="No actor was recorded">Not recorded</span>{{end}}</td>
-      <td class="ui-cell-state" data-l="Outcome">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}</td>
+      <td class="ui-cell-state" data-l="Outcome">{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</td>
     </tr>
     {{end}}
     </tbody>

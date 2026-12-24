@@ -1,7 +1,7 @@
-// Header attention pill and attention rows. The count is read lazily after load with an
+// Header attention count and attention rows. The count is read lazily after load with an
 // authenticated GET so no page render waits on it, then refreshed at the browser's
 // live-update cadence. It pauses while the tab is hidden or a dialog is open. A failed
-// read leaves the previous pill in place; it is never replaced by a zero.
+// read leaves the previous count in place; it is never replaced by a zero.
 (function () {
   const LIVE_KEY = 'brine-live-updates';
   const INTERVALS = [5, 10, 30, 60];
@@ -57,7 +57,7 @@
 
   // Attention rows open their target when clicked anywhere but on a control.
   document.addEventListener('click', event => {
-    const row = event.target.closest?.('.ui-attention-item[data-href]');
+    const row = event.target.closest?.('.ui-alert[data-href]');
     if (!row || event.target.closest('a, button, input, label, summary, time')) return;
     location.assign(row.dataset.href);
   });

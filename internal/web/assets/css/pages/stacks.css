@@ -59,7 +59,6 @@
 .stack-output-title { font-family: var(--font-family-code); font-size: var(--font-size-xs); color: var(--text-muted); }
 .stack-output .ui-log { height: 16rem; overflow: auto; white-space: pre-wrap; border-radius: 0; }
 .stack-output #action-status { margin-right: var(--space-1); font-family: var(--font-family-code); }
-.stack-output .ui-notice { margin: var(--space-3); }
 
 /* sections */
 .stack-section { display: grid; gap: var(--space-4); min-width: 0; align-content: start; }
@@ -129,7 +128,6 @@ details.stack-help .ui-raw { margin-top: var(--space-1-5); }
 .pk-panel .token.annotation { color: var(--code-annotation); }
 .pk-panel .token.punctuation { color: var(--code-punctuation); }
 .stack-diagnostic:empty { display: none; }
-.stack-diagnostic .ui-notice { margin: 0; }
 .stack-diagnostic pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 
 /* plan */

@@ -29,14 +29,9 @@
       <label for="local-stack-name">Stack name</label>
       <input id="local-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <span class="ui-form-label">Runtime engine</span>
-      <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
+      <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
     </div>
-    <div id="local-engine-warning" class="ui-notice ui-notice-warning" hidden>
-      <div>
-        <strong>Engine mismatch</strong>
-        <div id="local-engine-warning-text"></div>
-      </div>
-    </div>
+    {{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "id" "local-engine-warning" "hidden" ""))}}<b>Engine mismatch</b> <span id="local-engine-warning-text"></span>{{template "ui/alert-close"}}
 
     <div class="nf-layout">
       <div class="nf-editor">
@@ -138,7 +133,7 @@ config {
       <label for="git-stack-name">Stack name</label>
       <input id="git-stack-name" type="text" name="name" class="ui-input ui-mono" placeholder="my-app" required maxlength="63" pattern="[a-z0-9][a-z0-9_\-]*" title="Lowercase letters, digits, - or _, starting with a letter or digit">
       <span class="ui-form-label">Runtime engine</span>
-      <span class="nf-engine">{{template "ui/badge" (dict "Tone" "neutral" "Label" .RuntimeEngine "Plain" true)}}<span class="set-note">selected when Brine started</span></span>
+      <span class="nf-engine"><span class="ui-mono">{{.RuntimeEngine}}</span><span class="set-note">selected when Brine started</span></span>
       <label for="git-url">Git URL</label>
       <input id="git-url" type="text" name="git_url" class="ui-input ui-mono" placeholder="https://github.com/org/infra.git" required>
       <label for="git-branch">Branch</label>

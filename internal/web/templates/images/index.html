@@ -1,24 +1,20 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Images — Brine{{end}}
-{{define "header"}}Images{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
 {{if .Groups}}{{template "images-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="images">
   <header class="ui-head">
-    <h1 id="image-inventory-title" class="ui-head-title" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
+    <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
     {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
 
   {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
 
-  <div id="image-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title">Not confirmed</span>
-    <span class="ui-banner-text">Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.</span>
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/images" hx-target="#images-body" hx-swap="innerHTML" hx-sync="#images-body:replace">Refresh images</button>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "image-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.</span>{{template "ui/alert-close"}}
 
   <div class="ui-toolbar" data-inventory-controls="images-body" hidden>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
@@ -133,15 +129,12 @@ function reportImagePullUnconfirmed() {
 {{define "images-grouped"}}
 <div class="inv" data-inventory-view="images">
   <header class="ui-head">
-    <h1 id="image-inventory-title" class="ui-head-title" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
+    <h1 id="image-inventory-title" class="sr-only" tabindex="-1">Images<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
     <span class="ui-head-spacer"></span>
     {{if .CanOwn}}<button type="button" class="ui-button ui-button-outline" aria-label="Pull image" data-palette-action="Pull image" onclick="document.getElementById('pull-modal').showModal()">{{icon "download"}}<span>Pull</span></button>{{end}}
   </header>
   {{if .CanOwn}}{{template "images-pull-dialog" .}}{{end}}
-  <div id="host-action-notice" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title" data-notice-title></span>
-    <span class="ui-banner-text" data-notice-text></span>
-  </div>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
   <div class="ui-toolbar" data-inventory-controls="images-groups">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search images</span><input type="search" data-inventory-search data-filter placeholder="Filter images" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <form method="get" action="/images" class="ui-host-select">

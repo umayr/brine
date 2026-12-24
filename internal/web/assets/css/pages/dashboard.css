@@ -1,8 +1,6 @@
 /* Dashboard and the full attention list: needs-attention first, then a one-line inventory summary. */
 .dash { min-width: 0; }
 .attention-queue { display: contents; }
-.attention-queue > .ui-attention, .attention-queue > .ui-attention-ok { margin-bottom: var(--space-6); }
-.attention-unread { margin: calc(-1 * var(--space-4)) 0 var(--space-6); color: var(--text-dim); font-size: var(--font-size-sm); }
 .dash-summary { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-8); color: var(--text-muted); }
 .dash-summary a { color: var(--text-muted); }
 .dash-summary a:hover { color: var(--text-default); text-decoration: underline; }
@@ -12,5 +10,4 @@
 .dash-note { margin: var(--space-1-5) 0 var(--space-8); color: var(--text-dim); font-size: var(--font-size-sm); }
 .dash section { margin-bottom: var(--space-8); }
 .dash .ui-empty { margin-bottom: var(--space-8); }
-.dash .ui-attention-more .ui-button-link { --btn-line: var(--accent); border: var(--border-width) solid var(--btn-line); }
-.dash .ui-attention-more .ui-button { --btn-min-h: 0; --btn-pad-y: var(--space-0-5); --btn-pad-x: var(--space-2); }
+.attention-sum span + span { margin-left: var(--space-2); }

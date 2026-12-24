@@ -2,13 +2,13 @@
 {{define "title"}}Git — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "git" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Git</h2>
   <p class="set-lead">Credentials for private repositories. Each is sent only to its own host, and is never shown again.</p>
   <section class="set-section" aria-labelledby="git-saved">
     <h3 id="git-saved" class="set-subhead">Saved</h3>
-    {{if not .Available}}<p class="ui-notice ui-notice-warning" role="alert">The saved credentials cannot be read.</p>
+    {{if not .Available}}{{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert")}}<span>The saved credentials cannot be read.</span>{{template "ui/alert-close"}}
     {{else}}
       {{range .Credentials}}<article class="set-provider">
         <h3>{{.Host}}</h3>
@@ -21,7 +21,7 @@
     {{end}}
     <div id="git-result" role="status" aria-live="polite"></div>
   </section>
-  {{if not .BrowserSession}}<p class="ui-notice ui-notice-info">Sign in with a browser session to change credentials.</p>
+  {{if not .BrowserSession}}<p class="ui-note">Sign in with a browser session to change credentials.</p>
   {{else}}
   <section class="set-section" aria-labelledby="git-https">
     <h3 id="git-https" class="set-subhead">Add an HTTPS token</h3>

@@ -111,3 +111,11 @@ func restartCount(n *uint64) string {
 	}
 	return strconv.FormatUint(*n, 10)
 }
+
+// Mark is the state's ui/mark kind. A paused container was paused on purpose.
+func (c containerClassification) Mark() string {
+	if c.Class == "paused" {
+		return "off"
+	}
+	return markKind(c.Tone)
+}

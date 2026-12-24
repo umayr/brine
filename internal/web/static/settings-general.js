@@ -10,7 +10,9 @@
   const submit = get('submit');
   const cancel = get('cancel');
   const error = get('error');
+  const errorText = get('error-text');
   const warning = get('warning');
+  const warningText = get('warning-text');
   const token = get('token');
   const regenerate = get('regenerate');
   const copy = get('copy');
@@ -143,7 +145,7 @@
       const result = await response.json();
       if (flight.signal.aborted) return;
       if (!response.ok) {
-        error.textContent = result.error || 'Couldn’t verify the credential change. Check its status before retrying.';
+        errorText.textContent = result.error || 'Couldn’t verify the credential change. Check its status before retrying.';
         error.hidden = false;
         current.focus();
         return;
@@ -151,7 +153,7 @@
       dialog.close();
       if (result.durability_uncertain) {
         warning.hidden = false;
-        warning.textContent = 'Brine could not confirm the change will survive a restart. Check the credentials file before restarting.';
+        warningText.textContent = 'Brine could not confirm the change will survive a restart. Check the credentials file before restarting.';
       }
       if (result.signed_out) {
         if (newPassword) newPassword.value = confirmPassword.value = '';
@@ -163,7 +165,7 @@
           const link = document.createElement('a');
           link.href = login;
           link.textContent = 'Sign in again';
-          warning.append(' ', link);
+          warningText.append(' ', link);
           link.focus();
         }
       } else if (payload.action === 'create_metrics_key' || payload.action === 'revoke_metrics_key') {
@@ -175,7 +177,7 @@
       }
     } catch {
       if (flight.signal.aborted) return;
-      error.textContent = 'Couldn’t confirm the outcome. Reload and check before retrying.';
+      errorText.textContent = 'Couldn’t confirm the outcome. Reload and check before retrying.';
       error.hidden = false;
       current.focus();
     } finally {

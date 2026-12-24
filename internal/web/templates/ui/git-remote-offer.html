@@ -1,7 +1,4 @@
 {{/* ui/git-remote-offer: Stack, Message. A pull the checkout cannot take, and the reviewed way out. */ -}}
-{{define "ui/git-remote-offer"}}<div class="ui-notice ui-notice-warning ui-notice-sm stack-flow" data-git-remote-offer>
-  <p>{{.Message}}</p>
-  <div><button type="button" class="ui-button ui-button-outline ui-button-xs" hx-post="/web/stacks/{{.Stack}}/git/remote" hx-target="#git-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="this"
+{{define "ui/git-remote-offer"}}{{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-git-remote-offer" ""))}}<span>{{.Message}}</span>{{template "ui/alert-more"}}<div><button type="button" class="ui-button ui-button-outline ui-button-xs" hx-post="/web/stacks/{{.Stack}}/git/remote" hx-target="#git-result" hx-swap="innerHTML" hx-sync="this:drop" hx-disabled-elt="this"
     hx-on::send-error="document.getElementById('git-result').textContent = 'The remote could not be reviewed. Nothing was changed.'"
-    hx-on::response-error="document.getElementById('git-result').textContent = 'The remote could not be reviewed. Nothing was changed.'">Use the remote's version</button></div>
-</div>{{end}}
+    hx-on::response-error="document.getElementById('git-result').textContent = 'The remote could not be reviewed. Nothing was changed.'">Use the remote's version</button></div>{{template "ui/alert-end"}}{{end}}

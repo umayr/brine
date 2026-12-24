@@ -1,0 +1,3 @@
+{{/* ui/container-state: an engine.ContainerInfo on its own page. Something wrong or not known is an alert with the exit
+     code the engine reported; anything else its mark and word. */ -}}
+{{define "ui/container-state"}}{{$k := containerClass .}}{{if or (eq $k.Mark "wrong") (eq $k.Mark "unknown")}}{{template "ui/alert-open" (dict "Level" $k.Mark)}}<b>{{.Name}}</b> <span>{{$k.Label}}{{with $k.ExitCode}}, exit {{.}}{{end}}</span>{{template "ui/alert-close"}}{{else}}{{template "ui/state" (dict "Tone" $k.Tone "Mark" $k.Mark "Label" $k.Label)}}{{end}}{{end}}

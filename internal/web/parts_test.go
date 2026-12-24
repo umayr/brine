@@ -1,0 +1,151 @@
+package web
+
+import (
+	"bytes"
+	"strings"
+	"testing"
+	"time"
+)
+
+func renderPart(t *testing.T, name string, data any) string {
+	t.Helper()
+	ts, err := parseTemplates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := ts.pages["dashboard.html"].ExecuteTemplate(&buf, name, data); err != nil {
+		t.Fatalf("%s: %v", name, err)
+	}
+	return buf.String()
+}
+
+func assertPart(t *testing.T, out string, want, unwanted []string) {
+	t.Helper()
+	for _, s := range want {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q in %s", s, out)
+		}
+	}
+	for _, s := range unwanted {
+		if strings.Contains(out, s) {
+			t.Errorf("unexpected %q in %s", s, out)
+		}
+	}
+}
+
+// A tone nobody mapped is never drawn as fine.
+func TestMarkKinds(t *testing.T) {
+	for tone, want := range map[string]string{
+		"ok": "ok", "success": "ok", "off": "off", "neutral": "off", "err": "wrong", "error": "wrong", "warn": "wrong",
+		"warning": "wrong", "wrong": "wrong", "waiting": "waiting", "info": "waiting", "run": "waiting",
+		"unknown": "unknown", "": "unknown", "stale": "unknown",
+	} {
+		if got := markKind(tone); got != want {
+			t.Errorf("markKind(%q) = %q, want %q", tone, got, want)
+		}
+	}
+}
+
+func TestMarkPartial(t *testing.T) {
+	assertPart(t, renderPart(t, "ui/mark", map[string]any{"Kind": "wrong", "Label": "Failed"}),
+		[]string{`class="ui-mark ui-mark-wrong"`, `role="img"`, `aria-label="Failed"`, `data-tip="Failed"`}, []string{"aria-hidden"})
+	assertPart(t, renderPart(t, "ui/mark", map[string]any{"Kind": "ok"}), []string{`aria-hidden="true"`}, []string{"data-tip", `role="img"`})
+	// A quiet fine state is the mark alone; any other state keeps its word.
+	assertPart(t, renderPart(t, "ui/state", map[string]any{"Tone": "ok", "Label": "Running", "Quiet": true}), []string{`aria-label="Running"`}, []string{"ui-word"})
+	assertPart(t, renderPart(t, "ui/state", map[string]any{"Tone": "unknown", "Label": "Unknown", "Quiet": true}), []string{`<span class="ui-word ui-word-unknown">Unknown</span>`}, nil)
+}
+
+func TestPipsPartial(t *testing.T) {
+	if got := strings.TrimSpace(renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}}))); got != "" {
+		t.Errorf("one container has no pips: %s", got)
+	}
+	assertPart(t, renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}, {State: "run", Name: "db"}})),
+		[]string{`class="ui-pips"`, "2 containers, both running", `data-tip=`}, nil)
+	var many []pip
+	for range 11 {
+		many = append(many, pip{State: "run", Name: "w"})
+	}
+	view := pips(many)
+	assertPart(t, renderPart(t, "ui/pips", view), []string{"11 containers, all running", "+3"}, nil)
+	// A state nobody knows is never counted as running.
+	assertPart(t, renderPart(t, "ui/pips", pips([]pip{{State: "run", Name: "web"}, {State: "ok", Name: "db"}})), []string{"2 containers: 1 running, 1 last reported", "ui-pip-stale"}, []string{"both running", "all running", "ui-pip-ok"})
+}
+
+func TestMeterPartial(t *testing.T) {
+	assertPart(t, renderPart(t, "ui/meter", meter(40, "Disk", "40%", false)), []string{`class="ui-meter`, "Disk", "40%", `width="40"`}, []string{"ui-meter-hot", "style="})
+	assertPart(t, renderPart(t, "ui/meter", meter(93, "Disk", "93%", false)), []string{"ui-meter-hot"}, nil)
+	assertPart(t, renderPart(t, "ui/meter", meter(93, "Disk", "93%", true)), []string{"ui-meter-stale"}, nil)
+}
+
+func TestHerePartial(t *testing.T) {
+	assertPart(t, renderPart(t, "ui/here", nil), []string{`class="ui-here"`, ">here<", "the machine Brine runs on"}, nil)
+}
+
+func TestAlertPartial(t *testing.T) {
+	attrs, err := attr("data-attention", "err", "hidden", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := renderPart(t, "ui/alert", map[string]any{
+		"Level": "wrong", "Subject": "<b>x", "Href": "/stacks/x", "On": "on attic", "Text": "Degraded", "Tip": `exit "1"`,
+		"At": time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC), "AtLabel": "read",
+		"Actions": []alertAction{{Label: "Open", Href: "/stacks/x", Aria: "Open: x"}, {Label: "Logs", Href: "/logs"}},
+		"Attr":    attrs,
+	})
+	assertPart(t, out, []string{
+		"ui-alert ui-alert-wrong ui-alert-linked", "ui-mark-wrong", `aria-label="Wrong"`, `<a href="/stacks/x">&lt;b&gt;x</a>`,
+		"<i>on attic</i>", "<span>Degraded</span>", "<small>read ", `datetime="2026-12-01T10:00:00Z"`,
+		`<span class="sr-only">. exit &#34;1&#34;</span>`, `data-tip="exit &#34;1&#34;"`, `data-attention="err"`,
+		"ui-button-outline", "ui-button-ghost", `aria-label="Open: x"`,
+	}, []string{"<b>x"})
+	// The reason is on the mark too, so a tap on a touch screen reads it.
+	if n := strings.Count(out, `data-tip="exit &#34;1&#34;"`); n != 2 {
+		t.Errorf("tip is on %d elements, want the mark and the words", n)
+	}
+	if level := renderPart(t, "ui/alert", map[string]any{"Level": "unknown", "Text": "Not read"}); !strings.Contains(level, "ui-mark-unknown") || !strings.Contains(level, `aria-label="Not known"`) || strings.Contains(level, "ui-alert-actions") {
+		t.Errorf("unknown alert: %s", level)
+	}
+	assertPart(t, renderPart(t, "ui/okline", "Saved"), []string{"ui-okline", "ui-mark-ok", `role="status"`, "Saved"}, []string{"ui-alert"})
+	for _, name := range []string{"onclick", "style", "href", `data-x" onload="`} {
+		if _, err := attr(name, "1"); err == nil {
+			t.Errorf("attr(%q) was accepted", name)
+		}
+	}
+}
+
+func TestNoticeLevel(t *testing.T) {
+	for _, tc := range []struct{ tone, title, want string }{
+		{"error", "Deploy failed", "wrong"},
+		{"warning", "Outcome unknown", "unknown"},
+		{"error", "Not confirmed", "unknown"},
+		{"warning", "Host disconnected", "unknown"},
+		{"unknown", "State", "unknown"},
+		{"info", "Heads up", "waiting"},
+		{"warning", "Old data", "wrong"},
+	} {
+		if got := noticeLevel(tc.tone, tc.title); got != tc.want {
+			t.Errorf("noticeLevel(%q, %q) = %q, want %q", tc.tone, tc.title, got, tc.want)
+		}
+	}
+}
+
+func TestAttentionLevels(t *testing.T) {
+	for _, tc := range []struct {
+		item attentionItem
+		want string
+	}{
+		{attentionItem{Sev: attentionErr, Kind: "Up failed"}, "wrong"},
+		{attentionItem{Sev: attentionUnknown, Kind: "Unavailable"}, "unknown"},
+		{attentionItem{Sev: attentionWarn, Kind: "Waiting for approval"}, "waiting"},
+		{attentionItem{Sev: attentionWarn, Kind: "Restarting"}, "wrong"},
+	} {
+		if got := tc.item.Level(); got != tc.want {
+			t.Errorf("%s: level %q, want %q", tc.item.Kind, got, tc.want)
+		}
+	}
+	items := []attentionItem{{Sev: attentionWarn, Kind: "Waiting for approval"}, {Sev: attentionUnknown}}
+	if got := highestLevel(items); got != "unknown" {
+		t.Errorf("unknown outranks waiting: %q", got)
+	}
+}

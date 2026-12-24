@@ -4,13 +4,13 @@
     <a id="{{$p}}-name-{{$r.ID}}" href="{{if .Host}}/hosts/{{.Host}}/containers/{{else}}/containers/{{end}}{{$r.ID}}">{{$r.Name}}</a>
     <div class="ui-cell-sub" title="{{$r.ID}}">{{shortID $r.ID}}</div>
   </td>
-  <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" $r.Tone "Label" $r.Label)}}</td>
+  <td class="ui-cell-state">{{template "ui/state" (dict "Tone" $r.Tone "Label" $r.Label "Quiet" true)}}</td>
   <td class="ui-cell-muted" data-l="">{{$r.Status}}</td>
   <td class="ui-cell-muted" data-l="Restarts">{{if $r.Restarts}}{{$r.Restarts}}{{else}}<span class="ui-cell-sub" title="Restart count not reported">—</span>{{end}}</td>
   <td class="ui-cell-muted" data-l="">{{template "ui/image-ref" $r.Image}}</td>
   <td class="ui-cell-muted" data-l="">{{range $r.Ports}}{{.}} {{end}}</td>
   <td class="ui-cell-act ui-cell-right">
-    <a href="{{if .Host}}/hosts/{{.Host}}/containers/{{else}}/containers/{{end}}{{$r.ID}}#container-logs" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{$r.Name}}">{{icon "scroll-text"}}<span>Logs</span></a>
+    <a href="{{if .Host}}/hosts/{{.Host}}/containers/{{else}}/containers/{{end}}{{$r.ID}}#container-logs" class="ui-button ui-button-ghost ui-button-xs" aria-label="Logs for {{$r.Name}}">Logs</a>
     {{if and .Console (eq $r.State "running")}}<button type="button" class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-console-open data-console-url="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/console" data-console-name="{{$r.Name}}">{{icon "terminal"}}<span>Console</span></button>{{end}}
     {{if not .CanRun}}{{else if or (eq $r.State "running") (eq $r.State "restarting")}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/stop" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Stop</button>
     {{else}}<button class="ui-button ui-button-ghost ui-button-xs" aria-describedby="{{$p}}-name-{{$r.ID}}" data-stack-container-action hx-post="{{if .Host}}/web/hosts/{{.Host}}/containers/{{else}}/web/containers/{{end}}{{$r.ID}}/start" hx-swap="none" hx-disabled-elt="this" hx-request='{"timeout":0}'>Start</button>{{end}}

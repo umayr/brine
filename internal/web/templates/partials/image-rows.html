@@ -38,8 +38,8 @@ function removeImage(id) {
 }
 function imageNotRemoved(title, text) {
   const banner = document.getElementById('image-action-uncertain');
-  banner.querySelector('.ui-banner-title').textContent = title || 'Not confirmed';
-  banner.querySelector('.ui-banner-text').textContent = text || 'Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.';
+  banner.querySelector('[data-notice-title]').textContent = title || 'Not confirmed';
+  banner.querySelector('[data-notice-text]').textContent = text || 'Image removal could not be confirmed. Inventory may be stale; refresh and inspect before retrying.';
   banner.hidden = false;
 }
 </script>

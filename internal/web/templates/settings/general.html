@@ -3,14 +3,14 @@
 {{define "title"}}General — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "general" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">General</h2>
   <p class="set-lead">Manage how you sign in to Brine and how your scripts access its API.</p>
   {{if not .BrowserSession}}
-  <p class="ui-notice ui-notice-info">{{if .AuthEnabled}}Sign in with a browser session to manage credentials.{{else}}Authentication is disabled. Credentials can’t be managed here.{{end}}</p>
+  <p class="ui-note">{{if .AuthEnabled}}Sign in with a browser session to manage credentials.{{else}}Authentication is disabled. Credentials can’t be managed here.{{end}}</p>
   {{else}}
-  <noscript><p class="ui-notice ui-notice-info">Managing credentials requires JavaScript.</p></noscript>
+  <noscript><p class="ui-note">Managing credentials requires JavaScript.</p></noscript>
   <section class="set-section" aria-labelledby="signin-heading">
     <h3 id="signin-heading" class="set-subhead">Sign-in</h3>
     <p class="set-lead">Update the administrator username or password.</p>
@@ -73,7 +73,7 @@
     <p class="ui-label-hint">Managed by deployment · A metrics key can’t be made while both the password and token are set by flags or environment.</p>
     {{end}}
   </section>
-  <div id="general-warning" class="ui-notice ui-notice-warning" role="status" hidden></div>
+  {{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "id" "general-warning" "hidden" ""))}}<span id="general-warning-text"></span>{{template "ui/alert-close"}}
   {{with .Updates}}
   <section class="set-section" aria-labelledby="updates-heading">
     <h3 id="updates-heading" class="set-subhead">Image updates</h3>
@@ -97,7 +97,7 @@
       <label for="general-current-password" class="ui-label-text">Current password</label>
       <input class="ui-input" id="general-current-password" type="password" autocomplete="current-password" required autofocus>
     </div>
-    <p id="general-error" class="ui-notice ui-notice-error" role="alert" hidden></p>
+    {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert" "Attr" (attr "id" "general-error" "hidden" ""))}}<span id="general-error-text"></span>{{template "ui/alert-close"}}
     <div class="ui-dialog-actions">
       <button type="button" class="ui-button ui-button-ghost" id="general-cancel">Cancel</button>
       <button type="submit" class="ui-button ui-button-primary" id="general-submit"></button>

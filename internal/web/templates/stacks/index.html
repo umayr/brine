@@ -5,7 +5,7 @@
 {{define "content"}}
 <div class="stacks-page">
   <div class="ui-head">
-    <h1 class="ui-head-title" id="stack-inventory-heading">Stacks<span class="ui-head-count" data-stack-count></span></h1>
+    <h1 class="sr-only" id="stack-inventory-heading">Stacks<span class="ui-head-count" data-stack-count></span></h1>
     <span class="ui-head-spacer"></span>
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary" data-palette-action="New stack" data-key="n">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </div>

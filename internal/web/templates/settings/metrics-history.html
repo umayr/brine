@@ -2,7 +2,7 @@
 {{define "title"}}Metrics History — Brine{{end}}
 {{define "header"}}{{end}}
 {{define "content"}}
-<div class="ui-head"><h1 class="ui-head-title">Settings</h1></div>
+<h1 class="sr-only">Settings</h1>
 <div class="ui-settings">{{template "ui/settings-nav" (dict "At" "metrics-history" "SSO" .SSO)}}<div class="ui-settings-body">
   <h2 class="ui-section-title">Metrics History</h2>
   <section class="set-section" aria-labelledby="metrics-history-heading" id="metrics-history">
@@ -26,7 +26,7 @@
     <h3 id="metrics-history-clear-heading" class="set-subhead">Clear History</h3>
     <p class="set-lead">Delete the samples older than an age you choose, for one host or all hosts, including hosts that are no longer paired. Nothing is deleted until you confirm the review, which shows the time range, the number of samples and the file's size first.</p>
     {{if .ClearError}}
-      <p class="ui-notice ui-notice-err" role="alert">{{.ClearError}}</p>
+      {{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.ClearError}}</span>{{template "ui/alert-close"}}
     {{else}}
       <form class="set-actions" method="get" action="/settings/metrics-history/clear">
         <label class="ui-field"><span class="ui-label-text">Host</span><select class="ui-select" name="host">{{range .Hosts}}<option value="{{.Value}}">{{.Label}}</option>{{end}}</select></label>

@@ -28,8 +28,6 @@
 .nf-result { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; }
 .nf-result:empty { display: none; }
 /* Diagnostics returned by validate: raw Dill output keeps its line breaks in monospace. */
-.nf-result .ui-notice { margin: 0; white-space: normal; }
-.nf-result .ui-notice pre { margin: 0; font-family: var(--font-family-code); font-size: var(--font-size-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
 .nf-poll { width: 8rem; }
 /* Four sources do not fit one row on a narrow screen. */
 #source-selector .ui-seg { flex-wrap: wrap; }

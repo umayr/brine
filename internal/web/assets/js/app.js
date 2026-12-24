@@ -3,6 +3,8 @@
 // behaviour only. Nothing here mutates server state: the palette navigates or clicks a
 // control the page already exposes (data-palette-action).
 
+import './tip.js';
+
 const $ = (selector, root = document) => root.querySelector(selector);
 const $$ = (selector, root = document) => Array.from(root.querySelectorAll(selector));
 const isVisible = el => !el.hidden && !el.closest('[hidden]') && el.getClientRects().length > 0;

@@ -5,7 +5,7 @@
 {{define "content"}}
 <div class="dash">
   <header class="ui-head">
-    <h1 class="ui-head-title">Dashboard</h1>
+    <h1 class="sr-only">Dashboard</h1>
     <span class="ui-head-spacer"></span>
     {{if .CanOwn}}<a href="/stacks/new" class="ui-button ui-button-primary ui-button-sm" data-palette-action="New stack">{{icon "plus"}}<span>New stack</span></a>{{end}}
   </header>
@@ -35,7 +35,7 @@
           <td class="ui-cell-name">{{.Action}}</td>
           <td data-l="Stack"><a href="/stacks/{{.Stack}}">{{.Stack}}</a></td>
           <td class="ui-cell-muted" data-l="By"><bdi>{{.Actor}}</bdi></td>
-          <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Outcome)}}</td>
+          <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Label" .Outcome)}}</td>
         </tr>{{end}}
       </tbody>
     </table>

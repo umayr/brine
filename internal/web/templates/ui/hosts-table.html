@@ -18,7 +18,7 @@
     {{range .Hosts}}
     <tr class="ui-row" data-row data-href="{{.RowHref}}" data-host="{{.ID}}" data-host-metrics="{{.Metrics}}" data-joined="{{.Joined}}" id="host-{{.ID}}">
       <td class="ui-cell-name"><a class="hosts-name" href="{{.Href}}"><bdi>{{.Name}}</bdi></a>{{if .RemoteAddr.Known}}<div class="ui-cell-sub hosts-addr" title="Where Brine's last connection from this host came from. A proxy in front of Brine can change it.">{{.RemoteAddr.Text}}</div>{{end}}{{if .Local}}{{with .Location}}<div class="ui-cell-sub">{{.}}</div>{{end}}<div><a class="ui-button ui-button-ghost ui-button-sm hosts-containers" href="/containers">{{icon "arrow-right"}}<span>Containers</span></a></div>{{end}}</td>
-      <td class="ui-cell-state">{{template "ui/badge" (dict "Tone" .Tone "Label" .Label)}}{{with .Note}}<div class="ui-cell-sub hosts-note">{{.}}</div>{{end}}<div class="ui-cell-sub hosts-live-note" data-live-note hidden></div></td>
+      <td class="ui-cell-state">{{template "ui/state" (dict "Tone" .Tone "Mark" (hostMark .Tone .Label) "Label" .Label)}}{{with .Note}}<div class="ui-cell-sub hosts-note">{{.}}</div>{{end}}<div class="ui-cell-sub hosts-live-note" data-live-note hidden></div></td>
       <td class="hosts-metric" data-l="CPU">{{template "hosts-metric" (dict "Host" . "Key" "cpu")}}</td>
       <td class="hosts-metric" data-l="Memory">{{template "hosts-metric" (dict "Host" . "Key" "mem")}}</td>
       <td class="ui-cell-num hosts-disk" data-l="Disk">{{if eq .Metrics "live"}}<span data-live="disk"><span class="hosts-unknown" title="Waiting for the first sample">—</span></span>{{else if eq .Metrics "off"}}<span class="ui-cell-muted" title="{{.MetricsNote}}">off</span>{{else}}<span class="hosts-unknown" title="{{.MetricsNote}}">—</span>{{end}}</td>

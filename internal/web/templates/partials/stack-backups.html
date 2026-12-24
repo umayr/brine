@@ -1,7 +1,7 @@
-  <p class="ui-notice ui-notice-warning" data-backup-unproven>Not proven: no restore has been tested.</p>
-  {{if .Error}}<p class="ui-notice ui-notice-error" role="alert">{{.Error}}</p>{{end}}
-  {{if .Notice}}<p class="ui-notice ui-notice-info" role="status">{{.Notice}}</p>{{end}}
-  {{if .Off}}<p class="ui-notice ui-notice-warning" role="status" data-backup-off>{{.Off}}</p>
+  {{template "ui/alert-open" (dict "Level" "waiting" "Attr" (attr "data-backup-unproven" ""))}}<span>Not proven: no restore has been tested.</span>{{template "ui/alert-close"}}
+  {{if .Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "alert")}}<span>{{.Error}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Notice}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status")}}<span>{{.Notice}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if .Off}}{{template "ui/alert-open" (dict "Level" "waiting" "Role" "status" "Attr" (attr "data-backup-off" ""))}}<span>{{.Off}}</span>{{template "ui/alert-close"}}
   {{else}}
   <section class="ui-panel variables-panel" aria-labelledby="backup-last-title">
     <div class="variables-panel-header">
@@ -17,14 +17,14 @@
     <div class="stack-inset" data-backup-last>
       {{with .Last}}
       <div class="ui-meta">
-        <span><span class="ui-meta-l">Result</span>{{template "ui/badge" (dict "Tone" $.Tone "Label" $.Label)}}</span>
+        <span><span class="ui-meta-l">Result</span>{{template "ui/state" (dict "Tone" $.Tone "Label" $.Label)}}</span>
         <span><span class="ui-meta-l">Time</span><span class="relative-time"><time data-relative datetime="{{.CreatedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{.CreatedAt.UTC.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>
         <span><span class="ui-meta-l">Backup ID</span><span class="stack-mono stack-break">{{if .BackupID}}{{.BackupID}}{{else}}none: it did not start{{end}}</span></span>
       </div>
       {{if $.Why}}<p class="stack-help">{{$.Why}}</p>{{end}}
       {{if and $.BlockedByUnsure $.CanOwn}}<p class="stack-help">An unresolved request holds later runs. Inspect the target, then mark it in <a href="/settings/webhooks#unresolved">unresolved requests</a>, and acknowledge it in History if it is listed there.</p>{{end}}
       {{else}}<p class="stack-help">No run is recorded.</p>{{end}}
-      {{if .ConcernKind}}<p class="ui-notice ui-notice-{{if eq .ConcernTone "err"}}error{{else}}warning{{end}}" role="status" data-backup-attention><span><strong>{{.ConcernKind}}.</strong> {{.ConcernReason}}</span></p>{{end}}
+      {{if .ConcernKind}}{{template "ui/alert-open" (dict "Level" (noticeLevel .ConcernTone .ConcernKind) "Role" "status" "Attr" (attr "data-backup-attention" ""))}}<b>{{.ConcernKind}}.</b> <span>{{.ConcernReason}}</span>{{template "ui/alert-close"}}{{end}}
     </div>
     {{end}}
   </section>

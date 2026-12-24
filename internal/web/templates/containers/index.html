@@ -1,17 +1,13 @@
 {{template "layout.html" .}}
 
 {{define "title"}}Containers — Brine{{end}}
-{{define "header"}}Containers{{end}}
+{{define "header"}}{{end}}
 
 {{define "content"}}
 {{if .Groups}}{{template "containers-grouped" .}}{{else}}
 <div class="inv" data-inventory-view="containers">
-  <header class="ui-head"><h1 id="containers-heading" class="ui-head-title" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1></header>
-  <div id="container-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title">Not confirmed</span>
-    <span class="ui-banner-text">A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>
-    <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-get="/web/containers" hx-target="#containers-body" hx-swap="innerHTML" hx-sync="#containers-body:replace">Refresh containers</button>
-  </div>
+  <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>{{template "ui/alert-close"}}
   <div class="ui-toolbar" data-inventory-controls="containers-body" hidden>
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter by name, image or stack" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <div class="ui-chips" role="group" aria-label="Filter by state">
@@ -89,15 +85,9 @@ document.body.addEventListener('htmx:beforeRequest', event => {
 
 {{define "containers-grouped"}}
 <div class="inv" data-inventory-view="containers">
-  <header class="ui-head"><h1 id="containers-heading" class="ui-head-title" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1></header>
-  <div id="host-action-notice" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title" data-notice-title></span>
-    <span class="ui-banner-text" data-notice-text></span>
-  </div>
-  <div id="container-action-uncertain" class="ui-banner ui-banner-warn" role="alert" hidden>
-    <span class="ui-banner-title">Not confirmed</span>
-    <span class="ui-banner-text">A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>
-  </div>
+  <h1 id="containers-heading" class="sr-only" tabindex="-1">Containers<span class="ui-head-count" data-inventory-count aria-hidden="true"></span></h1>
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "host-action-notice" "hidden" ""))}}<b data-notice-title></b> <span data-notice-text></span>{{template "ui/alert-close"}}
+  {{template "ui/alert-open" (dict "Level" "unknown" "Role" "alert" "Attr" (attr "id" "container-action-uncertain" "hidden" ""))}}<b data-notice-title>Not confirmed</b> <span data-notice-text>A container action could not be confirmed. Inventory may be stale; inspect the container before retrying.</span>{{template "ui/alert-close"}}
   <div class="ui-toolbar" data-inventory-controls="containers-groups">
     <label class="ui-filter">{{icon "search"}}<span class="sr-only">Search containers</span><input type="search" data-inventory-search data-filter placeholder="Filter by name, image or stack" autocomplete="off">{{template "ui/kbd" "/"}}</label>
     <div class="ui-chips" role="group" aria-label="Filter by state">

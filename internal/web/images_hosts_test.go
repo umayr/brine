@@ -207,7 +207,7 @@ func TestHostImagePullOutcomes(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 
 	w := rig.post(pull(id), url.Values{"ref": {"alpine"}})
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ui-notice-info") || len(eng.Pulls()) != 1 {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ui-alert-waiting") || len(eng.Pulls()) != 1 {
 		t.Fatalf("pull: %d %s %v", w.Code, w.Body, eng.Pulls())
 	}
 	if g := rig.get("/web/host-groups/" + id + "?kind=images").Body.String(); !strings.Contains(g, "alpine") {
@@ -216,7 +216,7 @@ func TestHostImagePullOutcomes(t *testing.T) {
 	// A stream that breaks is unknown, and is asked once.
 	eng.BreakPulls(true)
 	w = rig.post(pull(id), url.Values{"ref": {"redis"}})
-	if !strings.Contains(w.Body.String(), "ui-notice-warning") || !strings.Contains(w.Body.String(), "could not be confirmed") || strings.Contains(w.Body.String(), "ui-notice-info") {
+	if !strings.Contains(w.Body.String(), "ui-alert-unknown") || !strings.Contains(w.Body.String(), "could not be confirmed") || strings.Contains(w.Body.String(), "ui-alert-waiting") {
 		t.Errorf("broken stream: %s", w.Body)
 	}
 	if n := len(eng.Pulls()); n != 2 {
@@ -289,7 +289,7 @@ func TestHostImagePullWithRegistryCredentials(t *testing.T) {
 	eng := hosttest.NewEngine("e")
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	w := rig.post(pull(id), credentialForm(nil))
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ui-notice-info") || w.Header().Get("Cache-Control") != "no-store" {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "ui-alert-waiting") || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("pull: %d %v %s", w.Code, w.Header(), w.Body)
 	}
 	got := eng.CredentialPulls()
@@ -360,7 +360,7 @@ func TestHostImagePullWithCredentialsIsNeverRetried(t *testing.T) {
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
 	eng.BreakPulls(true)
 	w := rig.post(pull(id), credentialForm(nil))
-	if !strings.Contains(w.Body.String(), "ui-notice-warning") || strings.Contains(w.Body.String(), "ui-notice-info") || strings.Contains(w.Body.String(), "s3cret-pull-token") {
+	if !strings.Contains(w.Body.String(), "ui-alert-unknown") || strings.Contains(w.Body.String(), "ui-alert-waiting") || strings.Contains(w.Body.String(), "s3cret-pull-token") {
 		t.Errorf("broken stream: %s", w.Body)
 	}
 	if n := len(eng.CredentialPulls()); n != 1 {
@@ -381,7 +381,7 @@ func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
 	} {
 		w := rig.post(pull(id), form)
 		body := w.Body.String()
-		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error, such as a refused login or a missing image. Nothing was pulled.") || strings.Contains(body, "could not be confirmed") {
+		if !strings.Contains(body, "ui-alert-wrong") || !strings.Contains(body, "alpha reported an image pull error, such as a refused login or a missing image. Nothing was pulled.") || strings.Contains(body, "could not be confirmed") {
 			t.Errorf("%s: not a known failure: %s", name, body)
 		}
 		if strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
@@ -395,13 +395,13 @@ func TestHostImagePullEngineReportedErrorIsKnown(t *testing.T) {
 	for name, form := range map[string]url.Values{"plain": {"ref": {registryRef}}, "credentials": credentialForm(nil)} {
 		w := rig.post(pull(id), form)
 		body := w.Body.String()
-		if !strings.Contains(body, "ui-notice-error") || !strings.Contains(body, "alpha reported an image pull error, such as a refused login or a missing image. Nothing was pulled.") || strings.Contains(body, "could not be confirmed") || strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
+		if !strings.Contains(body, "ui-alert-wrong") || !strings.Contains(body, "alpha reported an image pull error, such as a refused login or a missing image. Nothing was pulled.") || strings.Contains(body, "could not be confirmed") || strings.Contains(body, "synthetic-registry-text") || strings.Contains(body, "s3cret-pull-token") {
 			t.Errorf("%s: a refused pull is not a known failure: %s", name, body)
 		}
 	}
 	eng.RefusePulls(false)
 	eng.BreakPulls(true)
-	if w := rig.post(pull(id), credentialForm(nil)); !strings.Contains(w.Body.String(), "ui-notice-warning") || !strings.Contains(w.Body.String(), "could not be confirmed") {
+	if w := rig.post(pull(id), credentialForm(nil)); !strings.Contains(w.Body.String(), "ui-alert-unknown") || !strings.Contains(w.Body.String(), "could not be confirmed") {
 		t.Errorf("a broken stream is no longer unknown: %s", w.Body)
 	}
 }
