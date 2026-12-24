@@ -19,7 +19,7 @@
         <label class="ui-field"><span class="ui-label-text">Time zone</span><input class="ui-input" name="zone" required maxlength="100" value="{{.Form.Zone}}" placeholder="Europe/London"></label>
       </div>
       <label class="ui-field stack-update-rule-wait"><span class="ui-label-text">Wait, in days</span><input class="ui-input" type="number" name="wait" min="0" max="30" inputmode="numeric" value="{{with .Form.WaitDays}}{{.}}{{end}}" placeholder="as in Settings ({{.DefaultWait}})"></label>
-      <p class="stack-help">A new version is taken once it has been out this long. Empty: as in <a href="/settings/updates">Settings</a>.</p>
+      <p class="stack-help">A new version is taken this long after Brine first saw it. Empty: as in <a href="/settings/updates">Settings</a>.</p>
       <p class="stack-help">An update starts in these hours, saves data first when the recipe says how, and one under way is not cut off. Patch and minor also change the recipe. A major version is always yours to make.</p>
       <div class="ui-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button>{{if .Rule}}<button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/stacks/{{.Stack}}/update-rule/off" hx-target="#stack-update-rule" hx-swap="outerHTML" hx-disabled-elt="this">Turn off</button>{{end}}</div>
     </form>

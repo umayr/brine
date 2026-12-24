@@ -24,7 +24,7 @@
     <form hx-post="/settings/updates/wait" hx-swap="none" hx-disabled-elt="find button"
       hx-on::after-request="document.getElementById('wait-status').textContent = event.detail.successful ? 'Saved.' : (event.detail.xhr.responseText || 'The setting may not be saved. Reload before relying on it.')">
       <div class="ui-field-row">
-        <div><label for="wait-days" class="ui-field-row-label">Days a new version waits</label><div id="wait-days-desc" class="ui-field-row-desc">A rule takes a version once it has been out this long, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.</div></div>
+        <div><label for="wait-days" class="ui-field-row-label">Days a new version waits</label><div id="wait-days-desc" class="ui-field-row-desc">A rule takes a version this long after Brine first saw it, so that one withdrawn the next day is not taken. 0 is no wait; 3 is a good start. Each rule can have its own.</div></div>
         <input class="ui-input set-days" type="number" id="wait-days" name="days" min="0" max="30" required inputmode="numeric" value="{{.Days}}" aria-describedby="wait-days-desc">
       </div>
       <div class="set-actions"><button type="submit" class="ui-button ui-button-primary ui-button-sm">Save</button><span id="wait-status" class="set-note" role="status"></span></div>
