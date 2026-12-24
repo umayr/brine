@@ -270,7 +270,7 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 	if auth.IsOwner(r) && auth.CookieAuthenticated(r) {
 		detail.Updates = h.shownUpdates(stack)
 		if detail.Updates != nil {
-			detail.Updates.MayCheck = mayOf(r).CanRun()
+			detail.Updates.MayCheck, detail.Updates.MayChange = mayOf(r).CanRun(), mayOf(r).CanOwn()
 		}
 	}
 	detail.Console = h.consoleShown(r, stack.Host)

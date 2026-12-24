@@ -145,6 +145,8 @@ type deployHost struct {
 	checked []string
 	// updateState, when set, answers every check for a newer image.
 	updateState agentapi.UpdateState
+	// newer are the later versions of the web service's tag.
+	newer []*agentapi.NewerTag
 	// saves and restoring say the agent reports snapshots and restore; saved is
 	// its list of them, savedErr the listing's error, steps a plan's saved data
 	// and dataUnknown the services it reports as unknown.

@@ -178,25 +178,49 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 }
 
 func (u updateSource) Ask(ctx context.Context, host string, r *agentapi.CheckImageUpdateRequest) (*agentapi.CheckImageUpdateResponse, error) {
-	support, err := u.h.hostDeploy.Supports(ctx, host)
+	client, support, err := u.agent(ctx, host)
 	if err != nil {
-		return nil, updates.ErrHost
+		return nil, err
 	}
 	if !support.ImageUpdates {
 		return nil, updates.ErrUnsupported
 	}
-	client, err := u.h.deployClient(host)
-	if err != nil {
-		return nil, updates.ErrHost
-	}
 	answer, err := client.CheckImageUpdate(ctx, r)
-	if status.Code(err) == codes.Unimplemented {
+	return answer, askError(err)
+}
+
+func (u updateSource) AskVersions(ctx context.Context, host string, r *agentapi.CheckImageVersionsRequest) (*agentapi.CheckImageVersionsResponse, error) {
+	client, support, err := u.agent(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	if !support.ImageVersions {
 		return nil, updates.ErrUnsupported
 	}
+	answer, err := client.CheckImageVersions(ctx, r)
+	return answer, askError(err)
+}
+
+func (u updateSource) agent(ctx context.Context, host string) (agentapi.HostServiceClient, hostdeploy.Support, error) {
+	support, err := u.h.hostDeploy.Supports(ctx, host)
 	if err != nil {
-		return nil, updates.ErrHost
+		return nil, support, updates.ErrHost
 	}
-	return answer, nil
+	client, err := u.h.deployClient(host)
+	if err != nil {
+		return nil, support, updates.ErrHost
+	}
+	return client, support, nil
+}
+
+func askError(err error) error {
+	switch {
+	case err == nil:
+		return nil
+	case status.Code(err) == codes.Unimplemented:
+		return updates.ErrUnsupported
+	}
+	return updates.ErrHost
 }
 
 // ---------------------------------------------------------------- what is shown
@@ -206,6 +230,10 @@ type updateView struct {
 	Stack string `json:"-"`
 	// MayCheck is whether to offer checking again, which a viewer may not.
 	MayCheck bool `json:"-"`
+	// MayChange is whether to offer editing the recipe, which is an owner's.
+	MayChange bool `json:"-"`
+	// OOB renders the versions to replace those of the page.
+	OOB bool `json:"-"`
 	// Enabled is whether checks run in the background.
 	Enabled bool `json:"enabled"`
 	// Known is false until the stack's current deploy has been checked.
@@ -213,6 +241,8 @@ type updateView struct {
 	Checked  *time.Time        `json:"checked_at,omitempty"`
 	Note     string            `json:"note,omitempty"`
 	Services []updates.Service `json:"services"`
+	// NoVersions says the host's agent cannot look for later versions.
+	NoVersions bool `json:"no_versions,omitempty"`
 	// Current is set when a service was found to run what the registry has.
 	Current bool `json:"-"`
 	// Available names the services with an update.
@@ -235,9 +265,12 @@ func (h *Handler) updateViewOf(st *store.Stack) *updateView {
 	if !ok {
 		return v
 	}
-	v.Known, v.Checked, v.Note = r.Note == "", r.Asked(), r.Note
+	v.Known, v.Checked, v.Note, v.NoVersions = r.Note == "", r.Asked(), r.Note, r.NoVersions
 	for _, s := range r.Services {
 		s.ImageID = ""
+		if s.Versions != nil {
+			s.Versions.Source = releaseNotes(s.Versions.Source)
+		}
 		v.Services = append(v.Services, s)
 		switch s.State {
 		case updates.Current:
@@ -335,7 +368,7 @@ func (h *Handler) stackUpdates(w http.ResponseWriter, r *http.Request) {
 	if failed {
 		v.Note = "The check could not be saved."
 	}
-	v.MayCheck = true // the route is a deployer's
+	v.MayCheck, v.MayChange, v.OOB = true, mayOf(r).CanOwn(), true // the route is a deployer's
 	h.renderPartial(w, r, "stack-updates-check", v)
 }
 

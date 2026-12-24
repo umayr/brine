@@ -40,7 +40,7 @@
   </div>
 
   {{if .HostNote}}{{template "ui/alert-open" (dict "Level" (noticeLevel "warn" .HostNote) "Role" "status" "Attr" (attr "id" "stack-host-note"))}}<span>{{.HostNote}}</span>{{template "ui/alert-close"}}{{end}}
-  {{with .Updates}}{{template "stack-updates" .}}{{end}}
+  {{with .Updates}}{{template "stack-updates" .}}{{template "stack-versions" .}}{{end}}
   {{if .NeededSecrets}}{{template "ui/needed-secrets" .}}{{end}}
 
   {{$engineReason := "Update config.engine to match the runtime engine first"}}

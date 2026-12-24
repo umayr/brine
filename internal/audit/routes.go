@@ -33,6 +33,7 @@ var Routes = map[string]Rule{
 	// Checks for newer images.
 	"POST /settings/general/image-updates": {"settings.image-updates", nil},
 	"POST /web/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
+	"POST /web/stacks/{name}/version":      {"stack.image.version", []string{"name"}},
 	"POST /api/stacks/{name}/updates":      {"stack.updates.check", []string{"name"}},
 
 	// Backup.
