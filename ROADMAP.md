@@ -20,12 +20,11 @@ Nothing below is implemented as described.
   with the editor as the fallback.
 - **Projects:** explicit, reviewable Pkl dependency resolution
   (`PklProject.deps.json` and lockfiles).
-- **Recipes:** versioned catalogs anyone can host, pointing to immutable Pkl
-  packages, showing source and version. Upgrades reviewed like any change.
+- **Recipes:** [catalog](docs/catalog.md) apps as immutable, versioned Pkl
+  packages. Upgrades reviewed like any change.
 - **Migration:** clearer recovery and diagnostics, coexistence with existing
   controllers, isolated trial deployments.
-- **Later:** other accounts or external identity, enforced on the server;
-  integrations through narrow, versioned contracts.
+- **Later:** integrations through narrow, versioned contracts.
 
 Guardrails for this work: unknown stays unknown; a disconnect never cancels or
 reissues a deploy; no blind retry of jobs; no parallel dependency graph in Brine;
