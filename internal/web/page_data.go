@@ -96,8 +96,6 @@ type stackDetailData struct {
 	NeededSecrets []string
 	// Updates is nil for a stack never deployed.
 	Updates *updateView
-	// Console is whether running containers offer a console.
-	Console         bool
 	GitRevision     string
 	GitState        string
 	GitStateDetail  string

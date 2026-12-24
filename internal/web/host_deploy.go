@@ -419,8 +419,10 @@ type hostRecordView struct {
 	CSRF                       string
 	State, Outcome, Reason     string
 	Label, Tone                string
-	Source, Revision           string
-	Actor                      string
+	// Done is the line a request that succeeded is told with.
+	Done             string
+	Source, Revision string
+	Actor            string
 	// PlannedBy is who planned what Actor approved, where a second person was
 	// needed.
 	PlannedBy            string
@@ -612,6 +614,29 @@ func namedLikeAFile(name string) bool {
 	return fileExtensions[strings.ToLower(path.Ext(name))]
 }
 
+// doneWords says what a request that succeeded did.
+func doneWords(action string) string {
+	switch action {
+	case hostdeploy.ActionUpdate:
+		return "Updated."
+	case hostdeploy.ActionStart:
+		return "Started."
+	case hostdeploy.ActionStop:
+		return "Stopped."
+	case hostdeploy.ActionRestart:
+		return "Restarted."
+	case hostdeploy.ActionDown:
+		return "Taken down."
+	case hostdeploy.ActionTeardown:
+		return "Torn down."
+	case hostdeploy.ActionJob:
+		return "Job run."
+	case hostdeploy.ActionRecover:
+		return "Recovered."
+	}
+	return "Deployed."
+}
+
 func actionLabel(a string) string {
 	switch a {
 	case hostdeploy.ActionUpdate:
@@ -709,7 +734,7 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Label, v.Tone = "Running", "run"
 		v.CanCancel = true
 	case rec.Outcome == hostdeploy.OutcomeSucceeded:
-		v.Label, v.Tone = "Succeeded", "ok"
+		v.Label, v.Tone, v.Done = "Succeeded", "ok", doneWords(rec.ActionName())
 	case rec.Outcome == hostdeploy.OutcomeDeclined:
 		v.Label, v.Tone = "Declined", "warn"
 		v.Note = "The host refused the request before changing anything."

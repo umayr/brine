@@ -257,7 +257,6 @@ func (h *Handler) stackDetailWithVariableError(w http.ResponseWriter, r *http.Re
 			detail.Updates.MayCheck = mayOf(r).CanRun()
 		}
 	}
-	detail.Console = h.consoleShown(r, stack.Host)
 	detail.AutoRollbackSetting = auth.IsOwner(r) && auth.CookieAuthenticated(r)
 	detail.Waiting = h.waitingOf(name)
 	detail.ApprovalPassword = detail.AutoRollbackSetting && (h.auth.Person(r) == "" || !h.auth.FreshSignIn(r))
