@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -44,6 +45,7 @@ type Server struct {
 	store        store.StackStore
 	recipes      store.RecipeStore
 	git          *git.Runner
+	repos        *repos.Service
 	router       http.Handler
 	web          *web.Handler
 	mount        *api.Startup
@@ -115,6 +117,14 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 		h.EnableGitCredentials(gr.Credentials)
 	}
 	s := &Server{audit: auditLog, mux: r, cfg: cfg, agent: ag, store: st, recipes: rs, git: gr, router: r, web: h, authn: authn, mount: mount}
+	if stacks, ok := st.(repos.Stacks); ok && gr != nil {
+		s.repos = repos.New(cfg.DataDir, stacks, gr, h.LockStack)
+		h.EnableRepositories(s.repos)
+		mount.UseRepositoryFetch(func(ctx context.Context, id string) error {
+			_, err := s.repos.Fetch(ctx, id)
+			return err
+		})
+	}
 	// Parse the page templates before any request, so no request pays for it.
 	// Run refuses to start if they don't parse.
 	s.templatesErr = h.PrepareTemplates()
@@ -231,6 +241,17 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 		s.stopping = append(s.stopping, stoppingWorker{"Git auto-deploy", autoDeployed})
 		go func() { defer close(autoDeployed); deployer.run(workerCtx) }()
 		defer func() { stopWorkers(); <-autoDeployed }()
+	}
+	// Connected repositories are fetched on their intervals.
+	if s.repos != nil {
+		moved := func(string) {}
+		if s.gitDeployer != nil {
+			moved = s.gitDeployer.owe
+		}
+		s.web.SetRepositoryMoved(moved)
+		synced := make(chan struct{})
+		go func() { defer close(synced); s.repos.Run(workerCtx, moved) }()
+		defer func() { stopWorkers(); <-synced }()
 	}
 	// Open requests are settled by asking their hosts. Runs before the stores
 	// it writes to are closed.

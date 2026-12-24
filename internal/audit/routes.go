@@ -44,9 +44,22 @@ var Routes = map[string]Rule{
 	"POST /settings/metrics-history/clear": {"metrics-history.clear", nil},
 
 	// Stacks: REST API.
-	"POST /api/compose":                          {"compose.convert", nil},
-	"POST /api/stacks":                           {"stack.create", nil},
-	"POST /api/stacks/git":                       {"stack.create.git", nil},
+	"POST /api/compose":    {"compose.convert", nil},
+	"POST /api/stacks":     {"stack.create", nil},
+	"POST /api/stacks/git": {"stack.create.git", nil},
+
+	// Connected repositories.
+	"POST /api/repositories":                     {"repository.connect", nil},
+	"DELETE /api/repositories/{id}":              {"repository.remove", []string{"id"}},
+	"POST /api/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
+	"POST /api/repositories/{id}/stacks":         {"repository.stacks.add", []string{"id"}},
+	"POST /api/repositories/{id}/switch":         {"repository.stack.switch", []string{"id"}},
+	"POST /web/repositories":                     {"repository.connect", nil},
+	"POST /web/repositories/{id}/remove":         {"repository.remove", []string{"id"}},
+	"POST /web/repositories/{id}/sync":           {"repository.sync", []string{"id"}},
+	"POST /web/repositories/{id}/stacks":         {"repository.stacks.add", []string{"id"}},
+	"POST /web/repositories/{id}/switch":         {"repository.stack.compare", []string{"id"}},
+	"POST /web/repositories/{id}/switch/apply":   {"repository.stack.switch", []string{"id"}},
 	"PUT /api/stacks/{name}":                     {"stack.update", []string{"name"}},
 	"DELETE /api/stacks/{name}":                  {"stack.delete", []string{"name"}},
 	"POST /api/stacks/{name}/up":                 {"stack.deploy", []string{"name"}},

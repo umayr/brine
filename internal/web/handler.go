@@ -14,6 +14,7 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/git"
 	"github.com/umayr/brine/internal/gitcred"
+	"github.com/umayr/brine/internal/repos"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -21,23 +22,26 @@ import (
 
 // Handler holds shared dependencies for all web handlers.
 type Handler struct {
-	agent             agent.Agent
-	store             store.StackStore
-	recipes           store.RecipeStore
-	git               *git.Runner
-	auth              *auth.Authenticator
-	schemas           schemaCache
-	dev               bool // read templates and static files from the source tree
-	devFS             fs.FS
-	engine            string
-	deployTimeout     time.Duration
-	hosts             *hostsAccess
-	localConsole      *localConsole
-	sourceHistory     *sourceHistoryAccess
-	driftCache        driftCache
-	metrics           metricsData
-	imageUpdates      imageUpdates
-	gitCredentials    *gitcred.Store
+	agent          agent.Agent
+	store          store.StackStore
+	recipes        store.RecipeStore
+	git            *git.Runner
+	auth           *auth.Authenticator
+	schemas        schemaCache
+	dev            bool // read templates and static files from the source tree
+	devFS          fs.FS
+	engine         string
+	deployTimeout  time.Duration
+	hosts          *hostsAccess
+	localConsole   *localConsole
+	sourceHistory  *sourceHistoryAccess
+	driftCache     driftCache
+	metrics        metricsData
+	imageUpdates   imageUpdates
+	gitCredentials *gitcred.Store
+	// repos is nil where repositories cannot be connected.
+	repos             *repos.Service
+	repositoryMoved   func(string)
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
 	backup            BackupControl

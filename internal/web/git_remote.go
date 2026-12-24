@@ -33,6 +33,12 @@ func (h *Handler) gitRemoteStack(w http.ResponseWriter, r *http.Request) (stack 
 		h.renderAlert(w, "error", "Stack not found or not git-backed")
 		return nil, "", nil, false
 	}
+	// Its checkout is Brine's own copy; the repository takes a replaced branch.
+	if stack.Git.Repository != "" {
+		unlock()
+		h.renderAlert(w, "error", "This stack was added from a repository; take its remote's version there")
+		return nil, "", nil, false
+	}
 	return stack, repo, unlock, true
 }
 
