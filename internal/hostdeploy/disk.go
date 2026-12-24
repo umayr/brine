@@ -5,6 +5,7 @@ package hostdeploy
 // records may still need. An image is removed only when both say nothing does.
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -161,7 +162,7 @@ func (s *Service) DiskUsage(ctx context.Context, host string) (*DiskUsage, error
 		}
 		out.UnusedImages = append(out.UnusedImages, image)
 	}
-	slices.SortStableFunc(out.UnusedImages, func(a, b UnusedImage) int { return int(min(max(b.Size-a.Size, -1), 1)) })
+	slices.SortStableFunc(out.UnusedImages, func(a, b UnusedImage) int { return cmp.Compare(b.Size, a.Size) })
 	return out, nil
 }
 
