@@ -24,6 +24,7 @@ func (s *Server) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	s.deployDirectory().paired = dir
 	s.web.EnableHostDeploys(s.hostDeploys())
 	s.mount.EnableHosts(dir)
+	s.mount.SetDiskUsage(s.hostDeploys())
 	s.mount.OnRemoveSecretFiles(s.web.RemoveSecretFiles)
 	s.mount.SetHostStacks(hostStacks{s})
 }
@@ -43,6 +44,7 @@ func (s *Server) EnableLocalAgent(client agentapi.HostServiceClient) {
 		s.web.SetLocalStackData(filepath.Join(abs, "local-agent", "stacks"))
 	}
 	s.mount.SetHostStacks(hostStacks{s})
+	s.mount.SetDiskUsage(s.hostDeploys())
 	s.mount.EnableLocalDeploys()
 	s.mount.OnRemoveSecretFiles(s.web.RemoveSecretFiles)
 }
