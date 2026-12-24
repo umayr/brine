@@ -184,6 +184,11 @@ func TestAWaitedUpdateOfTheSameTag(t *testing.T) {
 	run := func() (hostdeploy.AutomateResult, error) {
 		return r.handler.AutomateRuleUpdate(t.Context(), "web", ruleActor, rule, due[0], func() error { return nil })
 	}
+	r.host.checkErr = errors.New("gone")
+	if out, err := run(); stopReason(err) != "host_unavailable" || out.Sent {
+		t.Fatal(out, err)
+	}
+	r.host.checkErr = nil
 	r.host.moved[webImage] = true
 	applies := r.host.applies
 	if out, err := run(); !errors.Is(err, hostdeploy.ErrNothingToUpdate) || out.Sent || r.host.applies != applies {

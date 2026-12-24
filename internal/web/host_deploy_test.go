@@ -153,6 +153,8 @@ type deployHost struct {
 	also  []*agentapi.NewerTag
 	made  int64
 	moved map[string]bool
+	// checkErr is a host that cannot be asked for a newer image.
+	checkErr error
 	// asked are the requests for later versions.
 	asked []*agentapi.CheckImageVersionsRequest
 	// saves and restoring say the agent reports snapshots and restore; saved is

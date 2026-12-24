@@ -22,6 +22,9 @@ import (
 
 func (d *deployHost) CheckImageUpdate(_ context.Context, r *agentapi.CheckImageUpdateRequest, _ ...grpc.CallOption) (*agentapi.CheckImageUpdateResponse, error) {
 	d.checked = append(d.checked, r.GetService()+" "+r.GetReference())
+	if d.checkErr != nil {
+		return nil, d.checkErr
+	}
 	// What is asked just before a rule's update.
 	if r.GetKnownDigest() != "" && !d.moved[r.GetReference()] && d.moved != nil {
 		return &agentapi.CheckImageUpdateResponse{State: agentapi.UpdateState_UPDATE_STATE_UNCHANGED, Digest: r.GetKnownDigest(), ImageId: r.GetKnownImageId(), MadeAsked: r.GetWantMade(), Made: d.made}, nil

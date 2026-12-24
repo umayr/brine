@@ -12,6 +12,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
+	"github.com/umayr/brine/internal/updates"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -75,10 +76,14 @@ func (h *Handler) AutomateRuleUpdate(ctx context.Context, name, actor string, ru
 		return none, ruleStop("check_cannot_tell")
 	}
 	// A tag that moved since the check has not waited. It is asked once more,
-	// and a registry that does not answer leaves it for later.
+	// and a registry that does not answer leaves it for later. A host that does
+	// not is tried again in the same window.
 	confirm := offers.confirm[change.Key()]
 	for _, s := range confirm {
-		if !h.imageUpdates.checker.Still(ctx, updateStack(st), s.Service, s.Image, s.Digest, s.ImageID) {
+		switch still, err := h.imageUpdates.checker.Still(ctx, updateStack(st), s.Service, s.Image, s.Digest, s.ImageID); {
+		case errors.Is(err, updates.ErrHost):
+			return none, ruleStop("host_unavailable")
+		case !still:
 			return none, hostdeploy.ErrNothingToUpdate
 		}
 	}

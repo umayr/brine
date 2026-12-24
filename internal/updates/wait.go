@@ -180,14 +180,15 @@ func remember(past, newer, also []Newer, asked []string) []Newer {
 }
 
 // Still asks the registry whether the tag of ref still has the digest, for a
-// service that runs the image imageID. Only a clear yes is one.
-func (c *Checker) Still(ctx context.Context, s Stack, service, ref, digest, imageID string) bool {
+// service that runs the image imageID. Only a clear yes is one, and the error is
+// that of a host that could not be asked.
+func (c *Checker) Still(ctx context.Context, s Stack, service, ref, digest, imageID string) (bool, error) {
 	d, err := c.source.Deploy(s)
 	if err != nil {
-		return false
+		return false, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, askTimeout)
 	defer cancel()
 	answer, err := c.source.Ask(ctx, d.Host, &agentapi.CheckImageUpdateRequest{Stack: s.Name, Service: service, Reference: ref, KnownDigest: digest, KnownImageId: imageID})
-	return err == nil && answer.GetState() == agentapi.UpdateState_UPDATE_STATE_UNCHANGED
+	return err == nil && answer.GetState() == agentapi.UpdateState_UPDATE_STATE_UNCHANGED, err
 }
