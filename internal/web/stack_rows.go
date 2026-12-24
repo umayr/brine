@@ -143,68 +143,73 @@ func (h *Handler) stackRows(r *http.Request, stacks []*store.Stack, read map[str
 			}
 			on = cached
 		}
-		row := stackRow{Stack: stack, AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
-			StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
-		row.Updates, row.PinOutdated = h.updateCounts(stack)
-		row.HostID, row.HostName, row.Here = id, cmp.Or(names[id], "its removed host"), stack.Host == "" && h.machineIsHere()
-
-		containers, stale := on.by[stack.Name], false
-		if !on.known {
-			containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
-		}
-		var said []saying
-		row.Reading = on.reading
-		switch {
-		case on.reading:
-			said = append(said, saying{levelReading, on.words})
-		case !on.known:
-			said = append(said, saying{levelUnknown, on.words})
-		}
-		containers = serviceContainers(stack.Name, containers)
-		stopped := h.stoppedByBrine(stack)
-		row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
-		var running []saying
-		if on.known {
-			running = runningSayings(containers, stopped)
-		}
-		row.Address = addressOf(containers)
-		if main, ok := mainContainer(containers); ok {
-			row.Version, row.Image = imageTag(main.Image), main.Image
-		}
-		if history {
-			row.Deployed, row.Recorded, row.Running, said = h.deployFacts(stack, row.HostName, said)
-		}
-		// Nothing running and nothing ever sent: there is nothing to miss.
-		if on.known && len(containers) == 0 && row.Recorded && row.Deployed == nil {
-			row.NotDeployed, running = true, []saying{{levelOff, "not deployed"}}
-		}
-		said = append(said, running...)
-		if row.Updates > 0 {
-			said = append(said, saying{levelWaiting, "image update waiting"})
-		}
-		if row.PinOutdated > 0 {
-			said = append(said, saying{levelWaiting, "pin outdated"})
-		}
-		if h.waitingOf(stack.Name) != nil {
-			said = append(said, saying{levelWaiting, "waits for approval"})
-		}
-		if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
-			level := levelWaiting
-			switch s.State {
-			case "failed":
-				level = levelWrong
-			case "unknown":
-				level = levelUnknown
-			}
-			said = append(said, saying{level, "auto-deploy " + s.State})
-		}
-		if autoPaused(row) {
-			said = append(said, saying{levelWaiting, "auto-deploy paused"})
-		}
-		row.Level, row.Words, row.More = verdict(said)
-		rows = append(rows, row)
+		rows = append(rows, h.stackRowOf(stack, on, id, names[id], history))
 	}
 	return rows, local.known
+}
+
+// stackRowOf is one stack's row from one reading of the host it is on.
+func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName string, history bool) stackRow {
+	row := stackRow{Stack: stack, AutoDeploys: h.GitAutoDeploys(stack), AutoStatus: h.gitAutoStatusFor(stack),
+		StackSummary: summarizeStack(stack.Name, on.by[stack.Name], on.known)}
+	row.Updates, row.PinOutdated = h.updateCounts(stack)
+	row.HostID, row.HostName, row.Here = id, cmp.Or(hostName, "its removed host"), stack.Host == "" && h.machineIsHere()
+
+	containers, stale := on.by[stack.Name], false
+	if !on.known {
+		containers, stale, row.ReadAt = on.stale[stack.Name], true, on.staleAt
+	}
+	var said []saying
+	row.Reading = on.reading
+	switch {
+	case on.reading:
+		said = append(said, saying{levelReading, on.words})
+	case !on.known:
+		said = append(said, saying{levelUnknown, on.words})
+	}
+	containers = serviceContainers(stack.Name, containers)
+	stopped := h.stoppedByBrine(stack)
+	row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
+	var running []saying
+	if on.known {
+		running = runningSayings(containers, stopped)
+	}
+	row.Address = addressOf(containers)
+	if main, ok := mainContainer(containers); ok {
+		row.Version, row.Image = imageTag(main.Image), main.Image
+	}
+	if history {
+		row.Deployed, row.Recorded, row.Running, said = h.deployFacts(stack, row.HostName, said)
+	}
+	// Nothing running and nothing ever sent: there is nothing to miss.
+	if on.known && len(containers) == 0 && row.Recorded && row.Deployed == nil {
+		row.NotDeployed, running = true, []saying{{levelOff, "not deployed"}}
+	}
+	said = append(said, running...)
+	if row.Updates > 0 {
+		said = append(said, saying{levelWaiting, "image update waiting"})
+	}
+	if row.PinOutdated > 0 {
+		said = append(said, saying{levelWaiting, "pin outdated"})
+	}
+	if h.waitingOf(stack.Name) != nil {
+		said = append(said, saying{levelWaiting, "waits for approval"})
+	}
+	if s := row.AutoStatus; s != nil && row.AutoDeploys && s.State != "succeeded" {
+		level := levelWaiting
+		switch s.State {
+		case "failed":
+			level = levelWrong
+		case "unknown":
+			level = levelUnknown
+		}
+		said = append(said, saying{level, "auto-deploy " + s.State})
+	}
+	if autoPaused(row) {
+		said = append(said, saying{levelWaiting, "auto-deploy paused"})
+	}
+	row.Level, row.Words, row.More = verdict(said)
+	return row
 }
 
 // readHost reads a paired host's containers once, sharing a read that is

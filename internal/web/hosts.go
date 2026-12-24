@@ -257,6 +257,8 @@ func hostBytes(n uint64) string {
 		return fmt.Sprintf("%.1f GiB", v)
 	case n >= mib:
 		return fmt.Sprintf("%.0f MiB", float64(n)/mib)
+	case n >= 1<<10:
+		return fmt.Sprintf("%.0f KiB", float64(n)/(1<<10))
 	}
 	return fmt.Sprintf("%d B", n)
 }

@@ -807,13 +807,13 @@ func TestStackOfARemovedHostDoesNotShowItsID(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := r.do("GET", "/stacks/web", r.session, nil).Body.String()
-	for _, want := range []string{"Deploys to its removed host", "Nothing is sent to its removed host"} {
+	for _, want := range []string{`<span>Target</span> <b>its removed host</b>`, "<span>has been removed</span>", "Nothing is sent to its removed host"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page lacks %q", want)
 		}
 	}
 	// The target choices and request paths may carry the ID; no words do.
-	for _, shown := range []string{"Target</span>" + gone, "Deploys to " + gone, "on " + gone} {
+	for _, shown := range []string{"Target</span> <b>" + gone, "Deploys to " + gone, "on " + gone} {
 		if strings.Contains(page, shown) {
 			t.Errorf("page says %q", shown)
 		}

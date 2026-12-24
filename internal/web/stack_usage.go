@@ -37,8 +37,8 @@ type serviceUsage struct {
 	// Containers is how many the service has, Running how many of them run.
 	Containers, Running int
 	CPU, Memory         string
-	// Mark is the service's worst state, a ui/mark kind, and MarkLabel says it.
-	Mark, MarkLabel string
+	// MemoryExact is Memory to the byte.
+	MemoryExact string
 	// The meters are nil when there is no share to draw: no reading, or memory
 	// without a limit.
 	CPUMeter, MemoryMeter *meterView
@@ -213,9 +213,6 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 		n := len(out) - 1
 		u := &out[n]
 		u.Containers++
-		if mark := serviceMark(c); u.Mark == "" || levelRank[mark] < levelRank[u.Mark] {
-			u.Mark, u.MarkLabel = mark, u.Service+" "+serviceWords[mark]
-		}
 		if c.State != "running" {
 			continue
 		}
@@ -255,6 +252,7 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 		}
 		if u.MemoryBytes != nil {
 			u.Memory = strings.TrimSpace(hostBytes(*u.MemoryBytes))
+			u.MemoryExact = fmt.Sprintf("%d B", *u.MemoryBytes)
 			if u.MemoryLimit != nil && *u.MemoryLimit > 0 {
 				m := meter(100*float64(*u.MemoryBytes)/float64(*u.MemoryLimit), u.Service+" memory "+u.Memory+" of "+strings.TrimSpace(hostBytes(*u.MemoryLimit)), u.Memory, false)
 				u.MemoryMeter = &m
@@ -264,18 +262,15 @@ func sumUsage(stack string, containers []engine.ContainerInfo, samples []*engine
 	return out
 }
 
-var serviceWords = map[string]string{levelWrong: "needs a look", levelUnknown: "state not known", levelOff: "not all running", levelOK: "running"}
-
-func serviceMark(c engine.ContainerInfo) string {
-	switch classifyContainer(c).Class {
-	case "running":
+// serviceMark is one container's mark, by the rule of the stack's row.
+func serviceMark(c engine.ContainerInfo, stopped bool) string {
+	switch state, level, _ := containerSays(c, stopped); {
+	case level != "":
+		return level
+	case state == "run":
 		return levelOK
-	case "unhealthy", "restarting", "failed", "aside":
-		return levelWrong
-	case "stopped", "completed", "paused":
-		return levelOff
 	}
-	return levelUnknown
+	return levelOff
 }
 
 func add[T float64 | uint64](sum *T, v T) *T {

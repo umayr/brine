@@ -1,6 +1,6 @@
 {{define "ui/stack-drift"}}<span id="stack-drift" class="stack-drift" data-drift="{{if .Pending}}pending{{else}}{{.Running}}{{end}}" data-source="{{.Source}}" hx-get="/web/stacks/{{.Stack}}/drift" hx-trigger="{{if .Pending}}load, {{end}}stack-drift" hx-swap="outerHTML" hx-sync="this:drop">
-{{- if .Pending}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="stack-drift-quiet">checking against the last deploy…</span>
-{{- else if .Running}}<span class="ui-statusline-sep" aria-hidden="true">·</span>
+{{- if .Pending}}<span class="stack-drift-quiet">checking against the last deploy…</span>
+{{- else if .Running}}
   {{- if eq .Running "changed"}}{{template "ui/state" (dict "Tone" "warn" "Label" "changed outside Brine")}}
   {{- else if eq .Running "matches"}}<span class="stack-drift-matches">matches the last deploy</span>
   {{- else if eq .Running "restored"}}<span class="stack-drift-quiet">running the restored image</span>
@@ -9,9 +9,9 @@
   {{- else if eq .Running "pulled"}}<span class="stack-drift-quiet">a newer image was pulled and is not deployed</span>
   {{- else if eq .Running "unknown"}}{{template "ui/state" (dict "Tone" "unknown" "Label" "drift unknown")}}
   {{- else}}<span class="stack-drift-quiet">not compared · {{.Short}}</span>{{end}}
-  {{- if eq .Source "changed"}}<span class="ui-statusline-sep" aria-hidden="true">·</span><span class="ui-deployed-ahead" id="stack-drift-source">source changed since the last deploy ({{.What}})</span>{{end}}
+  {{- if eq .Source "changed"}} <span class="ui-deployed-ahead" id="stack-drift-source">source changed since the last deploy ({{.What}})</span>{{end}}
   <button type="button" class="ui-button ui-button-link stack-drift-check" id="stack-drift-check" hx-get="/web/stacks/{{.Stack}}/drift?fresh=1" hx-target="#stack-drift" hx-swap="outerHTML" hx-sync="#stack-drift:replace" hx-disabled-elt="this" title="Plan the last deploy on its host again now. Last checked {{.At.UTC.Format "2006-01-02 15:04:05 UTC"}}">Check again</button>
-  {{- if or .Changes .Why (eq .Source "unknown")}}<span class="ui-statusline-note" id="stack-drift-note">
+  {{- if or .Changes .Why (eq .Source "unknown")}}<span class="stack-help stack-drift-note" id="stack-drift-note">
     {{- if .Changes}}Dill's plan of the last deploy would change: {{range $i, $c := .Changes}}{{if $i}}; {{end}}{{$c}}{{end}}{{if .More}}; and {{.More}} more{{end}}. Plan to review what a deploy would do.{{end}}
     {{- with .Why}}{{.}}{{end}}
     {{- if eq .Source "unknown"}}{{if or .Changes .Why}} {{end}}Whether the source changed since the last deploy is unknown: its files or variables could not be read.{{end}}

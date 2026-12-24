@@ -309,7 +309,7 @@ func TestStackUsageRoute(t *testing.T) {
 		t.Errorf("local: %d %s", w.Code, w.Body)
 	}
 	// The paired host does not say it reports readings, as an old agent does not.
-	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-service") {
+	if w := rig.get("/web/stacks/far/usage"); !strings.Contains(w.Body.String(), "data-usage-note") || !strings.Contains(w.Body.String(), "does not report") || strings.Contains(w.Body.String(), "data-usage-for") {
 		t.Errorf("old agent: %d %s", w.Code, w.Body)
 	}
 	agentHandle.Stop()
@@ -377,12 +377,12 @@ func TestStackUsageOfAPairedHost(t *testing.T) {
 	})
 	addStack(t, st, "far", id)
 	body := rig.get("/web/stacks/far/usage").Body.String()
-	for _, want := range []string{`data-usage-service="web"`, `aria-label="web CPU 1.5% of one core"`, `aria-label="web memory `, "ui-mark-ok"} {
+	for _, want := range []string{`data-usage-for="web"`, `aria-label="web CPU 1.5% of one core"`, `aria-label="web memory `} {
 		if !strings.Contains(body, want) {
 			t.Errorf("paired usage lacks %q: %s", want, body)
 		}
 	}
-	if strings.Contains(body, "data-usage-note") || strings.Contains(body, `data-usage-service="db"`) {
+	if strings.Contains(body, "data-usage-note") || strings.Contains(body, `data-usage-for="db"`) {
 		t.Errorf("paired usage: %s", body)
 	}
 }
