@@ -370,7 +370,7 @@ func (h *Handler) ApplyUpdate(ctx context.Context, name, actor, requestID string
 	if err != nil {
 		return hostdeploy.AutomateResult{}, err
 	}
-	return h.hostDeploy.ApplyReviewedUpdate(ctx, in, requestID)
+	return h.hostDeploy.ApplyReviewed(ctx, in, requestID)
 }
 
 // DiscardUpdate forgets an update that has nothing to apply.

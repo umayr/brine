@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
+	"hash"
 	"io"
 	"net/http/httptest"
 	"path/filepath"
@@ -22,11 +25,19 @@ import (
 	"github.com/umayr/brine/internal/webhooks"
 )
 
-type upStream struct{ grpc.ClientStream }
+// upStream answers an upload with the digest of what it was sent, as a host
+// does.
+type upStream struct {
+	grpc.ClientStream
+	sum hash.Hash
+}
 
-func (upStream) Send(*agentapi.UploadProjectRequest) error { return nil }
-func (upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
-	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: "0123456789abcdef"}, nil
+func (u upStream) Send(m *agentapi.UploadProjectRequest) error {
+	u.sum.Write(m.GetChunk())
+	return nil
+}
+func (u upStream) CloseAndRecv() (*agentapi.UploadProjectResponse, error) {
+	return &agentapi.UploadProjectResponse{SnapshotId: "snap", Digest: hex.EncodeToString(u.sum.Sum(nil))}, nil
 }
 
 type applyStream struct {
@@ -74,6 +85,8 @@ type syntheticHost struct {
 	resources []*agentapi.ResourceResult
 	// removal says the host deletes expired snapshots.
 	removal bool
+	// images are the plan's; without them the agent is one that reports none.
+	images *agentapi.PlanImages
 	// status is the outcome Status reports; "" has no record of the request.
 	status string
 }
@@ -171,7 +184,7 @@ func (h *syntheticHost) ListSnapshots(context.Context, *agentapi.ListSnapshotsRe
 	return &agentapi.ListSnapshotsResponse{}, nil
 }
 func (h *syntheticHost) UploadProject(context.Context, ...grpc.CallOption) (grpc.ClientStreamingClient[agentapi.UploadProjectRequest, agentapi.UploadProjectResponse], error) {
-	return upStream{}, nil
+	return upStream{sum: sha256.New()}, nil
 }
 func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...grpc.CallOption) (*agentapi.PlanResponse, error) {
 	h.plans++
@@ -182,7 +195,7 @@ func (h *syntheticHost) Plan(_ context.Context, in *agentapi.PlanRequest, _ ...g
 	if verb == "" {
 		verb = "create"
 	}
-	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Changes: []*agentapi.PlannedChange{
+	return &agentapi.PlanResponse{Answer: &agentapi.PlanResponse_Plan{Plan: &agentapi.DeployPlan{Digest: "d", Images: h.images, Changes: []*agentapi.PlannedChange{
 		{Verb: verb, Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app"}},
 	}}}}, nil
 }

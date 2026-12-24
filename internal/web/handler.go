@@ -8,6 +8,7 @@ import (
 
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/runs"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/audit"
@@ -40,6 +41,7 @@ type Handler struct {
 	gitCredentials    *gitcred.Store
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
+	runs              *runs.Service
 	backup            BackupControl
 	backupMu          sync.Mutex
 	backupOutcomes    map[string]stashedOutcome

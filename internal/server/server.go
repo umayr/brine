@@ -24,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/httpx"
 	"github.com/umayr/brine/internal/metricshistory"
+	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/secretfiles"
 	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
@@ -57,11 +58,15 @@ type Server struct {
 	gitDeployer       *gitAutoDeployer
 	webhooks          *webhooks.Service
 	webhookDispatcher webhooks.TriggerDispatcher
-	backup            *backup.Runner
-	backupContext     context.Context
-	history           metricshistory.History // nil when metrics history is off or was not opened
-	Version           string                 // recorded in backup manifests
-	secrets           *secretfiles.Manager
+	// runs are the saved runs; runLife ends when Brine stops starting steps.
+	runs          *runs.Service
+	runLife       context.Context
+	endRunLife    context.CancelFunc
+	backup        *backup.Runner
+	backupContext context.Context
+	history       metricshistory.History // nil when metrics history is off or was not opened
+	Version       string                 // recorded in backup manifests
+	secrets       *secretfiles.Manager
 }
 
 // New wires up all dependencies and returns a ready-to-run server.
@@ -119,6 +124,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	// Run refuses to start if they don't parse.
 	s.templatesErr = h.PrepareTemplates()
 	s.installSecrets()
+	s.enableRuns()
 	h.EnableSecrets(s.secrets)
 	web.Mount(r, h, timeouts)
 	// Always registered, and 404 while off, as other optional routes are.
@@ -195,6 +201,11 @@ func (s *Server) Run(ctx context.Context) (runErr error) {
 			}
 		}
 	}()
+	// Scheduled runs queue through the webhook store, so stop before it closes.
+	if s.runs != nil {
+		s.startRuns(workerCtx)
+		defer func() { stopWorkers(); s.runs.Wait() }()
+	}
 	// Stops before the webhook store it reads is closed.
 	defer s.startBackups(workerCtx)()
 	// Paired hosts are read in the background, for Attention and webhooks.
