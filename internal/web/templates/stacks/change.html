@@ -5,7 +5,7 @@
 {{define "back"}}{{template "ui/back" (dict "Href" (printf "/stacks/%s" .Stack.Name) "Label" .Stack.Name)}}{{end}}
 
 {{define "change-ways"}}{{if not .Error}}<a class="ui-button ui-button-outline" href="/stacks/{{.Stack.Name}}/edit">Edit</a>{{end}}
-      <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack.Name}}/change/discard" hx-target="#change-result" hx-disabled-elt="this" hx-confirm="Discard this change? It cannot be brought back.">Discard</button>{{end}}
+      <button type="button" class="ui-button ui-button-ghost" hx-post="/web/stacks/{{.Stack.Name}}/change/discard" hx-target="#change-result" hx-disabled-elt="this" data-ask="Discard change" hx-confirm="Discard this change? It cannot be brought back.">Discard</button>{{end}}
 
 {{define "content"}}
 {{$name := .Stack.Name}}{{$git := .Stack.Git}}{{$sent := .Change.Sent}}

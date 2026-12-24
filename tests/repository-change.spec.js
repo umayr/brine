@@ -186,8 +186,8 @@ test('a change is discarded', async () => {
   await page.goto(base + '/stacks/web/edit');
   await type('// not wanted\n');
   await page.goto(base + '/stacks/web/change');
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Discard' }).press('Enter');
+  await page.locator('#confirm-modal').getByRole('button', { name: 'Discard change' }).press('Enter');
   await page.waitForURL(base + '/stacks/web');
   await expect(page.locator('#stack-change')).toHaveCount(0);
 });

@@ -12,6 +12,8 @@ const observe = (page, total, up) => page.evaluate(([total, up]) => {
 }, [total, up]);
 
 test('actions that cannot do anything are off and say why, only when the state is known', async ({ page }) => {
+  // A container read would put the fixture's own state back.
+  await page.route('**/web/stacks/observability/containers', route => route.fulfill({ contentType: 'text/html', body: '' }));
   await page.goto(`${base}/stacks/observability`);
   await expect(button(page, 'Start')).toBeVisible();
   // The server's own state reaches the script.

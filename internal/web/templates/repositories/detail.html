@@ -12,8 +12,8 @@
     <span class="ui-head-spacer"></span>
     <div class="repo-actions" role="group" aria-label="Repository actions">
       <button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/sync" hx-target="#repo-result" hx-disabled-elt="this">{{icon "refresh-cw"}}<span>Check now</span></button>
-      {{if $repo.Rewritten}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/sync" hx-vals='{"use_remote":"yes"}' hx-target="#repo-result" hx-confirm="Take the branch as the remote has it now? Auto-deploy is turned off for its stacks.">Use the remote's version</button>{{end}}
-      <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/remove" hx-target="#repo-result" hx-confirm="Remove this repository?">Remove</button>
+      {{if $repo.Rewritten}}<button type="button" class="ui-button ui-button-outline ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/sync" hx-vals='{"use_remote":"yes"}' hx-target="#repo-result" data-ask="Use the remote's version" hx-confirm="Take the branch as the remote has it now? Auto-deploy is turned off for its stacks.">Use the remote's version</button>{{end}}
+      <button type="button" class="ui-button ui-button-ghost ui-button-sm" hx-post="/web/repositories/{{$repo.ID}}/remove" hx-target="#repo-result" data-ask="Remove repository" hx-confirm="Remove this repository?">Remove</button>
     </div>
   </header>
   <div class="ui-meta">

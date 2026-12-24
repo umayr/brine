@@ -13,7 +13,7 @@
       {{range .Credentials}}<article class="set-provider">
         <h3>{{.Host}}</h3>
         <p>{{if eq .Kind "ssh"}}SSH key{{else}}HTTPS token{{end}}{{range .Fingerprints}} · {{.}}{{end}}</p>
-        {{if $.BrowserSession}}<form hx-post="/settings/git/delete" hx-target="#git-result" hx-confirm="Remove the {{.Kind}} credential for {{.Host}}?">
+        {{if $.BrowserSession}}<form hx-post="/settings/git/delete" hx-target="#git-result" data-ask="Remove credential" hx-confirm="Remove the {{.Kind}} credential for {{.Host}}?">
           <input type="hidden" name="host" value="{{.Host}}"><input type="hidden" name="kind" value="{{.Kind}}">
           <button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{.Host}} {{.Kind}}">Remove</button>
         </form>{{end}}
