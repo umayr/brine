@@ -86,29 +86,8 @@
   </dl>
 
   <!-- Logs -->
-  <section id="container-logs" class="cd-panel cd-wide cd-logs" aria-labelledby="container-logs-heading">
-    <header class="cd-panel-head cd-logs-head">
-      <h2 id="container-logs-heading">Logs</h2>
-      <span id="log-status" class="ui-state" role="status"><span class="ui-mark ui-mark-waiting" aria-hidden="true"></span><span class="ui-word ui-word-waiting">connecting</span></span>
-      <span class="ui-head-spacer"></span>
-      <div class="cd-log-tools">
-        <label class="cd-log-field"><span>filter</span><input id="log-filter" type="search" class="ui-input" placeholder="Filter logs"></label>
-        <label class="cd-log-field"><span>tail</span>
-          <select id="tail-select" class="ui-select">
-            <option value="100" selected>100</option>
-            <option value="500">500</option>
-            <option value="1000">1000</option>
-          </select>
-        </label>
-        <label class="cd-log-field"><span>follow</span><input type="checkbox" class="ui-switch ui-switch-accent" id="follow-toggle" checked></label>
-        <button type="button" onclick="restartLogs()" class="cd-log-button">reload</button>
-        <button type="button" onclick="clearLogs()" class="cd-log-button">clear</button>
-      </div>
-    </header>
-    <p id="log-retention" class="cd-log-note" role="status" hidden>Showing the most recent lines within the viewer limit. Earlier text was discarded.</p>
-    <p id="log-empty" class="cd-log-note" role="status" hidden></p>
-    <div id="log-container" class="cd-log-body" aria-label="Container logs for {{.Container.Name}}" role="region" tabindex="0"></div>
-  </section>
+  {{$logs := printf "/web/containers/%s/logs" .Container.ID}}{{if .Remote}}{{$logs = .Remote.LogsURL}}{{end}}
+  {{template "ui/log-viewer" (dict "URL" $logs "Label" (printf "Container logs for %s" .Container.Name))}}
 
   <div class="cd-grid">
     <section class="cd-panel" aria-labelledby="container-ports-heading">
@@ -185,122 +164,7 @@
   {{end}}
 </div>
 
-<script>
-function clearLogs() {
-  logContainer.replaceChildren();
-  logByteCount = 0;
-  logRetention.hidden = true;
-  noLines('');
-}
-// A blank box says nothing: once a stream has answered without a line, say so.
-function noLines(text) {
-  const empty = document.getElementById('log-empty');
-  empty.textContent = text;
-  empty.hidden = !text || logContainer.childElementCount > 0;
-}
-const logContainer = document.getElementById('log-container');
-const followToggle = document.getElementById('follow-toggle');
-const tailSelect = document.getElementById('tail-select');
-const logStatus = document.getElementById('log-status');
-const logFilter = document.getElementById('log-filter');
-const logRetention = document.getElementById('log-retention');
-const logEncoder = new TextEncoder();
-let logByteCount = 0;
-let logSource = null;
-
-function setLogStatus(text, kind) {
-  logStatus.firstElementChild.className = 'ui-mark ui-mark-' + kind;
-  logStatus.lastElementChild.className = 'ui-word ui-word-' + kind;
-  logStatus.lastElementChild.textContent = text;
-}
-
-function appendLog(html) {
-  logContainer.insertAdjacentHTML('beforeend', html);
-  document.getElementById('log-empty').hidden = true;
-  const line = logContainer.lastElementChild;
-  if (!line) return;
-  const size = logEncoder.encode(line.textContent).length;
-  line.dataset.logBytes = String(size);
-  logByteCount += size;
-  while (logContainer.children.length > 1000 || logByteCount > 1024 * 1024) {
-    const oldest = logContainer.firstElementChild;
-    logByteCount -= Number(oldest.dataset.logBytes);
-    oldest.remove();
-    logRetention.hidden = false;
-  }
-  if (line.isConnected) BrineUI.filterLogLines({ children: [line] }, logFilter.value);
-  if (followToggle.checked) logContainer.scrollTop = logContainer.scrollHeight;
-}
-
-function closeLogs() {
-  const source = logSource;
-  logSource = null;
-  source?.close();
-}
-
-function connectLogs() {
-  closeLogs();
-  noLines('');
-  const follow = followToggle.checked;
-  setLogStatus(follow ? 'connecting' : 'loading snapshot', 'waiting');
-  const tail = encodeURIComponent(tailSelect.value || '100');
-  const source = new EventSource('{{if .Remote}}{{.Remote.LogsURL}}{{else}}/web/containers/{{.Container.ID}}/logs{{end}}?tail=' + tail + '&follow=' + (follow ? '1' : '0'));
-  logSource = source;
-  const finish = (status, cls) => {
-    if (logSource !== source) return;
-    closeLogs();
-    setLogStatus(status, cls);
-  };
-  source.onopen = () => {
-    if (logSource !== source || !follow) return;
-    setLogStatus('live', 'ok');
-    noLines('No log lines yet.');
-  };
-  source.onmessage = event => {
-    if (logSource === source) appendLog(event.data);
-  };
-  source.addEventListener('done', () => {
-    if (logSource === source) noLines('The engine sent no log lines.');
-    finish(follow ? 'ended — reload to follow' : 'snapshot loaded', 'off');
-  });
-  source.addEventListener('stream-error', () => {
-    if (logSource === source) noLines('');
-    finish('stream failed — reload to retry', 'wrong');
-  });
-  // Native EventSource retries from the beginning of the tail. Stop instead of
-  // duplicating old entries or implying the stream is gap-free.
-  source.onerror = () => {
-    if (logSource === source) noLines('');
-    finish('disconnected — reload to try again', 'unknown');
-  };
-}
-
-function restartLogs() {
-  clearLogs();
-  connectLogs();
-}
-
-followToggle.addEventListener('change', () => {
-  if (followToggle.checked) restartLogs();
-  else {
-    closeLogs();
-    setLogStatus('paused — reload for a snapshot', 'off');
-  }
-});
-window.addEventListener('pagehide', () => {
-  closeLogs();
-  clearLogs();
-  setLogStatus('closed — reload to view logs', 'off');
-});
-tailSelect.addEventListener('change', restartLogs);
-logFilter.addEventListener('input', () => BrineUI.filterLogLines(logContainer, logFilter.value));
-
-const observer = new MutationObserver(() => {
-  if (followToggle.checked) logContainer.scrollTop = logContainer.scrollHeight;
-});
-observer.observe(logContainer, { childList: true });
-connectLogs();
-</script>
+<script src="/static/log-viewer.js" defer></script>
 <script>
 // Start is off while the container runs. The state each action returns says
 // whether it runs now, so Start follows it without a reload.

@@ -66,6 +66,19 @@ func TestPipsPartial(t *testing.T) {
 	for range 11 {
 		many = append(many, pip{State: "run", Name: "w"})
 	}
+	// What does not run is never cut off behind what does.
+	broken := []pip{}
+	for range 10 {
+		broken = append(broken, pip{State: "run", Name: "w"})
+	}
+	broken = append(broken, pip{State: "stop", Name: "s"}, pip{State: "warn", Name: "u"}, pip{State: "err", Name: "c"}, pip{State: "ok", Name: "?"})
+	var shown []string
+	for _, p := range pips(broken).Shown[:5] {
+		shown = append(shown, p.State)
+	}
+	if got := strings.Join(shown, " "); got != "err warn stale stop run" {
+		t.Errorf("order: %s", got)
+	}
 	view := pips(many)
 	assertPart(t, renderPart(t, "ui/pips", view), []string{"11 containers, all running", "+3"}, nil)
 	// A state nobody knows is never counted as running.

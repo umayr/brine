@@ -12,10 +12,6 @@ import (
 // (state bar, problems, service roll-up) instead of listed in full.
 const bigStackThreshold = 8
 
-// groupedContainersThreshold is the container count above which the stack
-// Containers tab offers filtering, state chips and grouping by service.
-const groupedContainersThreshold = 12
-
 // maxTopProblems caps the problem containers listed in a big stack's summary.
 const maxTopProblems = 6
 
@@ -185,71 +181,4 @@ func summarizeStack(stack string, containers []engine.ContainerInfo, available b
 		s.Reason = fmt.Sprintf("%d of %d containers are not running.", s.Total-s.Up, s.Total)
 	}
 	return s
-}
-
-// problemViewsFirst returns a copy ordered with problem containers first, otherwise
-// keeping the reported order.
-func problemViewsFirst(in []containerView) []containerView {
-	out := make([]containerView, 0, len(in))
-	for _, v := range in {
-		if v.Problem {
-			out = append(out, v)
-		}
-	}
-	for _, v := range in {
-		if !v.Problem {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
-// containerGroup is one service in the grouped Containers view.
-type containerGroup struct {
-	Name     string
-	Members  []containerView // problems first
-	Parts    []StatePart
-	Up       int
-	Problems int
-	Image    string
-}
-
-// groupByService groups containers by service. Groups with problems come first.
-func groupByService(in []containerView) []containerGroup {
-	idx := map[string]int{}
-	var groups []containerGroup
-	for _, v := range in {
-		i, ok := idx[v.Service]
-		if !ok {
-			i = len(groups)
-			idx[v.Service] = i
-			groups = append(groups, containerGroup{Name: v.Service, Image: v.Image})
-		}
-		groups[i].Members = append(groups[i].Members, v)
-	}
-	for i := range groups {
-		g := &groups[i]
-		g.Members = problemViewsFirst(g.Members)
-		g.Parts = stateParts(g.Members)
-		for _, m := range g.Members {
-			if m.Running {
-				g.Up++
-			}
-			if m.Problem {
-				g.Problems++
-			}
-		}
-	}
-	var out []containerGroup
-	for _, g := range groups {
-		if g.Problems > 0 {
-			out = append(out, g)
-		}
-	}
-	for _, g := range groups {
-		if g.Problems == 0 {
-			out = append(out, g)
-		}
-	}
-	return out
 }

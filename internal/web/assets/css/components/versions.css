@@ -1,8 +1,9 @@
-/* Later versions of the images, under the stack's status line. */
-.stack-versions { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-1); color: var(--text-muted); font-size: var(--font-size-sm); }
+/* Later versions of the images, under the Overview's update checks. */
+.stack-versions { display: flex; flex-direction: column; gap: var(--space-1); }
+.stack-versions:has(> p, > .stack-version) { margin-top: var(--space-2); }
 .stack-versions p { margin: 0; }
 .stack-versions a { color: var(--accent); }
 .stack-versions a:hover { text-decoration: underline; }
 .stack-version { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); }
 .stack-version-step { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1-5); }
-#stack-version-result:not(:empty) { display: flex; flex-direction: column; gap: var(--space-1); color: var(--text-default); }
+#stack-version-result:not(:empty) { display: flex; flex-direction: column; gap: var(--space-1); }
