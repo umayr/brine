@@ -62,7 +62,7 @@ func startPairedOn(t *testing.T, address, kindName string) *pairedRig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(short) })
-	socket := unixProxy(t, filepath.Join(short, "e.sock"), strings.TrimPrefix(address, "tcp://"))
+	socket := unixProxy(t, filepath.Join(short, "e.sock"), address)
 	folders := map[string]string{}
 	for _, name := range []string{"state", "secrets", "pkl", "snapshots"} {
 		folders[name] = filepath.Join(short, name)
@@ -296,8 +296,13 @@ func dillDir(t *testing.T) string {
 	return dir
 }
 
-func unixProxy(t *testing.T, socket, to string) string {
+// unixProxy listens at socket for the engine API at address, tcp:// or unix://.
+func unixProxy(t *testing.T, socket, address string) string {
 	t.Helper()
+	network, to, ok := strings.Cut(address, "://")
+	if !ok {
+		network, to = "tcp", address
+	}
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -309,7 +314,7 @@ func unixProxy(t *testing.T, socket, to string) string {
 			if err != nil {
 				return
 			}
-			out, err := net.Dial("tcp", to)
+			out, err := net.Dial(network, to)
 			if err != nil {
 				in.Close()
 				continue
