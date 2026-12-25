@@ -90,8 +90,8 @@ func TestFailedDeployWithRollbackSaysRestored(t *testing.T) {
 
 func TestPartlyRestoredIsUnknown(t *testing.T) {
 	for _, target := range bothTargets {
-		for _, outcome := range []string{"failed", "unknown"} {
-			t.Run(target+"/"+outcome, func(t *testing.T) {
+		for _, outcome := range []hostdeploy.Outcome{"failed", "unknown"} {
+			t.Run(target+"/"+string(outcome), func(t *testing.T) {
 				r := rollbackRig(t, target)
 				r.host.rootless = true
 				review := r.plan(nil)
@@ -212,7 +212,7 @@ func TestInterruptedUpdateIsRecoveredEitherWay(t *testing.T) {
 					t.Fatalf("planned %v, %d uploads", got, r.host.uploads-uploads)
 				}
 				rec := r.apply(t, review)
-				if rec.Recover() != choice || r.host.applied.GetRequest().GetRecover() != sent || rec.RequestID == "" {
+				if string(rec.Recover()) != choice || r.host.applied.GetRequest().GetRecover() != sent || rec.RequestID == "" {
 					t.Fatalf("applied %v", r.host.applied)
 				}
 				if history := r.history(); !strings.Contains(history, "Recover") {

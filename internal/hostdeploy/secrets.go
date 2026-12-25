@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/secretfiles"
 )
@@ -50,8 +51,8 @@ func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requi
 		if ref == nil {
 			return nil
 		}
-		switch ref.GetReason() {
-		case "stack_busy":
+		switch Reason(ref.GetReason()) {
+		case host.ReasonStackBusy:
 			if attempt >= busyRetries {
 				return secretfiles.ErrBusy
 			}
@@ -60,9 +61,9 @@ func (w hostWriter) Write(ctx context.Context, stack string, r secretfiles.Requi
 			case <-ctx.Done():
 				return secretfiles.ErrBusy
 			}
-		case "secret_file_external":
+		case host.ReasonSecretFileExternal:
 			return secretfiles.ErrExternal
-		case "invalid_request":
+		case host.ReasonInvalidRequest:
 			return secretfiles.ErrInvalid
 		default:
 			return secretfiles.ErrUnavailable
@@ -92,10 +93,10 @@ func (w hostWriter) Remove(ctx context.Context, stack, name string) error {
 	if err != nil {
 		return secretfiles.ErrUnavailable
 	}
-	switch resp.GetRefusal().GetReason() {
+	switch Reason(resp.GetRefusal().GetReason()) {
 	case "":
 		return nil
-	case "secret_file_external":
+	case host.ReasonSecretFileExternal:
 		return secretfiles.ErrExternal
 	}
 	return secretfiles.ErrUnavailable
@@ -160,9 +161,7 @@ func (s *Service) RewriteSecrets(ctx context.Context, in PlanInput) error {
 	if err != nil {
 		return err
 	}
-	req := request(&in, ActionUp, upload.GetSnapshotId())
-	req.Recipe.Variables = in.Variables
-	_, err = s.writeSecrets(ctx, c, desc, in.Stack, in.Host, req.Recipe)
+	_, err = s.writeSecrets(ctx, c, desc, in.Stack, in.Host, in.recipe(upload))
 	return err
 }
 
@@ -205,6 +204,11 @@ func (s *Service) Requirements(ctx context.Context, in PlanInput) ([]secretfiles
 	return s.requirements(ctx, c, in)
 }
 
+// recipe is the uploaded project with the variables' values.
+func (in *PlanInput) recipe(upload *agentapi.UploadProjectResponse) *agentapi.DeployRecipe {
+	return &agentapi.DeployRecipe{SnapshotId: upload.GetSnapshotId(), Entrypoint: in.Entrypoint, Variables: in.Variables}
+}
+
 func (s *Service) requirements(ctx context.Context, c agentapi.HostServiceClient, in PlanInput) ([]secretfiles.Requirement, error) {
 	if held := s.AgentSourceHeld(in.Stack); held != nil {
 		return s.heldRequirements(ctx, in.Stack, held)
@@ -213,9 +217,7 @@ func (s *Service) requirements(ctx context.Context, c agentapi.HostServiceClient
 	if err != nil {
 		return nil, err
 	}
-	req := request(&in, ActionUp, upload.GetSnapshotId())
-	req.Recipe.Variables = in.Variables
-	return secretRequirements(ctx, c, in.Stack, req.Recipe)
+	return secretRequirements(ctx, c, in.Stack, in.recipe(upload))
 }
 
 // prepareSecrets writes the files again just before the request is sent, so the

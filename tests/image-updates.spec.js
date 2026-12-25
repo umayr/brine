@@ -169,8 +169,12 @@ test('a later version is written into the recipe and planned, by keyboard', asyn
   expect(await overflow(page)).toBeLessThanOrEqual(0);
   await info.attach('versions', { body: await page.screenshot(), contentType: 'image/png' });
   await versions.getByRole('button', { name: 'Change db to 16.3' }).focus();
+  const answered = page.waitForResponse('**/web/stacks/library/version');
   await page.keyboard.press('Enter');
-  await expect(page.locator('#tab-Plan')).toHaveAttribute('aria-selected', 'true');
+  const answer = await answered;
+  // What it says instead, when it does not send the page on. The text is gone once it does.
+  expect(answer.headers()['hx-redirect'], await answer.text().catch(() => '')).toBe('/stacks/library');
+  await expect(page.locator('#tab-Plan')).toHaveAttribute('aria-selected', 'true', { timeout: 15000 });
   await expect(page.locator('#plan-result [data-plan-heading]')).toBeFocused();
   await expect(page.locator('#panel-Compose')).toContainText('postgres:16.3');
   await info.attach('planned', { body: await page.screenshot(), contentType: 'image/png' });

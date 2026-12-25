@@ -14,6 +14,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/umayr/brine/dill/internal/stacklock"
 )
 
 const (
@@ -426,11 +428,50 @@ func TestRequestJournalIsTrimmed(t *testing.T) {
 			t.Fatalf("%d is marked: %v", n, spent)
 		}
 	}
+	// Its lock goes with it, and only then.
+	locked := func(n int) bool { return stacklock.ExistsAt(s.dir, s.requestKey(id(n))) }
+	for _, n := range []int{1, 2, 3, 4, 11, 100} {
+		if locked(n) != (n > 2) {
+			t.Fatalf("%d has a lock: %v", n, locked(n))
+		}
+	}
 	if p, r, err := s.Admit(context.Background(), id(1), "print", "engine", "web", "up"); err != nil || p != nil || r.Outcome != OutcomeSucceeded {
 		t.Fatal("a repeated ID was not seen", err)
 	}
 	if _, _, err := s.Admit(context.Background(), id(1), "other print", "engine", "web", "up"); !errors.Is(err, ErrRequestReused) {
 		t.Fatal(err)
+	}
+	// Looking made the lock again, and an earlier version left one beside each
+	// marked record: the next request removes it.
+	if !locked(1) {
+		t.Fatal("the repeated ID was not locked")
+	}
+	finish(102, "web", OutcomeSucceeded)
+	if locked(1) {
+		t.Fatal("the lock of a marked record stays")
+	}
+}
+
+// A marked record that is not finished keeps its lock: it says that the request
+// is still running.
+func TestTrimKeepsTheLockOfALiveRequest(t *testing.T) {
+	dir := stateDir(t)
+	s := requestState(t, dir)
+	live := admit(t, s, requestA, "web")
+	start(t, live)
+	if err := os.Chtimes(filepath.Join(dir, recordName(requestA)), time.Unix(0, 0), time.Unix(0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	other := admit(t, s, requestB, "other")
+	start(t, other)
+	if _, err := other.Finish(OutcomeSucceeded, "", nil, 1); err != nil {
+		t.Fatal(err)
+	}
+	if stacklock.ExistsAt(s.dir, s.requestKey(requestB)) {
+		t.Fatal("the finished request kept its lock")
+	}
+	if r := lookup(t, s, requestA); r.Phase != PhaseRunning {
+		t.Fatalf("the live request was settled: %+v", r)
 	}
 }
 

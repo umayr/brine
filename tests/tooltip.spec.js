@@ -11,11 +11,11 @@ test('one tooltip: keyboard focus shows it at once, Escape closes it and nothing
   const tip = page.getByRole('tooltip');
   await expect(tip).toHaveCount(0);
   const pill = page.locator('#attention-pill');
-  await expect(pill).toHaveAttribute('data-count', '8');
+  await expect(pill).toHaveAttribute('data-count', '2');
   await page.locator('.ui-shell-nav a').last().focus();
   for (let i = 0; i < 4 && !(await pill.evaluate(el => el === document.activeElement)); i++) await page.keyboard.press('Tab');
   await expect(pill).toBeFocused();
-  await expect(tip).toHaveText('8 need attention');
+  await expect(tip).toHaveText('2 need attention');
   await expect(pill).toHaveAttribute('aria-describedby', 'ui-tipbox');
   // Escape on a child page would also go back; with a tooltip open it only closes the tooltip.
   await page.keyboard.press('Escape');
@@ -24,7 +24,7 @@ test('one tooltip: keyboard focus shows it at once, Escape closes it and nothing
   await expect(page).toHaveURL(fixtures.urls.busy + '/attention');
   await pill.evaluate(el => el.blur());
   await pill.hover();
-  await expect(tip).toHaveText('8 need attention');
+  await expect(tip).toHaveText('2 need attention');
   await page.mouse.move(0, 400);
   await expect(tip).toHaveCount(0);
 });

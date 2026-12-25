@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 )
@@ -37,12 +36,10 @@ func validEndpoint(ep Endpoint) bool {
 	return true
 }
 
-func newSecret() (string, error) {
+func newSecret() string {
 	b := make([]byte, 32)
-	if _, e := rand.Read(b); e != nil {
-		return "", errStorage
-	}
-	return hex.EncodeToString(b), nil
+	rand.Read(b) // never fails
+	return hex.EncodeToString(b)
 }
 
 // SaveEndpoint returns a signing key only on creation. URL changes cancel old
@@ -56,7 +53,7 @@ func (s *Service) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, stri
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return Endpoint{}, "", errStorage
+		return Endpoint{}, "", storage(e)
 	}
 	defer tx.Rollback()
 	now := s.now()
@@ -67,8 +64,8 @@ func (s *Service) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, stri
 			return Endpoint{}, "", ErrConflict
 		}
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM endpoints").Scan(&count) != nil {
-			return Endpoint{}, "", errStorage
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM endpoints").Scan(&count); e != nil {
+			return Endpoint{}, "", storage(e)
 		}
 		if count >= 100 {
 			return Endpoint{}, "", ErrCapacity
@@ -76,23 +73,16 @@ func (s *Service) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, stri
 		ep.ID = newID("wh_")
 		ep.Version = 1
 		ep.CreatedAt = now
-		secret, e = newSecret()
-		if e != nil {
-			return Endpoint{}, "", e
-		}
-		sealed, e = s.seal([]byte(secret))
-		if e != nil {
-			return Endpoint{}, "", e
-		}
+		secret = newSecret()
+		sealed = s.seal([]byte(secret))
 	} else {
-		var b []byte
 		var old Endpoint
-		e = tx.QueryRowContext(ctx, "SELECT config,secret FROM endpoints WHERE id=?", ep.ID).Scan(&b, &sealed)
+		e = tx.QueryRowContext(ctx, "SELECT config,secret FROM endpoints WHERE id=?", ep.ID).Scan(jsonColumn{&old}, &sealed)
 		if errors.Is(e, sql.ErrNoRows) {
 			return Endpoint{}, "", ErrNotFound
 		}
-		if e != nil || json.Unmarshal(b, &old) != nil {
-			return Endpoint{}, "", errStorage
+		if e != nil {
+			return Endpoint{}, "", storage(e)
 		}
 		if ep.Version != old.Version {
 			return Endpoint{}, "", ErrConflict
@@ -100,25 +90,19 @@ func (s *Service) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, stri
 		ep.Version++
 		ep.CreatedAt = old.CreatedAt
 		if old.URL != ep.URL {
-			secret, e = newSecret()
-			if e != nil {
-				return Endpoint{}, "", e
-			}
-			sealed, e = s.seal([]byte(secret))
-			if e != nil {
-				return Endpoint{}, "", e
-			}
+			secret = newSecret()
+			sealed = s.seal([]byte(secret))
 			if _, e = tx.ExecContext(ctx, "UPDATE deliveries SET status='cancelled',error_category='destination_changed',updated=? WHERE endpoint_id=? AND status='pending'", encodeTime(now), ep.ID); e != nil {
-				return Endpoint{}, "", errStorage
+				return Endpoint{}, "", storage(e)
 			}
 		}
 	}
 	ep.UpdatedAt = now
 	if _, e = tx.ExecContext(ctx, "INSERT INTO endpoints(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", ep.ID, marshal(ep), sealed); e != nil {
-		return Endpoint{}, "", errStorage
+		return Endpoint{}, "", storage(e)
 	}
 	if e = tx.Commit(); e != nil {
-		return Endpoint{}, "", errStorage
+		return Endpoint{}, "", storage(e)
 	}
 	return ep, secret, nil
 }
@@ -126,71 +110,60 @@ func (s *Service) SaveEndpoint(ctx context.Context, ep Endpoint) (Endpoint, stri
 func (s *Service) DeleteEndpoint(ctx context.Context, id string, version int64) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
-	var b []byte
 	var ep Endpoint
-	e = tx.QueryRowContext(ctx, "SELECT config FROM endpoints WHERE id=?", id).Scan(&b)
+	e = tx.QueryRowContext(ctx, "SELECT config FROM endpoints WHERE id=?", id).Scan(jsonColumn{&ep})
 	if errors.Is(e, sql.ErrNoRows) {
 		return ErrNotFound
 	}
-	if e != nil || json.Unmarshal(b, &ep) != nil {
-		return errStorage
+	if e != nil {
+		return storage(e)
 	}
 	if ep.Version != version {
 		return ErrConflict
 	}
 	if _, e = tx.ExecContext(ctx, "UPDATE deliveries SET status='cancelled',error_category='endpoint_deleted',updated=? WHERE endpoint_id=? AND status='pending'", encodeTime(s.now()), id); e != nil {
-		return errStorage
+		return storage(e)
 	}
 	if _, e = tx.ExecContext(ctx, "DELETE FROM endpoints WHERE id=?", id); e != nil {
-		return errStorage
+		return storage(e)
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 func (s *Service) RotateSecret(ctx context.Context, id string, version int64) (string, error) {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return "", errStorage
+		return "", storage(e)
 	}
 	defer tx.Rollback()
-	var b []byte
 	var ep Endpoint
-	e = tx.QueryRowContext(ctx, "SELECT config FROM endpoints WHERE id=?", id).Scan(&b)
+	e = tx.QueryRowContext(ctx, "SELECT config FROM endpoints WHERE id=?", id).Scan(jsonColumn{&ep})
 	if errors.Is(e, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
-	if e != nil || json.Unmarshal(b, &ep) != nil {
-		return "", errStorage
+	if e != nil {
+		return "", storage(e)
 	}
 	if ep.Version != version {
 		return "", ErrConflict
 	}
-	secret, e := newSecret()
-	if e != nil {
-		return "", e
-	}
-	sealed, e := s.seal([]byte(secret))
-	if e != nil {
-		return "", e
-	}
+	secret := newSecret()
+	sealed := s.seal([]byte(secret))
 	ep.Version++
 	ep.UpdatedAt = s.now()
 	if _, e = tx.ExecContext(ctx, "UPDATE endpoints SET config=?,secret=? WHERE id=?", marshal(ep), sealed, id); e != nil {
-		return "", errStorage
+		return "", storage(e)
 	}
 	// Explicit rotation retires old queued credentials instead of retaining
 	// recoverable old keys indefinitely. Running attempts may finish with old key.
 	if _, e = tx.ExecContext(ctx, "UPDATE deliveries SET status='cancelled',error_category='secret_rotated',updated=? WHERE endpoint_id=? AND status='pending'", encodeTime(s.now()), id); e != nil {
-		return "", errStorage
+		return "", storage(e)
 	}
-	if tx.Commit() != nil {
-		return "", errStorage
+	if e := tx.Commit(); e != nil {
+		return "", storage(e)
 	}
 	return secret, nil
 }

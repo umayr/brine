@@ -138,7 +138,7 @@ func TestRuleChangesTheRecipeOnlyWithItsDeploy(t *testing.T) {
 	if digest, err := hostdeploy.ArchiveDigest(src); err != nil || digest != out.Record.ArchiveDigest {
 		t.Fatal("the files are not those that were sent", err)
 	}
-	r.handler.SettleRuleUpdate(t.Context(), ruleActor, out.Record, webhooks.UpdateChange{From: webImage, To: laterImage})
+	r.handler.SettleRuleUpdate(t.Context(), out.Record, webhooks.UpdateChange{From: webImage, To: laterImage})
 	if !strings.Contains(read(), laterImage) {
 		t.Fatal("a success was put back")
 	}
@@ -307,10 +307,11 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 	restored := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "restored"}}
 	broken := []*agentapi.ResourceResult{{Resource: &agentapi.DeployResource{Kind: "container", Name: "web-app", Service: "web"}, State: "failed"}}
 	for _, c := range []struct {
-		name, outcome string
-		resources     []*agentapi.ResourceResult
-		noResult      bool
-		back          bool
+		name      string
+		outcome   hostdeploy.Outcome
+		resources []*agentapi.ResourceResult
+		noResult  bool
+		back      bool
 	}{
 		{"rolled back", "failed", restored, false, true},
 		{"declined", "declined", nil, false, true},
@@ -327,7 +328,7 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 				t.Fatal(out, err)
 			}
 			for range 2 { // a restart may settle it again
-				r.handler.SettleRuleUpdate(context.Background(), ruleActor, out.Record, change)
+				r.handler.SettleRuleUpdate(context.Background(), out.Record, change)
 				if back := read() == old; back != c.back {
 					t.Fatalf("back %t: %s", back, read())
 				}
@@ -341,7 +342,7 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 		if err := r.store.WriteFile("web", "compose.pkl", by); err != nil {
 			t.Fatal(err)
 		}
-		r.handler.PutBackUpdate(t.Context(), "web", ruleActor, change)
+		r.handler.PutBackUpdate(t.Context(), "web", change)
 		if read() != by {
 			t.Fatal("a person's change was undone")
 		}
@@ -351,11 +352,11 @@ func TestRulePutsTheRecipeBack(t *testing.T) {
 func TestRulePutsBackWhatWasNotSent(t *testing.T) {
 	r, read, _, _ := ruleRig(t)
 	old, change := read(), r.due(t, "minor")[0]
-	edit := recipeEdit{h: r.handler, stack: mustStack(t, r), actor: ruleActor, change: change, file: "compose.pkl", old: old, new: strings.Replace(old, webImage, laterImage, 1)}
-	if _, err := edit.write(); err != nil || !edit.written || read() == old {
+	edit := recipeEdit{h: r.handler, stack: mustStack(t, r), change: change, file: "compose.pkl", old: old, new: strings.Replace(old, webImage, laterImage, 1)}
+	if err := edit.write(); err != nil || !edit.written || read() == old {
 		t.Fatal(err)
 	}
-	r.handler.PutBackUpdate(t.Context(), "web", ruleActor, change)
+	r.handler.PutBackUpdate(t.Context(), "web", change)
 	if read() != old {
 		t.Fatal(read())
 	}

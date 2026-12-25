@@ -25,6 +25,7 @@ import (
 	"unicode"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/umayr/brine/internal/auth/rounds"
 	"github.com/umayr/brine/internal/httpx"
 )
 
@@ -35,15 +36,6 @@ const (
 	csrfField     = "_csrf"
 
 	passwordKeyLength = 32
-)
-
-// passwordIterations and oldPasswordIterations are variables so that this
-// package's tests can lower them; nothing else changes them. The old number is
-// what Brine up to 0.39 used. credentials.json does not say which made its hash:
-// such a Brine refuses a field it does not know.
-var (
-	passwordIterations    = 600_000
-	oldPasswordIterations = 210_000
 )
 
 // Config configures an Authenticator.
@@ -501,7 +493,7 @@ func (a *Authenticator) handleLoginPost(w http.ResponseWriter, r *http.Request) 
 	valid := func() bool {
 		defer func() { <-a.derivations }()
 		n := login.iterations(user, password)
-		if n == oldPasswordIterations {
+		if n == rounds.OldPassword {
 			a.rehash(login, password)
 		}
 		return n != 0
@@ -733,7 +725,7 @@ func (c loginCredential) verify(user, password string) bool { return c.iteration
 func (c loginCredential) iterations(user, password string) int {
 	// Always derive every key so that a wrong username does not return faster.
 	userOK := subtle.ConstantTimeCompare([]byte(user), []byte(c.user)) == 1
-	for _, n := range []int{passwordIterations, oldPasswordIterations} {
+	for _, n := range []int{rounds.Password, rounds.OldPassword} {
 		candidate, err := pbkdf2.Key(sha256.New, password, c.Salt, n, passwordKeyLength)
 		if passOK := err == nil && subtle.ConstantTimeCompare(candidate, c.Key) == 1; userOK && passOK {
 			return n

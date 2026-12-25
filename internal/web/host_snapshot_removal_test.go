@@ -354,7 +354,8 @@ func TestDeclinedByAnEarlierRemovalSaysWhatToDo(t *testing.T) {
 func TestAutomaticRollbackDeletesNothing(t *testing.T) {
 	for _, target := range bothTargets {
 		for name, tc := range map[string]struct {
-			outcome, container, label string
+			outcome          hostdeploy.Outcome
+			container, label string
 		}{
 			"rolled back": {hostdeploy.OutcomeFailed, "restored", "previous containers restored"},
 			"failed":      {hostdeploy.OutcomeFailed, "failed", "Deploy failed"},

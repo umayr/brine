@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // Tie is what a stack made from an app keeps of it: whose the app is, and its
@@ -82,18 +84,8 @@ func (s *Sources) SaveTie(stack string, t Tie) error {
 		return err
 	}
 	name := s.tieFile(stack)
-	failed := errors.New("what the stack was made from could not be saved")
-	if os.MkdirAll(filepath.Dir(name), 0o700) != nil {
-		return failed
-	}
-	f, err := os.CreateTemp(filepath.Dir(name), ".tie-*") // mode 0600
-	if err != nil {
-		return failed
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if errors.Join(err, f.Sync(), f.Close()) != nil || os.Rename(f.Name(), name) != nil {
-		return failed
+	if os.MkdirAll(filepath.Dir(name), 0o700) != nil || ownerfile.Replace(name, data) != nil {
+		return errors.New("what the stack was made from could not be saved")
 	}
 	return nil
 }

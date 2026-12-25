@@ -46,7 +46,6 @@ type downFake struct {
 	calls   []string
 	foreign string // the container that is another stack's
 	fail    error
-	cancel  context.CancelFunc
 }
 
 func (f *downFake) ListStack(context.Context, string) ([]string, error) {
@@ -69,9 +68,6 @@ func (f *downFake) InspectConfig(ctx context.Context, name string) (*core.LiveCo
 }
 func (f *downFake) StopService(_ context.Context, id string) error {
 	f.calls = append(f.calls, "stop:"+id)
-	if f.cancel != nil {
-		f.cancel()
-	}
 	return f.fail
 }
 func (f *downFake) RemoveService(_ context.Context, id string) error {
@@ -86,6 +82,10 @@ func TestDownRefusesAsAWholeAndReportsPartial(t *testing.T) {
 	f := &downFake{foreign: "a"}
 	if err := down(context.Background(), f, nil); !errors.Is(err, orchestrator.ErrOwnershipConflict) || !slices.Equal(f.calls, []string{"list", "inspect:a"}) {
 		t.Fatal(err, f.calls)
+	}
+	f = &downFake{}
+	if err := remove(context.Background(), f, core.RemovalRequest{Action: core.RemovalDown}); err == nil || len(f.calls) != 0 {
+		t.Fatal("no stack:", err, f.calls)
 	}
 	tried := []string{"list", "inspect:a", "inspect:b", "inspect:a", "stop:a-id"}
 	for failure, more := range map[error][]string{errors.New("failed"): {"inspect:b", "stop:b-id"}, context.DeadlineExceeded: nil} {
@@ -171,17 +171,6 @@ func TestRmLeavesWhatWasStartedSinceTheReview(t *testing.T) {
 	}
 }
 
-func TestDownCancellation(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	f := &downFake{cancel: cancel}
-	if err := down(ctx, f, nil); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	if slices.Contains(f.calls, "remove:a-id") || slices.Contains(f.calls, "stop:b-id") {
-		t.Fatalf("mutation after cancellation: %v", f.calls)
-	}
-}
-
 // ownedFake has a network, a volume, a tag Dill made and the recipe's image.
 type ownedFake struct {
 	downFake
@@ -240,6 +229,80 @@ func TestTeardownStopsAtWhatIsLeft(t *testing.T) {
 		}
 		if (err != nil) != slices.Contains(all, cmp.Or(failing, "none")) || !slices.Equal(got, want) {
 			t.Errorf("%q: %v %v, want %v", failing, err, got, want)
+		}
+	}
+}
+
+// cutFake has the containers a and b, a job and what ownedFake has. It ends the
+// run at its change number at, and like an engine it does nothing for a caller
+// that has gone away.
+type cutFake struct {
+	ownedFake
+	at      int
+	cancel  context.CancelFunc
+	changes []string
+}
+
+func (f *cutFake) cut(ctx context.Context, what string) error {
+	if len(f.changes) == f.at {
+		f.cancel()
+	}
+	if ctx.Err() == nil {
+		f.changes = append(f.changes, what)
+	}
+	return ctx.Err()
+}
+func (f *cutFake) StopService(ctx context.Context, id string) error { return f.cut(ctx, "stop "+id) }
+func (f *cutFake) RemoveService(ctx context.Context, id string) error {
+	return f.cut(ctx, "remove "+id)
+}
+func (f *cutFake) RemoveJob(ctx context.Context, id string) error { return f.cut(ctx, "remove "+id) }
+func (f *cutFake) DeleteNetwork(ctx context.Context, _ string) error {
+	return f.cut(ctx, "network")
+}
+func (f *cutFake) DeleteVolume(ctx context.Context, _ string) (string, error) {
+	return "", f.cut(ctx, "volume")
+}
+func (f *cutFake) RemoveImage(ctx context.Context, ref string, _ bool) error {
+	return f.cut(ctx, map[bool]string{true: "image", false: "tag"}[ref == "image"])
+}
+func (f *cutFake) ServiceStatus(context.Context, string) (*orchestrator.ContainerStatus, error) {
+	return &orchestrator.ContainerStatus{State: "exited"}, nil
+}
+func (f *cutFake) ListJobs(context.Context, string) ([]string, error) {
+	if slices.Contains(f.changes, "remove job") {
+		return nil, nil
+	}
+	return []string{"job"}, nil
+}
+func (f *cutFake) InspectJob(context.Context, string) (orchestrator.JobState, error) {
+	return orchestrator.JobState{ID: "job", Labels: map[string]string{orchestrator.JobStackLabel: "stack"}}, nil
+}
+
+// Whenever a run is interrupted, what it is at is finished and nothing else is
+// begun. It has failed only if something is left.
+func TestInterruptedRemovalFinishesWhatItIsAt(t *testing.T) {
+	gone := [][]string{{"stop a-id", "remove a-id"}, {"stop b-id", "remove b-id"}, {"stop job", "remove job"}}
+	for action, parts := range map[core.RemovalAction][][]string{
+		core.RemovalStop:     {{"stop a-id"}, {"stop b-id"}},
+		core.RemovalStopped:  {{"remove a-id"}, {"remove b-id"}, {"remove job"}},
+		core.RemovalDown:     gone,
+		core.RemovalTeardown: append(slices.Clone(gone), []string{"network"}, []string{"volume"}, []string{"tag"}, []string{"image"}),
+	} {
+		at, want := 0, []string(nil)
+		for i, part := range parts {
+			want = append(want, part...)
+			for range part {
+				ctx, cancel := context.WithCancel(context.Background())
+				f := &cutFake{at: at, cancel: cancel}
+				cfg := &core.Config{Services: map[string]*core.Service{"a": {Image: "app:1"}, "b": {Image: "app:1"}}}
+				cfg.Volumes = map[string]core.VolumeDeclaration{"data": {Name: "data"}}
+				err := remove(ctx, f, core.RemovalRequest{Action: action, Stack: "stack", Config: cfg, DeleteVolumes: action == core.RemovalTeardown})
+				if left := i < len(parts)-1; errors.Is(err, context.Canceled) != left || (err != nil) != left || !slices.Equal(f.changes, want) {
+					t.Errorf("%s cut at %d: %v %v, want %v", action, at, err, f.changes, want)
+				}
+				at++
+			}
 		}
 	}
 }

@@ -72,7 +72,7 @@ func (j webhookDeployJournal) Begin(ctx context.Context, rec *hostdeploy.Record)
 		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		kind, outcome, effects, reason := hostOutcome(hostdeploy.AutomateResult{Record: final})
-		op.Report(eventSnapshots(final))
+		op.Report(eventVersion(final), eventSnapshots(final))
 		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
 			log.Print("Operation journal could not record the outcome of a deploy; inspect the stack's History before retrying")
 		}
@@ -106,9 +106,9 @@ func (s *Server) publishWaiting(rec *hostdeploy.Record) {
 
 // webhookOperationAction names an operation in the trigger actions' words. Any
 // other action keeps its recorded name, so a new action needs no change here.
-func webhookOperationAction(action string) string {
+func webhookOperationAction(action hostdeploy.Action) string {
 	if action == hostdeploy.ActionUp {
 		return "deploy"
 	}
-	return action
+	return string(action)
 }

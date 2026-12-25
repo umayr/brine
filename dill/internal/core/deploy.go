@@ -537,7 +537,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		if o.Progress != nil {
 			o.Progress(strings.TrimPrefix(r.Name, o.Stack+"_"), "removing orphan")
 		}
-		if err := removeWhole(ctx, engine, intent, r); err != nil {
+		if err := dag.RemoveWhole(ctx, engine, intent, r); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -560,7 +560,7 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 	detaching, detached := dag.Outlast(ctx, 0)
 	defer detached()
 	for _, r := range detach.Resources {
-		if err := removeWhole(detaching, engine, detach, r); err != nil {
+		if err := dag.RemoveWhole(detaching, engine, detach, r); err != nil {
 			return fmt.Errorf("namespace detach incomplete; inspect retained services: %w", err)
 		}
 		actions[r.Service] = dag.ActionCreate
@@ -649,19 +649,4 @@ func Deploy(ctx context.Context, cfg *Config, o DeployOptions) error {
 		return fmt.Errorf("applied; verification failed (a no-op up does not rerun checks; inspect the target and use dill job for reviewed verification): %w", err)
 	}
 	return nil
-}
-
-// removeWhole removes a container of intent, and once it began does not leave
-// it half done when ctx ends.
-func removeWhole(ctx context.Context, engine DeployEngine, intent *orchestrator.RemovalIntent, r orchestrator.OwnedResource) error {
-	live, err := engine.InspectConfig(ctx, r.ID)
-	if err != nil && !errors.Is(err, orchestrator.ErrNotFound) {
-		return err
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	whole, done := dag.Outlast(ctx, dag.StopGrace(nil, live))
-	defer done()
-	return intent.Remove(whole, engine, r)
 }

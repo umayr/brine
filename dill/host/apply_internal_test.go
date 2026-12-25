@@ -343,6 +343,24 @@ func (e cancelledAtStop) StopService(context.Context, string) error {
 	return nil
 }
 
+func (cancelledAtStop) InspectConfig(_ context.Context, name string) (*orchestrator.LiveConfig, error) {
+	return &orchestrator.LiveConfig{ID: name, SystemLabels: map[string]string{"dill.managed": "true", "dill.stack": "app", "dill.service": name}}, nil
+}
+func (e cancelledAtStop) RemoveService(ctx context.Context, _ string) error { return ctx.Err() }
+
+// A container whose stop had begun as the cancel arrived is removed too, and
+// the next one is not begun.
+func TestCancelledDownFinishesTheContainerItIsAt(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	one, two := leaving(Container, "one"), leaving(Container, "two")
+	a := tearingDown(t, cancelledAtStop{cancellingEngine{cancel: cancel}}, &core.StackRemoval{Intent: &orchestrator.RemovalIntent{
+		Resources: []orchestrator.OwnedResource{{Name: "one", Service: "one", ID: "one"}, {Name: "two", Service: "two", ID: "two"}}}}, one, two)
+	a.known = map[string]string{"one": "one", "two": "two"}
+	if err := a.tearDown(ctx); !errors.Is(err, context.Canceled) || one.res.State != ResourceDone || two.res.State != ResourceNotAttempted {
+		t.Error(err, one.res, two.res)
+	}
+}
+
 // A restart that stops for a cancel while stopping has not succeeded either.
 func TestRestartStoppedByACancelHasNotSucceeded(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

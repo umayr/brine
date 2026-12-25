@@ -155,7 +155,7 @@ func TestHostsWithoutPairing(t *testing.T) {
 		t.Errorf("palette has no Hosts: %s", w.Body)
 	}
 	rig.handler.EnableHosts(rig.lab.Manager(), nil)
-	if rig.handler.hostsOn() {
+	if rig.handler.hosts != nil {
 		t.Error("hosts turned on without a pairing service")
 	}
 }
@@ -541,7 +541,7 @@ func TestJoinNeedsTheOwnersBrowserSession(t *testing.T) {
 	}
 
 	// Input the service rejects is shown; anything else is not.
-	fake.err = hosts.ErrInvalidJoin("Give the host a name of up to 64 characters.")
+	fake.err = hosts.InvalidJoinError("Give the host a name of up to 64 characters.")
 	if w := rig.do("POST", "/hosts/join", session, form); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "Give the host a name") {
 		t.Errorf("invalid: %d %s", w.Code, w.Body)
 	}

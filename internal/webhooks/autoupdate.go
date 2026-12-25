@@ -1,11 +1,7 @@
 package webhooks
 
-// A rule that updates a stack's images by itself is a schedule with a window of
-// hours instead of one time. The minute that queues the other schedules asks
-// the dispatcher what the last update check found, and queues one change of it
-// as an ordinary request.
-
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -16,6 +12,11 @@ import (
 
 	"github.com/umayr/brine/internal/updates"
 )
+
+// A rule that updates a stack's images by itself is a schedule with a window of
+// hours instead of one time. The minute that queues the other schedules asks
+// the dispatcher what the last update check found, and queues one change of it
+// as an ordinary request.
 
 const (
 	// ActionAutoUpdate updates a stack's images by its rule. It is only ever
@@ -112,7 +113,7 @@ func inOrder(all, given []string) ([]string, bool) {
 // One that ends no later than it begins ends the next day, and its day is the
 // one it began on.
 func (t Trigger) window(now time.Time) (start time.Time, open bool) {
-	start, _, e := t.Schedule.Latest(now)
+	start, e := t.Schedule.Latest(now)
 	until, parsed := time.Parse("15:04", t.Until)
 	if e != nil || parsed != nil {
 		return start, false
@@ -145,10 +146,13 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 		return nil
 	}
 	var total, held int
-	if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests`).Scan(&total) != nil ||
-		tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
- AND (json_extract(CAST(binding AS TEXT),'$.stack_id')=? OR status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=?)`, t.TargetID, t.StackID, ActionAutoUpdate).Scan(&held) != nil {
-		return errStorage
+	e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests`).Scan(&total)
+	if e == nil {
+		e = tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.target_id')=?
+ AND (json_extract(CAST(binding AS TEXT),'$.stack_id')=? OR status<>'unknown' AND json_extract(CAST(binding AS TEXT),'$.action')=?)`, t.TargetID, t.StackID, ActionAutoUpdate).Scan(&held)
+	}
+	if e != nil {
+		return storage(e)
 	}
 	if total >= 100000 || held > 0 {
 		return nil
@@ -171,7 +175,7 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 	for _, record := range records {
 		var r IncomingRequest
 		if json.Unmarshal([]byte(record), &r) != nil || r.Change == nil {
-			return errStorage
+			return storage(errDamaged)
 		}
 		switch {
 		case r.Status == "rejected" && slices.Contains(passingReasons, r.Reason):
@@ -202,19 +206,19 @@ func (s *Service) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, now ti
 func column(ctx context.Context, tx *sql.Tx, query string, args ...any) ([]string, error) {
 	rows, e := tx.QueryContext(ctx, query, args...)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var v string
-		if rows.Scan(&v) != nil {
-			return nil, errStorage
+		if e := rows.Scan(&v); e != nil {
+			return nil, storage(e)
 		}
 		out = append(out, v)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -227,7 +231,7 @@ func holdFailed(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) e
 	}
 	for _, image := range r.Change.Images {
 		if _, e := tx.ExecContext(ctx, `INSERT OR IGNORE INTO update_holds(stack_id,image,created) VALUES(?,?,?)`, t.StackID, image, encodeTime(r.UpdatedAt)); e != nil {
-			return errStorage
+			return storage(e)
 		}
 	}
 	return nil
@@ -244,16 +248,15 @@ func (s *Service) UpdateRule(ctx context.Context, stackID string) (*Trigger, err
 func (s *Service) UpdateRefusals(ctx context.Context, stackID string) ([]IncomingRequest, error) {
 	rows, e := s.db.QueryContext(ctx, `SELECT record FROM incoming_requests WHERE status='rejected' AND json_extract(CAST(binding AS TEXT),'$.action')=? AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? ORDER BY created DESC,rowid DESC LIMIT 200`, ActionAutoUpdate, stackID)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	var out []IncomingRequest
 	seen := map[string]bool{}
 	for rows.Next() {
-		var b []byte
 		var r IncomingRequest
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &r) != nil || r.Change == nil {
-			return nil, errStorage
+		if e := rows.Scan(jsonColumn{&r}); e != nil || r.Change == nil {
+			return nil, storage(cmp.Or(e, errDamaged))
 		}
 		// One the host declined has a deploy record of its own.
 		if key := r.Reason + r.Change.Key(); r.Deploy == nil && !seen[key] {
@@ -261,8 +264,8 @@ func (s *Service) UpdateRefusals(ctx context.Context, stackID string) ([]Incomin
 			out = append(out, r)
 		}
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }

@@ -87,6 +87,9 @@ func (movedTag) Unwrap() error { return orchestrator.ErrOwnershipConflict }
 func ReviewRemoval(ctx context.Context, engine orchestrator.Engine, request RemovalRequest) (*StackRemoval, error) {
 	r := &StackRemoval{RemovalRequest: request, States: map[string]string{}, Settled: map[string]bool{}}
 	cfg, stack, whole := request.Config, request.Stack, len(request.Services) == 0
+	if stack == "" {
+		return nil, errors.New("a removal needs the name of a stack")
+	}
 	var targets []orchestrator.RemovalTarget
 	for _, name := range request.Services {
 		targets = append(targets, orchestrator.RemovalTarget{Name: cfg.Services[name].EffectiveContainerName(stack, name), Service: name})
@@ -177,7 +180,9 @@ func (r *StackRemoval) Leaves(state string) bool {
 // hooks, the containers of jobs, then a teardown's networks, volumes and images.
 // Each part is done only if all before it went well, but for the networks,
 // which can go while a job's container is left. After a change whose result is
-// not known nothing else is changed. hooks is the engine that jobs run on.
+// not known nothing else is changed. Once ctx is over the container, network,
+// volume or image in turn is finished and no other is begun; that is an error
+// only if there was another. hooks is the engine that jobs run on.
 func (r *StackRemoval) Run(ctx context.Context, engine, hooks orchestrator.Engine, s RemovalSteps) error {
 	reached := map[string]bool{}
 	defer func() {
@@ -203,8 +208,8 @@ func (r *StackRemoval) Run(ctx context.Context, engine, hooks orchestrator.Engin
 		}
 	}
 	err := r.jobs(ctx, engine, s)
-	if why := halt(ctx, err); why != nil {
-		return why
+	if halts(ctx, err) {
+		return err
 	}
 	if after != nil && len(r.Services) == 0 {
 		r.forgetHookJobs(ctx, engine)
@@ -215,13 +220,10 @@ func (r *StackRemoval) Run(ctx context.Context, engine, hooks orchestrator.Engin
 	return r.images(ctx, engine, s)
 }
 
-// halt is why nothing else may be changed after a step that ended with err, or
-// nil: what the step did is not known, or the run was cancelled.
-func halt(ctx context.Context, err error) error {
-	if err != nil && (ctx.Err() != nil || !orchestrator.Answered(err)) {
-		return err
-	}
-	return ctx.Err()
+// halts says that nothing else may be changed after a step that ended with err:
+// what the step did is not known, or the run was cancelled.
+func halts(ctx context.Context, err error) bool {
+	return err != nil && (ctx.Err() != nil || !orchestrator.Answered(err))
 }
 
 // unlessRunning has rm leave a container that was started since the review. An
@@ -264,13 +266,15 @@ func (r *StackRemoval) containers(ctx context.Context, engine orchestrator.Engin
 			errs = append(errs, err)
 			continue
 		}
-		err := s.Container(ctx, r.unlessRunning(engine, r.Intent.Leaving(engine, c, r.Action != RemovalStopped, r.Action != RemovalStop)))
+		err := dag.Whole(ctx, dag.StopGrace(nil, r.Intent.Lives[c.ID]), func(ctx context.Context) error {
+			return s.Container(ctx, r.unlessRunning(engine, r.Intent.Leaving(engine, c, r.Action != RemovalStopped, r.Action != RemovalStop)))
+		})
 		if errors.Is(err, orchestrator.ErrRunning) {
 			r.order.KeepPrerequisites(c.Service)
 			continue
 		}
-		if why := halt(ctx, err); why != nil {
-			return errors.Join(append(errs, why)...)
+		if halts(ctx, err) {
+			return errors.Join(append(errs, err)...)
 		}
 		if err != nil {
 			r.order.KeepPrerequisites(c.Service)
@@ -288,12 +292,14 @@ func (r *StackRemoval) jobs(ctx context.Context, engine orchestrator.Engine, s R
 		if job.Running && r.Action == RemovalStopped {
 			continue
 		}
-		err := s.Container(ctx, job.Leaving(engine, r.Action != RemovalStopped))
+		err := dag.Whole(ctx, dag.StopGrace(nil, nil), func(ctx context.Context) error {
+			return s.Container(ctx, job.Leaving(engine, r.Action != RemovalStopped))
+		})
 		if errors.Is(err, orchestrator.ErrRunning) {
 			continue
 		}
-		if why := halt(ctx, err); why != nil {
-			return errors.Join(append(errs, why)...)
+		if halts(ctx, err) {
+			return errors.Join(append(errs, err)...)
 		}
 		errs = append(errs, err)
 	}
@@ -328,23 +334,22 @@ func (r *StackRemoval) owned(ctx context.Context, engine orchestrator.Engine, s 
 		if o.Keep != "" || volume && !gone {
 			continue
 		}
-		if volume {
-			reached[o.Name] = true
-		}
 		var kept string
-		err := s.Change(ctx, o.Kind, o.Name, func(ctx context.Context) (_ string, err error) {
-			kept, err = o.Remove(ctx, engine, r.scope)
-			return kept, err
+		err := dag.Whole(ctx, 0, func(ctx context.Context) error {
+			if volume {
+				reached[o.Name] = true
+			}
+			return s.Change(ctx, o.Kind, o.Name, func(ctx context.Context) (_ string, err error) {
+				kept, err = o.Remove(ctx, engine, r.scope)
+				return kept, err
+			})
 		})
-		// Any error of it means that what the engine did is not known.
+		// Any error means that what the engine did is not known, or a cancel.
 		if err != nil {
 			return errors.Join(append(errs, err)...)
 		}
 		if volume && kept != "" {
 			errs = append(errs, fmt.Errorf("%w: %s: %s", errVolumeKept, o.Name, kept))
-		}
-		if ctx.Err() != nil {
-			return errors.Join(append(errs, ctx.Err())...)
 		}
 	}
 	return errors.Join(errs...)
@@ -355,29 +360,29 @@ func (r *StackRemoval) owned(ctx context.Context, engine orchestrator.Engine, s 
 // that something still needs is kept, and the teardown has done what it can.
 func (r *StackRemoval) images(ctx context.Context, engine orchestrator.Engine, s RemovalSteps) error {
 	var errs []error
-	remove := func(name string, do func(context.Context) error) error {
-		err := s.Change(ctx, "image", name, func(ctx context.Context) (string, error) {
-			err := do(ctx)
-			if orchestrator.Answered(err) && errors.Is(err, orchestrator.ErrImageKept) {
-				return err.Error(), nil
-			}
-			return "", err
+	// remove says whether to stop there.
+	remove := func(name string, do func(context.Context) error) bool {
+		err := dag.Whole(ctx, 0, func(ctx context.Context) error {
+			return s.Change(ctx, "image", name, func(ctx context.Context) (string, error) {
+				err := do(ctx)
+				if orchestrator.Answered(err) && errors.Is(err, orchestrator.ErrImageKept) {
+					return err.Error(), nil
+				}
+				return "", err
+			})
 		})
-		if why := halt(ctx, err); why != nil {
-			return why
-		}
 		errs = append(errs, err)
-		return nil
+		return halts(ctx, err)
 	}
 	for _, k := range r.Tags {
 		// By name and never forced, so no other name and no container goes.
-		if why := remove(k.Ref, func(ctx context.Context) error { return engine.RemoveImage(ctx, k.Ref, false) }); why != nil {
-			return errors.Join(append(errs, why)...)
+		if remove(k.Ref, func(ctx context.Context) error { return engine.RemoveImage(ctx, k.Ref, false) }) {
+			return errors.Join(errs...)
 		}
 	}
 	for _, image := range r.Images {
-		if why := remove(image.Name, func(ctx context.Context) error { return r.image(ctx, engine, image) }); why != nil {
-			return errors.Join(append(errs, why)...)
+		if remove(image.Name, func(ctx context.Context) error { return r.image(ctx, engine, image) }) {
+			break
 		}
 	}
 	return errors.Join(errs...)

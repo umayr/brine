@@ -121,7 +121,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	}
 	ctx, cancel := httpx.Detached(r.Context(), h.deployTimeout)
 	defer cancel()
-	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, action)
+	rec, refusal := h.serviceRun(ctx, r, t.Stack, t.Service, hostdeploy.Action(action))
 	if refusal != "" {
 		http.Error(w, refusal, http.StatusConflict)
 		return
@@ -130,7 +130,7 @@ func (h *Handler) agentServiceAction(w http.ResponseWriter, r *http.Request, id 
 	case rec != nil && rec.Final() && rec.Outcome == hostdeploy.OutcomeSucceeded:
 		h.renderContainerRow(w, r, id)
 	case rec != nil && rec.Final():
-		http.Error(w, "Dill "+action+" of "+t.Service+" ended "+rec.Outcome+"; open the stack's History for the reason", http.StatusBadGateway)
+		http.Error(w, "Dill "+action+" of "+t.Service+" ended "+string(rec.Outcome)+"; open the stack's History for the reason", http.StatusBadGateway)
 	default:
 		http.Error(w, "Dill "+action+" outcome could not be confirmed; the displayed state may be stale. Open the stack's History before retrying", http.StatusBadGateway)
 	}
@@ -203,10 +203,15 @@ func (h *Handler) containerLogsSSE(w http.ResponseWriter, r *http.Request) {
 
 // logOptions reads tail, 1 to 1000 (a paired host's agent refuses "all of
 // it"), and follow.
-func logOptions(r *http.Request) (tail int, follow bool, query url.Values, problem string) {
+//
+// marks is where the page's lost stream had got to.
+func logOptions(r *http.Request) (tail int, follow bool, marks map[string]logMark, query url.Values, problem string) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
-		return 0, false, nil, "invalid log options"
+		return 0, false, nil, nil, "invalid log options"
+	}
+	if marks, err = logMarks(query); err != nil {
+		return 0, false, nil, nil, err.Error()
 	}
 	tail, follow = 100, true
 	if values, present := query["tail"]; present {
@@ -215,17 +220,17 @@ func logOptions(r *http.Request) (tail int, follow bool, query url.Values, probl
 			n, err = strconv.Atoi(values[0])
 		}
 		if err != nil || n < 1 || n > 1000 {
-			return 0, false, nil, "tail must be between 1 and 1000"
+			return 0, false, nil, nil, "tail must be between 1 and 1000"
 		}
 		tail = n
 	}
 	if values, present := query["follow"]; present {
 		if len(values) != 1 || (values[0] != "0" && values[0] != "1") {
-			return 0, false, nil, "follow must be 0 or 1"
+			return 0, false, nil, nil, "follow must be 0 or 1"
 		}
 		follow = values[0] == "1"
 	}
-	return tail, follow, query, ""
+	return tail, follow, marks, query, ""
 }
 
 // logContext ends a read of logs after limit, and when the session that asked
@@ -254,7 +259,7 @@ func logLimit(follow bool) time.Duration {
 // streamContainerLogs streams one container's logs from an engine, this host's
 // (host "") or a paired host's.
 func (h *Handler) streamContainerLogs(w http.ResponseWriter, r *http.Request, host string, eng func() engine.Engine, id string) {
-	tail, follow, _, problem := logOptions(r)
+	tail, follow, marks, _, problem := logOptions(r)
 	if problem != "" {
 		http.Error(w, problem, http.StatusBadRequest)
 		return
@@ -267,13 +272,17 @@ func (h *Handler) streamContainerLogs(w http.ResponseWriter, r *http.Request, ho
 	e := eng()
 	open, timed := logOpener(e, h.timedLogs(host, e))
 	// Opened here, so that a container that cannot be read is an error answer.
-	rc, err := open(ctx, id, engine.LogOptions{Follow: follow, Tail: tail})
+	feed := &logFeed{timed: timed, host: host, budget: &logBudget{}, follow: follow, tail: tail, marks: marks}
+	options := engine.LogOptions{Follow: follow, Tail: tail}
+	if mark, ok := feed.lost(""); ok {
+		options = mark.goOn(follow)
+	}
+	rc, err := open(ctx, id, options)
 	if err != nil {
 		http.Error(w, "Container logs unavailable", http.StatusBadGateway)
 		return
 	}
-	feed := &logFeed{timed: timed, host: host, budget: &logBudget{}, follow: follow, tail: tail,
-		open: func(context.Context, string, engine.LogOptions) (io.ReadCloser, error) { return rc, nil }}
+	feed.open = func(context.Context, string, engine.LogOptions) (io.ReadCloser, error) { return rc, nil }
 	feed.serve(ctx, w, []logTarget{{ID: id}})
 }
 

@@ -1,6 +1,7 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"database/sql"
@@ -19,33 +20,34 @@ const KeyFile = "key"
 // taken as first use. The folder appears whole or not at all.
 func Provision(dir string) error {
 	if _, e := os.Lstat(dir); !errors.Is(e, fs.ErrNotExist) {
-		if e != nil {
-			return errStorage
-		}
-		return nil
+		return storage(e)
 	}
 	staging := filepath.Join(filepath.Dir(dir), "."+filepath.Base(dir)+"-new")
 	// What an interrupted start left behind was never in use.
-	if os.RemoveAll(staging) != nil || os.MkdirAll(filepath.Dir(dir), 0700) != nil || os.Mkdir(staging, 0700) != nil {
-		return errStorage
+	if e := os.RemoveAll(staging); e != nil {
+		return storage(e)
+	}
+	if e := os.MkdirAll(filepath.Dir(dir), 0700); e != nil {
+		return storage(e)
+	}
+	if e := os.Mkdir(staging, 0700); e != nil {
+		return storage(e)
 	}
 	defer os.RemoveAll(staging)
 	key := make([]byte, 32)
 	defer clear(key)
-	if _, e := rand.Read(key); e != nil {
-		return errStorage
-	}
-	if os.WriteFile(filepath.Join(staging, KeyFile), key, 0600) != nil {
-		return errStorage
+	rand.Read(key)
+	if e := os.WriteFile(filepath.Join(staging, KeyFile), key, 0600); e != nil {
+		return storage(e)
 	}
 	svc, e := Open(Config{Directory: staging, EncryptionKey: key})
 	if e != nil {
 		return e
 	}
-	if svc.Close() != nil || os.Rename(staging, dir) != nil {
-		return errStorage
+	if e := svc.Close(); e != nil {
+		return storage(e)
 	}
-	return nil
+	return storage(os.Rename(staging, dir))
 }
 
 // OpenExisting never interprets lost state as first-time provisioning. Production
@@ -54,7 +56,7 @@ func OpenExisting(cfg Config) (*Service, error) {
 	for _, name := range []string{"webhooks.db", "webhooks.lock"} {
 		info, e := os.Lstat(filepath.Join(cfg.Directory, name))
 		if e != nil || !info.Mode().IsRegular() {
-			return nil, errStorage
+			return nil, storage(cmp.Or(e, errUnsafe))
 		}
 	}
 	return Open(cfg)
@@ -66,11 +68,9 @@ func BackupFile(ctx context.Context, path, destination string) error {
 	u := url.URL{Scheme: "file", Path: path, RawQuery: url.Values{"_pragma": {"busy_timeout(5000)"}}.Encode()}
 	db, e := sql.Open("sqlite", u.String())
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer db.Close()
-	if _, e := db.ExecContext(ctx, "VACUUM INTO ?", destination); e != nil {
-		return errStorage
-	}
-	return nil
+	_, e = db.ExecContext(ctx, "VACUUM INTO ?", destination)
+	return storage(e)
 }

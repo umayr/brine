@@ -30,7 +30,7 @@ func (d *webhookDispatcher) DueUpdates(ctx context.Context, t webhooks.Trigger) 
 // rec is. It may run twice.
 func (d *webhookDispatcher) settleRule(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest, rec *hostdeploy.Record) {
 	if t.Action == webhooks.ActionAutoUpdate && r.Change != nil {
-		d.s.web.SettleRuleUpdate(ctx, triggerActor(t), rec, *r.Change)
+		d.s.web.SettleRuleUpdate(ctx, rec, *r.Change)
 	}
 }
 
@@ -71,6 +71,16 @@ func recordResult(rec *hostdeploy.Record) (result webhooks.TriggerResult, kind, 
 	return result, kind, outcome, effects, reason
 }
 
+// Settled reads the record of the deploy a request sent. One that is missing or
+// cannot be read settles nothing.
+func (d *webhookDispatcher) Settled(r webhooks.IncomingRequest) bool {
+	if d.s.deploys == nil {
+		return false
+	}
+	rec, err := d.s.deploys.Store.Load(r.Deploy.Stack, r.Deploy.ID)
+	return err == nil && !rec.Unresolved()
+}
+
 // Settle waits for the deploy a request sent and says what its record says of
 // it. It sends nothing.
 func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r webhooks.IncomingRequest) (webhooks.TriggerResult, bool) {
@@ -90,7 +100,7 @@ func (d *webhookDispatcher) Settle(ctx context.Context, t webhooks.Trigger, r we
 		return result, true
 	}
 	op := d.s.webhooks.ResumeOperation(r.ID)
-	op.Report(eventSnapshots(rec))
+	op.Report(eventVersion(rec), eventSnapshots(rec))
 	for {
 		save, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		err = op.Finish(save, kind, outcome, effects, reason)

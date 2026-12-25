@@ -294,7 +294,7 @@ func runRm(ctx context.Context, opts commandOptions, args []string) error {
 		if len(jobs) > 0 {
 			msg += "\nStopped job containers and their recorded outcomes: " + strings.Join(jobs, ", ")
 		}
-		if ok, err := confirmDestructive(msg, opts); err != nil || !ok {
+		if ok, err := confirmDestructive(ctx, msg, opts); err != nil || !ok {
 			return err
 		}
 	}
@@ -364,6 +364,9 @@ func runWait(ctx context.Context, opts commandOptions, args []string) error {
 			select {
 			case <-time.After(500 * time.Millisecond):
 			case <-ctx.Done():
+				if errors.Is(ctx.Err(), context.Canceled) {
+					return ctx.Err()
+				}
 				return fmt.Errorf("service %q did not become ready within timeout", name)
 			}
 		}

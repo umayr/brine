@@ -446,7 +446,7 @@ func TestHostTriggerBusyAndReplacedReviewsSendNothing(t *testing.T) {
 func TestHostTriggerBusyOnlyWhileThisBrineDrivesTheRequest(t *testing.T) {
 	s, d, host, tr := hostAutomationRig(t)
 	hs := hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys"))
-	id, _ := hostdeploy.NewRequestID()
+	id := hostdeploy.NewRequestID()
 	if err := hs.Save(&hostdeploy.Record{Version: 1, RequestID: id, Stack: "example", Host: "h1", CreatedAt: time.Now().UTC(), State: hostdeploy.StateSending, Source: "workspace"}); err != nil {
 		t.Fatal(err)
 	}
@@ -640,5 +640,21 @@ func TestHostTriggerAndAPIRefuseLeftoverVolumes(t *testing.T) {
 		if got := apiRefusalReason(nil, err); got != want {
 			t.Errorf("%q, want %q", got, want)
 		}
+	}
+}
+
+func TestEventVersionIsOfFilesAndImages(t *testing.T) {
+	rec := func(files, image string) *hostdeploy.Record {
+		return &hostdeploy.Record{FilesDigest: files, Plan: []byte(`{"images":{"items":[{"reference":"nginx:1","id":"` + image + `"}]}}`)}
+	}
+	one := eventVersion(rec("f1", "i1"))
+	if one == "" || one != eventVersion(rec("f1", "i1")) {
+		t.Fatalf("the same deploy: %q", one)
+	}
+	if one == eventVersion(rec("f1", "i2")) || one == eventVersion(rec("f2", "i1")) {
+		t.Fatal("another image or file is the same version")
+	}
+	if got := eventVersion(&hostdeploy.Record{}); got != "" {
+		t.Fatalf("a record without files: %q", got)
 	}
 }

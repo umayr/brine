@@ -18,7 +18,7 @@
       {{if $.BrowserSession}}<form hx-post="/settings/alerts/{{$d.ID}}/delete" hx-target="#alert-result-{{$d.ID}}" data-ask="Remove destination" hx-confirm="Remove {{$d.Name}}?"><button type="submit" class="ui-button ui-button-ghost ui-button-sm" aria-label="Remove {{$d.Name}}">Remove</button></form>
       <div id="alert-result-{{$d.ID}}" role="status" aria-live="polite"></div>{{end}}
       {{else}}
-      {{if or (ne $d.Name $d.Label) $d.Address}}<p>{{$d.Label}}{{if $d.Address}} · <bdi>{{$d.Address}}</bdi>{{end}}</p>{{end}}
+      {{if or (ne $d.Name $d.Label) $d.Address}}<p>{{$d.Label}}{{if $d.Address}} · <bdi>{{$d.Address}}</bdi>{{if $d.Private}} · private network{{end}}{{end}}</p>{{end}}
       {{if or $d.Stacks $d.Groups}}<p>Only about {{range $d.Limits.Groups}}{{if .Checked}}<span class="set-only">{{.Label}}</span> {{end}}{{end}}{{range $d.Limits.Stacks}}{{if .Checked}}<span class="set-only">{{.Label}}</span> {{end}}{{end}}</p>{{end}}
       {{if $d.Error}}{{template "ui/alert-open" (dict "Level" "wrong" "Role" "status")}}<span class="set-alert-error">Not delivered: {{$d.Error}} <span class="relative-time"><time data-relative datetime="{{$d.FailedAt.Format "2006-01-02T15:04:05Z07:00"}}">{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</time><span class="exact-time" hidden>{{$d.FailedAt.Format "2006-01-02 15:04:05 UTC"}}</span></span></span>{{template "ui/alert-close"}}{{end}}
       {{if $.BrowserSession}}
@@ -31,7 +31,7 @@
         <form class="ui-form" hx-post="/settings/alerts/{{$d.ID}}" hx-target="#alert-edit-{{$d.ID}}">
           <label for="{{$d.ID}}-name">Name</label>
           <input class="ui-input" id="{{$d.ID}}-name" name="name" value="{{$d.Name}}" maxlength="60" autocomplete="off">
-          {{template "ui/alert-fields" (dict "Kind" $d.Kind "ID" $d.ID "Saved" true "Address" $d.Address)}}
+          {{template "ui/alert-fields" (dict "Kind" $d.Kind "ID" $d.ID "Saved" true "Address" $d.Address "Private" $d.Private)}}
           <fieldset class="set-checks ui-form-wide"><legend>Tell me when</legend>
             {{range $d.Choice}}<label><input type="checkbox" class="ui-checkbox ui-checkbox-accent ui-checkbox-sm" name="kinds" value="{{.ID}}"{{if .Checked}} checked{{end}}> {{.Label}}</label>{{end}}
           </fieldset>
@@ -53,7 +53,7 @@
       <select class="ui-select" id="alert-new-kind" name="kind" autocomplete="off" hx-get="/settings/alerts/fields" hx-target="#alert-new-fields">
         <option value="ntfy">ntfy</option><option value="pushover">Pushover</option><option value="discord">Discord</option><option value="slack">Slack</option><option value="webhook">Webhook</option>
       </select>
-      <div id="alert-new-fields" class="set-alert-fields ui-form-wide">{{template "ui/alert-fields" (dict "Kind" "ntfy" "ID" "alert-new" "Saved" false "Address" "")}}</div>
+      <div id="alert-new-fields" class="set-alert-fields ui-form-wide">{{template "ui/alert-fields" (dict "Kind" "ntfy" "ID" "alert-new" "Saved" false "Address" "" "Private" false)}}</div>
       <label for="alert-new-name">Name</label>
       <input class="ui-input" id="alert-new-name" name="name" placeholder="Optional" maxlength="60" autocomplete="off">
       <fieldset class="set-checks ui-form-wide"><legend>Tell me when</legend>

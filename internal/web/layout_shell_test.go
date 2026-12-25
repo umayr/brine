@@ -95,7 +95,7 @@ func TestShellCurrentSectionForSecondaryPages(t *testing.T) {
 }
 
 func TestSettingsSideNav(t *testing.T) {
-	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "Logs /settings/logs", "API tokens /settings/tokens", "Agents /settings/agents", "Git /settings/git", "Catalogs /settings/catalogs", "Registries /settings/registries", "Secrets /settings/secrets", "Variables /variables", "Groups /settings/groups", "Updates /settings/updates", "Reliability /settings/reliability", "Files /settings/files", "Source History /settings/source-history", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Metrics History /settings/metrics-history", "Audit log /settings/audit", "General /settings/general", "Backup /settings/backup"}
+	want := []string{"Appearance /settings", "Live Updates /settings/live-updates", "Logs /settings/logs", "API tokens /settings/tokens", "Agents /settings/agents", "Git /settings/git", "Catalogs /settings/catalogs", "Registries /settings/registries", "Secrets /settings/secrets", "Variables /variables", "Groups /settings/groups", "Updates /settings/updates", "Reliability /settings/reliability", "Files /settings/files", "Alerts /settings/alerts", "Webhooks /settings/webhooks", "Metrics History /settings/metrics-history", "Audit log /settings/audit", "General /settings/general", "Backup /settings/backup"}
 	pages := map[string]struct {
 		page, current string
 		data          any
@@ -103,7 +103,6 @@ func TestSettingsSideNav(t *testing.T) {
 		"settings/alerts.html":          {"alerts", "Alerts", &alertSettingsData{pageData: pageData{Page: "settings"}}},
 		"settings/appearance.html":      {"appearance", "Appearance", &pageData{Page: "settings"}},
 		"settings/live-updates.html":    {"live-updates", "Live Updates", &pageData{Page: "settings"}},
-		"settings/source-history.html":  {"source-history", "Source History", &sourceHistorySettingsData{pageData: pageData{Page: "settings"}}},
 		"settings/variables.html":       {"variables", "Variables", &variablesData{pageData: pageData{Page: "variables"}}},
 		"settings/metrics-history.html": {"metrics-history", "Metrics History", &metricsHistorySettingsData{pageData: pageData{Page: "settings"}}},
 	}

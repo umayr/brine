@@ -12,6 +12,8 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+
+	"github.com/umayr/brine/internal/auth/rounds"
 )
 
 // storedCredentials is credentials.json. It holds hashes, never a password, a
@@ -35,7 +37,7 @@ func hashPassword(password string) (passwordHash, error) {
 	if _, err := rand.Read(salt); err != nil {
 		return passwordHash{}, fmt.Errorf("generate salt: %w", err)
 	}
-	key, err := pbkdf2.Key(sha256.New, password, salt, passwordIterations, passwordKeyLength)
+	key, err := pbkdf2.Key(sha256.New, password, salt, rounds.Password, passwordKeyLength)
 	if err != nil {
 		return passwordHash{}, fmt.Errorf("derive password key: %w", err)
 	}

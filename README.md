@@ -319,18 +319,22 @@ wrote. See [upgrading and going back](docs/upgrading.md).
 | `--restore-drill`, `--restore-drill-dir` | | [Check a snapshot](docs/control-plane-recovery.md#restore-drill), then exit |
 | `--audit-dir` | `<data-dir>/audit` | [Audit log](docs/audit-log.md) folder |
 | `--audit-max-bytes` | 4 MiB | 64 KiB to 32 MiB |
-| `--source-history-dir`, `--source-history-key` | off | [Source history](docs/source-history.md) archive and key |
-| `--source-history-max-objects` | `100` | At most 512 |
-| `--source-history-max-bytes` | 256 MiB | At most 512 MiB |
-| `--init-source-history` | | Initialize an empty archive, then exit |
 | `--metrics` | off | `GET /metrics` for [Prometheus](docs/metrics.md) |
 | `--metrics-history-enabled` | off | [Host charts](docs/metrics.md#metrics-history) |
 | `--metrics-history-dir` | data folder | Existing folder for the database |
-| `--metrics-history-max-pages` | no limit | Stop recording at this many 4 KiB pages |
+| `--metrics-history-max-pages` | no limit | Stop recording while the file is at this many 4 KiB pages |
 | `--reset-owner-password` | | New password, then exit (with `--data-dir` only) |
 | `--reset-second-factor` | | Remove the [second factors](docs/sign-in.md#a-second-factor), then exit (with `--data-dir`, and `--audit-dir` if used) |
 | `--dev` | off | Serve templates and static files from the repository |
 | `--version`, `--print-schema` | | Print the version, or the schema new stacks amend |
+
+**Source history is out for now** (it was in v0.39 and before). Before you
+upgrade, take `--source-history-dir`, `--source-history-key`,
+`--source-history-max-objects`, `--source-history-max-bytes` and
+`--init-source-history` out of your command, or Brine does not start. Your archive
+folder and key are left as they are. If an interrupted restore left a
+`stacks/.source-restore-<name>` folder in the data folder, check that stack's files
+before you deploy it: Brine no longer holds it.
 
 ## Development
 

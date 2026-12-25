@@ -27,19 +27,19 @@ func TestRemovalIsAskedOnlyWhereItCanBe(t *testing.T) {
 		refused error
 	}{
 		"off when nobody asks":              {change: func(*PlanInput) {}},
-		"deploy":                            {change: func(in *PlanInput) { in.RemoveSnapshots = true }, asked: true},
-		"update":                            {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = true, ActionUpdate }, asked: true},
-		"with rollback":                     {change: func(in *PlanInput) { in.RemoveSnapshots, in.Rollback = true, true }, asked: true},
-		"the default":                       {change: func(in *PlanInput) { in.RemoveSnapshotsIfSupported = true }, asked: true},
-		"the default on an older agent":     {change: func(in *PlanInput) { in.RemoveSnapshotsIfSupported = true }, old: true},
-		"asked of an older agent":           {change: func(in *PlanInput) { in.RemoveSnapshots = true }, old: true, refused: ErrRemovalUnsupported},
-		"the default of a stop":             {change: func(in *PlanInput) { in.RemoveSnapshotsIfSupported, in.Action = true, ActionStop }},
-		"a stop":                            {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = true, ActionStop }, refused: ErrRemovalRequest},
-		"a start":                           {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = true, ActionStart }, refused: ErrRemovalRequest},
-		"a teardown":                        {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = true, ActionTeardown }, refused: ErrRemovalRequest},
-		"with a restore":                    {change: func(in *PlanInput) { in.RemoveSnapshots, in.Restore = true, map[string]string{"db": "a1"} }, refused: ErrRemovalRequest},
-		"with accepted data":                {change: func(in *PlanInput) { in.RemoveSnapshots, in.AcceptData = true, []string{"db"} }, refused: ErrRemovalRequest},
-		"with going back to an earlier one": {change: func(in *PlanInput) { in.RemoveSnapshots, in.GoBack = true, "0123456789abcdef0123456789abcdef" }, refused: ErrRemovalRequest},
+		"deploy":                            {change: func(in *PlanInput) { in.RemoveSnapshots = Must }, asked: true},
+		"update":                            {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionUpdate }, asked: true},
+		"with rollback":                     {change: func(in *PlanInput) { in.RemoveSnapshots, in.Rollback = Must, Must }, asked: true},
+		"the default":                       {change: func(in *PlanInput) { in.RemoveSnapshots = IfSupported }, asked: true},
+		"the default on an older agent":     {change: func(in *PlanInput) { in.RemoveSnapshots = IfSupported }, old: true},
+		"asked of an older agent":           {change: func(in *PlanInput) { in.RemoveSnapshots = Must }, old: true, refused: ErrRemovalUnsupported},
+		"the default of a stop":             {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = IfSupported, ActionStop }},
+		"a stop":                            {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionStop }, refused: ErrRemovalRequest},
+		"a start":                           {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionStart }, refused: ErrRemovalRequest},
+		"a teardown":                        {change: func(in *PlanInput) { in.RemoveSnapshots, in.Action = Must, ActionTeardown }, refused: ErrRemovalRequest},
+		"with a restore":                    {change: func(in *PlanInput) { in.RemoveSnapshots, in.Restore = Must, map[string]string{"db": "a1"} }, refused: ErrRemovalRequest},
+		"with accepted data":                {change: func(in *PlanInput) { in.RemoveSnapshots, in.AcceptData = Must, []string{"db"} }, refused: ErrRemovalRequest},
+		"with going back to an earlier one": {change: func(in *PlanInput) { in.RemoveSnapshots, in.GoBack = Must, "0123456789abcdef0123456789abcdef" }, refused: ErrRemovalRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFake()
@@ -75,7 +75,7 @@ func TestReviewedRemovalIsWhatIsSent(t *testing.T) {
 		f.deploy.SnapshotRemoval = true
 		f.plan = planOf(&agentapi.PlannedRemoval{Service: "db", Snapshots: []*agentapi.RemovableSnapshot{{Id: "a1"}}})
 		s, in := setup(t, f)
-		in.RemoveSnapshots = asked
+		in.RemoveSnapshots = MustIf(asked)
 		rec, err := s.Plan(t.Context(), in)
 		if err != nil {
 			t.Fatal(err)
@@ -88,7 +88,7 @@ func TestReviewedRemovalIsWhatIsSent(t *testing.T) {
 			f.deploy.SnapshotRemoval = true
 		}
 		// What the caller says now changes nothing.
-		in.RemoveSnapshots = !asked
+		in.RemoveSnapshots = MustIf(!asked)
 		f.apply = succeeded()
 		run, err := s.Apply(t.Context(), applyIn(rec, in))
 		if err != nil {
@@ -108,7 +108,7 @@ func TestAutomaticRemovalNamesNoSnapshot(t *testing.T) {
 	f.deploy.SnapshotRemoval = true
 	f.plan, f.apply = planOf(), succeeded()
 	s, in := setup(t, f)
-	in.RemoveSnapshotsIfSupported = true
+	in.RemoveSnapshots = IfSupported
 	out, err := s.Automate(context.Background(), in, nil)
 	if err != nil || !out.Sent {
 		t.Fatal(out, err)
@@ -121,7 +121,7 @@ func TestAutomaticRemovalNamesNoSnapshot(t *testing.T) {
 	}
 }
 
-func removalRecord(t *testing.T, id string, minute int, outcome string, plan []*agentapi.PlannedRemoval, states map[string]string) *Record {
+func removalRecord(t *testing.T, id string, minute int, outcome Outcome, plan []*agentapi.PlannedRemoval, states map[string]string) *Record {
 	t.Helper()
 	encode := func(m proto.Message) []byte {
 		data, err := protojson.Marshal(m)
@@ -130,7 +130,7 @@ func removalRecord(t *testing.T, id string, minute int, outcome string, plan []*
 		}
 		return data
 	}
-	res := &agentapi.DeployResult{Outcome: outcome}
+	res := &agentapi.DeployResult{Outcome: string(outcome)}
 	for snapshot, state := range states {
 		res.Resources = append(res.Resources, &agentapi.ResourceResult{Resource: &agentapi.DeployResource{Kind: "snapshot", Name: snapshot, Service: "db"}, Verb: "remove", State: state})
 	}
@@ -195,7 +195,9 @@ func TestStuckRemovals(t *testing.T) {
 // on, whatever the deploy came to; without that answer it stays unknown.
 func TestTheHostSaysWhatAnUnknownRemovalCameTo(t *testing.T) {
 	for name, tc := range map[string]struct {
-		listed, outcome, want string
+		listed  string
+		outcome Outcome
+		want    string
 	}{
 		"removed":                {"removed", OutcomeSucceeded, ""},
 		"failed":                 {"remove_failed", OutcomeSucceeded, "remove_failed"},

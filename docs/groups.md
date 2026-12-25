@@ -48,6 +48,7 @@ its own; turning that off gives it the group's again.
 A stack in two groups with a rule has none until you choose one on its page. A
 stack that can have no rule (from Git, or needing a second person) gets none.
 Brine looks once a minute for stacks that changed; it reads only its own files.
+A rule it could not save is said beside the stack in the group, with the reason.
 
 [Alerts](alerts.md) can be limited to groups.
 

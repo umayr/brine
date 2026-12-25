@@ -196,3 +196,32 @@ func TestProcessDeathReleasesLock(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A lock file removed between opening and locking it is opened anew.
+func TestAcquireAfterRemoval(t *testing.T) {
+	path := t.TempDir()
+	dir, err := os.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	key := [32]byte{1}
+	opened := 0
+	lock, err := acquire(context.Background(), func(name string) (int, error) {
+		opened++
+		fd, err := unix.Openat(int(dir.Fd()), name, unix.O_CREAT|unix.O_RDWR|unix.O_CLOEXEC, 0600)
+		if opened == 1 && err == nil {
+			err = RemoveAt(dir, key)
+		}
+		return fd, err
+	}, key, unix.LOCK_EX, false)
+	if err != nil || opened != 2 || !ExistsAt(dir, key) {
+		t.Fatalf("opened %d times: %v", opened, err)
+	}
+	if _, err := TryAcquireAt(dir, key); !errors.Is(err, ErrBusy) {
+		t.Fatalf("the lock is not the one at the path: %v", err)
+	}
+	if err := lock.Release(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -20,8 +20,10 @@ loop therefore reads the same on every load.
 - Other containers are controlled directly. Stop and Restart give the program the
   time its container was made with (the engine's `--stop-timeout`, 10 seconds
   unless set) before the engine kills it.
-- With Docker, a container page shows live CPU, memory, network, health and
-  restarts. Nothing is stored.
+- A container page shows live CPU (100% is one core), memory, network, health
+  and restarts. Nothing is stored. Docker counts file cache and shared memory as
+  memory, and Podman does not. A Podman host with an older agent shows none of
+  this.
 - **Bring into Brine**, on the group of an app that Compose or Portainer runs,
   [makes a stack from it](deploying.md#bring-in-a-running-app). Tick several and
   press **Review** to bring them in together.
@@ -51,10 +53,14 @@ Limits:
 - A line waits 300 ms for an earlier one from another container. One that comes
   later is shown where it arrives.
 - A live stream lasts 5 minutes; reload for more.
+- A stream that is cut says **disconnected** and goes on by itself, from the
+  newest line of each container: after 1 second, then less often, up to every 30
+  seconds. A page in the background waits until you look at it. A quiet stream
+  sends a sign of life every 20 seconds, so that a proxy keeps it open.
 - Terminal colour codes and control characters are removed.
 
 A host whose agent is older than this shows lines as they arrive, without times,
-and cannot save a span of time.
+and cannot save a span of time. After a cut its newest lines are read again.
 
 ### Save to a file
 

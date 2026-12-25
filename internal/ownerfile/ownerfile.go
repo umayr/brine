@@ -1,5 +1,5 @@
-// Package ownerfile keeps small JSON files that only Brine's own user can read or
-// change: a list of secrets, or the settings of one page.
+// Package ownerfile keeps files that only Brine's own user can read or change: a
+// list of secrets, the settings of one page, or a record.
 package ownerfile
 
 import (
@@ -51,7 +51,7 @@ func WriteDocument(path string, doc any) error {
 	if err != nil {
 		return err
 	}
-	return replace(path, append(data, '\n'))
+	return Replace(path, append(data, '\n'))
 }
 
 // Read returns the entries at path, none when there is no file. A file that is
@@ -81,10 +81,13 @@ func Write[T any](path string, entries []T) error {
 	if err != nil {
 		return err
 	}
-	return replace(path, data)
+	return Replace(path, data)
 }
 
-func replace(path string, data []byte) error {
+// Replace puts data at path in one step, for this user only (mode 0600): a crash
+// leaves the old content or the new. It returns once the folder is synced too, so
+// that the name lasts. A crash can leave a file whose name begins with a dot.
+func Replace(path string, data []byte) error {
 	name := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 	f, err := os.CreateTemp(filepath.Dir(path), "."+name+"-*") // mode 0600
 	if err != nil {
@@ -98,9 +101,9 @@ func replace(path string, data []byte) error {
 	if err := os.Rename(f.Name(), path); err != nil {
 		return err
 	}
-	if dir, err := os.Open(filepath.Dir(path)); err == nil {
-		_ = dir.Sync()
-		_ = dir.Close()
+	dir, err := os.Open(filepath.Dir(path))
+	if err != nil {
+		return err
 	}
-	return nil
+	return errors.Join(dir.Sync(), dir.Close())
 }

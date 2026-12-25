@@ -7,10 +7,10 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path/filepath"
 
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/dill"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
 )
@@ -85,16 +85,7 @@ func (h *Handler) saveBringStart(s bringStart) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.CreateTemp(filepath.Dir(h.bringStartFile), ".brought-in-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	return os.Rename(f.Name(), h.bringStartFile)
+	return ownerfile.Replace(h.bringStartFile, data)
 }
 
 // bringStartForm reads the settings of a form that has them.

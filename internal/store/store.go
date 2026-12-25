@@ -3,7 +3,9 @@ package store
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 )
@@ -13,6 +15,11 @@ var ErrReadOnly = errors.New("stack is read-only")
 
 // ErrStackNotFound indicates no registration was found for the requested stack.
 var ErrStackNotFound = errors.New("not found")
+
+// ExistsError refuses a new stack whose name another stack has.
+type ExistsError struct{ Name string }
+
+func (e *ExistsError) Error() string { return fmt.Sprintf("stack %q already exists", e.Name) }
 
 // GitSource describes a remote Git repository that backs a stack.
 type GitSource struct {
@@ -34,15 +41,17 @@ type GitSource struct {
 
 // Stack represents a dill stack managed by brine.
 type Stack struct {
-	Name           string         `json:"name"`
-	EventHead      string         `json:"event_head,omitempty"` // opaque durable metadata-event commit marker; not source/authorization
-	CreatedAt      time.Time      `json:"created_at"`
-	UpdatedAt      time.Time      `json:"updated_at"`
-	PklPath        string         `json:"pkl_path"`                 // absolute path to entrypoint file
-	Entrypoint     string         `json:"entrypoint"`               // filename within files dir, default "compose.pkl"
-	Git            *GitSource     `json:"git,omitempty"`            // nil for locally-managed stacks
-	SourceHistory  *SourceLineage `json:"source_history,omitempty"` // Non-secret pointers only; project bytes are never stored in metadata.
-	AutoCheckpoint *bool          `json:"auto_checkpoint,omitempty"`
+	Name       string     `json:"name"`
+	EventHead  string     `json:"event_head,omitempty"` // opaque durable metadata-event commit marker; not source/authorization
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	PklPath    string     `json:"pkl_path"`      // absolute path to entrypoint file
+	Entrypoint string     `json:"entrypoint"`    // filename within files dir, default "compose.pkl"
+	Git        *GitSource `json:"git,omitempty"` // nil for locally-managed stacks
+	// SourceHistory and AutoCheckpoint point into the source history archive.
+	// Nothing reads them; they are carried so that a write does not lose them.
+	SourceHistory  json.RawMessage `json:"source_history,omitempty"`
+	AutoCheckpoint *bool           `json:"auto_checkpoint,omitempty"`
 	// SourceFiles names the plain files, other than Pkl, that are part of a
 	// workspace stack's source: the ones Brine's editor made. A file a container
 	// wrote into the stack's folder, such as ./acme.json from a relative bind, is

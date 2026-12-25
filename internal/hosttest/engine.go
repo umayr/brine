@@ -316,6 +316,11 @@ func (e *Engine) ReadHostDetails(context.Context) (engine.HostDetails, error) {
 	return engine.HostDetails{ID: e.DaemonID, Version: "27.3.1", Hostname: "synthetic", OperatingSystem: "Debian 12", Architecture: "amd64", CPUCount: 2, MemoryTotal: 4 << 30}, nil
 }
 
+// ReadPodmanStorage is what tells a Podman engine from another.
+func (e *Engine) ReadPodmanStorage(context.Context) (string, uint32, error) {
+	return "/" + e.DaemonID, 0, nil
+}
+
 func (e *Engine) ReadRestartCounts(_ context.Context, containers []engine.ContainerInfo) map[string]uint64 {
 	out := map[string]uint64{}
 	for _, c := range containers {

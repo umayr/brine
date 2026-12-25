@@ -20,11 +20,7 @@ var ErrNetworksUnsupported = errors.New("this host's agent cannot make or remove
 const networkWait = 150 * time.Second
 
 func (s *Service) networkClient(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return nil, nil, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	c, d, err := s.connect(ctx, host)
 	switch {
 	case err != nil:
 		return nil, nil, err

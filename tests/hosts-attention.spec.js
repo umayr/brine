@@ -29,8 +29,9 @@ async function open(browser, url, { theme = 'dark', width = 1440, height = 1000 
   return { page, context, go: () => page.goto(new URL(url, base).href) };
 }
 
-// The alerts of the Dashboard and of the Needs attention page.
-const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert';
+// The alerts of the Dashboard and of the Needs attention page. alpha's containers
+// are in no stack of Brine's, so they stand under Other containers.
+const alerts = '.attention-needs .ui-alert, [aria-label="What needs you"] .ui-alert, .other-containers .ui-alert';
 const item = (page, title, kind) => page.locator(alerts, { has: page.locator('.ui-alert-text > b', { hasText: title }) }).filter({ has: page.locator('.ui-alert-text > span:not(.sr-only):not(.relative-time)', { hasText: kind }) });
 
 test('Attention reads the paired hosts once when opened and tells a host from its containers', async ({ browser }) => {

@@ -10,8 +10,6 @@
 .ui-statusline-sep { color: var(--line-strong); }
 .ui-statusline a { color: var(--accent); }
 .ui-statusline a:hover { text-decoration: underline; }
-.ui-deployed { color: var(--text-default); }
-.ui-deployed-never, .ui-deployed-removed { color: var(--text-muted); }
 .ui-statusline-note { flex-basis: 100%; color: var(--text-muted); font-size: var(--font-size-sm); }
 .ui-deployed-ahead { color: var(--status-warn); }
 .ui-statusline a.ui-deployed-ahead { color: var(--status-warn); text-decoration: underline; text-decoration-style: dotted; }

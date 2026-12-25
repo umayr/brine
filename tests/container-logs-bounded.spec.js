@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const base = process.env.BRINE_FIXTURE_BASE_URL;
 
-test('log viewer bounds rows and UTF-8 text, snapshots while paused, and never reconnects automatically', async ({ page }) => {
+test('log viewer bounds rows and UTF-8 text, snapshots while paused, and tries again only while it follows', async ({ page }) => {
   await page.addInitScript(() => {
     window.logStreams = [];
     window.EventSource = class {
@@ -42,9 +42,13 @@ test('log viewer bounds rows and UTF-8 text, snapshots while paused, and never r
   await expect(follow).not.toBeChecked();
   await follow.check();
   await page.evaluate(() => window.logStreams[3].onerror());
-  await expect(status).toContainText('disconnected — reload');
-  expect(await connection()).toHaveLength(4);
+  await expect(status).toContainText('disconnected — trying again');
   expect((await connection()).every(s => s.closed)).toBe(true);
+  await expect.poll(async () => (await connection()).length).toBe(5);
+  await follow.uncheck();
+  await page.getByRole('button', { name: 'reload', exact: true }).click();
+  await page.evaluate(() => window.logStreams[5].onerror());
+  await expect(status).toContainText('disconnected — reload');
 });
 
 test('a stream that sends no line says so, and a failed one says nothing about the log', async ({ page }) => {

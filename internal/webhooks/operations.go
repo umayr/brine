@@ -17,11 +17,14 @@ func (o *Operation) ID() string { return o.id }
 type Operation struct {
 	s         *Service
 	id        string
+	version   string
 	snapshots []EventSnapshot
 }
 
-// Report adds what the operation saved or restored to the event Finish writes.
-func (o *Operation) Report(snapshots []EventSnapshot) {
+// Report adds what the operation deployed, and what it saved or restored, to
+// the event Finish writes.
+func (o *Operation) Report(version string, snapshots []EventSnapshot) {
+	o.version = version
 	o.snapshots = snapshots[:min(len(snapshots), maxEventSnapshots)]
 }
 
@@ -49,18 +52,18 @@ func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer tx.Rollback()
 	var count int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM lifecycle_records WHERE id=?", event.ID).Scan(&count) != nil {
-		return nil, errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM lifecycle_records WHERE id=?", event.ID).Scan(&count); e != nil {
+		return nil, storage(e)
 	}
 	if count > 0 {
 		return nil, ErrConflict
 	}
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM lifecycle_records").Scan(&count) != nil {
-		return nil, errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM lifecycle_records").Scan(&count); e != nil {
+		return nil, storage(e)
 	}
 	if count >= 100000 {
 		return nil, ErrCapacity
@@ -70,17 +73,17 @@ func (s *Service) begin(ctx context.Context, event Event, sent bool) (*Operation
 		started = encodeTime(s.now())
 	}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO lifecycle_records(id,base,started,updated) VALUES(?,?,?,?)", event.ID, marshal(event), started, encodeTime(s.now())); e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
-	if tx.Commit() != nil {
-		return nil, errStorage
+	if e := tx.Commit(); e != nil {
+		return nil, storage(e)
 	}
 	return &Operation{s: s, id: event.ID}, nil
 }
 func (o *Operation) Started(ctx context.Context) error {
 	res, e := o.s.db.ExecContext(ctx, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", encodeTime(o.s.now()), encodeTime(o.s.now()), o.id)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	n, _ := res.RowsAffected()
 	if n != 1 {
@@ -98,14 +101,13 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	if !contains([]string{"operation.completed", "operation.outcome_unknown", "operation.rejected"}, kind) {
 		return ErrInvalid
 	}
-	var b []byte
 	var event Event
-	e := o.s.db.QueryRowContext(ctx, "SELECT base FROM lifecycle_records WHERE id=?", o.id).Scan(&b)
+	e := o.s.db.QueryRowContext(ctx, "SELECT base FROM lifecycle_records WHERE id=?", o.id).Scan(jsonColumn{&event})
 	if errors.Is(e, sql.ErrNoRows) {
 		return ErrNotFound
 	}
-	if e != nil || json.Unmarshal(b, &event) != nil {
-		return errStorage
+	if e != nil {
+		return storage(e)
 	}
 	event.ID = o.id + ":terminal"
 	event.Type = kind
@@ -113,7 +115,7 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	event.Effects = effects
 	event.ChangesDetected = changed
 	event.Reason = reason
-	event.Snapshots = o.snapshots
+	event.Version, event.Snapshots = o.version, o.snapshots
 	event.OccurredAt = o.s.now()
 	// Many long service names could outgrow the limit; the outcome stays.
 	for len(event.Snapshots) > 0 && !validEvent(event) {
@@ -124,7 +126,7 @@ func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason s
 	}
 	res, e := o.s.db.ExecContext(ctx, "UPDATE lifecycle_records SET terminal=?,updated=? WHERE id=? AND terminal IS NULL", marshal(event), encodeTime(o.s.now()), o.id)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	n, _ := res.RowsAffected()
 	if n != 1 {
@@ -137,7 +139,7 @@ func (s *Service) recoverOperations(ctx context.Context) error {
 	rows, e := s.db.QueryContext(ctx, `SELECT id,base,started FROM lifecycle_records WHERE terminal IS NULL AND id NOT IN
  (SELECT id FROM incoming_requests WHERE status='running' AND json_extract(CAST(record AS TEXT),'$.deploy') IS NOT NULL)`)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	type row struct {
 		id      string
@@ -147,16 +149,16 @@ func (s *Service) recoverOperations(ctx context.Context) error {
 	pending := []row{}
 	for rows.Next() {
 		var r row
-		if rows.Scan(&r.id, &r.base, &r.started) != nil {
+		if e := rows.Scan(&r.id, &r.base, &r.started); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		pending = append(pending, r)
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, r := range pending {
 		op := &Operation{s: s, id: r.id}
@@ -164,8 +166,8 @@ func (s *Service) recoverOperations(ctx context.Context) error {
 		if r.started != 0 {
 			kind, outcome, effects, reason = "operation.outcome_unknown", "unknown", "unknown", "restart_requires_inspection"
 			var base Event
-			if json.Unmarshal(r.base, &base) != nil {
-				return errStorage
+			if e := json.Unmarshal(r.base, &base); e != nil {
+				return storage(e)
 			}
 			if base.Action == "plan" {
 				effects = "none"
@@ -186,7 +188,7 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 	}
 	rows, e := s.db.QueryContext(ctx, "SELECT id,base,started,terminal,accepted_sent,started_sent,terminal_sent FROM lifecycle_records WHERE accepted_sent=0 OR (started>0 AND started_sent=0) OR (terminal IS NOT NULL AND terminal_sent=0) ORDER BY updated LIMIT 100")
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	type row struct {
 		id                                      string
@@ -197,21 +199,21 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 	batch := []row{}
 	for rows.Next() {
 		var r row
-		if rows.Scan(&r.id, &r.base, &r.started, &r.terminal, &r.acceptedSent, &r.startedSent, &r.terminalSent) != nil {
+		if e := rows.Scan(&r.id, &r.base, &r.started, &r.terminal, &r.acceptedSent, &r.startedSent, &r.terminalSent); e != nil {
 			rows.Close()
-			return errStorage
+			return storage(e)
 		}
 		batch = append(batch, r)
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, r := range batch {
 		var base Event
-		if json.Unmarshal(r.base, &base) != nil {
-			return errStorage
+		if e := json.Unmarshal(r.base, &base); e != nil {
+			return storage(e)
 		}
 		events := []struct {
 			event  Event
@@ -237,8 +239,8 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 		}
 		if len(r.terminal) > 0 && !r.terminalSent {
 			var terminal Event
-			if json.Unmarshal(r.terminal, &terminal) != nil {
-				return errStorage
+			if e := json.Unmarshal(r.terminal, &terminal); e != nil {
+				return storage(e)
 			}
 			events = append(events, struct {
 				event  Event
@@ -247,9 +249,6 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 		}
 		for _, item := range events {
 			if e = s.Publish(ctx, item.event); e != nil {
-				if errors.Is(e, ErrCapacity) {
-					return nil
-				}
 				return e
 			}
 			if item.event.Action == "git-sync" && item.event.Type != "operation.accepted" {
@@ -266,14 +265,11 @@ func (s *Service) reconcileOperations(ctx context.Context) error {
 				}
 				derived.ID = item.event.ID + ":git"
 				if e = s.Publish(ctx, derived); e != nil {
-					if errors.Is(e, ErrCapacity) {
-						return nil
-					}
 					return e
 				}
 			}
 			if _, e = s.db.ExecContext(ctx, "UPDATE lifecycle_records SET "+item.column+"=1 WHERE id=?", r.id); e != nil {
-				return errStorage
+				return storage(e)
 			}
 		}
 	}

@@ -121,8 +121,8 @@ func TestPlantedSecretValueReachesOnlyTheHost(t *testing.T) {
 	f.s.rewriteSecrets(context.Background())
 
 	pages := []string{
-		"/stacks/example", "/web/stacks/example/managed-secrets", "/web/stacks/example/history",
-		"/activity", "/settings", "/settings/secrets", "/settings/audit", "/settings/audit/export", "/settings/source-history",
+		"/stacks/example", "/web/stacks/example/managed-secrets",
+		"/activity", "/settings", "/settings/secrets", "/settings/audit", "/settings/audit/export",
 	}
 	for _, path := range pages {
 		w := request(f.s, http.MethodGet, path, "", map[string]string{"Cookie": cookie})
@@ -173,7 +173,7 @@ func TestStacksDoNotSeeEachOthersBindings(t *testing.T) {
 	if !strings.Contains(own, "Vault · app/db / password") {
 		t.Fatalf("own panel does not show the binding:\n%s", own)
 	}
-	for _, path := range []string{"/web/stacks/other/managed-secrets", "/stacks/other", "/web/stacks/other/history"} {
+	for _, path := range []string{"/web/stacks/other/managed-secrets", "/stacks/other"} {
 		if body := request(f.s, http.MethodGet, path, "", headers).Body.String(); strings.Contains(body, "app/db") || strings.Contains(body, "Managed by Brine") {
 			t.Fatalf("%s shows another stack's binding", path)
 		}

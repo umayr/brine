@@ -27,7 +27,7 @@ func TestGitAutoDeploySendsADeclinedCommitAgain(t *testing.T) {
 				}
 			}
 			out, err := r.handler.AutoDeployGit(context.Background(), "g")
-			if err != nil || !out.AlreadySent || out.Sent.Reason != refusal.Reason || r.host.applies != 3 {
+			if err != nil || !out.AlreadySent || string(out.Sent.Reason) != refusal.Reason || r.host.applies != 3 {
 				t.Fatalf("after the limit: %+v %v (applies %d)", out, err, r.host.applies)
 			}
 		})

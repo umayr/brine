@@ -14,8 +14,9 @@ import (
 	"io/fs"
 	"math/big"
 	"os"
-	"path/filepath"
 	"time"
+
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 // Fingerprint is the SHA-256 of a public key. It is how each side names the
@@ -49,7 +50,7 @@ func LoadIdentity(path string, create bool) (*Identity, error) {
 		if err != nil {
 			return nil, err
 		}
-		if err := WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
+		if err := ownerfile.Replace(path, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})); err != nil {
 			return nil, fmt.Errorf("save identity key: %w", err)
 		}
 		return newIdentity(key)
@@ -149,27 +150,4 @@ func ReadFile(path string) ([]byte, error) {
 		return nil, fmt.Errorf("%s must be a file that only its owner can access (mode 0600)", path)
 	}
 	return io.ReadAll(f)
-}
-
-// WriteFile replaces path with data in one step and syncs it, so that a crash
-// leaves either the old or the new content. Only this user can read it.
-func WriteFile(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	f, err := os.CreateTemp(dir, ".tmp-*") // mode 0600
-	if err != nil {
-		return err
-	}
-	defer os.Remove(f.Name())
-	_, err = f.Write(data)
-	if err = errors.Join(err, f.Sync(), f.Close()); err != nil {
-		return err
-	}
-	if err := os.Rename(f.Name(), path); err != nil {
-		return err
-	}
-	d, err := os.Open(dir)
-	if err != nil {
-		return err
-	}
-	return errors.Join(d.Sync(), d.Close())
 }

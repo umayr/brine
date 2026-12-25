@@ -41,7 +41,7 @@ import (
 // The decisions are made in auth.Middleware, before any handler, from the one
 // table in internal/auth/roles.go; a route that table leaves out is the owner's.
 // Some routes also refuse an API token in their handler (credentials, backups,
-// source history, secret bindings, pairing, console, host deploy writes,
+// secret bindings, pairing, console, host deploy writes,
 // webhook changes), and some fields of a deployer's route are the owner's
 // (roles_acts_test.go). docs/security.md lists them.
 var routeClasses = map[string]string{
@@ -209,7 +209,6 @@ var routeClasses = map[string]string{
 	"GET /settings/metrics-history/clear":                "owner",
 	"GET /api/metrics-history/clear":                     "owner",
 	"GET /settings/secrets":                              "owner",
-	"GET /settings/source-history":                       "owner",
 	"GET /settings/webhooks":                             "owner",
 	"GET /stacks":                                        "viewer",
 	"GET /stacks/new":                                    "owner",
@@ -241,7 +240,6 @@ var routeClasses = map[string]string{
 	"GET /web/recipes":                                   "owner",
 	"GET /web/stacks":                                    "viewer",
 	"GET /web/stacks/{name}/containers":                  "viewer",
-	"GET /web/stacks/{name}/history":                     "owner",
 	"GET /web/stacks/{name}/jobs":                        "deployer",
 	"GET /web/stacks/{name}/volumes":                     "viewer",
 	"GET /web/stacks/{name}/drift":                       "viewer",
@@ -346,6 +344,7 @@ var routeClasses = map[string]string{
 	"POST /hosts/{id}/revoke":                            "owner",
 	"POST /settings/backup/run":                          "owner",
 	"POST /settings/metrics-history/clear":               "owner",
+	"POST /settings/metrics-history/keep":                "owner",
 	"POST /api/metrics-history/clear":                    "owner",
 	"POST /settings/general":                             "owner",
 	"GET /settings/updates":                              "owner",
@@ -354,7 +353,6 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/updates":                    "deployer",
 	"POST /web/stacks/{name}/version":                    "owner",
 	"POST /api/stacks/{name}/updates":                    "deployer",
-	"POST /settings/source-history":                      "owner",
 	"POST /stacks/{name}/managed-secrets":                "owner",
 	"POST /stacks/{name}/managed-secrets/typed":          "owner",
 	"POST /stacks/{name}/variables":                      "owner",
@@ -382,9 +380,6 @@ var routeClasses = map[string]string{
 	"POST /web/stacks/{name}/git/pull":                   "deployer",
 	"POST /web/stacks/{name}/git/remote":                 "owner",
 	"POST /web/stacks/{name}/git/remote/apply":           "owner",
-	"POST /web/stacks/{name}/history/auto-checkpoint":    "owner",
-	"POST /web/stacks/{name}/history/confirm":            "owner",
-	"POST /web/stacks/{name}/history/review":             "owner",
 	"POST /web/stacks/{name}/host":                       "owner",
 	"POST /web/stacks/{name}/host/acknowledge":           "owner",
 	"POST /web/stacks/{name}/host/apply":                 "deployer",

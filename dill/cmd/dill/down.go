@@ -96,7 +96,7 @@ func runDown(ctx context.Context, opts commandOptions, args []string) error {
 // reportKeptNetworks names the networks a down left behind. It is information
 // only, so a failure to list them does not fail the down.
 func reportKeptNetworks(ctx context.Context, opts commandOptions, engine orchestrator.Engine, stack string) {
-	if opts.Quiet {
+	if opts.Quiet || ctx.Err() != nil {
 		return
 	}
 	networks, err := orchestrator.StackNetworks(ctx, engine, stack)
@@ -186,7 +186,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 	if volumes != "" {
 		msg += fmt.Sprintf("\n%d named volume(s) will be retained: %s", len(removal.Volumes), volumes)
 	}
-	if ok, err := confirmDestructive(msg, opts); err != nil || !ok {
+	if ok, err := confirmDestructive(ctx, msg, opts); err != nil || !ok {
 		return err
 	}
 	steps := &printedRemoval{opts: opts, stack: sn}

@@ -68,31 +68,89 @@ func TestAMissingReadingStaysMissing(t *testing.T) {
 	}
 }
 
-func TestAFailedWriteStopsRecordingAndKeepsEverything(t *testing.T) {
+func rows(t *testing.T, s *Store) (n int, oldest int64) {
+	t.Helper()
+	if err := s.db.QueryRow("SELECT count(*), coalesce(min(at), 0) FROM samples").Scan(&n, &oldest); err != nil {
+		t.Fatal(err)
+	}
+	return n, oldest
+}
+
+// fill records a minute after the other until there is no room.
+func fill(t *testing.T, s *Store, at time.Time) time.Time {
+	t.Helper()
+	for _, size := range []int{100, 1} {
+		for {
+			minutes := make([]Sample, size)
+			for i := range minutes {
+				minutes[i] = sample(at.Add(time.Duration(i)*time.Minute), 0.5)
+			}
+			if s.insert("local", minutes) != nil {
+				break
+			}
+			at = at.Add(time.Duration(size) * time.Minute)
+		}
+	}
+	return at
+}
+
+func TestAFullHistoryDeletesNothingAndRecordingGoesOn(t *testing.T) {
 	s, path := openTest(t, 3)
-	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	for i := 0; i < 2000 && !s.Stopped(); i++ {
-		s.Record("local", sample(from.Add(time.Duration(i)*time.Minute), 0.5))
+	at := fill(t, s, time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC))
+	before, _ := rows(t, s)
+	s.Record("local", sample(at, 0.5))
+	if after, _ := rows(t, s); after != before {
+		t.Fatalf("rows %d then %d", before, after)
 	}
 	st := s.Status()
-	if st.Recording || !strings.Contains(st.Reason, "full") || !strings.Contains(st.Reason, "Nothing was deleted") || st.Size <= 0 {
-		t.Fatalf("status after a full history: %+v", st)
+	if st.Recording || !strings.Contains(st.Reason, "full") || !strings.Contains(st.Reason, "tries again") || strings.Contains(st.Reason, path) {
+		t.Fatalf("status of a full history: %+v", st)
 	}
-	if strings.Contains(st.Reason, path) {
-		t.Fatal("the reason names the path")
+	if _, err := s.db.Exec("PRAGMA max_page_count(1000)"); err != nil {
+		t.Fatal(err)
 	}
-	points, err := s.Read(context.Background(), "local", from, from.Add(time.Hour), time.Minute)
-	if err != nil || points[0].CPU == nil {
-		t.Fatalf("history lost after the failure: %v", err)
+	s.Record("local", sample(at, 0.5))
+	if after, _ := rows(t, s); after != before+1 || !s.Status().Recording {
+		t.Fatalf("with room again: rows %d then %d, %+v", before, after, s.Status())
 	}
-	// Nothing more is written in this run, even if there were room.
-	var before int
-	s.db.QueryRow("SELECT count(*) FROM samples").Scan(&before)
-	s.Record("local", sample(from.Add(-time.Hour), 0.5))
-	var after int
-	s.db.QueryRow("SELECT count(*) FROM samples").Scan(&after)
-	if before == 0 || after != before {
-		t.Fatalf("rows %d then %d", before, after)
+}
+
+func TestKeepDays(t *testing.T) {
+	s, path := openTest(t, 0)
+	now := time.Now()
+	s.Record("local", sample(now.AddDate(0, 0, -40), 0.5), sample(now.AddDate(0, 0, -20), 0.5), sample(now, 0.5))
+	for _, days := range []int{-1, MaxAgeDays + 1} {
+		if err := s.Keep(t.Context(), days); err == nil {
+			t.Fatalf("kept %d days", days)
+		}
+	}
+	if err := s.trim(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := rows(t, s); n != 3 {
+		t.Fatalf("%d samples are left with no days set", n)
+	}
+	if err := s.Keep(t.Context(), 30); err != nil {
+		t.Fatal(err)
+	}
+	// The setting outlives a restart, and a backup has it.
+	copied := filepath.Join(t.TempDir(), FileName)
+	if err := Backup(t.Context(), path, copied); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	for _, p := range []string{path, copied} {
+		s, err := Open(p, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		if err := s.trim(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		if n, _ := rows(t, s); n != 2 || s.Status().KeepDays != 30 {
+			t.Fatalf("%d samples are left, %+v", n, s.Status())
+		}
 	}
 }
 

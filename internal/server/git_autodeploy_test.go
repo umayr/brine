@@ -193,7 +193,7 @@ func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	sentAt := now.Add(-time.Hour)
 	reason := func(error) string { return "plan_refused" }
-	final := func(outcome, why string) *hostdeploy.Record {
+	final := func(outcome hostdeploy.Outcome, why hostdeploy.Reason) *hostdeploy.Record {
 		return &hostdeploy.Record{State: hostdeploy.StateRecorded, Outcome: outcome, Reason: why, SentAt: &sentAt}
 	}
 	for name, c := range map[string]struct {
@@ -208,7 +208,7 @@ func TestGitAutoStatusSaysWhatAPassCameTo(t *testing.T) {
 		"succeeded":     {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeSucceeded, "")}}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "succeeded", At: now}, true},
 		"failed":        {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: final(hostdeploy.OutcomeFailed, "engine_error")}}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "engine_error", At: now}, true},
 		"sent, unknown": {web.GitAutoDeployResult{Commit: "abc1234", Deploy: hostdeploy.AutomateResult{Sent: true, Record: &hostdeploy.Record{State: hostdeploy.StateSending}}}, context.Canceled, web.GitAutoDeployStatus{Commit: "abc1234", State: "unknown", Reason: "plan_refused", At: now}, true},
-		"already sent":  {web.GitAutoDeployResult{Commit: "abc1234", AlreadySent: true, Sent: final(hostdeploy.OutcomeFailed, "")}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: hostdeploy.OutcomeFailed, At: sentAt}, true},
+		"already sent":  {web.GitAutoDeployResult{Commit: "abc1234", AlreadySent: true, Sent: final(hostdeploy.OutcomeFailed, "")}, nil, web.GitAutoDeployStatus{Commit: "abc1234", State: "failed", Reason: "failed", At: sentAt}, true},
 	} {
 		got, ok := gitAutoStatus(c.out, c.err, reason, now)
 		if got != c.want || ok != c.ok {

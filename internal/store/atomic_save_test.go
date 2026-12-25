@@ -117,10 +117,11 @@ func TestSaveKeepsModeAndRefusesLinks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Create("demo", "a"); err != nil {
+	stack, err := st.Create("demo", "a")
+	if err != nil {
 		t.Fatal(err)
 	}
-	path := st.pklPath("demo")
+	path := stack.PklPath
 	if err := os.Chmod(path, 0o640); err != nil {
 		t.Fatal(err)
 	}

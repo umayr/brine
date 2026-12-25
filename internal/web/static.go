@@ -1,0 +1,89 @@
+package web
+
+import (
+	"bytes"
+	"compress/gzip"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"io/fs"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed static
+var staticFS embed.FS
+
+// asset is an embedded file as it is served: its bytes, gzip's when those are
+// smaller, and a tag that changes when the content does.
+type asset struct {
+	raw, gz []byte
+	tag     string
+}
+
+// embeddedAssets is worked out once a process: embedded files never change and
+// carry no modification time a browser could revalidate with.
+var embeddedAssets = sync.OnceValue(func() map[string]asset {
+	assets := map[string]asset{}
+	err := fs.WalkDir(staticFS, "static", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		raw, err := staticFS.ReadFile(name)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(raw)
+		a := asset{raw: raw, tag: hex.EncodeToString(sum[:16])}
+		var buf bytes.Buffer
+		zw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
+		_, _ = zw.Write(raw) // a bytes.Buffer takes everything
+		_ = zw.Close()
+		if buf.Len() < len(raw) {
+			a.gz = buf.Bytes()
+		}
+		assets["/"+name] = a
+		return nil
+	})
+	if err != nil {
+		panic(err) // the files are part of the program
+	}
+	return assets
+})
+
+// serveEmbedded serves the embedded files, and leaves what is not one to next.
+func serveEmbedded(next http.Handler) http.Handler {
+	assets := embeddedAssets()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		a, ok := assets[r.URL.Path]
+		if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead {
+			next.ServeHTTP(w, r)
+			return
+		}
+		body, tag := a.raw, a.tag
+		if a.gz != nil {
+			w.Header().Set("Vary", "Accept-Encoding")
+			if acceptsGzip(r) {
+				body, tag = a.gz, tag+"-gzip"
+				w.Header().Set("Content-Encoding", "gzip")
+				w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+			}
+		}
+		w.Header().Set("ETag", `"`+tag+`"`)
+		http.ServeContent(w, r, path.Base(r.URL.Path), time.Time{}, bytes.NewReader(body))
+	})
+}
+
+func acceptsGzip(r *http.Request) bool {
+	for _, part := range strings.Split(r.Header.Get("Accept-Encoding"), ",") {
+		name, params, _ := strings.Cut(strings.TrimSpace(part), ";")
+		if name == "gzip" {
+			return strings.TrimSpace(params) != "q=0"
+		}
+	}
+	return false
+}

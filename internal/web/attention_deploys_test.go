@@ -29,7 +29,7 @@ func (alphaHost) Client(string) (agentapi.HostServiceClient, error) {
 	return nil, hosts.ErrNotConnected
 }
 
-func deployAt(stack, host, action, outcome string, age time.Duration) stackDeploy {
+func deployAt(stack, host string, action hostdeploy.Action, outcome hostdeploy.Outcome, age time.Duration) stackDeploy {
 	sent := attentionNow.Add(-age)
 	rec := &hostdeploy.Record{RequestID: strings.Repeat("a", 32), Stack: stack, Host: "h", Action: action, Actor: "admin",
 		CreatedAt: sent.Add(-time.Minute), SentAt: &sent, UpdatedAt: sent.Add(time.Second), State: hostdeploy.StateRecorded, Outcome: outcome}
@@ -81,7 +81,7 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 func TestReadDeploysFollowsEachStacksHost(t *testing.T) {
 	dir := t.TempDir()
 	st := hostdeploy.NewStore(dir)
-	save := func(stack, host, outcome string) {
+	save := func(stack, host string, outcome hostdeploy.Outcome) {
 		rec := hostRecord(host, "up", outcome, "workspace", "", time.Hour, "")
 		rec.Stack = stack
 		if err := st.Save(rec); err != nil {

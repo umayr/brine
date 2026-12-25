@@ -3,10 +3,12 @@ package webhooks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -143,5 +145,73 @@ func TestRetryAfterBounds(t *testing.T) {
 	}
 	if parseRetryAfter("999999999", now) != time.Hour {
 		t.Fatal("unbounded retry-after")
+	}
+}
+
+// sendOne is startDelivery and then the wait for what it started.
+func (s *Service) sendOne(ctx context.Context) (bool, error) {
+	started, e := s.startDelivery(ctx)
+	s.sends.Wait()
+	if s.stranded.Load() {
+		e = errStorage
+	}
+	return started, e
+}
+
+// A receiver that never answers holds up neither the other endpoint nor the
+// alerts, and is itself asked once at a time.
+func TestDeadEndpointDelaysNoOther(t *testing.T) {
+	ctx, stop := context.WithCancel(context.Background())
+	s, f, now := alertService(t)
+	dead, _ := testEndpoint(t, s)
+	alive, _, e := s.SaveEndpoint(ctx, Endpoint{Name: "Alive", URL: "https://alive.example.com/a", Events: []string{"operation.completed"}, Enabled: true})
+	if e != nil {
+		t.Fatal(e)
+	}
+	addDestination(t, s, AlertInput{Name: "Phone", Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
+	const events = 3
+	for i := range events {
+		publish(t, s, deployEvent(fmt.Sprint("evt_", i), "failure", ""))
+	}
+	*now = now.Add(alertWindow)
+	var asked atomic.Int32
+	s.sink = sinkFunc(func(ctx context.Context, r sinkRequest) sinkResult {
+		if r.url == dead.URL {
+			asked.Add(1)
+			<-ctx.Done()
+			return sinkResult{category: "network_unavailable", retry: true}
+		}
+		return sinkResult{status: 204}
+	})
+	ran := make(chan error)
+	go func() { ran <- s.Run(ctx) }()
+	defer func() {
+		stop()
+		if e := <-ran; e != nil {
+			t.Error(e)
+		}
+		if len(f.got) != 1 {
+			t.Errorf("alerts: %+v", f.got)
+		}
+	}()
+	deadline := time.Now().Add(8 * time.Second)
+	for delivered := 0; delivered < events; {
+		if time.Now().After(deadline) {
+			t.Fatalf("%d of %d delivered beside a dead endpoint", delivered, events)
+		}
+		time.Sleep(20 * time.Millisecond)
+		ds, e := s.Deliveries(ctx, alive.ID)
+		if e != nil {
+			t.Fatal(e)
+		}
+		delivered = 0
+		for _, d := range ds {
+			if d.Status == "delivered" {
+				delivered++
+			}
+		}
+	}
+	if n := asked.Load(); n != 1 {
+		t.Fatalf("the dead endpoint was asked %d times at once", n)
 	}
 }

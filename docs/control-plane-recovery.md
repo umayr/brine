@@ -20,9 +20,7 @@ curl -X POST -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/a
 curl -H "Authorization: Bearer $BRINE_API_TOKEN" http://127.0.0.1:8080/api/backup   # history
 ```
 
-**Brine does not copy snapshots off the host or encrypt them. Do both.** Also
-**copy the source history key** (if used) separately: it is not in a snapshot,
-and without it the archive cannot be opened.
+**Brine does not copy snapshots off the host or encrypt them. Do both.**
 
 [Alerts](alerts.md) can say that a backup failed. Attention shows failed or
 overdue scheduled runs and an unreadable history; **Settings → Backup**, the log
@@ -34,8 +32,7 @@ and `history.json` in the backup folder (newest 100) say why.
 2. On the target machine, as Brine's user, run the [drill](#restore-drill) into an
    empty folder. It must pass.
 3. Move each `<target>/<role>` folder back to **its original path** (`sources` in
-   `manifest.json`). The source history archive only opens at its own path. Put
-   keys back at their recorded paths. If webhooks lived in the data folder, move
+   `manifest.json`). If webhooks lived in the data folder, move
    `<target>/webhooks` back into it.
 4. Start the same Brine version. Check sign-in and that stacks and history read.
 5. **Before deploying, check on the engine what actually runs.** Containers are
@@ -54,12 +51,11 @@ Run the same Brine version:
 
 ```sh
 brine --restore-drill /backups/brine-20260101T000000.000000000Z \
-  --restore-drill-dir /srv/brine-drill \
-  --source-history-key /keys-history/source.key
+  --restore-drill-dir /srv/brine-drill
 ```
 
 It checks hashes, rebuilds each folder under the new, empty target, loads it and
-exits non-zero on any mismatch or missing key. It starts no server, so it cannot
+exits non-zero on any mismatch. It starts no server, so it cannot
 deploy, send webhooks or contact any target. **Delete the target afterwards: it
 holds your secrets.** It proves the files load, not that your off-host copy,
 mounts or external keys can be recovered.
@@ -81,7 +77,6 @@ Git tokens and SSH keys, registry logins, and the webhook database **with its ke
 | `files/data/people.json` | [Personal token](security.md#personal-tokens) hashes and [who signed in](sign-in.md). A restore brings revoked tokens and disabled people back |
 | `files/data/limited-tokens.json` | [Limited token](security.md#limited-tokens) hashes. A restore brings revoked ones back |
 | `files/data/factors.json` | [Second factors](sign-in.md#a-second-factor), with the secret of one-time codes. A restore brings back removed factors and used recovery codes |
-| `files/source-history` | Encrypted source archive |
 | `files/data/metrics-history.db` or `files/metrics-history` | Metrics history. A custom `--metrics-history-dir` is left out once history is off |
 
 `manifest.json` lists every file, mode, size and SHA-256.

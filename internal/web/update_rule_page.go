@@ -312,6 +312,11 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 	if old != nil {
 		t.ID, t.Version = old.ID, old.Version
 	}
+	return h.storeRule(ctx, t)
+}
+
+// storeRule saves the rule t, or says why it was not and with which status.
+func (h *Handler) storeRule(ctx context.Context, t webhooks.Trigger) (int, string) {
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if h.webhookDispatcher.Validate(check, t) != nil {
@@ -322,8 +327,6 @@ func (h *Handler) saveUpdateRule(ctx context.Context, st *store.Stack, f updateR
 		return http.StatusBadRequest, badRule
 	case errors.Is(err, webhooks.ErrConflict):
 		return http.StatusConflict, "The rule changed meanwhile."
-	case errors.Is(err, webhooks.ErrCapacity):
-		return http.StatusServiceUnavailable, "Brine has as many schedules and triggers as it allows."
 	case err != nil:
 		return http.StatusServiceUnavailable, "The rule could not be stored."
 	}

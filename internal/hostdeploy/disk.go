@@ -26,6 +26,7 @@ import (
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -131,11 +132,7 @@ func (d *DiskUsage) Kept() []UnusedImage {
 }
 
 func (s *Service) diskClient(ctx context.Context, host string) (agentapi.HostServiceClient, *agentapi.DescribeResponse, error) {
-	c, err := s.Dir.Client(host)
-	if err != nil {
-		return nil, nil, err
-	}
-	d, err := c.Describe(ctx, &agentapi.DescribeRequest{})
+	c, d, err := s.connect(ctx, host)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -444,7 +441,7 @@ func recordImages(r *Record) (planned, used []string, err error) {
 	if len(r.Plan) > 0 {
 		plan, err := PlanOf(r)
 		if err != nil {
-			return nil, nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		for _, image := range plan.GetImages().GetItems() {
 			add(&planned, image.GetId())
@@ -469,7 +466,7 @@ func (s *Store) Stacks() ([]string, error) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+		return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 	var out []string
 	for _, e := range entries {
@@ -624,24 +621,7 @@ func (s *Store) saveRemoval(path string, r *Removal) (string, error) {
 			}
 		}
 	}
-	tmp, err := os.CreateTemp(dir, ".removal-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
-	if err == nil {
-		err = os.Rename(tmp.Name(), path)
-	}
-	if err == nil {
-		err = syncDir(dir)
-	}
-	return path, err
+	return path, ownerfile.Replace(path, data)
 }
 
 // LastRemoval is the newest record of a removal on host, or nil.
@@ -653,11 +633,11 @@ func (s *Store) LastRemoval(host string) (*Removal, error) {
 	for _, path := range slices.Backward(names) {
 		data, err := os.ReadFile(path)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		var r Removal
 		if err := json.Unmarshal(data, &r); err != nil {
-			return nil, fmt.Errorf("%w: %v", ErrUnreadable, err)
+			return nil, fmt.Errorf("%w: %w", ErrUnreadable, err)
 		}
 		if r.Host == host {
 			return &r, nil

@@ -169,7 +169,7 @@ func deployedImages(records []*hostdeploy.Record, host string) updates.Deploy {
 	if deployed == nil {
 		return d
 	}
-	d.ID = newest.RequestID + " " + newest.Outcome
+	d.ID = newest.RequestID + " " + string(newest.Outcome)
 	never := map[string]bool{}
 	for _, image := range policies {
 		for _, service := range image.GetServices() {

@@ -22,8 +22,8 @@ drop what it does not know when it saves.
    It holds passwords' hashes, keys and saved logins, so keep it private.
    `local-agent/stacks` is left out: it is what your apps keep in
    [relative binds](stack-files.md#relative-bind-mounts), and they are using it.
-3. Copy what your flags keep elsewhere: `--audit-dir`, `--source-history-dir`
-   with its key, `--metrics-history-dir`.
+3. Copy what your flags keep elsewhere: `--audit-dir` and
+   `--metrics-history-dir`.
 4. Note the version you run (`brine --version`, or the image's tag) and its flags.
 
 A [snapshot](control-plane-recovery.md) of Brine taken just before works too, and

@@ -47,13 +47,9 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 	if _, ok := files[entrypoint]; !ok {
 		return nil, fmt.Errorf("entrypoint %q is not among the files", entrypoint)
 	}
-	if err := s.sourceInterrupted(name); err != nil {
-		return nil, err
-	}
 	dir := s.stackDir(name)
-	exists := fmt.Errorf("stack %q already exists", name)
 	if _, err := os.Lstat(dir); err == nil {
-		return nil, exists
+		return nil, &ExistsError{name}
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, fmt.Errorf("inspect stack %q: %w", name, err)
 	}
@@ -95,7 +91,7 @@ func (s *FSStore) createFiles(name, entrypoint string, files map[string]string, 
 	}
 	if err := renameNoReplace(stage, dir); err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return nil, exists
+			return nil, &ExistsError{name}
 		}
 		return nil, fmt.Errorf("create stack dir: %w", err)
 	}

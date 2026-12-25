@@ -12,12 +12,12 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/umayr/brine/internal/ownerfile"
 	"github.com/umayr/brine/internal/webhooks"
 )
 
@@ -258,22 +258,7 @@ func (s *Service) write() error {
 		return errStorage
 	}
 	data, err := json.Marshal(s.all)
-	if err != nil {
-		return errStorage
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(s.path), ".runs-*")
-	if err != nil {
-		return errStorage
-	}
-	defer os.Remove(tmp.Name())
-	_, err = tmp.Write(data)
-	if err == nil {
-		err = tmp.Sync()
-	}
-	if cerr := tmp.Close(); err != nil || cerr != nil {
-		return errStorage
-	}
-	if os.Rename(tmp.Name(), s.path) != nil {
+	if err != nil || ownerfile.Replace(s.path, data) != nil {
 		return errStorage
 	}
 	return nil
@@ -654,15 +639,13 @@ func (s *Service) due(ctx context.Context) {
 		if r.Run.Schedule == nil {
 			continue
 		}
-		slot, clock, err := r.Run.Schedule.Latest(now)
+		slot, err := r.Run.Schedule.Latest(now)
 		key := slot.Format("2006-01-02")
 		if err != nil || !r.Run.UpdatedAt.Before(slot) || r.Slot >= key {
 			continue
 		}
 		e := s.execution(r, true, Person{})
 		switch {
-		case clock:
-			e.Reason = "schedule_clock_skipped"
 		case now.Sub(slot) > webhooks.LateLimit:
 			e.Reason = "schedule_missed"
 		case r.view().Active():
@@ -706,8 +689,6 @@ func (s *Service) due(ctx context.Context) {
 
 func newID(prefix string) string {
 	b := make([]byte, 16)
-	if _, err := rand.Read(b); err != nil {
-		panic("secure randomness unavailable")
-	}
+	rand.Read(b)
 	return prefix + hex.EncodeToString(b)
 }

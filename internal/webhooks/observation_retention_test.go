@@ -13,14 +13,14 @@ func TestRetiredObservationExpiresWithoutLosingCommittedEvent(t *testing.T) {
 	s.now = func() time.Time { return now }
 	v := "running"
 	base := Event{Type: "container.state_changed", Target: Resource{ID: "target"}}
-	if e := s.Observe(ctx, "retired", base, Observation{Availability: "reported", Value: &v}); e != nil {
+	if e := s.observeOne(ctx, "retired", base, Observation{Availability: "reported", Value: &v}); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.MarkUnobserved(ctx, "target", nil); e != nil {
+	if e := s.Observe(ctx, "target", nil, true); e != nil {
 		t.Fatal(e)
 	}
 	now = now.Add(s.cfg.Retention + time.Hour)
-	if e := s.MarkUnobserved(ctx, "target", nil); e != nil {
+	if e := s.Observe(ctx, "target", nil, true); e != nil {
 		t.Fatal(e)
 	}
 	if e := s.prune(ctx); e != nil {

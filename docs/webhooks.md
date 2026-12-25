@@ -19,7 +19,8 @@ action on that stack and target; to change its kind, make a new one. An optional
 **End date** makes it refuse afterwards and show in Needs attention. Disabling,
 deleting and rotating take effect at once. Deleting a stack deletes its
 triggers; one left over from a stack that is gone says **stack deleted**, runs
-nothing and can only be deleted.
+nothing and can only be deleted. There can be 100 triggers; the backup schedule
+and the update rule each stack can have do not count.
 
 Actions: **plan**, **deploy**, **update**, **start**, **stop**, **restart**,
 **git-sync** (Git stacks) and **git push**. **Deploy** runs the images the
@@ -46,6 +47,9 @@ offered. Stop, start and restart need a target that lists them.
 - Deploys follow the stack's
   [automatic rollback](going-back.md#automatic-deploys) setting.
 
+A request may take as long as `--deploy-timeout` (30 minutes), fetching images
+included; a backup, two hours.
+
 Nothing is retried after a refusal. Refusals appear in Activity and the log. Source
 that [an agent wrote](agents.md) is refused (`agent_source_not_planned`) until a
 person's apply of it on the stack's page has succeeded, for every action, a plan and a
@@ -57,11 +61,11 @@ repository](git.md#another-address-branch-or-folder) (`repository_moved`). **A s
 
 A time is queued when it comes and **may start up to an hour late**; one request
 per stack at a time, two stacks at a time on each target (backups aside). A time
-missed while Brine was down runs if Brine returns within the hour; after that, or
-on a clock jump forward, it is recorded as not run. A repeated autumn hour runs
-once, and after a long outage only the newest missed time is recorded. A queued
-request not started within an hour is never sent later. Disabled or expired
-triggers record nothing. See also [stack backups](stack-backups.md),
+missed while Brine was down runs if Brine returns within the hour; after that it
+is recorded as not run. One in the hour the clocks skip in spring runs right after
+it, a repeated autumn hour runs once, and after a long outage only the newest
+missed time is recorded. A queued request not started within an hour is never sent
+later. Disabled or expired triggers record nothing. See also [stack backups](stack-backups.md),
 [runs](runs.md) and [updates by themselves](deploying.md#updates-by-themselves),
 which the list in Settings shows but the stack's page changes.
 
@@ -90,12 +94,14 @@ A request stays **Running** until the deploy record has a final answer, also
 across restarts. One accepted or uncertain request holds its stack/target. After a
 crash a running request becomes **unknown** and is **never replayed**. A request
 record that cannot be read is set aside, logged and counted on the page, and the
-queue goes on. One that may have run stays **unknown** and holds its stack.
+queue goes on. One that may have run stays **unknown** and holds its stack, until
+the deploy it sent has an outcome in the stack's History or you acknowledge it
+there.
 
 Under **Incoming triggers → View all unresolved requests** (or
 `GET /api/webhooks/requests?unresolved=1`, with `cursor` from `next_cursor`), check
 the target and then acknowledge. That only releases Brine's block: it changes no
-outcome and retries nothing. Unknown records are kept until you do. If Brine cannot read or write these records (full
+outcome and retries nothing. Unknown records are kept until then. If Brine cannot read or write these records (full
 disk), workers retry and Needs attention says so.
 
 ## Git push from a forge
@@ -121,27 +127,31 @@ so a replay can only start a pass Brine would run anyway.
 Endpoints are limited by stack. **HTTPS only**: no credentials, query, fragment,
 redirects or proxies. Private receivers need
 `--webhooks-allow-private-cidr`; loopback, link-local, metadata and multicast are
-never allowed. DNS is checked and the connection pinned to a permitted address.
+never allowed (an [alert destination](alerts.md) has its own choice). DNS is
+checked and the connection pinned to a permitted address.
 
 Each POST carries `Brine-Event-ID`, `Brine-Delivery-ID`, `Brine-Timestamp` and
 `Brine-Signature` (as above). **Verify the raw bytes, check a five-minute window,
 and deduplicate by event ID**: delivery is at least once and unordered. Only 2xx
 counts. Network errors, `408`, `429` and `5xx` are retried with backoff (honouring
 a bounded `Retry-After`), up to 8 attempts or 24 hours; other answers need you.
+Each endpoint gets one delivery at a time, and a slow one holds up no other, nor any
+alert.
 Redeliver by hand; it never repeats a deploy. Changing a destination cancels
 pending deliveries and issues a new key; rotating cancels old-key deliveries.
 `webhook.test` checks connectivity only. A failed delivery says nothing about the
 deploy.
 
-Events never carry source, environment values, secrets or logs.
+Events never carry source, environment values, secrets or logs. An event that no
+endpoint takes is not kept. While `--webhooks-max-pending` deliveries wait, new
+ones are made as soon as there is room; [alerts](alerts.md) do not wait for them.
 
 | Events | When |
 |---|---|
-| `operation.accepted`, `.started`, then `.completed`, `.rejected` or `.outcome_unknown` | Any deploy, start, stop, restart, down, teardown, recover or backup sent to an agent, from any caller. Carries Dill's outcome. `rolled_back` is a failure. An unknown stays unknown |
+| `operation.accepted`, `.started`, then `.completed`, `.rejected` or `.outcome_unknown` | Any deploy, start, stop, restart, down, teardown, recover or backup sent to an agent, from any caller. Carries Dill's outcome, and a `version` that is the same for the same files and images. `rolled_back` is a failure. An unknown stays unknown |
 | `deploy.waiting_for_approval` | A deploy by a trigger, Git, a token or the API was planned on a stack that [needs a second person](deploying.md#needs-a-second-person) |
 | `git.sync.started`, `.completed`, `.failed`, `.outcome_unknown` | Git sync; `completed` has `changes_detected` |
 | `stack.created`, `.updated`, `.deleted` | Stack records changed; `reconciled: true` if recovered after a crash |
-| `source.revision_created`, `source.restored` | Source history; implies no deploy |
 | `schedule.skipped`, `brine.backup_succeeded`, `brine.backup_failed` | A scheduled time passed without a run; Brine's own backup ended |
 | `image.update_available` | A [newer image](deploying.md#newer-images) was found for a stack, once for each new digest. Names the stack only |
 | `image.pin_outdated` | As above, for a recipe that pins a digest: an update does not fetch the new one |
@@ -157,9 +167,9 @@ A terminal operation event that saved, restored or removed saved data has
 `restore`, `expire` or `remove`. A failed or unknown removal does not fail the
 operation, so read them on success too.
 
-**Observations** sample Brine's own host every 5 seconds (at most 256 containers) and
-paired hosts about once a minute, so a brief change can be missed. The first
-sight is a baseline, not an event. Unreadable is **unavailable**, never stopped or
-healthy. Health comes from the engine's health check; a container without one is
-`not_configured`. An unreachable host sends one connectivity event and keeps the
+**Observations** sample Brine's own host every 5 seconds and paired hosts about
+once a minute, at most 1024 containers on each, so a brief change can be missed.
+The first sight is a baseline, not an event. Only what changed is written to
+disk. Unreadable is **unavailable**, never stopped or healthy. Health comes from
+the engine's health check; a container without one is `not_configured`. An unreachable host sends one connectivity event and keeps the
 last values; none is sent in the two minutes after start.

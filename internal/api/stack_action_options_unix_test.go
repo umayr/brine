@@ -20,7 +20,7 @@ func TestStackActionsPreserveExplicitOptions(t *testing.T) {
 	runner.ResolveStack = func(string) (string, error) { return "demo", nil }
 	router := chi.NewRouter()
 	fake := &fakeHostStacks{run: HostRun{Outcome: "success", RequestID: "abc"}}
-	startup := MountObservingSourceSaves(router, agent.NewLocalAgent(nil, runner), newStackActionTestStore(t), nil, nil, httpx.Timeouts{}, 5*time.Second, nil)
+	startup := Mount(router, agent.NewLocalAgent(nil, runner), newStackActionTestStore(t), nil, nil, httpx.Timeouts{}, 5*time.Second)
 	startup.SetHostStacks(fake)
 	startup.EnableLocalDeploys()
 	do := func(method, path, body string) *deadlineRecorder {

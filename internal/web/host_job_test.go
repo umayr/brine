@@ -90,7 +90,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 // A job is in the stack's records under its own name, and is never a deploy:
 // it does not undo a stop, or hide a deploy that failed.
 func TestAJobIsNotADeploy(t *testing.T) {
-	job := func(outcome string, ago time.Duration) *hostdeploy.Record {
+	job := func(outcome hostdeploy.Outcome, ago time.Duration) *hostdeploy.Record {
 		rec := hostRecord(hostdeploy.LocalHost, hostdeploy.ActionJob, outcome, "workspace", revID(9), ago, "")
 		rec.Request = []byte(`{"action":"DEPLOY_ACTION_JOB","jobName":"seed"}`)
 		return rec

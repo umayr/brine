@@ -28,10 +28,8 @@
       if (next === active) return;
       active = next;
       list.dispatchEvent(new CustomEvent('brine:stack-tab-change', { bubbles: true, detail: { tab: name } }));
-      if (name === 'History') {
-        const content = document.getElementById('stack-history-content');
-        content?.dispatchEvent(new CustomEvent('load-history', { bubbles: true }));
-      }
+      // The History tab's lists are read again each time it is opened.
+      if (name === 'History') document.getElementById('panel-History').dispatchEvent(new CustomEvent('load-history'));
     }
     // On a phone the tabs that do not fit are behind More, which names the one
     // that is open.
@@ -90,65 +88,8 @@
       history.replaceState(history.state, '', url);
       select(tab('Logs'), true);
     });
-    document.addEventListener('click', event => {
-      if (!event.target.closest('[data-open-history]')) return;
-      event.preventDefault();
-      if (active === tab('History')) document.getElementById('stack-history-content').dispatchEvent(new CustomEvent('load-history', {bubbles:true}));
-      select(tab('History'), true);
-    });
     window.addEventListener('hashchange', fromURL);
     window.addEventListener('popstate', fromURL);
-
-    // The History read/review is replaceable. Never leave an old Confirm
-    // button on-screen as though it came from a newer failed review.
-    const historyContent = document.getElementById('stack-history-content');
-    function historyTarget(event) {
-      const target = event.detail.target;
-      return target === historyContent || target?.id === 'stack-source-history';
-    }
-    function historyMessage(el, msg, loading = false) {
-      const row = document.createElement('div');
-      row.className = loading ? 'stack-loading' : 'ui-panel stack-pad';
-      row.setAttribute('role', loading ? 'status' : 'alert');
-      if (loading) {
-        const spinner = document.createElement('span');
-        spinner.className = 'ui-spinner'; spinner.setAttribute('aria-hidden', 'true'); row.append(spinner);
-      }
-      row.append(document.createTextNode(msg));
-      el.replaceChildren(row);
-    }
-    // beforeSend: HTMX already gathered and bound the original form controls.
-    document.addEventListener('htmx:beforeSend', event => {
-      if (!historyTarget(event)) return;
-      const {target, xhr} = event.detail;
-      const path = event.detail.requestConfig.path;
-      const confirm = path.endsWith('/confirm');
-      const setting = path.endsWith('/auto-checkpoint');
-      xhr.addEventListener('loadend', () => {
-        if (!target.isConnected) return;
-        if ((confirm || setting) && xhr.status === 204 && xhr.getResponseHeader('HX-Redirect')) return;
-        if (confirm || xhr.status !== 200 || !xhr.responseURL || new URL(xhr.responseURL).pathname === '/login') {
-          const detail = xhr.status === 409 && xhr.getResponseHeader('Content-Type')?.startsWith('text/plain') ? xhr.responseText.trim().slice(0, 300) : '';
-          historyMessage(target, detail || (confirm ? 'Source publication was not confirmed. Inspect current source and History. Do not resubmit.' : setting ? 'Auto-checkpoint setting could not be confirmed. Reopen History to check it.' : 'History or review unavailable. Check your session and reopen History. No restore was requested.'));
-        }
-      }, {once:true});
-      // Keep the HTMX request's source attached through its lifecycle.
-      if (target === historyContent) historyMessage(target, 'Loading history…', true);
-      else if (confirm || setting || path.endsWith('/review')) {
-        target.querySelectorAll('button').forEach(b => { b.disabled = true; });
-        const status = document.createElement('div');
-        historyMessage(status, confirm ? 'Publishing source revision…' : setting ? 'Saving checkpoint setting…' : 'Verifying source…', true); target.prepend(status);
-      }
-    });
-    historyContent?.addEventListener('htmx:beforeSwap', event => {
-      const xhr = event.detail.xhr;
-      if (historyTarget(event) && xhr.responseURL && new URL(xhr.responseURL).pathname === '/login') event.detail.shouldSwap = false;
-    });
-    historyContent?.addEventListener('htmx:afterSettle', event => {
-      if (event.detail.requestConfig?.path?.endsWith('/review') && active === tab('History')) {
-        historyContent.querySelector('#source-review-heading')?.focus({preventScroll:true});
-      }
-    });
 
     fromURL();
     keepCurrent();
@@ -210,8 +151,6 @@
     });
   }
 
-  // This deferred script runs in the interactive state, before HTMX binds
-  // load-history during DOMContentLoaded. Do not lose the initial deep-link read.
   if (document.readyState !== 'complete') document.addEventListener('DOMContentLoaded', init, { once: true });
   else init();
 })();

@@ -160,8 +160,7 @@ stack. Run it on the engine's host as the user who owns the folder (usually
 root); otherwise it refuses and says why.
 
 - When Brine runs in a container, run it there, with the engine and socket Brine
-  was started with (without them `dill` guesses, and on Podman picks the
-  rootless socket):
+  was started with (without them `dill` guesses):
 
   ```sh
   docker exec <brine> dill --engine docker --engine-socket unix:///var/run/docker.sock …

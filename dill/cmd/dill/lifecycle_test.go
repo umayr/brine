@@ -143,6 +143,52 @@ func TestOrphanFailuresAbortDeployment(t *testing.T) {
 	}
 }
 
+// interruptedEngine ends the command at its first change, and does nothing for
+// a caller that has gone away.
+type interruptedEngine struct {
+	*failingLifecycleEngine
+	interrupt context.CancelFunc
+}
+
+func (e *interruptedEngine) StopService(ctx context.Context, id string) error {
+	e.interrupt()
+	return errors.Join(ctx.Err(), e.failingLifecycleEngine.StopService(ctx, id))
+}
+func (e *interruptedEngine) RemoveService(ctx context.Context, id string) error {
+	e.interrupt()
+	return errors.Join(ctx.Err(), e.failingLifecycleEngine.RemoveService(ctx, id))
+}
+
+// An interrupted command finishes the container it is at, begins no other, and
+// fails for what it leaves.
+func TestInterruptedCommandFinishesTheContainerItIsAt(t *testing.T) {
+	opts := commandOptions{ConfigFile: "compose.pkl", Yes: true, Quiet: true}
+	both := []string{"web", "worker"}
+	for name, tc := range map[string]struct {
+		run  func(context.Context) error
+		want string
+	}{
+		"down":        {func(ctx context.Context) error { return runDown(ctx, opts, nil) }, "stop app_worker,remove app_worker"},
+		"subset down": {func(ctx context.Context) error { return runDown(ctx, opts, both) }, "stop app_worker,remove app_worker"},
+		"teardown":    {func(ctx context.Context) error { return runTeardown(ctx, opts, nil) }, "stop app_worker,remove app_worker"},
+		"rm":          {func(ctx context.Context) error { return runRm(ctx, opts, nil) }, "remove app_worker"},
+		"stop":        {func(ctx context.Context) error { return runStop(ctx, opts, nil) }, "stop app_worker"},
+	} {
+		ctx, cancel := context.WithCancel(context.Background())
+		f := &interruptedEngine{&failingLifecycleEngine{fakeEngine: newFakeEngine()}, cancel}
+		cfg := testConfig()
+		cfg.Services["worker"] = &config.Service{Image: "busybox", DependsOn: []string{"web"}}
+		for _, service := range both {
+			f.statuses["app_"+service] = &orchestrator.ContainerStatus{Name: "app_" + service, State: "exited"}
+		}
+		withTestRuntime(t, f, cfg, func() {
+			if err := tc.run(ctx); !errors.Is(err, context.Canceled) || strings.Join(f.calls, ",") != tc.want {
+				t.Errorf("%s: %v %v", name, err, f.calls)
+			}
+		})
+	}
+}
+
 func TestLifecycleFailuresAreReturned(t *testing.T) {
 	for _, name := range []string{"down", "subset-down", "stop", "rm", "teardown"} {
 		t.Run(name, func(t *testing.T) {

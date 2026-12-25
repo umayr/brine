@@ -396,7 +396,7 @@ func (h *Handler) applyDestination(r *http.Request, stack *store.Stack, chosen *
 	}
 	for _, variable := range destinations.Variables {
 		if err := h.agent.Dill().Variables.SetContext(r.Context(), name, variable, values[variable], chosen == nil, nil); err != nil {
-			return http.StatusServiceUnavailable, partly
+			return http.StatusServiceUnavailable, partly + " " + sentence(err.Error()) + "."
 		}
 	}
 	if h.secrets == nil {

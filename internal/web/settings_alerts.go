@@ -9,6 +9,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/umayr/brine/internal/audit"
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/webhooks"
@@ -109,7 +110,7 @@ func (h *Handler) alertFields(w http.ResponseWriter, r *http.Request) {
 	if webhooks.AlertLabel(kind) == "" {
 		kind = webhooks.AlertNtfy
 	}
-	h.renderPartial(w, r, "alert-fields", map[string]any{"Kind": kind, "ID": "alert-new", "Saved": false})
+	h.renderPartial(w, r, "alert-fields", map[string]any{"Kind": kind, "ID": "alert-new", "Saved": false, "Private": false})
 }
 
 // apiAlerts lists the destinations without their keys.
@@ -188,7 +189,11 @@ func (h *Handler) alertSave(w http.ResponseWriter, r *http.Request) {
 	}
 	defer done()
 	f := r.PostForm
-	_, err := h.webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
+	private := f.Get("private") != ""
+	if private {
+		audit.NoteOption(r.Context(), "private-network")
+	}
+	_, err := h.webhooks.SaveAlertDestination(r.Context(), webhooks.AlertInput{ID: chi.URLParam(r, "id"), Name: f.Get("name"), Kind: f.Get("kind"), Address: f.Get("address"), Key: f.Get("key"), Private: private, Kinds: f["kinds"], Stacks: f["stacks"], Groups: f["groups"], Origin: browserOrigin(r)})
 	if err != nil {
 		h.alertError(w, err)
 		return

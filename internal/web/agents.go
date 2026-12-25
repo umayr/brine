@@ -17,7 +17,6 @@ import (
 	"github.com/umayr/brine/internal/auth"
 	"github.com/umayr/brine/internal/drafts"
 	"github.com/umayr/brine/internal/hostdeploy"
-	"github.com/umayr/brine/internal/store"
 )
 
 // EnableAgents is startup-only: it gives what agents may do the stacks' hosts
@@ -470,16 +469,13 @@ func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
 	if !h.personHere(w, r) {
 		return
 	}
-	checkpoint, release := h.BeginSourceSave(r)
-	defer release()
 	r.Body = http.MaxBytesReader(w, r.Body, maxAgentForm)
 	id, digest := chi.URLParam(r, "id"), r.PostFormValue("digest")
 	var stack string
-	var retained store.SourceCheckpointStatus
 	err := h.draftReviewed(r.Context(), id, digest, r.PostFormValue("reviewed"))
 	if err == nil {
 		err = h.agents.Accept(r.Context(), id, digest, auth.By(r.Context()), func(name string) {
-			stack, retained = name, checkpoint(name)
+			stack = name
 		})
 	}
 	if errors.Is(err, drafts.ErrNotFound) {
@@ -491,7 +487,7 @@ func (h *Handler) draftAccept(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	audit.NoteTarget(r.Context(), "", stack, "")
-	http.Redirect(w, r, checkpointNotice(w, retained, "/stacks/"+stack+"?"+draftAccepted+"=1"), http.StatusSeeOther)
+	http.Redirect(w, r, "/stacks/"+stack+"?"+draftAccepted+"=1", http.StatusSeeOther)
 }
 
 // draftAccepted in a stack's address has its page lead on to Plan.

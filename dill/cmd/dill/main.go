@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -72,7 +71,7 @@ func main() {
 			// The command already rendered its result. The non-zero exit code
 			// is the machine-readable signal (plan drift / failing checks).
 		case errors.As(err, &ue):
-			fmt.Fprintln(os.Stderr, "dill: "+ue.msg)
+			fmt.Fprintln(os.Stderr, "dill: "+err.Error())
 		default:
 			logger.Error("fatal", "err", err)
 		}
@@ -104,8 +103,16 @@ func exitCodeFor(err error) int {
 }
 
 func run(args []string) (retErr error) {
+	ctx, stop := interruptible()
+	defer stop()
+	defer func() {
+		// The flag package has printed the help that was asked for.
+		if usage := (usageError{}); errors.As(retErr, &usage) && usage.msg == flag.ErrHelp.Error() {
+			retErr = nil
+		}
+	}()
 	if len(args) > 0 && args[0] == "coordination" {
-		return runCoordination(context.Background(), args[1:])
+		return runCoordination(ctx, args[1:])
 	}
 	diagnostics := &secretDiagnostics{}
 	defer diagnostics.close()
@@ -133,42 +140,43 @@ func run(args []string) (retErr error) {
 		fmt.Fprintf(os.Stderr, `Usage: dill [flags] <command>
 
 Commands:
-  diagnostics  Export a local private support bundle; application logs are opt-in
-  lock        Pin project images; --update NAME refreshes a service or job
-  up        Start all services (default)
-  down      Stop and remove services; retain networks
-  teardown  Remove containers, images and networks; --delete-volumes also deletes data
-  stop      Stop services without removing containers
-  start     Start previously stopped containers
-  restart   Restart services
-  recover   Settle an interrupted up --rollback (--previous or --current)
-  ps        List containers in the stack
-  logs      Fetch container logs
-  pull      Pull service images without starting
-  images    List images used by the config
-  volumes   List stack-owned volumes
-  catalog   Print what the config exposes to other tools (JSON, no engine)
-  job       Run a named one-shot job (does not start missing prerequisites); --retry after an unknown outcome
-  exec      Execute a command in a running container
-  plan      Show what would change if you ran up
-  cutover   Read-only report of what blocks moving a Compose stack to Dill (exit 3: action required)
-  diff      Show desired vs live changes
-  status    Show stack status
-  stacks    List dill-managed stacks (alias: ls)
-  doctor    Check local dill, Pkl, and engine readiness
-  caps      Show known adapter limitations as JSON
-  secrets   requirements|status|write|remove target secret files (JSON)
-  coordination Inspect/acknowledge qualified local crash state (offline)
-  rm        Remove stopped containers in the stack
-  wait      Wait for services to become ready
-  port      Print published ports for a service
-  top       Show processes in a running container
-  cp        Copy files between a container and the host
-  config    Print the resolved config (--format json|yaml, env values redacted unless --show-env)
-  init      Create a starter compose.pkl in the current directory
-  validate  Check a .pkl config file for errors
-  fmt       Format a .pkl config file in-place
-  version   Print the dill version
+  diagnostics   Export a local private support bundle; application logs are opt-in
+  lock          Pin project images; --update NAME refreshes a service or job
+  up            Start all services (default)
+  down          Stop and remove services; retain networks
+  teardown      Remove containers, images and networks; --delete-volumes also deletes data
+  stop          Stop services without removing containers
+  start         Start previously stopped containers
+  restart       Restart services
+  recover       Settle an interrupted up --rollback (--previous or --current)
+  ps            List containers in the stack
+  logs          Fetch container logs
+  pull          Pull service images without starting
+  images        List images used by the config
+  volumes       List stack-owned volumes
+  catalog       Print what the config exposes to other tools (JSON, no engine)
+  job           Run a named one-shot job (does not start missing prerequisites); --retry after an unknown outcome
+  exec          Execute a command in a running container
+  plan          Show what would change if you ran up
+  cutover       Read-only report of what blocks moving a Compose stack to Dill (exit 3: action required)
+  diff          Show desired vs live changes
+  status        Show stack status
+  stacks        List dill-managed stacks (alias: ls)
+  doctor        Check local dill, Pkl, and engine readiness
+  caps          Show known adapter limitations as JSON
+  secrets       requirements|status|write|remove target secret files (JSON)
+  coordination  Inspect/acknowledge qualified local crash state (offline)
+  rm            Remove stopped containers in the stack
+  wait          Wait for services to become ready
+  port          Print published ports for a service
+  top           Show processes in a running container
+  cp            Copy files between a container and the host
+  config        Print the resolved config (--format json|yaml, env values redacted unless --show-env)
+  init          Create a starter compose.pkl in the current directory
+  validate      Check a .pkl config file for errors
+  fmt           Format a .pkl config file in-place
+  version       Print the dill version
+  import        Convert a Compose file with dill-import, if it is on PATH
 
 Flags:
 `)
@@ -199,8 +207,6 @@ Flags:
 	if len(commandArgs) > 0 {
 		commandArgs = commandArgs[1:]
 	}
-
-	ctx := context.Background()
 
 	switch cmd {
 	case cmdUp:
@@ -278,7 +284,7 @@ Flags:
 	case cmdVersion:
 		return runVersion(commandArgs)
 	case cmdSecretFiles:
-		return runSecretFiles(ctx, opts, commandArgs, os.Stdin, os.Stdout)
+		return runSecretFiles(ctx, opts, commandArgs, interruptibleReader{ctx, os.Stdin}, os.Stdout)
 	default:
 		msg := fmt.Sprintf("unknown command %q", cmd)
 		if s := closestCommand(cmd); s != "" {

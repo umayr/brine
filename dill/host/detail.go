@@ -9,8 +9,6 @@ import (
 	"github.com/umayr/brine/dill/internal/config"
 )
 
-const redacted = "[redacted]"
-
 // detail removes the known values from text and bounds it.
 func detail(text string, values []string) string {
 	return cut(remove(text, values), MaxDetailBytes)

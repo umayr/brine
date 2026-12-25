@@ -6,6 +6,7 @@ import (
 
 	"google.golang.org/protobuf/encoding/protojson"
 
+	"github.com/umayr/brine/dill/host"
 	"github.com/umayr/brine/internal/agentapi"
 )
 
@@ -14,24 +15,14 @@ import (
 // recover settles one that was killed before it could. Both restore containers,
 // never data.
 
-// ActionRecover keeps the previous or the current containers of an update that
-// was interrupted. It needs no project.
-const ActionRecover = "recover"
-
 // The choices of a recover. There is no default: nothing can tell which
 // containers are good.
 const (
-	RecoverPrevious = "previous"
-	RecoverCurrent  = "current"
+	RecoverPrevious = host.RecoverPrevious
+	RecoverCurrent  = host.RecoverCurrent
 )
 
-// Dill's reasons that the pages act on.
-const (
-	ReasonUpdateInterrupted = "update_interrupted"
-	ReasonUnsupported       = "unsupported"
-)
-
-var protoChoices = map[string]agentapi.RecoverChoice{
+var protoChoices = map[RecoverChoice]agentapi.RecoverChoice{
 	RecoverPrevious: agentapi.RecoverChoice_RECOVER_CHOICE_PREVIOUS,
 	RecoverCurrent:  agentapi.RecoverChoice_RECOVER_CHOICE_CURRENT,
 }
@@ -67,7 +58,7 @@ func (r *Record) request() *agentapi.DeployRequest {
 func (r *Record) Rollback() bool { return r.request().GetRollback() }
 
 // Recover is the choice a recover request made, or "".
-func (r *Record) Recover() string {
+func (r *Record) Recover() RecoverChoice {
 	choice := r.request().GetRecover()
 	for name, c := range protoChoices {
 		if c == choice {
@@ -77,14 +68,16 @@ func (r *Record) Recover() string {
 	return ""
 }
 
-// What a request with rollback left when it did not succeed.
+// RollbackState is what a request with rollback left when it did not succeed.
+type RollbackState string
+
 const (
 	// RolledBack: the update failed or was cancelled, and Dill reports the
 	// previous containers back.
-	RolledBack = "restored"
+	RolledBack RollbackState = "restored"
 	// RollbackUncertain: the outcome is unknown, so the previous containers may
 	// not all be back.
-	RollbackUncertain = "unknown"
+	RollbackUncertain RollbackState = "unknown"
 )
 
 // Replaces reports whether the request had containers to put back: its plan
@@ -97,13 +90,13 @@ func (r *Record) Replaces() bool {
 	}
 	return slices.ContainsFunc(plan.GetChanges(), func(c *agentapi.PlannedChange) bool {
 		return c.GetResource().GetKind() == "container" && (c.GetVerb() == "recreate" || c.GetVerb() == "remove")
-	}) || slices.ContainsFunc(ResultOf(r).GetResources(), func(x *agentapi.ResourceResult) bool { return x.GetState() == "restored" })
+	}) || slices.ContainsFunc(ResultOf(r).GetResources(), func(x *agentapi.ResourceResult) bool { return x.GetState() == string(host.ResourceRestored) })
 }
 
 // RollbackState is RolledBack or RollbackUncertain for a request with rollback
 // that ended so, and "" for every other, including one that failed before it
 // replaced anything.
-func (r *Record) RollbackState() string {
+func (r *Record) RollbackState() RollbackState {
 	if r.State != StateRecorded || !r.Rollback() {
 		return ""
 	}
@@ -116,10 +109,10 @@ func (r *Record) RollbackState() string {
 	}
 	restored := false
 	for _, item := range ResultOf(r).GetResources() {
-		switch item.GetState() {
-		case "restored":
+		switch host.ResourceState(item.GetState()) {
+		case host.ResourceRestored:
 			restored = true
-		case "unknown":
+		case host.ResourceUnknown:
 			return RollbackUncertain
 		}
 	}

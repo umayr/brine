@@ -85,7 +85,7 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 		return out
 	}
 	for _, tc := range []struct {
-		outcome   string
+		outcome   hostdeploy.Outcome
 		resources []*agentapi.ResourceResult
 		words     string
 	}{
@@ -116,8 +116,9 @@ func TestAFailedDeployReadsTheSameEverywhere(t *testing.T) {
 // A request with no final answer is told once, and a running one as running.
 func TestStackPageTellsAnUnresolvedRequestOnce(t *testing.T) {
 	for _, tc := range []struct {
-		outcome, want, never string
-		age                  time.Duration
+		outcome     hostdeploy.Outcome
+		want, never string
+		age         time.Duration
 	}{
 		{hostdeploy.OutcomeUnknown, "has no final answer</span>", "Last deploy", time.Minute},
 		{hostdeploy.OutcomeRunning, "Deploy running</span>", "has no final answer</span>", time.Minute},

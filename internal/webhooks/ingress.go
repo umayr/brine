@@ -167,11 +167,14 @@ func (s *Service) triggerKey(ctx context.Context, id string) (trigger Trigger, c
 	if errors.Is(e, sql.ErrNoRows) {
 		return trigger, nil, nil, ErrUnauthorized
 	}
-	if e != nil || json.Unmarshal(config, &trigger) != nil {
-		return trigger, nil, nil, errStorage
+	if e == nil {
+		e = json.Unmarshal(config, &trigger)
+	}
+	if e != nil {
+		return trigger, nil, nil, storage(e)
 	}
 	if key, e = s.unseal(sealed); e != nil {
-		return trigger, nil, nil, errStorage
+		return trigger, nil, nil, storage(e)
 	}
 	return trigger, config, key, nil
 }
@@ -191,7 +194,7 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 	var refreshed []byte
 	e := s.db.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&refreshed)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return zero, errStorage
+		return zero, storage(e)
 	}
 	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(refreshed, config) || trigger.Expired(s.now()) {
 		return zero, ErrUnauthorized
@@ -205,13 +208,13 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 		if digest != digestBefore || !bytes.Equal(priorBinding, config) {
 			return zero, ErrConflict
 		}
-		if json.Unmarshal([]byte(existing), &zero) != nil {
-			return zero, errStorage
+		if e := json.Unmarshal([]byte(existing), &zero); e != nil {
+			return zero, storage(e)
 		}
 		return zero, nil
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
-		return zero, errStorage
+		return zero, storage(e)
 	}
 	if !s.incomingAdmissionAvailable() {
 		return zero, errStorage
@@ -237,7 +240,7 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 	}
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return zero, errStorage
+		return zero, storage(e)
 	}
 	defer tx.Rollback()
 	// Re-read after validation: concurrent changes or revocation must invalidate
@@ -245,7 +248,7 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 	var current []byte
 	e = tx.QueryRowContext(ctx, "SELECT config FROM triggers WHERE id=?", id).Scan(&current)
 	if e != nil && !errors.Is(e, sql.ErrNoRows) {
-		return zero, errStorage
+		return zero, storage(e)
 	}
 	if errors.Is(e, sql.ErrNoRows) || !bytes.Equal(current, config) {
 		return zero, ErrConflict
@@ -255,13 +258,13 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 		if digest != digestBefore || !bytes.Equal(priorBinding, config) {
 			return zero, ErrConflict
 		}
-		if json.Unmarshal([]byte(existing), &zero) != nil {
-			return zero, errStorage
+		if e := json.Unmarshal([]byte(existing), &zero); e != nil {
+			return zero, storage(e)
 		}
 		return zero, nil
 	}
 	if !errors.Is(e, sql.ErrNoRows) {
-		return zero, errStorage
+		return zero, storage(e)
 	}
 	if !s.incomingAdmissionAvailable() {
 		return zero, errStorage
@@ -271,36 +274,36 @@ func (s *Service) admit(ctx context.Context, trigger Trigger, config []byte, key
 		return zero, ErrUnauthorized
 	}
 	var count int
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND created>=?", id, encodeTime(now.Add(-time.Minute))).Scan(&count) != nil {
-		return zero, errStorage
+	if e := tx.QueryRowContext(ctx, requestsSince, id, encodeTime(now.Add(-time.Minute))).Scan(&count); e != nil {
+		return zero, storage(e)
 	}
 	if count >= trigger.RequestsPerMinute {
 		return zero, ErrRateLimited
 	}
-	if tx.QueryRowContext(ctx, busyQuery(trigger), trigger.StackID, trigger.TargetID).Scan(&count) != nil {
-		return zero, errStorage
+	if e := tx.QueryRowContext(ctx, busyQuery(trigger), trigger.StackID, trigger.TargetID).Scan(&count); e != nil {
+		return zero, storage(e)
 	}
 	if count > 0 {
 		return zero, ErrBusy
 	}
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running')").Scan(&count) != nil {
-		return zero, errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running')").Scan(&count); e != nil {
+		return zero, storage(e)
 	}
 	if count >= 1000 {
 		return zero, ErrCapacity
 	}
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests").Scan(&count) != nil {
-		return zero, errStorage
+	if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM incoming_requests").Scan(&count); e != nil {
+		return zero, storage(e)
 	}
 	if count >= 100000 {
 		return zero, ErrCapacity
 	}
 	accepted := IncomingRequest{ID: newID("req_"), TriggerID: id, IdempotencyKey: key, Status: "accepted", Binding: trigger, CreatedAt: now, UpdatedAt: now}
 	if _, e = tx.ExecContext(ctx, "INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,'accepted',?,?)", accepted.ID, id, key, digest, config, marshal(accepted), encodeTime(now), encodeTime(now)); e != nil {
-		return zero, errStorage
+		return zero, storage(e)
 	}
-	if tx.Commit() != nil {
-		return zero, errStorage
+	if e := tx.Commit(); e != nil {
+		return zero, storage(e)
 	}
 	return accepted, nil
 }
@@ -315,20 +318,19 @@ func (s *Service) Requests(ctx context.Context, triggerID string) ([]IncomingReq
 	query += " ORDER BY created DESC,id LIMIT 200"
 	rows, e := s.db.QueryContext(ctx, query, args...)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	out := []IncomingRequest{}
 	for rows.Next() {
-		var b []byte
 		var r IncomingRequest
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &r) != nil {
-			return nil, errStorage
+		if e := rows.Scan(jsonColumn{&r}); e != nil {
+			return nil, storage(e)
 		}
 		out = append(out, r)
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }

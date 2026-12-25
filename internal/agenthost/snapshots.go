@@ -535,6 +535,10 @@ func writeJSON(name string, v any) error {
 	return errors.Join(dir.Sync(), dir.Close())
 }
 
+// errDamagedState is a stack's record of its snapshots that was read and is not
+// whole.
+var errDamagedState = errors.New("the record of the snapshots in use is damaged")
+
 // loadState reads which snapshots of a stack are used. No record is an empty
 // state; an error means it cannot be told.
 func (d *Deploying) loadState(stack string) (stackState, error) {
@@ -547,7 +551,7 @@ func (d *Deploying) loadState(stack string) (stackState, error) {
 		return state, err
 	}
 	if err := json.Unmarshal(data, &state); err != nil {
-		return stackState{}, err
+		return stackState{}, fmt.Errorf("%w: %v", errDamagedState, err)
 	}
 	return state, nil
 }
@@ -557,20 +561,27 @@ func (d *Deploying) saveState(stack string, state stackState) error {
 }
 
 // beginSnapshotUse records, before anything runs, that a request uses a
-// snapshot, so that a restart in the middle does not leave it unprotected.
+// snapshot, so that a restart in the middle does not leave it unprotected. A
+// damaged record stays as it is, since a new one would not say which snapshot
+// the containers came from: nothing is removed until endSnapshotUse replaces it.
 func (s *Service) beginSnapshotUse(d *Deploying, op *operation, id string) error {
 	if op.snapshot == "" {
 		return nil
 	}
 	s.deploying.snapshot.Lock()
 	defer s.deploying.snapshot.Unlock()
-	// A damaged record is written again, or the stack could never deploy.
-	state, _ := d.loadState(op.stack)
+	state, err := d.loadState(op.stack)
+	if errors.Is(err, errDamagedState) {
+		return nil
+	}
 	if state.Pending == nil {
 		state.Pending = map[string]string{}
 	}
 	state.Pending[id] = op.snapshot
-	if err := d.saveState(op.stack, state); err != nil {
+	if err == nil {
+		err = d.saveState(op.stack, state)
+	}
+	if err != nil {
 		return agentapi.NewError(agentapi.ReasonInternal, "the agent cannot record which snapshot is in use")
 	}
 	return nil
@@ -584,7 +595,28 @@ func (s *Service) endSnapshotUse(d *Deploying, op *operation, id string, result 
 	}
 	s.deploying.snapshot.Lock()
 	defer s.deploying.snapshot.Unlock()
+	if _, err := d.loadState(op.stack); errors.Is(err, errDamagedState) {
+		// After an up of the whole stack that succeeded, no container uses the
+		// files of another snapshot, which would be another configuration.
+		if op.whole && result.Outcome == host.OutcomeSucceeded {
+			_ = d.saveState(op.stack, stackState{Current: op.snapshot, Pending: s.othersPending(op)})
+		}
+		return
+	}
 	d.settleOne(op.stack, id, result)
+}
+
+// othersPending is what a stack's record says of the requests that run beside op.
+func (s *Service) othersPending(op *operation) map[string]string {
+	s.deploying.mu.Lock()
+	defer s.deploying.mu.Unlock()
+	pending := map[string]string{}
+	for id, other := range s.deploying.running {
+		if other != op && other.stack == op.stack && other.snapshot != "" {
+			pending[id] = other.snapshot
+		}
+	}
+	return pending
 }
 
 // settleOne ends a pending request and makes its snapshot the current one if it

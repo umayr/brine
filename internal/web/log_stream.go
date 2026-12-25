@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,10 +26,41 @@ const (
 	// logFirstWait bounds the wait for the lines written before the page opened.
 	logFirstWait = 3 * time.Second
 	logScanEvery = 5 * time.Second
-	// joinedLines is how many lines are read of what a container wrote since the
-	// stream began or since it was last read.
-	joinedLines = 1000
 )
+
+// logQuiet is how long a stream is silent before a comment is sent, so that a
+// proxy does not take a quiet log for a dead connection.
+var logQuiet = 20 * time.Second
+
+// logMark is how far a log was read: the time of its newest line, and how many
+// lines of that time were read.
+type logMark struct {
+	at    time.Time
+	lines int
+}
+
+// logMarks is what a page that lost its stream has of each container, by name:
+// "after" in its address, as time~lines~name.
+func logMarks(query url.Values) (map[string]logMark, error) {
+	marks := map[string]logMark{}
+	for _, value := range query["after"] {
+		at, rest, _ := strings.Cut(value, "~")
+		count, name, ok := strings.Cut(rest, "~")
+		t, err := time.Parse(time.RFC3339Nano, at)
+		n, cerr := strconv.Atoi(count)
+		if !ok || err != nil || cerr != nil || n < 0 {
+			return nil, errors.New("invalid log position")
+		}
+		marks[name] = logMark{t.UTC(), n}
+	}
+	return marks, nil
+}
+
+// goOn asks for what was written from the mark on. What does not fit the page is
+// not asked for. Podman leaves out the time itself, so one just before is given.
+func (m logMark) goOn(follow bool) engine.LogOptions {
+	return engine.LogOptions{Follow: follow, Since: m.at.Add(-1), Tail: maxQueuedLines}
+}
 
 // logBudget counts the containers followed on each host.
 type logBudget struct {
@@ -64,7 +98,7 @@ type logSource struct {
 	active, gone, unfollowed bool
 	// What the last read of it got to, for one that goes on from there.
 	read        bool
-	last        time.Time
+	last        logMark
 	lastText    string
 	endedStatus string
 	failures    int
@@ -73,7 +107,7 @@ type logSource struct {
 
 type logEnd struct {
 	src      int
-	last     time.Time
+	last     logMark
 	lastText string
 	err      error
 }
@@ -90,6 +124,8 @@ type logFeed struct {
 	find   func(context.Context) ([]logTarget, error)
 	follow bool
 	tail   int
+	// marks is where the page got to before it lost its stream, if it did.
+	marks map[string]logMark
 
 	started time.Time
 	each    int
@@ -113,17 +149,17 @@ func (f *logFeed) attach(ctx context.Context, i int, first bool) {
 	}
 	s.active, s.unfollowed = true, false
 	o := engine.LogOptions{Follow: f.follow, Tail: f.each}
-	var after time.Time
+	var after logMark
 	repeated := ""
 	switch {
-	case s.read && f.timed && !s.last.IsZero():
+	case s.read && f.timed && !s.last.at.IsZero():
 		after = s.last
-		o.Since, o.Tail = s.last, joinedLines
+		o = after.goOn(f.follow)
 	case s.read:
 		// Without times only the last line can be asked for again.
 		o.Tail, repeated = 1, s.lastText
 	case !first && f.timed:
-		o.Since, o.Tail = f.started, joinedLines
+		o.Since, o.Tail = f.started, maxQueuedLines
 	}
 	f.running++
 	go func() {
@@ -145,11 +181,12 @@ func (f *logFeed) attach(ctx context.Context, i int, first bool) {
 	}()
 }
 
-// enqueue puts the lines of one read into the queue. Lines at or before after, or
-// a first line that is repeated, were sent by an earlier read.
-func (f *logFeed) enqueue(rc io.Reader, src int, after time.Time, repeated string) (last time.Time, lastText string, err error) {
+// enqueue puts the lines of one read into the queue. Lines up to the mark after,
+// or a first line that is repeated, were sent by an earlier read.
+func (f *logFeed) enqueue(rc io.Reader, src int, after logMark, repeated string) (last logMark, lastText string, err error) {
 	r := bufio.NewReaderSize(rc, maxLogLine+64)
 	last, lastText = after, repeated
+	sent := after.lines
 	for first := true; ; first = false {
 		at, text, err := readLogLine(r, f.timed)
 		if errors.Is(err, io.EOF) {
@@ -158,11 +195,18 @@ func (f *logFeed) enqueue(rc io.Reader, src int, after time.Time, repeated strin
 		if err != nil {
 			return last, lastText, err
 		}
-		if !at.IsZero() && !after.IsZero() && !at.After(after) || first && repeated != "" && text == repeated {
+		if !at.IsZero() && at.Before(after.at) || first && repeated != "" && text == repeated {
 			continue
 		}
-		if at.After(last) {
-			last = at
+		if at.Equal(after.at) && sent > 0 {
+			sent--
+			continue
+		}
+		switch {
+		case at.After(last.at):
+			last = logMark{at, 1}
+		case at.Equal(last.at):
+			last.lines++
 		}
 		lastText = text
 		f.queue.push(logLine{src: src, at: at, text: text, timed: !at.IsZero()}, f.started)
@@ -184,7 +228,11 @@ func (f *logFeed) update(ctx context.Context, targets []logTarget, first bool) {
 		for ; i < len(f.sources) && f.sources[i].ID != t.ID; i++ {
 		}
 		if i == len(f.sources) {
-			f.sources = append(f.sources, &logSource{})
+			s := &logSource{}
+			if first {
+				s.last, s.read = f.lost(t.Name)
+			}
+			f.sources = append(f.sources, s)
 		}
 		s := f.sources[i]
 		s.logTarget, s.gone, s.label = t, false, t.Service
@@ -197,7 +245,7 @@ func (f *logFeed) update(ctx context.Context, targets []logTarget, first bool) {
 			if time.Now().After(s.retryAt) {
 				join = append(join, i)
 			}
-		case !s.read:
+		case first, !s.read:
 			join = append(join, i)
 		case f.follow && (t.State == "running" || t.Status != s.endedStatus):
 			join = append(join, i)
@@ -220,6 +268,24 @@ func (f *logFeed) update(ctx context.Context, targets []logTarget, first bool) {
 		}
 		f.attach(ctx, i, first)
 	}
+}
+
+// lost is where to go on with a container after the page lost its stream. One
+// that the page had no line of goes on from the newest line of the others.
+func (f *logFeed) lost(name string) (logMark, bool) {
+	if !f.timed || len(f.marks) == 0 {
+		return logMark{}, false
+	}
+	if mark, ok := f.marks[name]; ok {
+		return mark, true
+	}
+	var newest time.Time
+	for _, mark := range f.marks {
+		if mark.at.After(newest) {
+			newest = mark.at
+		}
+	}
+	return logMark{at: newest}, true
 }
 
 func (f *logFeed) finish(end logEnd) {
@@ -271,21 +337,25 @@ func (f *logFeed) serve(ctx context.Context, w http.ResponseWriter, targets []lo
 	// The connection may serve other requests after this one.
 	defer func() { _ = rc.SetWriteDeadline(time.Time{}) }()
 
-	said := ""
+	said, spoke := "", time.Now()
+	write := func(text string) bool {
+		spoke = time.Now()
+		// A browser that takes nothing for this long is gone.
+		_ = rc.SetWriteDeadline(spoke.Add(30 * time.Second))
+		if _, err := io.WriteString(w, text); err != nil {
+			return false
+		}
+		return rc.Flush() == nil
+	}
 	event := func(name string, data any) bool {
 		body, err := json.Marshal(data)
 		if err != nil {
 			return false
 		}
-		// A browser that takes nothing for this long is gone.
-		_ = rc.SetWriteDeadline(time.Now().Add(30 * time.Second))
 		if name != "" {
 			name = "event: " + name + "\n"
 		}
-		if _, err := fmt.Fprintf(w, "%sdata: %s\n\n", name, body); err != nil {
-			return false
-		}
-		return rc.Flush() == nil
+		return write(fmt.Sprintf("%sdata: %s\n\n", name, body))
 	}
 	sources := func() bool {
 		view := struct {
@@ -381,6 +451,9 @@ func (f *logFeed) serve(ctx context.Context, w http.ResponseWriter, targets []lo
 				flushing = f.follow && (now.Sub(f.started) >= logFirstWait || unopened == 0 && now.Sub(f.started) >= logHold && f.queue.backlogQuiet(now, logHold))
 			}
 			if flushing && !send(false) {
+				return
+			}
+			if now.Sub(spoke) >= logQuiet && !write(":\n\n") {
 				return
 			}
 			continue

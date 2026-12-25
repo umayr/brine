@@ -93,6 +93,7 @@ type operation struct {
 	done     chan struct{}
 	snapshot string // snapshot ID the request uses, or ""
 	stack    string
+	whole    bool   // an up of all the stack's services
 	move     string // the move whose data the call copies, or ""
 }
 
@@ -243,7 +244,8 @@ func (s *Service) Apply(in *agentapi.ApplyRequest, stream agentapi.HostService_A
 		return stream.Send(&agentapi.ApplyResponse{Part: &agentapi.ApplyResponse_Refusal{Refusal: refusal}})
 	}
 	id := in.GetRequestId()
-	op := &operation{done: make(chan struct{}), snapshot: in.GetRequest().GetRecipe().GetSnapshotId(), stack: request.Stack}
+	op := &operation{done: make(chan struct{}), snapshot: in.GetRequest().GetRecipe().GetSnapshotId(), stack: request.Stack,
+		whole: request.Action == host.Up && len(request.Services) == 0}
 	ctx, cancel := context.WithCancel(context.WithoutCancel(stream.Context()))
 	op.cancel = cancel
 	if !s.startOperation(id, op) {

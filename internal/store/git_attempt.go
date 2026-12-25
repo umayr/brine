@@ -15,9 +15,6 @@ func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSou
 	if err := ValidateNewStackName(name); err != nil {
 		return nil, err
 	}
-	if err := s.sourceInterrupted(name); err != nil {
-		return nil, err
-	}
 	if src == nil || clone == nil {
 		return nil, fmt.Errorf("git source and clone callback are required")
 	}
@@ -71,9 +68,6 @@ func (s *FSStore) CreateGitAttempt(ctx context.Context, name string, src *GitSou
 	}
 	defer s.mu.Unlock()
 	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	if err := s.sourceInterrupted(name); err != nil {
 		return nil, err
 	}
 	commit, observeErr := s.prepareMetadata(stack, "write", name)

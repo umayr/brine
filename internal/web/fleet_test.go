@@ -227,8 +227,21 @@ func TestFleetReadsAHostOncePerRefresh(t *testing.T) {
 // read: the host is named as not read, never fine.
 func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	rig := newGroupsRig(t)
-	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"))
+	ours := unhealthy("shop-db")
+	ours.Stack = "shop"
+	eng := hosttest.NewEngine("e", running("ok"), unhealthy("sick"), ours)
 	id, _ := rig.pair("alpha", agentapi.Access_ACCESS_DEPLOY, eng)
+	stacks, err := store.NewFSStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.handler.store = stacks
+	if _, err := stacks.Create("shop", "x = 1\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := stacks.SetHost("shop", id); err != nil {
+		t.Fatal(err)
+	}
 
 	before := eng.Calls()
 	page := rig.get("/attention").Body.String()
@@ -240,7 +253,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 	}
 
 	part := rig.get("/web/attention/hosts").Body.String()
-	for _, want := range []string{"sick", "is unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, `id="attention-count" hx-swap-oob="true">1<`} {
+	for _, want := range []string{"sick", "is unhealthy", "<i>on alpha</i>", `href="/hosts/` + id + `/containers/`, "db is unhealthy", "Other containers", `id="attention-count" hx-swap-oob="true">1<`} {
 		if !strings.Contains(part, want) {
 			t.Errorf("read: missing %q in %s", want, part)
 		}
@@ -254,7 +267,7 @@ func TestRemoteContainerProblemsComeFromReadsPagesMade(t *testing.T) {
 
 	read := eng.Calls()
 	if pill := rig.get("/web/attention/count").Body.String(); !strings.Contains(pill, `data-count="1"`) {
-		t.Errorf("the pill does not count the problem read: %s", pill)
+		t.Errorf("the pill does not count the stack's problem alone: %s", pill)
 	}
 	if page := rig.get("/attention").Body.String(); !strings.Contains(page, "sick") || strings.Contains(page, `hx-get="/web/attention/hosts`) {
 		t.Errorf("a fresh read is read again on open: %s", page)

@@ -29,7 +29,6 @@ import (
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/pkl"
 	"github.com/umayr/brine/internal/server"
-	"github.com/umayr/brine/internal/snapshothistory"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -127,11 +126,6 @@ func run() error {
 	flag.BoolVar(&cfg.Dev, "dev", false, "dev mode: serve templates and static files from the repository (run from repo root)")
 	flag.BoolVar(&cfg.Metrics, "metrics", false, "serve GET /metrics for Prometheus, to the metrics key")
 	flag.StringVar(&cfg.AgentImage, "agent-image", "", "Brine image that other hosts run as their agent (default: this version's published image)")
-	flag.StringVar(&cfg.SourceHistoryDir, "source-history-dir", "", "pre-initialized private source-revision archive outside Brine data (opt-in)")
-	flag.StringVar(&cfg.SourceHistoryKey, "source-history-key", "", "separately provisioned private 32-byte source archive key file")
-	flag.IntVar(&cfg.SourceHistoryLimits.Objects, "source-history-max-objects", 0, fmt.Sprintf("maximum source archive objects across all stacks (0: %d, maximum %d)", snapshothistory.DefaultSourceArchiveObjects, snapshothistory.MaxSourceArchiveObjects))
-	flag.Int64Var(&cfg.SourceHistoryLimits.Bytes, "source-history-max-bytes", 0, fmt.Sprintf("maximum logical sealed source archive bytes (0: %d MiB, maximum %d MiB)", snapshothistory.DefaultSourceArchiveBytes>>20, snapshothistory.MaxSourceArchiveBytes>>20))
-	initSourceHistory := flag.Bool("init-source-history", false, "initialize an empty, externally provisioned source archive and exit; never generate keys")
 	registerMetricsHistoryFlags(flag.CommandLine, cfg)
 	flag.BoolVar(&cfg.WebhooksEnabled, "webhooks-enabled", false, "turn on webhooks; their state and key are kept in <data-dir>/webhooks")
 	flag.IntVar(&cfg.WebhooksMaxPending, "webhooks-max-pending", 0, "maximum pending webhook deliveries (0: 10000, maximum 100000)")
@@ -210,27 +204,9 @@ func run() error {
 		if err != nil {
 			return fmt.Errorf("invalid restore drill directory")
 		}
-		keys := backup.Keys{SourceHistory: cfg.SourceHistoryKey}
-		return backup.Drill(context.Background(), *restoreDrill, target, keys, os.Stdout)
+		return backup.Drill(context.Background(), *restoreDrill, target, os.Stdout)
 	}
 
-	if *initSourceHistory {
-		if err := normalizeDataDir(cfg); err != nil {
-			return err
-		}
-		if cfg.SourceHistoryDir == "" || cfg.SourceHistoryKey == "" {
-			return fmt.Errorf("explicit source archive and key required")
-		}
-		if err := cfg.Validate(); err != nil {
-			return err
-		}
-		instance, err := lockInstance(cfg.DataDir, true)
-		if err != nil {
-			return err
-		}
-		defer instance.Close()
-		return snapshothistory.InitializeSourceArchive(cfg.SourceHistoryDir, cfg.SourceHistoryKey, cfg.DataDir)
-	}
 	if err := normalizeDataDir(cfg); err != nil {
 		return err
 	}

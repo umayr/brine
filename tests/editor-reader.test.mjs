@@ -6,7 +6,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { StringStream } from '@codemirror/language';
 import { scan, blockAt } from '../internal/web/assets/editor/scan.js';
-import { pklLanguage, pklParser } from '../internal/web/assets/editor/language.js';
+import { pklLanguage } from '../internal/web/assets/editor/language.js';
+import { pklParser } from '../internal/web/assets/editor/parser.js';
 
 const examples = fileURLToPath(new URL('../dill/examples', import.meta.url));
 export const stacks = fs.readdirSync(examples, { recursive: true })

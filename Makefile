@@ -66,11 +66,10 @@ schema:
 ## validate: check and package Dill's schema and examples (PKL=<the pinned pkl>)
 validate:
 	cd dill && PKL=$(PKL) python3 scripts/package-schema.py --version 0.0.0 --output /tmp/dill-out
-	@cd dill && set -e; for f in examples/*/compose.pkl; do \
+	@cd dill && set -e; for f in examples/*/compose.pkl examples/overrides/my-server.pkl; do \
 		echo "eval $$f"; \
 		$(PKL) eval "$$f" > /dev/null; \
 	done
-	cd dill && DB_USER=test DB_PASSWORD=test $(PKL) eval examples/overrides/my-server.pkl > /dev/null
 	cd dill && PKL=$(PKL) python3 docs/design/check_examples.py
 	cd dill && PKL=$(PKL) python3 -m unittest discover -s scripts -p 'test_*.py'
 	PKL=$(PKL) go test ./internal/editorschema -count=1

@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
@@ -123,12 +124,12 @@ func addTimeoutFlag(fs *flag.FlagSet, opts *commandOptions) {
 }
 
 // confirmDestructive asks before a removal, and says that it does not happen.
-func confirmDestructive(action string, opts commandOptions) (bool, error) {
+func confirmDestructive(ctx context.Context, action string, opts commandOptions) (bool, error) {
 	if opts.Yes {
 		return true, nil
 	}
 	fmt.Fprintf(os.Stderr, "%s. Continue? [y/N] ", action)
-	reader := bufio.NewReader(os.Stdin)
+	reader := bufio.NewReader(interruptibleReader{ctx, os.Stdin})
 	answer, err := reader.ReadString('\n')
 	if err != nil && len(answer) == 0 {
 		return false, fmt.Errorf("reading confirmation: %w", err)
@@ -205,10 +206,22 @@ func loadConfig(ctx context.Context, opts commandOptions) (result *config.DillCo
 
 // configLoader evaluates a recipe; private says that it uses secrets.
 var configLoader = func(ctx context.Context, path string, private bool) (*config.DillConfig, error) {
+	if err := checkRecipeExists(path); err != nil && ctx.Err() == nil {
+		return nil, err
+	}
 	if private {
 		return config.LoadPrivate(ctx, path)
 	}
 	return config.Load(ctx, path)
+}
+
+// checkRecipeExists says plainly that there is no recipe, where Pkl names a
+// module it cannot find.
+func checkRecipeExists(path string) error {
+	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+		return usageError{fmt.Sprintf("there is no %s: dill init writes a starter recipe, and -f names another file", path)}
+	}
+	return nil
 }
 
 func openEngine(ctx context.Context, cfg *config.DillConfig, opts commandOptions) (orchestrator.Engine, error) {

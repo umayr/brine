@@ -10,7 +10,7 @@ import (
 // that still runs what was deployed, is not a change made outside Brine.
 func TestTagMoved(t *testing.T) {
 	const old, pulled, other = "sha256:aaaaaaaaaaaa1111", "sha256:bbbbbbbbbbbb2222", "cccccccccccc"
-	record := func(action, image string) *Record {
+	record := func(action Action, image string) *Record {
 		return &Record{Action: action, Result: []byte(`{"resources":[{"resource":{"kind":"container","service":"web"},"imageId":"` + image + `"}]}`)}
 	}
 	change := func(before, after string, more ...string) *agentapi.PlannedChange {

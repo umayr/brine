@@ -233,7 +233,8 @@ type provider interface {
 }
 
 // Registry snapshots configuration and is safe for concurrent acquisition.
-// It does not cache file contents, HTTP responses or authentication tokens.
+// It caches no file contents or HTTP responses, and an authentication token only
+// where the caller asked for OneSignIn.
 type Registry struct{ providers map[string]provider }
 
 func New(cfg Config) (*Registry, error) { return newRegistry(cfg, nil) }

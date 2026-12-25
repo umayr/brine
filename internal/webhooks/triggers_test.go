@@ -3,6 +3,7 @@ package webhooks
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http/httptest"
 	"strconv"
 	"strings"
@@ -247,5 +248,37 @@ func TestIngressIsNarrowAndHMACOnly(t *testing.T) {
 		if w.Code != tc.want {
 			t.Fatalf("%s %s got %d: %s", tc.method, tc.path, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestStacksOwnSchedulesAreNotLimitedTogether(t *testing.T) {
+	ctx, s := context.Background(), testService(t, 10)
+	now := time.Date(2030, 1, 1, 1, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	const stacks = 60
+	for i := range stacks {
+		stack := fmt.Sprint("stack", i)
+		saveRule(t, s, rule(stack))
+		saveRule(t, s, backupSchedule(stack, "03:00"))
+	}
+	for i := range maxTriggers {
+		if _, _, e := s.SaveTrigger(ctx, Trigger{Name: fmt.Sprint("hook", i), StackID: "example", TargetID: "local", Action: "plan", Enabled: true}); e != nil {
+			t.Fatalf("trigger %d beside the stacks' own: %v", i, e)
+		}
+	}
+	if _, _, e := s.SaveTrigger(ctx, Trigger{Name: "one more", StackID: "example", TargetID: "local", Action: "plan", Enabled: true}); !errors.Is(e, ErrCapacity) {
+		t.Fatalf("past the limit: %v", e)
+	}
+	saveRule(t, s, rule("late"))
+	if all, e := s.Triggers(ctx); e != nil || len(all) != 2*stacks+maxTriggers+1 {
+		t.Fatalf("%d triggers listed, %v", len(all), e)
+	}
+	now = now.Add(2 * time.Hour)
+	if e := s.queueSchedules(ctx, now); e != nil {
+		t.Fatal(e)
+	}
+	var backups int
+	if e := s.db.QueryRow("SELECT COUNT(*) FROM incoming_requests WHERE status='accepted'").Scan(&backups); e != nil || backups != stacks {
+		t.Fatalf("%d of %d backups queued, %v", backups, stacks, e)
 	}
 }

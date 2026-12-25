@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/agentapi"
+	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/store"
 	"github.com/umayr/brine/internal/web"
 	"github.com/umayr/brine/internal/webhooks"
@@ -66,11 +67,12 @@ func (f *fakeKeeping) Storage(context.Context, *store.Stack) (*agentapi.CheckSto
 }
 func (f *fakeKeeping) May(context.Context, *store.Stack) (time.Time, error) { return f.deployed, f.may }
 func (f *fakeKeeping) Before(stackID string) ([]string, error)              { return f.before[stackID], nil }
-func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action string, services []string) error {
+func (f *fakeKeeping) Request(_ context.Context, st *store.Stack, action hostdeploy.Action, services []string) error {
 	if len(f.before) > 0 {
-		action += " " + st.Name
+		f.log = append(f.log, string(action)+" "+st.Name+" "+strings.Join(services, ","))
+		return f.fails
 	}
-	f.log = append(f.log, action+" "+strings.Join(services, ","))
+	f.log = append(f.log, string(action)+" "+strings.Join(services, ","))
 	return f.fails
 }
 
@@ -128,10 +130,10 @@ func TestKeeperStartsWhatWaitedOnceItsStorageIsBack(t *testing.T) {
 	if waits, _ := f.k.waiting("here", "st"); waits != nil || f.kept != (webhooks.KeptApp{}) {
 		t.Error("left", waits, f.kept)
 	}
-	// Then every 5 minutes.
+	// Then every 15 minutes.
 	f.looks = 0
 	f.want(f.runs(time.Hour, appUp))
-	if f.looks != 12 {
+	if f.looks != 4 {
 		t.Errorf("looked %d times in an hour at an app that runs", f.looks)
 	}
 }
@@ -169,9 +171,18 @@ func TestKeeperTellsOfStorageThatGoesAndStopsNothing(t *testing.T) {
 	f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
 	f.want(f.runs(time.Minute, appUp))
 	f.state = agentapi.StorageState_STORAGE_STATE_MISSING
-	f.want(f.runs(20*time.Minute, appUp), "4 storage_late gone")
+	f.want(f.runs(20*time.Minute, appUp), "14 storage_late gone")
 	f.state = agentapi.StorageState_STORAGE_STATE_PRESENT
 	f.want(f.runs(5*time.Minute, appUp), "4 storage_back")
+}
+
+// Its storage went since the last look, which can be a while ago.
+func TestKeeperLooksAtTheStorageOfAnAppThatTurnsUnhealthy(t *testing.T) {
+	f := newFakeKeeping(t)
+	f.set.Restart, f.state = true, agentapi.StorageState_STORAGE_STATE_PRESENT
+	f.want(f.runs(time.Minute, appUp))
+	f.state = agentapi.StorageState_STORAGE_STATE_MISSING
+	f.want(f.runs(10*time.Minute, keptSample{unhealthy: []string{"web"}, up: []string{"web"}}), "0 storage_late gone")
 }
 
 func TestKeeperBacksOffFromAHostThatDoesNotAnswer(t *testing.T) {

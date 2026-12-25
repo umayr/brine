@@ -571,12 +571,13 @@
 // not reach, with a deadline of two minutes, or, for stopping a container, its
 // stop grace period (the longer of the old container's and the recipe's, ten
 // seconds if neither is set) and two minutes more. A create is never left
-// between its create and its start. Waiting for health, for a job and for a
-// pull ends at once.
+// between its create and its start, nor one that goes between its stop and its
+// removal. Waiting for health, for a job and for a pull ends at once.
 //
 // The outcome is cancelled if the result of every started step is known, and
-// unknown otherwise. A cancelled result lists a container that was started but
-// whose health was not checked as failed with that detail.
+// unknown otherwise. A removal that had nothing left to begin has succeeded. A
+// cancelled result lists a container that was started but whose health was not
+// checked as failed with that detail.
 //
 // # No answer
 //

@@ -109,7 +109,7 @@ func TestManagedContainerWebRefusals(t *testing.T) {
 // What the agent reports is shown as reported: a failed or unknown outcome is
 // never a success, and raw agent output does not reach the page.
 func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
-	for _, outcome := range []string{"failed", "unknown"} {
+	for _, outcome := range []hostdeploy.Outcome{"failed", "unknown"} {
 		h, eng := managedWebHandler(t)
 		host := managedAgent(t, h)
 		host.outcome = outcome
@@ -117,7 +117,7 @@ func TestManagedContainerThroughTheAgentFailureAndUnknown(t *testing.T) {
 		if w.Code != http.StatusBadGateway || eng.directs != 0 || host.applies != 1 {
 			t.Fatalf("%s: %d %s applies=%d", outcome, w.Code, w.Body, host.applies)
 		}
-		if !strings.Contains(w.Body.String(), "ended "+outcome) {
+		if !strings.Contains(w.Body.String(), "ended "+string(outcome)) {
 			t.Fatalf("the %s outcome is not named as reported: %s", outcome, w.Body)
 		}
 	}

@@ -1,9 +1,5 @@
 package webhooks
 
-// An app that was running and breaks by itself. The samples of containers say
-// which services are broken; this decides when that is worth an event, and when
-// it is over.
-
 import (
 	"context"
 	"encoding/json"
@@ -11,6 +7,10 @@ import (
 	"strings"
 	"time"
 )
+
+// An app that was running and breaks by itself. The samples of containers say
+// which services are broken; this decides when that is worth an event, and when
+// it is over.
 
 const appSchema = `CREATE TABLE IF NOT EXISTS broken_apps(stack TEXT NOT NULL,target TEXT NOT NULL,value BLOB NOT NULL,PRIMARY KEY(stack,target));`
 
@@ -140,7 +140,7 @@ func (s *Service) WatchApps(ctx context.Context, target Resource, samples []AppS
 func (s *Service) brokenApps(ctx context.Context, targetID string) (map[string]brokenApp, error) {
 	rows, e := s.db.QueryContext(ctx, "SELECT stack,value FROM broken_apps WHERE target=?", targetID)
 	if e != nil {
-		return nil, errStorage
+		return nil, storage(e)
 	}
 	defer rows.Close()
 	out := map[string]brokenApp{}
@@ -149,15 +149,15 @@ func (s *Service) brokenApps(ctx context.Context, targetID string) (map[string]b
 		var value []byte
 		var app brokenApp
 		// A damaged row may be told again, never taken as fine.
-		if rows.Scan(&id, &value) != nil {
-			return nil, errStorage
+		if e := rows.Scan(&id, &value); e != nil {
+			return nil, storage(e)
 		}
 		if json.Unmarshal(value, &app) == nil && app.Stack.ID == id {
 			out[id] = app
 		}
 	}
-	if rows.Err() != nil {
-		return nil, errStorage
+	if e := rows.Err(); e != nil {
+		return nil, storage(e)
 	}
 	return out, nil
 }
@@ -168,7 +168,7 @@ func (s *Service) brokenApps(ctx context.Context, targetID string) (map[string]b
 func (s *Service) tellApp(ctx context.Context, event string, stack, target Resource, services, keep []string) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
 	if event == "" {
@@ -184,8 +184,8 @@ func (s *Service) tellApp(ctx context.Context, event string, stack, target Resou
 		_, e = tx.ExecContext(ctx, "DELETE FROM broken_apps WHERE stack=? AND target=?", stack.ID, target.ID)
 	} else {
 		var count int
-		if tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM broken_apps").Scan(&count) != nil {
-			return errStorage
+		if e := tx.QueryRowContext(ctx, "SELECT COUNT(*) FROM broken_apps").Scan(&count); e != nil {
+			return storage(e)
 		}
 		if count >= maxBrokenApps {
 			return ErrCapacity
@@ -193,10 +193,10 @@ func (s *Service) tellApp(ctx context.Context, event string, stack, target Resou
 		_, e = tx.ExecContext(ctx, "INSERT INTO broken_apps(stack,target,value) VALUES(?,?,?) ON CONFLICT(stack,target) DO UPDATE SET value=excluded.value",
 			stack.ID, target.ID, marshal(brokenApp{Stack: stack, Services: keep[:min(len(keep), maxEventServices*4)]}))
 	}
-	if e != nil || tx.Commit() != nil {
-		return errStorage
+	if e == nil {
+		e = tx.Commit()
 	}
-	return nil
+	return storage(e)
 }
 
 func appSubject(stackID, targetID string) string {

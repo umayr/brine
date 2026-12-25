@@ -1,15 +1,17 @@
 package webhooks
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
-	"encoding/json"
-	"errors"
 	"time"
 )
 
 // busyRequests counts what holds a stack on a target.
 const busyRequests = `SELECT COUNT(*) FROM incoming_requests WHERE status IN ('accepted','running','unknown') AND json_extract(CAST(binding AS TEXT),'$.stack_id')=? AND json_extract(CAST(binding AS TEXT),'$.target_id')=?`
+
+// requestsSince counts what a trigger was asked for since a time.
+const requestsSince = `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND created>=?`
 
 // LateLimit is how long after its time a schedule may still be queued, and how
 // long any queued request waits for its stack before it is recorded as not run.
@@ -22,27 +24,26 @@ const LateLimit = time.Hour
 func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 	tx, e := s.db.BeginTx(ctx, nil)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	defer tx.Rollback()
-	rows, e := tx.QueryContext(ctx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id LIMIT 100`)
+	rows, e := tx.QueryContext(ctx, `SELECT config FROM triggers WHERE json_type(CAST(config AS TEXT),'$.schedule')='object' ORDER BY id`)
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	var grants []Trigger
 	for rows.Next() {
-		var b []byte
 		var t Trigger
-		if rows.Scan(&b) != nil || json.Unmarshal(b, &t) != nil || t.Schedule == nil {
+		if e := rows.Scan(jsonColumn{&t}); e != nil || t.Schedule == nil {
 			rows.Close()
-			return errStorage
+			return storage(cmp.Or(e, errDamaged))
 		}
 		grants = append(grants, t)
 	}
 	e = rows.Err()
 	rows.Close()
 	if e != nil {
-		return errStorage
+		return storage(e)
 	}
 	for _, t := range grants {
 		if !t.Enabled || t.Expired(now) {
@@ -54,9 +55,9 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 			}
 			continue
 		}
-		slot, skipped, e := t.Schedule.Latest(now)
+		slot, e := t.Schedule.Latest(now)
 		if e != nil {
-			return errStorage
+			return storage(e)
 		}
 		// A schedule saved since then had no run to miss.
 		if !t.UpdatedAt.Before(slot) {
@@ -64,27 +65,25 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 		}
 		key := "daily:" + slot.Format("2006-01-02")
 		var total, queued, recorded, unresolved int
-		if tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?`, t.ID, key).Scan(&recorded) != nil {
-			return errStorage
+		if e := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM incoming_requests WHERE trigger_id=? AND idempotency_key=?`, t.ID, key).Scan(&recorded); e != nil {
+			return storage(e)
 		}
 		if recorded != 0 {
 			continue
 		}
-		if tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued) != nil {
-			return errStorage
+		if e := tx.QueryRowContext(ctx, `SELECT COUNT(*),count(CASE WHEN status IN ('accepted','running') THEN 1 END) FROM incoming_requests`).Scan(&total, &queued); e != nil {
+			return storage(e)
 		}
 		if total >= 100000 {
 			continue
 		}
 		// Work that is queued or running is waited for; an outcome nobody knows
 		// is not.
-		if tx.QueryRowContext(ctx, busyRequests+" AND status='unknown'", t.StackID, t.TargetID).Scan(&unresolved) != nil {
-			return errStorage
+		if e := tx.QueryRowContext(ctx, busyRequests+" AND status='unknown'", t.StackID, t.TargetID).Scan(&unresolved); e != nil {
+			return storage(e)
 		}
 		r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "cancelled", Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
 		switch {
-		case skipped:
-			r.Reason = "schedule_clock_skipped"
 		case now.Sub(slot) > LateLimit:
 			r.Reason = "schedule_missed"
 		case unresolved > 0:
@@ -106,25 +105,22 @@ func (s *Service) queueSchedules(ctx context.Context, now time.Time) error {
 			}
 		}
 	}
-	if tx.Commit() != nil {
-		return errStorage
-	}
-	return nil
+	return storage(tx.Commit())
 }
 
 func insertRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
-	if _, e := tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt)); e != nil {
-		return errStorage
-	}
-	return nil
+	_, e := tx.ExecContext(ctx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
+	return storage(e)
 }
 
-// publishSkipped says that a scheduled time passed without a run. A full
-// outbox does not stop the schedules.
+// saveRequest saves what became of a request, its status beside the record that
+// holds it too. A was other than "" leaves alone one whose status it is not.
+func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was string) error {
+	_, e := tx.ExecContext(ctx, "UPDATE incoming_requests SET status=?,record=?,updated=? WHERE id=? AND ? IN ('',status)", r.Status, marshal(r), encodeTime(r.UpdatedAt), r.ID, was)
+	return storage(e)
+}
+
+// publishSkipped says that a scheduled time passed without a run.
 func (s *Service) publishSkipped(ctx context.Context, tx *sql.Tx, r IncomingRequest, t Trigger) error {
-	e := s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
-	if errors.Is(e, ErrCapacity) {
-		return nil
-	}
-	return e
+	return s.publishTx(ctx, tx, Event{ID: r.ID + ":skipped", SchemaVersion: 1, Type: "schedule.skipped", OccurredAt: s.now(), Stack: Resource{ID: t.StackID, Kind: "stack"}, Target: Resource{ID: t.TargetID}, Action: t.Action, Reason: r.Reason}, "")
 }

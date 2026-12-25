@@ -100,15 +100,11 @@ type stackDetailData struct {
 	// NewerRecipe is set for an owner when the catalog's app has a newer recipe
 	// than the stack took.
 	NewerRecipe bool
-	// SourceHistory is whether retained revisions are on, so that Restore has
-	// something to do.
-	SourceHistory bool
 	// DataFiles is whether the stack has a Files tab, for its containers' data.
 	DataFiles bool
 	pageData
-	CheckpointNotice string
-	Variables        stackVariablesData
-	ManagedSecrets   bool
+	Variables      stackVariablesData
+	ManagedSecrets bool
 	// NeededSecrets names the secrets a stack just made still lacks.
 	NeededSecrets []string
 	// ComposeProject and ComposeVariables are set for a stack just made from
@@ -138,8 +134,7 @@ type stackDetailData struct {
 	// the Overview tab reads them again.
 	Overview stackOverview
 	// News is what the stack's records and host have to say.
-	News     []stackAlert
-	Deployed deployedRevision
+	News []stackAlert
 	// Undeployed and NotDeployed are those of stackFacts.
 	Undeployed, NotDeployed bool
 	// LastAttempt is the newest request that did not end cleanly, or nil.
@@ -243,7 +238,6 @@ type stackEditorData struct {
 	FileSize          int
 	DownloadURL       string
 	NestedListWarning bool
-	CheckpointNotice  string
 	pageData
 	Stack      *store.Stack
 	ActiveFile string

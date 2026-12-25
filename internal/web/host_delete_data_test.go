@@ -114,7 +114,7 @@ func TestTeardownDataDeletionIsRefused(t *testing.T) {
 	// Nothing automatic can ask, even naming the stack.
 	r.host.deletes = true
 	plans = len(r.host.planReqs)
-	_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Action: hostdeploy.ActionTeardown, Confirm: "web", DeleteData: true}, nil)
+	_, err := r.svc.Automate(t.Context(), hostdeploy.PlanInput{Stack: "web", Host: "h1", Action: hostdeploy.ActionTeardown, DeleteData: true, SendOptions: hostdeploy.SendOptions{Confirm: "web"}}, nil)
 	if !errors.Is(err, hostdeploy.ErrDeleteDataRequest) || len(r.host.planReqs) != plans || r.host.applies != 0 {
 		t.Fatalf("automate: %v", err)
 	}

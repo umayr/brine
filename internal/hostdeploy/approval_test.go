@@ -28,7 +28,7 @@ func protect(t *testing.T, f *fakeHost) (*Service, PlanInput, *store.Approval) {
 }
 
 func done() *applyStream {
-	return &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: OutcomeSucceeded}}}}}
+	return &applyStream{msgs: []*agentapi.ApplyResponse{{Part: &agentapi.ApplyResponse_Result{Result: &agentapi.DeployResult{Outcome: string(OutcomeSucceeded)}}}}}
 }
 
 func planAs(t *testing.T, s *Service, ctx context.Context, in PlanInput) *Record {
@@ -102,12 +102,12 @@ func TestApplyAsksForASecondPerson(t *testing.T) {
 }
 
 func TestWhatNeedsASecondPerson(t *testing.T) {
-	for _, action := range []string{"", ActionUp, ActionUpdate, ActionDown, ActionTeardown, ActionRecover, ActionJob} {
+	for _, action := range []Action{"", ActionUp, ActionUpdate, ActionDown, ActionTeardown, ActionRecover, ActionJob} {
 		if !(&Record{Action: action}).NeedsSecondPerson() {
 			t.Errorf("%q is free", action)
 		}
 	}
-	for _, action := range []string{ActionStart, ActionStop, ActionRestart} {
+	for _, action := range []Action{ActionStart, ActionStop, ActionRestart} {
 		if (&Record{Action: action}).NeedsSecondPerson() {
 			t.Errorf("%q waits", action)
 		}
@@ -345,8 +345,8 @@ func TestAnApprovedDeployClearsTheChangers(t *testing.T) {
 		outcome  string
 		cleared  int
 	}{
-		"approved":     {true, OutcomeSucceeded, 1},
-		"not approved": {false, OutcomeSucceeded, 0},
+		"approved":     {true, string(OutcomeSucceeded), 1},
+		"not approved": {false, string(OutcomeSucceeded), 0},
 		"failed":       {true, "failed", 0},
 	} {
 		f := newFake()

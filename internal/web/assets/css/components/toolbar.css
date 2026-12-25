@@ -2,11 +2,11 @@
 .ui-toolbar { --tb-gap: var(--space-2-5); display: flex; align-items: center; gap: var(--tb-gap); flex-wrap: wrap; margin-bottom: var(--space-3); }
 .ui-grow { flex: 1; }
 .ui-filter {
-  --flt-h: var(--control-height-sm); --flt-line: var(--line-strong); --flt-line-focus: var(--accent);
+  --flt-h: var(--control-height-sm); --flt-line: var(--line-strong);
   display: flex; align-items: center; gap: var(--space-2); height: var(--flt-h); padding: 0 var(--space-2);
   border: var(--border-width) solid var(--flt-line); border-radius: var(--radius-control); min-width: 16.25rem; color: var(--text-dim);
 }
-.ui-filter:focus-within { border-color: var(--flt-line-focus); }
+.ui-filter:focus-within { outline: var(--focus-width) solid var(--accent); outline-offset: var(--focus-offset); }
 .ui-filter input { flex: 1; border: 0; outline: 0; background: transparent; min-width: 0; color: var(--text-default); }
 .ui-filter input::placeholder { color: var(--text-dim); opacity: 1; }
 

@@ -52,8 +52,6 @@ func (h *Handler) EnableHosts(dir hosts.Directory, pairing hosts.Pairing) {
 	h.hosts.engines.serviceOK = h.hostServiceOK
 }
 
-func (h *Handler) hostsOn() bool { return h.hosts != nil }
-
 // SetPairingOff is startup-only: no host can be paired or edited, for reason, one
 // sentence that the Hosts page shows.
 func (h *Handler) SetPairingOff(reason string) { h.pairingOff = reason }
@@ -618,7 +616,7 @@ func (h *Handler) hostsJoin(w http.ResponseWriter, r *http.Request) {
 	audit.NoteObject(r.Context(), req.Name)
 	join, err := h.hosts.pairing.CreateJoin(r.Context(), req)
 	if err != nil {
-		var invalid hosts.ErrInvalidJoin
+		var invalid hosts.InvalidJoinError
 		if errors.As(err, &invalid) {
 			writeHostJSON(w, http.StatusBadRequest, map[string]any{"error": invalid.Error()})
 			return

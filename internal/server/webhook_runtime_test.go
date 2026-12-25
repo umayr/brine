@@ -3,7 +3,9 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
+	"time"
 
 	"github.com/umayr/brine/internal/agent"
 	"github.com/umayr/brine/internal/engine"
@@ -117,5 +119,51 @@ func TestLocalSamplerDoesNotAttachAContainerToAPairedHostsStack(t *testing.T) {
 	ds, err := s.webhooks.Deliveries(ctx, ep.ID)
 	if err != nil || len(ds) != 1 || ds[0].Event.Type != "container.state_changed" || ds[0].Event.Stack.Name != "" {
 		t.Fatalf("deliveries: %+v %v", ds, err)
+	}
+}
+
+// slowEngine has many containers and takes a while to answer about each.
+type slowEngine struct {
+	engine.Engine
+	containers int
+}
+
+func (e *slowEngine) ListContainers(context.Context) ([]engine.ContainerInfo, error) {
+	out := make([]engine.ContainerInfo, e.containers)
+	for i := range out {
+		out[i] = engine.ContainerInfo{ID: fmt.Sprint("c", i), Name: fmt.Sprint("c", i), State: "running"}
+	}
+	return out, nil
+}
+
+func (e *slowEngine) InspectContainer(ctx context.Context, id string) (*engine.ContainerInfo, error) {
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-time.After(25 * time.Millisecond):
+	}
+	yes, healthy := true, "healthy"
+	return &engine.ContainerInfo{ID: id, State: "running", HealthStatus: &healthy, HealthConfigured: &yes}, nil
+}
+
+func TestManyContainersOfASlowEngineAreRead(t *testing.T) {
+	ctx := context.Background()
+	slow := &slowEngine{containers: 300}
+	listed, _ := slow.ListContainers(ctx)
+	began := time.Now()
+	if got := inspectAll(ctx, slow, listed); len(got) != len(listed) {
+		t.Fatalf("%d of %d containers read", len(got), len(listed))
+	}
+	if took := time.Since(began); took > 5*time.Second {
+		t.Fatalf("one by one: %s", took)
+	}
+	s, _, _, _ := dispatcherServer(t)
+	s.agent = agent.NewLocalAgent(slow, s.agent.Dill())
+	if err := s.sampleLocalRuntime(ctx); err != nil {
+		t.Fatal(err)
+	}
+	slow.containers = webhooks.MaxObserved + 1
+	if err := s.sampleLocalRuntime(ctx); !errors.Is(err, webhooks.ErrCapacity) {
+		t.Fatalf("past the limit: %v", err)
 	}
 }
