@@ -320,6 +320,7 @@ restore, regenerate the API token and revoke the metrics key.
 no ACL that grants access. `credentials.json` must be a regular file with one
 link, mode 0600. Brine refuses anything else and does not repair it; fix or move
 the folder yourself. ZFS, Btrfs and ext4 with ACLs switched off are fine. NFS,
-SMB and FUSE are refused where they cannot say whether a file has an ACL. File-based credentials need Linux or macOS; elsewhere, set
-both the password and the token. One Brine uses a folder at a time. After editing
-`credentials.json` by hand, restart.
+SMB and FUSE are refused where they cannot say whether a file has an ACL.
+File-based credentials need Linux or macOS; elsewhere, set both the password and
+the token. One Brine uses a folder at a time. After editing `credentials.json` by
+hand, restart.

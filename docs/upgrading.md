@@ -78,6 +78,6 @@ engine what runs**: a stack deployed after the copy is reviewed as unrecorded.
 ## Brine does not start, or names a file
 
 A file that "is damaged, or a newer Brine wrote it" is never changed by Brine. If
-you went back a version, start the newer one again or go back as above. If not, stop Brine and
-restore that file from a backup. Do not delete it to get past the message: Brine
-then takes what it held as never set.
+you went back a version, start the newer one again or go back as above. If not,
+stop Brine and restore that file from a backup. Do not delete it to get past the
+message: Brine then takes what it held as never set.
