@@ -297,8 +297,8 @@ func run() error {
 		defer own.Close()
 	}
 
+	cfg.Version = version
 	srv := server.New(cfg, ag, st, rs, gr, authn)
-	srv.Version = version
 	switch {
 	case own == nil:
 		srv.SetLocalDeploysOff(localAgentDidNotStart)

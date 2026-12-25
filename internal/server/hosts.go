@@ -71,7 +71,7 @@ func (s *Server) SetShutdownDrain(drain func() time.Time) { s.drain = drain }
 // directory, so Brine's backup has them.
 func (s *Server) openDeploys() error {
 	requests := hostdeploy.New(s.hosts, hostdeploy.NewStore(filepath.Join(s.cfg.DataDir, "host-deploys")), s.secrets)
-	requests.BrineVersion = s.Version
+	requests.BrineVersion = s.cfg.Version
 	requests.Known = func(stack string) (time.Time, error) {
 		st, err := s.store.Get(stack)
 		if err != nil {

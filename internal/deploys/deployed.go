@@ -346,6 +346,9 @@ type factsCache struct {
 
 // Facts reads the records of a stack for host.
 func (s *Service) Facts(st *store.Stack, host string) (Facts, error) {
+	if s == nil {
+		return Facts{}, hostdeploy.ErrNotDeployable
+	}
 	records := s.Requests.Store
 	stamp, err := records.Stamp(st.Name)
 	if errors.Is(err, fs.ErrNotExist) {

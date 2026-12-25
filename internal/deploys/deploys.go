@@ -59,8 +59,8 @@ type Deps struct {
 	Timeout time.Duration
 }
 
-// Service does what is asked with a stack. A nil one deploys nothing: Host,
-// Ready, PairedOn, LocalOn, LocalOff and AutoDeploys can be asked of it.
+// Service does what is asked with a stack. A nil one, in a Handler that a
+// test made without deploys, has no host and no records, and says so.
 type Service struct {
 	Requests *hostdeploy.Service
 	hosts    *Hosts

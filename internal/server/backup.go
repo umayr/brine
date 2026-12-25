@@ -146,7 +146,7 @@ func (s *Server) startBackups(ctx context.Context) func() {
 	}
 	life, cancel := context.WithCancel(ctx)
 	runner := backup.Runner{Destination: s.cfg.BackupDir, Keep: s.cfg.BackupKeep, Source: s.backupSource()}
-	runner.Source.Version = s.Version
+	runner.Source.Version = s.cfg.Version
 	runner.Done = s.alertBackup
 	s.backup, s.backupContext = &runner, life
 	s.web.EnableBackup(webBackup{s: s})

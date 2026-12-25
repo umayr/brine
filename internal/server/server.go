@@ -72,7 +72,6 @@ type Server struct {
 	backup            *backup.Runner
 	backupContext     context.Context
 	history           metricshistory.History // nil when metrics history is off or was not opened
-	Version           string                 // recorded in backup manifests
 	secrets           *secretfiles.Manager
 	registryLogins    *registrylogin.Store
 	// runs are the saved runs; runLife ends when Brine stops starting steps.
@@ -186,7 +185,7 @@ func New(cfg *config.Config, ag agent.Agent, st store.StackStore, rs store.Recip
 	if cfg.Metrics && s.deploys != nil {
 		h.EnableMetrics(s.deploys.Requests.Store)
 	}
-	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.Version) })
+	r.Get("/metrics", func(w http.ResponseWriter, r *http.Request) { h.ServeMetrics(w, r, s.cfg.Version) })
 
 	s.mountAgents(r)
 
