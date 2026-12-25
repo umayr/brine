@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	cerrdefs "github.com/containerd/errdefs"
 	"io"
@@ -96,13 +97,25 @@ func (h *imageHandler) pull(w http.ResponseWriter, r *http.Request) {
 }
 
 // streamPull sends the pull's progress as events, then a done event, or a
-// stream-error event when the progress broke off.
+// stream-error event when the engine reported an error in it, which it does
+// inside an answer of 200, or when the progress broke off.
 func streamPull(w http.ResponseWriter, rc io.Reader, broken string) {
-	if err := streamLines(w, rc); err != nil {
+	failed := false
+	err := streamLines(w, rc, func(line []byte) {
+		var record struct {
+			Error       string
+			ErrorDetail json.RawMessage
+		}
+		failed = failed || json.Unmarshal(line, &record) == nil && (record.Error != "" || record.ErrorDetail != nil)
+	})
+	switch {
+	case failed:
+		fmt.Fprint(w, "event: stream-error\ndata: The engine reported an error, such as a refused login or a missing image. The image was not pulled.\n\n")
+	case err != nil:
 		fmt.Fprintf(w, "event: stream-error\ndata: %s\n\n", broken)
-		return
+	default:
+		fmt.Fprint(w, "event: done\ndata: pull complete\n\n")
 	}
-	fmt.Fprint(w, "event: done\ndata: pull complete\n\n")
 }
 
 func (h *imageHandler) remove(w http.ResponseWriter, r *http.Request) {

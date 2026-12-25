@@ -289,7 +289,7 @@ func localLogs(w http.ResponseWriter, r *http.Request, eng engine.Engine, id str
 func streamLogs(w http.ResponseWriter, rc io.Reader, incomplete string) {
 	// The engine adapter has already demultiplexed stdout/stderr.
 	terminal := "stream ended"
-	if err := streamLines(w, rc); err != nil {
+	if err := streamLines(w, rc, func([]byte) {}); err != nil {
 		terminal = incomplete
 	}
 	fmt.Fprintf(w, "event: done\ndata: %s\n\n", terminal)
@@ -298,8 +298,8 @@ func streamLogs(w http.ResponseWriter, rc io.Reader, incomplete string) {
 // streamLines sends each line of rc as an event. A line may hold a carriage
 // return, which ends a line of an event too: what follows it is sent as more of
 // the same event, so that it cannot pass for one of Brine's. A line longer than
-// the scanner holds is sent in pieces.
-func streamLines(w http.ResponseWriter, rc io.Reader) error {
+// the scanner holds is sent in pieces. Each is given to seen as well.
+func streamLines(w http.ResponseWriter, rc io.Reader, seen func(line []byte)) error {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -316,6 +316,7 @@ func streamLines(w http.ResponseWriter, rc io.Reader) error {
 		return n, line, err
 	})
 	for scanner.Scan() {
+		seen(scanner.Bytes())
 		fmt.Fprintf(w, "data: %s\n\n", strings.ReplaceAll(scanner.Text(), "\r", "\ndata: "))
 		if canFlush {
 			flusher.Flush()

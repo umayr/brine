@@ -44,6 +44,8 @@ func TestImagePullStreamTerminalEvent(t *testing.T) {
 		contentType, body string
 	}{
 		{"clean EOF", imagePullEngine{reader: strings.NewReader(line)}, http.StatusOK, "text/event-stream", "data: synthetic progress\n\nevent: done\ndata: pull complete\n\n"},
+		{"reported error", imagePullEngine{reader: strings.NewReader(`{"status":"Pulling"}` + "\n" + `{"errorDetail":{"message":"no such tag"},"error":"no such tag"}`)}, http.StatusOK, "text/event-stream",
+			"data: {\"status\":\"Pulling\"}\n\ndata: {\"errorDetail\":{\"message\":\"no such tag\"},\"error\":\"no such tag\"}\n\nevent: stream-error\ndata: The engine reported an error, such as a refused login or a missing image. The image was not pulled.\n\n"},
 		{"read failure", imagePullEngine{reader: io.MultiReader(strings.NewReader(line), imagePullFailingReader{})}, http.StatusOK, "text/event-stream", "data: synthetic progress\n\nevent: stream-error\ndata: Image pull progress stream failed; check the local container engine for the pull outcome.\n\n"},
 		{"start error", imagePullEngine{err: errors.New(openError)}, http.StatusInternalServerError, "application/json", "{\"error\":\"Image pull unavailable; check the image reference and local container engine\"}\n"},
 	} {
