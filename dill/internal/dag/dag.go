@@ -104,6 +104,9 @@ type Options struct {
 	// AfterStart when it has been created and started, before it is waited for.
 	BeforeAction func(context.Context, string, Action) error
 	AfterStart   func(context.Context, string) error
+	// StackNetwork makes Run create the network named after the stack also when
+	// none of the graph's services joins it, for jobs and saves.
+	StackNetwork bool
 	// NetworkOwners has the container IDs that owners of a shared network must
 	// still have when they are replaced.
 	NetworkOwners map[string]string

@@ -3,6 +3,8 @@
 package host_test
 
 import (
+	"maps"
+	"slices"
 	"testing"
 
 	"github.com/umayr/brine/dill/host"
@@ -92,5 +94,54 @@ func TestPlanShowsTheHashOnlyAsTheOnlyReason(t *testing.T) {
 	}
 	if got := fields["web"]; len(got) != 1 || got[0] != "configuration" {
 		t.Fatalf("web shows %v", got)
+	}
+}
+
+// A stack that nothing joins the network of has none. One an earlier version
+// made is no change, and a service that joins it later gets it.
+func TestStackNetworkOnlyWhenUsed(t *testing.T) {
+	recipe := func(mode string) string {
+		return `amends "../dill.pkl"
+config { engine = "docker"; services { ["web"] { image = "busybox"; networkMode = ` + mode + ` } } }
+`
+	}
+	networks := func(r *upRig) map[string]map[string]string {
+		r.engine.base.mu.Lock()
+		defer r.engine.base.mu.Unlock()
+		return maps.Clone(r.engine.base.networks)
+	}
+	changes := func(r *upRig) (out []string) {
+		plan, err := r.plan()
+		if err != nil {
+			t.Fatal(err, detailOf(err))
+		}
+		for _, c := range plan.Changes {
+			if c.Verb != host.VerbNone {
+				out = append(out, string(c.Verb)+" "+string(c.Resource.Kind)+" "+c.Resource.Name)
+			}
+		}
+		return out
+	}
+	r := newUpRig(t, recipe(`"none"`), nil)
+	r.up()
+	if got := networks(r); len(got) != 0 {
+		t.Fatal("made without use:", got)
+	}
+	if got := changes(r); got != nil {
+		t.Fatal(got)
+	}
+	r.write("app/main.pkl", recipe("null"))
+	if got := changes(r); !slices.Equal(got, []string{"create network app", "recreate container app_web"}) {
+		t.Fatal(got)
+	}
+	r.up()
+	if networks(r)["app"] == nil {
+		t.Fatal("not made for the service")
+	}
+	// Now nothing uses it, as on a stack of an earlier version.
+	r.write("app/main.pkl", recipe(`"none"`))
+	r.up()
+	if got := changes(r); got != nil || networks(r)["app"] == nil {
+		t.Fatal(got, networks(r))
 	}
 }

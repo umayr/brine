@@ -51,7 +51,7 @@ type ResolvedNetwork struct {
 	Declared   string // declaration name
 	EngineName string // exact engine network name
 	External   bool
-	// Implicit marks the per-stack network, which Dill always creates itself.
+	// Implicit marks the per-stack network, which needs no declaration.
 	Implicit bool
 	// Internal is the declared internal flag of a managed network.
 	Internal bool
@@ -277,6 +277,12 @@ func (s *Service) OnStackNetwork() bool {
 		return s.NetworkMode == "" && s.NetworkOwner == ""
 	}
 	return slices.ContainsFunc(s.Networks, func(a NetworkAttachment) bool { return a.Network == DefaultNetwork })
+}
+
+// UsesStackNetwork reports whether anything of the recipe joins the network
+// named after the stack: a service, a job or a snapshot's commands.
+func (c *DillConfig) UsesStackNetwork() bool {
+	return slices.ContainsFunc(c.StorageWorkloads(), func(w StorageWorkload) bool { return w.Workload != nil && w.Workload.OnStackNetwork() })
 }
 
 // ExplicitAliases returns the aliases a user must declare to be visible in the
