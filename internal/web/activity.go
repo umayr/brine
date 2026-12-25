@@ -179,11 +179,11 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		case r.Outcome == hostdeploy.OutcomeSucceeded:
 			rec.Outcome, rec.Label, rec.Note = outSucceeded, "Succeeded", "Dill reported success. Brine did not check the target afterwards."
 		case r.Outcome == hostdeploy.OutcomeFailed:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", "Dill reported failure. Effects may be partial; inspect the target before retrying."
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Failed", outcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeCancelled:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Cancelled", "Dill reported the operation as cancelled."
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Cancelled", outcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeDeclined:
-			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", "Dill declined the operation."
+			rec.Outcome, rec.Label, rec.Note = outFailed, "Declined", outcomeReason(r)
 		case r.Outcome == hostdeploy.OutcomeUnknown && r.Acknowledged:
 			unknown("Dill reported an unknown outcome and an operator acknowledged it. Acknowledging does not say what happened; inspect the target.")
 			rec.Label = "Unknown (acknowledged)"

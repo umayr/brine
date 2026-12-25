@@ -156,7 +156,7 @@ func (h *Host) evaluateRecipe(ctx context.Context, request Request) (*evaluated,
 		granted = granted || w.Workload != nil && len(w.Workload.Secrets) > 0
 	}
 	if granted && cfg.Name != "" && cfg.Name != stack {
-		return nil, &Error{Reason: ReasonInvalidRequest, Detail: "a recipe with secrets cannot be given another stack name"}
+		return nil, &Error{Reason: ReasonInvalidRequest, Detail: otherName(cfg.Name, stack, recipe.Variables)}
 	}
 	shown := []string{stack}
 	for name, service := range cfg.Services {

@@ -57,7 +57,9 @@
   {{template "ui/alert-end"}}
   {{end}}
 
+    {{if and .NotDeployed .CanRun}}<p class="ui-action-note" id="stack-not-deployed">{{icon "info"}}<span>Not deployed yet. Plan shows what a deploy would make, and sends nothing.</span></p>{{end}}
   </div>
+  {{if .CanOwn}}<div class="stack-news">{{template "ui/compose-steps" .}}{{if .BroughtProject}}{{template "ui/bring-steps" .}}{{end}}</div>{{end}}
   <div id="stack-service-news" class="stack-news">{{range .Overview.News}}{{template "ui/stack-alert" (dict "Alert" . "Stack" $name)}}{{end}}</div>
   {{if .Drift}}<div id="stack-drift-news" class="stack-news"></div>{{end}}
 {{$engineReason := "Update config.engine to match the runtime engine first"}}

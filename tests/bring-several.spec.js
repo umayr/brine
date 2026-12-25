@@ -130,7 +130,7 @@ for (const [theme, width] of [['dark', 1440], ['light', 390]]) {
       await expect(result).toContainText('outside this stack by web');
       await result.getByLabel('Update by itself').press('Space');
       await result.getByRole('button', { name: 'Create stack' }).press('Enter');
-      await expect(page).toHaveURL(new RegExp(`/stacks/data-${width}/edit\\?brought=shop&service=db&service=worker$`));
+      await expect(page).toHaveURL(new RegExp(`/stacks/data-${width}\\?brought=shop&service=db&service=worker$`));
       await expect(page.getByRole('status').filter({ hasText: 'Next: move the app over' })).toContainText('docker compose -p shop stop db worker');
       await shot(page, 'next');
     });

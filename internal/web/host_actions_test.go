@@ -127,7 +127,9 @@ func TestHostStartRestartAndTeardownFollowTheEngineGate(t *testing.T) {
 func TestLocalStackStartRestartAndTeardownGoThroughTheAgent(t *testing.T) {
 	r, _ := newLocalDeployRig(t)
 	r.host.actions = allActions
-	body := r.do("GET", "/stacks/web", r.session, nil).Body.String()
+	r.host.existing = []*agentapi.Container{{Id: "c1", Name: "web-app", Stack: "web", State: "running"}}
+	body := r.page("/stacks/web")
+	r.host.existing = nil
 	for _, id := range []string{"host-start-button", "host-restart-button", "host-teardown-button", "stack-delete-button"} {
 		button(t, body, id)
 	}

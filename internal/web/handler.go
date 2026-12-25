@@ -87,6 +87,7 @@ type Handler struct {
 	// the deploy records last said of each stack.
 	lastSamples sampleCache
 	lastDeploys deployCache
+	sources     sourceCache
 	// usage shares one read of a stack's CPU and memory between pages.
 	usage usageCache
 	// localStackData is where Brine's own agent keeps the stacks' bound files.

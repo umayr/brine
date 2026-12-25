@@ -1,19 +1,21 @@
 package web
 
 import (
+	"slices"
+	"strings"
 	"time"
 
+	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/hostdeploy"
 )
 
 // lastAttempt is the newest deploy record of a stack that did not end cleanly,
 // as the stack's page shows it.
 type lastAttempt struct {
-	Action string
-	// Tone (err|unknown) and Label are the short form of the outcome.
-	Tone, Label string
-	started     time.Time
-	record      *hostdeploy.Record
+	Action  string
+	Tone    string // err or unknown
+	started time.Time
+	record  *hostdeploy.Record
 }
 
 // recordAction is a record's action as the pages name it, with the job's name.
@@ -59,22 +61,73 @@ func (h *Handler) lastHostAttempt(stack, host string) *lastAttempt {
 		if !rec.Unresolved() && succeeded.After(started) {
 			continue
 		}
-		row := &lastAttempt{Action: recordAction(rec), started: started, record: rec}
-		switch {
-		case rec.Fenced:
-			row.Tone, row.Label = "err", "fenced"
-		case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
-			row.Tone, row.Label = "unknown", "no outcome yet"
-		case rec.Outcome == hostdeploy.OutcomeUnknown:
-			row.Tone, row.Label = "unknown", "outcome unknown"
-		case rec.RollbackState() == hostdeploy.RolledBack:
-			row.Tone, row.Label = "err", rec.Outcome+", previous containers restored"
-		default: // failed, declined, cancelled: Dill's word
-			row.Tone, row.Label = "err", rec.Outcome
+		row := &lastAttempt{Action: recordAction(rec), Tone: "err", started: started, record: rec}
+		if !rec.Fenced && slices.Contains([]string{"", hostdeploy.OutcomeRunning, hostdeploy.OutcomeUnknown}, rec.Outcome) {
+			row.Tone = "unknown"
 		}
 		if newest == nil || row.started.After(newest.started) {
 			newest = row
 		}
 	}
 	return newest
+}
+
+// outcomeWords is how a request that was sent ended, such as "Deploy declined",
+// in the same words on every page.
+func outcomeWords(rec *hostdeploy.Record) string {
+	action := capitalize(actionWord(recordAction(rec)))
+	switch {
+	case rec.Fenced:
+		return action + " never ran (fenced)"
+	case rec.Outcome == "" || rec.Outcome == hostdeploy.OutcomeRunning:
+		return action + " has no outcome yet"
+	case rec.Outcome == hostdeploy.OutcomeUnknown:
+		return action + " outcome unknown"
+	case rec.RollbackState() == hostdeploy.RolledBack:
+		return action + " " + rec.Outcome + ", previous containers restored"
+	case rec.Outcome == hostdeploy.OutcomeFailed && slices.ContainsFunc(hostdeploy.ResultOf(rec).GetResources(), func(r *agentapi.ResourceResult) bool {
+		return r.GetState() == "done" && r.GetVerb() != "pull"
+	}):
+		return action + " failed, partly done"
+	}
+	return action + " " + rec.Outcome // failed, declined, cancelled: Dill's word
+}
+
+// outcomeReason is why a request ended without success: what the host said of
+// it, or of the first check or resource that failed. A reason it gave only as a
+// code is not repeated here; the request's record has it.
+func outcomeReason(rec *hostdeploy.Record) string {
+	switch rec.RollbackState() {
+	case hostdeploy.RolledBack:
+		return rolledBackNote(rec)
+	case hostdeploy.RollbackUncertain:
+		return rollbackUncertainNote(rec)
+	}
+	if rec.Outcome == hostdeploy.OutcomeUnknown {
+		return "The host cannot tell what happened on the engine. Inspect it before trying again."
+	}
+	if hostdeploy.HeldByRemoval(rec) {
+		return HeldByRemovalNote
+	}
+	res := hostdeploy.ResultOf(rec)
+	said := res.GetDetail()
+	for _, c := range res.GetChecks() {
+		if said == "" && c.GetStatus() == "failed" {
+			said = checkLines([]*agentapi.PlanCheck{c})[0]
+		}
+	}
+	for _, r := range res.GetResources() {
+		if said == "" && r.GetState() == "failed" && r.GetDetail() != "" {
+			said = r.GetResource().GetKind() + " " + r.GetResource().GetName() + ": " + r.GetDetail()
+		}
+	}
+	switch {
+	case said != "":
+		return strings.TrimSuffix(sentence(said), ".") + "."
+	case refusalSentences[rec.Reason] != "":
+		return refusalSentences[rec.Reason]
+	case rec.Outcome == hostdeploy.OutcomeDeclined:
+		return "The host refused the request before changing anything."
+	}
+	return "The host did not say why in words. Inspect the stack before trying again."
 }

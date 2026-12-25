@@ -175,6 +175,7 @@
     htmx.process(final);
     // Set without htmx, so its times are made relative here.
     window.brineFormatTimes?.(final);
+    final.scrollIntoView({ block: 'nearest' });
     document.body.dispatchEvent(new CustomEvent('brine:stack-changed'));
   }
   // The record keeps reading itself while the deploy runs; a read that fails
@@ -264,6 +265,29 @@
     return false;
   };
 
+  // What was applied folds away above its result: there to read, with nothing
+  // left in it that plans or applies.
+  function foldPlan(section, form) {
+    form.remove();
+    const plan = document.createElement('details');
+    plan.className = 'stack-help';
+    plan.dataset.hostReviewed = '';
+    const summary = document.createElement('summary');
+    const head = section.querySelector('.stack-plan-head');
+    summary.textContent = head ? [...head.children].map(part => part.textContent.trim()).join(' · ') : 'Plan';
+    head?.remove();
+    const body = document.createElement('div');
+    body.className = 'stack-plan';
+    const result = section.querySelector('[data-host-refusal]');
+    while (section.firstChild !== result) body.append(section.firstChild);
+    for (const control of body.querySelectorAll('[data-replan]')) control.disabled = true;
+    plan.append(summary, body);
+    section.prepend(plan);
+    // The focus was on the button that went.
+    if (document.activeElement === document.body) summary.focus({ preventScroll: true });
+    section.scrollIntoView({ block: 'nearest' });
+  }
+
   window.hostApply = (event, form) => {
     event.preventDefault();
     const section = form.closest('[data-host-review]');
@@ -293,6 +317,7 @@
           refusal.scrollIntoView({ block: 'nearest' });
           return;
         }
+        foldPlan(section, form);
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         for (;;) {
@@ -306,7 +331,7 @@
       }
       // A run with nothing to tell leaves no empty box.
       log.hidden = !log.textContent;
-      form.hidden = true;
+      if (form.isConnected) foldPlan(section, form);
       readStatus(section, stack, id);
     })();
     return false;

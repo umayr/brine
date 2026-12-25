@@ -46,13 +46,11 @@ func TestGrantedSecretsAreBoundWhereTheyAreNamed(t *testing.T) {
 
 	w := r.post("/web/stacks", url.Values{"name": {"fresh"}, "pkl_content": {`amends "dill.pkl"`}})
 	location := w.Header().Get("HX-Redirect")
-	if location != "/stacks/fresh/edit?secret=db-password" {
+	if location != "/stacks/fresh?secret=db-password" {
 		t.Fatalf("after creating: %q %s", location, w.Body.String())
 	}
-	for _, page := range []string{location, "/stacks/fresh?secret=db-password"} {
-		if body := r.do("GET", page, r.session, nil).Body.String(); !strings.Contains(body, `href="/stacks/fresh?tab=variables">Secrets</a>`) {
-			t.Errorf("%s does not say the secret is lacking", page)
-		}
+	if body := r.page(location); !strings.Contains(body, `href="/stacks/fresh?tab=variables">Secrets</a>`) {
+		t.Error("the new stack's page does not say the secret is lacking")
 	}
 
 	r.host.refusal = &agentapi.Refusal{Reason: "secret_file_unavailable"}

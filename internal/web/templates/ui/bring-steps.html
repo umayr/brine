@@ -4,8 +4,8 @@
     <ol class="nf-compose-list nf-compose-steps">
       <li>Back up the volumes and folders the stack file names.</li>
       <li>Stop {{if $of}}these services where they run{{else}}the app where it runs{{end}} now: in Portainer, or with <span class="ui-mono">docker compose -p {{.BroughtProject}} stop{{$of}}</span>. Do not use <span class="ui-mono">down</span>{{if not $of}} <span class="ui-mono">-v</span>{{end}}, delete volumes or prune.</li>
-      <li>On the <a href="/stacks/{{.Stack.Name}}">stack page</a>, Plan and Apply.</li>
+      <li>Plan here, read the review, then Apply.</li>
       <li>Check the app and its data.</li>
       {{if $of}}<li>Take these services out of the Compose file, or <span class="ui-mono">docker compose up</span> starts them again.</li>{{end}}
     </ol>
-    <div>To go back: Stop on the stack page, then start the old {{if $of}}services{{else}}app{{end}} in Portainer or with <span class="ui-mono">docker compose -p {{.BroughtProject}} start{{$of}}</span>. Once you are sure, remove the old containers{{if $of}} of these services{{end}} and keep the volumes: one with restart <span class="ui-mono">always</span> starts again after a reboot.</div>{{template "ui/alert-end"}}{{end}}
+    <div>To go back: Stop here, then start the old {{if $of}}services{{else}}app{{end}} in Portainer or with <span class="ui-mono">docker compose -p {{.BroughtProject}} start{{$of}}</span>. Once you are sure, remove the old containers{{if $of}} of these services{{end}} and keep the volumes: one with restart <span class="ui-mono">always</span> starts again after a reboot.</div>{{template "ui/alert-end"}}{{end}}

@@ -144,6 +144,9 @@ type Record struct {
 
 	SnapshotID    string `json:"snapshot_id"`
 	ArchiveDigest string `json:"archive_digest"`
+	// FilesDigest is Digests.Files of the project, empty in records made before
+	// it was kept.
+	FilesDigest string `json:"files_digest,omitempty"`
 	// Request is the DeployRequest as protojson, without variable values.
 	Request         json.RawMessage `json:"request"`
 	VariablesDigest string          `json:"variables_digest"`

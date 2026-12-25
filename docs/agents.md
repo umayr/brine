@@ -236,7 +236,7 @@ Look before you say it works.
 |---|---|
 | `secret_file_unavailable … db-password (missing)` | The person gives that secret a value |
 | `engine_mismatch` | Set `engine` to the target's |
-| `invalid_request` on a stack with secrets | Make `config.name` the stack's name |
+| `invalid_request`, naming `config.name` and the stack | Make `config.name` the stack's name |
 | `port.available` failed | Choose another `published` port |
 | A bind source is missing | Folders outside the stack must exist first; relative ones Brine makes |
 | Image not found | Check the tag and platform in the registry |

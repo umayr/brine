@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -42,7 +43,8 @@ func deployAt(stack, host, action, outcome string, age time.Duration) stackDeplo
 // in Dill's words, and only when they did not end cleanly.
 func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	failed := deployAt("failed", "alpha", "up", "failed", time.Hour)
-	failed.Record.Reason = "pull access denied"
+	failed.Record.Reason = "engine_error"
+	failed.Record.Result = json.RawMessage(`{"outcome":"failed","detail":"pull access denied"}`)
 	acked := deployAt("acked", "this machine", "down", "unknown", time.Hour)
 	acked.Record.Acknowledged = true
 	fenced := deployAt("fenced", "alpha", "up", "failed", time.Hour)
@@ -57,12 +59,12 @@ func TestAttentionNamesDeploysThatDidNotEndCleanly(t *testing.T) {
 	items := buildAttention(in)
 	got := summarize(items)
 	slices.Sort(got)
-	want := []string{"err:declined:Stop declined", "err:failed:Up failed", "unknown:acked:Down outcome unknown", "unknown:lost:Up has no outcome yet"}
+	want := []string{"err:declined:Stop declined", "err:failed:Deploy failed", "unknown:acked:Down outcome unknown", "unknown:lost:Deploy has no outcome yet"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}
 	for _, item := range items {
-		if item.Title == "failed" && (item.Reason != "Dill reported failed: pull access denied. Inspect the stack's history before retrying." || item.Href != "/stacks/failed?tab=history" || item.Meta != "Up · admin · alpha") {
+		if item.Title == "failed" && (item.Reason != "Pull access denied." || item.Href != "/stacks/failed?tab=history" || item.Meta != "Up · admin · alpha") {
 			t.Errorf("failed item: %+v", item)
 		}
 		if item.Title == "acked" && !strings.Contains(item.Reason, "acknowledged") {

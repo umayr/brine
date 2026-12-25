@@ -47,7 +47,7 @@ func TestStackPageRunsAJob(t *testing.T) {
 		}
 
 		r.host.refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "unknown job"}
-		if body := r.post("/web/stacks/web/host/plan", url.Values{"action": {"job"}, "job": {"nothing"}}).Body.String(); !strings.Contains(body, "unknown job") || strings.Contains(body, "data-retry-job") {
+		if body := r.post("/web/stacks/web/host/plan", url.Values{"action": {"job"}, "job": {"nothing"}}).Body.String(); !strings.Contains(body, "Unknown job") || strings.Contains(body, "data-retry-job") {
 			t.Fatalf("local=%v: unknown job: %s", local, body)
 		}
 		r.host.refusal = &agentapi.Refusal{Reason: "invalid_request", Detail: "job \"seed\" last outcome is unknown (container web-job-seed): check what it changed, then run `dill job seed --retry`"}
@@ -115,7 +115,7 @@ func TestAJobIsNotADeploy(t *testing.T) {
 	}}) {
 		kinds = append(kinds, item.Kind)
 	}
-	if strings.Join(kinds, ",") != "Up failed" {
+	if strings.Join(kinds, ",") != "Deploy failed" {
 		t.Fatalf("attention: %v", kinds)
 	}
 }

@@ -1,11 +1,12 @@
 {{/* ui/host-record: one deploy request to a host, as hostRecordView. */ -}}
 {{define "ui/host-record"}}<section class="stack-host-record ui-panel" data-host-record{{if .RolledBack}} data-rolled-back="{{.RolledBack}}"{{end}} id="host-record-{{.RequestID}}"
   {{if .Poll}}hx-get="/web/stacks/{{.Stack}}/host/status?request={{.RequestID}}" hx-trigger="every 3s" hx-swap="outerHTML" hx-sync="this:drop"{{end}}>
-  {{if and (not .Compact) (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Label))}}<b>{{.Action}}</b> <span data-host-outcome>{{.Label}}</span>{{template "ui/alert-close"}}{{end}}
+  {{if and (not .Compact) (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}{{template "ui/alert-open" (dict "Level" (noticeLevel .Tone .Label))}}<b data-host-outcome>{{.Words}}</b>{{with .Why}} <span class="stack-break">{{.}}</span>{{end}}{{template "ui/alert-close"}}{{end}}
   <div class="stack-plan-head">
     {{if eq .Tone "ok"}}<span class="sr-only" data-host-outcome>{{.Label}}</span>{{template "ui/okline" .Done}}
-    {{else if or .Compact (not (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown")))}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>{{end}}
-    <span class="ui-cell-sub stack-break">{{.Action}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
+    {{else if not (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown"))}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Label)}}</span>
+    {{else if .Compact}}<span data-host-outcome>{{template "ui/state" (dict "Tone" .Tone "Label" .Words)}}</span>{{end}}
+    <span class="ui-cell-sub stack-break">{{if not (and .Compact (or (eq .Tone "err") (eq .Tone "warn") (eq .Tone "unknown")))}}{{.Action}}{{end}}{{if .Job}} {{.Job}}{{end}}{{if .Retry}} · retry{{end}}</span>
     <span class="ui-cell-sub stack-mono" title="Request ID">{{printf "%.8s" .RequestID}}</span>
     <span class="ui-cell-sub">{{.HostName}}</span>
     {{with .Actor}}<span class="ui-cell-sub stack-break" data-host-actor>by {{.}}{{with $.PlannedBy}}, planned by {{.}}{{end}}</span>{{end}}
@@ -22,6 +23,7 @@
   {{with .NoRollback}}{{template "ui/alert-open" (dict "Level" "wrong" "Attr" (attr "data-host-no-rollback" ""))}}<span class="stack-break">{{.}}</span>{{template "ui/alert-close"}}{{end}}
   <div class="stack-host-record-body" id="host-details-{{.RequestID}}"{{if .Compact}} hidden{{end}}>
   {{if .Changes}}<ul class="stack-help stack-break" data-host-changes>{{range .Changes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if and .Compact .Why}}<p class="stack-help stack-break">{{.Why}}</p>{{end}}
   {{if .Reason}}<p class="stack-help">Reason reported: <span class="stack-mono">{{.Reason}}</span></p>{{end}}
   {{if .Note}}<p class="stack-help">{{.Note}}</p>{{end}}
   {{if .Checks}}<div class="ui-diff" data-host-record-checks>{{template "ui/host-checks" .Checks}}</div>{{else if .Detail}}<p class="stack-help stack-break">{{.Detail}}</p>{{end}}

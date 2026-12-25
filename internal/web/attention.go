@@ -137,7 +137,7 @@ func (d stackDeploy) sentAt() time.Time {
 }
 
 // deployAttention is the item for a stack whose newest deploy record did not
-// end cleanly, with Dill's own words. A request still waiting for an answer
+// end cleanly, with the host's own words. A request still waiting for an answer
 // within the timeout, a success and a fenced request (nothing ran) are none.
 func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (attentionItem, bool) {
 	r := d.Record
@@ -151,30 +151,18 @@ func deployAttention(d stackDeploy, now time.Time, pendingAfter time.Duration) (
 		if r.Fenced || now.Sub(d.sentAt()) <= pendingAfter {
 			return item, false
 		}
-		item.Sev, item.Kind, item.At = attentionUnknown, action+" has no outcome yet", d.sentAt()
+		item.Sev, item.Kind, item.At = attentionUnknown, outcomeWords(r), d.sentAt()
 		item.Reason = "No outcome was received from " + d.HostName + ". Open the stack's history to ask again before retrying."
 	case hostdeploy.OutcomeUnknown:
-		item.Sev, item.Kind = attentionUnknown, action+" outcome unknown"
-		item.Reason = "Dill cannot tell what the engine did. Inspect the target before retrying."
+		item.Sev, item.Kind, item.Reason = attentionUnknown, outcomeWords(r), outcomeReason(r)
 		if r.Acknowledged {
-			item.Reason = "Dill cannot tell what the engine did; the outcome was acknowledged. Inspect the target before retrying."
+			item.Reason += " The outcome was acknowledged."
 		}
 	default:
 		if r.Fenced {
 			return item, false
 		}
-		item.Sev, item.Kind = attentionErr, action+" "+r.Outcome
-		item.Reason = "Dill reported " + r.Outcome + "."
-		if r.Reason != "" {
-			item.Reason = "Dill reported " + r.Outcome + ": " + r.Reason + "."
-		}
-		item.Reason += " Inspect the stack's history before retrying."
-	}
-	switch r.RollbackState() {
-	case hostdeploy.RolledBack:
-		item.Reason = rolledBackNote(r)
-	case hostdeploy.RollbackUncertain:
-		item.Reason = rollbackUncertainNote(r)
+		item.Sev, item.Kind, item.Reason = attentionErr, outcomeWords(r), outcomeReason(r)
 	}
 	return item, true
 }

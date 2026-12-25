@@ -747,7 +747,9 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 		req      *agentapi.DeployRequest
 		fallback string
 		earlier  *Record
+		files    string
 	)
+	in.Source = in.Source.noting(in.Entrypoint, &files)
 	if from := cmp.Or(in.GoBack, in.base); from != "" && action == ActionUp {
 		var pinned map[string]string
 		var jobs map[string]string
@@ -901,7 +903,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 	if earlier != nil {
 		// The source is the earlier deploy's, not the workspace or checkout now.
 		rec.Source, rec.Revision = earlier.Source, earlier.Revision
-		rec.SnapshotID, rec.ArchiveDigest = earlier.SnapshotID, earlier.ArchiveDigest
+		rec.SnapshotID, rec.ArchiveDigest, rec.FilesDigest = earlier.SnapshotID, earlier.ArchiveDigest, earlier.FilesDigest
 		// Of a deploy that went back itself, when the version first ran.
 		from := earlier.CreatedAt
 		if earlier.GoBackFrom != nil {
@@ -914,7 +916,7 @@ func (s *Service) Plan(ctx context.Context, in PlanInput) (_ *Record, err error)
 			rec.Base = earlier.RequestID
 		}
 	} else if upload != nil {
-		rec.SnapshotID, rec.ArchiveDigest = upload.GetSnapshotId(), upload.GetDigest()
+		rec.SnapshotID, rec.ArchiveDigest, rec.FilesDigest = upload.GetSnapshotId(), upload.GetDigest(), files
 		if rec.Revision != "" && in.Source.Verify != nil && !in.Source.Verify() {
 			rec.Revision = ""
 		}
