@@ -67,6 +67,11 @@ var suppressed atomic.Int32
 // Suppress nests diagnostic suppression for a single CLI invocation. Restore
 // only after its synchronous work and worker goroutines have completed.
 func Suppress() func() { suppressed.Add(1); return func() { suppressed.Add(-1) } }
+
+// Debugging reports whether Debug lines are written, for one that costs
+// something to make.
+func Debugging() bool { return suppressed.Load() == 0 && l.GetLevel() <= charm.DebugLevel }
+
 func Debug(msg string, args ...any) {
 	if suppressed.Load() == 0 {
 		l.Debug(msg, args...)

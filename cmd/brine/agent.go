@@ -39,7 +39,7 @@ func runAgent(args []string) error {
 	socket := flags.String("engine-socket", "", "absolute path of the engine's API socket (default: the engine's usual path)")
 	deployDir := flags.String("deploy-dir", "", "absolute directory for deploying: Dill's state, secret files and uploaded projects. Mount it at the same path inside the agent's container and on the host (default: deploy inside --state-dir)")
 	allowConsole := flags.Bool("allow-console", false, "let Brine open a shell in this host's containers (needs deploy access). Off by default")
-	pklName := flags.String("pkl", "", "the Pkl program Dill evaluates projects with (default: DILL_PKL_PATH, then pkl beside brine, then in PATH)")
+	pklName := flags.String("pkl", "", "the Pkl program Dill evaluates projects with (default: DILL_PKL_PATH, then the one inside brine or, in a build without one, pkl in PATH)")
 	shutdownWait := flags.Duration("shutdown-wait", 3*time.Minute, "how long to wait for running deploys after SIGTERM before exiting. The engine's stop timeout must be longer")
 	flags.IntVar(&keepImages, "keep-images", keepImages, keepImagesUsage)
 	if err := flags.Parse(args); err != nil {
@@ -101,7 +101,7 @@ func runAgent(args []string) error {
 	if *deployDir == "" {
 		*deployDir = filepath.Join(*dir, "deploy")
 	}
-	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, *engineName, path, pairedBindRoot(*deployDir), true, service.HelperImage(publishedImage()))
+	open, closeDeploy, err := deployOpener(*deployDir, "", *pklName, pklFolder(*dir), *engineName, path, pairedBindRoot(*deployDir), true, service.HelperImage(publishedImage()))
 	if err != nil {
 		// An agent that cannot deploy can still read.
 		log.Printf("deploying is off: %v", err)
@@ -177,15 +177,16 @@ func bindPath(deployDir string) func(string) (string, error) {
 // relative bind mounts resolve against; nil leaves them in the uploaded copy.
 // ship has Dill put the project's bound files into that folder on each up, for a
 // folder that is the agent's own rather than the stack's project folder. image
-// is what copies data when a stack moves.
-func deployOpener(dir, secrets, pkl, engineName, socket string, bindRoot func(string) (string, error), ship bool, image func(context.Context) (string, error)) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
+// is what copies data when a stack moves. pklDir is where the Pkl inside this
+// program is unpacked.
+func deployOpener(dir, secrets, pkl, pklDir, engineName, socket string, bindRoot func(string) (string, error), ship bool, image func(context.Context) (string, error)) (open func(context.Context) (*agenthost.Deploying, error), closeAll func(), err error) {
 	if !filepath.IsAbs(dir) {
 		return nil, nil, errors.New("--deploy-dir must be an absolute path")
 	}
 	if secrets != "" && (!filepath.IsAbs(secrets) || filepath.Clean(secrets) != secrets) {
 		return nil, nil, errors.New("the secret files folder must be a clean absolute path")
 	}
-	pklPath, pklVersion, err := host.FindPkl(context.Background(), pkl)
+	pklPath, pklVersion, err := host.FindPkl(context.Background(), pkl, pklDir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %w", errNoPkl, err)
 	}

@@ -25,15 +25,17 @@ dill:
 	@mkdir -p $(BIN_DIR)
 	go build $(LDFLAGS) -o $(BIN_DIR)/ ./dill/cmd/...
 
-## dist: build the released dill programs into bin/dist/ and brine's archives into bin/archives/
+## dist: build the released dill and brine programs, each with Pkl inside, into bin/dist/
 dist: web
+	python3 dill/scripts/embed-pkl.py
 	@set -e; for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
 		os=$${target%/*} arch=$${target#*/}; \
-		echo "$(BIN_DIR)/dist/dill-$$os-$$arch"; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath $(LDFLAGS) -o $(BIN_DIR)/dist/dill-$$os-$$arch ./dill/cmd/dill; \
-		CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath $(LDFLAGS) -o $(BIN_DIR)/pack/$$os-$$arch/brine $(CMD); \
+		for program in dill/cmd/dill cmd/brine; do \
+			out=$(BIN_DIR)/dist/$${program##*/}-$$os-$$arch; \
+			echo "$$out"; \
+			CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go build -trimpath -tags "$(BUILD_TAGS),embedpkl" $(LDFLAGS) -o $$out ./$$program; \
+		done; \
 	done
-	python3 scripts/package-brine.py $(BIN_DIR)/pack $(BIN_DIR)/dist $(BIN_DIR)/archives
 
 ## web: install frontend dependencies and build embedded web assets
 web:

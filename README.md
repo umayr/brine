@@ -114,9 +114,9 @@ propose changes with a token or over MCP; only a person deploys them.
 
 - Docker or Podman. Deploying needs a local `unix://` engine socket; with any
   other address Brine only reads, and logs why.
-- Pkl and `git`, both in the container image. The image also holds the `dill`
-  program. A [release archive](#systemd) holds `brine`, `dill` and Pkl; `git`
-  comes from your system.
+- Pkl and `git`. The released `brine` and the image hold Pkl (`brine licenses`
+  prints its [licence and notice texts](dill/internal/loader/licenses/)); the
+  image holds `git` and the `dill` program too.
 - To build from source: Go 1.26+, Node.js 22+ and npm.
 
 **Access to the engine socket is root access to the host.** Read the
@@ -198,17 +198,17 @@ Rootless Podman cannot use [secret files](docs/secrets.md).
 
 ## systemd
 
-From v0.42.0 a release has `brine-<os>-<arch>.tar.gz` for linux and darwin,
-amd64 and arm64: `brine`, `dill` and the Pkl they use. You also need Docker,
-`git` and `ca-certificates`. Pkl needs glibc: on Alpine and other systems
-without it, use the [image](#docker).
+From v0.42.0 a release has `brine-<os>-<arch>` for linux and darwin, amd64 and
+arm64: one file, with the Pkl it uses inside. You also need Docker, `git` and
+`ca-certificates`. Pkl needs glibc: on Alpine and other systems without it, use
+the [image](#docker).
 
 ```sh
 version=v0.42.0   # the release to install
 arch=amd64        # or arm64
 release=https://github.com/umayr/brine/releases/download/$version
 source=https://raw.githubusercontent.com/umayr/brine/$version/packaging
-curl -fsSL --remote-name-all $release/brine-linux-$arch.tar.gz $release/SHA256SUMS \
+curl -fsSL --remote-name-all $release/brine-linux-$arch $release/SHA256SUMS \
   $source/brine.service $source/brine.env.example
 sha256sum --check --ignore-missing SHA256SUMS
 ```
@@ -216,7 +216,7 @@ sha256sum --check --ignore-missing SHA256SUMS
 Only if that says `OK`:
 
 ```sh
-sudo tar -xzf brine-linux-$arch.tar.gz -C /usr/local/bin --no-same-owner brine dill pkl
+sudo install -m 0755 brine-linux-$arch /usr/local/bin/brine
 sudo useradd --system --home /var/lib/brine --shell /usr/sbin/nologin brine
 sudo usermod -aG docker brine
 sudo install -m 0644 brine.service /etc/systemd/system/
@@ -232,11 +232,11 @@ The unit runs Brine as an ordinary user with data in `/var/lib/brine`. It cannot
 write root-owned secret files, so use the container for stacks with secrets.
 For Podman, edit `User`, `Group`, `ExecStart` and the socket.
 
-`brine` uses the Pkl in `DILL_PKL_PATH`, else the one beside it, else the one in
-`PATH`. Its log names which.
+At its first start `brine` unpacks its Pkl to `<data-dir>/pkl`, which must allow
+programs to run. `DILL_PKL_PATH` names another `pkl`. The log says which is used.
 
-On macOS, unpack the archive anywhere and run `./brine`: a file downloaded with
-`curl` starts as it is.
+On macOS the file needs `chmod +x`; downloaded with `curl`, it then starts as it
+is.
 
 ## First login
 

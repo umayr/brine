@@ -13,7 +13,7 @@ class BinaryManifestTests(SchemaArtifactFixture):
         dist.mkdir()
         self.binaries = [dist / f'dill-{system}-{arch}'
                          for system in ('linux', 'darwin') for arch in ('arm64', 'amd64')]
-        self.binaries.append(dist / 'brine-linux-amd64.tar.gz')
+        self.binaries.append(dist / 'brine-linux-amd64')
         for binary in self.binaries:
             binary.write_bytes(b'\x00\r\n' + binary.name.encode())
         (dist / 'dill-import-linux-amd64').write_bytes(b'not released')

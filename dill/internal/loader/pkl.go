@@ -1,11 +1,14 @@
 // Package loader manages dill's external runtime dependencies.
 //
-// pkl binary resolution order:
-//  1. DILL_PKL_PATH env var (explicit override)
-//  2. pkl beside the running program (as in a release archive)
-//  3. pkl in PATH (user's existing installation)
-//  4. ~/.local/share/dill/pkl (previously downloaded copy)
-//  5. Download from GitHub releases and cache in #4
+// A program built with its own Pkl, as the released ones are, uses:
+//  1. DILL_PKL_PATH
+//  2. its own, unpacked to ~/.local/share/dill/<version>/pkl
+//
+// Every other one:
+//  1. DILL_PKL_PATH
+//  2. pkl in PATH
+//  3. ~/.local/share/dill/<version>/pkl, downloaded before
+//  4. a download from GitHub releases into 3
 package loader
 
 import (
@@ -82,7 +85,20 @@ func resolve(ctx context.Context) (string, error) {
 			return "", fmt.Errorf("%s is no longer supported; managed downloads use pinned checksums; use DILL_PKL_PATH for an explicitly installed binary", key)
 		}
 	}
-	if p := Installed(); p != "" {
+	// 1. Explicit env override.
+	if p := os.Getenv("DILL_PKL_PATH"); p != "" {
+		if own != nil {
+			logUsed(ctx, p)
+		}
+		return p, nil
+	}
+	if own != nil {
+		return unpack(ctx, filepath.Dir(filepath.Dir(cachePath())), own, pinnedSum())
+	}
+
+	// 2. pkl already in PATH.
+	if p, err := exec.LookPath("pkl"); err == nil {
+		logUsed(ctx, p)
 		return p, nil
 	}
 
@@ -99,21 +115,16 @@ func resolve(ctx context.Context) (string, error) {
 	return downloadPkl(ctx, dst)
 }
 
-// Installed is the pkl that is already here: DILL_PKL_PATH, then pkl beside the
-// running program, then in PATH. It is "" when there is none.
-func Installed() string {
-	if p := os.Getenv("DILL_PKL_PATH"); p != "" {
-		return p
+// logUsed says, with -v, which pkl is used where it is not this program's own.
+func logUsed(ctx context.Context, path string) {
+	if !logger.Debugging() {
+		return
 	}
-	if self, err := os.Executable(); err == nil {
-		if self, err = filepath.EvalSymlinks(self); err == nil {
-			if p, err := exec.LookPath(filepath.Join(filepath.Dir(self), "pkl")); err == nil {
-				return p
-			}
-		}
+	version, err := Version(ctx, path)
+	if err != nil {
+		version = "unknown"
 	}
-	p, _ := exec.LookPath("pkl")
-	return p
+	logger.Debug("using pkl", "path", path, "version", version)
 }
 
 func cachePath() string {
@@ -229,28 +240,39 @@ func releaseURL() (string, error) {
 }
 
 func verifyDownloadedPkl(path string) error {
-	url, err := releaseURL()
-	if err != nil {
-		return err
-	}
-	expected := toolchain.SHA256[filepath.Base(url)]
+	expected := pinnedSum()
 	if expected == "" {
-		return fmt.Errorf("no trusted checksum for %s", filepath.Base(url))
+		return fmt.Errorf("no trusted checksum for %s/%s", runtime.GOOS, runtime.GOARCH)
 	}
 
-	f, err := os.Open(path)
+	got, err := fileSum(path)
 	if err != nil {
-		return fmt.Errorf("opening downloaded pkl for verification: %w", err)
+		return fmt.Errorf("reading downloaded pkl for verification: %w", err)
 	}
-	defer f.Close()
-
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return fmt.Errorf("hashing downloaded pkl: %w", err)
-	}
-	got := hex.EncodeToString(h.Sum(nil))
 	if !strings.EqualFold(got, expected) {
 		return fmt.Errorf("downloaded pkl checksum mismatch: got %s, want %s", got, expected)
 	}
 	return nil
+}
+
+// pinnedSum is the checksum pinned for this system's pkl, or "".
+func pinnedSum() string {
+	url, err := releaseURL()
+	if err != nil {
+		return ""
+	}
+	return toolchain.SHA256[filepath.Base(url)]
+}
+
+func fileSum(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }

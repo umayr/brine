@@ -62,7 +62,6 @@ jobs:
           python3 dill/scripts/package-schema.py --version "${VERSION#v}" --output release/schema
           scripts/full-checks.sh step release-files
           mv bin/dist release/programs
-          mv bin/archives release/archives
       - name: Check the programs' version and toolchain
         run: |
           test "$(release/programs/dill-linux-amd64 version)" = "$VERSION"
@@ -160,7 +159,7 @@ jobs:
             revision=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image")
             test "$revision" = "$(git rev-parse HEAD)"
             echo "Checking $platform Brine $VERSION"
-            test "$(docker run --rm --platform "$platform" "$image" --version)" = "$VERSION"
+            test "$(docker run --rm --platform "$platform" "$image" --version | head -n 1)" = "$VERSION"
             echo "Checking $platform Dill $VERSION"
             test "$(docker run --rm --platform "$platform" --entrypoint dill "$image" version)" = "$VERSION"
             echo "Checking $platform writes the schema that this release publishes"
@@ -232,8 +231,8 @@ jobs:
           python3 dill/scripts/publish-schema.py --tag "$VERSION" --artifacts release/schema --registry .registry \
             --binary release/programs/dill-darwin-arm64 --binary release/programs/dill-darwin-amd64 \
             --binary release/programs/dill-linux-arm64 --binary release/programs/dill-linux-amd64 \
-            --binary release/archives/brine-darwin-arm64.tar.gz --binary release/archives/brine-darwin-amd64.tar.gz \
-            --binary release/archives/brine-linux-arm64.tar.gz --binary release/archives/brine-linux-amd64.tar.gz
+            --binary release/programs/brine-darwin-arm64 --binary release/programs/brine-darwin-amd64 \
+            --binary release/programs/brine-linux-arm64 --binary release/programs/brine-linux-amd64
       - name: Verify real HTTPS publication from empty cache
         run: |
           for attempt in $(seq 1 12); do

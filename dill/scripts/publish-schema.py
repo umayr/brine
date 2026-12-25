@@ -39,7 +39,7 @@ def binary_manifest(binaries):
         raise RuntimeError('duplicate release binary name')
     lines = []
     for path in sorted(binaries, key=lambda path: path.name):
-        if not re.fullmatch(r'dill-[a-z0-9]+-[a-z0-9]+|brine-[a-z0-9]+-[a-z0-9]+\.tar\.gz', path.name):
+        if not re.fullmatch(r'(dill|brine)-[a-z0-9]+-[a-z0-9]+', path.name):
             raise RuntimeError(f'invalid release binary name: {path.name!r}')
         digest = hashlib.sha256()
         with path.open('rb') as stream:

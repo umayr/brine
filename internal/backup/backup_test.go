@@ -398,6 +398,20 @@ func TestProjectCopiesAreCapturedLikeStackFiles(t *testing.T) {
 	}
 }
 
+// The Pkl Brine unpacks from itself is not its state.
+func TestBackupLeavesUnpackedPklOut(t *testing.T) {
+	src, root := fixture(t)
+	unpacked := filepath.Join(src.Dirs[0].Path, "pkl", "0.31.1")
+	must(t, os.MkdirAll(unpacked, 0o755))
+	must(t, os.WriteFile(filepath.Join(unpacked, "pkl"), []byte("program"), 0o755))
+	destination := filepath.Join(root, "backups")
+	name, err := Take(context.Background(), destination, src)
+	must(t, err)
+	if _, err := os.Lstat(filepath.Join(destination, name, "files", "data", "pkl")); !os.IsNotExist(err) {
+		t.Fatal("Pkl was captured", err)
+	}
+}
+
 // What agents proposed is left out, and so are the MCP server's settings: a
 // restored Brine has it off.
 func TestBackupLeavesAgentsOut(t *testing.T) {

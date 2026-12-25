@@ -143,6 +143,11 @@ func prefixed(prefix string, logf func(format string, args ...any)) func(format 
 	return func(format string, args ...any) { logf(prefix+format, args...) }
 }
 
+// pklFolder is where the Pkl inside this program is unpacked: in the data
+// folder, which a service account without a home has too, and which Brine's
+// backups leave out.
+func pklFolder(data string) string { return filepath.Join(data, "pkl") }
+
 // localDeployOpener is deployOpener for Brine's own host: Dill's state, the Pkl
 // cache and uploaded projects in <data>/local-agent, the secret files folder of
 // local operations, and a folder for each stack's relative bind mounts.
@@ -159,7 +164,7 @@ func localDeployOpener(dataDir, secretsDir, engineName, engineHost string, image
 		secretsDir = secretfiles.DefaultDir
 	}
 	dir := filepath.Join(data, "local-agent")
-	return deployOpener(dir, secretsDir, "", engineName, socket, pairedBindRoot(dir), true, image)
+	return deployOpener(dir, secretsDir, "", pklFolder(data), engineName, socket, pairedBindRoot(dir), true, image)
 }
 
 // localValidateOptions locates Pkl and the Pkl cache for validating and
@@ -170,7 +175,7 @@ func localValidateOptions(dataDir string) (*host.ValidateOptions, error) {
 	if err != nil {
 		return nil, err
 	}
-	pkl, _, err := host.FindPkl(context.Background(), "")
+	pkl, _, err := host.FindPkl(context.Background(), "", pklFolder(data))
 	if err != nil {
 		return nil, err
 	}
