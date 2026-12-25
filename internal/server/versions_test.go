@@ -125,6 +125,19 @@ func TestReadAVersion(t *testing.T) {
 	f.api(http.MethodGet, "/api/stacks/web/versions", "", 409, "Git")
 }
 
+// saves are who and what made a stack's versions, oldest first.
+func saves(t *testing.T, s *Server, stack string) (all []string) {
+	t.Helper()
+	st, err := s.Stacks.Get(stack)
+	testutil.OK(t, err)
+	versions, err := s.versions.List(t.Context(), st, 0, -1)
+	testutil.OK(t, err)
+	for _, v := range slices.Backward(versions) {
+		all = append(all, strings.TrimSpace(string(v.How)+" "+v.By))
+	}
+	return all
+}
+
 var seenField = regexp.MustCompile(`name="seen" value="([0-9a-f]+)"`)
 
 // review opens the review of a restore and returns the form it would send.

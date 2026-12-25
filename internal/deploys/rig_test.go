@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
@@ -33,6 +34,7 @@ func newRig(t *testing.T, with ...func(*Deps)) *rig {
 	r := &rig{stacks: stacks, host: &hosttest.DeployHost{}, checks: filepath.Join(t.TempDir(), "checks.json"), records: t.TempDir()}
 	where := &Hosts{Local: r.host, Paired: &hosttest.DeployDir{Host: r.host, Listed: []hosts.Host{{ID: "h1", Name: "edge", Connected: true}}}}
 	d := Deps{Stacks: stacks, Requests: hosttest.Requests(nil, hostdeploy.NewStore(r.records)), Hosts: where, Git: git.New(), Checks: r.checks}
+	d.Versions = history.Open(t.Context(), t.TempDir(), stacks, d.Git)
 	for _, set := range with {
 		set(&d)
 	}

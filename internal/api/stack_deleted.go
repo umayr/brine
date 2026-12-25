@@ -37,8 +37,8 @@ func (h *stackHandler) dropVersions(ctx context.Context, name string) {
 }
 
 // removeStack deletes Brine's record of a stack and its history, then what was set
-// to act on it. A trigger that could not be deleted names no stack and runs nothing; the
-// Webhooks page lists it as such.
+// to act on it. A trigger that could not be deleted names no stack and runs
+// nothing; the Webhooks page lists it as such.
 func (h *stackHandler) removeStack(ctx context.Context, stack *store.Stack) error {
 	if err := h.Stacks.Delete(stack.Name); err != nil {
 		return err

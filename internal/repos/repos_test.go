@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gitpkg "github.com/umayr/brine/internal/git"
+	"github.com/umayr/brine/internal/history"
 	"github.com/umayr/brine/internal/store"
 )
 
@@ -385,12 +386,18 @@ func TestSwitch(t *testing.T) {
 	if err := r.s.Switch(ctx, id, "web", "web", c.Token); !errors.Is(err, ErrStale) {
 		t.Fatal(err)
 	}
-	if st, _ := r.stacks.Get("web"); st.Git != nil {
+	old, _ := r.stacks.Get("web")
+	if old.Git != nil {
 		t.Fatal("switched on a stale review")
 	}
+	r.s.versions = history.Open(ctx, r.data, r.stacks, gitpkg.New())
 	c, _ = r.s.Compare(ctx, id, "web", "web")
 	if err := r.s.Switch(ctx, id, "web", "web", c.Token); err != nil {
 		t.Fatal(err)
+	}
+	// What the stack was is its last version.
+	if _, files, err := r.s.versions.Read(ctx, old, 1); err != nil || !strings.Contains(string(files["compose.pkl"].Content), "edited") {
+		t.Fatal(files, err)
 	}
 	st, err := r.stacks.Get("web")
 	if err != nil || st.Git.Repository != id || st.Entrypoint != "main.pkl" || !strings.Contains(r.read("web", "main.pkl"), "from git") {

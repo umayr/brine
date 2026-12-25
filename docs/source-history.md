@@ -25,8 +25,8 @@ now. A viewer sees only the requests.
 ## Restore
 
 **Restore** at a version shows what would change in the files and the
-entrypoint. Then **Restore version N** writes them and keeps them as a new
-version. Only an owner signed in with a browser can.
+entrypoint. **Restore** there writes them and keeps them as a new version. Only
+an owner signed in with a browser can.
 
 - **Nothing is deployed.** Plan it on the stack's page. Until your apply
   succeeds, schedules, triggers, runs, backups and the API are refused for the
@@ -54,4 +54,5 @@ include. It needs Git 2.36 or later, which the container image has. Without it
 Brine works as before, and **History** says that no versions are kept.
 
 API: [`GET /api/stacks/{name}/versions`](api.md), for whoever may read the
-stack's files. A token cannot restore or clear.
+stack's files. `how` is `browser`, `api`, `agent`, `update-rule`, `restore` or
+`outside`. A token cannot restore or clear.

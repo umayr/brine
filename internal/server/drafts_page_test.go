@@ -93,6 +93,9 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 	if by, err := rig.stacks.Changers("app"); err != nil || len(by) != 1 || strings.Contains(fmt.Sprint(by), "bot") {
 		t.Fatal("whoever accepted it is not named as its author:", by, err)
 	}
+	if got := saves(t, rig.s, "app"); !slices.Equal(got, []string{"outside", "agent local"}) {
+		t.Fatal(got)
+	}
 	if w := rig.page("GET", "/drafts/"+id, nil); w.Code != 404 {
 		t.Fatal(w.Code)
 	}
@@ -112,6 +115,9 @@ func TestAPersonAcceptsADraft(t *testing.T) {
 	}
 	if rig.source("fresh", "compose.pkl") != reviewed.Files["compose.pkl"] || !strings.Contains(reviewed.Files["compose.pkl"], `name = "fresh"`) {
 		t.Fatal(rig.source("fresh", "compose.pkl"))
+	}
+	if got := saves(t, rig.s, "fresh"); !slices.Equal(got, []string{"agent local"}) {
+		t.Fatal(got)
 	}
 	// The token was never bound to the stack it proposed.
 	if w := rig.do(token, "GET", "/api/agent/stacks/fresh", nil); w.Code != 403 && w.Code != 404 {
