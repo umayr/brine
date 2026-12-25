@@ -91,9 +91,9 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 	// makes the source unavailable; a partial list is never shown as complete.
 	switch {
 	case h.hostDeploy == nil:
-		add(srcDeploys, "Host deploys", "off", "Host deploys are off.", nil)
+		add(srcDeploys, "Deploys", "off", "Deploys to hosts are off.", nil)
 	case stacksErr:
-		add(srcDeploys, "Host deploys", "unavailable", stackReason, nil)
+		add(srcDeploys, "Deploys", "unavailable", stackReason, nil)
 	default:
 		var recs []*hostdeploy.Record
 		failed := false
@@ -106,9 +106,9 @@ func (h *Handler) readActivity(ctx context.Context, now time.Time) activitySnaps
 			recs = append(recs, rows...)
 		}
 		if failed {
-			add(srcDeploys, "Host deploys", "unavailable", "Deploy records could not be read.", nil)
+			add(srcDeploys, "Deploys", "unavailable", "Deploy records could not be read.", nil)
 		} else {
-			add(srcDeploys, "Host deploys", "ok", "", deployRecords(recs, h.hostName, now, pendingAfter))
+			add(srcDeploys, "Deploys", "ok", "", deployRecords(recs, h.hostName, now, pendingAfter))
 		}
 	}
 	snap.Records = mergeActivity(oncePerRun(snap.Records))

@@ -46,6 +46,9 @@ func personName(who string) string {
 	case hostdeploy.AutomaticPlanner:
 		return "an automatic deploy"
 	}
+	if token, ok := strings.CutPrefix(who, "token:"); ok {
+		return "the token " + token
+	}
 	return strings.TrimPrefix(who, "sso:")
 }
 

@@ -129,7 +129,7 @@ func (h *Handler) stackOverviewOf(r *http.Request, stack *store.Stack, on hostRe
 		containers, v.Stale, v.StaleAt = on.stale[name], on.stale != nil, on.staleAt
 		v.StaleText = on.words
 	}
-	containers = h.markWaiting(stack, containers)
+	containers = h.namedImages(h.markWaiting(stack, containers))
 	prefix := ""
 	if stack.Host != "" {
 		prefix = "/hosts/" + url.PathEscape(stack.Host)

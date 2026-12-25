@@ -466,7 +466,7 @@ func (h *Handler) runStackBackup(w http.ResponseWriter, r *http.Request) {
 		h.renderBackups(w, r, stack, code, "", problem+" Nothing was started.")
 		return
 	}
-	h.renderBackups(w, r, stack, http.StatusOK, "Backup queued. Reload to see its result.", "")
+	h.renderBackups(w, r, stack, http.StatusOK, "Backup queued. Refresh to see its result.", "")
 }
 
 // ---------------------------------------------------------------- API

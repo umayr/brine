@@ -169,7 +169,7 @@ func (h *Handler) stackRowOf(stack *store.Stack, on hostReading, id, hostName st
 	case !on.known:
 		said = append(said, saying{levelUnknown, on.words})
 	}
-	containers = h.markWaiting(stack, serviceContainers(stack.Name, containers))
+	containers = h.namedImages(h.markWaiting(stack, serviceContainers(stack.Name, containers)))
 	stopped := h.stoppedByBrine(stack)
 	row.Pips, said = pipsOf(stack.Name, containers, stale, stopped, said)
 	var running []saying
@@ -474,7 +474,8 @@ type deployRead struct {
 	newest      *hostdeploy.Record // newest request sent, jobs left out
 	deploy      *hostdeploy.Record // newest deploy or update sent
 	driftKey    string
-	stopped     bool // see deployed.Stopped
+	stopped     bool                 // see deployed.Stopped
+	refs        map[[2]string]string // see imageRefs
 }
 
 func (h *Handler) readDeployFacts(st *store.Stack, host string) (deployRead, error) {
@@ -495,7 +496,7 @@ func (h *Handler) readDeployFacts(st *store.Stack, host string) (deployRead, err
 	if err != nil {
 		return deployRead{}, err
 	}
-	out := deployRead{host: host, born: st.CreatedAt, stamp: stamp}
+	out := deployRead{host: host, born: st.CreatedAt, stamp: stamp, refs: imageRefs(recs)}
 	for _, r := range recs {
 		if r.Host != host || r.State == hostdeploy.StateReviewed || r.ActionName() == hostdeploy.ActionJob {
 			continue

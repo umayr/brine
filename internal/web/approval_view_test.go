@@ -48,3 +48,9 @@ func TestApprovedDeployNamesBothPeople(t *testing.T) {
 		t.Errorf("without a second person it says %q", v.PlannedBy)
 	}
 }
+
+func TestTokensAreNamedInWords(t *testing.T) {
+	if got := personName("token:coding-agent"); got != "the token coding-agent" {
+		t.Fatal(got)
+	}
+}

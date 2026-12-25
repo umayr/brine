@@ -505,6 +505,9 @@ saved data. An unreadable record blocks deploys until fixed or removed.
 **Activity** and **Attention** show failures and unknown results across stacks;
 if records cannot be read, they say so.
 
+Each finished request is one line. **Details** opens what it changed and the
+table of what the host did; kept images are counted, not listed.
+
 A deploy also says who started it and what it changed against the deploy before
 it: each service's image, the Git commit or that files changed, and the names of
 changed variables. A version number is shown where the image has an

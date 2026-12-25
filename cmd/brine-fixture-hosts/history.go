@@ -62,6 +62,8 @@ func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) 
 			store.Record(host, metricshistory.Sample{At: old.Add(time.Duration(n) * time.Minute), CPU: &v})
 		}
 	}
+	// One transaction a host: a row each takes minutes on a slow disk.
+	week := map[string][]metricshistory.Sample{}
 	for i := 7 * 24 * 60; i > 0; i-- {
 		at := now.Add(-time.Duration(i) * time.Minute)
 		ago := now.Sub(at)
@@ -76,9 +78,12 @@ func enableFixtureHistory(handler *web.Handler, root string, lab *hosttest.Lab) 
 			memTotal, diskTotal := uint64(24*gib), uint64(250*gib)
 			memAvail := uint64(float64(memTotal) * (1 - *wave(1, 0.55, 0.05)))
 			diskAvail := uint64(float64(diskTotal) * (1 - *wave(2, 0.47, 0.01)))
-			store.Record(host, metricshistory.Sample{At: at, CPU: wave(0, 0.35, 0.2), Load: wave(3, 0.25, 0.15),
+			week[host] = append(week[host], metricshistory.Sample{At: at, CPU: wave(0, 0.35, 0.2), Load: wave(3, 0.25, 0.15),
 				MemoryTotal: &memTotal, MemoryAvailable: &memAvail, DiskTotal: &diskTotal, DiskAvailable: &diskAvail})
 		}
+	}
+	for host, samples := range week {
+		store.Record(host, samples...)
 	}
 	handler.SetMetricsHistory(store)
 	return func() { store.Close(); own.Close() }, nil

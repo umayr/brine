@@ -104,7 +104,7 @@ func TestAJobIsNotADeploy(t *testing.T) {
 	}
 
 	rows := deployRecords([]*hostdeploy.Record{failedJob}, func(string) string { return "this machine" }, time.Now(), time.Hour)
-	if len(rows) != 1 || rows[0].Action != "job seed" || rows[0].RecordKind != "Host job" {
+	if len(rows) != 1 || rows[0].Action != "job seed" || rows[0].RecordKind != "Job run" {
 		t.Fatalf("activity: %+v", rows)
 	}
 

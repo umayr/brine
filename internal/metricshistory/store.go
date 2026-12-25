@@ -145,20 +145,33 @@ func Open(path string, maxPages int) (*Store, error) {
 	return &Store{path: path, db: db}, nil
 }
 
-// Record stores one sample for host. After the first failure it records
-// nothing more in this run.
-func (s *Store) Record(host string, sample Sample) {
+// Record stores samples for host, in one transaction. After the first failure
+// it records nothing more in this run.
+func (s *Store) Record(host string, samples ...Sample) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.reason != "" || s.closed {
 		return
 	}
-	_, err := s.db.Exec(`INSERT OR IGNORE INTO samples (host, at, cpu, load, memory_total, memory_available, disk_total, disk_available)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, host, sample.At.Unix(), sample.CPU, sample.Load,
-		integer(sample.MemoryTotal), integer(sample.MemoryAvailable), integer(sample.DiskTotal), integer(sample.DiskAvailable))
-	if err != nil {
+	if err := s.insert(host, samples); err != nil {
 		s.reason = "Recording stopped at " + time.Now().UTC().Format(time.RFC3339) + ": " + reason(err).Error() + ". Nothing was deleted; restart Brine once it is fixed."
 	}
+}
+
+func (s *Store) insert(host string, samples []Sample) error {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, sample := range samples {
+		if _, err := tx.Exec(`INSERT OR IGNORE INTO samples (host, at, cpu, load, memory_total, memory_available, disk_total, disk_available)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, host, sample.At.Unix(), sample.CPU, sample.Load,
+			integer(sample.MemoryTotal), integer(sample.MemoryAvailable), integer(sample.DiskTotal), integer(sample.DiskAvailable)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // Stopped reports whether recording has stopped in this run.

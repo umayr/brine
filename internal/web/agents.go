@@ -570,7 +570,7 @@ func (h *Handler) draftAttention(r *http.Request, now time.Time) (items []attent
 			continue
 		}
 		at[d.Stack] = len(items)
-		items = append(items, attentionItem{Sev: attentionWarn, Title: d.Stack, Kind: "Draft to review", Reason: "Saved by " + d.Author + ". It changes nothing until you accept it.",
+		items = append(items, attentionItem{Sev: attentionWarn, Title: d.Stack, Kind: "Draft to review", Reason: "Saved by " + personName(d.Author) + ". It changes nothing until you accept it.",
 			Href: agents.ReviewPath(d.ID), Action: "Review", At: d.Saved, AtLabel: "saved"})
 	}
 	for _, id := range damaged {

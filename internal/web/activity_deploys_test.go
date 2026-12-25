@@ -70,7 +70,7 @@ func deployRecs(snap activitySnapshot) map[string]activityRecord {
 func TestActivityDeploysOffWithoutHostDeploy(t *testing.T) {
 	a := newActivityHarness(t, nil)
 	_, src := deploySource(t, a)
-	if src.State != "off" || src.Reason != "Host deploys are off." || src.Label != "Host deploys" {
+	if src.State != "off" || src.Reason != "Deploys to hosts are off." || src.Label != "Deploys" {
 		t.Fatalf("source %+v", src)
 	}
 	if body := a.session("/activity").Body.String(); !strings.Contains(body, `data-activity-off="deploys"`) {
@@ -95,7 +95,7 @@ func TestActivityDeploysFromLocalAndPairedStacks(t *testing.T) {
 		t.Fatalf("got %d records, want 2 (reviewed is skipped): %+v", len(got), got)
 	}
 	l, p := got[local.RequestID], got[paired.RequestID]
-	if l.Target != "this host" || l.Stack != "demo" || l.Action != "up" || l.Source != "UI" || !strings.HasPrefix(l.ID, "d-") || !validActivityID(l.ID) {
+	if l.Target != "this host" || l.Stack != "demo" || l.Action != "deploy" || l.Source != "Browser" || !strings.HasPrefix(l.ID, "d-") || !validActivityID(l.ID) {
 		t.Errorf("local %+v", l)
 	}
 	if p.Target != "box-one" || p.Stack != "other" || p.Action != "down" || p.Outcome != outFailed {
@@ -214,7 +214,7 @@ func TestActivityDeployDetailRenders(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("status %d: %s", w.Code, body)
 	}
-	for _, want := range []string{"Host deploy", "box-one", "agent went away", rec.RequestID, "Unknown (acknowledged)", "/stacks/demo?tab=history"} {
+	for _, want := range []string{"Stack action", "box-one", "agent went away", rec.RequestID, "Unknown (acknowledged)", "/stacks/demo?tab=history"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("detail lacks %q", want)
 		}
@@ -236,7 +236,7 @@ func TestActivityDeploySourceFollowsTheActor(t *testing.T) {
 	for _, r := range deployRecords(recs, func(string) string { return "this machine" }, time.Now(), time.Minute) {
 		got = append(got, r.Actor+"="+r.Source)
 	}
-	if want := []string{"admin=UI", "api: ci=API", "webhook: nightly=Webhook", "git: abc1234=Git auto-deploy"}; strings.Join(got, ",") != strings.Join(want, ",") {
+	if want := []string{"admin=Browser", "api: ci=API", "webhook: nightly=Webhook", "git: abc1234=Git auto-deploy"}; strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("got %v", got)
 	}
 }

@@ -126,6 +126,15 @@ func oncePerRun(records []activityRecord) []activityRecord {
 	return slices.DeleteFunc(records, func(r activityRecord) bool { return r.Kind == srcWebhooks && r.run != "" && sent[r.run] })
 }
 
+// plainAction is an action in words: Dill calls a deploy "up". Records keep
+// Dill's name.
+func plainAction(action string) string {
+	if action == hostdeploy.ActionUp {
+		return "deploy"
+	}
+	return action
+}
+
 // deployRecords adapts deploy records kept for paired hosts and Brine's own
 // agent. A reviewed record was never sent, so it is not activity. Dill's outcome
 // and reason are shown as reported; a running or unanswered send older than
@@ -141,22 +150,22 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 			when = *r.SentAt
 		}
 		rec := activityRecord{
-			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Host deploy",
-			When: when, Action: r.ActionName(), Stack: r.Stack, Target: hostName(r.Host), Source: "UI", Actor: r.Actor,
+			ID: hashID("d", r.Host+"\x00"+r.Stack+"\x00"+r.RequestID), Kind: srcDeploys, RecordKind: "Stack action",
+			When: when, Action: plainAction(r.ActionName()), Stack: r.Stack, Target: hostName(r.Host), Source: "Browser", Actor: r.Actor,
 		}
 		if rec.Action == hostdeploy.ActionJob {
-			rec.RecordKind = "Host job"
+			rec.RecordKind = "Job run"
 		}
 		rec.run = r.Stack + "\x00" + r.RequestID
 		// Automation names itself in the actor: "api: <token>", "webhook: <trigger>",
 		// "schedule: <trigger>", "git: <commit>".
 		switch {
 		case strings.HasPrefix(r.Actor, ScheduleActor):
-			rec.Source, rec.RecordKind = "Schedule", "Host deploy (schedule)"
+			rec.Source, rec.RecordKind = "Schedule", "Stack action by schedule"
 		case strings.HasPrefix(r.Actor, "webhook: "):
-			rec.Source, rec.RecordKind = "Webhook", "Host deploy (webhook)"
+			rec.Source, rec.RecordKind = "Webhook", "Stack action by webhook"
 		case strings.HasPrefix(r.Actor, GitAutoDeployActor):
-			rec.Source, rec.RecordKind = "Git auto-deploy", "Host deploy (Git auto-deploy)"
+			rec.Source, rec.RecordKind = "Git auto-deploy", "Stack action by Git auto-deploy"
 		case strings.HasPrefix(r.Actor, "api: "):
 			rec.Source = "API"
 		}
@@ -214,7 +223,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		snapshotFields(r, func(label, value string) { addField(&rec.Fields, label, value) })
 		addField(&rec.Fields, "Request ID", r.RequestID)
 		addField(&rec.Fields, "Host", hostName(r.Host))
-		addField(&rec.Fields, "Action", r.ActionName())
+		addField(&rec.Fields, "Action", plainAction(r.ActionName()))
 		if job, retry := r.Job(); job != "" {
 			rec.Action = recordAction(r)
 			addField(&rec.Fields, "Job", job)
@@ -224,7 +233,7 @@ func deployRecords(recs []*hostdeploy.Record, hostName func(string) string, now 
 		}
 		// A per-service action names its services, in the row and in a field.
 		if services := r.Services(); len(services) > 0 {
-			rec.Action = r.ActionName() + " (" + strings.Join(services, ", ") + ")"
+			rec.Action = plainAction(r.ActionName()) + " (" + strings.Join(services, ", ") + ")"
 			addField(&rec.Fields, "Services", strings.Join(services, ", "))
 		}
 		addField(&rec.Fields, "Recorded state", r.State)
@@ -295,7 +304,7 @@ func webhookRecords(reqs []webhooks.IncomingRequest, names activityNames) []acti
 		}
 		rec := activityRecord{
 			ID: hashID("w", r.ID), Kind: srcWebhooks, RecordKind: "Webhook request",
-			When: r.CreatedAt, Finished: r.UpdatedAt, Action: b.Action, Stack: stack,
+			When: r.CreatedAt, Finished: r.UpdatedAt, Action: plainAction(b.Action), Stack: stack,
 			Target: target, Source: "Webhook", Actor: "webhook: " + b.Name,
 		}
 		if b.Schedule != nil {

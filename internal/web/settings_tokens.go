@@ -33,10 +33,14 @@ type tokenSettingsData struct {
 }
 
 type tokenRow struct {
-	ID, Name, Role, Ends, Whose string
-	Scope                       string // of a limited token, or one for an agent
-	Used                        string // of a limited token
-	Expired                     bool
+	ID, Name, Role, Whose string
+	Ends                  time.Time
+	Scope                 string // of a limited token, or one for an agent
+	// UsedAt is a limited token's last use, and Used what stands for it
+	// where there is none.
+	UsedAt  *time.Time
+	Used    string
+	Expired bool
 }
 
 func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, data *tokenSettingsData) {
@@ -52,11 +56,11 @@ func (h *Handler) tokenPage(w http.ResponseWriter, r *http.Request, status int, 
 			} else if auth.RoleOf(r) == auth.RoleOwner {
 				data.Holders = true
 			}
-			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: tokenScope(t), Ends: t.Expires.UTC().Format("2 Jan 2006"), Expired: t.Expired, Whose: whose, Used: "not recorded"}
+			row := tokenRow{ID: t.ID, Name: t.Name, Role: tokenRole(t), Scope: tokenScope(t), Ends: t.Expires, Expired: t.Expired, Whose: whose, Used: "not recorded"}
 			if t.Limit != nil {
 				data.Limited, row.Used = true, "never"
 				if !t.Used.IsZero() {
-					row.Used = t.Used.UTC().Format("2 Jan 2006, 15:00 UTC")
+					row.UsedAt = &t.Used
 				}
 			}
 			data.Tokens = append(data.Tokens, row)

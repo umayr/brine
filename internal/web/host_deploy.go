@@ -531,6 +531,10 @@ type hostRecordView struct {
 	RemovalNotes []string
 	// Restored says what a restore that worked leaves behind.
 	Restored string
+	// KeptImages counts the images left on purpose, which are not listed.
+	KeptImages int
+	// Compact shows a settled record of the history as one line.
+	Compact bool
 }
 
 type hostNoticeData struct {
@@ -611,6 +615,17 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 	}
 	d.Commands, d.CommandsLeftOut = commandsOf(plan), plan.GetCommands().GetLeftOut()
 	d.CommandsUnreported = plan.GetCommands() == nil && (d.Deploys || d.ActionName == hostdeploy.ActionJob)
+	// Records that cannot be read leave the IDs without their tags.
+	records, _ := h.ownRecords(rec.Stack)
+	refs, planned := imageRefs(records), imagesOf(rec)
+	// tagOf is what the service's image with this ID was deployed as.
+	tagOf := func(service, id string) string {
+		short := hostdeploy.ShortImageID(id)
+		if image := planned[service]; short != "" && image.id == short && !bareImage(image.ref) {
+			return image.ref
+		}
+		return refs[[2]string{service, short}]
+	}
 	for _, c := range plan.GetChanges() {
 		if c.GetVerb() == "none" {
 			d.Quiet++
@@ -619,13 +634,22 @@ func reviewView(ctx context.Context, h *Handler, rec *hostdeploy.Record, csrf st
 		ch := hostChange{Verb: c.GetVerb(), Kind: c.GetResource().GetKind(), Name: c.GetResource().GetName(), Service: c.GetResource().GetService(), External: c.GetExternal(), Detail: c.GetDetail()}
 		for _, f := range c.GetFields() {
 			before, after := f.GetBefore(), f.GetAfter()
-			if f.GetName() == "image_id" {
-				before, after = withVersion(rec, before), withVersion(rec, after)
+			switch f.GetName() {
+			case "image_id":
+				before = taggedImage(rec, tagOf(ch.Service, before), before)
+				after = taggedImage(rec, tagOf(ch.Service, after), after)
+			case "image":
+				if ref := tagOf(ch.Service, before); bareImage(before) && ref != "" {
+					before = taggedImage(rec, ref, hostdeploy.ShortImageID(before))
+				}
 			}
 			ch.Fields = append(ch.Fields, hostField{Name: fieldLabel(f.GetName()), Before: before, After: after, Redacted: f.GetRedacted()})
 		}
 		if info := c.GetContainer(); info != nil {
 			ch.Container = &hostContainer{Image: info.GetImage(), ID: info.GetId()}
+			if ref := tagOf(ch.Service, info.GetImage()); bareImage(info.GetImage()) && ref != "" {
+				ch.Container.Image = ref
+			}
 			if info.GetCreated() != nil {
 				ch.Container.Created = info.GetCreated().AsTime()
 			}
@@ -778,6 +802,10 @@ func (h *Handler) recordView(rec *hostdeploy.Record, csrf string) *hostRecordVie
 		v.Detail = res.GetDetail()
 		for _, r := range res.GetResources() {
 			row := hostResourceRow{Kind: r.GetResource().GetKind(), Name: r.GetResource().GetName(), Verb: r.GetVerb(), State: r.GetState(), Reason: r.GetReason(), Detail: r.GetDetail()}
+			if row.Kind == "image" && row.State == "kept" {
+				v.KeptImages++
+				continue
+			}
 			if row.Kind == "snapshot" {
 				row.Name, row.State = r.GetResource().GetService(), hostdeploy.SnapshotWord(row.Verb, row.State)
 				if row.Verb == "keep" && row.State == "kept" {
@@ -1667,6 +1695,7 @@ func (h *Handler) hostHistory(w http.ResponseWriter, r *http.Request) {
 	data.Refusals, data.RefusalsUnread = refusals, err != nil
 	h.offerGoBack(r.Context(), stack.Name, host, data.Rows)
 	for _, v := range data.Rows {
+		v.Compact = !v.CanAcknowledge
 		v.limit(mayOf(r))
 	}
 	if data.Blocking != nil {

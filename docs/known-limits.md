@@ -154,7 +154,7 @@ with `"always"`, Docker would start after a reboot what you stopped.
 - **Do:** pull it again; untick images other tools rely on.
 
 ## Docker 29 drops an image you build over
-- **You see:** after a build on the host, containers show a bare image ID, and
+- **You see:** after a build on the host, `docker ps` shows a bare image ID, and
   **Go back to this version** says the image is not there.
 - **Why:** with the containerd image store, building over a tag deletes the old
   image, even while a container runs it. The container still restarts, so

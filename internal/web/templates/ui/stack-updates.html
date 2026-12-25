@@ -1,7 +1,7 @@
 {{define "stack-updates"}}
 <div id="stack-updates" class="stack-updates" role="status">
   {{if .Available}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "update available")}}<span>{{range $i, $s := .Available}}{{if $i}}, {{end}}{{$s}}{{end}}</span>
-  {{else if not .Known}}<span>Updates: not known</span>
+  {{else if not .Known}}<span>Updates: not known{{if not .Note}}, {{if .Enabled}}not checked since the last deploy{{else}}checks are off{{end}}{{end}}</span>
   {{else if not (or .Unclear .Pinned)}}<span>{{if .Current}}No newer images{{else}}Updates: nothing running to check{{end}}</span>{{end}}
   {{range .Pinned}}{{template "ui/state" (dict "Tone" "warn" "Mark" "waiting" "Label" "pin outdated")}}<span>{{.Service}}: the tag has a newer image. Update will not fetch it; edit the digest in the stack file to</span><code class="stack-mono stack-break">{{.Digest}}</code><button type="button" class="ui-button ui-button-ghost ui-button-xs" data-copy="{{.Digest}}" aria-label="Copy the new digest of {{.Service}}"><span>Copy</span></button>{{end}}
   {{range $i, $s := .Unclear}}{{if or $i $.Available $.Pinned}}{{end}}<span>{{$s.Service}}: cannot tell, {{$s.Reason}}</span>{{end}}

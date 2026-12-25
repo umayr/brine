@@ -51,7 +51,7 @@ func (h *Handler) containerDetail(w http.ResponseWriter, r *http.Request) {
 	h.render(w, r, "containers/detail.html", &containerDetailData{
 		pageData:         pageData{Page: "containers", ParentHref: "/containers"},
 		Crumbs:           []Crumb{{Label: "Containers", Href: "/containers"}, {Label: c.Name}},
-		Container:        shownLabels(r, c),
+		Container:        shownLabels(r, &h.namedImages([]engine.ContainerInfo{*c})[0]),
 		MetricsAvailable: h.hasContainerMetrics(),
 		ConsoleAvailable: h.consoleShown(r, "") && engine.ConsoleCandidate(c),
 	})
@@ -65,7 +65,7 @@ func (h *Handler) containerRows(w http.ResponseWriter, r *http.Request) {
 		h.renderPartial(w, r, "container-list-error", err.Error())
 		return
 	}
-	tree := containerTree(localGroupID, h.machineName(r.Context()), containers, h.brineStacks(), false)
+	tree := containerTree(localGroupID, h.machineName(r.Context()), h.namedImages(containers), h.brineStacks(), false)
 	tree.offerBring(mayOf(r))
 	h.renderPartial(w, r, "container-tree", tree)
 }
