@@ -266,11 +266,11 @@ func TestAChangeIsSentOnceAndItsEndIsTold(t *testing.T) {
 }
 
 func TestUpdate(t *testing.T) {
-	var asked []string
+	asked := make(chan string, 9)
 	b := serve(t, map[string]http.HandlerFunc{
 		"POST /api/stacks/{name}/update/pull": func(w http.ResponseWriter, r *http.Request) {
 			data, _ := io.ReadAll(r.Body)
-			asked = append(asked, r.PathValue("name")+string(data))
+			asked <- r.PathValue("name") + string(data)
 			switch r.PathValue("name") {
 			case "app":
 				says(200, aPlan)(w, r)
@@ -291,8 +291,11 @@ func TestUpdate(t *testing.T) {
 	if got := b.run("update", "lost"); got.code != exitFailed || !strings.Contains(got.err, "Nothing was deployed") {
 		t.Errorf("%+v", got)
 	}
-	if want := `app{"rollback":true} same{"rollback":false} lost{"rollback":true}`; strings.Join(asked, " ") != want {
-		t.Error(asked)
+	close(asked)
+	for _, want := range []string{`app{"rollback":true}`, `same{"rollback":false}`, `lost{"rollback":true}`, ""} {
+		if got := <-asked; got != want {
+			t.Errorf("asked %q, want %q", got, want)
+		}
 	}
 }
 
