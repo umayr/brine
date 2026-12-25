@@ -381,7 +381,7 @@ func TestConsumersSaveHasItsNetwork(t *testing.T) {
 		}
 	}
 	var log []string
-	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {NetworkMode: "none"}, "web": {NetworkOwner: "vpn", Snapshot: dump()}},
+	err := deployCut(context.Background(), t, e, map[string]*config.Service{"vpn": {}, "web": {NetworkOwner: "vpn", Snapshot: dump()}},
 		DeployOptions{SavedData: SavedData{Snapshots: &saveRecords{log: &log}}})
 	if err != nil || len(order) < 2 || order[0] != "network" || order[1] != "save" {
 		t.Fatal(order, err)
