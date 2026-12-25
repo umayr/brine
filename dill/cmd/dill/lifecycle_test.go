@@ -92,6 +92,18 @@ func TestTeardownAggregatesDistinctFailuresAndContinues(t *testing.T) {
 	})
 }
 
+// An image something else still needs is kept, which is no failure.
+func TestTeardownKeepsAnImageInUse(t *testing.T) {
+	f := &distinctLifecycleFailures{failingLifecycleEngine: &failingLifecycleEngine{fakeEngine: newFakeEngine()},
+		imageErr: fmt.Errorf("%w: a container uses it", orchestrator.ErrImageKept)}
+	withTestRuntime(t, f, testConfig(), func() {
+		stdout, _, err := captureCommand(t, "", func() error { return run([]string{"teardown", "--yes"}) })
+		if err != nil || !strings.Contains(stdout, "a container uses it") {
+			t.Fatalf("%v %q", err, stdout)
+		}
+	})
+}
+
 type teardownInventoryFailureEngine struct {
 	*failingLifecycleEngine
 	volumeListErr, containerListErr error

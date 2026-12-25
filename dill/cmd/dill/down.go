@@ -327,7 +327,7 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 		errs = append(errs, &orchestrator.ResourceError{Operation: "list kept images", Resource: sn, Err: err})
 	}
 	for _, k := range kept {
-		if err := engine.RemoveImage(ctx, k.Ref, false); err != nil {
+		if err := engine.RemoveImage(ctx, k.Ref, false); err != nil && !keptImage(opts, k.Ref, err) {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove kept image (resource may be retained)", Resource: k.Ref, Err: err})
 		}
 	}
@@ -368,10 +368,22 @@ func runTeardown(ctx context.Context, opts commandOptions, args []string) error 
 			// names an image has.
 			ref = svc.Image
 		}
-		if err := engine.RemoveImage(ctx, ref, forced); err != nil {
+		if err := engine.RemoveImage(ctx, ref, forced); err != nil && !keptImage(opts, svc.Image, err) {
 			errs = append(errs, &orchestrator.ResourceError{Operation: "remove image (resource may be retained)", Resource: svc.Image, ID: id, Err: err})
 		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// keptImage says that the engine kept an image because something still needs it,
+// and why. The teardown has then done what it can.
+func keptImage(opts commandOptions, image string, err error) bool {
+	if !errors.Is(err, orchestrator.ErrImageKept) {
+		return false
+	}
+	if !opts.Quiet {
+		printProgress(image, "image kept: "+err.Error())
+	}
+	return true
 }
