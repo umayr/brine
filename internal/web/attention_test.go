@@ -81,7 +81,36 @@ func TestBuildAttention(t *testing.T) {
 				{ID: "2", Name: "indexer", State: "exited", Status: "Exited (137) 18 minutes ago", Stack: "media"},
 				{ID: "3", Name: "cache", State: "restarting", Status: "Restarting", Stack: "media"},
 			}},
-			want: []string{"err:media:indexer crashed, +1"},
+			want: []string{"err:media:indexer was killed, +1"},
+		},
+		{
+			name: "a kill is wrong unless it was the end of a stop",
+			in: attentionInput{Now: attentionNow, Stacks: []*store.Stack{stack("media")}, Containers: []engine.ContainerInfo{
+				{ID: "1", Name: "wealthfolio-old", State: "exited", Status: "Exited (137) 3 hours ago", Killed: engine.KilledByStop},
+				{ID: "2", Name: "asked", State: "exited", Status: "Exited (143) 3 hours ago"},
+				{ID: "3", Name: "stray", State: "exited", Status: "Exited (137) 3 hours ago"},
+				{ID: "4", Name: "big", State: "exited", Status: "Exited (137) 3 hours ago", Killed: engine.KilledByMemory},
+				{ID: "5", Name: "jellyfin", State: "exited", Status: "Exited (137) 3 hours ago", Stack: "media", Killed: engine.KilledByStop}}},
+			want: []string{"err:big:crashed", "err:stray:was killed"},
+		},
+		{
+			name: "another tool's crash is told for a week, and longer when its time is not known",
+			in: attentionInput{Now: attentionNow, Stacks: []*store.Stack{stack("media")}, Containers: []engine.ContainerInfo{
+				{ID: "1", Name: "six", State: "exited", Status: "Exited (1) 6 days ago"},
+				{ID: "2", Name: "seven", State: "exited", Status: "Exited (1) 7 days ago"},
+				{ID: "3", Name: "killed", State: "exited", Status: "Exited (137) 2 weeks ago"},
+				{ID: "4", Name: "gone", State: "dead", Status: "Dead"},
+				{ID: "5", Name: "untimed", State: "exited", Status: "Exited (1) 292 years ago"},
+				{ID: "6", Name: "codeless", State: "exited", Status: "Exited"},
+				{ID: "7", Name: "job", State: "exited", Status: "Exited (1) 3 weeks ago", Labels: map[string]string{"dill.job-stack": "byhand", "dill.job-name": "dump"}},
+				{ID: "8", Name: "jellyfin", State: "exited", Status: "Exited (1) 3 weeks ago", Stack: "media"}}},
+			want: []string{"err:gone:crashed", "err:media:jellyfin crashed", "err:six:crashed", "err:untimed:crashed", "unknown:codeless:state not known"},
+		},
+		{
+			name: "while Brine's stacks cannot be read, no container is said to be another's",
+			in: attentionInput{Now: attentionNow, StacksUnavailable: true, Containers: []engine.ContainerInfo{
+				{ID: "1", Name: "old", State: "exited", Status: "Exited (1) 3 weeks ago"}}},
+			want: []string{"err:Stacks:Inventory unavailable", "err:old:crashed"},
 		},
 		{
 			name: "a managed stack that was stopped is no news",
@@ -348,7 +377,7 @@ func TestUnhealthyReasonCarriesTheHealth(t *testing.T) {
 		"Up 42 seconds":             "Up 42 seconds (unhealthy)",
 		"Up 21 seconds (unhealthy)": "Up 21 seconds (unhealthy)",
 	} {
-		p, ok := problemOf(engine.ContainerInfo{Name: "api", State: "running", Status: status, HealthStatus: &unhealthy}, false)
+		p, ok := problemOf(engine.ContainerInfo{Name: "api", State: "running", Status: status, HealthStatus: &unhealthy})
 		if !ok || p.Kind != "Unhealthy" || p.Status != want {
 			t.Errorf("%q: %+v", status, p)
 		}

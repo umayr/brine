@@ -484,29 +484,31 @@ func TestSharedReadsByMethod(t *testing.T) {
 // and one that ended by itself with an error is, in the same words.
 func TestOneRuleForStoppedAndCrashed(t *testing.T) {
 	for _, tc := range []struct {
-		status  string
-		stopped bool // Brine's records say it stopped the stack
-		level   string
-		words   string
+		status string
+		killed string // why, where that is known
+		level  string
+		words  string
 	}{
-		{"Exited (0) 2 hours ago", false, levelOff, "stopped"},
-		{"Exited (143) 2 hours ago", false, levelOff, "stopped"},
-		{"Exited (137) 2 hours ago", true, levelOff, "stopped"},
-		{"Exited (137) 2 hours ago", false, levelWrong, "db crashed"},
-		{"Exited (1) 2 hours ago", true, levelWrong, "db crashed"},
+		{"Exited (0) 2 hours ago", "", levelOff, "stopped"},
+		{"Exited (143) 2 hours ago", "", levelOff, "stopped"},
+		{"Exited (137) 2 hours ago", engine.KilledByStop, levelOff, "stopped"},
+		{"Exited (137) 2 hours ago", "", levelWrong, "db was killed"},
+		{"Exited (137) 2 hours ago", engine.KilledByMemory, levelWrong, "db crashed"},
+		{"Exited (1) 2 hours ago", engine.KilledByStop, levelWrong, "db crashed"},
 	} {
 		list := []engine.ContainerInfo{stackContainer("app", "db", "exited", tc.status)}
-		_, said := pipsOf("app", list, false, tc.stopped, nil)
-		level, words, _ := verdict(append(said, runningSayings(list, tc.stopped)...))
+		list[0].Killed = tc.killed
+		_, said := pipsOf("app", list, false, nil)
+		level, words, _ := verdict(append(said, runningSayings(list)...))
 		if level != tc.level || words != tc.words {
-			t.Errorf("row of %q, stopped %v: %s %q", tc.status, tc.stopped, level, words)
+			t.Errorf("row of %q, killed %q: %s %q", tc.status, tc.killed, level, words)
 		}
-		items := containerAttention(list, map[string]bool{"app": true}, containerPlace{Stopped: map[string]bool{"app": tc.stopped}})
+		items := containerAttention(list, map[string]bool{"app": true}, containerPlace{})
 		switch {
 		case tc.level == levelOff && len(items) != 0:
-			t.Errorf("alert of %q, stopped %v: %v", tc.status, tc.stopped, summarize(items))
+			t.Errorf("alert of %q, killed %q: %v", tc.status, tc.killed, summarize(items))
 		case tc.level == levelWrong && (len(items) != 1 || items[0].Level() != levelWrong || items[0].Kind != tc.words || items[0].Since != "2 hours ago"):
-			t.Errorf("alert of %q, stopped %v: %+v", tc.status, tc.stopped, items)
+			t.Errorf("alert of %q, killed %q: %+v", tc.status, tc.killed, items)
 		}
 	}
 }

@@ -21,6 +21,9 @@ type ContainerInfo struct {
 	// Service is the dill.service label's value, set where the containers of one
 	// stack are listed.
 	Service string `json:"service,omitempty"`
+	// Killed says why one that ended with exit code 137 was killed: KilledByStop
+	// or KilledByMemory. Empty when nothing explains it or it was not read.
+	Killed string `json:"killed,omitempty"`
 	// RestartCount is the engine's restart counter. Nil means unknown (not
 	// read, unavailable, or a target that does not report it), never zero.
 	RestartCount *uint64             `json:"restart_count,omitempty"`

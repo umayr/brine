@@ -398,6 +398,9 @@ message Container {
   // image_mounts are the images mounted into it. An older agent says neither.
   string image_id = 15;
   repeated string image_mounts = 16;
+  // killed says why a container that ended with exit code 137 was killed: "stop"
+  // when someone stopped it, "out_of_memory", or empty when that is not known.
+  string killed = 17;
 }
 
 message InspectContainerRequest {

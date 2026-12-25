@@ -31,7 +31,7 @@ func (s *Server) keptSamples(target webhooks.Resource, stacks map[string]*store.
 		sample := keptSample{stack: st, res: webhooks.Resource{ID: webhookStackID(st), Name: name, Kind: "stack"}, target: target}
 		sample.ready = true
 		for i, c := range list {
-			service, _, _, running, ok := deploys.AppContainer(c, name, false)
+			service, _, _, running, ok := deploys.AppContainer(c, name)
 			if !ok {
 				continue
 			}

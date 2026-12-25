@@ -897,7 +897,7 @@ func (h *stackHandler) stackContainers(w http.ResponseWriter, r *http.Request) (
 			list = append(list, c)
 		}
 	}
-	return list, rm, true
+	return h.marked(host, list), rm, true
 }
 
 // containerLogs streams the logs of one of the stack's own containers, by name

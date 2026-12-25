@@ -1601,8 +1601,11 @@ type Container struct {
 	HoldsStorage bool `protobuf:"varint,14,opt,name=holds_storage,json=holdsStorage,proto3" json:"holds_storage,omitempty"`
 	// image_id is the full ID of the image the container was made from, and
 	// image_mounts are the images mounted into it. An older agent says neither.
-	ImageId       string   `protobuf:"bytes,15,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
-	ImageMounts   []string `protobuf:"bytes,16,rep,name=image_mounts,json=imageMounts,proto3" json:"image_mounts,omitempty"`
+	ImageId     string   `protobuf:"bytes,15,opt,name=image_id,json=imageId,proto3" json:"image_id,omitempty"`
+	ImageMounts []string `protobuf:"bytes,16,rep,name=image_mounts,json=imageMounts,proto3" json:"image_mounts,omitempty"`
+	// killed says why a container that ended with exit code 137 was killed: "stop"
+	// when someone stopped it, "out_of_memory", or empty when that is not known.
+	Killed        string `protobuf:"bytes,17,opt,name=killed,proto3" json:"killed,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1747,6 +1750,13 @@ func (x *Container) GetImageMounts() []string {
 		return x.ImageMounts
 	}
 	return nil
+}
+
+func (x *Container) GetKilled() string {
+	if x != nil {
+		return x.Killed
+	}
+	return ""
 }
 
 type InspectContainerRequest struct {
@@ -13071,7 +13081,7 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\n" +
 	"containers\x18\x02 \x03(\v2\x19.brine.agent.v1.ContainerR\n" +
 	"containers\x12\x1b\n" +
-	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\x8b\x05\n" +
+	"\tengine_id\x18\x03 \x01(\tR\bengineId\"\xa3\x05\n" +
 	"\tContainer\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
 	"\x04name\x18\x02 \x01(\tR\x04name\x12\x14\n" +
@@ -13090,7 +13100,8 @@ const file_internal_agentapi_agent_proto_rawDesc = "" +
 	"\x04self\x18\r \x01(\bR\x04self\x12#\n" +
 	"\rholds_storage\x18\x0e \x01(\bR\fholdsStorage\x12\x19\n" +
 	"\bimage_id\x18\x0f \x01(\tR\aimageId\x12!\n" +
-	"\fimage_mounts\x18\x10 \x03(\tR\vimageMounts\x1a9\n" +
+	"\fimage_mounts\x18\x10 \x03(\tR\vimageMounts\x12\x16\n" +
+	"\x06killed\x18\x11 \x01(\tR\x06killed\x1a9\n" +
 	"\vLabelsEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01B\x10\n" +

@@ -12,6 +12,7 @@ import (
 
 	"github.com/umayr/brine/internal/agentapi"
 	"github.com/umayr/brine/internal/auth"
+	"github.com/umayr/brine/internal/engine"
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/runs"
 	"github.com/umayr/brine/internal/testutil"
@@ -380,6 +381,9 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 	up := exampleContainer("web", "running", "Up 1 hour")
 	stopped := exampleContainer("web", "exited", "Exited (0) 1 hour ago")
 	crashed := exampleContainer("db", "exited", "Exited (1) 1 hour ago")
+	killed := exampleContainer("web", "exited", "Exited (137) 1 hour ago")
+	ended := exampleContainer("web", "exited", "Exited (137) 1 hour ago")
+	ended.Killed = engine.KilledByStop
 	for name, c := range map[string]struct {
 		containers []*agentapi.Container
 		unlisted   bool
@@ -391,6 +395,8 @@ func TestRunUpdateLeavesAStoppedStack(t *testing.T) {
 		"no containers": {state: runs.Skipped, reason: "no_containers"},
 		"some stopped":  {containers: []*agentapi.Container{up, exampleContainer("db", "exited", "Exited (0) 1 hour ago")}, state: runs.Succeeded},
 		"crashed":       {containers: []*agentapi.Container{stopped, crashed}, state: runs.Succeeded, crashed: true},
+		"stop killed":   {containers: []*agentapi.Container{ended}, state: runs.Skipped, reason: "stopped"},
+		"was killed":    {containers: []*agentapi.Container{killed}, state: runs.Succeeded, crashed: true},
 		"not read":      {unlisted: true, state: runs.Refused, reason: "state_unknown"},
 	} {
 		for _, local := range []bool{false, true} {
