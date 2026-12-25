@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"google.golang.org/grpc"
@@ -23,6 +24,7 @@ import (
 	"github.com/umayr/brine/internal/hostdeploy"
 	"github.com/umayr/brine/internal/hosts"
 	"github.com/umayr/brine/internal/hosttest"
+	"github.com/umayr/brine/internal/ownerfile"
 )
 
 const (
@@ -36,6 +38,7 @@ const (
 type world struct {
 	t     *testing.T
 	dir   string
+	save  func(string, []byte) error
 	hosts map[string]*fakeHost
 	size  *uint64
 
@@ -61,9 +64,17 @@ type fakeHost struct {
 	stops  []*agentapi.MoveReason
 }
 
+// inWorld runs a test in a world with a clock of its own, on which waiting takes
+// no time.
+func inWorld(t *testing.T, test func(*testing.T, *world)) {
+	t.Helper()
+	synctest.Test(t, func(t *testing.T) { test(t, newWorld(t)) })
+}
+
 func newWorld(t *testing.T) *world {
 	size := uint64(64 << 20)
-	w := &world{t: t, dir: filepath.Join(t.TempDir(), "moves"), hosts: map[string]*fakeHost{}, target: oldHost, requests: map[string]*hostdeploy.Record{}, size: &size}
+	w := &world{t: t, dir: filepath.Join(t.TempDir(), "moves"), hosts: map[string]*fakeHost{}, target: oldHost, requests: map[string]*hostdeploy.Record{}, size: &size,
+		save: func(path string, data []byte) error { return os.WriteFile(path, data, 0o600) }}
 	for _, id := range []string{oldHost, newHost} {
 		h := &fakeHost{MoveHost: &hosttest.MoveHost{Data: map[string][]byte{}}, name: id}
 		w.hosts[id] = h
@@ -293,8 +304,8 @@ func (w *world) Tell(m Move, step string, why *Reason) {
 // open starts Brine, after a kill with what is on disk.
 func (w *world) open() {
 	w.svc = Open(w.dir, w)
-	w.svc.pause = time.Millisecond
 	w.svc.mu.Lock()
+	w.svc.save = w.save
 	for stack := range w.svc.all {
 		w.svc.start(stack)
 	}
@@ -303,10 +314,31 @@ func (w *world) open() {
 
 // kill ends Brine where it is: nothing is saved from here on.
 func (w *world) kill() {
+	w.disk(full)
 	w.svc.mu.Lock()
-	w.svc.dir = os.DevNull
 	w.svc.stop()
 	w.svc.mu.Unlock()
+}
+
+func full(string, []byte) error { return errors.New("the disk is full") }
+
+func (w *world) disk(save func(string, []byte) error) {
+	w.svc.mu.Lock()
+	defer w.svc.mu.Unlock()
+	w.svc.save = save
+}
+
+// until lets time pass until something is so.
+func (w *world) until(done func() bool) {
+	w.t.Helper()
+	for range 3600 {
+		synctest.Wait()
+		if done() {
+			return
+		}
+		time.Sleep(time.Second)
+	}
+	w.t.Fatalf("not within an hour: %+v after %v", w.now(), w.recent())
 }
 
 func (w *world) move() Move {
@@ -333,15 +365,13 @@ func (w *world) begin() {
 	}
 }
 
-func (w *world) reviewed() Review {
+func (w *world) reviewed() (r Review) {
 	w.t.Helper()
-	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		if r, ok := w.svc.ReviewOf(theStack, "born"); ok && r.Ready() {
-			return r
-		}
-	}
-	w.t.Fatal("the review does not end")
-	return Review{}
+	w.until(func() (ok bool) {
+		r, ok = w.svc.ReviewOf(theStack, "born")
+		return ok && r.Ready()
+	})
+	return r
 }
 
 func (w *world) now() View {
@@ -353,41 +383,31 @@ func (w *world) now() View {
 	return v
 }
 
-// patience is how long a test waits for what needs no waiting: each step is
-// synced to a disk that may be busy.
-const patience = time.Minute
-
 // rest waits until the move has ended or waits for a person, and starts Brine
 // again whenever it was killed.
-func (w *world) rest() View {
+func (w *world) rest() (v View) {
 	w.t.Helper()
-	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(200 * time.Microsecond) {
+	w.until(func() bool {
 		if w.svc.life.Err() != nil {
 			w.svc.Stop()
 			w.open()
 		}
-		if v := w.now(); !v.works() {
-			w.safe()
-			return v
-		}
-	}
-	w.t.Fatalf("the move does not come to rest: %+v after %v", w.now(), w.recent())
-	return View{}
+		v = w.now()
+		return !v.works()
+	})
+	w.safe()
+	return v
 }
 
-// tells waits for the outcomes that Brine was told, which come after the record.
+// tells checks the outcomes that Brine was told.
 func (w *world) tells(want ...string) {
 	w.t.Helper()
-	var got []string
-	for end := time.Now().Add(patience); time.Now().Before(end); time.Sleep(time.Millisecond) {
-		w.mu.Lock()
-		got = slices.Clone(w.told)
-		w.mu.Unlock()
-		if slices.Equal(got, want) {
-			return
-		}
+	synctest.Wait()
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if !slices.Equal(w.told, want) {
+		w.t.Errorf("told %v, not %v", w.told, want)
 	}
-	w.t.Errorf("told %v, not %v", got, want)
 }
 
 // honest fails the test unless the page's word is what the hosts have.
@@ -415,8 +435,10 @@ func (w *world) honest(v View) {
 	}
 }
 
-func TestMoveAndReturn(t *testing.T) {
-	w := newWorld(t)
+func TestMoveAndReturn(t *testing.T) { inWorld(t, moveAndReturn) }
+
+func moveAndReturn(t *testing.T, w *world) {
+	w.save = ownerfile.Replace
 	w.begin()
 	v := w.rest()
 	if v.State != Done || !v.Finished || v.Ended.IsZero() || v.DownAt.IsZero() {
@@ -444,27 +466,28 @@ func TestMoveAndReturn(t *testing.T) {
 // A return that is cancelled leaves the stack on the new host, able to start.
 func TestCancelOfAReturn(t *testing.T) {
 	for _, runs := range []bool{false, true} {
-		w := newWorld(t)
-		w.begin()
-		v := w.rest()
-		w.hosts[newHost].Runs = runs
-		var once sync.Once
-		var cancelled error
-		w.mu.Lock()
-		w.fault = func(_ int, event string) error {
-			if event == "after "+newHost+" MarkMove" {
-				once.Do(func() { cancelled = w.svc.Cancel(theStack, v.ID, "", false) })
+		inWorld(t, func(t *testing.T, w *world) {
+			w.begin()
+			v := w.rest()
+			w.hosts[newHost].Runs = runs
+			var once sync.Once
+			var cancelled error
+			w.mu.Lock()
+			w.fault = func(_ int, event string) error {
+				if event == "after "+newHost+" MarkMove" {
+					once.Do(func() { cancelled = w.svc.Cancel(theStack, v.ID, "", false) })
+				}
+				return nil
 			}
-			return nil
-		}
-		w.mu.Unlock()
-		if err := w.svc.Return(t.Context(), theStack, v.ID, theStack, Person{}); err != nil {
-			t.Fatal(err)
-		}
-		if v = w.rest(); cancelled != nil || v.State != Done {
-			t.Fatalf("%v: %+v", cancelled, v)
-		}
-		w.honest(v)
+			w.mu.Unlock()
+			if err := w.svc.Return(t.Context(), theStack, v.ID, theStack, Person{}); err != nil {
+				t.Fatal(err)
+			}
+			if v = w.rest(); cancelled != nil || v.State != Done {
+				t.Fatalf("%v: %+v", cancelled, v)
+			}
+			w.honest(v)
+		})
 	}
 }
 
@@ -490,11 +513,11 @@ func (w *world) faults() map[string]func() error {
 
 // everywhere runs play once for each fault at each call of a play without one.
 func everywhere(t *testing.T, play func(*testing.T, *world) View, want ...string) {
-	count := func() int {
-		w := newWorld(t)
+	count := 0
+	inWorld(t, func(t *testing.T, w *world) {
 		play(t, w)
-		return w.event
-	}()
+		count = w.event
+	})
 	if count < 10 {
 		t.Fatalf("only %d calls", count)
 	}
@@ -502,20 +525,21 @@ func everywhere(t *testing.T, play func(*testing.T, *world) View, want ...string
 		for n := range count {
 			t.Run(fmt.Sprintf("%s/%d", kind, n), func(t *testing.T) {
 				t.Parallel()
-				w := newWorld(t)
-				fault := w.faults()[kind]
-				w.fault = func(at int, event string) error {
-					if at == n {
-						t.Logf("%s at %q", kind, event)
-						return fault()
+				inWorld(t, func(t *testing.T, w *world) {
+					fault := w.faults()[kind]
+					w.fault = func(at int, event string) error {
+						if at == n {
+							t.Logf("%s at %q", kind, event)
+							return fault()
+						}
+						return nil
 					}
-					return nil
-				}
-				v := play(t, w)
-				if !slices.Contains(want, v.State) || v.Why != nil {
-					t.Errorf("%s at %s, waits for %v", v.State, v.Step, v.Why)
-				}
-				w.honest(v)
+					v := play(t, w)
+					if !slices.Contains(want, v.State) || v.Why != nil {
+						t.Errorf("%s at %s, waits for %v", v.State, v.Step, v.Why)
+					}
+					w.honest(v)
+				})
 			})
 		}
 	}
@@ -551,53 +575,58 @@ func TestReturnSurvivesEveryInterruption(t *testing.T) {
 // A cancel that arrives at any point either ends the move with the old host free
 // to start, or comes too late and the move ends on the new one.
 func TestCancelAtEveryStep(t *testing.T) {
-	probe := newWorld(t)
-	probe.begin()
-	probe.rest()
-	for n := range probe.event {
+	count := 0
+	inWorld(t, func(t *testing.T, w *world) {
+		w.begin()
+		w.rest()
+		count = w.event
+	})
+	for n := range count {
 		for _, kind := range []string{"", "link", "brine", "agents"} {
 			t.Run(fmt.Sprintf("%d%s", n, kind), func(t *testing.T) {
 				t.Parallel()
-				w := newWorld(t)
-				var cancelled error
-				asked := make(chan struct{})
-				w.fault = func(at int, event string) error {
-					if at == n {
-						t.Logf("cancel at %q", event)
-						id := w.now().ID
-						cancelled = w.svc.Cancel(theStack, id, "", false)
-						close(asked)
-						if kind != "" {
+				inWorld(t, func(t *testing.T, w *world) {
+					var cancelled error
+					asked := make(chan struct{})
+					w.fault = func(at int, event string) error {
+						if at == n {
+							t.Logf("cancel at %q", event)
+							id := w.now().ID
+							cancelled = w.svc.Cancel(theStack, id, "", false)
+							close(asked)
+							if kind != "" {
+								return w.faults()[kind]()
+							}
+						}
+						if at == n+3 && kind != "" {
 							return w.faults()[kind]()
 						}
+						return nil
 					}
-					if at == n+3 && kind != "" {
-						return w.faults()[kind]()
+					w.begin()
+					<-asked
+					v := w.rest()
+					switch {
+					case cancelled == nil && v.State == Cancelled && !v.Left:
+					case errors.Is(cancelled, ErrTooLate) && v.State == Done:
+					default:
+						t.Errorf("cancel said %v, and the move is %s at %s, left %v, why %v", cancelled, v.State, v.Step, v.Left, v.Why)
 					}
-					return nil
-				}
-				w.begin()
-				<-asked
-				v := w.rest()
-				switch {
-				case cancelled == nil && v.State == Cancelled && !v.Left:
-				case errors.Is(cancelled, ErrTooLate) && v.State == Done:
-				default:
-					t.Errorf("cancel said %v, and the move is %s at %s, left %v, why %v", cancelled, v.State, v.Step, v.Left, v.Why)
-				}
-				if v.State == Cancelled && w.hosts[oldHost].State != nil && w.hosts[oldHost].State.State != "cancelled" {
-					t.Error("the old host still has the mark")
-				}
-				if !w.hosts[oldHost].Runs { // a cancel before the down leaves it running
-					w.honest(v)
-				}
+					if v.State == Cancelled && w.hosts[oldHost].State != nil && w.hosts[oldHost].State.State != "cancelled" {
+						t.Error("the old host still has the mark")
+					}
+					if !w.hosts[oldHost].Runs { // a cancel before the down leaves it running
+						w.honest(v)
+					}
+				})
 			})
 		}
 	}
 }
 
-func TestCopyThatDiffersWaitsForAPerson(t *testing.T) {
-	w := newWorld(t)
+func TestCopyThatDiffersWaitsForAPerson(t *testing.T) { inWorld(t, copyThatDiffersWaitsForAPerson) }
+
+func copyThatDiffersWaitsForAPerson(t *testing.T, w *world) {
 	w.hosts[newHost].Spoil = 1
 	w.begin()
 	v := w.rest()
@@ -620,37 +649,28 @@ func TestCopyThatDiffersWaitsForAPerson(t *testing.T) {
 
 // A step that fails while the disk is full is tried again slowly, not in a loop.
 func TestAFailureThatCannotBeSavedIsNotRepeatedAtOnce(t *testing.T) {
-	w := newWorld(t)
+	inWorld(t, aFailureThatCannotBeSavedIsNotRepeatedAtOnce)
+}
+
+func aFailureThatCannotBeSavedIsNotRepeatedAtOnce(t *testing.T, w *world) {
 	tries := 0
 	w.fault = func(_ int, event string) error {
 		if event != "before "+newHost+" MarkMove" {
 			return nil
 		}
-		w.mu.Lock()
 		tries++
-		w.mu.Unlock()
-		w.svc.mu.Lock()
-		w.svc.dir = os.DevNull
-		w.svc.mu.Unlock()
+		w.disk(full)
 		return status.Error(codes.InvalidArgument, "refused")
 	}
 	w.begin()
-	saved := func() bool { v := w.now(); return v.Trouble == "Brine cannot save the record of the move" }
-	for end := time.Now().Add(patience); !saved() && time.Now().Before(end); time.Sleep(time.Millisecond) {
+	time.Sleep(29 * time.Second)
+	synctest.Wait()
+	if v := w.now(); v.Trouble != "Brine cannot save the record of the move" {
+		t.Fatalf("the page does not say why the move stands still: %+v", v)
 	}
-	if !saved() {
-		t.Fatalf("the page does not say why the move stands still: %+v", w.now())
+	if tries != 4 { // after 2, 4 and 8 seconds
+		t.Errorf("tried %d times", tries)
 	}
-	time.Sleep(300 * time.Millisecond)
-	w.mu.Lock()
-	n := tries
-	w.mu.Unlock()
-	if n > 12 { // 1, 2, 4 ... 128 ms between them
-		t.Errorf("tried %d times in 0.3 s", n)
-	}
-	w.svc.mu.Lock()
-	w.svc.dir = w.dir
-	w.svc.mu.Unlock()
 	w.mu.Lock()
 	w.fault = func(_ int, event string) error {
 		if event == "before "+newHost+" MarkMove" {
@@ -659,13 +679,42 @@ func TestAFailureThatCannotBeSavedIsNotRepeatedAtOnce(t *testing.T) {
 		return nil
 	}
 	w.mu.Unlock()
+	w.disk(w.save)
 	if v := w.rest(); v.Why == nil {
 		t.Fatalf("%+v", v)
 	}
 }
 
-func TestCopyThatIsAlwaysCutShortWaits(t *testing.T) {
-	w := newWorld(t)
+// A person is told once of a host that stays away, and the move goes on when it
+// is back.
+func TestAHostThatStaysAwayIsToldOnce(t *testing.T) { inWorld(t, aHostThatStaysAwayIsToldOnce) }
+
+func aHostThatStaysAwayIsToldOnce(t *testing.T, w *world) {
+	var away atomic.Bool
+	away.Store(true)
+	w.fault = func(_ int, event string) error {
+		if away.Load() && event == "before "+newHost+" MoveStatus" {
+			return status.Error(codes.Unavailable, "away")
+		}
+		return nil
+	}
+	w.begin()
+	time.Sleep(quiet)
+	w.tells(Survey, Check, Down)
+	time.Sleep(3 * quiet)
+	w.tells(Survey, Check, Down, "mark: no_progress")
+	if v := w.now(); v.Trouble != "Attic is not connected" || v.Why != nil {
+		t.Errorf("%+v", v)
+	}
+	away.Store(false)
+	if v := w.rest(); v.State != Done {
+		t.Fatalf("%+v", v)
+	}
+}
+
+func TestCopyThatIsAlwaysCutShortWaits(t *testing.T) { inWorld(t, copyThatIsAlwaysCutShortWaits) }
+
+func copyThatIsAlwaysCutShortWaits(t *testing.T, w *world) {
 	w.fault = func(_ int, event string) error {
 		if event == "after "+oldHost+" ReadMoveData" {
 			return status.Error(codes.Unavailable, "gone")
@@ -689,8 +738,9 @@ func TestCopyThatIsAlwaysCutShortWaits(t *testing.T) {
 	}
 }
 
-func TestUnknownDownWaitsForAPerson(t *testing.T) {
-	w := newWorld(t)
+func TestUnknownDownWaitsForAPerson(t *testing.T) { inWorld(t, unknownDownWaitsForAPerson) }
+
+func unknownDownWaitsForAPerson(t *testing.T, w *world) {
 	w.settle = func(r *hostdeploy.Record) { r.Outcome = hostdeploy.OutcomeUnknown }
 	w.begin()
 	v := w.rest()
@@ -724,26 +774,28 @@ func TestStartAsksAgain(t *testing.T) {
 		"new host": func(w *world) { w.hosts[newHost].stops = []*agentapi.MoveReason{{Code: "disk_space"}} },
 	} {
 		t.Run(name, func(t *testing.T) {
-			w := newWorld(t)
-			w.open()
-			if err := w.svc.StartReview(w.move()); err != nil {
-				t.Fatal(err)
-			}
-			r := w.reviewed()
-			change(w)
-			if err := w.svc.Start(t.Context(), StartInput{Stack: theStack, Review: r.ID, Confirm: theStack}); err != nil {
-				t.Fatal(err)
-			}
-			v := w.rest()
-			if v.State != Refused || v.Why == nil || v.Why.Host == "" || !w.hosts[oldHost].Runs || w.svc.Held(theStack) != nil {
-				t.Fatalf("%+v", v)
-			}
+			inWorld(t, func(t *testing.T, w *world) {
+				w.open()
+				if err := w.svc.StartReview(w.move()); err != nil {
+					t.Fatal(err)
+				}
+				r := w.reviewed()
+				change(w)
+				if err := w.svc.Start(t.Context(), StartInput{Stack: theStack, Review: r.ID, Confirm: theStack}); err != nil {
+					t.Fatal(err)
+				}
+				v := w.rest()
+				if v.State != Refused || v.Why == nil || v.Why.Host == "" || !w.hosts[oldHost].Runs || w.svc.Held(theStack) != nil {
+					t.Fatalf("%+v", v)
+				}
+			})
 		})
 	}
 }
 
-func TestStartNeedsAReviewWithoutRefusals(t *testing.T) {
-	w := newWorld(t)
+func TestStartNeedsAReviewWithoutRefusals(t *testing.T) { inWorld(t, startNeedsAReviewWithoutRefusals) }
+
+func startNeedsAReviewWithoutRefusals(t *testing.T, w *world) {
 	w.open()
 	start := func(review, confirm string) error {
 		return w.svc.Start(t.Context(), StartInput{Stack: theStack, Review: review, Confirm: confirm})
@@ -790,8 +842,9 @@ func TestStartNeedsAReviewWithoutRefusals(t *testing.T) {
 
 // A host takes part in one move at a time, and the later one says which it waits
 // for.
-func TestTwoMovesTakeTurns(t *testing.T) {
-	w := newWorld(t)
+func TestTwoMovesTakeTurns(t *testing.T) { inWorld(t, twoMovesTakeTurns) }
+
+func twoMovesTakeTurns(t *testing.T, w *world) {
 	block := make(chan struct{})
 	w.fault = func(_ int, event string) error {
 		if event == "before "+newHost+" FinishMove" {
@@ -809,36 +862,22 @@ func TestTwoMovesTakeTurns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
-		v, err := w.svc.Get("wiki", "born")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if v.Behind == theStack && w.now().Step == Finish {
-			break
-		}
-		if v.Step != Switch || time.Now().After(end) {
-			t.Fatalf("the second move did not wait: %+v", v)
-		}
+	synctest.Wait()
+	if v, err := w.svc.Get("wiki", "born"); err != nil || v.Behind != theStack || v.Step != Switch || w.now().Step != Finish {
+		t.Fatalf("the second move did not wait: %+v %v", v, err)
 	}
 	close(block)
 	if v := w.rest(); v.State != Done {
 		t.Fatalf("%+v", v)
 	}
-	for end := time.Now().Add(patience); ; time.Sleep(time.Millisecond) {
-		if at, _ := w.Target(""); at == "host-third" {
-			break
-		}
-		if time.Now().After(end) {
-			t.Fatal("the second move never went on")
-		}
-	}
+	w.until(func() bool { at, _ := w.Target(""); return at == "host-third" })
 }
 
 // While the new host cannot be asked, the old one is freed only on a person's
 // word, and its copies are deleted once it is back.
-func TestCancelWithoutTheNewHost(t *testing.T) {
-	w := newWorld(t)
+func TestCancelWithoutTheNewHost(t *testing.T) { inWorld(t, cancelWithoutTheNewHost) }
+
+func cancelWithoutTheNewHost(t *testing.T, w *world) {
 	w.hosts[newHost].Spoil = 1
 	w.begin()
 	v := w.rest()
@@ -855,9 +894,7 @@ func TestCancelWithoutTheNewHost(t *testing.T) {
 	if err := w.svc.Cancel(theStack, v.ID, "", false); err != nil {
 		t.Fatal(err)
 	}
-	for w.now().Trouble == "" {
-		time.Sleep(time.Millisecond)
-	}
+	w.until(func() bool { return w.now().Trouble != "" })
 	if w.hosts[oldHost].may() || w.now().State != Cancelling {
 		t.Fatal("the old host was freed without the new one's answer")
 	}
@@ -867,9 +904,7 @@ func TestCancelWithoutTheNewHost(t *testing.T) {
 	if err := w.svc.Cancel(theStack, v.ID, theStack, true); err != nil {
 		t.Fatal(err)
 	}
-	for w.now().State != Cancelled {
-		time.Sleep(time.Millisecond)
-	}
+	w.until(func() bool { return w.now().State == Cancelled })
 	if v := w.now(); !v.Left || !w.hosts[oldHost].may() || w.svc.Held(theStack) != nil {
 		t.Fatalf("%+v", v)
 	}
@@ -882,7 +917,10 @@ func TestCancelWithoutTheNewHost(t *testing.T) {
 
 // A record of a backup taken before the switch must not free the old host.
 func TestCancelOfAnOlderRecordOfAFinishedMove(t *testing.T) {
-	w := newWorld(t)
+	inWorld(t, cancelOfAnOlderRecordOfAFinishedMove)
+}
+
+func cancelOfAnOlderRecordOfAFinishedMove(t *testing.T, w *world) {
 	w.hosts[newHost].Spoil = 1
 	w.begin()
 	v := w.rest()
@@ -911,8 +949,9 @@ func TestCancelOfAnOlderRecordOfAFinishedMove(t *testing.T) {
 	w.honest(v)
 }
 
-func TestUnmark(t *testing.T) {
-	w := newWorld(t)
+func TestUnmark(t *testing.T) { inWorld(t, unmark) }
+
+func unmark(t *testing.T, w *world) {
 	w.begin()
 	v := w.rest()
 	if err := w.svc.Unmark(t.Context(), theStack, newHost, theStack); !errors.Is(err, ErrNoMark) {
@@ -932,8 +971,9 @@ func TestUnmark(t *testing.T) {
 	}
 }
 
-func TestUnreadableRecordHoldsTheStack(t *testing.T) {
-	w := newWorld(t)
+func TestUnreadableRecordHoldsTheStack(t *testing.T) { inWorld(t, unreadableRecordHoldsTheStack) }
+
+func unreadableRecordHoldsTheStack(t *testing.T, w *world) {
 	if err := os.MkdirAll(w.dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -982,5 +1022,25 @@ func TestPassing(t *testing.T) {
 		if passing(err) != want {
 			t.Errorf("passing(%v) is not %v", err, want)
 		}
+	}
+}
+
+// kept is a record as v0.40.0 writes it.
+const kept = `{"id":"m1","stack":"notes","stack_id":"born","from":{"id":"local","name":"This host"},"to":{"id":"host-2","name":"Attic"},"by":{"By":"user:ada","Name":"ada","Via":"cookie"},` +
+	`"started":"2030-01-01T00:00:00Z","turn":"2030-01-01T00:00:00Z","ended":"2030-01-01T01:00:00Z","state":"returning","step":"back_down","why":{"code":"down_failed","warning":true,"host":"Attic","kind":"volume","name":"v","detail":"d","remedy":"r"},` +
+	`"request":"r1","items":[{"kind":"volume","name":"v","size_bytes":1,"files":2,"state":"verified","tries":3}],"survey":{"items":[]},"down_at":"2030-01-01T00:10:00Z","finished":true,"unasked":true,"left":true,"back_id":"m2"}`
+
+func TestTheRecordIsAsV0400HasIt(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, theStack+".json")
+	if err := os.WriteFile(path, []byte(kept), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := Open(dir, nil)
+	if err := s.write(s.all[theStack]); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := os.ReadFile(path); string(got) != kept {
+		t.Errorf("written again as\n%s", got)
 	}
 }

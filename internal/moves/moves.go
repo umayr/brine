@@ -246,8 +246,7 @@ type Service struct {
 	dir  string
 	work Work
 	now  func() time.Time
-	// pause is the first wait after something that passes by itself.
-	pause time.Duration
+	save func(path string, data []byte) error
 
 	mu sync.Mutex
 	// all is by stack. unread are the stacks whose file cannot be read, and
@@ -268,7 +267,7 @@ type Service struct {
 
 // Open reads the moves kept in dir. Nothing is worked on before Run.
 func Open(dir string, work Work) *Service {
-	s := &Service{dir: dir, work: work, now: time.Now, pause: 2 * time.Second, all: map[string]*Move{}, unread: map[string]bool{},
+	s := &Service{dir: dir, work: work, now: time.Now, save: ownerfile.Replace, all: map[string]*Move{}, unread: map[string]bool{},
 		live: map[string]*Live{}, reviews: map[string]*Review{}, working: map[string]context.CancelFunc{}, changed: make(chan struct{})}
 	s.life, s.stop = context.WithCancel(context.Background())
 	entries, err := os.ReadDir(dir)
@@ -368,7 +367,7 @@ func (s *Service) write(m *Move) error {
 	}
 	// The name has to last too: a mark must never be on a host that the record
 	// does not know.
-	if ownerfile.Replace(filepath.Join(s.dir, m.Stack+".json"), data) != nil {
+	if s.save(filepath.Join(s.dir, m.Stack+".json"), data) != nil {
 		return errStorage
 	}
 	return nil

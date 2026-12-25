@@ -19,9 +19,10 @@ import (
 )
 
 const (
-	// lastPause is the longest wait before something that passes by itself is
-	// tried again. A host that is away costs a look at Brine's own list.
-	lastPause = 30 * time.Second
+	// What passes by itself is tried again after firstPause, and then less and
+	// less often. A host that is away costs a look at Brine's own list.
+	firstPause = 2 * time.Second
+	lastPause  = 30 * time.Second
 	// quiet is how long a host may be away before a person is told.
 	quiet = 10 * time.Minute
 	// maxTries is how often one copy is begun before a person is asked.
@@ -41,7 +42,7 @@ func (s *Service) start(stack string) {
 
 // run works through the steps until the move has ended or waits for a person.
 func (s *Service) run(stack string) {
-	pause := s.pause
+	pause := firstPause
 	var since time.Time // the first of the failures without a success between
 	told := false
 	for {
@@ -80,7 +81,7 @@ func (s *Service) run(stack string) {
 		}
 		switch {
 		case err == nil:
-			pause, since, told = s.pause, time.Time{}, false
+			pause, since, told = firstPause, time.Time{}, false
 			s.well(stack)
 			s.tell(m, nil)
 			continue
