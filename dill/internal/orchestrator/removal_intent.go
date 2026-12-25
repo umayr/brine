@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/umayr/brine/dill/internal/config"
 )
 
 // RemovalEngine is the capability required for checked container removal.
@@ -22,15 +24,19 @@ type OwnedResource struct{ Name, Service, ID string }
 // not a persisted authorization token, rollback plan, or permission to delete
 // volumes/images/networks. Capture it before requesting destructive confirmation.
 type RemovalIntent struct {
-	Stack           string
-	Resources       []OwnedResource
-	DownHookDigests map[string]string
-	// SharedNetworks maps a container ID to the container whose network it shares.
-	SharedNetworks map[string]string
+	Stack     string
+	Resources []OwnedResource
+	// Lives are the containers as they were read, by ID.
+	Lives map[string]*LiveConfig
+}
+
+// DownHooks is the digest of the down hooks a container was applied with.
+func (i *RemovalIntent) DownHooks(id string) string {
+	return i.Lives[id].SystemLabels[config.DownHookLabel]
 }
 
 func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack string, targets []RemovalTarget) (*RemovalIntent, error) {
-	intent := &RemovalIntent{Stack: stack}
+	intent := &RemovalIntent{Stack: stack, Lives: map[string]*LiveConfig{}}
 	seen := map[string]bool{}
 	for _, target := range targets {
 		if err := ctx.Err(); err != nil {
@@ -57,22 +63,11 @@ func CaptureRemovalIntent(ctx context.Context, engine RemovalEngine, stack strin
 		if live.ID == "" {
 			return nil, &ResourceError{"capture removal intent", target.Name, "", errors.New("empty container ID")}
 		}
-		if digest := live.SystemLabels["dill.down-hooks-sha256"]; digest != "" {
-			if intent.DownHookDigests == nil {
-				intent.DownHookDigests = map[string]string{}
-			}
-			intent.DownHookDigests[live.ID] = digest
-		}
-		if owner := SharedNetwork(live); owner != "" {
-			if intent.SharedNetworks == nil {
-				intent.SharedNetworks = map[string]string{}
-			}
-			intent.SharedNetworks[live.ID] = owner
-		}
+		intent.Lives[live.ID] = live
 		intent.Resources = append(intent.Resources, OwnedResource{target.Name, service, live.ID})
 	}
 	// Callers remove in this order unless a recipe's edges say otherwise.
-	ConsumersFirst(intent.Resources, intent.SharedNetworks)
+	consumersFirst(intent.Resources, intent.Lives)
 	return intent, ctx.Err()
 }
 

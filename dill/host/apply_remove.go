@@ -160,7 +160,7 @@ func (a *applyRun) buildRemoval() {
 		ids[job.Name] = job.ID
 	}
 	for _, resource := range a.removal.intent.Resources {
-		a.live = append(a.live, liveState{Name: resource.Name, Live: a.removal.lives[resource.ID]})
+		a.live = append(a.live, liveState{Name: resource.Name, Live: a.removal.intent.Lives[resource.ID]})
 	}
 	for _, job := range jobChain(a.ev.cfg, append(slices.Clone(a.removal.before), a.removal.after...)) {
 		it := &item{res: ResourceResult{Resource: Resource{Kind: JobRun, Name: job}, Verb: VerbRun, State: ResourceNotAttempted}}

@@ -5,9 +5,9 @@ import (
 	"strings"
 )
 
-// SharedNetwork is the ID or name of the container whose network live shares,
+// sharedNetwork is the ID or name of the container whose network live shares,
 // or empty if it has its own.
-func SharedNetwork(live *LiveConfig) string {
+func sharedNetwork(live *LiveConfig) string {
 	if live == nil {
 		return ""
 	}
@@ -18,11 +18,10 @@ func SharedNetwork(live *LiveConfig) string {
 	return ref
 }
 
-// ConsumersFirst moves a container that shares the network of another one in
-// front of it, and keeps the order otherwise. shared maps a container ID to
-// what SharedNetwork says of it. It is for a removal that has no recipe to order
+// consumersFirst moves a container that shares the network of another one in
+// front of it, and keeps the order otherwise. It is for a removal that has no recipe to order
 // it: an engine can refuse to remove an owner that still has consumers.
-func ConsumersFirst(resources []OwnedResource, shared map[string]string) {
+func consumersFirst(resources []OwnedResource, lives map[string]*LiveConfig) {
 	byRef := map[string]string{}
 	for _, r := range resources {
 		byRef[r.ID], byRef[r.Name] = r.ID, r.ID
@@ -32,7 +31,7 @@ func ConsumersFirst(resources []OwnedResource, shared map[string]string) {
 		n := 0
 		for !seen[id] {
 			seen[id] = true
-			owner, ok := byRef[shared[id]]
+			owner, ok := byRef[sharedNetwork(lives[id])]
 			if !ok {
 				break
 			}

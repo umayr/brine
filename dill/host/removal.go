@@ -20,9 +20,8 @@ type removing struct {
 	engineID string
 	intent   *orchestrator.RemovalIntent // sorted: dependents first
 	states   map[string]string           // container ID to state
-	lives    map[string]*orchestrator.LiveConfig
-	jobs     []jobContainer // of a whole stack
-	images   []imageRef     // teardown
+	jobs     []jobContainer              // of a whole stack
+	images   []imageRef                  // teardown
 	// tags are Dill's own of the images it kept for the stack, which a
 	// teardown drops.
 	tags     []orchestrator.KeptImage
@@ -144,18 +143,12 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 		return fail(err)
 	}
 	out := &removing{engineID: engineID, intent: intent, states: map[string]string{}}
-	lives := map[string]*orchestrator.LiveConfig{}
-	out.lives = lives
 	for _, resource := range intent.Resources {
-		live, err := engine.InspectConfig(ctx, resource.Name)
-		if err != nil {
-			return fail(err)
-		}
 		status, err := engine.ServiceStatus(ctx, resource.Name)
 		if err != nil || status == nil {
 			return fail(errors.Join(err, errors.New("no status of "+resource.Name)))
 		}
-		lives[resource.ID], out.states[resource.ID] = live, status.State
+		out.states[resource.ID] = status.State
 	}
 	if request.Action == Down {
 		// As dill down does: the beforeDown jobs run before anything is
@@ -179,7 +172,8 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
 		return nil, &Error{Reason: ReasonInvalidConfig, Detail: detail(err.Error(), ev.values)}
 	}
-	orderRemoval(out.order, cfg, intent.Resources, lives)
+	// Without a recipe's edges it stays with network consumers first.
+	out.order.SortResources(intent.Resources)
 
 	verb := VerbRemove
 	if request.Action == Stop {
@@ -190,7 +184,7 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	for _, resource := range intent.Resources {
 		v := verb
 		switch {
-		case request.Action == Stop && stopped(liveState{State: out.states[resource.ID], Live: lives[resource.ID]}):
+		case request.Action == Stop && stopped(liveState{State: out.states[resource.ID], Live: intent.Lives[resource.ID]}):
 			v = VerbNone
 		case request.Action == Remove && out.states[resource.ID] == "running":
 			// As dill rm does, a running container is left, and what it
@@ -318,27 +312,6 @@ func (h *Host) observeRemoval(ctx context.Context, ev *evaluated, engine orchest
 	}
 	out.plan.Digest = h.state.Sign(review)
 	return out, nil
-}
-
-// orderRemoval puts dependents first. A recipe says so: a consumer of a
-// network depends on its owner there, so its order already has consumers first,
-// and a second sort would only break it. A stack found by its labels has no
-// edges, so the engine's record of who shares whose network decides.
-func orderRemoval(order *dag.RemovalOrder, cfg *config.DillConfig, resources []orchestrator.OwnedResource, lives map[string]*orchestrator.LiveConfig) {
-	order.SortResources(resources)
-	if cfg == nil {
-		consumersFirst(resources, lives)
-	}
-}
-
-// consumersFirst orders what was found by its labels, from the engine's record
-// of who shares whose network.
-func consumersFirst(resources []orchestrator.OwnedResource, lives map[string]*orchestrator.LiveConfig) {
-	shared := map[string]string{}
-	for _, r := range resources {
-		shared[r.ID] = orchestrator.SharedNetwork(lives[r.ID])
-	}
-	orchestrator.ConsumersFirst(resources, shared)
 }
 
 // jobContainers lists the containers the stack's jobs left, with their IDs.

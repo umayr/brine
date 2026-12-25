@@ -41,7 +41,7 @@ func PrepareDownHooks(ctx context.Context, engine orchestrator.Engine, intent *o
 // can run. It changes nothing.
 func PlanDownHooks(ctx context.Context, engine orchestrator.Engine, intent *orchestrator.RemovalIntent, cfg *Config) (before, after []string, err error) {
 	for _, r := range intent.Resources {
-		if intent.DownHookDigests[r.ID] == "" && (cfg == nil || cfg.Services[r.Service] == nil || cfg.Services[r.Service].Hooks == nil) {
+		if intent.DownHooks(r.ID) == "" && (cfg == nil || cfg.Services[r.Service] == nil || cfg.Services[r.Service].Hooks == nil) {
 			continue
 		}
 		live, err := engine.InspectConfig(ctx, r.Name)

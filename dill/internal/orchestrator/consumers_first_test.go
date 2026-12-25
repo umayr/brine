@@ -2,6 +2,7 @@ package orchestrator
 
 import (
 	"context"
+	"slices"
 	"testing"
 )
 
@@ -27,6 +28,26 @@ func TestCapturedRemovalPutsNetworkConsumersFirst(t *testing.T) {
 		got = append(got, r.Name)
 	}
 	if len(got) != 3 || got[0] != "web" || got[1] != "db" || got[2] != "vpn" {
+		t.Fatal(got)
+	}
+}
+
+func TestConsumersFirst(t *testing.T) {
+	owner := OwnedResource{Name: "s_vpn", ID: "a"}
+	web := OwnedResource{Name: "s_web", ID: "b"}
+	deep := OwnedResource{Name: "s_deep", ID: "c"}
+	other := OwnedResource{Name: "s_other", ID: "d"}
+	resources := []OwnedResource{owner, other, web, deep}
+	consumersFirst(resources, map[string]*LiveConfig{
+		"b": {NetworkMode: "container:a"},
+		"c": {NetworkMode: "container:s_web"},
+		"d": {NetworkMode: "bridge"},
+	})
+	var got []string
+	for _, r := range resources {
+		got = append(got, r.Name)
+	}
+	if !slices.Equal(got, []string{"s_deep", "s_web", "s_vpn", "s_other"}) {
 		t.Fatal(got)
 	}
 }
