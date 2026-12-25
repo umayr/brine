@@ -156,6 +156,10 @@ func TestOpenStreamsEndWithTheirToken(t *testing.T) {
 		}
 		return ended
 	}
+	// Admission goes by a clock that stands still, as making a token can take
+	// longer than this one lasts. The stream's own end is in real time.
+	now := time.Now()
+	rig.a.now = func() time.Time { return now }
 	expiring, err := rig.create("short", RoleViewer, 200*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)

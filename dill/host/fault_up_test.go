@@ -62,21 +62,26 @@ config { engine = "docker"
 }
 `
 
-// rig is the stack as it is before the Up under test, with its plan.
-func (c faultCase) rig(t *testing.T) (*upRig, host.Plan) {
+// unhurried is the limit of an Up with nothing planted in it: no hang waits it
+// out, and a busy machine takes longer than the limit of a faulted one.
+const unhurried = 30 * time.Second
+
+// rig is the stack as it is before the Up under test, with its plan. limit is
+// that Up's, short for a faulted one, as every hang is waited out.
+func (c faultCase) rig(t *testing.T, limit time.Duration) (*upRig, host.Plan) {
 	t.Helper()
 	files := map[string]string{}
 	if c.file {
 		files["app/app.conf"] = "1"
 	}
 	r := newUpRig(t, c.recipe, files)
+	r.timeout = unhurried
 	r.up()
 	r.vars["VERSION"] = "2"
 	if c.file {
 		r.write("app/app.conf", "2")
 	}
-	// Short, as every hang is waited out.
-	r.rollback, r.timeout = c.rollback, time.Second
+	r.rollback, r.timeout = c.rollback, limit
 	plan, err := r.plan()
 	if err != nil {
 		t.Fatal(err, detailOf(err))
@@ -226,7 +231,7 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			r, plan := c.rig(t)
+			r, plan := c.rig(t, unhurried)
 			if res, err := r.apply(plan, 0, ""); err != nil || res.Outcome != host.OutcomeSucceeded {
 				t.Fatal(err, detailOf(err), res)
 			}
@@ -252,7 +257,7 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 				t.Fatal(err)
 			}
 			faulted := func(t *testing.T, at int, how fault) {
-				r, plan := c.rig(t)
+				r, plan := c.rig(t, time.Second)
 				res, err := r.apply(plan, at, how)
 				what := r.engine.faulted
 				if r.engine.overran != "" && unbounded(at) {
@@ -264,7 +269,7 @@ func TestUpWithEveryEngineCallFaulted(t *testing.T) {
 					}
 					return
 				}
-				r.timeout = 30 * time.Second // nothing is faulted now
+				r.timeout = unhurried // nothing is faulted now
 				if err := c.mixed(r); err != nil {
 					t.Fatalf("after %q at %q (%s %s): %v", how, what, res.Outcome, res.Reason, err)
 				}
