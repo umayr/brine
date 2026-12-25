@@ -19,309 +19,345 @@ import (
 func diffConfigs(name string, svc *config.Service, live *orchestrator.LiveConfig, localImageID, stackName string) ([]FieldDiff, error) {
 	return diffConfigsChecked(name, svc, live, localImageID, stackName, "", nil)
 }
+
+// comparison is a service as the recipe asks for it, beside its container.
+type comparison struct {
+	stack        string
+	svc          *config.Service
+	live         *orchestrator.LiveConfig
+	localImageID string
+	secrets      []config.ResolvedSecret
+
+	wantHash, gotHash string
+	// edited says that the recipe changed since the container was created. What
+	// only the container has was then taken out of the recipe. Otherwise an
+	// engine or an image added it.
+	edited bool
+	// brokered and hadFiles say how the container got its secrets, and fileMode
+	// that it is now to get them as target files.
+	brokered, hadFiles, fileMode bool
+
+	diffs []FieldDiff
+}
+
+func (c *comparison) add(field, before, after string) {
+	c.diffs = append(c.diffs, FieldDiff{Field: field, Before: before, After: after})
+}
+
 func diffConfigsChecked(name string, svc *config.Service, live *orchestrator.LiveConfig, localImageID, stackName, target string, secrets []config.ResolvedSecret) ([]FieldDiff, error) {
-	var diffs []FieldDiff
 	if live.CapSets != nil {
 		restated := *live
 		restated.CapAdd, restated.CapDrop = podmanCapDiff(svc, live.CapSets)
 		live = &restated
 	}
-
-	// Target files, as opposed to broker delivery.
-	fileMode := target == config.SecretFileTarget
-	_, hadFiles := live.SystemLabels[orchestrator.SecretFilesLabel]
 	wantHash, err := config.SecretServiceConfigHash(stackName, name, svc, target, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("hashing desired config: %w", err)
 	}
 	gotHash := live.SystemLabels["dill.config-hash"]
-	// A hash over secret file content is never rendered; it is reported as
-	// secret_files below unless another difference already explains it.
-	filesChanged := false
-	if (gotHash != "" || len(svc.Secrets) > 0) && gotHash != wantHash {
-		if hadFiles || (fileMode && len(svc.Secrets) > 0) {
-			filesChanged = true
-		} else if len(svc.Secrets) > 0 {
-			diffs = append(diffs, FieldDiff{Field: "secret_references", Before: "previous", After: "changed"})
-			for _, r := range secrets {
-				diffs = append(diffs, FieldDiff{Field: "secret." + r.Name, Before: "previous", After: r.Revision})
-			}
-		} else {
-			diffs = append(diffs, FieldDiff{Field: "config_hash", Before: gotHash, After: wantHash})
+	_, brokered := live.SystemLabels[orchestrator.SecretEnabledLabel]
+	_, hadFiles := live.SystemLabels[orchestrator.SecretFilesLabel]
+	c := &comparison{
+		stack: stackName, svc: svc, live: live, localImageID: localImageID, secrets: secrets,
+		wantHash: wantHash, gotHash: gotHash, edited: gotHash != "" && gotHash != wantHash,
+		brokered: brokered, hadFiles: hadFiles, fileMode: target == config.SecretFileTarget,
+	}
+	c.compareDefinition()
+	c.compareImage()
+	c.compareEnvironment()
+	if err := c.comparePorts(); err != nil {
+		return nil, err
+	}
+	if err := c.compareMounts(); err != nil {
+		return nil, err
+	}
+	c.compareNetworkMode()
+	c.diffs = append(c.diffs, diffNetworks(name, svc, live, stackName, gotHash != wantHash)...)
+	c.compareValues()
+	if err := c.compareResources(); err != nil {
+		return nil, err
+	}
+	c.diffs = append(c.diffs, diffProcessFields(svc, live)...)
+	c.diffs = append(c.diffs, diffRuntimeFields(svc, live, gotHash == wantHash)...)
+	c.compareLabels()
+	if len(c.diffs) == 0 && c.definitionChanged() {
+		// Only a hash over secret file content is left unsaid by compareDefinition.
+		c.add("secret_files", "previous", "changed")
+	}
+	// Sort diffs for deterministic output.
+	sort.Slice(c.diffs, func(i, j int) bool { return c.diffs[i].Field < c.diffs[j].Field })
+	return c.diffs, nil
+}
+
+// definitionChanged reports a hash that differs. A container without one counts
+// only if its service has secrets.
+func (c *comparison) definitionChanged() bool {
+	return (c.gotHash != "" || len(c.svc.Secrets) > 0) && c.gotHash != c.wantHash
+}
+
+// takenOut are the names that the container has, the recipe no longer sets and
+// the image does not set to the same value.
+func (c *comparison) takenOut(has, wanted, inherited map[string]string) []string {
+	if !c.edited {
+		return nil
+	}
+	var names []string
+	for k, got := range has {
+		_, isWanted := wanted[k]
+		image, exists := inherited[k]
+		if !isWanted && !(exists && image == got) {
+			names = append(names, k)
 		}
 	}
+	return names
+}
 
+func (c *comparison) compareDefinition() {
+	if !c.definitionChanged() {
+		return
+	}
+	if c.hadFiles || c.fileMode && len(c.svc.Secrets) > 0 {
+		return // a hash over secret file content is never rendered
+	}
+	if len(c.svc.Secrets) == 0 {
+		c.add("config_hash", c.gotHash, c.wantHash)
+		return
+	}
+	c.add("secret_references", "previous", "changed")
+	for _, r := range c.secrets {
+		c.add("secret."+r.Name, "previous", r.Revision)
+	}
+}
+
+func (c *comparison) compareImage() {
+	svc, live := c.svc, c.live
+	want, got := normalizeImageID(c.localImageID), normalizeImageID(live.ImageID)
 	// Guarded creates use a metadata-checked immutable ID, but the desired
 	// hash deliberately retains the original image reference. Accept that
 	// representation only with matching desired provenance, an actual pinned
 	// live content ID, and known desired content. Reference/config changes
 	// must not be hidden merely because two tags resolve to the same image.
-	pinnedReference := gotHash != "" && gotHash == wantHash &&
-		immutableImageID(live.Image) && immutableImageID(live.ImageID) && immutableImageID(localImageID) &&
-		normalizeImageID(live.Image) == normalizeImageID(live.ImageID)
-	if svc.PinnedImage != "" {
-		// Only the content matters: a container may have been created from
-		// the reference or from an ID, and the hash covers the reference.
-		if want, got := normalizeImageID(localImageID), normalizeImageID(live.ImageID); want != got {
-			diffs = append(diffs, FieldDiff{Field: "image_id", Before: shortImageID(got), After: shortImageID(want)})
-		}
-	} else if svc.Image != live.Image && !pinnedReference {
-		diffs = append(diffs, FieldDiff{Field: "image", Before: live.Image, After: svc.Image})
-	} else if want, got := normalizeImageID(localImageID), normalizeImageID(live.ImageID); want != "" && got != "" && want != got {
-		// Same tag, different local image: the registry tag moved or the image
-		// was rebuilt locally. Recreate so the container picks it up.
-		diffs = append(diffs, FieldDiff{Field: "image_id", Before: shortImageID(got), After: shortImageID(want)})
+	pinnedReference := c.gotHash != "" && c.gotHash == c.wantHash &&
+		immutableImageID(live.Image) && immutableImageID(got) && immutableImageID(want) &&
+		normalizeImageID(live.Image) == got
+	// Only the content of a pinned image matters: a container may have been
+	// created from the reference or from an ID, and the hash covers the reference.
+	if svc.PinnedImage == "" && svc.Image != live.Image && !pinnedReference {
+		c.add("image", live.Image, svc.Image)
+		return
 	}
-
-	// What only the container has was taken out of the recipe if the recipe
-	// changed. Otherwise an engine or an image added it.
-	edited := gotHash != "" && gotHash != wantHash
-
-	// env
-	for k, want := range svc.Environment {
-		got, exists := live.Env[k]
-		if !exists || want != got {
-			// Values are never rendered: keys and change kind only.
-			before, after := RedactValue(got), RedactValue(want)
-			if !exists {
-				before = "[unset]"
-			}
-			diffs = append(diffs, FieldDiff{Field: "env." + k, Before: before, After: after})
-		}
+	// Same tag, different local image: the registry tag moved or the image was
+	// rebuilt locally. Recreate so the container picks it up.
+	if want != got && (svc.PinnedImage != "" || want != "" && got != "") {
+		c.add("image_id", shortImageID(got), shortImageID(want))
 	}
-	for k, got := range live.Env {
-		inherited, exists := live.ImageEnv[k]
-		if _, wanted := svc.Environment[k]; !edited || wanted || exists && inherited == got {
+}
+
+// compareEnvironment never renders a value: only names and the kind of change.
+func (c *comparison) compareEnvironment() {
+	for k, want := range c.svc.Environment {
+		got, exists := c.live.Env[k]
+		if exists && want == got {
 			continue
 		}
+		before := RedactValue(got)
+		if !exists {
+			before = "[unset]"
+		}
+		c.add("env."+k, before, RedactValue(want))
+	}
+	for _, k := range c.takenOut(c.live.Env, c.svc.Environment, c.live.ImageEnv) {
 		after := "[unset]"
-		if exists {
+		if inherited, exists := c.live.ImageEnv[k]; exists {
 			after = cmp.Or(RedactValue(inherited), "[empty]")
 		}
-		diffs = append(diffs, FieldDiff{Field: "env." + k, Before: cmp.Or(RedactValue(got), "[empty]"), After: after})
+		c.add("env."+k, cmp.Or(RedactValue(c.live.Env[k]), "[empty]"), after)
+	}
+}
+
+func (c *comparison) compareLabels() {
+	for k, want := range c.svc.Labels {
+		if got, exists := c.live.UserLabels[k]; !exists || want != got {
+			c.add("label."+k, got, want)
+		}
+	}
+	for _, k := range c.takenOut(c.live.UserLabels, c.svc.Labels, c.live.ImageLabels) {
+		c.add("label."+k, cmp.Or(c.live.UserLabels[k], "[empty]"), c.live.ImageLabels[k])
+	}
+}
+
+func (c *comparison) comparePorts() error {
+	desired, err := config.NormalizePorts(c.svc.Ports)
+	if err != nil {
+		return fmt.Errorf("normalizing ports: %w", err)
+	}
+	c.diffs = append(c.diffs, diffPorts(desired, c.live.Ports)...)
+	return nil
+}
+
+func (c *comparison) compareMounts() error {
+	desired, err := c.svc.NormalizedVolumes()
+	if err != nil {
+		return fmt.Errorf("normalizing volumes: %w", err)
+	}
+	desired = config.ResolveVolumes(desired, c.stack)
+	if !c.live.RelabelKnown {
+		for i := range desired {
+			desired[i].Relabel = ""
+		}
+	}
+	if len(c.svc.Secrets) == 0 && !c.brokered && !c.hadFiles {
+		c.diffs = append(c.diffs, c.diffOrdinaryMounts(desired, c.live.Volumes)...)
+		return nil
 	}
 
-	// ports
-	desiredPorts, err := config.NormalizePorts(svc.Ports)
-	if err != nil {
-		return nil, fmt.Errorf("normalizing ports: %w", err)
+	if !c.live.MountsKnown || (c.live.UserNSMode != "" && c.live.UserNSMode != "host") || len(c.live.UIDMap) > 0 || len(c.live.GIDMap) > 0 {
+		return config.ErrSecretUnavailable
 	}
-	diffs = append(diffs, diffPorts(desiredPorts, live.Ports)...)
+	ordinary, changed := secretMountDrift(c.secrets, desired, withoutImageParents(c.live))
+	labelled := c.live.SystemLabels[orchestrator.SecretEnabledLabel] == "true"
+	if c.fileMode {
+		labelled = c.hadFiles && !c.brokered
+	}
+	if changed || len(c.svc.Secrets) == 0 || !labelled {
+		c.add("secret_mounts", "previous", "checked configuration")
+	}
+	// A stale/moved secret bind can occupy an ordinary target. Never render
+	// any live mount source inventory from a secret-marked service.
+	for _, d := range c.diffOrdinaryMounts(desired, ordinary) {
+		if d.Before != "" {
+			d.Before = "previous mount"
+		}
+		if d.After != "" {
+			d.After = "configured mount"
+		}
+		c.diffs = append(c.diffs, d)
+	}
+	return nil
+}
 
-	// volumes
-	desiredVols, err := svc.NormalizedVolumes()
-	if err != nil {
-		return nil, fmt.Errorf("normalizing volumes: %w", err)
-	}
-	desiredVols = config.ResolveVolumes(desiredVols, stackName)
-	if !live.RelabelKnown {
-		for i := range desiredVols {
-			desiredVols[i].Relabel = ""
-		}
-	}
-	liveVolumes := live.Volumes
-	_, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]
-	if len(svc.Secrets) > 0 || marked || hadFiles {
-		if !live.MountsKnown || (live.UserNSMode != "" && live.UserNSMode != "host") || len(live.UIDMap) > 0 || len(live.GIDMap) > 0 {
-			return nil, config.ErrSecretUnavailable
-		}
-		ordinary, changed := secretMountDrift(secrets, desiredVols, withoutImageParents(live))
-		liveVolumes = ordinary
-		labelled := live.SystemLabels[orchestrator.SecretEnabledLabel] == "true"
-		if fileMode {
-			labelled = hadFiles && !marked
-		}
-		if changed || (len(svc.Secrets) > 0 && !labelled) || (len(svc.Secrets) == 0 && (marked || hadFiles)) {
-			diffs = append(diffs, FieldDiff{Field: "secret_mounts", Before: "previous", After: "checked configuration"})
-		}
-	}
+// diffOrdinaryMounts compares the mounts that hold no secret.
+func (c *comparison) diffOrdinaryMounts(desired, mounted []config.VolumeMount) []FieldDiff {
 	// What the engine added by itself is not drift. A recipe that asks for a
 	// propagation is still compared with what the container has.
-	liveVolumes = slices.Clone(liveVolumes)
-	for i, v := range liveVolumes {
-		if live.AddedPropagation[v.Target] && slices.ContainsFunc(desiredVols, func(d config.VolumeMount) bool {
+	mounted = slices.Clone(mounted)
+	for i, v := range mounted {
+		if c.live.AddedPropagation[v.Target] && slices.ContainsFunc(desired, func(d config.VolumeMount) bool {
 			return d.Target == v.Target && d.Propagation == ""
 		}) {
-			liveVolumes[i].Propagation = ""
+			mounted[i].Propagation = ""
 		}
 	}
 	// Tmpfs mounts are compared separately from their inspected options. Podman
 	// does not list them among the mounts at all.
-	volumeDiffs := diffVolumes(withoutTmpfs(desiredVols), withoutTmpfs(liveVolumes))
-	volumeDiffs = append(volumeDiffs, diffTmpfs(desiredVols, live)...)
-	if edited {
-		volumeDiffs = append(volumeDiffs, removedMounts(desiredVols, liveVolumes, live)...)
+	diffs := diffVolumes(withoutTmpfs(desired), withoutTmpfs(mounted))
+	diffs = append(diffs, diffTmpfs(desired, c.live)...)
+	if c.edited {
+		diffs = append(diffs, removedMounts(desired, mounted, c.live)...)
 	}
-	if len(svc.Secrets) > 0 || marked || hadFiles {
-		// A stale/moved secret bind can occupy an ordinary target. Never render
-		// any live mount source inventory from a secret-marked service.
-		for i := range volumeDiffs {
-			if volumeDiffs[i].Before != "" {
-				volumeDiffs[i].Before = "previous mount"
-			}
-			if volumeDiffs[i].After != "" {
-				volumeDiffs[i].After = "configured mount"
-			}
-		}
-	}
-	diffs = append(diffs, volumeDiffs...)
+	return diffs
+}
 
-	// restart policy
-	wantRestart := normalizeRestart(svc.Restart)
-	gotRestart := normalizeRestart(live.RestartPolicy)
-	if wantRestart != gotRestart || svc.RetryLimit() != live.RestartRetries {
-		diffs = append(diffs, FieldDiff{Field: "restart", Before: restartDisplay(live.RestartPolicy, live.RestartRetries), After: restartDisplay(svc.Restart, svc.RetryLimit())})
-	}
-
-	// networkMode — treat "", "bridge", "default" as equivalent.
-	// Docker sets NetworkMode="bridge" on containers attached to a user-defined
-	// network even when the user didn't specify a mode.
-	if svc.NetworkOwner != "" {
+// compareNetworkMode treats "", "bridge" and "default" as equivalent: Docker
+// reports "bridge" for a container on a user-defined network even when the
+// recipe names no mode.
+func (c *comparison) compareNetworkMode() {
+	svc, live := c.svc, c.live
+	switch {
+	case svc.NetworkOwner != "":
 		if svc.NamespaceID == "" || live.NetworkMode != "container:"+svc.NamespaceID {
-			diffs = append(diffs, FieldDiff{Field: "networkOwner", Before: live.NetworkMode, After: svc.NetworkOwner})
+			c.add("networkOwner", live.NetworkMode, svc.NetworkOwner)
 		}
-	} else if len(svc.Networks) > 0 {
-		// The primary network is reported as the mode; attachments are diffed below.
-	} else if normalizeNetworkMode(svc.NetworkMode) != normalizeNetworkMode(live.NetworkMode) {
-		diffs = append(diffs, FieldDiff{Field: "networkMode", Before: live.NetworkMode, After: svc.NetworkMode})
+	case len(svc.Networks) > 0:
+		// The primary network is reported as the mode; see diffNetworks.
+	case normalizeNetworkMode(svc.NetworkMode) != normalizeNetworkMode(live.NetworkMode):
+		c.add("networkMode", live.NetworkMode, svc.NetworkMode)
 	}
+}
 
-	diffs = append(diffs, diffNetworks(name, svc, live, stackName, gotHash != wantHash)...)
+// compareValues compares the fields that are one value each.
+func (c *comparison) compareValues() {
+	svc, live := c.svc, c.live
 
-	// user: the engine gives a container whose recipe names none the image's.
-	wantUser := svc.User
-	if wantUser == "" && live.User != "" {
-		wantUser = live.ImageUser
+	// The engine gives a container whose recipe names no user the image's.
+	user := svc.User
+	if user == "" && live.User != "" {
+		user = live.ImageUser
 	}
-	if wantUser != live.User {
-		diffs = append(diffs, FieldDiff{Field: "user", Before: live.User, After: wantUser})
-	}
-
-	// health_test: a check the container inherited from its image is not drift.
+	// A check the container inherited from its image is not drift.
+	health, gotHealth := "", strings.Join(live.HealthTest, " ")
+	healthDiffers := len(live.HealthTest) > 0 && !slices.Equal(live.HealthTest, live.ImageHealthTest)
 	if svc.HealthCheck != nil {
 		test, err := config.NormalizeHealthCheckTest(svc.HealthCheck.Test)
-		if err == nil {
-			wantHealth := strings.Join(test, " ")
-			gotHealth := strings.Join(live.HealthTest, " ")
-			if wantHealth != gotHealth {
-				diffs = append(diffs, FieldDiff{Field: "health_test", Before: gotHealth, After: wantHealth})
-			}
-		}
-	} else if len(live.HealthTest) > 0 && !slices.Equal(live.HealthTest, live.ImageHealthTest) {
-		diffs = append(diffs, FieldDiff{Field: "health_test", Before: strings.Join(live.HealthTest, " "), After: ""})
+		health = strings.Join(test, " ")
+		healthDiffers = err == nil && health != gotHealth
 	}
-
-	// command — only diff when desired config specifies one; empty means "use image default"
-	if len(svc.Entrypoint) > 0 && !slices.Equal(svc.Entrypoint, live.Entrypoint) {
-		diffs = append(diffs, FieldDiff{Field: "entrypoint", Before: fmt.Sprintf("%q", live.Entrypoint), After: fmt.Sprintf("%q", svc.Entrypoint)})
-	}
-	if len(svc.Command) > 0 {
-		wantCmd := strings.Join(svc.Command, " ")
-		gotCmd := strings.Join(live.Command, " ")
-		if wantCmd != gotCmd {
-			diffs = append(diffs, FieldDiff{Field: "command", Before: gotCmd, After: wantCmd})
-		}
-	}
-
-	// capAdd — order-independent set comparison
-	if !stringSetsEqual(svc.CapAdd, live.CapAdd) {
-		diffs = append(diffs, FieldDiff{
-			Field:  "capAdd",
-			Before: strings.Join(sortedStrings(live.CapAdd), ","),
-			After:  strings.Join(sortedStrings(svc.CapAdd), ","),
-		})
-	}
-
-	// init
-	if svc.Privileged != live.Privileged {
-		diffs = append(diffs, FieldDiff{Field: "privileged", Before: fmt.Sprint(live.Privileged), After: fmt.Sprint(svc.Privileged)})
-	}
+	command, gotCommand := strings.Join(svc.Command, " "), strings.Join(live.Command, " ")
 	wantInit := svc.Init != nil && *svc.Init
-	if wantInit != live.Init {
-		diffs = append(diffs, FieldDiff{
-			Field:  "init",
-			Before: formatBool(live.Init),
-			After:  formatBool(wantInit),
-		})
-	}
-
-	// cpuset
-	liveCpuset := live.Cpuset
-	if canon, err := config.CanonicalCpuset(liveCpuset); err == nil {
-		liveCpuset = canon
-	}
-	if string(svc.Cpuset) != liveCpuset {
-		diffs = append(diffs, FieldDiff{Field: "cpuset", Before: live.Cpuset, After: string(svc.Cpuset)})
-	}
-
-	resources, err := config.NormalizeResources(svc)
+	cpuset, err := config.CanonicalCpuset(live.Cpuset)
 	if err != nil {
-		return nil, fmt.Errorf("normalizing resources: %w", err)
+		cpuset = live.Cpuset
 	}
-	// Unset/zero resources defer to engine defaults (notably Podman's PID
-	// limit). Compare only explicitly requested limits, and those an edited
-	// recipe no longer asks for.
-	for _, field := range []struct {
-		name string
-		want int64
-		got  int64
+
+	for _, f := range []struct {
+		differs              bool
+		field, before, after string
 	}{
-		{"memLimit", resources.Memory, live.Resources.Memory},
-		{"memReservation", resources.MemoryReservation, live.Resources.MemoryReservation},
-		{"cpus", resources.NanoCPUs, live.Resources.NanoCPUs},
-		{"cpuShares", resources.CPUShares, live.Resources.CPUShares},
-		{"pidsLimit", resources.PidsLimit, live.Resources.PidsLimit},
+		{normalizeRestart(svc.Restart) != normalizeRestart(live.RestartPolicy) || svc.RetryLimit() != live.RestartRetries,
+			"restart", restartDisplay(live.RestartPolicy, live.RestartRetries), restartDisplay(svc.Restart, svc.RetryLimit())},
+		{user != live.User, "user", live.User, user},
+		{healthDiffers, "health_test", gotHealth, health},
+		// An empty entrypoint or command means the image's.
+		{len(svc.Entrypoint) > 0 && !slices.Equal(svc.Entrypoint, live.Entrypoint),
+			"entrypoint", fmt.Sprintf("%q", live.Entrypoint), fmt.Sprintf("%q", svc.Entrypoint)},
+		{len(svc.Command) > 0 && command != gotCommand, "command", gotCommand, command},
+		{!stringSetsEqual(svc.CapAdd, live.CapAdd),
+			"capAdd", strings.Join(sortedStrings(live.CapAdd), ","), strings.Join(sortedStrings(svc.CapAdd), ",")},
+		{svc.Privileged != live.Privileged, "privileged", strconv.FormatBool(live.Privileged), strconv.FormatBool(svc.Privileged)},
+		{wantInit != live.Init, "init", strconv.FormatBool(live.Init), strconv.FormatBool(wantInit)},
+		{string(svc.Cpuset) != cpuset, "cpuset", live.Cpuset, string(svc.Cpuset)},
 	} {
-		if field.want == 0 {
+		if f.differs {
+			c.add(f.field, f.before, f.after)
+		}
+	}
+}
+
+// compareResources compares only the limits that are asked for, and those an
+// edited recipe no longer asks for. The rest are the engine's own defaults,
+// notably Podman's limit on processes.
+func (c *comparison) compareResources() error {
+	want, err := config.NormalizeResources(c.svc)
+	if err != nil {
+		return fmt.Errorf("normalizing resources: %w", err)
+	}
+	got := c.live.Resources
+	for _, f := range []struct {
+		name      string
+		want, got int64
+	}{
+		{"memLimit", want.Memory, got.Memory},
+		{"memReservation", want.MemoryReservation, got.MemoryReservation},
+		{"cpus", want.NanoCPUs, got.NanoCPUs},
+		{"cpuShares", want.CPUShares, got.CPUShares},
+		{"pidsLimit", want.PidsLimit, got.PidsLimit},
+	} {
+		if f.want == 0 {
 			// Podman sets a process limit of its own.
-			if edited && field.got > 0 && field.name != "pidsLimit" {
-				diffs = append(diffs, FieldDiff{Field: field.name, Before: formatResourceValue(field.name, field.got)})
+			if c.edited && f.got > 0 && f.name != "pidsLimit" {
+				c.add(f.name, formatResourceValue(f.name, f.got), "")
 			}
 			continue
 		}
 		// Engines represent unlimited PIDs as either zero or -1.
-		if field.name == "pidsLimit" && field.want == -1 && field.got <= 0 {
+		if f.name == "pidsLimit" && f.want == -1 && f.got <= 0 {
 			continue
 		}
-		if field.want != field.got {
-			diffs = append(diffs, FieldDiff{
-				Field:  field.name,
-				Before: formatResourceValue(field.name, field.got),
-				After:  formatResourceValue(field.name, field.want),
-			})
+		if f.want != f.got {
+			c.add(f.name, formatResourceValue(f.name, f.got), formatResourceValue(f.name, f.want))
 		}
 	}
-
-	diffs = append(diffs, diffProcessFields(svc, live)...)
-	diffs = append(diffs, diffRuntimeFields(svc, live, gotHash == wantHash)...)
-
-	// user_labels
-	for k, want := range svc.Labels {
-		got, exists := live.UserLabels[k]
-		if !exists {
-			diffs = append(diffs, FieldDiff{Field: "label." + k, Before: "", After: want})
-		} else if want != got {
-			diffs = append(diffs, FieldDiff{Field: "label." + k, Before: got, After: want})
-		}
-	}
-	for k, got := range live.UserLabels {
-		inherited, exists := live.ImageLabels[k]
-		if _, wanted := svc.Labels[k]; !edited || wanted || exists && inherited == got {
-			continue
-		}
-		diffs = append(diffs, FieldDiff{Field: "label." + k, Before: cmp.Or(got, "[empty]"), After: inherited})
-	}
-
-	if filesChanged && len(diffs) == 0 {
-		diffs = append(diffs, FieldDiff{Field: "secret_files", Before: "previous", After: "changed"})
-	}
-
-	// Sort diffs for deterministic output.
-	sort.Slice(diffs, func(i, j int) bool {
-		return diffs[i].Field < diffs[j].Field
-	})
-
-	return diffs, nil
+	return nil
 }
 
 // diffNetworks reports which networks (and aliases) a service gains or loses.
@@ -587,13 +623,6 @@ func sortedStrings(ss []string) []string {
 	copy(out, ss)
 	sort.Strings(out)
 	return out
-}
-
-func formatBool(b bool) string {
-	if b {
-		return "true"
-	}
-	return "false"
 }
 
 // withoutImageParents is the live mounts without the anonymous volumes the image
