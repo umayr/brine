@@ -138,11 +138,11 @@ document.addEventListener('click', event => {
   if (press) document.getElementById(press.dataset.press)?.click();
 });
 
-// A live region says only what changes, so what the page was loaded with is put there again.
-for (const result of $$('#main-content :is([role="alert"], .ui-okline, .ui-alert[role="status"]):not([hidden])')) {
-  const said = [...result.childNodes];
-  result.replaceChildren();
-  setTimeout(() => result.replaceChildren(...said), 100);
+// A live region says only what changes, so what the page was loaded with is kept from
+// screen readers for a moment. Nothing moves on the page.
+for (const part of $$('#main-content :is([role="alert"], .ui-okline, .ui-alert[role="status"]):not([hidden]) > :not([aria-hidden])')) {
+  part.setAttribute('aria-hidden', 'true');
+  setTimeout(() => part.removeAttribute('aria-hidden'), 100);
 }
 
 // ---------------------------------------------------------------- an ordered choice
