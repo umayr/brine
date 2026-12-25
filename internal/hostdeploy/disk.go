@@ -377,6 +377,32 @@ func (s *Service) recordedUse() (recorded, error) {
 	return out, nil
 }
 
+// useStamp changes whenever what recordedUse reads does. It is empty when that
+// is not known, or changed so recently that it may change again within the same
+// tick of the file system's clock.
+func (s *Service) useStamp() string {
+	stacks, err := s.Store.Stacks()
+	if err != nil {
+		return ""
+	}
+	var out strings.Builder
+	if s.StackState != nil {
+		state, err := s.StackState()
+		if err != nil {
+			return ""
+		}
+		fmt.Fprintln(&out, state)
+	}
+	for _, stack := range stacks {
+		at, err := s.Store.Stamp(stack)
+		if err != nil || time.Since(at) < 2*time.Second {
+			return ""
+		}
+		fmt.Fprintln(&out, stack, at.UnixNano())
+	}
+	return out.String()
+}
+
 // MarkDeleted notes that the stack's records are of one deleted here.
 func (s *Store) MarkDeleted(stack string) error {
 	dir, err := s.stackDir(stack)
@@ -524,14 +550,18 @@ func (s *Service) RemoveImages(ctx context.Context, host, reviewID string, chose
 			removal.Images[i].Outcome, removal.Images[i].Reason = ImageKept, why
 		}
 	}
+	lastRead := ""
 	for i := range removal.Images {
 		result := &removal.Images[i]
-		// Read again right before each one.
-		switch use, err := s.recordedUse(); {
-		case err != nil:
-			rest(i, "not removed: "+whyNoRecords(err))
-		case use.state != seen.state:
-			rest(i, "not removed: a stack or deploy changed; look again")
+		// Looked at again right before each one, and read again if it changed.
+		if now := s.useStamp(); now == "" || now != lastRead {
+			switch use, err := s.recordedUse(); {
+			case err != nil:
+				rest(i, "not removed: "+whyNoRecords(err))
+			case use.state != seen.state:
+				rest(i, "not removed: a stack or deploy changed; look again")
+			}
+			lastRead = now
 		}
 		if result.Outcome == ImageKept {
 			break
