@@ -208,8 +208,7 @@ func TestHostConsoleRelaysAndIsAudited(t *testing.T) {
 }
 
 // TestHostConsoleResizes sends the browser's size frames through Brine and the
-// agent to the shell. An agent without FEATURE_CONSOLE_RESIZE is never sent one,
-// so its console keeps working at a fixed size.
+// agent to the shell.
 func TestHostConsoleResizes(t *testing.T) {
 	attach := func(r *hostConsoleRig, id, want string) (*websocket.Conn, context.Context) {
 		code, ticket := r.launch(r.client, r.path(id), r.origin, r.csrf)

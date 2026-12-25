@@ -258,9 +258,7 @@ func (e *Engine) PullImageWithRegistryCredentials(ctx context.Context, ref strin
 	return e.pull(ctx, &agentapi.PullImageRequest{Reference: ref, Credentials: credentials(c)})
 }
 
-// PullImagePlatform pulls one platform of ref. An agent without
-// FEATURE_PULL_PLATFORM ignores the platform and pulls the engine's own, so the
-// caller asks only one that lists it.
+// PullImagePlatform pulls one platform of ref.
 func (e *Engine) PullImagePlatform(ctx context.Context, ref, platform string, c *engine.RegistryPullCredentials) (io.ReadCloser, error) {
 	request := &agentapi.PullImageRequest{Reference: ref, Platform: platform}
 	if c != nil {

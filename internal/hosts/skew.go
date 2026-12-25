@@ -24,7 +24,7 @@ func refusedVersion(brine, agent string) (why, note string) {
 	if agent == brine || !IsRelease(brine) {
 		return "", ""
 	}
-	agent = cmp.Or(agent, "an unknown version")
+	agent = cmp.Or(agent, "(no version)")
 	return fmt.Sprintf("Its agent runs Brine %s and this Brine is %s: both have to run the same version. It stays paired and its apps keep running. Upgrade the agent, and it is used again.", agent, brine),
 		fmt.Sprintf("Agent %s, Brine %s", agent, brine)
 }

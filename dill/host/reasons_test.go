@@ -6,8 +6,6 @@ import (
 	"sort"
 	"strings"
 	"testing"
-
-	"github.com/umayr/brine/dill/host"
 )
 
 // The reason codes are a contract: a consumer branches on the strings, so none
@@ -39,21 +37,5 @@ func TestReasonCodesAreAContract(t *testing.T) {
 	sort.Strings(want)
 	if strings.Join(declared, " ") != strings.Join(want, " ") {
 		t.Fatalf("the reasons in errors.go changed:\n have %v\n want %v", declared, want)
-	}
-}
-
-// A consumer that does not know a newer reason treats it as invalid_config, as
-// it always did, and still shows Detail.
-func TestNewerInvalidConfigReasonsFallBack(t *testing.T) {
-	for reason, base := range map[host.Reason]host.Reason{
-		host.ReasonSecretUnavailable: host.ReasonInvalidConfig,
-		host.ReasonDataLeftBehind:    host.ReasonInvalidConfig,
-		host.ReasonInvalidConfig:     host.ReasonInvalidConfig,
-		host.ReasonBindConflict:      host.ReasonBindConflict,
-		host.ReasonEngineError:       host.ReasonEngineError,
-	} {
-		if got := reason.Base(); got != base {
-			t.Errorf("%s.Base() = %s, want %s", reason, got, base)
-		}
 	}
 }

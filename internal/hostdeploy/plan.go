@@ -546,7 +546,9 @@ func (p *planning) askRemoval(ctx context.Context) (err error) {
 				p.upload, p.req, p.plan, p.fallback = upload, req, plan, ""
 				return nil
 			}
-			if why := ReasonOf(err).Base(); why != host.ReasonInvalidConfig && why != host.ReasonEvaluationFailed {
+			switch ReasonOf(err) {
+			case host.ReasonInvalidConfig, host.ReasonSecretUnavailable, host.ReasonDataLeftBehind, host.ReasonEvaluationFailed:
+			default:
 				return err
 			}
 			p.fallback = FallbackEvaluate

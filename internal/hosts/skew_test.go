@@ -34,7 +34,7 @@ func TestOnlyTheSameReleaseIsUsed(t *testing.T) {
 			t.Errorf("Brine %q, agent %q: %q %q", c.brine, c.agent, why, note)
 		}
 		for _, text := range []string{why, note} {
-			if !c.used && (!strings.Contains(text, cmp.Or(c.agent, "unknown version")) || !strings.Contains(text, c.brine)) {
+			if !c.used && (!strings.Contains(text, cmp.Or(c.agent, "no version")) || !strings.Contains(text, c.brine)) {
 				t.Errorf("Brine %q, agent %q: %q does not name both", c.brine, c.agent, text)
 			}
 		}

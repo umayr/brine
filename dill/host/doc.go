@@ -745,10 +745,7 @@
 // or with a reason of its own where a consumer needs to tell the cases apart:
 // [ReasonSecretUnavailable] for a recipe whose secret configuration or source is
 // unavailable, with a fixed Detail that says no more, and [ReasonDataLeftBehind]
-// for a bind source that would move away from data. Their Detail text is
-// unchanged from when both were [ReasonInvalidConfig]. A consumer that does not
-// know a newer reason calls [Reason.Base], which gives [ReasonInvalidConfig] for
-// these two and the reason itself for every other, and shows Detail.
+// for a bind source that would move away from data.
 //
 // # Detail text
 //

@@ -99,7 +99,6 @@ type logSource struct {
 	// What the last read of it got to, for one that goes on from there.
 	read        bool
 	last        logMark
-	lastText    string
 	endedStatus string
 	failures    int
 	retryAt     time.Time
