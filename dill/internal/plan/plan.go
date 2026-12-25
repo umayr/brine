@@ -1,6 +1,7 @@
 package plan
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -156,61 +157,60 @@ type Source interface {
 	CheckDevices(context.Context, string, []config.Device) error
 }
 
+// Compute compares the stack with what the engine has. It changes nothing.
 func Compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) (*Plan, error) {
 	if config.RejectUnresolvedSecretDelivery(cfg) != nil {
 		return nil, config.ErrSecretUnavailable
 	}
-	var mounts map[string][]config.ResolvedSecret
-	target := ""
-	if cfg.Files != nil {
-		mounts, target = cfg.Files.Mounts, config.SecretFileTarget
-	}
-	p, err := compute(ctx, cfg, engine, stackName, nil, mounts, target)
+	changes, err := planServices(ctx, cfg, engine, stackName)
 	if err != nil {
 		return nil, err
 	}
+	p := &Plan{Changes: changes}
+	p.PopulateHooks(cfg)
+	if err := p.planVolumes(ctx, cfg, engine, stackName); err != nil {
+		return nil, err
+	}
+	if p.Networks, err = planNetworks(ctx, cfg, engine, stackName); err != nil {
+		return nil, err
+	}
+	return p, nil
+}
+
+// planVolumes checks every job's volumes with the services'. PopulateHooks
+// lists those of the jobs that the plan runs.
+func (p *Plan) planVolumes(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) error {
 	actions := map[string]string{}
 	p.jobVolumes = map[string][]VolumeAction{}
 	// Services come first, so a volume is listed once for them.
 	listed := map[string]bool{}
-	list := func(w config.StorageWorkload, a VolumeAction) {
-		switch {
-		case w.Job:
-			p.jobVolumes[w.Name] = append(p.jobVolumes[w.Name], a)
-		case !listed[a.Name]:
-			listed[a.Name] = true
-			p.Volumes = append(p.Volumes, a)
-		}
-	}
-	// Every job's volumes are checked with the services'. PopulateHooks lists
-	// those of the jobs that the plan runs.
 	for _, w := range cfg.StorageWorkloads() {
 		mounts, err := w.Workload.NormalizedVolumes()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		for _, m := range mounts {
 			if m.Type != "volume" || m.Declaration == nil {
 				continue
 			}
 			n := m.EngineName(stackName)
-			if a, ok := actions[n]; ok {
-				list(w, VolumeAction{n, a})
-				continue
+			if _, ok := actions[n]; !ok {
+				if actions[n], err = engine.PlanVolume(ctx, n, stackName, *m.Declaration); err != nil {
+					return err
+				}
 			}
-			a, err := engine.PlanVolume(ctx, n, stackName, *m.Declaration)
-			if err != nil {
-				return nil, err
+			a := VolumeAction{n, actions[n]}
+			switch {
+			case w.Job:
+				p.jobVolumes[w.Name] = append(p.jobVolumes[w.Name], a)
+			case !listed[n]:
+				listed[n] = true
+				p.Volumes = append(p.Volumes, a)
 			}
-			actions[n] = a
-			list(w, VolumeAction{n, a})
 		}
 	}
 	sort.Slice(p.Volumes, func(i, j int) bool { return p.Volumes[i].Name < p.Volumes[j].Name })
-	if p.Networks, err = planNetworks(ctx, cfg, engine, stackName); err != nil {
-		return nil, err
-	}
-	return p, nil
+	return nil
 }
 
 // planNetworks verifies every attached network before any mutation: external
@@ -260,131 +260,136 @@ func planNetworks(ctx context.Context, cfg *config.DillConfig, engine Source, st
 	return out, nil
 }
 
-func compute(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string, selected map[string]bool, mounts map[string][]config.ResolvedSecret, target string) (*Plan, error) {
-	return computeMode(ctx, cfg, engine, stackName, selected, mounts, target, false)
-}
-func computeMode(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string, selected map[string]bool, mounts map[string][]config.ResolvedSecret, target string, broker bool) (*Plan, error) {
+// planServices is what has to happen to each service, and to each container of
+// the stack that no service asks for, by name.
+func planServices(ctx context.Context, cfg *config.DillConfig, engine Source, stackName string) ([]Change, error) {
 	var changes []Change
 	stoppedOwners := map[string]bool{}
 	desiredContainers := make(map[string]bool, len(cfg.Services))
 	for name, svc := range cfg.Services {
-		cn := svc.EffectiveContainerName(stackName, name)
-		// Even an unselected service is never an orphan.
-		desiredContainers[cn] = true
-		if selected != nil && !selected[name] {
-			continue
-		}
-		live, err := engine.InspectConfig(ctx, cn)
-		if err != nil {
-			if isNotFound(err) {
-				changes = append(changes, Change{Service: name, Kind: KindCreate, Diffs: []FieldDiff{}})
-				continue
-			}
-			return nil, fmt.Errorf("inspect %s: %w", name, err)
-		}
-
-		if err := orchestrator.CheckOwnership(cn, stackName, name, live); err != nil {
-			return nil, err
-		}
-
-		if _, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]; marked && len(svc.Secrets) == 0 && !broker {
-			return nil, config.ErrSecretUnavailable
-		}
-		localImageID, err := engine.LocalImageID(ctx, svc.ImageRef(), svc.Platform)
-		if err != nil {
-			return nil, fmt.Errorf("resolving local image for %s: %w", name, err)
-		}
-
-		if owner := svc.NetworkOwner; owner != "" {
-			if selected != nil || broker {
-				return nil, fmt.Errorf("network sharing requires ordinary deployment")
-			}
-			other := cfg.Services[owner]
-			if other == nil {
-				return nil, fmt.Errorf("absent network owner")
-			}
-			ownerName := other.EffectiveContainerName(stackName, owner)
-			parent, err := engine.InspectConfig(ctx, ownerName)
-			cp := *svc
-			if err != nil {
-				if !isNotFound(err) {
-					return nil, err
-				}
-			} else {
-				if err := orchestrator.CheckOwnership(ownerName, stackName, owner, parent); err != nil {
-					return nil, err
-				}
-				if parent.ID == "" {
-					return nil, fmt.Errorf("network owner ID unknown")
-				}
-				st, err := engine.ServiceStatus(ctx, parent.ID)
-				if err != nil {
-					return nil, err
-				}
-				if st == nil {
-					return nil, fmt.Errorf("network owner state unknown")
-				}
-				// An owner between two restarts counts as running: replacing
-				// its consumers would not stop it crashing.
-				switch {
-				case st.State == "running", orchestrator.RestartPending(st.State, parent.RestartPolicy):
-				case st.State == "exited", st.State == "stopped", st.State == "configured", st.State == "created":
-					stoppedOwners[owner] = true
-				default:
-					return nil, fmt.Errorf("network owner %q is not available for reconciliation", owner)
-				}
-				cp.NamespaceID = parent.ID
-			}
-			svc = &cp
-		}
-		diffs, err := diffConfigsChecked(name, svc, live, localImageID, stackName, target, mounts[name])
-		if err != nil {
-			return nil, fmt.Errorf("diff %s: %w", name, err)
-		}
-		digest, err := config.DownHookDigest(cfg, name)
+		desiredContainers[svc.EffectiveContainerName(stackName, name)] = true
+		change, ownerStopped, err := planService(ctx, cfg, engine, stackName, name)
 		if err != nil {
 			return nil, err
 		}
-		if digest != live.SystemLabels[config.DownHookLabel] {
-			diffs = append(diffs, FieldDiff{Field: "downHooks", Before: "previous definition", After: "changed definition"})
-		}
-		// An unreadable volume refuses a replacement, not an unchanged service.
-		carried, err := orchestrator.CarriedVolumes(svc, live)
-		if err != nil && len(diffs) > 0 {
-			return nil, fmt.Errorf("service %q: %w", name, err)
-		}
-		var kept []KeptVolume
-		for _, v := range carried {
-			kept = append(kept, KeptVolume{Name: v.Source, Target: v.Target})
-		}
-		if len(diffs) == 0 {
-			changes = append(changes, Change{Service: name, Kind: KindNoop, Kept: kept})
-		} else {
-			changes = append(changes, Change{Service: name, Kind: KindRecreate, Diffs: diffs, Kept: kept})
+		changes = append(changes, change)
+		if ownerStopped {
+			stoppedOwners[svc.NetworkOwner] = true
 		}
 	}
-
 	for i, c := range changes {
 		if stoppedOwners[c.Service] && c.Kind == KindNoop {
 			changes[i].Kind = KindRecreate
 			changes[i].Diffs = append(changes[i].Diffs, FieldDiff{Field: "networkOwnerState", Before: "stopped", After: "replace before reattaching consumers"})
 		}
 	}
-
 	orphans, err := orphanChanges(ctx, engine, stackName, desiredContainers)
 	if err != nil {
 		return nil, err
 	}
 	changes = append(changes, orphans...)
+	sort.Slice(changes, func(i, j int) bool { return changes[i].Service < changes[j].Service })
+	return changes, nil
+}
 
-	// Sort for deterministic output.
-	sort.Slice(changes, func(i, j int) bool {
-		return changes[i].Service < changes[j].Service
-	})
+// planService compares one service with its container. ownerStopped says that
+// the service whose network it shares has a container that does not run.
+func planService(ctx context.Context, cfg *config.DillConfig, engine Source, stackName, name string) (change Change, ownerStopped bool, err error) {
+	svc := cfg.Services[name]
+	cn := svc.EffectiveContainerName(stackName, name)
+	live, err := engine.InspectConfig(ctx, cn)
+	if isNotFound(err) {
+		return Change{Service: name, Kind: KindCreate, Diffs: []FieldDiff{}}, false, nil
+	}
+	if err != nil {
+		return Change{}, false, fmt.Errorf("inspect %s: %w", name, err)
+	}
+	if err := orchestrator.CheckOwnership(cn, stackName, name, live); err != nil {
+		return Change{}, false, err
+	}
+	if _, marked := live.SystemLabels[orchestrator.SecretEnabledLabel]; marked && len(svc.Secrets) == 0 {
+		return Change{}, false, config.ErrSecretUnavailable
+	}
+	localImageID, err := engine.LocalImageID(ctx, svc.ImageRef(), svc.Platform)
+	if err != nil {
+		return Change{}, false, fmt.Errorf("resolving local image for %s: %w", name, err)
+	}
+	if svc.NetworkOwner != "" {
+		var id string
+		if id, ownerStopped, err = networkOwner(ctx, cfg, engine, stackName, svc.NetworkOwner); err != nil {
+			return Change{}, false, err
+		}
+		attached := *svc
+		attached.NamespaceID = cmp.Or(id, svc.NamespaceID)
+		svc = &attached
+	}
+	target, secrets := "", []config.ResolvedSecret(nil)
+	if cfg.Files != nil {
+		target, secrets = config.SecretFileTarget, cfg.Files.Mounts[name]
+	}
+	diffs, err := diffConfigsChecked(name, svc, live, localImageID, stackName, target, secrets)
+	if err != nil {
+		return Change{}, false, fmt.Errorf("diff %s: %w", name, err)
+	}
+	digest, err := config.DownHookDigest(cfg, name)
+	if err != nil {
+		return Change{}, false, err
+	}
+	if digest != live.SystemLabels[config.DownHookLabel] {
+		diffs = append(diffs, FieldDiff{Field: "downHooks", Before: "previous definition", After: "changed definition"})
+	}
+	// An unreadable volume refuses a replacement, not an unchanged service.
+	carried, err := orchestrator.CarriedVolumes(svc, live)
+	if err != nil && len(diffs) > 0 {
+		return Change{}, false, fmt.Errorf("service %q: %w", name, err)
+	}
+	change = Change{Service: name, Kind: KindNoop, Diffs: diffs}
+	if len(diffs) > 0 {
+		change.Kind = KindRecreate
+	}
+	for _, v := range carried {
+		change.Kept = append(change.Kept, KeptVolume{Name: v.Source, Target: v.Target})
+	}
+	return change, ownerStopped, nil
+}
 
-	p := &Plan{Changes: changes}
-	p.PopulateHooks(cfg)
-	return p, nil
+// networkOwner is the ID of the owner's container, empty if there is none yet,
+// and whether it is stopped.
+func networkOwner(ctx context.Context, cfg *config.DillConfig, engine Source, stackName, owner string) (id string, stopped bool, err error) {
+	svc := cfg.Services[owner]
+	if svc == nil {
+		return "", false, fmt.Errorf("absent network owner")
+	}
+	cn := svc.EffectiveContainerName(stackName, owner)
+	live, err := engine.InspectConfig(ctx, cn)
+	if isNotFound(err) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, err
+	}
+	if err := orchestrator.CheckOwnership(cn, stackName, owner, live); err != nil {
+		return "", false, err
+	}
+	if live.ID == "" {
+		return "", false, fmt.Errorf("network owner ID unknown")
+	}
+	st, err := engine.ServiceStatus(ctx, live.ID)
+	if err != nil {
+		return "", false, err
+	}
+	if st == nil {
+		return "", false, fmt.Errorf("network owner state unknown")
+	}
+	// An owner between two restarts counts as running: replacing its consumers
+	// would not stop it crashing.
+	switch {
+	case st.State == "running", orchestrator.RestartPending(st.State, live.RestartPolicy):
+		return live.ID, false, nil
+	case st.State == "exited", st.State == "stopped", st.State == "configured", st.State == "created":
+		return live.ID, true, nil
+	}
+	return "", false, fmt.Errorf("network owner %q is not available for reconciliation", owner)
 }
 
 func orphanChanges(ctx context.Context, engine Source, stackName string, desiredContainers map[string]bool) ([]Change, error) {
