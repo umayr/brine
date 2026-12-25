@@ -66,7 +66,7 @@ func TestDamagedRunningRecordStaysUnknown(t *testing.T) {
 				t.Fatal(e)
 			}
 			rows, _, e := s.UnresolvedRequests(ctx, "")
-			if e != nil || len(rows) != 1 || rows[0].Status != "unknown" || rows[0].Reason != reasonDamaged || rows[0].Binding.StackID != a.StackID {
+			if e != nil || len(rows) != 1 || rows[0].Status != "unknown" || rows[0].Reason != ReasonUnreadable || rows[0].Binding.StackID != a.StackID {
 				t.Fatalf("%+v %v", rows, e)
 			}
 		})

@@ -98,7 +98,7 @@ func TestSettledRecordReleasesTheStack(t *testing.T) {
 			if ran, e := s.executeOne(ctx, d); !ran || e != nil {
 				t.Fatal(ran, e)
 			}
-			day := func(status string) {
+			day := func(status RequestStatus) {
 				t.Helper()
 				now = now.Add(24 * time.Hour)
 				if e := s.with(d).settleUnknown(ctx); e != nil {

@@ -207,7 +207,7 @@ func (d *webhookDispatcher) executeHost(ctx context.Context, t webhooks.Trigger,
 		}
 		return webhooks.TriggerResult{Status: "unknown", Outcome: "unknown", Reason: "operation_history_unavailable", OperationID: request.ID}
 	}
-	finish := func(kind, outcome, effects, reason string) {
+	finish := func(kind string, outcome webhooks.Outcome, effects, reason string) {
 		saveCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		if op.Finish(saveCtx, kind, outcome, effects, reason) != nil {
@@ -412,8 +412,8 @@ var errHostHistory = errors.New("operation history unavailable")
 
 // hostOutcome turns what Dill answered into the operation's words. It never
 // reports more than Dill said: anything but a final outcome is unknown.
-func hostOutcome(out hostdeploy.AutomateResult) (kind, outcome, effects, reason string) {
-	unknown := func() (string, string, string, string) {
+func hostOutcome(out hostdeploy.AutomateResult) (kind string, outcome webhooks.Outcome, effects, reason string) {
+	unknown := func() (string, webhooks.Outcome, string, string) {
 		return "operation.outcome_unknown", "unknown", "unknown", "execution_unconfirmed"
 	}
 	rec := out.Record

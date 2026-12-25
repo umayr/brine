@@ -42,7 +42,7 @@ func queueRoom(ctx context.Context, tx *sql.Tx) error {
 // saveRequest is the only writer of a request's status, which is in a column and
 // in the record beside it. was is the status that the caller read, "" for a new
 // request; a request that has another by now is left alone.
-func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was string) error {
+func saveRequest(ctx context.Context, tx *sql.Tx, r IncomingRequest, was RequestStatus) error {
 	if was == "" {
 		return write(ctx, tx, `INSERT INTO incoming_requests(id,trigger_id,idempotency_key,digest,binding,record,status,created,updated) VALUES(?,?,?,?,?,?,?,?,?)`, r.ID, r.TriggerID, r.IdempotencyKey, requestDigest([]byte(r.IdempotencyKey)), marshal(r.Binding), marshal(r), r.Status, encodeTime(r.CreatedAt), encodeTime(r.UpdatedAt))
 	}
@@ -121,14 +121,13 @@ func (s *requests) LastBackupSuccess(ctx context.Context, triggerID string) (*In
 
 // QueueStep queues t as one step of a scheduled run: one request that no
 // schedule of its own queued, and that is claimed, admitted, dispatched and
-// settled like any other, so the same waiting, holding and unknown rules apply. A
-// backup step's t is the
-// stack's backup schedule. Any other names the run, stack, target and action,
-// and stands for no stored trigger. It refuses with ErrBusy while the stack has
-// an outcome nobody knows; other work is waited for.
+// settled like any other, so the same waiting, holding and unknown rules apply.
+// For a backup, t is the stack's backup schedule. Any other t names the run,
+// stack, target and action, and stands for no stored trigger. It refuses with
+// ErrBusy while the stack has an outcome nobody knows; other work is waited for.
 func (s *requests) QueueStep(ctx context.Context, t Trigger) (IncomingRequest, error) {
 	t.Step = true
-	return s.queueNow(ctx, t, "run_step", unresolvedRequests)
+	return s.queueNow(ctx, t, ReasonRunStep, unresolvedRequests)
 }
 
 // BackUpNow queues one run of a backup schedule. It refuses with ErrBusy while
@@ -143,7 +142,7 @@ func (s *requests) BackUpNow(ctx context.Context, triggerID string) (IncomingReq
 		return IncomingRequest{}, ErrConflict
 	}
 	// A schedule that changes meanwhile cancels this at its claim.
-	return s.queueNow(ctx, t, "backup_requested", busyRequests)
+	return s.queueNow(ctx, t, ReasonBackupRequested, busyRequests)
 }
 
 // queueNow queues one request for t unless busy counts anything.
@@ -153,7 +152,7 @@ func (s *requests) queueNow(ctx context.Context, t Trigger, reason, busy string)
 		return none, errStorage
 	}
 	now := s.now()
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: "accepted", Reason: reason, Binding: t, CreatedAt: now, UpdatedAt: now}
+	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, Status: StatusAccepted, Reason: reason, Binding: t, CreatedAt: now, UpdatedAt: now}
 	r.IdempotencyKey = backupNowPrefix + r.ID
 	if t.Action == ActionBackup {
 		r.BackupID = backupID(now, r.ID)
@@ -188,11 +187,11 @@ func (s *requests) ResolveRequest(ctx context.Context, id string, expectedUpdate
 		if e != nil {
 			return e
 		}
-		if r.Status != "unknown" || !r.UpdatedAt.Equal(expectedUpdated) {
+		if r.Status != StatusUnknown || !r.UpdatedAt.Equal(expectedUpdated) {
 			return ErrConflict
 		}
-		r.Status, r.Reason, r.UpdatedAt = "resolved", "operator_inspected", s.now()
-		return saveRequest(ctx, tx, r, "unknown")
+		r.Status, r.Reason, r.UpdatedAt = StatusResolved, ReasonInspected, s.now()
+		return saveRequest(ctx, tx, r, StatusUnknown)
 	})
 }
 
@@ -220,9 +219,9 @@ func (s *requests) recoverIncoming(ctx context.Context) error {
 			} else if r.Deploy != nil {
 				continue // settled from the deploy's record
 			} else {
-				r.Status, r.Outcome, r.Reason = "unknown", "unknown", "restart_requires_inspection"
+				r.Status, r.Outcome, r.Reason = StatusUnknown, OutcomeUnknown, ReasonInterrupted
 			}
-			if e := saveRequest(ctx, tx, r, "running"); e != nil {
+			if e := saveRequest(ctx, tx, r, StatusRunning); e != nil {
 				return e
 			}
 		}
@@ -231,8 +230,8 @@ func (s *requests) recoverIncoming(ctx context.Context) error {
 }
 
 // endedAs is the status of a request whose operation ended so.
-var endedAs = map[string]string{
-	"operation.completed":       "completed",
-	"operation.rejected":        "rejected",
-	"operation.outcome_unknown": "unknown",
+var endedAs = map[string]RequestStatus{
+	OperationCompleted: StatusCompleted,
+	OperationRejected:  StatusRejected,
+	OperationUnknown:   StatusUnknown,
 }

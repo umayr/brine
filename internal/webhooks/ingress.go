@@ -297,7 +297,7 @@ func (s *ingress) accept(ctx context.Context, tx *sql.Tx, a admission) (Incoming
 	if e := queueRoom(ctx, tx); e != nil {
 		return zero, e
 	}
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: a.key, Status: "accepted", Binding: t, CreatedAt: now, UpdatedAt: now}
+	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: a.key, Status: StatusAccepted, Binding: t, CreatedAt: now, UpdatedAt: now}
 	if e := saveRequest(ctx, tx, r, ""); e != nil {
 		return zero, e
 	}

@@ -84,7 +84,7 @@ func addDestination(t *testing.T, s *Service, in AlertInput) AlertDestination {
 	return d
 }
 
-func deployEvent(id, outcome, reason string) Event {
+func deployEvent(id string, outcome Outcome, reason string) Event {
 	e := testEvent(id)
 	e.Stack = Resource{ID: "stack-1", Name: "blog", Kind: "stack"}
 	e.Target = Resource{ID: "host_1", Name: "nas", Kind: "host"}
@@ -239,7 +239,7 @@ func TestAlertsHostGoneAndBack(t *testing.T) {
 	ctx := context.Background()
 	s, f, now := alertService(t)
 	addDestination(t, s, AlertInput{Kind: AlertNtfy, Address: "https://ntfy.example.com/a"})
-	observe := func(availability string) {
+	observe := func(availability Availability) {
 		t.Helper()
 		value := Observation{Availability: availability}
 		if availability == "reported" {

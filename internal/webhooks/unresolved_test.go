@@ -13,7 +13,7 @@ func TestUnresolvedPagesSurviveRetiredTriggerAndRecentTraffic(t *testing.T) {
 	ctx := context.Background()
 	old := s.now().Add(-48 * time.Hour)
 	for i := 0; i < 455; i++ {
-		status := "unknown"
+		status := RequestStatus("unknown")
 		if i >= 205 {
 			status = "completed"
 		}

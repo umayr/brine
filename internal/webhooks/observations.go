@@ -15,8 +15,8 @@ const observationSchema = `CREATE TABLE IF NOT EXISTS observations(id TEXT PRIMA
 // Value is nil unless the source actually reported a value. Empty reported
 // strings remain distinct from unavailable and explicitly unconfigured health.
 type Observation struct {
-	Availability string  `json:"availability"`
-	Value        *string `json:"value"`
+	Availability Availability `json:"availability"`
+	Value        *string      `json:"value"`
 }
 type ObservationChange struct {
 	Previous Observation `json:"previous"`
@@ -24,7 +24,7 @@ type ObservationChange struct {
 }
 
 func validObservation(v Observation) bool {
-	return slices.Contains([]string{"reported", "unavailable", "not_configured", "empty"}, v.Availability) && ((v.Availability == "reported" && v.Value != nil && len(*v.Value) <= 1024) || (v.Availability != "reported" && v.Value == nil))
+	return slices.Contains([]Availability{Reported, Unavailable, NotConfigured, Empty}, v.Availability) && ((v.Availability == Reported && v.Value != nil && len(*v.Value) <= 1024) || (v.Availability != Reported && v.Value == nil))
 }
 
 // Reading is one thing that was read of a target. Key names it, and Event says
@@ -77,8 +77,8 @@ func (s *journal) Observe(ctx context.Context, target string, readings []Reading
 			if json.Unmarshal(b.base, &base) != nil || json.Unmarshal(b.value, &last) != nil || !validObservation(last) {
 				return storage(errDamaged)
 			}
-			if last.Availability != "unavailable" && base.Type != "target.connectivity_changed" && base.Type != "target.capabilities_changed" {
-				readings = append(readings, Reading{b.id, base, Observation{Availability: "unavailable"}})
+			if last.Availability != Unavailable && base.Type != "target.connectivity_changed" && base.Type != "target.capabilities_changed" {
+				readings = append(readings, Reading{b.id, base, Observation{Availability: Unavailable}})
 			}
 		}
 		now := s.now()

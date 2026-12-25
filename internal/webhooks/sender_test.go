@@ -68,7 +68,7 @@ func TestRetryPolicyAndPause(t *testing.T) {
 			})}
 			s.sendOne(ctx)
 			ds, _ := s.Deliveries(ctx, ep.ID)
-			want := "exhausted"
+			want := DeliveryExhausted
 			if status == 200 {
 				want = "delivered"
 			} else if status == 408 || status == 429 || status >= 500 {

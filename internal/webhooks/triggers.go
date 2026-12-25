@@ -74,17 +74,17 @@ func (t Trigger) Expired(now time.Time) bool {
 
 type IncomingRequest struct {
 	// BackupID is what a backup run's job reads as BRINE_BACKUP_ID.
-	BackupID       string    `json:"backup_id,omitempty"`
-	Binding        Trigger   `json:"binding"`
-	ID             string    `json:"id"`
-	TriggerID      string    `json:"trigger_id"`
-	IdempotencyKey string    `json:"idempotency_key"`
-	Status         string    `json:"status"`
-	OperationID    string    `json:"operation_id,omitempty"`
-	Outcome        string    `json:"outcome,omitempty"`
-	Reason         string    `json:"reason,omitempty"`
-	CreatedAt      time.Time `json:"created_at"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	BackupID       string        `json:"backup_id,omitempty"`
+	Binding        Trigger       `json:"binding"`
+	ID             string        `json:"id"`
+	TriggerID      string        `json:"trigger_id"`
+	IdempotencyKey string        `json:"idempotency_key"`
+	Status         RequestStatus `json:"status"`
+	OperationID    string        `json:"operation_id,omitempty"`
+	Outcome        Outcome       `json:"outcome,omitempty"`
+	Reason         string        `json:"reason,omitempty"`
+	CreatedAt      time.Time     `json:"created_at"`
+	UpdatedAt      time.Time     `json:"updated_at"`
 	// Deploy is the deploy the request sent, once it has, whose record says how
 	// the request ended.
 	Deploy *DeployRef `json:"deploy,omitempty"`
@@ -97,10 +97,6 @@ type DeployRef struct {
 	Stack string `json:"stack"`
 	ID    string `json:"id"`
 }
-
-// StatusSent is a result's status when the deploy it sent has no final answer
-// yet. The request stays running until Settle says how it ended.
-const StatusSent = "sent"
 
 // Settler is a dispatcher that can settle a sent deploy from its record,
 // without sending anything. It waits as long as the deploy runs, and reports
@@ -127,7 +123,9 @@ type TriggerDispatcher interface {
 	Execute(context.Context, Trigger, IncomingRequest) TriggerResult
 }
 type TriggerResult struct {
-	Status, OperationID, Outcome, Reason string
+	Status              RequestStatus
+	Outcome             Outcome
+	OperationID, Reason string
 	// Deploy goes with StatusSent.
 	Deploy *DeployRef
 }
@@ -249,7 +247,7 @@ func (s *triggers) SaveTrigger(ctx context.Context, t Trigger) (Trigger, string,
 		if e := write(ctx, tx, "INSERT INTO triggers(id,config,secret) VALUES(?,?,?) ON CONFLICT(id) DO UPDATE SET config=excluded.config,secret=excluded.secret", t.ID, marshal(t), sealed); e != nil {
 			return e
 		}
-		return cancelQueued(ctx, tx, t.ID, now, "trigger_changed")
+		return cancelQueued(ctx, tx, t.ID, now, ReasonTriggerChanged)
 	})
 	if e != nil {
 		return Trigger{}, "", e
@@ -267,8 +265,8 @@ func cancelQueued(ctx context.Context, tx *sql.Tx, id string, now time.Time, rea
 		return e
 	}
 	for _, r := range queued {
-		r.Status, r.Reason, r.UpdatedAt = "cancelled", reason, now
-		if e := saveRequest(ctx, tx, r, "accepted"); e != nil {
+		r.Status, r.Reason, r.UpdatedAt = StatusCancelled, reason, now
+		if e := saveRequest(ctx, tx, r, StatusAccepted); e != nil {
 			return e
 		}
 	}
@@ -313,7 +311,7 @@ func (s *triggers) retire(ctx context.Context, id string, version int64, change 
 		if e := change(tx, t); e != nil {
 			return e
 		}
-		return cancelQueued(ctx, tx, id, s.now(), "trigger_revoked")
+		return cancelQueued(ctx, tx, id, s.now(), ReasonTriggerRevoked)
 	})
 }
 

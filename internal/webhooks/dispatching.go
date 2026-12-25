@@ -102,16 +102,16 @@ func (s *dispatching) claimIncoming(ctx context.Context) (IncomingRequest, error
 		reason, late := r.Binding.late(r.CreatedAt, r.UpdatedAt)
 		switch {
 		case !stands:
-			r.Status, r.Reason = "cancelled", "trigger_revoked"
+			r.Status, r.Reason = StatusCancelled, ReasonTriggerRevoked
 		case late:
-			r.Status, r.Reason = "cancelled", reason
+			r.Status, r.Reason = StatusCancelled, reason
 		default:
-			r.Status = "running"
+			r.Status = StatusRunning
 		}
-		if e := saveRequest(ctx, tx, r, "accepted"); e != nil {
+		if e := saveRequest(ctx, tx, r, StatusAccepted); e != nil {
 			return e
 		}
-		if r.Reason == "queued_too_long" && r.Binding.Schedule != nil {
+		if r.Reason == ReasonQueuedTooLong && r.Binding.Schedule != nil {
 			return s.publishSkipped(ctx, tx, r)
 		}
 		return nil
@@ -149,7 +149,7 @@ func (s *dispatching) nextIncoming(ctx context.Context, tx *sql.Tx) (IncomingReq
 }
 
 // unconfirmed is the result of a run that did not say how it ended.
-var unconfirmed = TriggerResult{Status: "unknown", Reason: "execution_unconfirmed"}
+var unconfirmed = TriggerResult{Status: StatusUnknown, Reason: ReasonUnconfirmed}
 
 func safeExecute(ctx context.Context, d TriggerDispatcher, t Trigger, r IncomingRequest) (result TriggerResult) {
 	defer func() {
@@ -174,7 +174,7 @@ func (s *dispatching) startOne(ctx context.Context) (bool, error) {
 	if e != nil {
 		return false, e
 	}
-	if r.Status != "cancelled" {
+	if r.Status != StatusCancelled {
 		s.incoming.beside.Go(func() { s.run(ctx, r) })
 	}
 	return true, nil
@@ -183,7 +183,7 @@ func (s *dispatching) startOne(ctx context.Context) (bool, error) {
 // run dispatches one claimed request and records how it ended.
 func (s *dispatching) run(ctx context.Context, claimed IncomingRequest) {
 	r, t := claimed, claimed.Binding
-	result := TriggerResult{Status: "rejected", Reason: "admission_denied"}
+	result := TriggerResult{Status: StatusRejected, Reason: ReasonAdmissionDenied}
 	timeout := s.cfg.RunTimeout
 	if t.Action == ActionBackup {
 		timeout = backupRunTimeout
@@ -224,14 +224,14 @@ func (s *requests) recordResult(ctx context.Context, r IncomingRequest, result T
 
 // finishIncoming records how a claimed request ended.
 func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error {
-	if !slices.Contains([]string{"completed", "rejected", "unknown"}, result.Status) {
+	if !slices.Contains([]RequestStatus{StatusCompleted, StatusRejected, StatusUnknown}, result.Status) {
 		result = unconfirmed
 	}
 	if len(result.OperationID) > 256 || len(result.Outcome) > 128 || len(result.Reason) > 128 {
-		result = TriggerResult{Status: "unknown", Reason: "invalid_execution_result"}
+		result = TriggerResult{Status: StatusUnknown, Reason: ReasonInvalidResult}
 	}
-	if result.Status == "unknown" && result.Outcome == "" {
-		result.Outcome = "unknown"
+	if result.Status == StatusUnknown && result.Outcome == "" {
+		result.Outcome = OutcomeUnknown
 	}
 	was := r.Status
 	r.Status, r.OperationID, r.Outcome, r.Reason = result.Status, result.OperationID, result.Outcome, result.Reason
@@ -249,7 +249,7 @@ func (s *requests) finishIncoming(r IncomingRequest, result TriggerResult) error
 	}); e != nil {
 		return e
 	}
-	if r.Status == "rejected" {
+	if r.Status == StatusRejected {
 		_ = s.journal.recordRejectedRequest(ctx, r) // or later by reconcileRejectedRequests
 	}
 	return nil
@@ -285,14 +285,14 @@ func (s *requests) admitIncoming(ctx context.Context, r *IncomingRequest) (bool,
 		reason, late := r.Binding.late(r.CreatedAt, r.UpdatedAt)
 		switch {
 		case !allowed:
-			r.Status, r.Reason = "cancelled", "trigger_revoked"
+			r.Status, r.Reason = StatusCancelled, ReasonTriggerRevoked
 		case late:
 			allowed = false
-			r.Status, r.Reason = "cancelled", reason
+			r.Status, r.Reason = StatusCancelled, reason
 		default:
-			r.Reason = "dispatch_admitted"
+			r.Reason = ReasonDispatchAdmitted
 		}
-		return saveRequest(ctx, tx, *r, "running")
+		return saveRequest(ctx, tx, *r, StatusRunning)
 	})
 	return allowed && e == nil, e
 }
@@ -342,7 +342,7 @@ func (s *dispatching) settleUnknown(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		if result.Status == "unknown" {
+		if result.Status == StatusUnknown {
 			e = s.ResolveRequest(ctx, r.ID, r.UpdatedAt)
 		} else {
 			e = s.finishIncoming(r, result)

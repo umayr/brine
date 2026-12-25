@@ -65,7 +65,7 @@ var builtinAlerts = []AlertKind{
 // a new event needs no change to alerts. Its producer publishes it once for
 // each change.
 var silentTypes = []string{
-	"operation.accepted", "operation.started", "operation.completed", "operation.outcome_unknown", "operation.rejected",
+	OperationAccepted, OperationStarted, OperationCompleted, OperationUnknown, OperationRejected,
 	"stack.created", "stack.updated", "stack.deleted",
 	"git.sync.started", "git.sync.completed", "git.sync.failed", "git.sync.outcome_unknown",
 	"target.enrolled", "target.updated", "target.removed", "target.connectivity_changed", "target.capabilities_changed",
@@ -454,7 +454,7 @@ type alertChange struct {
 // it is told.
 const waitingGrace = 10 * time.Minute
 
-var passingReasons = []string{"stack_busy", "host_busy", "host_unavailable", "host_not_ready", "registry_unavailable", "review_replaced", "git_pull_failed", "restart_before_execution"}
+var passingReasons = []string{"stack_busy", "host_busy", "host_unavailable", "host_not_ready", "registry_unavailable", "review_replaced", "git_pull_failed", ReasonNeverStarted}
 
 func waitingPrefix(stackID string) string { return "waiting|" + stackID + "|" }
 
@@ -473,9 +473,9 @@ func alertChanges(e Event) []alertChange {
 	where := e.Stack.ID + "|" + e.Target.ID
 	one := func(c alertChange) []alertChange { c.item = item; return []alertChange{c} }
 	switch e.Type {
-	case "operation.completed", "operation.outcome_unknown", "operation.rejected":
-		succeeded := e.Type == "operation.completed" && e.Outcome == "success"
-		unknown := e.Type == "operation.outcome_unknown"
+	case OperationCompleted, OperationUnknown, OperationRejected:
+		succeeded := e.Type == OperationCompleted && e.Outcome == OutcomeSuccess
+		unknown := e.Type == OperationUnknown
 		c := alertChange{}
 		for _, x := range e.Snapshots {
 			if x.Operation == "save" && (x.State == "failed" || x.State == "unknown") {
@@ -493,14 +493,14 @@ func alertChanges(e Event) []alertChange {
 		switch {
 		case unknown:
 			state = "unknown"
-		case e.Type == "operation.rejected":
+		case e.Type == OperationRejected:
 			state = "rejected"
 		case e.Reason == "rolled_back":
 			state = "rolled_back"
 		}
 		// A trigger that does something else is refused so as well while the
 		// stack's source is held. A backup is told as one that failed.
-		if e.Type == "operation.rejected" && (strings.HasPrefix(e.Reason, "agent_source_") || e.Reason == "repository_moved") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
+		if e.Type == OperationRejected && (strings.HasPrefix(e.Reason, "agent_source_") || e.Reason == "repository_moved") && !slices.Contains([]string{"deploy", "update", ActionBackup}, e.Action) {
 			c := waitingChange(e.Stack, e.Target, e.Reason)
 			c.subject += "|" + e.Action
 			c.item.Action = e.Action
@@ -513,7 +513,7 @@ func alertChanges(e Event) []alertChange {
 			}
 			// Only Dill declines what was sent. Any other refusal is of a
 			// trigger's deploy, which nobody is watching.
-			if e.Type == "operation.rejected" && e.Reason != "target_declined" && e.Reason != "check_failed" {
+			if e.Type == OperationRejected && e.Reason != "target_declined" && e.Reason != "check_failed" {
 				return []alertChange{waitingChange(e.Stack, e.Target, e.Reason)}
 			}
 			c.subject = "deploy|" + where
@@ -573,9 +573,9 @@ func alertChanges(e Event) []alertChange {
 		}
 		c := alertChange{kinds: []string{"host"}, subject: "host|" + e.Target.ID}
 		switch {
-		case e.Observation.Current.Availability == "unavailable":
+		case e.Observation.Current.Availability == Unavailable:
 			c.state, c.hold, item.State = "gone", hostGrace, "gone"
-		case e.Observation.Current.Availability == "reported":
+		case e.Observation.Current.Availability == Reported:
 			c.back, item.State = true, "back"
 		default:
 			return nil
@@ -656,7 +656,7 @@ func (s *alerts) alertOne(ctx context.Context, tx *sql.Tx, d AlertDestination, c
 	}
 	// Said once: a destination told of every waiting plan hears of an automatic
 	// one from that.
-	if c.item.Type == "auto_deploy" && c.item.State == "waiting_for_approval" && slices.Contains(d.Kinds, approvalWaiting) {
+	if c.item.Type == "auto_deploy" && c.item.State == ReasonApprovalWaiting && slices.Contains(d.Kinds, approvalWaiting) {
 		return nil
 	}
 	chosen := slices.IndexFunc(c.kinds, func(kind string) bool { return slices.Contains(d.Kinds, kind) })

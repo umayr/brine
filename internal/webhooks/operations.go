@@ -50,7 +50,7 @@ func (s *journal) BeginSentOperation(ctx context.Context, event Event) (*Operati
 }
 
 func (s *journal) begin(ctx context.Context, event Event, sent bool) (*Operation, error) {
-	event.Type = "operation.accepted"
+	event.Type = OperationAccepted
 	event.SchemaVersion = 1
 	event.OperationID = event.ID
 	event.OccurredAt = s.now().Truncate(time.Millisecond)
@@ -96,14 +96,14 @@ func (o *Operation) Started(ctx context.Context) error {
 	now := encodeTime(o.journal.now())
 	return onlyOnce(changed(ctx, o.journal.db, "UPDATE lifecycle_records SET started=?,updated=? WHERE id=? AND started=0 AND terminal IS NULL", now, now, o.id))
 }
-func (o *Operation) Finish(ctx context.Context, kind, outcome, effects, reason string) error {
+func (o *Operation) Finish(ctx context.Context, kind string, outcome Outcome, effects, reason string) error {
 	return o.finish(ctx, kind, outcome, effects, reason, nil)
 }
-func (o *Operation) FinishWithChanges(ctx context.Context, kind, outcome, effects, reason string, changed bool) error {
+func (o *Operation) FinishWithChanges(ctx context.Context, kind string, outcome Outcome, effects, reason string, changed bool) error {
 	return o.finish(ctx, kind, outcome, effects, reason, &changed)
 }
-func (o *Operation) finish(ctx context.Context, kind, outcome, effects, reason string, detected *bool) error {
-	if !slices.Contains([]string{"operation.completed", "operation.outcome_unknown", "operation.rejected"}, kind) {
+func (o *Operation) finish(ctx context.Context, kind string, outcome Outcome, effects, reason string, detected *bool) error {
+	if !slices.Contains([]string{OperationCompleted, OperationUnknown, OperationRejected}, kind) {
 		return ErrInvalid
 	}
 	var event Event
@@ -150,9 +150,9 @@ func (s *journal) recoverOperations(ctx context.Context) error {
 		return e
 	}
 	for _, r := range pending {
-		kind, outcome, effects, reason := "operation.rejected", "unavailable", "none", "restart_before_execution"
+		kind, outcome, effects, reason := OperationRejected, OutcomeUnavailable, "none", ReasonNeverStarted
 		if r.started != 0 {
-			kind, outcome, effects, reason = "operation.outcome_unknown", "unknown", "unknown", "restart_requires_inspection"
+			kind, outcome, effects, reason = OperationUnknown, OutcomeUnknown, "unknown", ReasonInterrupted
 			var base Event
 			if e := json.Unmarshal(r.base, &base); e != nil {
 				return storage(e)
@@ -170,10 +170,10 @@ func (s *journal) recoverOperations(ctx context.Context) error {
 
 // gitEvents are the events a Git pull is told as besides an operation's.
 var gitEvents = map[string]string{
-	"operation.started":         "git.sync.started",
-	"operation.completed":       "git.sync.completed",
-	"operation.outcome_unknown": "git.sync.outcome_unknown",
-	"operation.rejected":        "git.sync.failed",
+	OperationStarted:   "git.sync.started",
+	OperationCompleted: "git.sync.completed",
+	OperationUnknown:   "git.sync.outcome_unknown",
+	OperationRejected:  "git.sync.failed",
 }
 
 // reconcileOperations closes the commit-to-fanout crash window without replaying
@@ -212,7 +212,7 @@ func (s *journal) reconcileOperations(ctx context.Context) error {
 		}
 		if r.started > 0 && !r.startedSent {
 			started := base
-			started.ID, started.Type, started.OccurredAt = r.id+":started", "operation.started", time.UnixMilli(r.started).UTC()
+			started.ID, started.Type, started.OccurredAt = r.id+":started", OperationStarted, time.UnixMilli(r.started).UTC()
 			if e := tell(started, "started_sent"); e != nil {
 				return e
 			}
@@ -235,7 +235,7 @@ func (s *journal) recordRejectedRequest(ctx context.Context, r IncomingRequest) 
 	if e != nil {
 		return e
 	}
-	return op.Finish(ctx, "operation.rejected", "unavailable", "none", r.Reason)
+	return op.Finish(ctx, OperationRejected, OutcomeUnavailable, "none", r.Reason)
 }
 
 func (s *journal) reconcileRejectedRequests(ctx context.Context) error {

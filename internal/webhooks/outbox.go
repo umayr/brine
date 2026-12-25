@@ -180,7 +180,7 @@ func (s *outbox) deliveries(ctx context.Context, where string, args ...any) ([]D
 		return []any{&d.ID, &d.EndpointID, jsonColumn{&d.Event}, &d.Status, &d.Attempts, &d.HTTPStatus, &d.ErrorCategory, timeColumn{&d.NextAttemptAt}, timeColumn{&d.CreatedAt}, timeColumn{&d.UpdatedAt}}
 	}, "SELECT d.id,d.endpoint_id,e.payload,d.status,d.attempts,d.http_status,d.error_category,d.next_at,d.created,d.updated FROM deliveries d JOIN events e ON e.id=d.event_id "+where, args...)
 	for i := range out {
-		if out[i].Status != "pending" {
+		if out[i].Status != DeliveryPending {
 			out[i].NextAttemptAt = time.Time{}
 		}
 	}
@@ -200,13 +200,14 @@ func (s *outbox) Attempts(ctx context.Context, id string) ([]Attempt, error) {
 // or signing credential. Attempt history is retained; the total stays bounded.
 func (s *outbox) Redeliver(ctx context.Context, id string) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
-		var to, url, status string
+		var to, url string
+		var status DeliveryStatus
 		var secret []byte
 		var attempts int
 		if e := one(ctx, tx, "SELECT endpoint_id,url,status,secret,attempts FROM deliveries WHERE id=?", id).into(&to, &url, &status, &secret, &attempts); e != nil {
 			return e
 		}
-		if status == "sending" || status == "pending" || attempts >= 100 {
+		if status == DeliverySending || status == DeliveryPending || attempts >= 100 {
 			return ErrConflict
 		}
 		ep, current, e := endpoint(ctx, tx, to)

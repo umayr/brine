@@ -16,15 +16,14 @@ const damagedSchema = `
 CREATE TABLE IF NOT EXISTS incoming_damaged(id TEXT NOT NULL,record BLOB,binding BLOB,status TEXT NOT NULL,found INTEGER NOT NULL);
 `
 
-const reasonDamaged = "record_unreadable"
-
 type damagedRow struct {
-	id, trigger, status string
-	record, binding     []byte
-	created             time.Time
-	r                   IncomingRequest
-	t                   Trigger
-	readR, readT        bool
+	id, trigger     string
+	status          RequestStatus
+	record, binding []byte
+	created         time.Time
+	r               IncomingRequest
+	t               Trigger
+	readR, readT    bool
 }
 
 // setAsideDamaged looks through the queue for records that do not read.
@@ -69,14 +68,14 @@ func setAside(ctx context.Context, tx *sql.Tx, d damagedRow, now time.Time) erro
 	} else if d.readR {
 		t = d.r.Binding
 	}
-	if t.StackID == "" || d.status != "running" && d.status != "unknown" {
+	if t.StackID == "" || d.status != StatusRunning && d.status != StatusUnknown {
 		return write(ctx, tx, "DELETE FROM incoming_requests WHERE id=?", d.id)
 	}
 	r := d.r
 	if !d.readR {
 		r = IncomingRequest{ID: d.id, TriggerID: d.trigger, Binding: t, CreatedAt: d.created}
 	}
-	r.Status, r.Outcome, r.Reason, r.UpdatedAt = "unknown", "unknown", reasonDamaged, now
+	r.Status, r.Outcome, r.Reason, r.UpdatedAt = StatusUnknown, OutcomeUnknown, ReasonUnreadable, now
 	if e := write(ctx, tx, "UPDATE incoming_requests SET binding=? WHERE id=?", marshal(t), d.id); e != nil {
 		return e
 	}

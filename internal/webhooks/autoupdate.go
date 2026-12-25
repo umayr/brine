@@ -28,10 +28,6 @@ const (
 	// StepUnclear is no step: the check cannot tell of these images, which a
 	// run refuses, so that a person is told.
 	StepUnclear = "unclear"
-
-	// ReasonStackStopped is a rule leaving a stopped stack stopped, which is
-	// somebody's choice and no alert.
-	ReasonStackStopped = "stack_stopped"
 )
 
 var (
@@ -128,9 +124,9 @@ func (t Trigger) window(now time.Time) (start time.Time, open bool) {
 func (t Trigger) late(created, now time.Time) (reason string, late bool) {
 	if t.Action == ActionAutoUpdate {
 		_, open := t.window(now)
-		return "window_ended", !open
+		return ReasonWindowEnded, !open
 	}
-	return "queued_too_long", now.Sub(created) > LateLimit
+	return ReasonQueuedTooLong, now.Sub(created) > LateLimit
 }
 
 // queueUpdate queues the next change of a rule whose window is open, when it can
@@ -172,10 +168,10 @@ func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, no
 			return storage(errDamaged)
 		}
 		switch {
-		case r.Status == "rejected" && slices.Contains(passingReasons, r.Reason):
+		case r.Status == StatusRejected && slices.Contains(passingReasons, r.Reason):
 			passing, last = passing+1, r.UpdatedAt
 			continue
-		case r.Status == "rejected" && !slices.Contains(changeRefusals, r.Reason):
+		case r.Status == StatusRejected && !slices.Contains(changeRefusals, r.Reason):
 			return nil
 		}
 		tried = append(tried, r.Change.Key())
@@ -191,7 +187,7 @@ func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, no
 		if passing > 0 {
 			key = fmt.Sprintf("%s:%d", key, passing)
 		}
-		return saveRequest(ctx, tx, IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "accepted", Reason: "schedule_due", Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}, "")
+		return saveRequest(ctx, tx, IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: StatusAccepted, Reason: ReasonScheduleDue, Binding: t, Change: &c, CreatedAt: now, UpdatedAt: now}, "")
 	}
 	return nil
 }
@@ -199,7 +195,7 @@ func (s *dispatching) queueUpdate(ctx context.Context, tx *sql.Tx, t Trigger, no
 // holdFailed keeps a rule from trying again what a request of its own failed to
 // update to.
 func holdFailed(ctx context.Context, tx *sql.Tx, r IncomingRequest) error {
-	if r.Change == nil || r.Status != "completed" || r.Outcome != "failure" {
+	if r.Change == nil || r.Status != StatusCompleted || r.Outcome != OutcomeFailure {
 		return nil
 	}
 	for _, image := range r.Change.Images {

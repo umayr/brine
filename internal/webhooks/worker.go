@@ -97,23 +97,23 @@ func (w *worker) untilStored(ctx context.Context, step func() error) error {
 // delivery success or execution success. A stopped worker does not empty queues.
 // A failing worker cannot read or write its records and is trying again.
 type Health struct {
-	Delivery     string `json:"delivery"`
-	Incoming     string `json:"incoming"`
-	Observations string `json:"observations"`
+	Delivery     WorkerState `json:"delivery"`
+	Incoming     WorkerState `json:"incoming"`
+	Observations WorkerState `json:"observations"`
 }
 
 func (s *Service) Health() Health {
 	return Health{Delivery: s.delivery.health(), Incoming: s.incoming.health(), Observations: s.sampler.health()}
 }
 
-func (w *worker) health() string {
+func (w *worker) health() WorkerState {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	switch {
 	case !w.running:
-		return "stopped"
+		return WorkerStopped
 	case w.failing.Load() > 0:
-		return "failing"
+		return WorkerFailing
 	}
-	return "running"
+	return WorkerRunning
 }

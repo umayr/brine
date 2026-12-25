@@ -122,21 +122,21 @@ func (s *dispatching) queueDaily(ctx context.Context, tx *sql.Tx, t Trigger, now
 	if e != nil {
 		return e
 	}
-	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: "cancelled", Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
+	r := IncomingRequest{ID: newID("req_"), TriggerID: t.ID, IdempotencyKey: key, Status: StatusCancelled, Binding: t, CreatedAt: slot.UTC(), UpdatedAt: now}
 	switch {
 	case now.Sub(slot) > LateLimit:
-		r.Reason = "schedule_missed"
+		r.Reason = ReasonScheduleMissed
 	case unresolved > 0:
-		r.Reason = "schedule_busy"
+		r.Reason = ReasonScheduleBusy
 	case queued >= maxQueued:
-		r.Reason = "schedule_queue_full"
+		r.Reason = ReasonQueueFull
 	default:
-		r.Status, r.Reason = "accepted", "schedule_due"
+		r.Status, r.Reason = StatusAccepted, ReasonScheduleDue
 		if t.Action == ActionBackup {
 			r.BackupID = backupID(now, r.ID)
 		}
 	}
-	if e := saveRequest(ctx, tx, r, ""); e != nil || r.Status == "accepted" {
+	if e := saveRequest(ctx, tx, r, ""); e != nil || r.Status == StatusAccepted {
 		return e
 	}
 	return s.publishSkipped(ctx, tx, r)

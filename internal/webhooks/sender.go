@@ -80,7 +80,7 @@ func (s *outbox) claim(ctx context.Context) (claimedDelivery, error) {
 			return e
 		}
 		now := encodeTime(s.now())
-		if c.ErrorCategory != "operator_redelivery" && !s.now().Before(c.CreatedAt.Add(24*time.Hour)) {
+		if c.ErrorCategory != errorRedelivery && !s.now().Before(c.CreatedAt.Add(24*time.Hour)) {
 			c.expired = true
 			return write(ctx, tx, "UPDATE deliveries SET status='exhausted',error_category='retry_window_elapsed',updated=? WHERE id=?", now, c.ID)
 		}
@@ -170,13 +170,13 @@ func (s *outbox) send(ctx context.Context, c claimedDelivery) error {
 		clear(key)
 	}
 	at := s.now()
-	state, next := "exhausted", at
+	state, next := DeliveryExhausted, at
 	if result.status >= 200 && result.status < 300 {
-		state = "delivered"
+		state = DeliveryDelivered
 	} else if result.retry && c.Attempts < 8 && at.Sub(c.CreatedAt) < 24*time.Hour {
 		next = at.Add(max(retryDelay(c.Attempts), result.retryAfter))
 		if next.Sub(c.CreatedAt) <= 24*time.Hour {
-			state = "pending"
+			state = DeliveryPending
 		}
 	}
 	// Commit even when the request context was cancelled: preserve the observed
@@ -192,7 +192,7 @@ func (s *outbox) send(ctx context.Context, c claimedDelivery) error {
 			return e
 		}
 		if current == 0 {
-			state, result.category = "cancelled", "endpoint_retired"
+			state, result.category = DeliveryCancelled, "endpoint_retired"
 		}
 		return write(ctx, tx, "UPDATE deliveries SET status=?,attempts=?,http_status=?,error_category=?,next_at=?,updated=? WHERE id=?", state, c.Attempts, result.status, result.category, encodeTime(next), encodeTime(at), c.ID)
 	})
