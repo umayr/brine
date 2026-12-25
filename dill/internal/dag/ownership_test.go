@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 	"errors"
-	"io"
 	"reflect"
 	"strings"
 	"testing"
@@ -53,19 +52,13 @@ func (e *ownershipEngine) IsReady(context.Context, string, bool) (bool, error) {
 	return e.readyErr == nil, e.readyErr
 }
 
-type discardSink struct{ io.Writer }
-
-func (discardSink) Begin() {}
-func (discardSink) Done()  {}
-
 func runOwnershipGraph(t *testing.T, engine *ownershipEngine, action Action) error {
 	t.Helper()
 	g, err := Build(map[string]*config.Service{"web": {Image: "busybox", ContainerName: "shared-web", PullPolicy: "never"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.Rollback(engine.rollback)
-	return g.Run(context.Background(), engine, "app", time.Second, map[string]Action{"web": action}, nil, func(string) PullSink { return discardSink{io.Discard} })
+	return g.Run(context.Background(), Options{Engine: engine, Stack: "app", Timeout: time.Second, Actions: map[string]Action{"web": action}, Rollback: engine.rollback})
 }
 
 func TestRunRechecksOwnership(t *testing.T) {

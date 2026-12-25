@@ -15,17 +15,6 @@ import (
 // after a good update. It is not the deployment's: that one may have run out.
 const restoreTimeout = 2 * time.Minute
 
-// Rollback makes Run keep each container it replaces, renamed and stopped,
-// until the whole run is ready, and put them all back if it is not. It takes
-// precedence over KeepOnCancel. The caller must refuse what cannot be put back:
-// network owners and their consumers, jobs and removals.
-func (g *Graph) Rollback(on bool) { g.rollback = on }
-
-// BeforePutBack is called when a run with Rollback has failed, after the
-// containers it created are removed and before a previous one is started
-// again: what the caller changed for the new containers goes back here.
-func (g *Graph) BeforePutBack(f func(context.Context) error) { g.undo = f }
-
 // RolledBackError is a failed run after which every replaced container is back.
 type RolledBackError struct {
 	Services []string

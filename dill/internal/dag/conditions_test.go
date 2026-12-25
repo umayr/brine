@@ -5,7 +5,6 @@ import (
 	"errors"
 	"github.com/umayr/brine/dill/internal/config"
 	"github.com/umayr/brine/dill/internal/orchestrator"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -60,7 +59,7 @@ func TestDependencyGates(t *testing.T) {
 			}
 			done := make(chan error, 1)
 			go func() {
-				done <- g.Run(context.Background(), e, "s", 2*time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+				done <- g.Run(context.Background(), Options{Engine: e, Stack: "s", Timeout: 2 * time.Second})
 			}()
 			select {
 			case <-e.checking:
@@ -108,7 +107,7 @@ func TestOptionalDependencyFailureIsReported(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	err = g.Run(context.Background(), e, "s", 2*time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+	err = g.Run(context.Background(), Options{Engine: e, Stack: "s", Timeout: 2 * time.Second})
 	if !errors.Is(err, orchestrator.ErrConditionFailed) || !strings.Contains(err.Error(), "partial deployment") {
 		t.Fatalf("soft failure hidden: %v", err)
 	}

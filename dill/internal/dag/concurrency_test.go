@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"slices"
 	"sync"
 	"testing"
@@ -75,7 +74,7 @@ func runServices(ctx context.Context, t *testing.T, e orchestrator.Engine, timeo
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- g.Run(ctx, e, "s", timeout, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+		done <- g.Run(ctx, Options{Engine: e, Stack: "s", Timeout: timeout})
 	}()
 	return done
 }
@@ -245,8 +244,7 @@ func TestRollbackRemovesDependentsFirst(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	g.Rollback(true)
-	if err := g.Run(context.Background(), e, "s", 5*time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} }); err == nil {
+	if err := g.Run(context.Background(), Options{Engine: e, Stack: "s", Timeout: 5 * time.Second, Rollback: true}); err == nil {
 		t.Fatal("expected failure")
 	}
 	if !slices.Equal(e.removed, []string{"web", "api", "db"}) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -180,8 +179,7 @@ func runRollback(ctx context.Context, t *testing.T, e *renameEngine, services ma
 		t.Fatal(err)
 	}
 	g.preflighted = true
-	g.Rollback(true)
-	return g.Run(ctx, e, "stack", 5*time.Second, actions, nil, func(string) PullSink { return discardSink{io.Discard} })
+	return g.Run(ctx, Options{Engine: e, Stack: "stack", Timeout: 5 * time.Second, Actions: actions, Rollback: true})
 }
 
 func TestRollbackRemovesPreviousWhenReady(t *testing.T) {
@@ -312,16 +310,14 @@ func TestRollbackObservedFirst(t *testing.T) {
 			t.Fatal(err)
 		}
 		g.preflighted = true
-		g.Rollback(true)
-		g.ObserveFirst(map[string]bool{"db": true})
-		g.BeforeAction(func(ctx context.Context, _ string, _ Action) error {
-			if err := e.StopService(ctx, "old-db"); err != nil {
-				return err
-			}
-			return test.err
-		})
-		err = g.Run(context.Background(), e, "stack", 5*time.Second, map[string]Action{"db": ActionRecreate}, nil,
-			func(string) PullSink { return discardSink{io.Discard} })
+		err = g.Run(context.Background(), Options{Engine: e, Stack: "stack", Timeout: 5 * time.Second, Actions: map[string]Action{"db": ActionRecreate},
+			Rollback: true, ObserveFirst: map[string]bool{"db": true},
+			BeforeAction: func(ctx context.Context, _ string, _ Action) error {
+				if err := e.StopService(ctx, "old-db"); err != nil {
+					return err
+				}
+				return test.err
+			}})
 		if !errors.Is(err, test.err) {
 			t.Fatal(name, err)
 		}

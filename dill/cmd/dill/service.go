@@ -202,9 +202,10 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 	for service := range selected {
 		actions[service] = dag.ActionStart
 	}
-	mkSink := dag.MakePullSink(func(service string) dag.PullSink { return &plainPullSink{service: service} })
+	run := dag.Options{Engine: engine, Stack: stack, Timeout: opts.Timeout, Actions: actions, Progress: opts.progress(),
+		PullSink: func(service string) dag.PullSink { return &plainPullSink{service: service} }}
 	// Refuse a missing health check before restart stops anything.
-	if err := g.Preflight(ctx, engine, stack, opts.Timeout, actions, mkSink); err != nil {
+	if err := g.Preflight(ctx, run); err != nil {
 		return err
 	}
 	if err := checkStartStorage(ctx, engine, stack, cfg, selected, fs.Args(), restart); err != nil {
@@ -261,7 +262,7 @@ func runDirectStart(ctx context.Context, opts commandOptions, args []string, res
 			return errors.Join(failures...)
 		}
 	}
-	return errors.Join(append(failures, g.Run(ctx, engine, stack, opts.Timeout, actions, opts.progress(), mkSink))...)
+	return errors.Join(append(failures, g.Run(ctx, run))...)
 }
 
 // checkStartStorage looks for the storage of what the command starts, before a

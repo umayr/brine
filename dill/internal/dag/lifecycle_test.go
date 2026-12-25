@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 	"errors"
-	"io"
 	"strings"
 	"sync"
 	"testing"
@@ -55,7 +54,7 @@ func TestRunRetainsConcurrentErrors(t *testing.T) {
 	e := &concurrentFailures{first: errors.New("first failure"), second: errors.New("second cleanup failure")}
 	e.ready.Add(2)
 	g, _ := Build(map[string]*config.Service{"one": {PullPolicy: "never"}, "two": {PullPolicy: "never"}})
-	err := g.Run(context.Background(), e, "stack", time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+	err := g.Run(context.Background(), Options{Engine: e, Stack: "stack", Timeout: time.Second})
 	if !errors.Is(err, e.first) || !errors.Is(err, e.second) {
 		t.Fatalf("lost concurrent error: %v", err)
 	}
@@ -65,8 +64,7 @@ func TestRunReturnsOriginalAndCleanupErrors(t *testing.T) {
 	failure := errors.New("cleanup failure")
 	e := &lifecycleEngine{stopErr: failure, removeErr: failure}
 	g, _ := Build(map[string]*config.Service{"a": {PullPolicy: "never"}})
-	g.Rollback(true)
-	err := g.Run(context.Background(), e, "stack", time.Second, nil, nil, func(string) PullSink { return discardSink{io.Discard} })
+	err := g.Run(context.Background(), Options{Engine: e, Stack: "stack", Timeout: time.Second, Rollback: true})
 	if !errors.Is(err, failure) || !strings.Contains(err.Error(), "readiness failed") || !strings.Contains(err.Error(), "created-id") {
 		t.Fatalf("lost failure: %v", err)
 	}

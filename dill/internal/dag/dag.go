@@ -70,27 +70,52 @@ type node struct {
 	ended  chan struct{} // closed once it has failed, softly or not
 }
 
-func (g *Graph) PinNamespaceOwners(ids map[string]string) { g.namespaceOwners = ids }
-
-// StartWith is what every container is tried and started with.
-func (g *Graph) StartWith(o orchestrator.StartOptions) { g.startOptions = o }
-
 // Graph is a validated dependency graph of services.
 type Graph struct {
-	after           func(context.Context, string) error
-	preflighted     bool // Preflight passed
-	namespaceOwners map[string]string
-	nodes           []*node
-	index           map[string]*node
+	preflighted bool // Preflight passed
+	nodes       []*node
+	index       map[string]*node
+}
 
-	beforeChange  func(context.Context) error
-	observeFirst  map[string]bool
-	alsoProbe     func(context.Context) error
-	recoverPanics bool
-	rollback      bool
-	startOptions  orchestrator.StartOptions
-	undo          func(context.Context) error
-	before        func(context.Context, string, Action) error
+// Options is what a graph is checked and run with. A function that is nil is
+// not called.
+type Options struct {
+	Engine   orchestrator.Engine
+	Stack    string
+	Timeout  time.Duration
+	Actions  map[string]Action // by service
+	Start    orchestrator.StartOptions
+	Progress Progress
+	PullSink MakePullSink // nil, or one that returns nil, discards what pulls say
+	// RecoverPanics makes a panic in a goroutine its error.
+	RecoverPanics bool
+
+	// BeforeChange is called by Preflight after its pulls and checks,
+	// immediately before its first change to the stack, and AlsoProbe after its
+	// own probes, for what else needs a container to be checked.
+	BeforeChange func(context.Context) error
+	AlsoProbe    func(context.Context) error
+
+	// BeforeAction is called before a service's container is acted on, and
+	// AfterStart when it has been created and started, before it is waited for.
+	BeforeAction func(context.Context, string, Action) error
+	AfterStart   func(context.Context, string) error
+	// NetworkOwners has the container IDs that owners of a shared network must
+	// still have when they are replaced.
+	NetworkOwners map[string]string
+
+	// Rollback makes Run keep each container it replaces, renamed and stopped,
+	// until the whole run is ready, and put them all back if it is not. The
+	// caller must refuse what cannot be put back: network owners and their
+	// consumers, jobs and removals.
+	Rollback bool
+	// Undo is called when a run with Rollback has failed, after the containers
+	// it created are removed and before a previous one is started again: what
+	// the caller changed for the new containers goes back here.
+	Undo func(context.Context) error
+	// ObserveFirst names services whose previous container, with Rollback, is
+	// noted before BeforeAction, which may stop it.
+	ObserveFirst map[string]bool
 }
 
 // Build constructs a Graph from the services map.
@@ -151,28 +176,6 @@ func Build(services map[string]*config.Service) (*Graph, error) {
 
 	return g, nil
 }
-
-// BeforeAction installs the deployment's pre-mutation job callback before Run.
-func (g *Graph) BeforeAction(f func(context.Context, string, Action) error) { g.before = f }
-
-// AfterStart installs a callback run when a service's container has been
-// created and started, before it is waited for.
-func (g *Graph) AfterStart(f func(context.Context, string) error) { g.after = f }
-
-// ObserveFirst names services whose previous container, with rollback, is
-// noted before the BeforeAction function, which may stop it.
-func (g *Graph) ObserveFirst(names map[string]bool) { g.observeFirst = names }
-
-// BeforeChange installs a callback Preflight calls after its pulls and checks,
-// immediately before its first change to the stack.
-func (g *Graph) BeforeChange(f func(context.Context) error) { g.beforeChange = f }
-
-// AlsoProbe installs checks Preflight runs with its service probes, after the
-// BeforeChange callback, for what else needs a container to be checked.
-func (g *Graph) AlsoProbe(f func(context.Context) error) { g.alsoProbe = f }
-
-// RecoverPanics makes a panic in a goroutine of Preflight or Run its error.
-func (g *Graph) RecoverPanics(recover bool) { g.recoverPanics = recover }
 
 // PanicError is a recovered panic. The value is left out of its text.
 type PanicError struct{ Value any }
@@ -244,26 +247,32 @@ func teardown(ctx context.Context, engine orchestrator.Engine, names []string, p
 	return errors.Join(errs...)
 }
 
-// maybePull pulls the image based on the service's pullPolicy.
-// sink.Begin/Done bracket the pull so the caller can render progress.
-func maybePull(ctx context.Context, engine orchestrator.Engine, svc *config.Service, sink PullSink) error {
-	pull := func() error {
-		sink.Begin()
-		defer sink.Done()
-		return Pull(ctx, engine, svc.Image, svc.Platform, sink)
+// Pull pulls a service's image, telling its sink.
+func (o Options) Pull(ctx context.Context, service string, svc *config.Service) error {
+	if o.PullSink != nil {
+		if sink := o.PullSink(service); sink != nil {
+			sink.Begin()
+			defer sink.Done()
+			return Pull(ctx, o.Engine, svc.Image, svc.Platform, sink)
+		}
 	}
+	return Pull(ctx, o.Engine, svc.Image, svc.Platform, io.Discard)
+}
+
+// pullAsConfigured pulls the image if the service's pullPolicy says so.
+func (o Options) pullAsConfigured(ctx context.Context, service string, svc *config.Service) error {
 	switch svc.PullPolicy {
 	case "always":
-		return pull()
+		return o.Pull(ctx, service, svc)
 	case "never":
 		return nil
 	default: // "missing" is the default
-		exists, err := engine.ImageExists(ctx, svc.ImageRef(), svc.Platform)
+		exists, err := o.Engine.ImageExists(ctx, svc.ImageRef(), svc.Platform)
 		if err != nil {
 			return fmt.Errorf("checking image existence: %w", err)
 		}
 		if !exists {
-			return pull()
+			return o.Pull(ctx, service, svc)
 		}
 		logger.Debug("image already present, skipping pull", "image", svc.Image)
 		return nil

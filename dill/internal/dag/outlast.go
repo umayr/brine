@@ -69,7 +69,7 @@ func StopGrace(svc *config.Service, live *orchestrator.LiveConfig) time.Duration
 
 // Begun names services whose containers are stopped or gone already, for this
 // deployment to start or create. They, and what they depend on, are seen
-// through whatever else fails or cancels it. A BeforeAction function may call
+// through whatever else fails or cancels it. Options.BeforeAction may call
 // it for its own service.
 func (g *Graph) Begun(services ...string) {
 	for _, name := range services {

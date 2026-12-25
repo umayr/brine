@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"slices"
 	"time"
@@ -188,7 +187,7 @@ func (h *Host) observeStart(ctx context.Context, ev *evaluated, engine orchestra
 	}
 	// A dependency that has to be healthy must be able to say so, before a
 	// restart stops anything.
-	if err := out.graph.Preflight(ctx, engine, stack, ev.timeout(), actions, discardSinks); err != nil {
+	if err := out.graph.Preflight(ctx, dag.Options{Engine: engine, Stack: stack, Timeout: ev.timeout(), Actions: actions}); err != nil {
 		return fail(err)
 	}
 	if out.order, err = dag.NewRemovalOrder(cfg, stack); err != nil {
@@ -238,12 +237,3 @@ func (ev *evaluated) timeout() time.Duration {
 	}
 	return defaultTimeout
 }
-
-// discardSinks drops the progress of pulls, of which a start has none.
-func discardSinks(string) dag.PullSink { return discard{} }
-
-type discard struct{ io.Writer }
-
-func (discard) Write(p []byte) (int, error) { return len(p), nil }
-func (discard) Begin()                      {}
-func (discard) Done()                       {}

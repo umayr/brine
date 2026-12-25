@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -19,22 +18,22 @@ import (
 // policy, verifies that every "healthy" dependency without a declared
 // healthcheck gets an enabled one from its image (the existing container's when
 // it stays), and then probes each new container spec. Apart from pulled images
-// it leaves the engine as it found it. timeout bounds it all but the pulls,
+// it leaves the engine as it found it. o.Timeout bounds it all but the pulls,
 // which have their own limit (Pull). Run calls it; callers that mutate before
 // Run must call it first.
-func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stackName string, timeout time.Duration, actions map[string]Action, mkSink MakePullSink) error {
-	ctx, stop := NewClock(ctx, timeout)
+func (g *Graph) Preflight(ctx context.Context, o Options) error {
+	ctx, stop := NewClock(ctx, o.Timeout)
 	defer stop()
 
 	// Only an up leaves probes to clean; start and restart change no spec.
 	removeProbes := func() error {
-		if slices.ContainsFunc(g.nodes, func(n *node) bool { a := actions[n.name]; return a != ActionStart && a != ActionRestart }) {
-			return engine.RemoveProbes(ctx, stackName)
+		if slices.ContainsFunc(g.nodes, func(n *node) bool { a := o.Actions[n.name]; return a != ActionStart && a != ActionRestart }) {
+			return o.Engine.RemoveProbes(ctx, o.Stack)
 		}
 		return nil
 	}
 	// A caller that journals its first change pulls before it.
-	if g.beforeChange == nil {
+	if o.BeforeChange == nil {
 		if err := removeProbes(); err != nil {
 			return err
 		}
@@ -42,10 +41,10 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	nodes := slices.Clone(g.nodes)
 	slices.SortFunc(nodes, func(a, b *node) int { return strings.Compare(a.name, b.name) })
 	changing := slices.DeleteFunc(slices.Clone(nodes), func(n *node) bool {
-		a := actions[n.name]
+		a := o.Actions[n.name]
 		return a != ActionCreate && a != ActionRecreate
 	})
-	if err := resolveImages(ctx, engine, changing, mkSink, g.recoverPanics); err != nil {
+	if err := resolveImages(ctx, o, changing); err != nil {
 		return err
 	}
 	for _, n := range nodes {
@@ -53,20 +52,20 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 			continue
 		}
 		var test []string
-		switch actions[n.name] {
+		switch o.Actions[n.name] {
 		case ActionCreate, ActionRecreate:
 			var err error
-			test, err = engine.ImageHealthTest(ctx, n.svc.ImageRef())
+			test, err = o.Engine.ImageHealthTest(ctx, n.svc.ImageRef())
 			if err != nil {
 				return fmt.Errorf("service %q: %w", n.name, err)
 			}
 		default:
-			containerName := n.svc.EffectiveContainerName(stackName, n.name)
-			live, err := engine.InspectConfig(ctx, containerName)
+			containerName := n.svc.EffectiveContainerName(o.Stack, n.name)
+			live, err := o.Engine.InspectConfig(ctx, containerName)
 			if err != nil {
 				return fmt.Errorf("service %q: inspect health check: %w", n.name, err)
 			}
-			if err := orchestrator.CheckOwnership(containerName, stackName, n.name, live); err != nil {
+			if err := orchestrator.CheckOwnership(containerName, o.Stack, n.name, live); err != nil {
 				return err
 			}
 			test = live.HealthTest
@@ -76,26 +75,26 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 		}
 	}
 	// What a replacement carries is read before anything is removed.
-	if err := carryVolumes(ctx, engine, stackName, nodes, actions); err != nil {
+	if err := carryVolumes(ctx, o.Engine, o.Stack, nodes, o.Actions); err != nil {
 		return err
 	}
 	// Probes come last: every check that does not need a container goes first.
-	if g.beforeChange != nil {
-		if err := g.beforeChange(ctx); err != nil {
+	if o.BeforeChange != nil {
+		if err := o.BeforeChange(ctx); err != nil {
 			return err
 		}
 		if err := removeProbes(); err != nil {
 			return err
 		}
 	}
-	if err := ensureAddressedNetworks(ctx, engine, stackName, changing); err != nil {
+	if err := ensureAddressedNetworks(ctx, o.Engine, o.Stack, changing); err != nil {
 		return err
 	}
-	if err := g.probeSpecs(ctx, engine, stackName, changing); err != nil {
+	if err := probeSpecs(ctx, o, changing); err != nil {
 		return err
 	}
-	if g.alsoProbe != nil {
-		if err := g.alsoProbe(ctx); err != nil {
+	if o.AlsoProbe != nil {
+		if err := o.AlsoProbe(ctx); err != nil {
 			return err
 		}
 	}
@@ -103,16 +102,16 @@ func (g *Graph) Preflight(ctx context.Context, engine orchestrator.Engine, stack
 	return nil
 }
 
-func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*node, mkSink MakePullSink, recoverPanics bool) error {
+func resolveImages(ctx context.Context, o Options, changing []*node) error {
 	pulls, pullCtx := errgroup.WithContext(ctx)
 	pulls.SetLimit(maxConcurrentStarts)
 	for _, n := range changing {
 		n := n
 		pulls.Go(func() (err error) {
-			if recoverPanics {
+			if o.RecoverPanics {
 				defer Recover(&err)
 			}
-			if err := maybePull(pullCtx, engine, n.svc, mkSink(n.name)); err != nil {
+			if err := o.pullAsConfigured(pullCtx, n.name, n.svc); err != nil {
 				return fmt.Errorf("service %q: %w", n.name, err)
 			}
 			return nil
@@ -121,9 +120,9 @@ func resolveImages(ctx context.Context, engine orchestrator.Engine, changing []*
 	return pulls.Wait()
 }
 
-func (g *Graph) probeSpecs(ctx context.Context, engine orchestrator.Engine, stackName string, changing []*node) error {
+func probeSpecs(ctx context.Context, o Options, changing []*node) error {
 	for _, n := range changing {
-		if err := engine.ProbeService(ctx, n.name, n.svc, stackName, g.startOptions); err != nil {
+		if err := o.Engine.ProbeService(ctx, n.name, n.svc, o.Stack, o.Start); err != nil {
 			var rejected *orchestrator.ProbeError
 			if errors.As(err, &rejected) {
 				return err // already names the service

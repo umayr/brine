@@ -97,7 +97,7 @@ func runHealth(t *testing.T, e *healthEngine, services map[string]*config.Servic
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- g.Run(context.Background(), e, "s", 5*time.Second, actions, nil, func(string) PullSink { return discardSink{io.Discard} })
+		done <- g.Run(context.Background(), Options{Engine: e, Stack: "s", Timeout: 5 * time.Second, Actions: actions})
 	}()
 	return done
 }

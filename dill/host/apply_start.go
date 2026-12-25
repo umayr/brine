@@ -164,8 +164,8 @@ func (a *applyRun) runStartSteps(ctx context.Context, timeout time.Duration) err
 	for name := range s.selected {
 		actions[name] = dag.ActionStart
 	}
-	s.graph.RecoverPanics(true)
-	return errors.Join(stopErr, s.graph.Run(ctx, a.wrap(a.engine), a.stack, timeout, actions, a.progress, discardSinks))
+	return errors.Join(stopErr, s.graph.Run(ctx, dag.Options{Engine: a.wrap(a.engine), Stack: a.stack, Timeout: timeout, Actions: actions,
+		Progress: a.progress, RecoverPanics: true}))
 }
 
 // stopForRestart stops the requested containers by the IDs reviewed, dependents

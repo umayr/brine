@@ -3,7 +3,6 @@ package dag
 import (
 	"context"
 	"errors"
-	"io"
 	"strings"
 	"testing"
 	"time"
@@ -65,7 +64,7 @@ func runCut(ctx context.Context, t *testing.T, e *cutEngine, svcs map[string]*co
 	if arrange != nil {
 		arrange(g)
 	}
-	return g.Run(ctx, e, "stack", 5*time.Second, actions, nil, func(string) PullSink { return discardSink{io.Discard} })
+	return g.Run(ctx, Options{Engine: e, Stack: "stack", Timeout: 5 * time.Second, Actions: actions})
 }
 
 // A service whose stop has begun is replaced, whatever ends the run meanwhile.
@@ -136,8 +135,7 @@ func TestRollbackWaitsForTheStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	g.preflighted = true
-	g.Rollback(true)
-	err = g.Run(ctx, stopped, "stack", 5*time.Second, map[string]Action{"b": ActionRecreate}, nil, func(string) PullSink { return discardSink{io.Discard} })
+	err = g.Run(ctx, Options{Engine: stopped, Stack: "stack", Timeout: 5 * time.Second, Actions: map[string]Action{"b": ActionRecreate}, Rollback: true})
 	var back *RolledBackError
 	if !errors.As(err, &back) || e.state() != "stack_b=old:running" {
 		t.Fatal(e.state(), err)

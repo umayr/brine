@@ -88,7 +88,7 @@ func TestUnchangedConsumerDoesNotWaitForItsOwner(t *testing.T) {
 	asked := 0
 	started := time.Now()
 	actions := map[string]Action{"vpn": ActionNoop, "web": ActionNoop}
-	if err := graph.Run(context.Background(), runEngine{asked: &asked}, "stack", time.Minute, actions, nil, func(string) PullSink { return nil }); err != nil {
+	if err := graph.Run(context.Background(), Options{Engine: runEngine{asked: &asked}, Stack: "stack", Timeout: time.Minute, Actions: actions}); err != nil {
 		t.Fatal(err)
 	}
 	if asked != 0 || time.Since(started) >= ownerSettle {
